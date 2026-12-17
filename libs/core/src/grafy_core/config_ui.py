@@ -108,6 +108,7 @@ def field_ui(
     column_types: Sequence[str] | None = None,
     schema_field_from_port: str | None = None,
     schema_field_kind: SchemaFieldKind | None = None,
+    schema_field_none_label: str | None = None,
 ) -> dict[str, JsonValue]:
     """Build schema extensions for a Pydantic field."""
     extra: dict[str, JsonValue] = {}
@@ -147,9 +148,14 @@ def field_ui(
             f"{_SCHEMA_FIELD_FROM_PORT} schema_field_kind requires "
             "schema_field_from_port"
         )
+    if schema_field_none_label is not None and schema_field_from_port is None:
+        raise ValueError(
+            f"{_SCHEMA_FIELD_FROM_PORT} schema_field_none_label requires "
+            "schema_field_from_port"
+        )
     if schema_field_from_port is not None:
         extra[_SCHEMA_FIELD_FROM_PORT] = _schema_field_from_port_hint(
-            schema_field_from_port, schema_field_kind
+            schema_field_from_port, schema_field_kind, schema_field_none_label
         )
     return extra
 
@@ -182,14 +188,25 @@ def _column_from_port_hint(
     return hint
 
 
-def _schema_field_from_port_hint(port: str, kind: object) -> dict[str, JsonValue]:
+def _schema_field_from_port_hint(
+    port: str, kind: object, none_label: str | None
+) -> dict[str, JsonValue]:
     """Build the hint that names one list, or several non-list fields, on a format."""
 
     if not _nonempty_string(port):
         raise ValueError(f"{_SCHEMA_FIELD_FROM_PORT} port must be a non-empty string")
     if not isinstance(kind, str) or kind not in _SCHEMA_FIELD_KINDS:
         raise ValueError(f"{_SCHEMA_FIELD_FROM_PORT} unknown kind {kind!r}")
-    return {"port": port, "kind": kind}
+    hint: dict[str, JsonValue] = {"port": port, "kind": kind}
+    if none_label is None:
+        return hint
+    if kind != "array" or not _nonempty_string(none_label):
+        raise ValueError(
+            f"{_SCHEMA_FIELD_FROM_PORT} noneLabel must be a non-empty string "
+            "on kind 'array'"
+        )
+    hint["noneLabel"] = none_label
+    return hint
 
 
 def _is_boolean(value: object) -> bool:
@@ -559,7 +576,11 @@ def _schema_field_from_port_error(
     layers: Sequence[Mapping[str, object]],
 ) -> str | None:
     hint = _mapping(value)
-    if "port" not in hint or "kind" not in hint or hint.keys() - {"port", "kind"}:
+    if (
+        "port" not in hint
+        or "kind" not in hint
+        or hint.keys() - {"port", "kind", "noneLabel"}
+    ):
         return "expected an object with a port and a kind"
     port = hint["port"]
     if not _nonempty_string(port):
@@ -571,6 +592,10 @@ def _schema_field_from_port_error(
     kind = hint["kind"]
     if not isinstance(kind, str) or kind not in _SCHEMA_FIELD_KINDS:
         return f"unknown kind {kind!r}"
+    if "noneLabel" in hint and (
+        kind != "array" or not _nonempty_string(hint["noneLabel"])
+    ):
+        return "noneLabel must be a non-empty string on kind 'array'"
     return _schema_field_type_error(layers, kind)
 
 

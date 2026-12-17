@@ -113,7 +113,9 @@ output-column names unannotated.
 For a field that names a list in a wired `json.schema@1` input, declare
 `field_ui(schema_field_from_port="<port>", schema_field_kind="array")`. For a
 list of names of sibling fields that are not lists, use
-`schema_field_kind="repeatable"`. The schema emits
+`schema_field_kind="repeatable"`. When naming no list has a meaning of its
+own, say what it is with `schema_field_none_label="Document"`: the picker
+offers it beside the lists. The schema emits
 `x-grafy-schema-field-from-port`. `array` fits a string field, and
 `repeatable` fits an array of strings. The same contract test checks that the
 port accepts `json.schema@1` and that the field's JSON type fits the kind.

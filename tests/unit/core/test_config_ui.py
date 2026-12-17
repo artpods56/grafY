@@ -167,6 +167,17 @@ def test_field_ui_emits_a_schema_field_hint() -> None:
             "kind": "repeatable",
         }
     }
+    assert field_ui(
+        schema_field_from_port="json_schema",
+        schema_field_kind="array",
+        schema_field_none_label="Document",
+    ) == {
+        "x-grafy-schema-field-from-port": {
+            "port": "json_schema",
+            "kind": "array",
+            "noneLabel": "Document",
+        }
+    }
 
 
 def test_field_ui_rejects_bad_schema_field_arguments() -> None:
@@ -181,6 +192,25 @@ def test_field_ui_rejects_bad_schema_field_arguments() -> None:
             schema_field_from_port="json_schema",
             schema_field_kind=cast(Literal["array", "repeatable"], "object"),
         )
+    with pytest.raises(ValueError, match="none_label requires schema_field_from_port"):
+        field_ui(schema_field_none_label="Document")
+    with pytest.raises(
+        ValueError, match="noneLabel must be a non-empty string on kind 'array'"
+    ):
+        field_ui(
+            schema_field_from_port="json_schema",
+            schema_field_kind="repeatable",
+            schema_field_none_label="Source row",
+        )
+    for blank in ("", "   "):
+        with pytest.raises(
+            ValueError, match="noneLabel must be a non-empty string on kind 'array'"
+        ):
+            field_ui(
+                schema_field_from_port="json_schema",
+                schema_field_kind="array",
+                schema_field_none_label=blank,
+            )
 
 
 @pytest.mark.parametrize(
@@ -314,6 +344,30 @@ def test_column_picker_port_must_accept_a_table() -> None:
         ({"port": "wrong", "kind": "array"}, "unknown input port 'wrong'"),
         ({"port": "json_schema", "kind": "object"}, "unknown kind 'object'"),
         ({"port": "json_schema", "kind": 1}, "unknown kind 1"),
+        (
+            {"port": "json_schema", "kind": "array", "noneLabel": ""},
+            "noneLabel must be a non-empty string on kind 'array'",
+        ),
+        (
+            {"port": "json_schema", "kind": "array", "noneLabel": " "},
+            "noneLabel must be a non-empty string on kind 'array'",
+        ),
+        (
+            {"port": "json_schema", "kind": "array", "noneLabel": 5},
+            "noneLabel must be a non-empty string on kind 'array'",
+        ),
+        (
+            {"port": "json_schema", "kind": "array", "noneLabel": None},
+            "noneLabel must be a non-empty string on kind 'array'",
+        ),
+        (
+            {
+                "port": "json_schema",
+                "kind": "repeatable",
+                "noneLabel": "Document",
+            },
+            "noneLabel must be a non-empty string on kind 'array'",
+        ),
     ],
 )
 def test_schema_reports_bad_schema_field_hint(hint: JsonValue, error: str) -> None:
@@ -329,6 +383,27 @@ def test_schema_reports_bad_schema_field_hint(hint: JsonValue, error: str) -> No
     assert validate_config_ui_schema(schema, input_ports=("json_schema",)) == [
         f"$.explode_field: x-grafy-schema-field-from-port: {error}"
     ]
+
+
+def test_schema_field_hint_accepts_a_none_label() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "explode_field": {
+                "type": "string",
+                "x-grafy-schema-field-from-port": {
+                    "port": "json_schema",
+                    "kind": "array",
+                    "noneLabel": "Document",
+                },
+            }
+        },
+    }
+    assert validate_config_ui_schema(
+        schema,
+        input_ports=("json_schema",),
+        schema_input_ports=("json_schema",),
+    ) == []
 
 
 def test_schema_field_port_must_accept_an_answer_format() -> None:
