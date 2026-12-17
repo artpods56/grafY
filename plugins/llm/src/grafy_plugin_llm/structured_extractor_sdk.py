@@ -43,7 +43,11 @@ from grafy_core.egress import (
     PinnedPublicAddressTransport,
 )
 from grafy_core.nodes import active_node_context, emit_node_progress
-from grafy_core.schema_contracts import parse_json_schema, validate_json_schema_value
+from grafy_core.schema_contracts import (
+    json_schema_accepts,
+    parse_json_schema,
+    validate_json_schema_value,
+)
 
 from grafy_plugin_llm.completion_response import (
     check_choice_error,
@@ -89,35 +93,23 @@ def _is_object_schema(schema: dict[str, object]) -> bool:
     return "properties" in schema
 
 
-def _allows_null(schema: dict[str, object]) -> bool:
+def _allows_null(schema: dict[str, object], root: dict[str, object]) -> bool:
+    return json_schema_accepts(schema, None, root=root)
+
+
+def _with_null(schema: dict[str, object], root: dict[str, object]) -> dict[str, object]:
+    """``schema`` with null allowed: in its type when that is enough, else beside it."""
+
     declared = schema.get("type")
-    if declared == "null":
-        return True
-    if isinstance(declared, list) and "null" in cast(list[object], declared):
-        return True
-    for key in ("anyOf", "oneOf"):
-        options = _as_list(schema.get(key))
-        if options is None:
-            continue
-        for option in options:
-            child = _as_dict(option)
-            if child is not None and child.get("type") == "null":
-                return True
-    return False
-
-
-def _with_null(schema: dict[str, object]) -> dict[str, object]:
-    if any(key in schema for key in ("anyOf", "oneOf", "$ref")) or "type" not in schema:
-        return {"anyOf": [schema, {"type": "null"}]}
-    declared = schema["type"]
-    if isinstance(declared, str):
-        return {**schema, "type": [declared, "null"]}
-    if isinstance(declared, list):
-        return {**schema, "type": [*declared, "null"]}
+    names = [declared] if isinstance(declared, str) else _as_list(declared)
+    if names is not None and "null" not in names:
+        widened: dict[str, object] = {**schema, "type": [*names, "null"]}
+        if _allows_null(widened, root):
+            return widened
     return {"anyOf": [schema, {"type": "null"}]}
 
 
-def _strict_object(schema: dict[str, object]) -> None:
+def _strict_object(schema: dict[str, object], root: dict[str, object]) -> None:
     props = _as_dict(schema.get("properties")) or {}
     required_names: set[str] = set()
     required_raw = _as_list(schema.get("required"))
@@ -131,16 +123,16 @@ def _strict_object(schema: dict[str, object]) -> None:
         prop_schema = _as_dict(prop)
         if name in required_names or prop_schema is None:
             continue
-        if _allows_null(prop_schema):
+        if _allows_null(prop_schema, root):
             continue
-        props[name] = _with_null(prop_schema)
+        props[name] = _with_null(prop_schema, root)
 
 
-def _normalize_in_place(node: object) -> None:
+def _normalize_in_place(node: object, root: dict[str, object]) -> None:
     items = _as_list(node)
     if items is not None:
         for item in items:
-            _normalize_in_place(item)
+            _normalize_in_place(item, root)
         return
     schema = _as_dict(node)
     if schema is None:
@@ -149,16 +141,16 @@ def _normalize_in_place(node: object) -> None:
         raw = _as_dict(schema.get(key))
         if raw is not None:
             for child in raw.values():
-                _normalize_in_place(child)
+                _normalize_in_place(child, root)
     if "items" in schema:
-        _normalize_in_place(schema.get("items"))
+        _normalize_in_place(schema.get("items"), root)
     for key in ("anyOf", "oneOf"):
         raw = _as_list(schema.get(key))
         if raw is not None:
             for child in raw:
-                _normalize_in_place(child)
+                _normalize_in_place(child, root)
     if _is_object_schema(schema):
-        _strict_object(schema)
+        _strict_object(schema, root)
 
 
 def normalize_strict_schema(schema: Mapping[str, object]) -> dict[str, object]:
@@ -170,7 +162,7 @@ def normalize_strict_schema(schema: Mapping[str, object]) -> dict[str, object]:
     """
 
     copied = copy.deepcopy(dict(schema))
-    _normalize_in_place(copied)
+    _normalize_in_place(copied, copied)
     return copied
 
 
@@ -196,35 +188,41 @@ def _strip_synthesized_nulls(
 
     root = schema if root_schema is None else root_schema
     resolved = _resolve_ref(schema, root)
+    cleaned = value
     value_dict = _as_dict(value)
     if value_dict is not None and _is_object_schema(resolved):
         props = _as_dict(resolved.get("properties")) or {}
         required_raw = _as_list(resolved.get("required")) or []
         required_names = {name for name in required_raw if isinstance(name, str)}
-        cleaned: dict[str, object] = {}
+        kept: dict[str, object] = {}
         for key, item in value_dict.items():
             prop_schema = _as_dict(props.get(key))
             if prop_schema is None:
-                cleaned[key] = item
+                kept[key] = item
                 continue
-            target_schema = _resolve_ref(prop_schema, root)
             if (
                 item is None
                 and key not in required_names
-                and not _allows_null(target_schema)
+                and not _allows_null(prop_schema, root)
             ):
                 continue
-            cleaned[key] = _strip_synthesized_nulls(item, target_schema, root)
-        return cleaned
+            kept[key] = _strip_synthesized_nulls(item, prop_schema, root)
+        cleaned = kept
     value_list = _as_list(value)
-    if value_list is not None:
-        items_schema = _as_dict(resolved.get("items"))
-        if items_schema is not None:
-            return [
-                _strip_synthesized_nulls(item, items_schema, root)
-                for item in value_list
-            ]
-    return value
+    items_schema = _as_dict(resolved.get("items"))
+    if value_list is not None and items_schema is not None:
+        cleaned = [
+            _strip_synthesized_nulls(item, items_schema, root) for item in value_list
+        ]
+    for key in ("anyOf", "oneOf"):
+        for option in _as_list(resolved.get(key)) or []:
+            branch = _as_dict(option)
+            if branch is None:
+                continue
+            candidate = _strip_synthesized_nulls(cleaned, branch, root)
+            if json_schema_accepts(branch, candidate, root=root):
+                return candidate
+    return cleaned
 
 
 def _safe_schema_name(name: str) -> str:
