@@ -15,8 +15,6 @@ import { workbenchStyles as s } from "./Workbench.styles";
 import { WorkbenchLayout, WorkbenchSkeleton } from "./layout/WorkbenchLayout";
 import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
-import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
-import { useOutputHistory } from "./review/use-output-history";
 import {
   graphReviewableOutputs,
   reviewableSteps,
@@ -57,16 +55,8 @@ import {
   type ActiveArtifactViewerActivity,
 } from "./session/useWorkbenchSession";
 import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
-import {
-  issueNotices,
-  linkedViewNotice,
-  noticeKey,
-  noticeToast,
-  type NoticeAction,
-  runOutcomeInView,
-  undoNotice,
-  type Notice,
-} from "./notices/notice-model";
+import { noticeKey, noticeToast } from "./notices/notice-model";
+import { useWorkbenchNotices } from "./notices/useWorkbenchNotices";
 import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
 import { ShortcutsDialog } from "./commands/ShortcutsDialog";
 import {
@@ -149,8 +139,6 @@ import { useRunLaunch } from "./run/useRunLaunch";
 import { isExpensiveStep } from "./run/run-freshness-model";
 import { useSavedFreshness } from "./run/useSavedFreshness";
 import { itemsProgressFor } from "./run/item-progress";
-import { readFailureCopy } from "./run/read-failure";
-import { failureSettingsSection } from "./run/failure-copy";
 import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
 import { useFilesPanel } from "./panels/files/use-files-panel";
@@ -1798,269 +1786,49 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       />
     ) : null;
 
-  // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
-  // not while Steps or Runs, which show the same thing, is open.
-  const runsInView = runOutcomeInView(panel);
-  React.useEffect(() => {
-    if (runOutcome && runsInView) clearRunOutcome();
-  }, [clearRunOutcome, runOutcome, runsInView]);
-  // Run finished: Review the last target's output (or decision queue), or
-  // compare it with the one before (§7.1, §8.1), when B7 has an earlier one.
-  const runDecisionTarget = (() => {
-    if (runOutcome?.status !== "succeeded") return null;
-    const lastId = [...progressSnapshot]
-      .reverse()
-      .find((id) => isDecisionStep(id));
-    return lastId ?? null;
-  })();
-  const runReviewTarget = (() => {
-    if (runOutcome?.status !== "succeeded") return null;
-    // The last step of the Run that has something to review, and its first
-    // reviewable output (as the selection's Review picks).
-    const last = [...reviewOutputs]
-      .reverse()
-      .find((output) => progressSnapshot.includes(output.nodeId));
-    return last
-      ? (reviewOutputs.find((output) => output.nodeId === last.nodeId) ?? null)
-      : null;
-  })();
-  const runTargetHistory = useOutputHistory({
+  const bannerShown = roomBannerShown(projectReadiness.state);
+  const { notices } = useWorkbenchNotices({
+    panel,
+    runOutcome,
+    clearRunOutcome,
+    running,
+    progressSnapshot,
+    isDecisionStep,
+    reviewOutputs,
     workspaceId,
     projectId,
     graphId: openGraphId,
-    nodeId: runReviewTarget?.nodeId ?? null,
-    fingerprint: runReviewTarget
-      ? (nodeInstanceStates[runReviewTarget.nodeId]?.last_result_fingerprint ??
-        null)
-      : null,
+    nodeInstanceStates,
+    runStates: runFlow.states,
+    nodes,
+    enginesOf: runFlow.enginesOf,
+    canStartRun,
+    openDecisionQueue: stageActions.openDecisionQueue,
+    openReviewAt: stageActions.openReviewAt,
+    onRunOutOfDate: () => commands.run("run.outOfDate"),
+    openAddKey,
+    openSettings: settingsRoute.open,
+    pickEngineFor,
+    runWorkflow,
+    showStep,
+    registryError,
+    persistenceError,
+    runError,
+    runErrorNodeId,
+    dismissPersistenceError,
+    dismissRunError,
+    viewerActivity,
+    dismissLinkedView,
+    engineConnectNotice,
+    undoEngineConnect,
+    dismissEngineConnectNotice,
+    cleanupToast: cleanup.toast,
+    undoCleanup: cleanup.undo,
+    dismissCleanupToast: cleanup.dismissToast,
+    deleteNotice: canvas.deleteUndo.notice,
+    undoDelete: canvas.deleteUndo.undo,
+    dismissDelete: canvas.deleteUndo.dismiss,
   });
-  const runCanCompare =
-    runReviewTarget !== null &&
-    canCompare(runTargetHistory.data?.entries ?? [], runReviewTarget.port);
-  const runNotice: Notice | null = (() => {
-    if (!runOutcome || running || runsInView || runOutcome.documentMoved) {
-      return null;
-    }
-    const key = noticeKey("run", runOutcome.runId);
-    const dismiss = {
-      dismissLabel: t("notice.dismiss"),
-      onDismiss: clearRunOutcome,
-    };
-    if (runOutcome.status === "succeeded") {
-      const done = progressSnapshot.filter(
-        (id) => runFlow.states[id]?.state === "fresh",
-      ).length;
-      return {
-        key,
-        channel: "run",
-        kind: "success",
-        title: t("notice.run.done", { count: done }),
-        actions: runDecisionTarget
-          ? [
-              {
-                label: t("steps.action.reviewDecisions"),
-                onClick: () => {
-                  clearRunOutcome();
-                  stageActions.openDecisionQueue(runDecisionTarget);
-                },
-              },
-            ]
-          : runReviewTarget
-            ? [
-                {
-                  label: t("notice.run.review"),
-                  onClick: () => {
-                    clearRunOutcome();
-                    stageActions.openReviewAt(
-                      runReviewTarget.nodeId,
-                      runReviewTarget.port,
-                    );
-                  },
-                },
-                ...(runCanCompare
-                  ? [
-                      {
-                        label: t("notice.run.compare"),
-                        onClick: () => {
-                          clearRunOutcome();
-                          stageActions.openReviewAt(
-                            runReviewTarget.nodeId,
-                            runReviewTarget.port,
-                            { compare: COMPARE_PREVIOUS },
-                          );
-                        },
-                      },
-                    ]
-                  : []),
-              ]
-            : undefined,
-        ...dismiss,
-      };
-    }
-    if (runOutcome.status === "cancelled") {
-      return {
-        key,
-        channel: "run",
-        kind: "info",
-        title: t("run.stopped"),
-        ...dismiss,
-      };
-    }
-    if (runOutcome.status === "interrupted") {
-      return {
-        key,
-        channel: "run",
-        kind: "error",
-        title: t("failure.interruptedRun"),
-        actions: [
-          {
-            label: t("failure.action.runAgain"),
-            onClick: () => {
-              clearRunOutcome();
-              commands.run("run.outOfDate");
-            },
-          },
-        ],
-        ...dismiss,
-      };
-    }
-    const failedId =
-      progressSnapshot.find((id) => runFlow.states[id]?.state === "failed") ??
-      nodes.find((node) => nodeInstanceStates[node.id]?.state === "failed")?.id;
-    const failedNode = nodes.find((node) => node.id === failedId);
-    const copy = failedNode
-      ? readFailureCopy(
-          {
-            code: nodeInstanceStates[failedNode.id]?.error_code,
-            detail: nodeInstanceStates[failedNode.id]?.error_detail,
-            message: nodeInstanceStates[failedNode.id]?.error,
-          },
-          {
-            step: failedNode.data.spec.title,
-            nodeId: failedNode.id,
-            titleOf: (id) =>
-              nodes.find((node) => node.id === id)?.data.spec.title,
-            inputTitleOf: (id, portName) =>
-              nodes
-                .find((node) => node.id === id)
-                ?.data.spec.inputs.find((port) => port.name === portName)
-                ?.title ?? undefined,
-            engines: runFlow.enginesOf(failedNode.id),
-          },
-        )
-      : null;
-    const actions: NoticeAction[] = [];
-    const settingsSection = failureSettingsSection(copy?.action ?? null);
-    if (copy && failedNode) {
-      if (copy.action === "step.addKey") {
-        const engineId =
-          copy.engineNodeId ?? runFlow.enginesOf(failedNode.id)[0]?.id;
-        if (engineId)
-          actions.push({
-            label: t("failure.action.addKey"),
-            onClick: () => openAddKey(engineId),
-          });
-      } else if (settingsSection) {
-        actions.push({
-          label: copy.actionLabel ?? t("failure.action.checkKey"),
-          onClick: () => settingsRoute.open(settingsSection),
-        });
-      } else if (copy.action === "step.pickEngine") {
-        actions.push({
-          label: t("failure.action.pickEngine"),
-          onClick: () => pickEngineFor(failedNode.id),
-        });
-      } else if (copy.action === "run.retryFailed" && canStartRun) {
-        actions.push({
-          label: t("failure.action.retryFailed"),
-          onClick: () => runWorkflow("selected", [failedNode.id]),
-        });
-      }
-      actions.push({
-        label: t("failure.action.showStep"),
-        onClick: () => showStep(failedNode.id),
-      });
-    }
-    return {
-      key,
-      channel: "run",
-      kind: "error",
-      title: copy?.sentence ?? t("notice.run.failed", { count: 1 }),
-      actions,
-      ...dismiss,
-    };
-  })();
-  const standingIssues = React.useMemo(
-    () =>
-      issueNotices(
-        { registryError, persistenceError, runError, runErrorNodeId },
-        {
-          onDismissSave: dismissPersistenceError,
-          onDismissRun: dismissRunError,
-          onShowStep: showStep,
-        },
-      ),
-    [
-      dismissPersistenceError,
-      dismissRunError,
-      persistenceError,
-      registryError,
-      runError,
-      runErrorNodeId,
-      showStep,
-    ],
-  );
-  const bannerShown = roomBannerShown(projectReadiness.state);
-  const deleteNotice = canvas.deleteUndo.notice;
-  const notices: Notice[] = [
-    ...(viewerActivity
-      ? [
-          linkedViewNotice(viewerActivity, {
-            onRetry: viewerActivity.retry,
-            onDismiss:
-              viewerActivity.state === "warning" ||
-              viewerActivity.state === "error"
-                ? dismissLinkedView
-                : undefined,
-          }),
-        ]
-      : []),
-    ...standingIssues,
-    ...(runNotice ? [runNotice] : []),
-    ...(engineConnectNotice
-      ? [
-          undoNotice({
-            undo: "engineConnect",
-            key: engineConnectNotice.undoNodeId,
-            title: engineConnectNotice.lead,
-            onUndo: undoEngineConnect,
-            onDismiss: dismissEngineConnectNotice,
-          }),
-        ]
-      : []),
-    ...(cleanup.toast
-      ? [
-          undoNotice({
-            undo: "tidyUp",
-            key: cleanup.toast.key,
-            title: cleanup.toast.lead,
-            onUndo: cleanup.undo,
-            onDismiss: cleanup.dismissToast,
-          }),
-        ]
-      : []),
-    ...(deleteNotice
-      ? [
-          undoNotice({
-            undo: "delete",
-            key: deleteNotice.key,
-            title: deleteNotice.lead,
-            onUndo: canvas.deleteUndo.undo,
-            onDismiss: canvas.deleteUndo.dismiss,
-          }),
-        ]
-      : []),
-  ];
 
   const commandsRef = React.useRef(commands);
   const pickEngineForRef = React.useRef(pickEngineFor);
