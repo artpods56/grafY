@@ -11,12 +11,8 @@ import {
 } from "../artifacts/selection-links/selection-links-reducer";
 import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLinks";
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
-import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
-import { ActivityBar } from "./activity-bar/ActivityBar";
 import { WorkbenchLayout, WorkbenchSkeleton } from "./layout/WorkbenchLayout";
-import { layoutStyles } from "./layout/layout.styles";
-import { PanelHost } from "./panels/PanelHost";
 import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
 import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
@@ -37,23 +33,29 @@ import {
   useStageChromeStore,
 } from "./stage/useStageChromeStore";
 import { StageSessionOwner } from "./stage/StageSessionOwner";
-import { CanvasPresenceCorner, WorkbenchProjectBar } from "./WorkbenchChrome";
+import {
+  WorkbenchActivityBar,
+  WorkbenchBottomBar,
+  WorkbenchCanvasMenus,
+  WorkbenchDialogHost,
+  WorkbenchPanelHost,
+  WorkbenchProjectBar,
+} from "./WorkbenchChrome";
 import type { PanelView } from "./panels/panel-views";
-import { CanvasHost } from "./canvas-host/CanvasHost";
+import { CanvasWorkspace } from "./canvas-host/CanvasWorkspace";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { AddFilesDialog } from "./dialogs/AddFilesDialog";
-import { DialogHost } from "./dialogs/DialogHost";
 import { canPickFolders, entriesFromFileList } from "./dialogs/dropped-files";
 import { UseInStepDialog } from "./dialogs/UseInStepDialog";
 import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { collectMenuEntry } from "./session/selection-model";
+import { useCanvasShellUi } from "./session/useCanvasShellUi";
 import { useSelectionModel } from "./session/useSelectionModel";
 import {
   useWorkbenchSession,
   type ActiveArtifactViewerActivity,
 } from "./session/useWorkbenchSession";
-import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
 import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
 import {
   issueNotices,
@@ -66,8 +68,6 @@ import {
   type Notice,
 } from "./notices/notice-model";
 import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
-import { CanvasDock } from "./toolbar/CanvasDock";
-import { CanvasContextMenu } from "./canvas-menu/CanvasContextMenu";
 import { ShortcutsDialog } from "./commands/ShortcutsDialog";
 import {
   useWorkbenchCommands,
@@ -136,24 +136,18 @@ import {
   useAuthSession,
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
-import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
 import {
   fitObstacles,
   revealShift,
   visibleBand,
 } from "./canvas-host/fit-obstacles";
-import { CanvasActionSheet } from "./canvas-menu/CanvasActionSheet";
 import { AddSheet } from "./compact/AddSheet";
-import { CompactTabBar } from "./compact/CompactTabBar";
 import { MoreSheet } from "./compact/MoreSheet";
 import { ProjectSheet } from "./compact/ProjectSheet";
-import { SelectionActionBar } from "./compact/SelectionActionBar";
-import { compactStyles } from "./compact/compact.styles";
 import { RunLaunchDialogs } from "./run/RunLaunchDialogs";
 import { useRunLaunch } from "./run/useRunLaunch";
 import { isExpensiveStep } from "./run/run-freshness-model";
 import { useSavedFreshness } from "./run/useSavedFreshness";
-import { RunStrip } from "./run/RunStrip";
 import { itemsProgressFor } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
 import { failureSettingsSection } from "./run/failure-copy";
@@ -166,10 +160,8 @@ import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
   activeRunForNode,
-  DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
-import { CanvasCleanupPopover } from "./CanvasCleanupPopover";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
 
 const NO_CARDS: readonly CellCardModel[] = [];
@@ -280,7 +272,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     setCleanupPanelOpen,
     closeGridPanel,
     authoring,
-    shellUi,
+    shellUiStore,
     graphSemantics,
     nodes,
     edges,
@@ -329,24 +321,15 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     commitAuthoringCommands,
     fitRevision,
   } = authoring;
+  const canvasShellUi = useCanvasShellUi(shellUiStore);
+  const { collapsedAppendices, configSections } = canvasShellUi;
   const {
-    canvasUpload,
-    collapsedAppendices,
-    configSections,
-    libraryOpen,
-    libraryInsertAt,
     setLibraryOpen,
-    canvasMenu,
     openContextMenu,
-    closeContextMenu,
     openContextualDiscovery,
     closeContextualDiscovery,
     closeCanvasPopovers,
-    pendingConnectionRoute,
-    setPendingConnectionRoute,
-    pendingFolderDrop,
-    setPendingFolderDrop,
-  } = shellUi;
+  } = shellUiStore.actions;
   const {
     nodeSecretStatuses,
     credentials,
@@ -825,7 +808,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     mutateCache,
     toastManager,
     authoring,
-    shellUi,
+    shellUi: canvasShellUi,
     authoredDocument,
     localAuthoringEnabled,
     localAuthoringEnabledRef,
@@ -934,20 +917,30 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       let { target } = request;
       if (target.kind === "edge") {
         // The menu lists the commands for what is held: hold this pipe.
-        canvasSelection.selectOnly(
-          partitionCellSelection(
-            { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
-            authoredDocumentRef.current,
-            artifactViewers,
-          ),
-        );
+        const alreadyHeld =
+          selectedNodeIdsRef.current.length === 0 &&
+          selectedEdgeIdSet.size === 1 &&
+          selectedEdgeIdSet.has(target.edgeId);
+        if (!alreadyHeld) {
+          canvasSelection.selectOnly(
+            partitionCellSelection(
+              { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
+              authoredDocumentRef.current,
+              artifactViewers,
+            ),
+          );
+        }
       }
       if (target.kind === "node") {
         const nodeId = target.nodeId;
         const selection = selectedNodeIdsRef.current;
         if (selection.length > 1 && selection.includes(nodeId)) {
           target = { kind: "selection" };
-        } else {
+        } else if (
+          selection.length !== 1 ||
+          selection[0] !== nodeId ||
+          selectedEdgeIdSet.size > 0
+        ) {
           canvasSelection.selectOnly(
             partitionCellSelection(
               { cardIds: new Set([nodeId]), pipeIds: new Set() },
@@ -974,13 +967,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       closeContextualDiscovery,
       closeGridPanel,
       openContextMenu,
+      selectedEdgeIdSet,
       selectedNodeIdsRef,
     ],
   );
   const canvasMenuTrigger = useCanvasMenuTrigger(openCanvasMenu);
-  const canvasMenuPoint = canvasMenu
-    ? (screenToCanvasPoint(canvasMenu.point) ?? null)
-    : null;
 
   // --- Commands: one registry for the dock, the menu and the keys (§6) ------
 
@@ -1212,7 +1203,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     registry: registry ?? null,
     refreshToken: projectRoom.instancesRevision,
     canEdit: canEditProject && localAuthoringEnabled,
-    uploading: canvasUpload,
+    uploading: null,
     offline:
       projectRoom.status === "reconnecting" || projectRoom.status === "stopped",
     placeItems: canvas.placeLibraryItems,
@@ -1624,15 +1615,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     : undefined;
 
   const activityBar = compact ? null : (
-    <ActivityBar
+    <WorkbenchActivityBar
+      shellUiStore={shellUiStore}
       open={panel.open}
       view={panel.view}
       onToggleView={togglePanelView}
-      badgeState={{
-        running,
-        attention: stepsPanel.model.attention.length,
-        uploading: canvasUpload !== null,
-      }}
+      running={running}
+      attention={stepsPanel.model.attention.length}
       onShortcuts={() => setShortcutsOpen(true)}
       onOpenReports={openReports}
       helpExtraItems={helpExtraItems}
@@ -1648,7 +1637,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
 
   const panelHost = (
-    <PanelHost
+    <WorkbenchPanelHost
+      shellUiStore={shellUiStore}
       panel={panel}
       context={{
         workspaceId,
@@ -1729,127 +1719,64 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     cellScene.graph.cards.length === 0;
 
   const canvasRegion = (
-    <section
-      ref={canvasSectionRef}
-      // Under Review the canvas keeps its box, hidden and inert (§8.2).
-      inert={stageOpen}
-      {...stylex.props(
-        layoutStyles.canvas,
-        stageOpen && layoutStyles.canvasHidden,
-      )}
-      aria-label={t("canvas.region")}
+    <CanvasWorkspace
+      canvasSectionRef={canvasSectionRef}
+      stageOpen={stageOpen}
+      compact={compact}
+      holding={holding}
+      devTools={devTools}
+      projectHasNoGraph={projectHasNoGraph}
+      canSubmitRoomCommands={canSubmitRoomCommands}
+      onAddProjectGraph={addProjectGraph}
+      canvasProps={canvas.canvasProps}
+      handTool={handTool}
+      selectionLinks={selectionLinks.context}
+      discovery={canvas.discovery}
+      pipeInspector={canvas.pipeInspector}
+      showStarter={showStarter}
+      shellUiStore={shellUiStore}
+      stageChrome={stageChrome}
+      openGraphId={openGraphId}
+      graphMenu={graphMenu}
+      presenceCards={presenceCards}
+      savedViews={savedViews}
+      commands={commands}
+      cleanupWrapRef={cleanupWrapRef}
+      cleanupPanelOpen={cleanupPanelOpen}
+      setCleanupPanelOpen={setCleanupPanelOpen}
+      cleanup={cleanup}
+      selectedForegroundCount={selectedForegroundCount}
+      canCleanUpCanvas={canCleanUpCanvas}
+      viewportZoom={viewportZoom}
+      canvasReady={canvasReady}
+      onZoomIn={() => cellCanvasHandle?.zoomIn()}
+      onZoomOut={() => cellCanvasHandle?.zoomOut()}
+      onResetZoom={() => cellCanvasHandle?.resetZoom()}
+      onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
+      onAddFiles={(entries) => addFilesFrom(entries)}
+      onChooseFromLibrary={() => {
+        closeFloating();
+        panel.openView("files");
+      }}
+      onAddStep={() => commands.run("canvas.addStep")}
       onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
       onContextMenu={canvasMenuTrigger.onContextMenu}
       onKeyDown={canvasMenuTrigger.onKeyDown}
       onPointerMove={onCanvasPointerMove}
       onPointerLeave={onCanvasPointerLeave}
-    >
-      {projectHasNoGraph ? (
-        <EmptyProjectPanel
-          canAdd={canSubmitRoomCommands}
-          onAddGraph={addProjectGraph}
-        />
-      ) : null}
-      <CanvasHost
-        canvas={
-          canvas.canvasProps
-            ? {
-                ...canvas.canvasProps,
-                ...(stageOpen ? { editable: false } : null),
-                // The phone frame has no dock to show or leave the tool.
-                handTool: handTool && !compact,
-              }
-            : null
-        }
-        selectionLinks={selectionLinks.context}
-        discovery={canvas.discovery}
-        pipeInspector={canvas.pipeInspector}
-      >
-        {showStarter ? (
-          <div {...stylex.props(s.emptyCanvas)}>
-            <EmptyCanvasStarter
-              status={canvasUpload}
-              onFiles={(files) => addFilesFrom(entriesFromFileList(files))}
-              onChooseFromLibrary={() => {
-                closeFloating();
-                panel.openView("files");
-              }}
-              onAddStep={() => commands.run("canvas.addStep")}
-            />
-          </div>
-        ) : canvasUpload ? (
-          <div {...stylex.props(s.emptyCanvas)} role="status">
-            {canvasUpload}
-          </div>
-        ) : null}
-        {compact ? null : (
-          <CanvasDock
-            commands={commands}
-            handTool={handTool}
-            pickerOpen={libraryOpen}
-            cleanupWrapRef={cleanupWrapRef}
-            cleanupPopover={
-              cleanupPanelOpen && devTools ? (
-                <CanvasCleanupPopover
-                  params={cleanup.params}
-                  onChange={cleanup.setParams}
-                  onReset={() => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS)}
-                  onApply={(scope) => cleanup.run(scope)}
-                  onUndo={cleanup.undo}
-                  onRevertInitial={cleanup.revertToInitial}
-                  onClose={() => setCleanupPanelOpen(false)}
-                  selectedCount={selectedForegroundCount}
-                  canApply={canCleanUpCanvas}
-                  undoCount={cleanup.undoCount}
-                />
-              ) : null
-            }
-          />
-        )}
-        <CanvasZoomControls
-          zoom={viewportZoom}
-          disabled={!canvasReady}
-          compact={compact}
-          raised={compact && holding}
-          onZoomIn={() => cellCanvasHandle?.zoomIn()}
-          onZoomOut={() => cellCanvasHandle?.zoomOut()}
-          onResetZoom={() => cellCanvasHandle?.resetZoom()}
-          onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
-        />
-        <CanvasPresenceCorner
-          stageChrome={stageChrome}
-          openGraphId={openGraphId}
-          graphMenu={graphMenu}
-          presenceCards={presenceCards}
-          savedViews={savedViews}
-          compact={compact}
-        />
-      </CanvasHost>
-    </section>
+    />
   );
 
-  const runStrip =
-    compact && runFlow.model.progress ? (
-      <div {...stylex.props(compactStyles.runStrip)}>
-        <RunStrip
-          workingStep={runFlow.workingStep}
-          progress={runFlow.model.progress}
-          stopping={stopping}
-          onStop={() => commands.run("run.stop")}
-        />
-      </div>
-    ) : null;
-  const tabOrSelectionBar =
-    !compact || stageOpen ? null : holding ? (
-      <SelectionActionBar
+  const bottomBar =
+    compact && !stageOpen ? (
+      <WorkbenchBottomBar
+        shellUiStore={shellUiStore}
+        holding={holding}
         commands={commands}
-        name={heldCardName}
+        heldCardName={heldCardName}
         onMore={(ids) => openFromCompact(() => setMoreSheetIds(ids))}
-      />
-    ) : (
-      <CompactTabBar
-        open={panel.open}
-        view={panel.view}
+        panelOpen={panel.open}
+        panelView={panel.view}
         onToggleView={togglePanelView}
         onAdd={
           canEditProject && localAuthoringEnabled
@@ -1862,19 +1789,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         }
         addOpen={addSheetOpen}
         onReview={stageActions.openStageDefault}
-        badgeState={{
-          running,
-          attention: stepsPanel.model.attention.length,
-          uploading: canvasUpload !== null,
-        }}
+        running={running}
+        attention={stepsPanel.model.attention.length}
+        workingStep={runFlow.workingStep}
+        runProgress={runFlow.model.progress}
+        stopping={stopping}
+        onStopRun={() => commands.run("run.stop")}
       />
-    );
-  const bottomBar =
-    compact && !stageOpen ? (
-      <>
-        {holding ? null : runStrip}
-        {tabOrSelectionBar}
-      </>
     ) : null;
 
   // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
@@ -2345,20 +2266,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         bannerShown={projectId !== null && bannerShown}
       />
 
-      <CanvasContextMenu
-        request={canvasMenu?.touch ? null : canvasMenu}
+      <WorkbenchCanvasMenus
+        shellUiStore={shellUiStore}
         commands={commands}
         registry={registry ?? null}
         activeGraphId={openGraphId}
-        at={canvasMenuPoint}
+        screenToCanvasPoint={screenToCanvasPoint}
         onAddNode={addCatalogNode}
-        onClose={closeContextMenu}
-      />
-      <CanvasActionSheet
-        request={canvasMenu?.touch ? canvasMenu : null}
-        commands={commands}
-        at={canvasMenuPoint}
-        onClose={closeContextMenu}
       />
 
       {compact ? (
@@ -2572,7 +2486,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         />
       </DialogBoundary>
 
-      <DialogHost
+      <WorkbenchDialogHost
+        shellUiStore={shellUiStore}
         workspaceId={workspaceId}
         projectId={projectId}
         graphId={openGraphId}
@@ -2587,8 +2502,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
               }
             : undefined
         }
-        libraryOpen={libraryOpen}
-        onLibraryOpenChange={(open) => setLibraryOpen(open, libraryInsertAt)}
         onAddCatalogNode={(spec) => addCatalogNode(spec)}
         artifactEditor={canvas.artifactEditor.session}
         onArtifactEditorSaved={canvas.artifactEditor.onSaved}
@@ -2597,13 +2510,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         selectionLinks={selectionLinks}
         livePreviewTarget={canvas.livePreview.target}
         onCloseLivePreview={canvas.livePreview.close}
-        folderDrop={pendingFolderDrop?.drop ?? null}
         onPlaceFolderDropGroups={canvas.placeFolderDropGroups}
-        onCloseFolderDrop={() => setPendingFolderDrop(null)}
-        pendingConnectionRoute={pendingConnectionRoute}
         onUpdateEdge={canvas.updateEdge}
         onAddWorkflowEdge={canvas.addWorkflowEdge}
-        onCloseConnectionRoute={() => setPendingConnectionRoute(null)}
       />
     </WorkbenchLayout>
   );

@@ -158,21 +158,36 @@ export function useWorkbenchPanel(): WorkbenchPanelState {
     readView,
     (): PanelView => DEFAULT_PANEL_VIEW,
   );
-  const storedWidth = React.useSyncExternalStore(
-    subscribe,
-    readStoredWidth,
-    () => null,
-  );
-  const viewportWidth = React.useSyncExternalStore(
-    subscribeViewport,
-    readViewportWidth,
-    () => 1440,
-  );
-
   const open = docked ? dockedOpen : slidOpen;
-  const width = docked
-    ? dockedPanelWidth(storedWidth, viewportWidth)
-    : PANEL_OVERLAY_WIDTH;
+
+  // One derived snapshot instead of raw `storedWidth` + `viewportWidth`:
+  // `setWidth` still notifies through the store, and the viewport is listened
+  // to only while docked (an overlay is always PANEL_OVERLAY_WIDTH, so it
+  // needs no resize listener at all). `useSyncExternalStore` compares the
+  // snapshot with `Object.is`, so a resize that leaves `dockedPanelWidth`
+  // unchanged — same tier, no clamping boundary crossed — rerenders nothing.
+  const subscribeWidth = React.useCallback(
+    (listener: () => void): (() => void) => {
+      const unsubscribeStore = subscribe(listener);
+      if (!docked) return unsubscribeStore;
+      const unsubscribeViewport = subscribeViewport(listener);
+      return () => {
+        unsubscribeStore();
+        unsubscribeViewport();
+      };
+    },
+    [docked],
+  );
+  const readWidth = React.useCallback(
+    (): number =>
+      docked
+        ? dockedPanelWidth(readStoredWidth(), readViewportWidth())
+        : PANEL_OVERLAY_WIDTH,
+    [docked],
+  );
+  const width = React.useSyncExternalStore(subscribeWidth, readWidth, () =>
+    docked ? dockedPanelWidth(null, 1440) : PANEL_OVERLAY_WIDTH,
+  );
 
   // Before paint, so the canvas edge starts moving in the same frame as the
   // panel it makes room for.

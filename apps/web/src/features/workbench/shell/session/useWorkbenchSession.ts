@@ -62,7 +62,7 @@ import {
   workbenchPermissions,
   type ProjectCatalog,
 } from "./session-model";
-import { useShellUi } from "./useShellUi";
+import { useShellUiStore } from "./useShellUiStore";
 
 export interface WorkbenchSessionInput {
   readonly workspaceId: string;
@@ -179,10 +179,18 @@ export function useWorkbenchSession({
       annotations: [],
       views: [],
     });
-  const shellUi = useShellUi<ContextualDiscoverySession, CanvasMenuRequest>({
+  const shellUiStore = useShellUiStore<
+    ContextualDiscoverySession,
+    CanvasMenuRequest
+  >({
     onCloseGridPanel: closeGridPanel,
   });
-  const resetShellUiForProject = shellUi.resetForProject;
+  const {
+    resetForProject: resetShellUiForProject,
+    onAuthoringBatchApplied,
+    setPendingConnectionRoute,
+    setLibraryOpen,
+  } = shellUiStore.actions;
   React.useLayoutEffect(() => {
     resetShellUiForProject();
   }, [projectId, resetShellUiForProject, workspaceId]);
@@ -193,7 +201,7 @@ export function useWorkbenchSession({
     roomCommandSyncRef,
     setArtifactViewers,
     setRunError,
-    onBatchApplied: shellUi.onAuthoringBatchApplied,
+    onBatchApplied: onAuthoringBatchApplied,
   });
   const {
     authoredDocument,
@@ -211,7 +219,6 @@ export function useWorkbenchSession({
     applyAuthoringCommands,
     requestCanvasRefit,
   } = authoring;
-  const { setPendingConnectionRoute, setLibraryOpen } = shellUi;
 
   const graphSemantics = React.useMemo(
     () => (registry ? resolveGraphSemantics(authoredDocument, registry) : null),
@@ -591,7 +598,7 @@ export function useWorkbenchSession({
     closeGridPanel,
     // The document, its hydrated nodes and the artifact-card layer.
     authoring,
-    shellUi,
+    shellUiStore,
     graphSemantics,
     nodes,
     edges,
