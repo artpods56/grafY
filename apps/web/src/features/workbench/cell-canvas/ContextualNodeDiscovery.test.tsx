@@ -33,7 +33,11 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
 import { skeletonFitsOnCanvas } from "./discovery-slot";
-import { discoveryValuesForPort, newValueForPort } from "./discovery-values";
+import {
+  discoveryValuesForPort,
+  filterDiscoveryValues,
+  newValueForPort,
+} from "./discovery-values";
 import {
   CellContextualNodeDiscovery,
   discoveryPopupPosition,
@@ -885,18 +889,34 @@ describe("CellContextualNodeDiscovery: values for an input", () => {
     ).toBe("New Number");
   });
 
-  it("offers a new Answer format for an input that takes one", () => {
-    expect(
-      newValueForPort(port("json_schema", "input", "json.schema"), [
+  it("offers a new Answer format, blank or from a starter, for an input that takes one", () => {
+    const values = discoveryValuesForPort({
+      port: port("json_schema", "input", "json.schema"),
+      libraryItems: [],
+      bindings: {},
+      conversions: [],
+      catalog: [
         {
           key: { id: "json.schema", schema_version: 1 },
           title: "Answer format",
         },
-      ]),
-    ).toMatchObject({
+      ],
+    });
+    expect(values.create).toMatchObject({
       label: "New Answer format",
       artifactType: { id: "json.schema", schema_version: 1 },
     });
+    expect(
+      filterDiscoveryValues(values, "").map((option) => option.label),
+    ).toEqual(["New Answer format", "Named entities", "Document with lists"]);
+    expect(
+      filterDiscoveryValues(values, "entities").map((option) => option.label),
+    ).toEqual(["Named entities"]);
+  });
+
+  it("offers no starter for a typed value", () => {
+    const catalog = scalarRegistry();
+    expect(valueSession(catalog).values?.starters).toEqual([]);
   });
 
   it("lists the Library artifacts the port takes, exact ones before converted, and filters them", async () => {

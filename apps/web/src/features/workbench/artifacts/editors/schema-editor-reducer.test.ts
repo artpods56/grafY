@@ -277,7 +277,7 @@ describe("schema fields", () => {
     ).toEqual([
       ["reference", "Thing", 0],
       ["status", "2 choices", 0],
-      ["customers", "list of object", 0],
+      ["customers", "list of records", 0],
       ["email", "email or null", 1],
       "Extra fields allowed",
     ]);

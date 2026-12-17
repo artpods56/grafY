@@ -2,8 +2,6 @@
 
 import * as React from "react";
 
-import { useMediaQuery } from "@/hooks/use-media-query";
-
 import { ArtifactEditorActions } from "./editor-actions";
 import {
   initialSchemaEditorState,
@@ -27,7 +25,6 @@ export function SchemaArtifactEditor({
   const [state, setState] = React.useState(() =>
     initialSchemaEditorState(baseline, true),
   );
-  const roomy = useMediaQuery("(min-width: 620px)");
   const value = schemaEditorValue(state);
   const save = () => {
     if (!saving && value !== null) void onSave({ ...initialPayload, value });
@@ -45,7 +42,6 @@ export function SchemaArtifactEditor({
     >
       <SchemaFieldEditor
         density="page"
-        layout={roomy ? "roomy" : "compact"}
         state={state}
         disabled={saving}
         dispatch={(action: SchemaEditorAction) =>

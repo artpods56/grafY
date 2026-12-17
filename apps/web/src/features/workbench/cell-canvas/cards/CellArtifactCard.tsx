@@ -2376,7 +2376,6 @@ function ArtifactPreview({
             artifact={artifact}
             workspaceId={workspaceId}
             plateHeight={height}
-            contentWidth={card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2}
             selected={selected}
             focused={focused}
             hasOutputPort={card.ports.some(

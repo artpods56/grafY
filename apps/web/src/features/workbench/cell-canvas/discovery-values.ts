@@ -25,6 +25,7 @@ import {
   formatArtifactTypeTooltip,
   type ArtifactTypeCatalog,
 } from "../artifacts/artifact-type-label";
+import { SCHEMA_STARTERS } from "../artifacts/editors/schema-starters";
 import { artifactDropGroups } from "../artifacts/side-panel/library-drag";
 import { libraryFileDisplayName } from "../artifacts/side-panel/library-tree";
 
@@ -52,6 +53,16 @@ export interface DiscoveryNewValue {
   readonly title: string;
 }
 
+/** A new artifact that is already filled in, as a place to start from. */
+export interface DiscoveryStarterValue {
+  readonly kind: "starter";
+  readonly key: string;
+  readonly artifactType: ArtifactTypeKey;
+  readonly label: string;
+  readonly title: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
 /** A Library artifact the port accepts. */
 export interface DiscoveryLibraryValue {
   readonly kind: "library";
@@ -66,16 +77,19 @@ export interface DiscoveryLibraryValue {
   readonly value: ArtifactDropValue;
 }
 
-export type DiscoveryValueOption = DiscoveryNewValue | DiscoveryLibraryValue;
+export type DiscoveryValueOption =
+  DiscoveryNewValue | DiscoveryStarterValue | DiscoveryLibraryValue;
 
 /** What a wire dropped from one input port may take besides a node. */
 export interface DiscoveryValues {
   readonly create: DiscoveryNewValue | null;
+  readonly starters: readonly DiscoveryStarterValue[];
   readonly library: readonly DiscoveryLibraryValue[];
 }
 
 export const NO_DISCOVERY_VALUES: DiscoveryValues = {
   create: null,
+  starters: [],
   library: [],
 };
 
@@ -117,6 +131,22 @@ export function newValueForPort(
     label: `New ${formatArtifactTypeLabel(type, catalog)}`,
     title: `A new ${formatArtifactTypeTooltip(type)}, wired into this input`,
   };
+}
+
+/** The ready-made formats a port that takes a new Answer format can start from. */
+function startersForNewValue(
+  create: DiscoveryNewValue | null,
+): DiscoveryStarterValue[] {
+  if (!create || artifactTypeKey(create.artifactType) !== "json.schema@1")
+    return [];
+  return SCHEMA_STARTERS.map((starter) => ({
+    kind: "starter",
+    key: `value:starter:${starter.id}`,
+    artifactType: create.artifactType,
+    label: starter.label,
+    title: "A ready-made Answer format you can change, wired into this input",
+    payload: { value: starter.schemaText },
+  }));
 }
 
 /**
@@ -175,8 +205,10 @@ export function discoveryValuesForPort(options: {
   catalog: ArtifactTypeCatalog;
 }): DiscoveryValues {
   const { port, libraryItems, bindings, conversions, catalog } = options;
+  const create = newValueForPort(port, catalog);
   return {
-    create: newValueForPort(port, catalog),
+    create,
+    starters: startersForNewValue(create),
     library: libraryValuesForPort(
       libraryItems,
       port,
@@ -200,6 +232,9 @@ export function filterDiscoveryValues(
   const options: DiscoveryValueOption[] = [];
   if (values.create && matches(`${values.create.label} create value`)) {
     options.push(values.create);
+  }
+  for (const option of values.starters) {
+    if (matches(`${option.label} create answer format`)) options.push(option);
   }
   for (const option of values.library) {
     if (matches(`${option.label} ${option.typeLabel} library`)) {

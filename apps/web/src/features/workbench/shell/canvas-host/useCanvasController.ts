@@ -456,6 +456,14 @@ export function useCanvasController({
     visibleCanvasPoint,
   });
 
+  const discoveryObstacles = React.useMemo(
+    () =>
+      cellScene?.graph.cards.filter(
+        (card) => !isAnnotationCard(card.id, cellScene.surfaceById),
+      ),
+    [cellScene],
+  );
+
   const {
     handleConnectionDrop,
     pickDiscoveryValue,
@@ -476,6 +484,7 @@ export function useCanvasController({
     edgesRef,
     authoredDocumentRef,
     activeArtifactViewers: artifactViewers,
+    cards: discoveryObstacles,
     libraryItemsByArtifactId,
     canvasTargetRef,
     contextualDiscovery,
@@ -537,14 +546,6 @@ export function useCanvasController({
       });
     },
     [openGraphId, projectId, workspaceId],
-  );
-
-  const discoveryObstacles = React.useMemo(
-    () =>
-      cellScene?.graph.cards.filter(
-        (card) => !isAnnotationCard(card.id, cellScene.surfaceById),
-      ),
-    [cellScene],
   );
 
   const { openNodeSwap, swapNode } = useCanvasNodeSwap({

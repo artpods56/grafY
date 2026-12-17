@@ -15,6 +15,24 @@ export type SchemaFieldTypeChoice =
   | "list:choice"
   | "list:object";
 
+/** Every type a field can have, in the order the type menu lists them. */
+export const SCHEMA_TYPE_LABELS: Readonly<
+  Record<SchemaFieldTypeChoice, string>
+> = {
+  string: "Text",
+  integer: "Whole number",
+  number: "Number",
+  boolean: "Yes or no",
+  choice: "Choice",
+  object: "Record",
+  "list:string": "List of text",
+  "list:integer": "List of whole numbers",
+  "list:number": "List of numbers",
+  "list:boolean": "List of yes or no",
+  "list:choice": "List of choices",
+  "list:object": "List of records",
+};
+
 export type SchemaFieldDraft = {
   id: string;
   name: string;
@@ -809,10 +827,24 @@ export function schemaSummaryRows(text: string): readonly SchemaSummaryRow[] {
   return rows;
 }
 
+function plainTypeName(type: SchemaFieldTypeChoice): string {
+  return SCHEMA_TYPE_LABELS[type].toLowerCase();
+}
+
+function describeList(items: SchemaObject): string {
+  const described = describeType(items);
+  const { base, nullable } = schemaTypeParts(items.type);
+  const plain = isSchemaScalar(base) || base === "object" ? base : null;
+  return plain && !nullable && described === plainTypeName(plain)
+    ? plainTypeName(`list:${plain}`)
+    : `list of ${described}`;
+}
+
 function describeType(schema: SchemaObject): string {
   const { base, nullable } = schemaTypeParts(schema.type);
-  let label =
-    base === "string" ? "text" : typeof base === "string" ? base : "any";
+  let label = "any";
+  if (isSchemaScalar(base) || base === "object") label = plainTypeName(base);
+  else if (typeof base === "string") label = base;
   if (typeof schema.$ref === "string") {
     label = schema.$ref.split("/").pop() || schema.$ref;
   } else if (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf)) {
@@ -826,9 +858,7 @@ function describeType(schema: SchemaObject): string {
   } else if (typeof schema.format === "string") {
     label = schema.format;
   } else if (base === "array") {
-    label = isSchemaRecord(schema.items)
-      ? `list of ${describeType(schema.items)}`
-      : "list";
+    label = isSchemaRecord(schema.items) ? describeList(schema.items) : "list";
   }
   return nullable ? `${label} or null` : label;
 }

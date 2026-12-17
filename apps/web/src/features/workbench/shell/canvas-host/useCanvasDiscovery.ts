@@ -14,7 +14,6 @@ import {
 
 import {
   cardArtifactRefs,
-  DEFAULT_ARTIFACT_CARD_WIDTH,
   type ArtifactCardValue,
 } from "../../artifacts/artifact-card";
 import {
@@ -72,6 +71,7 @@ import {
   cellToWorldOrigin,
   type CellRect,
 } from "../../cell-canvas/cell-model";
+import { nearestFreeRect } from "../../cell-canvas/discovery-slot";
 import {
   discoveryValuesForPort,
   type DiscoveryValueOption,
@@ -81,6 +81,10 @@ import {
   type CanvasPlacementTarget,
 } from "../initiatingGraphPlacement";
 import type { WireDropEngineConnect } from "../use-service-engine-prompt";
+import { artifactCardFootprint } from "../workbench-artifact-cards";
+
+/** A new Answer format opens on its field editor, which needs room for a few lines. */
+const NEW_ANSWER_FORMAT_LAYOUT = { width: 350, bodyHeight: 250 };
 
 export interface UseCanvasDiscoveryInput {
   workspaceId: string;
@@ -95,6 +99,8 @@ export interface UseCanvasDiscoveryInput {
   edgesRef: React.RefObject<WorkflowEdge[]>;
   authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   activeArtifactViewers: ArtifactViewerCanvasState;
+  /** The cards a new one must not land on. */
+  cards: readonly CellRect[] | undefined;
   libraryItemsByArtifactId: ReadonlyMap<string, PlacedLibraryItem>;
   canvasTargetRef: React.RefObject<CanvasPlacementTarget | null>;
   contextualDiscovery: ContextualDiscoverySession | null;
@@ -231,6 +237,7 @@ export function useCanvasDiscovery({
   edgesRef,
   authoredDocumentRef,
   activeArtifactViewers,
+  cards,
   libraryItemsByArtifactId,
   canvasTargetRef,
   contextualDiscovery,
@@ -335,16 +342,12 @@ export function useCanvasDiscovery({
         portName: endpoint.portName,
         plugId: endpoint.plugId ?? null,
       };
-      const slotOrigin = cellToWorldOrigin(session.slot.col, session.slot.row);
-      const position = {
-        x:
-          slotOrigin.x +
-          session.slot.widthCells * CELL_SIZE -
-          DEFAULT_ARTIFACT_CARD_WIDTH,
-        y: slotOrigin.y,
-      };
+      const { slot } = session;
       closeContextualDiscovery();
-      const place = (value: Parameters<typeof artifactDropPayload>[0]) => {
+      const place = (
+        value: Parameters<typeof artifactDropPayload>[0],
+        layout: ArtifactViewerNode["data"]["layout"] = null,
+      ) => {
         const node = nodesRef.current.find(
           (candidate) => candidate.id === target.nodeId,
         );
@@ -365,7 +368,25 @@ export function useCanvasDiscovery({
           );
           return null;
         }
-        const cardId = addArtifactCard(value, position);
+        const footprint = artifactCardFootprint({
+          data: { artifactRef: value, layout, mode: null },
+        });
+        const widthCells = footprint.width / CELL_SIZE;
+        // The card's right edge keeps the slot's, so the wire stays short.
+        const spot = nearestFreeRect(
+          {
+            col: slot.col + slot.widthCells - widthCells,
+            row: slot.row,
+            widthCells,
+            heightCells: footprint.height / CELL_SIZE,
+          },
+          cards ?? [],
+        );
+        const cardId = addArtifactCard(
+          value,
+          cellToWorldOrigin(spot.col, spot.row),
+          layout,
+        );
         if (!cardId) return null;
         const commands = artifactDropCommands(
           payload,
@@ -398,7 +419,10 @@ export function useCanvasDiscovery({
       void createArtifact(workspaceId, {
         artifact_type: id,
         schema_version,
-        payload: getDefaultPayloadForType(id, schema_version),
+        payload:
+          option.kind === "starter"
+            ? option.payload
+            : getDefaultPayloadForType(id, schema_version),
       })
         .then((created) => {
           if (
@@ -424,7 +448,10 @@ export function useCanvasDiscovery({
           }
           // A new value is empty: what it needs next is to be written. A card
           // opened while this one was being created keeps its editor.
-          const cardId = place(createdArtifactToRef(created));
+          const cardId = place(
+            createdArtifactToRef(created),
+            id === "json.schema" ? NEW_ANSWER_FORMAT_LAYOUT : null,
+          );
           if (cardId) setInlineEditingCardId((current) => current ?? cardId);
         })
         .catch((error: unknown) =>
@@ -440,6 +467,7 @@ export function useCanvasDiscovery({
       applyAuthoringCommands,
       authoredDocumentRef,
       canvasTargetRef,
+      cards,
       clearRunError,
       closeContextualDiscovery,
       contextualDiscovery,
