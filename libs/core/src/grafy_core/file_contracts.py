@@ -138,7 +138,7 @@ TXT_FILE = ArtifactTypeSpec(
     bundle=ArtifactBundleContract(format="binary-file", version=1),
     key=ArtifactTypeKey("file.txt", 1),
     title="Text file",
-    extensions=("txt",),
+    extensions=("txt", "md"),
     preview_kind=ArtifactPreviewKind.TEXT,
 )
 

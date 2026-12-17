@@ -66,6 +66,75 @@ describe("workflowCanvasEdges", () => {
       conversionTitles: ["PDF to text", "text.trim@2"],
     });
   });
+
+  it("does not duplicate choices when a persisted wire uses markdown_to_text", () => {
+    const markdownType = { id: "text.markdown", schema_version: 1 };
+    const textType = { id: "scalar.text", schema_version: 1 };
+    const types = [
+      {
+        key: markdownType,
+        field_projections: [
+          {
+            path: ["markdown"],
+            target_artifact_type: textType,
+            title: "Markdown",
+          },
+        ],
+      },
+      { key: textType, field_projections: [] },
+    ] as unknown as ArtifactTypes;
+    const conversions = [
+      {
+        key: { id: "builtin.text.markdown_to_text", version: 1 },
+        title: "As text",
+        source_artifact_type: markdownType,
+        target_artifact_type: textType,
+      },
+    ] as unknown as ArtifactConversions;
+    const semantics = {
+      nodes: new Map([
+        ["a", { artifactTypeBindings: {} }],
+        ["b", { artifactTypeBindings: {} }],
+      ]),
+      edges: new Map([
+        [
+          "edge-1",
+          {
+            sourcePort: {
+              name: "markdown",
+              direction: "output",
+              shape: "one",
+              artifact_type: markdownType,
+            },
+            targetPort: {
+              name: "config.instructions",
+              direction: "input",
+              shape: "one",
+              artifact_type: textType,
+            },
+            allowedCollectionModes: ["direct"],
+          },
+        ],
+      ]),
+    } as unknown as Parameters<typeof workflowCanvasEdges>[1];
+
+    const [edge] = workflowCanvasEdges(
+      [
+        workflowEdge({
+          conversionPath: [{ id: "builtin.text.markdown_to_text", version: 1 }],
+        }),
+      ],
+      semantics,
+      types,
+      conversions,
+    );
+
+    expect(edge?.data?.routeOptions).toHaveLength(1);
+    expect(edge?.data?.routeOptions?.[0]).toMatchObject({
+      conversionPath: [{ id: "builtin.text.markdown_to_text", version: 1 }],
+    });
+    expect(edge?.data?.routeOptions?.[0]?.projection).toBeUndefined();
+  });
 });
 
 const tableType = { id: "table.rows", schema_version: 1 };

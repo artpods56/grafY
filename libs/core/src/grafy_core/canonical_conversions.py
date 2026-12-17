@@ -15,10 +15,12 @@ from PIL import Image
 from grafy_core.artifact_contracts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
+    MARKDOWN,
     NUMBER_VALUE,
     TEXT_VALUE,
     BooleanValuePayload,
     IntegerValuePayload,
+    MarkdownValue,
     NumberValuePayload,
     TextValuePayload,
 )
@@ -35,7 +37,11 @@ from grafy_core.documents import (
     TxtFile,
     WebpFile,
 )
-from grafy_core.runtime.artifact_values import Artifact, scalar_artifact
+from grafy_core.runtime.artifact_values import (
+    Artifact,
+    inline_model_artifact,
+    scalar_artifact,
+)
 
 
 type CanonicalArtifactConversionMap = Mapping[
@@ -49,6 +55,7 @@ _INTEGER = scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload)
 _TEXT = scalar_artifact(TEXT_VALUE, str, TextValuePayload)
 _NUMBER = scalar_artifact(NUMBER_VALUE, float, NumberValuePayload)
 _BOOLEAN = scalar_artifact(BOOLEAN_VALUE, bool, BooleanValuePayload)
+_MARKDOWN = inline_model_artifact(MARKDOWN, MarkdownValue)
 
 
 def _file_declaration[T: File](value_type: type[T]) -> Artifact[T]:
@@ -119,6 +126,22 @@ BOOLEAN_TO_TEXT: Final = Conversion(
     source=_BOOLEAN,
     target=_TEXT,
     convert=_boolean_to_text,
+)
+
+
+async def _markdown_to_text(value: MarkdownValue) -> str:
+    # The Markdown source passes through byte for byte: no stripping, no
+    # rendering. Images attached to the artifact are not part of this value.
+    return value.markdown
+
+
+MARKDOWN_TO_TEXT: Final = Conversion(
+    id="builtin.text.markdown_to_text",
+    version=1,
+    title="As text",
+    source=_MARKDOWN,
+    target=_TEXT,
+    convert=_markdown_to_text,
 )
 
 
@@ -225,6 +248,7 @@ CANONICAL_ARTIFACT_CONVERSIONS: Final = (
     INTEGER_TO_NUMBER,
     NUMBER_TO_TEXT,
     BOOLEAN_TO_TEXT,
+    MARKDOWN_TO_TEXT,
     TEXT_FILE_TO_TEXT,
     PNG_FILE_TO_RASTER,
     JPEG_FILE_TO_RASTER,
@@ -261,6 +285,7 @@ __all__ = [
     "BOOLEAN_TO_TEXT",
     "INTEGER_TO_NUMBER",
     "INTEGER_TO_TEXT",
+    "MARKDOWN_TO_TEXT",
     "NUMBER_TO_TEXT",
     "TEXT_FILE_TO_TEXT",
 ]

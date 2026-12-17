@@ -8,9 +8,11 @@ import pytest
 from grafy_core.artifact_contracts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
+    MARKDOWN,
     NUMBER_VALUE,
     TEXT_VALUE,
     IntegerValuePayload,
+    MarkdownValue,
     TextValuePayload,
 )
 from grafy_core.canonical_conversions import (
@@ -19,6 +21,7 @@ from grafy_core.canonical_conversions import (
     CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY,
     INTEGER_TO_NUMBER,
     INTEGER_TO_TEXT,
+    MARKDOWN_TO_TEXT,
     NUMBER_TO_TEXT,
     PNG_FILE_TO_RASTER,
     JPEG_FILE_TO_RASTER,
@@ -47,6 +50,7 @@ def test_integer_to_text_is_an_exact_deployment_owned_conversion() -> None:
         INTEGER_TO_NUMBER,
         NUMBER_TO_TEXT,
         BOOLEAN_TO_TEXT,
+        MARKDOWN_TO_TEXT,
         TEXT_FILE_TO_TEXT,
         PNG_FILE_TO_RASTER,
         JPEG_FILE_TO_RASTER,
@@ -109,6 +113,21 @@ async def test_boolean_to_text_writes_json_words() -> None:
     assert BOOLEAN_TO_TEXT.source.value_type is bool
     assert await BOOLEAN_TO_TEXT.convert(True) == "true"
     assert await BOOLEAN_TO_TEXT.convert(False) == "false"
+
+
+@pytest.mark.asyncio
+async def test_markdown_to_text_hands_the_source_through() -> None:
+    assert MARKDOWN_TO_TEXT.id == "builtin.text.markdown_to_text"
+    assert MARKDOWN_TO_TEXT.version == 1
+    assert MARKDOWN_TO_TEXT.title == "As text"
+    assert MARKDOWN_TO_TEXT.source.spec.key == MARKDOWN.key
+    assert MARKDOWN_TO_TEXT.target.spec.key == TEXT_VALUE.key
+    assert MARKDOWN_TO_TEXT.source.value_type is MarkdownValue
+    assert MARKDOWN_TO_TEXT.target.value_type is str
+
+    source = "  # héllo wörld — ünïcode\n\n  trailing lines kept\n\n  "
+    assert await MARKDOWN_TO_TEXT.convert(MarkdownValue(markdown=source)) == source
+    assert await MARKDOWN_TO_TEXT.convert(MarkdownValue(markdown="")) == ""
 
 
 @pytest.mark.asyncio

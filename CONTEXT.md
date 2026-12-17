@@ -464,6 +464,11 @@ they need no node; corrupt or mismatched bytes fail the conversion step.
 Formats with parsing options, such as CSV or Excel tables, still go through a
 visible import node.
 
+`text.markdown@1` to `scalar.text@1` is the source text of the Markdown, byte
+for byte; attached images are left out. The `markdown` field of the same value
+delivers the same text, so a wire offers the field and never the conversion
+beside it. An uploaded `.md` file is a `file.txt@1`.
+
 ### Artifact conversion path
 
 A bounded, ordered sequence of exact conversion keys stored on one edge. The

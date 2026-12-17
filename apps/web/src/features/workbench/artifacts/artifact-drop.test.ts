@@ -263,6 +263,26 @@ describe("artifact drop acceptance", () => {
     ).toBeNull();
   });
 
+  it("accepts a markdown card on a text input with the markdown_to_text conversion", () => {
+    expect(
+      resolveArtifactDrop(
+        { value: ref("text.markdown"), shape: "one" },
+        port({ artifact_type: { id: "scalar.text", schema_version: 1 } }),
+        {},
+        [
+          conversion(
+            "builtin.text.markdown_to_text",
+            "text.markdown",
+            "scalar.text",
+          ),
+        ],
+      ),
+    ).toEqual({
+      conversionPath: [{ id: "builtin.text.markdown_to_text", version: 1 }],
+      collectionMode: "direct",
+    });
+  });
+
   it("refuses when only a projection could reach the port", () => {
     // A projection is a titled choice among several nested fields, and a drop
     // is a single gesture, so the resolver never sees projections at all.

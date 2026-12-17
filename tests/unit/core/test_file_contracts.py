@@ -34,6 +34,7 @@ def test_builtin_table_maps_every_claim_to_its_format_type() -> None:
     assert table["geojson"] == ArtifactTypeKey("file.geojson", 1)
     assert table["tif"] == ArtifactTypeKey("file.tiff", 1)
     assert table["jpeg"] == ArtifactTypeKey("file.jpeg", 1)
+    assert table["md"] == ArtifactTypeKey("file.txt", 1)
     assert "blob" not in table
 
 
