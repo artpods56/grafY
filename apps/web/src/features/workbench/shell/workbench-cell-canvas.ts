@@ -47,6 +47,7 @@ import {
   resolvedPortArtifactType,
   workflowNodeIsSupported,
   type GraphConnection,
+  type NodeExecution,
   type WorkflowEdge,
   type WorkflowNode,
   type WorkflowNodeConfig,
@@ -554,30 +555,24 @@ function singleTiffConsumer(
   return [...targets][0] ?? null;
 }
 
-/**
- * The scan a node's `tiff` input is fed by: the card origin first, then — when
- * an upstream node (e.g. `Preprocess image`) feeds the port directly — the
- * artifact that node's output produced in its last run. Either may be a
- * `file.tiff@1` or an `image.virtual_raster@1`.
- */
-function fedTiffRef(
+/** A single materialized input from a card origin or a successful upstream run. */
+function singleInputRef(
+  port: string,
   producerId: string,
   nodesById: ReadonlyMap<string, WorkflowNode>,
   document: AuthoredGraphDocument,
-  registry: NodeRegistry,
 ): ArtifactRef | null {
   const origin = document.origins.find(
-    (item) => item.to_node === producerId && item.to_port === "tiff",
+    (item) => item.to_node === producerId && item.to_port === port,
   );
   if (origin) {
     const fed = cardArtifactRefs(origin.value);
-    const lead = fed.length === 1 ? fed[0] : undefined;
-    return lead && isTiffRef(lead, registry) ? lead : null;
+    return fed.length === 1 ? (fed[0] ?? null) : null;
   }
   const edge = document.edges.find(
     (item) =>
       item.to_node === producerId &&
-      item.to_port === "tiff" &&
+      item.to_port === port &&
       item.enabled !== false,
   );
   if (!edge) return null;
@@ -588,8 +583,23 @@ function fedTiffRef(
       ? run.outputs.find((candidate) => candidate.port === edge.from_port)
       : undefined;
   const fed = output ? cardArtifactRefs(output.value) : [];
-  const lead = fed.length === 1 ? fed[0] : undefined;
-  return lead && isTiffRef(lead, registry) ? lead : null;
+  return fed.length === 1 ? (fed[0] ?? null) : null;
+}
+
+/** What a card with no result says about its producer's last run. */
+function waitingProducerState(
+  execution: NodeExecution | undefined,
+): "working" | "failed" | undefined {
+  switch (execution?.status) {
+    case "queued":
+    case "running":
+    case "cancelling":
+      return "working";
+    case "failed":
+      return "failed";
+    default:
+      return undefined;
+  }
 }
 
 function linkedTiffWindow(
@@ -617,8 +627,8 @@ function linkedTiffWindow(
   if (!producer) return undefined;
   const selection = tiffSelectionFor(producer, onOperatorConfigChange);
   if (!selection) return undefined;
-  const lead = fedTiffRef(producerId, nodesById, document, registry);
-  if (!lead) return undefined;
+  const lead = singleInputRef("tiff", producerId, nodesById, document);
+  if (!lead || !isTiffRef(lead, registry)) return undefined;
   return {
     artifactId: lead.artifact_id,
     artifactType: lead.artifact_type,
@@ -1005,9 +1015,24 @@ export function buildWorkbenchCellScene({
             onOperatorConfigChange,
           )
         : undefined;
+      const recognized = key.id === "ocr.tiff_recognized_text";
+      const regions =
+        recognized && producer && !linkedWindow
+          ? singleInputRef("regions", producer.id, nodesById, document)
+          : null;
+      const producerState = waitingProducerState(producer?.data.execution);
       viewerTiffTexts?.set(cardId, {
         url: null,
-        recognized: key.id === "ocr.tiff_recognized_text",
+        recognized,
+        ...(producerState ? { producerState } : {}),
+        ...(regions?.artifact_type === "ocr.tiff_text_regions"
+          ? {
+              inputRegionsUrl: artifactInlineContentUrl(
+                workspaceId,
+                regions.artifact_id,
+              ),
+            }
+          : {}),
         ...(linkedWindow ? { linkedWindow } : {}),
       });
       if (!linkedWindow) return;

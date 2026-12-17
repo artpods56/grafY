@@ -168,6 +168,7 @@ const stubSelectionLinks: SelectionLinksContextValue = {
   interactionFor: () => undefined,
   menuItemsFor: () => [],
   lines: [],
+  liveCardIds: new Set(),
 };
 
 const stubGraphMenu = {

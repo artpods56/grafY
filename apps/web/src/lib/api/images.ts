@@ -12,7 +12,7 @@ export function imagePath(workspaceId: string, artifactId: string): string {
   return `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/image`;
 }
 
-export function getImageInfo(path: string, page: number, signal: AbortSignal) {
+export function getImageInfo(path: string, page: number, signal?: AbortSignal) {
   return request<ImageInfo>("GET", `${path}/info?page=${page}`, { signal });
 }
 

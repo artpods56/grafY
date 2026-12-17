@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import {
   createArtifact,
@@ -122,7 +122,7 @@ function overlayPayload(payload: unknown) {
   };
 }
 
-async function fetchOverlay(url: string) {
+async function fetchTiffTextOverlay(url: string) {
   const response = await fetch(url, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
@@ -133,6 +133,26 @@ async function fetchOverlay(url: string) {
   if (!rawPayload || !overlay) throw new Error("Invalid text regions.");
   return { url, rawPayload, overlay };
 }
+
+/**
+ * A TIFF-text result read for drawing: its scan, window and region outlines.
+ * A canvas card's settled picture and its live viewer read through this one
+ * key, so a card that goes live reuses what it already fetched. A null url
+ * reads nothing and keeps the last result, so the picture holds while the
+ * next one is on its way. With `fetch` off (an offscreen card) it requests
+ * nothing and returns only what is already cached.
+ */
+export function useTiffTextOverlay(url: string | null, fetch = true) {
+  const { cache } = useSWRConfig();
+  const { data, error } = useSWR(fetch ? url : null, fetchTiffTextOverlay, {
+    keepPreviousData: true,
+  });
+  if (data !== undefined || fetch || url === null) return { data, error };
+  const cached: TiffTextOverlayRead | undefined = cache.get(url)?.data;
+  return { data: cached, error };
+}
+
+type TiffTextOverlayRead = Awaited<ReturnType<typeof fetchTiffTextOverlay>>;
 
 /**
  * The scan a set of regions is shown against, as a call argument: the
@@ -171,6 +191,8 @@ export function TiffTextArtifact({
   height,
   linkedWindow,
   recognized = false,
+  overview = false,
+  inputNotice,
   onSize,
   artifactRef,
   editing = false,
@@ -196,6 +218,12 @@ export function TiffTextArtifact({
     selection: TiffWindowSelection;
   };
   recognized?: boolean;
+  overview?: boolean;
+  /**
+   * Set when `url` is the producer's input regions, shown while it has no
+   * recognized result of its own: says what is shown and why.
+   */
+  inputNotice?: string;
   /** The linked scan's pixel size, once its tile pyramid describes it. */
   onSize?: (width: number, height: number) => void;
   artifactRef?: ArtifactRef;
@@ -217,7 +245,7 @@ export function TiffTextArtifact({
 }) {
   // The previous result keeps the scan, and so the zoom and pan, while the next
   // one is on its way.
-  const { data, error } = useSWR(url, fetchOverlay, { keepPreviousData: true });
+  const { data, error } = useTiffTextOverlay(url);
   // A live tool's merge asked for while the editor is not open yet: the pane is
   // still reading the artifact it runs on, so the action waits for `start`.
   const pendingEdit = useRef<readonly TiffTextRegionsEditorAction[]>([]);
@@ -305,6 +333,12 @@ export function TiffTextArtifact({
     (effectiveLinkedRef === null ||
       liveOverlay.sourceRef.artifact_id === effectiveLinkedRef.artifact_id ||
       liveOverlay.rasterRef?.artifact_id === effectiveLinkedRef.artifact_id);
+  const displayOverlay = useMemo(() => {
+    if (!overlayAttached || !liveOverlay) return undefined;
+    return overview || inputNotice !== undefined
+      ? { ...liveOverlay, overview, notice: inputNotice }
+      : liveOverlay;
+  }, [liveOverlay, overlayAttached, overview, inputNotice]);
   const attachedSourceRef = overlayAttached ? liveOverlay.sourceRef : null;
   const attachedRasterRef = overlayAttached ? liveOverlay.rasterRef : null;
   // Scope the Preprocessed/Original choice to the displayed artifact so
@@ -566,7 +600,11 @@ export function TiffTextArtifact({
         workspaceId={workspaceId}
         artifactId={artifactId}
         viewerKey={viewerKey}
-        name={recognized ? "Recognized text" : "Detected text"}
+        name={
+          recognized && inputNotice === undefined
+            ? "Recognized text"
+            : "Detected text"
+        }
         scanToggle={
           attachedRasterRef
             ? {
@@ -579,7 +617,7 @@ export function TiffTextArtifact({
               }
             : undefined
         }
-        overlay={overlayAttached ? liveOverlay : undefined}
+        overlay={displayOverlay}
         outdatedNotice={outdatedNotice}
         selection={activeSession ? undefined : linkedWindow?.selection}
         regionEditor={regionEditor}

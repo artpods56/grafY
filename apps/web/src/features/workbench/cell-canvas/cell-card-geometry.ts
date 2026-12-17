@@ -257,9 +257,9 @@ export function schemaInlineFits(
 
 /**
  * How far beyond the visible viewport a card still counts as near it, as a
- * share of the viewport's own world size: a live preview mounts one
- * half-screen before its card scrolls in and stays mounted one half-screen
- * after it leaves, so a pan does not flip viewers on and off at the edge.
+ * share of the viewport's own world size: a settled preview loads one
+ * half-screen before its card scrolls in and is kept one half-screen after
+ * it leaves, so a pan does not flip previews on and off at the edge.
  */
 export const CARD_CULL_MARGIN_RATIO = 0.5;
 
@@ -295,61 +295,59 @@ export function cardNearViewport(
 }
 
 /**
- * The smallest on-screen plate width a live viewer is worth mounting for.
- * Below it a map or scan plate is a tile in the crowd: its static preview
- * says as much as its live drawing would, so the viewer waits until the
- * person zooms in, holds or focuses the card. A default map plate (450px)
- * stays live down to two-thirds zoom; a default scan plate (250px) waits
- * for a deliberate zoom past 1.2 or a hold.
+ * How much of an artifact card's preview runs.
+ *
+ * - `offscreen`: outside the viewport and its margin. The plate keeps the
+ *   static picture it already has and fetches nothing new for it.
+ * - `settled`: on screen, or about to be, and not being worked on. It draws a
+ *   static picture of its real content (a thumbnail, a scan crop with its
+ *   regions, a map frame), so zooming and panning only scale pictures. The
+ *   wheel always zooms the canvas, and a press selects the card.
+ * - `live`: mounts the heavy viewer (OpenSeadragon, MapLibre) and takes the
+ *   wheel and presses itself.
  */
-export const LIVE_PREVIEW_MIN_SCREEN_WIDTH = 300;
+export type CardPreviewMode = "offscreen" | "settled" | "live";
 
 /**
- * Whether a card's plate is wide enough on screen, at this zoom, for its
- * live content to be worth reading.
+ * The reasons a card mounts its live viewer: a closed list, so a new feature
+ * either joins it on purpose or leaves cards settled. A run refreshing the
+ * card, a peer dragging it and a marquee of several cards are not on it: a
+ * settled plate shows a fresh result as a new picture.
  */
-export function cardLegibleAtZoom(
-  card: Pick<CellCardModel, "widthCells">,
-  zoom: number,
-): boolean {
-  return card.widthCells * CELL_SIZE * zoom >= LIVE_PREVIEW_MIN_SCREEN_WIDTH;
-}
-
-/** The ways a person can be acting on a card right now. */
-export interface CardLivePreviewEngagement {
-  /** Rendered as the focus view's held copy. */
+export interface CardPreviewEngagement {
+  /** Rendered as a reading-size copy. */
   focused: boolean;
-  /** Held by a click or a marquee: the person is acting on it. */
-  selected: boolean;
-  /** Being dragged right now. */
-  moving: boolean;
-  /** A remote peer is dragging it. */
-  remote: boolean;
+  /** The only card held, by a click rather than a marquee of several. */
+  soleSelected: boolean;
+  /** Its inline editor is open: unmounting would drop the session. */
+  editing: boolean;
+  /**
+   * A Selection Link needs its viewer: it shows or drives a live selection,
+   * or the open link editor reads its fields.
+   */
+  linked: boolean;
 }
 
 /**
- * Whether a card may mount its heavy live preview (an interactive map, a
- * tile-served scan). Engagement keeps it live whatever the geometry says;
- * otherwise it must sit inside the viewport's cull margin and be wide
- * enough on screen to be worth reading. Pure, so the whole rule stays
- * testable without a canvas.
+ * The preview mode a card is in. Pure, so the whole rule stays testable
+ * without a canvas. Before the canvas has measured itself nothing counts
+ * as on screen: the canvas measures in a layout effect, before its first
+ * paint, and a guess of "everything is visible" would fetch for every card.
  */
-export function cardLivePreview(
+export function cardPreviewMode(
   card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
-  engagement: CardLivePreviewEngagement,
+  engagement: CardPreviewEngagement,
   viewport: { x: number; y: number; zoom: number },
   viewSize: { width: number; height: number },
-): boolean {
+): CardPreviewMode {
   if (
     engagement.focused ||
-    engagement.selected ||
-    engagement.moving ||
-    engagement.remote
+    engagement.soleSelected ||
+    engagement.editing ||
+    engagement.linked
   ) {
-    return true;
+    return "live";
   }
-  return (
-    cardNearViewport(card, viewport, viewSize) &&
-    cardLegibleAtZoom(card, viewport.zoom)
-  );
+  if (viewSize.width <= 0 || viewSize.height <= 0) return "offscreen";
+  return cardNearViewport(card, viewport, viewSize) ? "settled" : "offscreen";
 }
