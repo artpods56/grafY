@@ -14,6 +14,8 @@ import {
 } from "../artifacts/editors/SchemaFieldLine";
 import {
   editSchemaBuilderFields,
+  isMalformedSchemaBuilderFieldsValue,
+  readSchemaBuilderFields,
   readSchemaBuilderRows,
   SCHEMA_BUILDER_TYPE_LABELS,
   schemaBuilderTypeChoice,
@@ -24,6 +26,8 @@ import { createUuid } from "../authoring/uuid";
 import { SCHEMA_BUILDER_NOTE_ROWS } from "./field-footprints";
 
 const ROW = 25;
+const MALFORMED_CONTAINER_PROBLEM =
+  "Saved fields are malformed and could not be read.";
 
 const s = stylex.create({
   list: { minWidth: 0 },
@@ -38,6 +42,7 @@ const s = stylex.create({
   noteDense: { height: "100%", minWidth: 0 },
   note: { marginBlockEnd: "8px" },
   foot: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 },
+  malformed: { display: "grid", gap: "8px", minWidth: 0 },
   add: { flexShrink: 0, color: tokens.colorMuted },
   addDense: { fontSize: "9px" },
   problem: { color: tokens.colorDanger, fontSize: tokens.fontSizeXs },
@@ -60,9 +65,43 @@ const TYPE_OPTIONS = Object.entries(SCHEMA_BUILDER_TYPE_LABELS).map(
   ([value, label]) => ({ value: value as SchemaBuilderTypeChoice, label }),
 );
 
+interface FieldTextDraft {
+  readonly name?: string;
+  readonly description?: string;
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+/**
+ * Keeps keys pressed on controls inside the fields editor from bubbling to
+ * window-level canvas shortcuts (so Delete, Backspace, or `F` on a checkbox,
+ * button, or note toggle never deletes or opens the selected card). Escape and
+ * Enter keep behaving normally, and modifier chords on non-text controls still
+ * reach the workbench.
+ */
+function isolateEditorKeys(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.target === event.currentTarget) return;
+  if (event.key === "Escape" || event.key === "Enter") return;
+  if ((event.metaKey || event.ctrlKey) && !isEditableElement(event.target)) {
+    return;
+  }
+  event.stopPropagation();
+  event.nativeEvent.stopPropagation();
+}
+
 /**
  * The fields of a Schema Builder, one line each: the lines of the Answer format
  * editor, plus the two types that take a format from a port.
+ *
+ * Text edits (field names and notes) are held per field id and reapplied
+ * against the latest stored fields on blur, Enter, unmount, or before any
+ * structural action so a collaborator adding or wiring another field mid-edit
+ * is never overwritten by a stale snapshot.
  */
 export function SchemaBuilderFields({
   title,
@@ -82,17 +121,215 @@ export function SchemaBuilderFields({
   onChange: (value: unknown) => void;
 }) {
   const [addedId, setAddedId] = React.useState<string | null>(null);
+  const [drafts, setDrafts] = React.useState<
+    Readonly<Record<string, FieldTextDraft>>
+  >({});
+  const draftsRef = React.useRef<Readonly<Record<string, FieldTextDraft>>>({});
+  const latestValueRef = React.useRef(value);
+  const latestOnChangeRef = React.useRef(onChange);
+  React.useEffect(() => {
+    latestValueRef.current = value;
+    latestOnChangeRef.current = onChange;
+  });
+
+  const setDraftField = React.useCallback(
+    (id: string, key: "name" | "description", text: string) => {
+      const current = draftsRef.current;
+      const next: Record<string, FieldTextDraft> = {
+        ...current,
+        [id]: { ...current[id], [key]: text },
+      };
+      draftsRef.current = next;
+      setDrafts(next);
+    },
+    [],
+  );
+
+  const clearDraftField = React.useCallback(
+    (id: string, key: "name" | "description"): string | undefined => {
+      const current = draftsRef.current;
+      const entry = current[id];
+      if (!entry || entry[key] === undefined) return undefined;
+      const text = entry[key];
+      const rest: FieldTextDraft =
+        key === "name"
+          ? entry.description !== undefined
+            ? { description: entry.description }
+            : {}
+          : entry.name !== undefined
+            ? { name: entry.name }
+            : {};
+      const next = { ...current };
+      if (rest.name === undefined && rest.description === undefined) {
+        delete next[id];
+      } else {
+        next[id] = rest;
+      }
+      draftsRef.current = next;
+      setDrafts(next);
+      return text;
+    },
+    [],
+  );
+
+  const commitTextDraft = React.useCallback(
+    (id: string, key: "name" | "description") => {
+      const text = clearDraftField(id, key);
+      if (text === undefined) return;
+      const base = latestValueRef.current;
+      if (isMalformedSchemaBuilderFieldsValue(base)) return;
+      const currentField = readSchemaBuilderFields(base).find(
+        (candidate) => candidate.id === id,
+      );
+      if (!currentField) return;
+      if (key === "name" && currentField.name === text) return;
+      if (key === "description" && currentField.description === text) return;
+      const change: SchemaBuilderEdit =
+        key === "name"
+          ? { type: "rename", id, name: text }
+          : { type: "describe", id, description: text };
+      const next = editSchemaBuilderFields(base, change);
+      latestValueRef.current = next;
+      latestOnChangeRef.current(next);
+    },
+    [clearDraftField],
+  );
+
+  const takePendingDrafts = React.useCallback(
+    (
+      base: unknown,
+      {
+        skipId,
+        updateState = true,
+      }: { skipId?: string; updateState?: boolean } = {},
+    ): { next: unknown; changed: boolean } => {
+      const entries = Object.entries(draftsRef.current);
+      if (entries.length === 0) return { next: base, changed: false };
+      draftsRef.current = {};
+      if (updateState) setDrafts({});
+      if (isMalformedSchemaBuilderFieldsValue(base)) {
+        return { next: base, changed: false };
+      }
+      let current = base;
+      let changed = false;
+      for (const [id, entry] of entries) {
+        if (id === skipId) continue;
+        const live = readSchemaBuilderFields(current).find(
+          (candidate) => candidate.id === id,
+        );
+        if (!live) continue;
+        if (entry.name !== undefined && live.name !== entry.name) {
+          current = editSchemaBuilderFields(current, {
+            type: "rename",
+            id,
+            name: entry.name,
+          });
+          changed = true;
+        }
+        if (
+          entry.description !== undefined &&
+          live.description !== entry.description
+        ) {
+          current = editSchemaBuilderFields(current, {
+            type: "describe",
+            id,
+            description: entry.description,
+          });
+          changed = true;
+        }
+      }
+      return { next: current, changed };
+    },
+    [],
+  );
+
+  // Leaving the canvas or closing the View mid-edit still saves pending text.
+  React.useEffect(
+    () => () => {
+      const { next, changed } = takePendingDrafts(latestValueRef.current, {
+        updateState: false,
+      });
+      if (changed) {
+        latestValueRef.current = next;
+        latestOnChangeRef.current(next);
+      }
+    },
+    [takePendingDrafts],
+  );
+
+  const editImmediate = React.useCallback(
+    (change: SchemaBuilderEdit) => {
+      const base = latestValueRef.current;
+      if (isMalformedSchemaBuilderFieldsValue(base)) return;
+      const skipId = change.type === "remove" ? change.id : undefined;
+      const { next: flushed } = takePendingDrafts(base, { skipId });
+      const next = editSchemaBuilderFields(flushed, change);
+      latestValueRef.current = next;
+      latestOnChangeRef.current(next);
+    },
+    [takePendingDrafts],
+  );
+
+  if (isMalformedSchemaBuilderFieldsValue(value)) {
+    return (
+      <div
+        role="group"
+        aria-label={title}
+        onKeyDown={isolateEditorKeys}
+        {...stylex.props(s.list, dense && s.listDense)}
+      >
+        {dense ? (
+          <div {...stylex.props(s.foot)}>
+            <Button
+              className="nodrag"
+              size="xs"
+              variant="ghost"
+              xstyle={[s.add, s.addDense]}
+              disabled={disabled}
+              onClick={() => onChange([])}
+            >
+              Reset fields
+            </Button>
+            <span
+              role="alert"
+              title={MALFORMED_CONTAINER_PROBLEM}
+              {...stylex.props(s.problem, s.problemDense)}
+            >
+              {MALFORMED_CONTAINER_PROBLEM}
+            </span>
+          </div>
+        ) : (
+          <div {...stylex.props(s.malformed)}>
+            <div role="alert" {...stylex.props(s.problem)}>
+              {MALFORMED_CONTAINER_PROBLEM}
+            </div>
+            <div {...stylex.props(s.foot)}>
+              <Button
+                className="nodrag"
+                size="sm"
+                variant="secondary"
+                disabled={disabled}
+                onClick={() => onChange([])}
+              >
+                Reset fields
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const rows = readSchemaBuilderRows(value);
   // A field just added has no name yet. It is not called wrong for that.
   const problemOf = (row: (typeof rows)[number]) =>
     row.field.id === addedId ? null : row.problem;
   const firstProblem = rows.map(problemOf).find((problem) => problem !== null);
-  const edit = (change: SchemaBuilderEdit) =>
-    onChange(editSchemaBuilderFields(value, change));
   return (
     <div
       role="group"
       aria-label={title}
+      onKeyDown={isolateEditorKeys}
       {...stylex.props(s.list, dense && s.listDense)}
     >
       {rows.length > 0 ? (
@@ -103,18 +340,21 @@ export function SchemaBuilderFields({
       ) : null}
       {rows.map((row, index) => {
         const { field } = row;
-        const label = field.name || `field ${index + 1}`;
+        const draft = drafts[field.id];
+        const shownName = draft?.name ?? field.name;
+        const shownDescription = draft?.description ?? field.description;
+        const label = shownName || `field ${index + 1}`;
         const problem = problemOf(row) ?? undefined;
         const noteOpen = isNoteOpen(field.id);
         return (
           <React.Fragment key={field.id}>
             <SchemaFieldLine
               label={label}
-              name={field.name}
+              name={shownName}
               type={schemaBuilderTypeChoice(field)}
               typeOptions={TYPE_OPTIONS}
               required={field.required}
-              note={field.description}
+              note={shownDescription}
               noteOpen={noteOpen}
               error={problem}
               index={index}
@@ -125,16 +365,22 @@ export function SchemaBuilderFields({
               onLeaveAdded={() => setAddedId(null)}
               xstyle={dense ? s.lineDense : undefined}
               controlXstyle={dense ? s.controlDense : undefined}
-              onRename={(name) => edit({ type: "rename", id: field.id, name })}
-              onType={(choice) => edit({ type: "type", id: field.id, choice })}
+              onRename={(name) => setDraftField(field.id, "name", name)}
+              onRenameCommit={() => commitTextDraft(field.id, "name")}
+              onType={(choice) =>
+                editImmediate({ type: "type", id: field.id, choice })
+              }
               onRequired={(required) =>
-                edit({ type: "required", id: field.id, required })
+                editImmediate({ type: "required", id: field.id, required })
               }
-              onToggleNote={() => onNoteOpenChange(field.id, !noteOpen)}
+              onToggleNote={() => {
+                if (noteOpen) commitTextDraft(field.id, "description");
+                onNoteOpenChange(field.id, !noteOpen);
+              }}
               onMove={(direction) =>
-                edit({ type: "move", id: field.id, direction })
+                editImmediate({ type: "move", id: field.id, direction })
               }
-              onRemove={() => edit({ type: "remove", id: field.id })}
+              onRemove={() => editImmediate({ type: "remove", id: field.id })}
             />
             {problem && !dense ? (
               <div {...stylex.props(s.problem)}>{problem}</div>
@@ -152,15 +398,12 @@ export function SchemaBuilderFields({
                   aria-label={`Note text for ${label}`}
                   placeholder="A short hint for this field. Longer rules go in Instructions."
                   autoFocus
-                  value={field.description}
+                  value={shownDescription}
                   disabled={disabled}
                   onChange={(event) =>
-                    edit({
-                      type: "describe",
-                      id: field.id,
-                      description: event.target.value,
-                    })
+                    setDraftField(field.id, "description", event.target.value)
                   }
+                  onBlur={() => commitTextDraft(field.id, "description")}
                 />
               </div>
             ) : null}
@@ -177,7 +420,7 @@ export function SchemaBuilderFields({
           onClick={() => {
             const id = createUuid();
             setAddedId(id);
-            edit({ type: "add", id });
+            editImmediate({ type: "add", id });
           }}
         >
           <Plus size={dense ? 10 : 12} />

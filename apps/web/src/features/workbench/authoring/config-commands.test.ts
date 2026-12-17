@@ -156,6 +156,50 @@ describe("a change of a Schema Builder's fields", () => {
     expect(result.wired).toEqual(["p1", "p2"]);
   });
 
+  it("preserves a sole wired legacy plug during ambiguous reconciliation", () => {
+    const older = builder(FIELDS, ["empty", "p1", "p2"], ["p2"]);
+    const result = edit(older, {
+      type: "rename",
+      id: "customer",
+      name: "client",
+    });
+    expect(result.plugs).toEqual(["empty", "p1", "p2"]);
+    expect(result.wired).toEqual(["p2"]);
+  });
+
+  it("preserves wired plugs belonging to a malformed field on unrelated edits", () => {
+    const malformed = [
+      { id: "customer", name: "customer", kind: "schema" },
+      { id: "mystery", name: "mystery", kind: "future_kind" },
+    ];
+    const bothWired = builder(malformed, ["p1", "p2"], ["p1", "p2"]);
+    const afterRenameBoth = edit(bothWired, {
+      type: "rename",
+      id: "customer",
+      name: "client",
+    });
+    expect(afterRenameBoth.plugs).toEqual(["p1", "p2"]);
+    expect(afterRenameBoth.wired).toEqual(["p1", "p2"]);
+
+    const secondOnlyWired = builder(malformed, ["p1", "p2"], ["p2"]);
+    const afterRenameSecond = edit(secondOnlyWired, {
+      type: "rename",
+      id: "customer",
+      name: "client",
+    });
+    expect(afterRenameSecond.plugs).toEqual(["p1", "p2"]);
+    expect(afterRenameSecond.wired).toEqual(["p2"]);
+
+    // Repairing the malformed field back to a connected format reclaims p2.
+    const repaired = edit(secondOnlyWired, {
+      type: "type",
+      id: "mystery",
+      choice: "schema",
+    });
+    expect(repaired.plugs).toEqual(["p1", "p2"]);
+    expect(repaired.wired).toEqual(["p2"]);
+  });
+
   it("gives a spare port to the next field that takes a format", () => {
     const older = builder([], ["spare"], ["spare"]);
     const result = edit(

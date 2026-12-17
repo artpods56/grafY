@@ -105,13 +105,17 @@ test("a Schema Builder field names its port, and a dragged wire reaches it", asy
   // catalog one: clear it so the "Add step" button is there to press.
   await screen.getByRole("button", { name: "Clear selection" }).click();
 
-  // The Schema Builder, written on its own card: one field, one type choice.
+  // The Schema Builder, written on its own card: type character-by-character
+  // to prove focus survives every keystroke, then pick a connected-format type.
   const builder = await addStep(handles, "Schema Builder");
   await builder.getByRole("button", { name: "Add field" }).click();
   const fieldName = builder.getByRole("textbox", {
     name: "Name for field 1",
   });
-  await fieldName.fill("witness");
+  await expect(fieldName).toBeFocused();
+  await fieldName.pressSequentially("witness");
+  await expect(fieldName).toHaveValue("witness");
+  await expect(fieldName).toBeFocused();
   await builder.getByRole("combobox", { name: "Type for witness" }).click();
   await screen
     .getByRole("option", { name: "List of connected formats" })
@@ -128,14 +132,8 @@ test("a Schema Builder field names its port, and a dragged wire reaches it", asy
   expect(portId).toMatch(/^schemas::/);
   await expect(builder.getByRole("textbox", { name: /^id\b/i })).toHaveCount(0);
 
-  // The port belongs to the field: the rename moves its name, not its plug.
-  // A typed edit on a card waits for the person to leave the field (Enter).
-  await fieldName.fill("witnesses");
-  await fieldName.press("Enter");
-  await expect(fieldPort).toHaveAttribute("aria-label", /input witnesses/);
-  expect(await fieldPort.getAttribute("data-port-id")).toBe(portId);
-
-  // A real pointer drag from the format's output into the field's port wires it.
+  // Wire the child Answer format FIRST, so the rename proves a live connection
+  // stays attached to the same plug.
   const output = browser.locator(FORMAT_OUTPUT_PORT);
   await output.scrollIntoView();
   await fieldPort.scrollIntoView();
@@ -148,6 +146,44 @@ test("a Schema Builder field names its port, and a dragged wire reaches it", asy
   await browser.mouse.move(to.x, to.y);
   await browser.mouse.up();
   await expect(fieldPort).toHaveAttribute("data-port-connected", "true");
+
+  // Rename the connected field sequentially and commit with Enter: its port
+  // updates its name, keeps the same plug id, and keeps its wire.
+  await fieldName.click();
+  await fieldName.pressSequentially("es");
+  await expect(fieldName).toHaveValue("witnesses");
+  await fieldName.press("Enter");
+  await expect(fieldPort).toHaveAttribute("aria-label", /input witnesses/);
+  expect(await fieldPort.getAttribute("data-port-id")).toBe(portId);
+  await expect(fieldPort).toHaveAttribute("data-port-connected", "true");
+
+  // Pressing Delete or Backspace while focused on field controls must never
+  // delete the selected Schema Builder card.
+  const required = builder.getByRole("checkbox", {
+    name: "Required for witnesses",
+  });
+  await required.focus();
+  await browser.keyboard.press("Delete");
+  await browser.keyboard.press("Backspace");
+  await expect(builder).toHaveCount(1);
+  const noteButton = builder.getByRole("button", {
+    name: "Add note to witnesses",
+  });
+  await noteButton.focus();
+  await browser.keyboard.press("Delete");
+  await expect(builder).toHaveCount(1);
+
+  // Opening a note grows the card cleanly and saves on blur.
+  await noteButton.click();
+  const noteBox = builder.getByRole("textbox", {
+    name: "Note text for witnesses",
+  });
+  await expect(noteBox).toBeFocused();
+  await noteBox.pressSequentially("People mentioned as witnesses");
+  await browser.keyboard.press("Tab");
+  await expect(
+    builder.getByRole("button", { name: "Note for witnesses" }),
+  ).toHaveCount(1);
   await expectDraftSaved(handles);
 
   // The wire came down cleanly: the page logged no error on the way.

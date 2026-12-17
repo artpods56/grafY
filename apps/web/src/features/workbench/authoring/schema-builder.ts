@@ -2,6 +2,16 @@ import { SCHEMA_TYPE_LABELS } from "../artifacts/editors/schema-editor-reducer";
 
 export const SCHEMA_BUILDER_OPERATOR_ID = "schema.builder";
 export const SCHEMA_BUILDER_INPUT_PORT = "schemas";
+export const SCHEMA_BUILDER_FIELD_ID_MAX_LENGTH = 255;
+
+const ALLOWED_STORED_FIELD_KEYS = new Set([
+  "id",
+  "name",
+  "kind",
+  "required",
+  "description",
+  "item_kind",
+]);
 
 export const SCHEMA_FIELD_KINDS = [
   "string",
@@ -164,6 +174,27 @@ function sameStoredEntry(
   return keys.every((key) => stored[key] === repaired[key]);
 }
 
+/** True when stored `fields` is a non-empty malformed value instead of a list. */
+export function isMalformedSchemaBuilderFieldsValue(value: unknown): boolean {
+  return value !== undefined && value !== null && !Array.isArray(value);
+}
+
+/** True when any stored entry has a missing or unknown type or list item type. */
+export function hasMalformedSchemaBuilderFieldType(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  return value.some((item) => {
+    const entry = objectRecord(item);
+    if (!entry || !isSchemaFieldKind(entry.kind)) return true;
+    if (
+      entry.kind === "sequence" &&
+      !isSchemaSequenceItemKind(entry.item_kind)
+    ) {
+      return true;
+    }
+    return false;
+  });
+}
+
 /** Reads the persisted `fields` config without dropping or inventing rows. */
 export function readSchemaBuilderRows(value: unknown): SchemaBuilderFieldRow[] {
   if (!Array.isArray(value)) return [];
@@ -171,7 +202,12 @@ export function readSchemaBuilderRows(value: unknown): SchemaBuilderFieldRow[] {
   const storedIds = new Set<string>();
   for (const item of value) {
     const entry = objectRecord(item);
-    if (entry && typeof entry.id === "string" && entry.id !== "") {
+    if (
+      entry &&
+      typeof entry.id === "string" &&
+      entry.id !== "" &&
+      entry.id.length <= SCHEMA_BUILDER_FIELD_ID_MAX_LENGTH
+    ) {
       storedIds.add(entry.id);
     }
   }
@@ -204,6 +240,14 @@ export function readSchemaBuilderRows(value: unknown): SchemaBuilderFieldRow[] {
       }
     }
 
+    if (
+      entry &&
+      Object.keys(entry).some((key) => !ALLOWED_STORED_FIELD_KEYS.has(key))
+    ) {
+      problem ??=
+        "This field was saved with an extra setting. Any change here removes it.";
+    }
+
     const storedName =
       entry && typeof entry.name === "string" ? entry.name : "";
     let name = storedName;
@@ -216,15 +260,23 @@ export function readSchemaBuilderRows(value: unknown): SchemaBuilderFieldRow[] {
     if (name !== "") seenNames.add(name);
 
     const storedId = entry && typeof entry.id === "string" ? entry.id : "";
+    const idTooLong = storedId.length > SCHEMA_BUILDER_FIELD_ID_MAX_LENGTH;
     const idBroken =
-      storedId === "" || storedId !== storedId.trim() || seenIds.has(storedId);
+      storedId === "" ||
+      idTooLong ||
+      storedId !== storedId.trim() ||
+      seenIds.has(storedId);
     seenIds.add(storedId);
     let id: string;
     if (idBroken) {
       id = deriveFieldId(index, storedIds);
-      if (kind === "schema" || (kind === "sequence" && itemKind === "schema")) {
+      if (
+        idTooLong ||
+        kind === "schema" ||
+        (kind === "sequence" && itemKind === "schema")
+      ) {
         problem ??=
-          "This field's connection was lost. Connect its format again.";
+          "This field's internal id needs repair. Any change here fixes it.";
       }
     } else {
       id = storedId;
@@ -251,24 +303,62 @@ export function readSchemaBuilderFields(value: unknown): SchemaBuilderField[] {
   return readSchemaBuilderRows(value).map(({ field }) => field);
 }
 
+export interface SchemaBuilderPlugMatchOptions<Plug> {
+  readonly plugId?: (plug: Plug) => string;
+  /**
+   * True when the stored fields contain a malformed type, so the count of
+   * schema-taking fields is uncertain and connected-count compression must not
+   * reassign plugs across fields.
+   */
+  readonly hasMalformedTypes?: boolean;
+}
+
 /**
  * The plug that feeds each field taking a connected format, by field id.
  *
- * The step pairs them by position and never sees an empty plug. So a graph that
- * runs today is read the way it runs: its connected plugs in order, one for
- * each field. Plug ids say nothing here, because plugs added by hand or by an
- * agent carry ids of their own.
+ * When a plug carries a field's own id it pairs with that field first. Any
+ * remaining plugs (for example in legacy graphs whose plugs were added by hand
+ * with foreign ids) pair by position; when every remaining field has an exact
+ * match in connected plugs and no field type is malformed, empty leading plugs
+ * are skipped the way a run skips them.
  */
 export function schemaBuilderPlugsByField<Plug>(
   fields: readonly SchemaBuilderField[],
   plugs: readonly Plug[],
   isConnected: (plug: Plug) => boolean,
+  options?: SchemaBuilderPlugMatchOptions<Plug>,
 ): Map<string, Plug> {
   const taking = fields.filter(schemaFieldConsumesInput);
-  const connected = plugs.filter(isConnected);
-  const inOrder = connected.length === taking.length ? connected : plugs;
   const pairs = new Map<string, Plug>();
-  taking.forEach((field, index) => {
+  const used = new Set<Plug>();
+
+  const plugId = options?.plugId;
+  if (plugId) {
+    const byId = new Map<string, Plug>();
+    for (const plug of plugs) {
+      const id = plugId(plug);
+      if (!byId.has(id)) byId.set(id, plug);
+    }
+    for (const field of taking) {
+      const exact = byId.get(field.id);
+      if (exact !== undefined && !used.has(exact)) {
+        pairs.set(field.id, exact);
+        used.add(exact);
+      }
+    }
+  }
+
+  const remainingFields = taking.filter((field) => !pairs.has(field.id));
+  if (remainingFields.length === 0) return pairs;
+
+  const remainingPlugs = plugs.filter((plug) => !used.has(plug));
+  const remainingConnected = remainingPlugs.filter(isConnected);
+  const inOrder =
+    !options?.hasMalformedTypes &&
+    remainingConnected.length === remainingFields.length
+      ? remainingConnected
+      : remainingPlugs;
+  remainingFields.forEach((field, index) => {
     const plug = inOrder[index];
     if (plug !== undefined) pairs.set(field.id, plug);
   });

@@ -4,6 +4,7 @@ import type {
   GraphCommand,
 } from "./graph-document";
 import {
+  hasMalformedSchemaBuilderFieldType,
   readSchemaBuilderFields,
   schemaBuilderPlugsByField,
   schemaFieldConsumesInput,
@@ -38,22 +39,34 @@ function schemaBuilderPlugs(
     readSchemaBuilderFields(node.config?.fields),
     own,
     ({ id }) => connected.has(id),
+    {
+      plugId: ({ id }) => id,
+      hasMalformedTypes: hasMalformedSchemaBuilderFieldType(
+        node.config?.fields,
+      ),
+    },
   );
   const paired = new Set(pairs.values());
   const spare = own.filter((plug) => !paired.has(plug));
+  const usedIds = new Set(own.map(({ id }) => id));
   const next = readSchemaBuilderFields(nextFields)
     .filter(schemaFieldConsumesInput)
     .map(({ id }) => {
       const plug = pairs.get(id) ?? spare.shift();
       if (plug) return plug;
-      const taken = own.some((candidate) => candidate.id === id);
-      return { id: taken ? createUuid() : id, port: SCHEMA_BUILDER_INPUT_PORT };
+      const freshId = usedIds.has(id) ? createUuid() : id;
+      usedIds.add(freshId);
+      return { id: freshId, port: SCHEMA_BUILDER_INPUT_PORT };
     });
+  // Unpaired wired plugs (for example from ambiguous legacy reconciliation or a
+  // malformed field whose type could not be read) stay attached until resolved.
+  const retainedConnectedSpare = spare.filter(({ id }) => connected.has(id));
   return [
     ...node.input_plugs.filter(
       ({ port }) => port !== SCHEMA_BUILDER_INPUT_PORT,
     ),
     ...next,
+    ...retainedConnectedSpare,
   ];
 }
 

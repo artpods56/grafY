@@ -39,6 +39,7 @@ import {
   isCollectionSpec,
 } from "../authoring/collection-spec";
 import {
+  hasMalformedSchemaBuilderFieldType,
   readSchemaBuilderFields,
   SCHEMA_BUILDER_OPERATOR_ID,
   schemaBuilderPlugsByField,
@@ -393,6 +394,12 @@ function nodePorts(
         fields,
         ownPlugs,
         (plug) => connections?.has(targetPortId(port.name, plug.id)) ?? false,
+        {
+          plugId: (plug) => plug.id,
+          hasMalformedTypes: hasMalformedSchemaBuilderFieldType(
+            node.config?.fields,
+          ),
+        },
       );
       for (const field of fields) {
         const plug = plugsByField.get(field.id);

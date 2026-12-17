@@ -290,12 +290,26 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
             {...stylex.props(select.positioner)}
           >
             <BaseSelect.Popup
-              // A list over the canvas must not start a drag, a pan or a zoom.
+              // A list over the canvas must not start a drag, a pan or a zoom,
+              // nor leak Delete/Backspace to canvas card deletion.
               className={joinClassNames(
                 "nodrag nopan nowheel",
                 panelStyled.className,
               )}
               style={panelStyled.style}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Delete" ||
+                  event.key === "Backspace" ||
+                  ((event.key === "f" || event.key === "F") &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.altKey)
+                ) {
+                  event.stopPropagation();
+                  event.nativeEvent.stopPropagation();
+                }
+              }}
             >
               {options.map((option) => (
                 <BaseSelect.Item

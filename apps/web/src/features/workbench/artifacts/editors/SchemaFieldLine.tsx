@@ -98,6 +98,7 @@ export function SchemaFieldLine<Type extends string>({
   xstyle,
   controlXstyle,
   onRename,
+  onRenameCommit,
   onType,
   onRequired,
   onToggleNote,
@@ -127,6 +128,8 @@ export function SchemaFieldLine<Type extends string>({
   /** The name and the type, for a host with a tighter row. */
   controlXstyle?: stylex.StyleXStyles;
   onRename: (name: string) => void;
+  /** Called when the person leaves the name box or presses Enter inside it. */
+  onRenameCommit?: () => void;
   onType: (type: Type) => void;
   onRequired: (required: boolean) => void;
   onToggleNote: () => void;
@@ -155,6 +158,10 @@ export function SchemaFieldLine<Type extends string>({
           disabled={disabled}
           xstyle={controlXstyle}
           onChange={(event) => onRename(event.target.value)}
+          onBlur={() => onRenameCommit?.()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") onRenameCommit?.();
+          }}
         />
         {after}
       </div>
@@ -211,7 +218,12 @@ export function SchemaFieldLine<Type extends string>({
         >
           <Ellipsis size={iconSize} />
         </MenuTrigger>
-        <MenuContent onKeyDown={(event) => event.stopPropagation()}>
+        <MenuContent
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            event.nativeEvent.stopPropagation();
+          }}
+        >
           <MenuItem disabled={index === 0} onClick={() => onMove(-1)}>
             Move up
           </MenuItem>

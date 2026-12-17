@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import { SCHEMA_TYPE_LABELS } from "../artifacts/editors/schema-editor-reducer";
 import {
   editSchemaBuilderFields,
+  hasMalformedSchemaBuilderFieldType,
+  isMalformedSchemaBuilderFieldsValue,
   readSchemaBuilderRows,
   schemaBuilderPlugsByField,
   schemaBuilderTypeChoice,
   schemaFieldConsumesInput,
+  SCHEMA_BUILDER_FIELD_ID_MAX_LENGTH,
   SCHEMA_BUILDER_TYPE_LABELS,
   withSchemaBuilderTypeChoice,
   type SchemaBuilderEdit,
@@ -114,10 +117,15 @@ describe("type choices", () => {
 });
 
 describe("readSchemaBuilderRows", () => {
-  it("returns nothing for a non-list value", () => {
+  it("returns nothing for a non-list value and flags non-empty malformed containers", () => {
     expect(readSchemaBuilderRows(undefined)).toEqual([]);
     expect(readSchemaBuilderRows({ fields: [] })).toEqual([]);
     expect(readSchemaBuilderRows("nope")).toEqual([]);
+    expect(isMalformedSchemaBuilderFieldsValue(undefined)).toBe(false);
+    expect(isMalformedSchemaBuilderFieldsValue(null)).toBe(false);
+    expect(isMalformedSchemaBuilderFieldsValue([])).toBe(false);
+    expect(isMalformedSchemaBuilderFieldsValue({ fields: [] })).toBe(true);
+    expect(isMalformedSchemaBuilderFieldsValue("nope")).toBe(true);
   });
 
   it("keeps valid entries whole, with no problem and no save needed", () => {
@@ -386,7 +394,7 @@ describe("readSchemaBuilderRows", () => {
     expect(rows.map((row) => row.field.id)).toEqual(["field-2", "field-2-2"]);
   });
 
-  it("says a connected format's connection was lost when its id is broken", () => {
+  it("reports internal id repair without falsely claiming a connection was lost", () => {
     const rows = readSchemaBuilderRows([
       { name: "a", kind: "schema", required: false, description: "" },
       {
@@ -407,15 +415,57 @@ describe("readSchemaBuilderRows", () => {
       },
     ]);
     expect(rows.map((row) => row.problem)).toEqual([
-      "This field's connection was lost. Connect its format again.",
+      "This field's internal id needs repair. Any change here fixes it.",
       null,
-      "This field's connection was lost. Connect its format again.",
+      "This field's internal id needs repair. Any change here fixes it.",
     ]);
     expect(rows.map((row) => row.field.id)).toEqual([
       "field-1",
       "dup",
       "field-3",
     ]);
+  });
+
+  it("repairs an oversized id past the backend 255-character limit and warns", () => {
+    const tooLong = "x".repeat(SCHEMA_BUILDER_FIELD_ID_MAX_LENGTH + 1);
+    const rows = readSchemaBuilderRows([
+      {
+        id: tooLong,
+        name: "title",
+        kind: "string",
+        required: false,
+        description: "",
+      },
+    ]);
+    expect(rows[0]?.field.id).toBe("field-1");
+    expect(rows[0]?.needsSave).toBe(true);
+    expect(rows[0]?.problem).toBe(
+      "This field's internal id needs repair. Any change here fixes it.",
+    );
+  });
+
+  it("flags unknown extra keys saved on a field entry", () => {
+    const rows = readSchemaBuilderRows([
+      {
+        id: "a",
+        name: "title",
+        kind: "string",
+        required: false,
+        description: "",
+        unexpected: "value",
+      },
+    ]);
+    expect(rows[0]?.field).toEqual({
+      id: "a",
+      name: "title",
+      kind: "string",
+      required: false,
+      description: "",
+    });
+    expect(rows[0]?.needsSave).toBe(true);
+    expect(rows[0]?.problem).toBe(
+      "This field was saved with an extra setting. Any change here removes it.",
+    );
   });
 
   it("fills a missing required or description without a problem", () => {
@@ -476,6 +526,39 @@ describe("schemaBuilderPlugsByField", () => {
       ["customer", "p1"],
       ["lines", "p2"],
     ]);
+  });
+
+  it("matches exact field ids before positional reconciliation", () => {
+    const matched = [
+      ...schemaBuilderPlugsByField(
+        fields,
+        ["customer", "lines"],
+        (plug) => plug === "lines",
+        { plugId: (plug) => plug },
+      ),
+    ];
+    expect(matched).toEqual([
+      ["customer", "customer"],
+      ["lines", "lines"],
+    ]);
+  });
+
+  it("does not compress across empty plugs when stored field types are malformed", () => {
+    expect(
+      hasMalformedSchemaBuilderFieldType([
+        { id: "customer", name: "customer", kind: "schema" },
+        { id: "mystery", name: "mystery", kind: "unknown" },
+      ]),
+    ).toBe(true);
+    const matched = [
+      ...schemaBuilderPlugsByField(
+        [field("customer", { kind: "schema" })],
+        ["p1", "p2"],
+        (plug) => plug === "p2",
+        { plugId: (plug) => plug, hasMalformedTypes: true },
+      ),
+    ];
+    expect(matched).toEqual([["customer", "p1"]]);
   });
 });
 

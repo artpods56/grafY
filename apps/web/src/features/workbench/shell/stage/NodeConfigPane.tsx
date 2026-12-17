@@ -1412,10 +1412,27 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
 
   const renderField = (field: SchemaField) => {
     const driven = isDriven(spec, field.name, connectedConfigPorts);
+    const currentValue = config[field.name] ?? field.defaultValue;
+    if (field.widget === "schema-fields") {
+      // SchemaBuilderFields buffers per-field text drafts itself and applies
+      // them against the latest stored list so collaborator edits are kept.
+      return (
+        <SettingRow
+          key={field.name}
+          field={field}
+          value={currentValue}
+          driven={driven}
+          disabled={!canEdit || driven}
+          portTableSources={portTableSources}
+          tableColumnScope={tableColumnScope}
+          onChange={(value) => onConfigChange(field.name, value)}
+        />
+      );
+    }
     return (
       <CommitOnBlur
         key={field.name}
-        value={config[field.name] ?? field.defaultValue}
+        value={currentValue}
         onChange={(value) => onConfigChange(field.name, value)}
       >
         {(value, change) => (
