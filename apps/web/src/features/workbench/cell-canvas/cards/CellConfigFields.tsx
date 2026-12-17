@@ -1767,6 +1767,11 @@ function ObjectListControl({
   const items = objectListItems(field, value);
   const titleField = objectListTitleField(field);
   const bodyFields = field.itemFields.filter((child) => child !== titleField);
+  // An `id` the schema shows as an editable field (the schema builder's)
+  // must not key the group: the key would change with every keystroke in
+  // the very control it wraps, remounting it and dropping the focus. Only
+  // a machine-written id (one the schema keeps out of the body) does.
+  const idIsEditable = field.itemFields.some((child) => child.name === "id");
   const canAdd =
     !context.readOnly &&
     (field.maxItems === undefined || items.length < field.maxItems);
@@ -1832,7 +1837,7 @@ function ObjectListControl({
         const itemName = `${noun} ${index + 1}`;
         return (
           <div
-            key={typeof item.id === "string" ? item.id : index}
+            key={!idIsEditable && typeof item.id === "string" ? item.id : index}
             role="group"
             aria-label={itemName}
             data-config-item={itemPath}
