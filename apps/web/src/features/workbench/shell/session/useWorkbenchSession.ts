@@ -9,7 +9,11 @@ import {
   presentationFromArtifactViewers,
   type GraphPresentation,
 } from "../../artifacts/artifact-viewer";
-import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
+import {
+  useArtifactViewerActivity,
+  type ActiveArtifactViewerActivity,
+} from "./useArtifactViewerActivity";
+export type { ActiveArtifactViewerActivity };
 import { nodeOverlaysFromNodes } from "../../authoring/graph-document-adapter";
 import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../../routes";
 import { resolveGraphSemantics } from "../../authoring/graph-semantics";
@@ -27,6 +31,7 @@ import type {
   WorkflowNodeConfig,
   XYPosition,
 } from "../../authoring/types";
+import { useCollectionSparePlug } from "../../authoring/useCollectionSparePlug";
 import { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
 import type { WorkbenchRoomCommandSync } from "../../authoring/workbench-authoring-commands";
 import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
@@ -69,11 +74,6 @@ export interface WorkbenchSessionInput {
   readonly workspaceSlug: string;
   /** The Project the address names, or null on `/projects/new` (a draft). */
   readonly projectId: string | null;
-}
-
-export interface ActiveArtifactViewerActivity {
-  readonly activity: ArtifactViewerActivity;
-  readonly revision: number;
 }
 
 /**
@@ -316,6 +316,10 @@ export function useWorkbenchSession({
   });
   const [artifactViewerActivities, setArtifactViewerActivities] =
     React.useState<Record<string, ActiveArtifactViewerActivity>>({});
+  const { viewerActivity, dismissLinkedView } = useArtifactViewerActivity(
+    artifactViewerActivities,
+    setArtifactViewerActivities,
+  );
   const artifactViewerActivityRevisionRef = React.useRef(0);
   const secrets = useNodeSecrets(workspaceId, nodes);
   const {
@@ -508,6 +512,14 @@ export function useWorkbenchSession({
     callTrail,
     unsyncedRoomEdits,
   } = sync;
+
+  useCollectionSparePlug({
+    enabled: localAuthoringEnabled,
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    applyCommands: applyAuthoringCommands,
+  });
   const canRunSavedGraph = savedGraphCanRun({
     hasActiveGraph: activeGraph !== null,
     canStartRun,
@@ -614,6 +626,8 @@ export function useWorkbenchSession({
     nodeTitles,
     artifactViewerActivities,
     setArtifactViewerActivities,
+    viewerActivity,
+    dismissLinkedView,
     viewerCommands,
     nodeCommands,
     updateConfig,
