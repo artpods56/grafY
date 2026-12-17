@@ -497,7 +497,11 @@ describe("reduceSharedEdit", () => {
       type: "prune_orphans",
       liveKeys: ["stay"],
     }).state;
-    expect(Object.keys(next.committed)).toEqual(["stay"]);
+    expect(effectiveDecisionForKey(next, "stay")).toEqual(
+      decision({ key: "stay" }),
+    );
+    expect(effectiveDecisionForKey(next, "gone")).toBeNull();
+    expect(dirtyDecisionKeys(next)).toEqual(["gone"]);
     expect(next.activeKey).toBeNull();
     expect(next.conflict).toBeNull();
   });
@@ -830,5 +834,52 @@ describe("proposed and handback decisions", () => {
     );
     expect(payload.columns).toHaveLength(12);
     expect(decisionsFromTablePayload(payload)["12"]).toEqual(decisions?.["12"]);
+  });
+
+  it("tracks reverting a committed decision as a dirty deletion until saved", () => {
+    const start: SharedEditState = {
+      ...INITIAL_SHARED_EDIT_STATE,
+      committed: {
+        a: decision({ key: "a" }),
+        b: decision({ key: "b", status: "rejected" }),
+      },
+    };
+    const reverted = apply(start, { type: "revert_decision", key: "a" }).state;
+    expect(effectiveDecisionForKey(reverted, "a")).toBeNull();
+    expect(dirtyDecisionKeys(reverted)).toEqual(["a"]);
+    // Persisted baseline stays intact so discard_draft restores it and save omits it.
+    expect(reverted.committed.a).toBeDefined();
+
+    const requested = apply(reverted, { type: "commit_requested" });
+    expect(Object.keys(requested.effects[0]?.decisions ?? {})).toEqual(["b"]);
+
+    const saved = apply(requested.state, {
+      type: "commit_succeeded",
+      artifactId: "art-2",
+      saved: requested.effects[0]!.decisions,
+    }).state;
+    expect(dirtyDecisionKeys(saved)).toEqual([]);
+    expect(saved.committed.a).toBeUndefined();
+  });
+
+  it("tracks pruning committed orphans as dirty deletions until saved", () => {
+    const start: SharedEditState = {
+      ...INITIAL_SHARED_EDIT_STATE,
+      committed: {
+        live: decision({ key: "live" }),
+        orphan: decision({ key: "orphan" }),
+      },
+    };
+    const pruned = apply(start, {
+      type: "prune_orphans",
+      liveKeys: ["live"],
+    }).state;
+    expect(effectiveDecisionForKey(pruned, "orphan")).toBeNull();
+    expect(dirtyDecisionKeys(pruned)).toEqual(["orphan"]);
+
+    const requested = apply(pruned, { type: "commit_requested" });
+    expect(Object.keys(requested.effects[0]?.decisions ?? {})).toEqual([
+      "live",
+    ]);
   });
 });

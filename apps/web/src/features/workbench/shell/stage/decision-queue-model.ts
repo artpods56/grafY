@@ -290,7 +290,7 @@ function presentedDecision(
   key: string,
 ): RecordDecision | RecordDraft | null {
   const draft = state.drafts[key];
-  const committed = state.committed[key];
+  const committed = state.deletions?.[key] ? undefined : state.committed[key];
   // A draft that was never saved is discarded, not reverted. Once a decision
   // is committed, the queue shows that decision so Revert stays available
   // beside Discard.
@@ -494,7 +494,7 @@ export function buildDecisionQueueRows(
   const live = new Set(items.map((item) => item.key));
   const orphanKeys: string[] = [];
   for (const key of Object.keys(editState.committed)) {
-    if (!live.has(key)) orphanKeys.push(key);
+    if (!live.has(key) && !editState.deletions?.[key]) orphanKeys.push(key);
   }
 
   return { items, orphanKeys, counts: countItems(items) };

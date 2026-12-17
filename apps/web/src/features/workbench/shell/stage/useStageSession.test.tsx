@@ -572,5 +572,47 @@ describe("useStageSession", () => {
       render({ savedViews: [SAVED] });
       expect(session.view?.id).toBe("view-a");
     });
+
+    it("guards browser Back (popstate) and restores the URL until proceed() confirms", () => {
+      let pendingProceed: (() => void) | null = null;
+      const guardUrlChange = vi.fn(({ nextView, proceed }) => {
+        if (nextView === null) {
+          pendingProceed = proceed;
+          return true;
+        }
+        return false;
+      });
+      render({ ...known, guardUrlChange });
+
+      React.act(() => {
+        session.openDecisionQueue("step");
+      });
+      expect(session.view).not.toBeNull();
+      const stageSearch = window.location.search;
+      expect(stageSearch).toContain("pane=");
+
+      // Simulate browser Back clearing Stage params (keeping ?graph=g1) and firing popstate.
+      window.history.replaceState(
+        null,
+        "",
+        "/workspaces/w/projects/p?graph=g1",
+      );
+      React.act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+
+      // Stage remains mounted and its URL was restored pending confirmation.
+      expect(guardUrlChange).toHaveBeenCalledTimes(1);
+      expect(session.view).not.toBeNull();
+      expect(window.location.search).toBe(stageSearch);
+      expect(pendingProceed).not.toBeNull();
+
+      // Confirming leave adopts the deferred URL and closes Stage.
+      React.act(() => {
+        pendingProceed?.();
+      });
+      expect(session.view).toBeNull();
+      expect(window.location.search).toBe("?graph=g1");
+    });
   });
 });

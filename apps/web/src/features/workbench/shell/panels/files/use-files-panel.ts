@@ -65,8 +65,8 @@ export interface FilesPanelInput {
   /** Select a card on the open Graph and pan it into view. */
   readonly showCard: (cardId: string) => void;
   readonly showStep: (nodeId: string) => void;
-  /** Switch the canvas to another Graph of this Project (`?graph=`). */
-  readonly openGraph: (graphId: string) => void;
+  /** Switch the canvas to another Graph of this Project (`?graph=`). Returns `false` if refused. */
+  readonly openGraph: (graphId: string) => boolean | void;
   /**
    * Optional leave-guarded entry for jumping to a use on another Graph. When
    * supplied, `pending` is not recorded until the caller invokes
@@ -351,29 +351,52 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
 
   // Show where it's used on another Graph: switch, then reveal once the
   // canvas holds that Graph's cards.
-  const pending = React.useRef<Pick<
-    FileUse,
-    "graphId" | "cardId" | "nodeId"
-  > | null>(null);
+  const pending = React.useRef<
+    | (Pick<FileUse, "graphId" | "cardId" | "nodeId"> & {
+        readonly fromGraphId: string | null;
+      })
+    | null
+  >(null);
   const { showCard, showStep, openGraph, requestCrossGraphUse } = input;
   React.useEffect(() => {
+    pending.current = null;
+  }, [input.projectId]);
+  React.useEffect(() => {
     const use = pending.current;
-    if (!use || use.graphId !== openGraphId) return;
+    if (!use) return;
+    if (openGraphId !== use.fromGraphId && openGraphId !== use.graphId) {
+      pending.current = null;
+      return;
+    }
+    if (use.graphId !== openGraphId) return;
+    const targetGraph = graphs.find((graph) => graph.id === use.graphId);
+    const targetExistsInHead = targetGraph
+      ? use.cardId
+        ? (targetGraph.document.presentation?.viewers?.some(
+            (viewer) => viewer.id === use.cardId,
+          ) ?? false)
+        : targetGraph.document.nodes.some((node) => node.id === use.nodeId)
+      : false;
     const ready = use.cardId
       ? openCards.some((card) => card.id === use.cardId)
       : openNodes.some((node) => node.id === use.nodeId);
-    if (!ready) return;
+    if (!ready) {
+      if (targetGraph && !targetExistsInHead) pending.current = null;
+      return;
+    }
     pending.current = null;
     if (use.cardId) showCard(use.cardId);
     else if (use.nodeId) showStep(use.nodeId);
-  }, [openCards, openGraphId, openNodes, showCard, showStep]);
+  }, [graphs, openCards, openGraphId, openNodes, showCard, showStep]);
 
   const revealCrossGraphUse = React.useCallback(
     (use: Pick<FileUse, "graphId" | "cardId" | "nodeId">) => {
-      pending.current = use;
-      openGraph(use.graphId);
+      pending.current = null;
+      const accepted = openGraph(use.graphId);
+      if (accepted === false) return;
+      pending.current = { ...use, fromGraphId: openGraphId };
     },
-    [openGraph],
+    [openGraph, openGraphId],
   );
 
   const showUse = (use: FileUse) => {

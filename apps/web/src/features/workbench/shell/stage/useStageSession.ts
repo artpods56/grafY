@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import type { GraphDefinition } from "@/lib/api";
+import { hrefWithParams } from "@/lib/url/history-param";
 import { createUuid } from "../../authoring/uuid";
 import {
   reduceStage,
@@ -10,7 +11,11 @@ import {
   type StageEffect,
   type StageState,
 } from "./stage-layout-reducer";
-import { parseStageUrl, serializeStageUrl } from "./stage-route";
+import {
+  parseStageUrl,
+  parseStageViewId,
+  serializeStageUrl,
+} from "./stage-route";
 import {
   DECISION_QUEUE_MAP_SPLIT_RATIO,
   MAX_STAGE_PANES,
@@ -50,6 +55,17 @@ export interface UseStageSessionOptions {
     saved: SavedPresentationView,
     syncModes: Readonly<Record<string, SavedSyncMode>>,
   ) => void;
+  /**
+   * Optional guard invoked on browser Back/Forward (`popstate`) before the new
+   * URL replaces the open Stage. Returning `true` keeps the current Stage
+   * mounted and restores its URL until the caller invokes `proceed()`.
+   */
+  readonly guardUrlChange?: (transition: {
+    readonly currentView: StageView | null;
+    readonly nextView: StageView | null;
+    readonly nextUrlViewId: string | null;
+    readonly proceed: () => void;
+  }) => boolean;
 }
 
 export interface OpenPairOptions {
@@ -176,6 +192,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     onMissingTarget,
     savedViews,
     onSavedViewOpened,
+    guardUrlChange,
   } = options;
 
   // Until the Graph has loaded, its saved views are not known: `?view=` waits
@@ -279,6 +296,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
   const resolveSavedRef = React.useRef(resolveSavedView);
   const savedViewsRef = React.useRef(savedViews);
   const onSavedOpenedRef = React.useRef(onSavedViewOpened);
+  const guardUrlChangeRef = React.useRef(guardUrlChange);
   const syncedKeyRef = React.useRef<string | null>(null);
 
   React.useLayoutEffect(() => {
@@ -290,7 +308,9 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     resolveSavedRef.current = resolveSavedView;
     savedViewsRef.current = savedViews;
     onSavedOpenedRef.current = onSavedViewOpened;
+    guardUrlChangeRef.current = guardUrlChange;
   }, [
+    guardUrlChange,
     onMissingTarget,
     onSavedViewOpened,
     resolveLegacyFocusKind,
@@ -301,11 +321,58 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     state,
   ]);
 
+  const applyDeferredUrl = React.useCallback(
+    (nextView: StageView | null, nextUrlViewId: string | null) => {
+      const current = stateRef.current;
+      const adopted = adoptUrl(current, nextView, nextUrlViewId);
+      const nextUrl = hrefWithParams(
+        window.location.href,
+        serializeStageUrl(adopted.view),
+      );
+      window.history.replaceState(null, "", nextUrl);
+      syncedKeyRef.current = stageUrlKey(adopted.view);
+      if (adopted !== current) {
+        stateRef.current = adopted;
+        setState(adopted);
+      }
+    },
+    [],
+  );
+
   React.useEffect(() => {
-    const onPop = () => setPopEpoch((epoch) => epoch + 1);
+    const onPop = () => {
+      const guard = guardUrlChangeRef.current;
+      if (guard && stateRef.current.view !== null) {
+        const params = new URL(window.location.href).searchParams;
+        const nextView = parseStageUrl(
+          params,
+          resolveRef.current,
+          resolveSavedRef.current,
+        );
+        const nextUrlViewId = parseStageViewId(params);
+        if (stageUrlKey(stateRef.current.view) !== stageUrlKey(nextView)) {
+          const blocked = guard({
+            currentView: stateRef.current.view,
+            nextView,
+            nextUrlViewId,
+            proceed: () => applyDeferredUrl(nextView, nextUrlViewId),
+          });
+          if (blocked) {
+            const restoredUrl = hrefWithParams(
+              window.location.href,
+              serializeStageUrl(stateRef.current.view),
+            );
+            window.history.replaceState(null, "", restoredUrl);
+            syncedKeyRef.current = stageUrlKey(stateRef.current.view);
+            return;
+          }
+        }
+      }
+      setPopEpoch((epoch) => epoch + 1);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [applyDeferredUrl]);
 
   React.useEffect(() => {
     const stateKey = stageUrlKey(state.view);

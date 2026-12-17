@@ -88,7 +88,10 @@ import {
   stageFreshnessPanes,
 } from "./stage/stage-entry-model";
 import { MAX_STAGE_PANES, type PaneSource } from "./stage/stage-types";
-import { useStageSession } from "./stage/useStageSession";
+import {
+  useStageSession,
+  type UseStageSessionOptions,
+} from "./stage/useStageSession";
 import {
   MAX_SAVED_VIEWS,
   SAVED_VIEW_ID_PREFIX,
@@ -96,6 +99,7 @@ import {
   canSaveStageView,
   defaultSavedViewTitle,
   isSavedViewId,
+  presentationToStageView,
   savedViewHasUnsavedChanges,
   stageViewToPresentation,
   uniqueSavedViewTitle,
@@ -835,6 +839,12 @@ function WorkbenchBody({
     [],
   );
   const projectGraphs = projectRoom.head?.document.graphs;
+  const guardStageUrlChangeRef = React.useRef<
+    NonNullable<UseStageSessionOptions["guardUrlChange"]>
+  >(() => false);
+  const guardStageUrlChange = React.useCallback<
+    NonNullable<UseStageSessionOptions["guardUrlChange"]>
+  >((transition) => guardStageUrlChangeRef.current(transition), []);
   const stageSession = useStageSession({
     projectGraphs,
     knownNodeIds,
@@ -844,6 +854,7 @@ function WorkbenchBody({
     onMissingTarget: onMissingStageTarget,
     savedViews,
     onSavedViewOpened,
+    guardUrlChange: guardStageUrlChange,
   });
   const stageView = stageSession.view;
   const reviewCoordinator =
@@ -937,13 +948,36 @@ function WorkbenchBody({
     onExecute: (intent) => executeLeaveIntentRef.current(intent),
   });
   const pendingViewFollowRef = React.useRef<Map<string, () => void>>(new Map());
+  const pendingUrlAdoptRef = React.useRef<Map<string, () => void>>(new Map());
   React.useEffect(() => {
     if (decisionLeave.state.kind === "idle") {
       pendingViewFollowRef.current.clear();
+      pendingUrlAdoptRef.current.clear();
     }
   }, [decisionLeave.state.kind]);
+  const decisionLeaveStateRef = React.useRef(decisionLeave.state.kind);
+  React.useLayoutEffect(() => {
+    decisionLeaveStateRef.current = decisionLeave.state.kind;
+    guardStageUrlChangeRef.current = ({ nextView, proceed }) => {
+      if (decisionQueueNodeId === null || decisionLeave.unsavedCount <= 0) {
+        return false;
+      }
+      const targetQueueNodeId = decisionQueueNodeIdOf(nextView);
+      if (targetQueueNodeId === decisionQueueNodeId) return false;
+      if (decisionLeave.state.kind !== "idle") return true;
+      const key = createUuid();
+      pendingUrlAdoptRef.current.set(key, proceed);
+      decisionLeave.request({
+        kind: "adoptStageUrl",
+        requestId: key,
+        targetQueueNodeId,
+      });
+      return true;
+    };
+  }, [decisionLeave, decisionQueueNodeId]);
   const guardViewFollow = React.useCallback(
     (proceed: () => void) => {
+      if (decisionLeaveStateRef.current !== "idle") return;
       const key = createUuid();
       pendingViewFollowRef.current.set(key, proceed);
       decisionLeave.request({ kind: "followView", sessionId: key });
@@ -953,6 +987,19 @@ function WorkbenchBody({
 
   // The project bar (§4 F1–F3).
   const canSwitchGraph = !running && !isDirty;
+  const openGraphDirect = React.useCallback(
+    (graphId: string): boolean => {
+      if (
+        !canSwitchGraph ||
+        !projectRoom.head?.document.graphs.some((graph) => graph.id === graphId)
+      ) {
+        return false;
+      }
+      openProjectGraph(graphId);
+      return true;
+    },
+    [canSwitchGraph, openProjectGraph, projectRoom.head],
+  );
   const graphMenu = useGraphMenu({
     graphs: projectRoom.head?.document.graphs ?? [],
     openGraphId,
@@ -960,10 +1007,17 @@ function WorkbenchBody({
     canSwitch: canSwitchGraph,
     selectedCall,
     callTrail,
-    addGraph: addProjectGraph,
+    addGraph: () => decisionLeave.request({ kind: "addGraph" }),
     renameGraph: renameProjectGraph,
-    duplicateGraph: duplicateProjectGraph,
-    removeGraph: removeProjectGraph,
+    duplicateGraph: (graphId) =>
+      decisionLeave.request({ kind: "duplicateGraph", graphId }),
+    removeGraph: (graphId) => {
+      if (graphId === openGraphId) {
+        decisionLeave.request({ kind: "deleteGraph", graphId });
+        return;
+      }
+      removeProjectGraph(graphId);
+    },
     // Another Graph takes the review off the Stage.
     openGraph: (graphId) =>
       decisionLeave.request({ kind: "openGraph", graphId }),
@@ -1239,7 +1293,7 @@ function WorkbenchBody({
     canvas: canvasPresence,
     stage: stageSession,
     views: savedViews,
-    switchGraph: graphMenu.switchTo,
+    switchGraph: openGraphDirect,
     guard: guardViewFollow,
     notify: showToast,
     closeEmpty: () => setEmptyReviewOpen(false),
@@ -1582,7 +1636,7 @@ function WorkbenchBody({
     placeItems: canvas.placeLibraryItems,
     showCard,
     showStep,
-    openGraph: openProjectGraph,
+    openGraph: openGraphDirect,
     requestCrossGraphUse: (use) =>
       decisionLeave.request({
         kind: "showFileUse",
@@ -2867,6 +2921,19 @@ function WorkbenchBody({
   );
   const setStagePaneSource = React.useCallback(
     (paneId: string, source: PaneSource) => {
+      const simulatedView =
+        stageView && stageView.panes[paneId]
+          ? {
+              ...stageView,
+              panes: {
+                ...stageView.panes,
+                [paneId]: { ...stageView.panes[paneId], source },
+              },
+            }
+          : null;
+      const keepsDecisionQueue =
+        decisionQueueNodeId !== null &&
+        decisionQueueNodeIdOf(simulatedView) === decisionQueueNodeId;
       decisionLeave.request({
         kind: "replacePane",
         paneId,
@@ -2874,6 +2941,7 @@ function WorkbenchBody({
         isDecisionPane:
           decisionQueueNodeId !== null &&
           stageView?.panes[paneId]?.source.kind === "decision-queue",
+        keepsDecisionQueue,
       });
     },
     [decisionLeave, decisionQueueNodeId, stageView],
@@ -3448,11 +3516,8 @@ function WorkbenchBody({
   const { openSavedView, dismissStage: dismissSavedStage } = stageSession;
   const viewKeepsActiveDecisions = (saved: SavedPresentationView): boolean =>
     decisionQueueNodeId !== null &&
-    saved.panes.some(
-      (pane) =>
-        pane.source.kind === "decision-queue" &&
-        pane.source.node_id === decisionQueueNodeId,
-    );
+    decisionQueueNodeIdOf(presentationToStageView(saved).view) ===
+      decisionQueueNodeId;
   const selectSavedView = (viewId: string) => {
     const saved = savedViews.find((view) => view.id === viewId);
     if (!saved) return;
@@ -3572,6 +3637,18 @@ function WorkbenchBody({
           closeReview();
           openProjectGraph(intent.graphId);
           return;
+        case "addGraph":
+          dismissStage();
+          addProjectGraph();
+          return;
+        case "duplicateGraph":
+          dismissStage();
+          duplicateProjectGraph(intent.graphId);
+          return;
+        case "deleteGraph":
+          dismissStage();
+          removeProjectGraph(intent.graphId);
+          return;
         case "openCall":
           openCall(intent.nodeId, intent.calleeGraphId);
           return;
@@ -3643,9 +3720,9 @@ function WorkbenchBody({
           proceed?.();
           return;
         }
-        case "restoreInspection": {
-          const proceed = pendingViewFollowRef.current.get(intent.key);
-          pendingViewFollowRef.current.delete(intent.key);
+        case "adoptStageUrl": {
+          const proceed = pendingUrlAdoptRef.current.get(intent.requestId);
+          pendingUrlAdoptRef.current.delete(intent.requestId);
           proceed?.();
           return;
         }

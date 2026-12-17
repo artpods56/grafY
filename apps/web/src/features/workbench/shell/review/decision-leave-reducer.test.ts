@@ -46,6 +46,9 @@ const EVERY_INTENT: readonly LeaveIntent[] = [
   { kind: "closeStage" },
   { kind: "openGraph", graphId: "g2" },
   { kind: "openGraphInCanvas", graphId: "g2" },
+  { kind: "addGraph" },
+  { kind: "duplicateGraph", graphId: "g1" },
+  { kind: "deleteGraph", graphId: "g1" },
   { kind: "openCall", nodeId: "n2", calleeGraphId: "g2" },
   { kind: "backFromCall" },
   { kind: "navigate", href: "/workspaces/w/projects/p2" },
@@ -67,7 +70,7 @@ const EVERY_INTENT: readonly LeaveIntent[] = [
     isDecisionPane: true,
   },
   { kind: "followView", sessionId: "s1" },
-  { kind: "restoreInspection", key: "k1" },
+  { kind: "adoptStageUrl", requestId: "r1", targetQueueNodeId: null },
 ];
 
 describe("intentPreservesDecisions", () => {
@@ -118,6 +121,30 @@ describe("intentPreservesDecisions", () => {
         scope,
       ),
     ).toBe(true);
+    expect(
+      intentPreservesDecisions(
+        {
+          kind: "replacePane",
+          paneId: "p",
+          source: { kind: "decision-queue", nodeId: "n2" },
+          isDecisionPane: false,
+          keepsDecisionQueue: false,
+        },
+        scope,
+      ),
+    ).toBe(false);
+    expect(
+      intentPreservesDecisions(
+        { kind: "adoptStageUrl", requestId: "r1", targetQueueNodeId: "n1" },
+        scope,
+      ),
+    ).toBe(true);
+    expect(
+      intentPreservesDecisions(
+        { kind: "adoptStageUrl", requestId: "r1", targetQueueNodeId: "n2" },
+        scope,
+      ),
+    ).toBe(false);
     expect(
       intentPreservesDecisions(
         { kind: "closePane", paneId: "p", isDecisionPane: true },

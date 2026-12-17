@@ -27,6 +27,9 @@ export type LeaveIntent =
   | { readonly kind: "closeStage" }
   | { readonly kind: "openGraph"; readonly graphId: string }
   | { readonly kind: "openGraphInCanvas"; readonly graphId: string }
+  | { readonly kind: "addGraph" }
+  | { readonly kind: "duplicateGraph"; readonly graphId: string }
+  | { readonly kind: "deleteGraph"; readonly graphId: string }
   | {
       readonly kind: "openCall";
       readonly nodeId: string;
@@ -84,9 +87,14 @@ export type LeaveIntent =
       readonly paneId: string;
       readonly source: PaneSource;
       readonly isDecisionPane: boolean;
+      readonly keepsDecisionQueue?: boolean;
     }
   | { readonly kind: "followView"; readonly sessionId: string }
-  | { readonly kind: "restoreInspection"; readonly key: string };
+  | {
+      readonly kind: "adoptStageUrl";
+      readonly requestId: string;
+      readonly targetQueueNodeId: string | null;
+    };
 
 /**
  * Whether the intent leaves the decision queue mounted, so the guard never
@@ -107,6 +115,9 @@ export function intentPreservesDecisions(
     case "closePane":
       return !intent.isDecisionPane;
     case "replacePane":
+      if (intent.keepsDecisionQueue !== undefined) {
+        return intent.keepsDecisionQueue;
+      }
       return (
         !intent.isDecisionPane ||
         (intent.source.kind === "decision-queue" &&
@@ -115,6 +126,8 @@ export function intentPreservesDecisions(
       );
     case "openDecisionQueue":
       return scope.nodeId !== null && intent.nodeId === scope.nodeId;
+    case "adoptStageUrl":
+      return scope.nodeId !== null && intent.targetQueueNodeId === scope.nodeId;
     default:
       return false;
   }

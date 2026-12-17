@@ -21,7 +21,7 @@ interface ViewFollowOptions {
   canvas: PresenceFollow;
   stage: StageSession;
   views: readonly SavedPresentationView[];
-  switchGraph: (id: string) => void;
+  switchGraph: (id: string) => boolean | void;
   guard: (action: () => void) => void;
   notify: (notice: { title: string; type: string }) => void;
   closeEmpty: () => void;
@@ -207,6 +207,27 @@ export function useViewFollow({
     };
   }, [watching, opening, takeOver]);
 
+  const liveRef = React.useRef({
+    graphId,
+    canvas,
+    stage,
+    views,
+    switchGraph,
+    notify,
+    closeEmpty,
+  });
+  React.useLayoutEffect(() => {
+    liveRef.current = {
+      graphId,
+      canvas,
+      stage,
+      views,
+      switchGraph,
+      notify,
+      closeEmpty,
+    };
+  });
+
   function visit(person: PresencePerson, continuous: boolean) {
     const target = person.graphId;
     const view = person.viewSession;
@@ -215,8 +236,11 @@ export function useViewFollow({
       return;
     }
     guard(() => {
-      canvas.stop();
-      if (target !== graphId) switchGraph(target);
+      const live = liveRef.current;
+      live.canvas.stop();
+      if (target !== live.graphId) {
+        if (live.switchGraph(target) === false) return;
+      }
       dispatch({ kind: "open", pointer: view, graphId: target, continuous });
     });
   }
@@ -228,19 +252,23 @@ export function useViewFollow({
    * follow is started, the Project is not mutated, and no live tool runs.
    */
   const restoreRevision = React.useRef(0);
-  const pendingInspection = React.useRef<InspectionContext | null>(null);
+  const pendingInspection = React.useRef<{
+    readonly context: InspectionContext;
+    readonly fromGraphId: string | null;
+  } | null>(null);
   function openInspection(context: InspectionContext) {
-    const target = views.find((view) => view.id === context.view_id);
+    const live = liveRef.current;
+    const target = live.views.find((view) => view.id === context.view_id);
     if (!target) {
-      notify({ title: t("project.presence.unavailable"), type: "info" });
+      live.notify({ title: t("project.presence.unavailable"), type: "info" });
       return;
     }
-    if (stage.view?.id !== target.id) {
-      closeEmpty();
+    if (live.stage.view?.id !== target.id) {
+      live.closeEmpty();
       pendingOpenRef.current = target.id;
-      stage.openSavedView(target);
+      live.stage.openSavedView(target);
     }
-    if (context.active_pane_id) stage.activatePane(context.active_pane_id);
+    if (context.active_pane_id) live.stage.activatePane(context.active_pane_id);
     dispatch({
       kind: "restore",
       snapshot: {
@@ -257,10 +285,21 @@ export function useViewFollow({
   }
   const finishSwitch = React.useEffectEvent(openInspection);
   React.useEffect(() => {
-    const context = pendingInspection.current;
-    if (!context || !graphReady || context.graph_id !== graphId) return;
     pendingInspection.current = null;
-    finishSwitch(context);
+  }, [projectId]);
+  React.useEffect(() => {
+    const pending = pendingInspection.current;
+    if (!pending) return;
+    if (
+      graphId !== pending.fromGraphId &&
+      graphId !== pending.context.graph_id
+    ) {
+      pendingInspection.current = null;
+      return;
+    }
+    if (!graphReady || pending.context.graph_id !== graphId) return;
+    pendingInspection.current = null;
+    finishSwitch(pending.context);
   }, [graphId, graphReady]);
 
   function restoreContext(context: InspectionContext) {
@@ -270,10 +309,19 @@ export function useViewFollow({
       return;
     }
     const restore = () => {
-      canvas.stop();
-      pendingInspection.current = sameGraph ? null : context;
-      if (sameGraph) openInspection(context);
-      else switchGraph(context.graph_id);
+      const live = liveRef.current;
+      const isSameGraph = context.graph_id === live.graphId;
+      live.canvas.stop();
+      if (isSameGraph) {
+        pendingInspection.current = null;
+        openInspection(context);
+        return;
+      }
+      if (live.switchGraph(context.graph_id) === false) {
+        pendingInspection.current = null;
+        return;
+      }
+      pendingInspection.current = { context, fromGraphId: live.graphId };
     };
     if (sameGraph && stage.view?.id === context.view_id) restore();
     else guard(restore);
