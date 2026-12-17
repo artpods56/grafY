@@ -28,7 +28,10 @@ import type { Credential, NodeSpec } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import type { AddKeyTarget } from "../run/run-launch-types";
 import { frameDialogStyles as s } from "./dialogs.styles";
+
+export type { AddKeyTarget };
 
 const localStyles = stylex.create({
   list: {
@@ -92,14 +95,6 @@ const localStyles = stylex.create({
     paddingTop: tokens.space2,
   },
 });
-
-/** The engine a key is for: its card, its title and its secret slot. */
-export interface AddKeyTarget {
-  readonly engineNodeId: string;
-  readonly engineTitle: string;
-  readonly secretName: string;
-  readonly spec: NodeSpec;
-}
 
 /** The provider the engine's secret slot names, as the key form takes it. */
 export function engineKeyProvider(
