@@ -14,6 +14,7 @@ def test_plugin_declares_image_operators() -> None:
     assert {node.key for node in registry.nodes} == {
         ("image.crop_regions", 1),
         ("image.draw_regions", 1),
+        ("image.preprocess", 1),
     }
     draw = next(
         node for node in registry.nodes if node.key == ("image.draw_regions", 1)

@@ -134,7 +134,21 @@ export interface PaneToolResultPreview {
   readonly onDismiss: () => void;
 }
 
-const TIFF_FILE: ArtifactTypeKey = { id: "file.tiff", schema_version: 1 };
+/**
+ * The type key a TIFF selection actually carries: `file.tiff@1` for an
+ * original scan, `image.virtual_raster@1` when the pane shows a preprocessed
+ * raster. Operators that take either list both, so probing this key matches
+ * them on both scans.
+ */
+function tiffSelectionKey(selection: {
+  readonly tiffRef: ArtifactRef;
+}): ArtifactTypeKey {
+  return {
+    id: selection.tiffRef.artifact_type,
+    schema_version: selection.tiffRef.schema_version,
+  };
+}
+
 const TIFF_TEXT_REGIONS: ArtifactTypeKey = {
   id: "ocr.tiff_text_regions",
   schema_version: 1,
@@ -337,7 +351,11 @@ function planForTiffWindow(
 ): ToolInvocationPlan | null {
   const fields = configFields(node.data.spec);
   if (!hasEveryField(fields, WINDOW_CONFIG_FIELDS)) return null;
-  const match = firstAcceptingInput(node, TIFF_FILE, conversions);
+  const match = firstAcceptingInput(
+    node,
+    tiffSelectionKey(selection),
+    conversions,
+  );
   if (!match) return null;
   const { page, col, row, width, height } = selection.window;
   const configOverrides: Record<string, unknown> = {};
@@ -369,11 +387,12 @@ function planForRegions(
   const match = firstAcceptingInput(node, TIFF_TEXT_REGIONS, conversions);
   if (!match) return null;
   const bindings = node.data.artifactTypeBindings;
+  const scanKey = tiffSelectionKey(selection);
   const artifactArgs: ToolInvocationPlan["artifactArgs"][number][] = [];
   for (const port of node.data.spec.inputs) {
     if (port.kind !== "artifact" || !port.required) continue;
     if (port.name === match.port.name) continue;
-    const tiff = acceptanceFor(port, TIFF_FILE, bindings, conversions);
+    const tiff = acceptanceFor(port, scanKey, bindings, conversions);
     if (!tiff) continue;
     artifactArgs.push(
       artifactArgument(port.name, selection.tiffRef, tiff.steps),

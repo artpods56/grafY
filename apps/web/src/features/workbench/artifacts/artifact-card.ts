@@ -210,6 +210,9 @@ export function moveArtifactCardRef(
 const IMAGE_ARTIFACT_TYPES = new Set([
   "image.raster",
   "image.pixmap",
+  // A virtual raster is a JSON descriptor, but its card paints a picture
+  // through the scan routes, like a TIFF file.
+  "image.virtual_raster",
   "file.png",
   "file.jpeg",
   "file.tiff",

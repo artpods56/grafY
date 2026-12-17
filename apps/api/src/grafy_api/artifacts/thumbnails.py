@@ -27,6 +27,7 @@ import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.raster_transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from grafy_api.artifacts.images import (
@@ -191,7 +192,7 @@ class ArtifactThumbnailService:
             raise ImageProxyError(404, "Artifact not found")
 
         media_type = artifact.content_type.partition(";")[0].strip().lower()
-        if media_type == "image/tiff":
+        if media_type == "image/tiff" or is_virtual_raster_artifact(artifact):
             return await self._images.thumbnail(
                 workspace_id,
                 artifact_id,

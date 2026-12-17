@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from grafy_core.artifacts import NoConfig
 from grafy_core.contracts.ocr import (
     CropTextReader,
     PixelPoint,
@@ -29,6 +28,7 @@ from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegi
 from grafy_plugin_map_toponyms.tiff_label_crop import NATIVE_CROP_PIXEL_LIMIT
 from grafy_plugin_map_toponyms.tiff_recognition import (
     ReadTiffTextNode,
+    RecognizeConfig,
     RecognizeInput,
     RecognizeOutput,
 )
@@ -91,7 +91,7 @@ async def test_reads_rotated_polygons_without_losing_their_source_coordinates():
     ]
     result = await ReadTiffTextNode(open_page).run(
         NodeExecutionContext(workspace_id=workspace_id),
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(
             regions=TiffTextRegions(source=source, window=window, regions=regions),
             recognizer=Recognizer(),
@@ -147,7 +147,7 @@ async def test_a_repeated_crop_does_not_call_the_recognizer_again():
         open_page, cache=ProviderCache(InMemoryCacheStore())
     ).run(
         context,
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(
             regions=TiffTextRegions(
                 source=source, window=window, regions=[region, region]
@@ -210,7 +210,7 @@ async def test_distinct_misses_go_to_the_recognizer_in_one_call():
         )
         await node.run(
             context,
-            NoConfig(),
+            RecognizeConfig(),
             RecognizeInput(
                 regions=TiffTextRegions(source=source, window=window, regions=regions),
                 recognizer=Recognizer(),
@@ -281,7 +281,7 @@ async def test_a_second_scan_of_the_same_labels_reads_the_cache_not_the_provider
 
     await node.run(
         context,
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(
             regions=TiffTextRegions(source=source, window=window, regions=regions),
             recognizer=Recognizer(),
@@ -296,7 +296,7 @@ async def test_a_second_scan_of_the_same_labels_reads_the_cache_not_the_provider
     reporter.updates.clear()
     await node.run(
         context,
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(
             regions=TiffTextRegions(source=source, window=window, regions=regions),
             recognizer=Recognizer(),
@@ -357,7 +357,7 @@ async def test_the_paddle_route_is_asked_once_for_two_scans_of_one_label():
     async def read_labels(context: NodeExecutionContext) -> None:
         await node.run(
             context,
-            NoConfig(),
+            RecognizeConfig(),
             RecognizeInput(
                 regions=TiffTextRegions(
                     source=source,
@@ -432,7 +432,7 @@ async def test_a_label_wider_than_one_native_read_is_stitched_from_several_reads
 
     await ReadTiffTextNode(open_page).run(
         NodeExecutionContext(workspace_id=uuid4()),
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(
             regions=TiffTextRegions(
                 source=source, window=window, regions=[TextRegion(polygon=span)]
@@ -563,7 +563,7 @@ async def _run_identity_recognition(
         regions=[TextRegion(polygon=[(10, 10), (60, 10), (60, 30), (10, 30)])],
     )
     return await ReadTiffTextNode(open_page, cache=cache).run(
-        context, NoConfig(), RecognizeInput(regions=regions, recognizer=recognizer)
+        context, RecognizeConfig(), RecognizeInput(regions=regions, recognizer=recognizer)
     )
 
 
@@ -677,7 +677,7 @@ async def test_recognizer_preferred_batch_size_drives_wave_size_with_bounded_cro
     window = TiffPixelWindow(page=0, col=0, row=0, width=page_side, height=page_side)
     result = await ReadTiffTextNode(open_page).run(
         NodeExecutionContext(workspace_id=workspace_id),
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(
             regions=TiffTextRegions(source=source, window=window, regions=regions),
             recognizer=WaveRecognizer(),

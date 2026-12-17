@@ -13,8 +13,6 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
     } == {TextBoxDetector, CropTextReader, RegionDetectionScorer, TextScorer}
     assert {node.key for node in MAP_TOPONYMS.nodes} == {
         ("ocr.split_tiff_windows", 1),
-        ("ocr.window_preprocessor", 1),
-        ("ocr.preview_tiff_window", 1),
         ("ocr.detect_tiff_text_in_windows", 1),
         ("eval.tiff_regions", 1),
         ("eval.tiff_ocr", 1),
@@ -45,7 +43,6 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
     for key in (
         "ocr.tiff_text_regions",
         "ocr.tiff_recognized_text",
-        "ocr.window_preprocess_pipeline",
     ):
         assert (
             registry.artifact_type_owner(ArtifactTypeKey(key, 1)) == MAP_TOPONYMS.slug

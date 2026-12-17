@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 
 import {
@@ -41,9 +41,15 @@ import { useLiveNodeTool } from "../presentation/useLiveNodeTool";
 import { record } from "./payload";
 import { reduceTiffTextEditSession } from "./tiff-text-edit-session";
 
-function editingOverlay({ source, window, regions }: TiffTextRegionsPayload) {
+function editingOverlay({
+  source,
+  raster,
+  window,
+  regions,
+}: TiffTextRegionsPayload) {
   return {
-    artifactId: source.artifact_id,
+    sourceRef: source,
+    rasterRef: raster ?? null,
     page: window.page,
     bounds: window,
     polygons: regions.map((region) => region.polygon),
@@ -71,16 +77,26 @@ function isPolygon(value: unknown): value is PixelPolygon {
   );
 }
 
+/** A stored ref read off the wire, keeping the type it actually names. */
+function refOf(value: unknown, fallbackType: string): ArtifactRef | null {
+  const ref = record(value);
+  const artifactId = ref?.artifact_id;
+  if (typeof artifactId !== "string" || !artifactId) return null;
+  return {
+    artifact_id: artifactId,
+    artifact_type:
+      typeof ref?.artifact_type === "string" ? ref.artifact_type : fallbackType,
+    schema_version:
+      typeof ref?.schema_version === "number" ? ref.schema_version : 1,
+  };
+}
+
 function overlayPayload(payload: unknown) {
   const value = record(payload);
-  const artifactId = record(value?.source)?.artifact_id;
+  const sourceRef = refOf(value?.source, "file.tiff");
+  const rasterRef = refOf(value?.raster, "image.virtual_raster");
   const window = readTiffWindow(record(value?.window) ?? {});
-  if (
-    typeof artifactId !== "string" ||
-    !window ||
-    !Array.isArray(value?.regions)
-  )
-    return null;
+  if (!sourceRef || !window || !Array.isArray(value?.regions)) return null;
 
   const polygons: PixelPolygon[] = [];
   const readings: (string | null)[] = [];
@@ -97,7 +113,8 @@ function overlayPayload(payload: unknown) {
     hasReadings ||= item !== null && "reading" in item;
   }
   return {
-    artifactId,
+    sourceRef,
+    rasterRef,
     page: window.page,
     polygons,
     bounds: window,
@@ -117,14 +134,19 @@ async function fetchOverlay(url: string) {
   return { url, rawPayload, overlay };
 }
 
-/** The scan a set of regions was detected on, as a call argument. */
-function scanRefOf(artifactId: string | null): ArtifactRef | null {
-  if (artifactId === null) return null;
-  return {
-    artifact_id: artifactId,
-    artifact_type: "file.tiff",
-    schema_version: 1,
-  };
+/**
+ * The scan a set of regions is shown against, as a call argument: the
+ * preprocessed raster while it is the one on screen, the source scan otherwise.
+ * The ref keeps the artifact type it actually names — `image.virtual_raster@1`
+ * or `file.tiff@1` — so a live call is pointed at the image the detector saw.
+ */
+function scanRefOf(
+  source: ArtifactRef | null,
+  raster: ArtifactRef | null,
+  showRaster: boolean,
+): ArtifactRef | null {
+  if (showRaster && raster) return raster;
+  return source ?? raster;
 }
 
 const NO_PENDING_ACTIONS: readonly TiffTextRegionsEditorAction[] = [];
@@ -166,7 +188,13 @@ export function TiffTextArtifact({
   workspaceId: string;
   /** A card's plate height. Omitted in a pane, which fills its body. */
   height?: number;
-  linkedWindow?: { artifactId: string; selection: TiffWindowSelection };
+  linkedWindow?: {
+    artifactId: string;
+    /** The wired scan's actual type, when it is not `file.tiff@1` (e.g. `image.virtual_raster@1`). */
+    artifactType?: string;
+    schemaVersion?: number;
+    selection: TiffWindowSelection;
+  };
   recognized?: boolean;
   /** The linked scan's pixel size, once its tile pyramid describes it. */
   onSize?: (width: number, height: number) => void;
@@ -256,9 +284,46 @@ export function TiffTextArtifact({
     () => (editPayload ? editingOverlay(editPayload) : data?.overlay),
     [editPayload, data],
   );
-  const artifactId =
-    (activeSession ? undefined : linkedWindow?.artifactId) ??
-    liveOverlay?.artifactId;
+  // The scan wired to this card's producer, with the type it really has — a
+  // `Preprocess image` output arrives as `image.virtual_raster@1`.
+  const linkedRef = useMemo<ArtifactRef | null>(() => {
+    if (!linkedWindow) return null;
+    return {
+      artifact_id: linkedWindow.artifactId,
+      artifact_type: linkedWindow.artifactType ?? "file.tiff",
+      schema_version: linkedWindow.schemaVersion ?? 1,
+    };
+  }, [linkedWindow]);
+  // Regions belong to the currently wired scan when they share either its
+  // canonical `source` or its preprocessed `raster`. On a linked card fed by
+  // `Preprocess image`, `linkedRef` IS the virtual raster, so flipping to
+  // "Original" must read `liveOverlay.sourceRef` rather than `linkedRef`.
+  const effectiveLinkedRef = activeSession ? null : linkedRef;
+  const overlayAttached =
+    liveOverlay !== null &&
+    liveOverlay !== undefined &&
+    (effectiveLinkedRef === null ||
+      liveOverlay.sourceRef.artifact_id === effectiveLinkedRef.artifact_id ||
+      liveOverlay.rasterRef?.artifact_id === effectiveLinkedRef.artifact_id);
+  const attachedSourceRef = overlayAttached ? liveOverlay.sourceRef : null;
+  const attachedRasterRef = overlayAttached ? liveOverlay.rasterRef : null;
+  // Scope the Preprocessed/Original choice to the displayed artifact so
+  // opening a different result in a surviving card or output pane defaults
+  // back to Preprocessed.
+  const toggleScope = artifactRef?.artifact_id ?? url ?? "";
+  const [toggleChoice, setToggleChoice] = useState<{
+    scope: string;
+    showPreprocessed: boolean;
+  } | null>(null);
+  const showPreprocessed =
+    toggleChoice !== null && toggleChoice.scope === toggleScope
+      ? toggleChoice.showPreprocessed
+      : true;
+  const scanRef = overlayAttached
+    ? scanRefOf(attachedSourceRef, attachedRasterRef, showPreprocessed)
+    : effectiveLinkedRef;
+  const artifactId = scanRef?.artifact_id ?? null;
+  const viewerKey = attachedSourceRef?.artifact_id ?? artifactId ?? undefined;
   // The editor's own failure line: the save in flight has nothing to say yet.
   const sessionError =
     activeSession?.kind === "editing" ? activeSession.error : null;
@@ -310,9 +375,6 @@ export function TiffTextArtifact({
 
   // --- live tools ------------------------------------------------------------
   const host = liveTools !== undefined;
-  const scanRef = scanRefOf(
-    liveOverlay?.artifactId ?? linkedWindow?.artifactId ?? null,
-  );
   const window = useMemo(
     () => windowOf(linkedWindow?.selection.window, liveOverlay?.bounds),
     [linkedWindow?.selection.window, liveOverlay],
@@ -503,10 +565,21 @@ export function TiffTextArtifact({
       <TiffArtifactView
         workspaceId={workspaceId}
         artifactId={artifactId}
+        viewerKey={viewerKey}
         name={recognized ? "Recognized text" : "Detected text"}
-        overlay={
-          liveOverlay?.artifactId === artifactId ? liveOverlay : undefined
+        scanToggle={
+          attachedRasterRef
+            ? {
+                value: showPreprocessed ? "preprocessed" : "original",
+                onChange: (value) =>
+                  setToggleChoice({
+                    scope: toggleScope,
+                    showPreprocessed: value === "preprocessed",
+                  }),
+              }
+            : undefined
         }
+        overlay={overlayAttached ? liveOverlay : undefined}
         outdatedNotice={outdatedNotice}
         selection={activeSession ? undefined : linkedWindow?.selection}
         regionEditor={regionEditor}

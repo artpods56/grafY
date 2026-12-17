@@ -18,6 +18,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import { IconButton } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ApiError, notifyUnauthorized } from "@/lib/api/client";
 import {
   getImageInfo,
@@ -58,6 +59,12 @@ const CONTROL_HEIGHT = 20; // IconButton's 2xs size.
 const CONTROL_INSET = 4;
 /** Smallest zoom relative to Fit. Below this, Zoom out stays disabled. */
 const PAGE_ZOOM_FLOOR = 0.25;
+
+/** The segments of the `Preprocessed | Original` scan-source switch. */
+const SCAN_SOURCE_OPTIONS = [
+  { value: "preprocessed", label: "Preprocessed" },
+  { value: "original", label: "Original" },
+] as const;
 
 type TiffZoomChrome = {
   percent: number;
@@ -203,6 +210,7 @@ function LivePreviewOverlayLayer({
   });
   useEffect(() => {
     const image = viewer.world.getItemAt(0);
+    if (!image) return;
     viewer.addOverlay(
       layer,
       image.imageToViewportRectangle(0, 0, size.width, size.height),
@@ -243,6 +251,17 @@ export interface TiffRegionEditorSession {
   readonly renderControls?: (ctx: {
     shortcutsActive: boolean;
   }) => React.ReactNode;
+}
+
+/**
+ * Which scan's tiles are drawn when the regions were detected on a
+ * preprocessed raster (`image.virtual_raster@1`) of the original scan: the
+ * preprocessed image by default, the original on request. Both keep the same
+ * page dimensions, so polygons and the camera transfer 1:1.
+ */
+export interface ScanSourceToggle {
+  readonly value: "preprocessed" | "original";
+  readonly onChange: (value: "preprocessed" | "original") => void;
 }
 
 type TiffOverlay = {
@@ -358,7 +377,9 @@ export function createTiffOverlay(
 export function TiffArtifactView({
   workspaceId,
   artifactId,
+  viewerKey,
   name,
+  scanToggle,
   overlay,
   outdatedNotice,
   selection,
@@ -369,7 +390,15 @@ export function TiffArtifactView({
 }: {
   workspaceId: string;
   artifactId: string;
+  /**
+   * Stable identity shared by scans that swap tiles in place (a virtual raster
+   * and its underlying source TIFF). Defaults to `artifactId` so switching to
+   * any unrelated TIFF remounts `TiffPage` cleanly with fresh state.
+   */
+  viewerKey?: string;
   name: string;
+  /** Shown only when the regions carry a preprocessed raster to flip to. */
+  scanToggle?: ScanSourceToggle;
   overlay?: TiffOverlay;
   /**
    * Set while `overlay` belongs to an older result: it still picks the page, but
@@ -435,12 +464,17 @@ export function TiffArtifactView({
 
   return (
     <TiffPage
-      key={`${workspaceId}:${artifactId}:${page}:${attempt}`}
+      // Flipping between a preprocessed virtual raster and its underlying
+      // source TIFF shares `viewerKey`, swapping tiles in place without losing
+      // the camera; switching to any unrelated scan changes the key and
+      // remounts with fresh info, viewer, and bounds.
+      key={`${workspaceId}:${viewerKey ?? artifactId}:${page}:${attempt}`}
       artifactId={artifactId}
       path={imagePath(workspaceId, artifactId)}
       page={page}
       name={name}
       onPage={changePage}
+      scanToggle={scanToggle}
       overlay={overlay?.page === page ? overlay : undefined}
       outdatedNotice={outdatedNotice}
       selection={selection}
@@ -465,6 +499,7 @@ function TiffPage({
   name,
   onPage,
   onRetry,
+  scanToggle,
   overlay,
   outdatedNotice,
   selection,
@@ -484,6 +519,7 @@ function TiffPage({
   name: string;
   onPage: (page: number) => void;
   onRetry: () => void;
+  scanToggle?: ScanSourceToggle;
   onSize?: (width: number, height: number) => void;
   overlay?: TiffOverlay;
   outdatedNotice?: string;
@@ -549,6 +585,30 @@ function TiffPage({
     reportSize.current = onSize;
   }, [onSize]);
 
+  // The viewer is built once per tile-pyramid shape; the scan id (path) is
+  // swapped in place by the effect below, so the refs below carry it to the
+  // tile URL closure without re-creating the viewer on every swap.
+  const pathRef = useRef(path);
+  const pageRef = useRef(page);
+  useEffect(() => {
+    pathRef.current = path;
+  }, [path]);
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+  /** The scan the live viewer's tile source was last opened with. */
+  const openedPathRef = useRef(path);
+
+  // The info object is refetched when the scan changes; the viewer is rebuilt
+  // only when the tile pyramid's shape changes.
+  const tileKey = info
+    ? `${info.width}x${info.height}@${info.tile_size}/${info.min_level}-${info.max_level}.${info.tile_format}`
+    : "";
+  const infoRef = useRef<ImageInfo | null>(null);
+  useEffect(() => {
+    infoRef.current = info;
+  }, [info]);
+
   useEffect(() => {
     const controller = new AbortController();
     getImageInfo(path, page, controller.signal)
@@ -566,7 +626,8 @@ function TiffPage({
   }, [path, page]);
 
   useEffect(() => {
-    if (showMap || !info || !thumbnailReady) return;
+    const current = infoRef.current;
+    if (showMap || !current || !thumbnailReady || !tileKey) return;
     let disposed = false;
     let surfaceResize: ResizeObserver | undefined;
     import("openseadragon")
@@ -592,25 +653,34 @@ function TiffPage({
           // Its own resize holds the zoom, and so magnifies the page with the
           // card. This surface is watched here instead.
           autoResize: false,
+          // Re-opening a tile source (the `Preprocessed | Original` swap)
+          // keeps the camera and the region overlays instead of fitting the
+          // whole page again: a virtual raster keeps the source's page
+          // dimensions, so the same viewport rectangle names the same area.
+          preserveViewport: true,
+          preserveOverlays: true,
           gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true },
           tileSources: {
-            width: info.width,
-            height: info.height,
-            tileSize: info.tile_size,
-            minLevel: info.min_level,
-            maxLevel: info.max_level,
+            width: current.width,
+            height: current.height,
+            tileSize: current.tile_size,
+            minLevel: current.min_level,
+            maxLevel: current.max_level,
             tileOverlap: 0,
             getTileUrl: (z: number, x: number, y: number) =>
-              imageTileUrl(path, page, {
+              imageTileUrl(pathRef.current, pageRef.current, {
                 z,
                 x,
                 y,
-                extension: info.tile_format,
+                extension: current.tile_format,
               }),
           },
         });
         viewer.current = instance;
+        openedPathRef.current = pathRef.current;
         instance.addHandler("open", () => {
+          // Re-arm the one-shot loaded flag for the newly opened tile source.
+          instance.addHandler("tile-loaded", markLoaded);
           setOpened({ viewer: instance, Point: osd.Point });
         });
         function markLoaded() {
@@ -642,8 +712,38 @@ function TiffPage({
       surfaceResize?.disconnect();
       viewer.current?.destroy();
       viewer.current = null;
+      setOpened(null);
     };
-  }, [showMap, info, thumbnailReady, path, page]);
+  }, [showMap, thumbnailReady, tileKey]);
+
+  // The `Preprocessed | Original` toggle swaps the scan's tiles in place:
+  // `viewer.open` on the same instance, with `preserveViewport` holding the
+  // person's zoom and pan and `preserveOverlays` holding the polygons.
+  useEffect(() => {
+    const instance = viewer.current;
+    const current = infoRef.current;
+    if (!instance || !current || openedPathRef.current === path) return;
+    openedPathRef.current = path;
+    setLoaded(false);
+    setError(null);
+    instance.open({
+      tileSource: {
+        width: current.width,
+        height: current.height,
+        tileSize: current.tile_size,
+        minLevel: current.min_level,
+        maxLevel: current.max_level,
+        tileOverlap: 0,
+        getTileUrl: (z: number, x: number, y: number) =>
+          imageTileUrl(path, page, {
+            z,
+            x,
+            y,
+            extension: current.tile_format,
+          }),
+      },
+    });
+  }, [path, page]);
 
   useEffect(() => {
     if (!showMap || !host.current || typeof ResizeObserver === "undefined")
@@ -660,6 +760,7 @@ function TiffPage({
     if (!opened || !bounds || showMap || hasFramedResult.current) return;
     const { viewer } = opened;
     const image = viewer.world.getItemAt(0);
+    if (!image) return;
     const { col, row, width, height } = bounds;
     viewer.viewport.fitBounds(
       image.imageToViewportRectangle(col, row, width, height),
@@ -684,6 +785,7 @@ function TiffPage({
       return;
     const { viewer } = opened;
     const image = viewer.world.getItemAt(0);
+    if (!image) return;
     const { col, row, width, height } = normalizedRegionToPixels(
       sessionRegion,
       info.width,
@@ -710,6 +812,7 @@ function TiffPage({
       return;
     const { viewer } = opened;
     const image = viewer.world.getItemAt(0);
+    if (!image) return;
     const layer = createTiffOverlay(
       info.width,
       info.height,
@@ -789,7 +892,11 @@ function TiffPage({
     const hasZoom = showImageTools && activeViewZoom !== null;
     const statusText =
       info && showImageTools ? `${info.width} × ${info.height}` : undefined;
-    const hasViewportBar = hasZoom || hasPagination || statusText !== undefined;
+    const hasViewportBar =
+      hasZoom ||
+      hasPagination ||
+      statusText !== undefined ||
+      (showImageTools && scanToggle !== undefined);
     const hasTools =
       canShowMap ||
       (showImageTools && detectionWindow) ||
@@ -856,7 +963,31 @@ function TiffPage({
           ) : null}
         </>
       ) : undefined,
-      viewportBar: hasViewportBar ? { zoom, pagination, statusText } : null,
+      viewportBar: hasViewportBar
+        ? {
+            zoom,
+            pagination,
+            statusText,
+            // The `Preprocessed | Original` switch. Key events are stopped on
+            // its wrapper: the canvas's Delete/F guard does not cover kit
+            // controls.
+            trailing:
+              showImageTools && scanToggle ? (
+                <span
+                  className="nodrag nopan"
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  <SegmentedControl
+                    aria-label="Scan source"
+                    size="sm"
+                    value={scanToggle.value}
+                    onValueChange={scanToggle.onChange}
+                    options={SCAN_SOURCE_OPTIONS}
+                  />
+                </span>
+              ) : undefined,
+          }
+        : null,
     };
   }, [
     activeViewZoom,
@@ -873,6 +1004,7 @@ function TiffPage({
     page,
     pageCount,
     retryImage,
+    scanToggle,
     showMap,
     startRegionEdit,
     toggleMap,
@@ -1053,6 +1185,20 @@ function TiffPage({
           ) : null}
           {!showMap && (
             <>
+              {scanToggle ? (
+                <span
+                  className="nodrag nopan"
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  <SegmentedControl
+                    aria-label="Scan source"
+                    size="dense"
+                    value={scanToggle.value}
+                    onValueChange={scanToggle.onChange}
+                    options={SCAN_SOURCE_OPTIONS}
+                  />
+                </span>
+              ) : null}
               <IconButton
                 size="2xs"
                 label="Zoom out"

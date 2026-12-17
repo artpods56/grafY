@@ -41,6 +41,7 @@ from grafy_core.config_ports import ConfigInputPort, config_input_ports
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.field_options import NodeFieldOptionsProvider
 from grafy_core.provider_cache import ProviderCache
+from grafy_core.raster_transforms import RasterTransform
 from grafy_core.contracts.ocr import TiffPageOpener
 from grafy_core.nodes import (
     ArtifactTypeContract,
@@ -311,6 +312,7 @@ class Plugin:
         self._artifact_type_dependencies: dict[tuple[str, int], ArtifactTypeSpec] = {}
         self._service_contracts: dict[tuple[str, int], ServiceContract] = {}
         self._service_contract_dependencies: dict[tuple[str, int], ServiceContract] = {}
+        self._raster_transforms: dict[tuple[str, int], RasterTransform[Any]] = {}
         self._artifacts: list[Artifact[Any]] = []
 
     def node[NodeT: Node[Any, Any, Any]](
@@ -751,6 +753,30 @@ class Plugin:
     def artifact_type_dependencies(self) -> tuple[ArtifactTypeSpec, ...]:
         return tuple(self._artifact_type_dependencies.values())
 
+    def register_raster_transform(self, transform: RasterTransform[Any]) -> None:
+        """Register one geometry-preserving raster transform for virtual rasters."""
+
+        if not transform.transform_id.strip():
+            raise PluginRegistrationError(
+                f"Plugin {self.slug!r} raster transform id must not be empty"
+            )
+        if transform.version < 1:
+            raise PluginRegistrationError(
+                f"Plugin {self.slug!r} raster transform {transform.transform_id!r} "
+                "version must be positive"
+            )
+        key = transform.key
+        if key in self._raster_transforms:
+            raise PluginRegistrationError(
+                f"Plugin {self.slug!r} already declares raster transform "
+                f"{transform.transform_id}@{transform.version}"
+            )
+        self._raster_transforms[key] = transform
+
+    @property
+    def raster_transforms(self) -> tuple[RasterTransform[Any], ...]:
+        return tuple(self._raster_transforms.values())
+
     @property
     def service_contracts(self) -> tuple[ServiceContract, ...]:
         return tuple(self._service_contracts.values())
@@ -774,6 +800,7 @@ class _InstalledPluginDeclaration:
     artifact_type_dependencies: tuple[ArtifactTypeSpec, ...]
     service_contracts: tuple[ServiceContract, ...]
     service_contract_dependencies: tuple[ServiceContract, ...]
+    raster_transforms: tuple[RasterTransform[Any], ...]
     artifacts: tuple[Artifact[Any], ...]
 
 
@@ -784,6 +811,7 @@ class PluginRegistry:
         self._artifact_types: dict[tuple[str, int], ArtifactTypeSpec] = {}
         self._artifact_type_owners: dict[tuple[str, int], str] = {}
         self._service_contracts: dict[tuple[str, int], ServiceContract] = {}
+        self._raster_transforms: dict[tuple[str, int], RasterTransform[Any]] = {}
         self._frozen = False
 
     def install(
@@ -804,6 +832,7 @@ class PluginRegistry:
             artifact_type_dependencies=plugin.artifact_type_dependencies,
             service_contracts=plugin.service_contracts,
             service_contract_dependencies=plugin.service_contract_dependencies,
+            raster_transforms=plugin.raster_transforms,
             artifacts=plugin.artifacts,
         )
 
@@ -848,9 +877,23 @@ class PluginRegistry:
                 f"{contract_id}@{contract_version} is already installed"
             )
 
+        duplicate_transforms = [
+            transform.key
+            for transform in declaration.raster_transforms
+            if transform.key in self._raster_transforms
+        ]
+        if duplicate_transforms:
+            transform_id, transform_version = duplicate_transforms[0]
+            raise PluginRegistrationError(
+                f"Plugin {plugin.slug!r} raster transform "
+                f"{transform_id}@{transform_version} is already installed"
+            )
+
         self._declarations[plugin.slug] = declaration
         for registration in declaration.nodes:
             self._nodes[registration.key] = registration
+        for transform in declaration.raster_transforms:
+            self._raster_transforms[transform.key] = transform
         for artifact_type in declaration.artifact_types:
             key = (
                 artifact_type.key.id,
@@ -1059,6 +1102,12 @@ class PluginRegistry:
     @property
     def artifact_types(self) -> tuple[ArtifactTypeSpec, ...]:
         return tuple(self._artifact_types.values())
+
+    @property
+    def raster_transforms(self) -> Mapping[tuple[str, int], RasterTransform[Any]]:
+        """Registered raster transforms keyed by ``(transform_id, version)``."""
+
+        return dict(self._raster_transforms)
 
     @property
     def service_contracts(self) -> tuple[ServiceContract, ...]:

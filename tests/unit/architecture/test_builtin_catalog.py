@@ -16,6 +16,7 @@ from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetecto
 from grafy_core.schema_contracts import JSON_DATA
 from grafy_core.eval_contracts import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
 from grafy_core.plugins import PluginRegistry
+from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.table_contracts import TABLE_DATA
 from grafy_plugin_image import IMAGES
 from grafy_plugin_table import TABLES
@@ -57,6 +58,7 @@ def test_builtin_catalog_keeps_artifact_support_without_retired_operators() -> N
         HTML_PAGE.key,
         INTEGER_VALUE.key,
         RASTER_IMAGE.key,
+        VIRTUAL_RASTER.key,
         TABLE_DATA.key,
         JSON_DATA.key,
     }
@@ -85,15 +87,20 @@ def test_file_plugins_install_alongside_builtin_artifact_contracts() -> None:
         registry.node_registration("image.draw_regions", 1).plugin_slug
         == "external.image"
     )
+    assert (
+        registry.node_registration("image.preprocess", 1).plugin_slug
+        == "external.image"
+    )
     assert registry.node_registration("table.import", 1).plugin_slug == "external.table"
     assert registry.artifact_type_owner(RASTER_IMAGE.key) == "image"
+    assert registry.artifact_type_owner(VIRTUAL_RASTER.key) == "image"
     assert registry.artifact_type_owner(TABLE_DATA.key) == "table"
 
 
 def test_application_catalog_has_explicit_descriptions() -> None:
     registry = build_application_registry()
 
-    assert len(registry.nodes) == 69
+    assert len(registry.nodes) == 68
     for node in registry.nodes:
         assert node.description.strip(), node.key
         assert "ABC" not in node.description, node.key

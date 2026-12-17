@@ -9,7 +9,6 @@ from grafy_plugin_map_toponyms import (
     text_regions,
     tiff_recognition,
     transliteration,
-    window_preprocess,
 )
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 
@@ -25,7 +24,6 @@ _ = (
     text_regions,
     tiff_recognition,
     transliteration,
-    window_preprocess,
 )
 
 __all__ = ["MAP_TOPONYMS"]

@@ -84,6 +84,8 @@ function payload(
       schema_version: 1,
     },
     sourceExtra: {},
+    raster: undefined,
+    rasterExtra: {},
     window: { page: 0, col: 0, row: 0, width: 4_000, height: 3_000 },
     windowExtra: {},
     regions,

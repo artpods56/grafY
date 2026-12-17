@@ -161,7 +161,12 @@ def build_workbench_components(
         tiler_config if tiler_config is not None else TilerConfig.model_construct()
     )
     tiler = HttpTiler(resolved_tiler_config)
-    artifact_images = ArtifactImageService(uow, resolved_tiler_config, tiler)
+    artifact_images = ArtifactImageService(
+        uow,
+        resolved_tiler_config,
+        tiler,
+        raster_transforms=plugin_registry.raster_transforms,
+    )
     plugin_context = PluginRuntimeContext(
         workspace=resolved_workspace,
         storage=resolved_storage,
@@ -200,7 +205,9 @@ def build_workbench_components(
         tiler_config=resolved_tiler_config,
     )
     artifact_lineage = ArtifactLineageService(uow, resolved_storage)
-    artifact_source_views = ArtifactSourceViewService(uow, resolved_storage, artifact_images)
+    artifact_source_views = ArtifactSourceViewService(
+        uow, resolved_storage, artifact_images
+    )
     artifact_thumbnails = ArtifactThumbnailService(
         uow, resolved_storage, artifact_images
     )

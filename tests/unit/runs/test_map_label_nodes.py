@@ -24,7 +24,11 @@ from grafy_plugin_map_toponyms.label_nodes import (
     PrepareMapLabelsNode,
 )
 from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
-from grafy_plugin_map_toponyms.tiff_recognition import ReadTiffTextNode, RecognizeInput
+from grafy_plugin_map_toponyms.tiff_recognition import (
+    ReadTiffTextNode,
+    RecognizeConfig,
+    RecognizeInput,
+)
 from PIL import Image, ImageDraw
 
 
@@ -74,7 +78,7 @@ async def test_map_label_nodes_pass_through_place_coordinates():
     )
     recognized = await ReadTiffTextNode(open_page).run(
         context,
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(regions=prepared.regions, recognizer=Recognizer()),
     )
     readings = await FilterReadingsNode().run(

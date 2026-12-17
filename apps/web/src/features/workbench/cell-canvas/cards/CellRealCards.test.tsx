@@ -1651,9 +1651,13 @@ describe("artifact card live preview gating", () => {
     const gated = renderArtifact(liveTiffText, { livePreview: false });
     expect(gated).toContain('data-artifact-preview="tiff-text"');
     expect(gated).not.toContain("data-tiff-viewport");
-    // The static fallback is the linked scan's thumbnail.
+    // The static fallback is a cropped PNG of the linked scan's window
+    // (400×300 fits the region route), not the whole sheet's thumbnail.
     expect(gated).toContain('alt="regions.json"');
-    expect(gated).toContain("artifacts/scan/image/thumbnail");
+    expect(gated).toContain("artifacts/scan/source/region");
+    expect(gated).toContain(
+      "width=400&amp;height=300&amp;page=0&amp;max_edge=512",
+    );
   });
 });
 

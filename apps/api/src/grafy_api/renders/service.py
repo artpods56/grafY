@@ -34,6 +34,7 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
+from grafy_core.raster_transforms import is_virtual_raster_artifact
 
 from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.artifacts.geo import ArtifactGeoService
@@ -121,6 +122,8 @@ def content_kind_of(artifact: ArtifactObject | None) -> str:
         return "table"
     if artifact.artifact_type in _GEO_ARTIFACT_TYPES:
         return "map"
+    if is_virtual_raster_artifact(artifact):
+        return "tiff"
     media = artifact.content_type.partition(";")[0].strip().lower()
     if media == "image/tiff":
         return "tiff"
@@ -231,7 +234,9 @@ class HeadlessRenderService:
         self._geo_tiles = geo_tiles
         self._source_views = source_views
         self._thumbnails = thumbnails
-        self._slots = slots if slots is not None else asyncio.Semaphore(concurrent_renders)
+        self._slots = (
+            slots if slots is not None else asyncio.Semaphore(concurrent_renders)
+        )
         self._acquire_timeout = acquire_timeout
         self._timeout = timeout
 
@@ -270,7 +275,9 @@ class HeadlessRenderService:
     ) -> HeadlessRender:
         self._check_pixels(width, height)
         if node_ids is not None and len(node_ids) > MAX_FOCUS_NODE_IDS:
-            raise RenderError(422, f"At most {MAX_FOCUS_NODE_IDS} node ids may be focused")
+            raise RenderError(
+                422, f"At most {MAX_FOCUS_NODE_IDS} node ids may be focused"
+            )
 
         async def work() -> HeadlessRender:
             focus = None if node_ids is None else list(dict.fromkeys(node_ids))
@@ -278,14 +285,14 @@ class HeadlessRenderService:
                 known = {node.id for node in document.nodes}
                 unknown = [node_id for node_id in focus if node_id not in known]
                 if unknown:
-                    raise RenderError(404, f"No node {unknown[0]!r} in graph {graph_id!r}")
+                    raise RenderError(
+                        404, f"No node {unknown[0]!r} in graph {graph_id!r}"
+                    )
             world_bounds = layout.canvas_world_bounds(document, focus)
             spec = await self._canvas_spec(
                 access, document, focus=focus, world_bounds=world_bounds
             )
-            png = await asyncio.to_thread(
-                _draw_canvas_png, spec, width, height
-            )
+            png = await asyncio.to_thread(_draw_canvas_png, spec, width, height)
             meta = CanvasRenderMeta(
                 project_id=project_id,
                 graph_id=graph_id,
@@ -333,7 +340,9 @@ class HeadlessRenderService:
                     y=rect[1],
                     width=rect[2] - rect[0],
                     height=rect[3] - rect[1],
-                    input_ports=tuple(dict.fromkeys(plug.port for plug in node.input_plugs)),
+                    input_ports=tuple(
+                        dict.fromkeys(plug.port for plug in node.input_plugs)
+                    ),
                     output_ports=output_ports,
                     focused=focus_set is not None,
                 )
@@ -343,8 +352,7 @@ class HeadlessRenderService:
             for viewer in document.presentation.viewers
             if focus_set is None
             or any(
-                link.source_node_id in focus_set
-                and link.target_viewer_id == viewer.id
+                link.source_node_id in focus_set and link.target_viewer_id == viewer.id
                 for link in document.presentation.links
             )
         }
@@ -424,13 +432,19 @@ class HeadlessRenderService:
             annotations=tuple(annotations),
         )
 
-    async def _thumbnail(self, workspace_id: UUID, artifact: ArtifactObject) -> bytes | None:
+    async def _thumbnail(
+        self, workspace_id: UUID, artifact: ArtifactObject
+    ) -> bytes | None:
         media = artifact.content_type.partition(";")[0].strip().lower()
         if not (
-            media.startswith("image/") or media == "application/pdf"
+            is_virtual_raster_artifact(artifact)
+            or media.startswith("image/")
+            or media == "application/pdf"
         ):
             return None
-        edge = next((value for value in THUMBNAIL_EDGES if value >= 256), THUMBNAIL_EDGES[-1])
+        edge = next(
+            (value for value in THUMBNAIL_EDGES if value >= 256), THUMBNAIL_EDGES[-1]
+        )
         try:
             read: ImageRead = await self._thumbnails.thumbnail(
                 workspace_id, artifact.id, edge=edge, page=0, if_none_match=None
@@ -510,7 +524,9 @@ class HeadlessRenderService:
                 )
             spec = draw.ViewCompositeSpec(
                 view_title=view.title,
-                session_revision=None if inspection is None else inspection.state.revision,
+                session_revision=None
+                if inspection is None
+                else inspection.state.revision,
                 width=width,
                 height=height,
                 area=area,
@@ -526,8 +542,12 @@ class HeadlessRenderService:
                 width=width,
                 height=height,
                 session_id=None if inspection is None else inspection.state.session_id,
-                session_revision=None if inspection is None else inspection.state.revision,
-                active_pane_id=None if inspection is None else inspection.state.active_pane_id,
+                session_revision=None
+                if inspection is None
+                else inspection.state.revision,
+                active_pane_id=None
+                if inspection is None
+                else inspection.state.active_pane_id,
                 panes=tuple(summaries),
                 truncated=any(
                     isinstance(frame.body, (draw.GeoPaneSpec, draw.TablePaneSpec))
@@ -587,7 +607,9 @@ class HeadlessRenderService:
                 width=width,
                 height=height,
                 session_id=None if inspection is None else inspection.state.session_id,
-                session_revision=None if inspection is None else inspection.state.revision,
+                session_revision=None
+                if inspection is None
+                else inspection.state.revision,
                 selected_count=resolved.selected_count,
                 filter_count=resolved.filter_count,
                 candidate_count=resolved.candidate_count,
@@ -623,7 +645,11 @@ class HeadlessRenderService:
         candidate_count = len(candidates.rows) if candidates is not None else 0
 
         if source.kind == "live-tool":
-            tool_name = source.node_id if source.node_id is not None else (source.graph_id or "tool")
+            tool_name = (
+                source.node_id
+                if source.node_id is not None
+                else (source.graph_id or "tool")
+            )
             body = draw.LiveToolPaneSpec(
                 tool_title=f"Live tool · {tool_name}",
                 status=None if candidates is None else candidates.status,
@@ -658,7 +684,12 @@ class HeadlessRenderService:
             instance_results=instance_results,
         )
         content_kind = content_kind_of(artifact)
-        if artifact is None and source.kind in {"node", "flow", "decision-queue", "review-slot"}:
+        if artifact is None and source.kind in {
+            "node",
+            "flow",
+            "decision-queue",
+            "review-slot",
+        }:
             content_kind = source.kind
 
         if content_kind == "table" and artifact is not None:
@@ -723,7 +754,9 @@ class HeadlessRenderService:
             title = (
                 viewer.title
                 if viewer is not None and viewer.title
-                else (artifact.artifact_type if artifact is not None else source.card_id)
+                else (
+                    artifact.artifact_type if artifact is not None else source.card_id
+                )
             )
             return artifact, title
         if source.kind == "output":
@@ -744,7 +777,11 @@ class HeadlessRenderService:
                 )
             except Exception:
                 return None, title
-            ref = _first_ref(result.outputs.get(source.port)) if result is not None else None
+            ref = (
+                _first_ref(result.outputs.get(source.port))
+                if result is not None
+                else None
+            )
             if ref is None:
                 return None, title
             return await self._content.get(access.workspace_id, ref.artifact_id), title
@@ -805,9 +842,7 @@ class HeadlessRenderService:
                         for column in visible
                     ),
                 )
-                for row_index, row in zip(
-                    page.row_indices, page.page.rows, strict=True
-                )
+                for row_index, row in zip(page.row_indices, page.page.rows, strict=True)
             ),
             total_rows=page.page.total_rows,
             selected_indices=frozenset(row_indices),
@@ -869,7 +904,9 @@ class HeadlessRenderService:
                     truncated = True
                 layers.append(
                     draw.GeoLayerSpec(
-                        title=layer.title, features=tuple(features), bounds=source.bounds
+                        title=layer.title,
+                        features=tuple(features),
+                        bounds=source.bounds,
                     )
                 )
             elif source.artifact_id is not None:
@@ -879,14 +916,14 @@ class HeadlessRenderService:
                     )
                 except Exception:
                     continue
-                raster.append(
-                    draw.RasterSpec(png=overview.png, bounds=source.bounds)
-                )
+                raster.append(draw.RasterSpec(png=overview.png, bounds=source.bounds))
         selected = frozenset(
             {
                 item.index
                 for item in (
-                    session_pane.selection.items if session_pane is not None and session_pane.selection is not None else ()
+                    session_pane.selection.items
+                    if session_pane is not None and session_pane.selection is not None
+                    else ()
                 )
                 if item.kind == "feature" and item.index is not None
             }
@@ -894,7 +931,9 @@ class HeadlessRenderService:
         candidate_rows: list[draw.CandidateSpec] = []
         if session_pane is not None and session_pane.candidates is not None:
             candidate_rows.extend(
-                draw.CandidateSpec(label=row.label, lon=row.lon, lat=row.lat, score=row.score)
+                draw.CandidateSpec(
+                    label=row.label, lon=row.lon, lat=row.lat, score=row.score
+                )
                 for row in session_pane.candidates.rows
             )
         # Sibling live-tool panes that target this map pane contribute their pins.
@@ -910,7 +949,9 @@ class HeadlessRenderService:
                 if other_session is None or other_session.candidates is None:
                     continue
                 candidate_rows.extend(
-                    draw.CandidateSpec(label=row.label, lon=row.lon, lat=row.lat, score=row.score)
+                    draw.CandidateSpec(
+                        label=row.label, lon=row.lon, lat=row.lat, score=row.score
+                    )
                     for row in other_session.candidates.rows
                 )
         viewport: draw.MapViewportSpec | None = None
@@ -925,7 +966,9 @@ class HeadlessRenderService:
             )
         bounds = descriptor.initial_bounds
         if bounds is None:
-            layer_bounds = [layer.bounds for layer in layers if layer.bounds is not None]
+            layer_bounds = [
+                layer.bounds for layer in layers if layer.bounds is not None
+            ]
             layer_bounds.extend(raster.bounds for raster in raster)
             if layer_bounds:
                 bounds = (
@@ -959,7 +1002,9 @@ class HeadlessRenderService:
         viewport: ViewSessionImageViewport | ViewSessionMapViewport | None,
         selection: ViewSessionSelection | None,
     ) -> tuple[draw.PaneBody, bool, str]:
-        image_viewport = viewport if isinstance(viewport, ViewSessionImageViewport) else None
+        image_viewport = (
+            viewport if isinstance(viewport, ViewSessionImageViewport) else None
+        )
         page = image_viewport.page if image_viewport is not None else 0
         try:
             info: SourceInfoResponse = await self._source_views.info(
@@ -976,7 +1021,12 @@ class HeadlessRenderService:
                 "unavailable",
             )
         region_labels = tuple(
-            item.label or (f"region {item.index}" if item.index is not None else (item.id or "region"))
+            item.label
+            or (
+                f"region {item.index}"
+                if item.index is not None
+                else (item.id or "region")
+            )
             for item in (selection.items if selection is not None else ())
             if item.kind == "region"
         )
@@ -1049,7 +1099,9 @@ class HeadlessRenderService:
                 lines.append(f"{node.operator_id}@{node.operator_version}")
                 config = node.config_dict()
                 if config:
-                    lines.append(json.dumps(config, ensure_ascii=False, default=str)[:200])
+                    lines.append(
+                        json.dumps(config, ensure_ascii=False, default=str)[:200]
+                    )
             notice = "Node detail; run it to produce output"
         elif source.kind == "flow":
             lines.append("The data flow of this graph")
@@ -1064,7 +1116,11 @@ class HeadlessRenderService:
             lines.append(artifact.artifact_type)
             lines.append(artifact.content_type)
             if artifact.inline_payload is not None:
-                lines.append(json.dumps(artifact.inline_payload, ensure_ascii=False, default=str)[:300])
+                lines.append(
+                    json.dumps(
+                        artifact.inline_payload, ensure_ascii=False, default=str
+                    )[:300]
+                )
             notice = "No dedicated renderer for this content"
         else:
             lines.append(f"source: {source.kind}")
@@ -1090,10 +1146,14 @@ class _ResolvedPane:
     summary: str
 
 
-def _session_pane(inspection: ViewInspection | None, pane_id: str) -> ViewSessionPane | None:
+def _session_pane(
+    inspection: ViewInspection | None, pane_id: str
+) -> ViewSessionPane | None:
     if inspection is None:
         return None
-    return next((pane for pane in inspection.state.panes if pane.pane_id == pane_id), None)
+    return next(
+        (pane for pane in inspection.state.panes if pane.pane_id == pane_id), None
+    )
 
 
 def _parse_geojson_features(payload: bytes) -> list[draw.GeoFeatureSpec]:

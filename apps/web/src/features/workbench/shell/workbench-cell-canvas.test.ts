@@ -118,6 +118,7 @@ const registry: NodeRegistry = {
     pictureType("file.png", "image"),
     pictureType("file.jpeg", "image"),
     pictureType("file.tiff", "tiff"),
+    pictureType("image.virtual_raster", "tiff"),
     pictureType("ocr.tiff_recognized_text", "tiff-text"),
     pictureType("ocr.tiff_text_regions", "tiff-text"),
   ],
@@ -2237,6 +2238,310 @@ describe("artifact card pictures", () => {
         selection: {
           window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
         },
+      },
+    });
+  });
+
+  it("links TIFF text to a preprocessed virtual raster fed through the card origin", () => {
+    const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
+    const textSpec: NodeSpec = {
+      ...spec,
+      operator_id: "test.tiff-text",
+      outputs: [{ ...output, artifact_type: textType }],
+    };
+    const textRegistry: NodeRegistry = { ...registry, nodes: [spec, textSpec] };
+    const rasterRef = {
+      artifact_id: "raster",
+      artifact_type: "image.virtual_raster",
+      schema_version: 1,
+    };
+    const textGraph: AuthoredGraphDocument = {
+      ...graph,
+      nodes: graph.nodes.map((node) =>
+        node.id === "source"
+          ? { ...node, operator_id: textSpec.operator_id }
+          : node,
+      ),
+      origins: [
+        {
+          id: "fed-raster",
+          to_node: "source",
+          to_port: "tiff",
+          collection_mode: "direct",
+          conversion_path: [],
+          value: rasterRef,
+        },
+      ],
+    };
+    const viewers = artifactViewersFromPresentation({
+      views: [],
+      viewers: [
+        {
+          id: "regions",
+          position: { x: 0, y: 0 },
+          artifact_ref: {
+            artifact_id: "regions",
+            artifact_type: "ocr.tiff_text_regions",
+            schema_version: 1,
+          },
+          mode: "artifact",
+        },
+      ],
+      links: [
+        {
+          id: "feed",
+          source_node_id: "source",
+          source_port_name: "result",
+          target_viewer_id: "regions",
+        },
+      ],
+      annotations: [],
+      bindings: [],
+    });
+    const { nodes: hydrated } = hydrateAuthoredGraphDocument(
+      textGraph,
+      textRegistry,
+    );
+    const producer = {
+      ...hydrated.find((node) => node.id === "source")!,
+      data: {
+        ...hydrated.find((node) => node.id === "source")!.data,
+        config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
+      },
+    };
+    const { surfaceById } = buildWorkbenchCellScene({
+      workspaceId: "ws",
+      document: textGraph,
+      registry: textRegistry,
+      presentation: {
+        views: [],
+        viewers: [
+          {
+            id: "regions",
+            position: { x: 0, y: 0 },
+            artifact_ref: {
+              artifact_id: "regions",
+              artifact_type: "ocr.tiff_text_regions",
+              schema_version: 1,
+            },
+            mode: "artifact",
+          },
+        ],
+        links: [
+          {
+            id: "feed",
+            source_node_id: "source",
+            source_port_name: "result",
+            target_viewer_id: "regions",
+          },
+        ],
+        annotations: [],
+        bindings: [],
+      },
+      nodes: [producer, hydrated.find((node) => node.id === "target")!],
+      nodeInstanceStates: {},
+      collapsedAppendices: new Set(),
+      canRun: true,
+      artifactViewerEdges: viewers.edges,
+      artifactViewerNodes: viewers.nodes,
+      onOperatorConfigChange: () => {},
+    });
+    const surface = surfaceById.regions;
+    assert(surface?.kind === "artifact");
+    expect(surface.previewKind).toBe("tiff-text");
+    // The linked window keeps the raster's own type, so the pane and its live
+    // calls are pointed at the preprocessed image, not a hardcoded file.tiff.
+    expect(surface.tiffText?.linkedWindow).toMatchObject({
+      artifactId: "raster",
+      artifactType: "image.virtual_raster",
+      schemaVersion: 1,
+      selection: {
+        window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
+      },
+    });
+  });
+
+  it("follows the producer's tiff input upstream to a Preprocess image node's produced raster", () => {
+    const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
+    const tiffInput: Port = {
+      name: "tiff",
+      kind: "artifact",
+      direction: "input",
+      artifact_type: { id: "file.tiff", schema_version: 1 },
+      also_accepts: [{ id: "image.virtual_raster", schema_version: 1 }],
+      accepted_shapes: ["one"],
+      shape: "one",
+      required: true,
+      variadic: false,
+      instance_plugs: false,
+    };
+    const textSpec: NodeSpec = {
+      ...spec,
+      operator_id: "test.tiff-text",
+      inputs: [input, tiffInput],
+      outputs: [{ ...output, artifact_type: textType }],
+    };
+    const preprocessSpec: NodeSpec = {
+      ...spec,
+      operator_id: "image.preprocess",
+      inputs: [
+        {
+          ...tiffInput,
+          artifact_type: { id: "file.tiff", schema_version: 1 },
+          also_accepts: undefined,
+        },
+      ],
+      outputs: [
+        {
+          ...output,
+          name: "tiff",
+          artifact_type: { id: "image.virtual_raster", schema_version: 1 },
+        },
+      ],
+    };
+    const rasterRef = {
+      artifact_id: "raster",
+      artifact_type: "image.virtual_raster",
+      schema_version: 1,
+    };
+    const textRegistry: NodeRegistry = {
+      ...registry,
+      nodes: [spec, textSpec, preprocessSpec],
+    };
+    // No card origin feeds the producer's tiff port: an upstream Preprocess
+    // image node does, and its last run produced the virtual raster.
+    const textGraph: AuthoredGraphDocument = {
+      ...graph,
+      nodes: [
+        ...graph.nodes.map((node) =>
+          node.id === "source"
+            ? { ...node, operator_id: textSpec.operator_id }
+            : node,
+        ),
+        {
+          ...source,
+          id: "preprocess",
+          operator_id: preprocessSpec.operator_id,
+        },
+      ],
+      edges: [
+        ...graph.edges,
+        {
+          id: "preprocess-feed",
+          from_node: "preprocess",
+          from_port: "tiff",
+          to_node: "source",
+          to_port: "tiff",
+          collection_mode: "direct",
+          enabled: true,
+          conversion_path: [],
+        },
+      ],
+      origins: [],
+    };
+    const viewers = artifactViewersFromPresentation({
+      views: [],
+      viewers: [
+        {
+          id: "regions",
+          position: { x: 0, y: 0 },
+          artifact_ref: {
+            artifact_id: "regions",
+            artifact_type: "ocr.tiff_text_regions",
+            schema_version: 1,
+          },
+          mode: "artifact",
+        },
+      ],
+      links: [
+        {
+          id: "feed",
+          source_node_id: "source",
+          source_port_name: "result",
+          target_viewer_id: "regions",
+        },
+      ],
+      annotations: [],
+      bindings: [],
+    });
+    const { nodes: hydrated } = hydrateAuthoredGraphDocument(
+      textGraph,
+      textRegistry,
+    );
+    const hydratedById = new Map(hydrated.map((node) => [node.id, node]));
+    const producer = {
+      ...hydratedById.get("source")!,
+      data: {
+        ...hydratedById.get("source")!.data,
+        config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
+      },
+    };
+    const preprocess = {
+      ...hydratedById.get("preprocess")!,
+      data: {
+        ...hydratedById.get("preprocess")!.data,
+        run: {
+          node_id: "preprocess",
+          status: "succeeded",
+          error: null,
+          outputs: [
+            {
+              port: "tiff",
+              kind: "single",
+              artifacts: [{ ...rasterRef, content_hash: null }],
+              value: rasterRef,
+            },
+          ],
+          result_fingerprint: "fp",
+          created_at: null,
+        } satisfies NonNullable<WorkflowNode["data"]["run"]>,
+      },
+    };
+    const { surfaceById } = buildWorkbenchCellScene({
+      workspaceId: "ws",
+      document: textGraph,
+      registry: textRegistry,
+      presentation: {
+        views: [],
+        viewers: [
+          {
+            id: "regions",
+            position: { x: 0, y: 0 },
+            artifact_ref: {
+              artifact_id: "regions",
+              artifact_type: "ocr.tiff_text_regions",
+              schema_version: 1,
+            },
+            mode: "artifact",
+          },
+        ],
+        links: [
+          {
+            id: "feed",
+            source_node_id: "source",
+            source_port_name: "result",
+            target_viewer_id: "regions",
+          },
+        ],
+        annotations: [],
+        bindings: [],
+      },
+      nodes: [producer, hydratedById.get("target")!, preprocess],
+      nodeInstanceStates: {},
+      collapsedAppendices: new Set(),
+      canRun: true,
+      artifactViewerEdges: viewers.edges,
+      artifactViewerNodes: viewers.nodes,
+      onOperatorConfigChange: () => {},
+    });
+    const surface = surfaceById.regions;
+    assert(surface?.kind === "artifact");
+    expect(surface.tiffText?.linkedWindow).toMatchObject({
+      artifactId: "raster",
+      artifactType: "image.virtual_raster",
+      schemaVersion: 1,
+      selection: {
+        window: { page: 0, col: 4, row: 5, width: 6, height: 7 },
       },
     });
   });

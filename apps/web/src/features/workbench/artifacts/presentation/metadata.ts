@@ -133,6 +133,9 @@ const IMAGE_METADATA: ArtifactPresentationMetadata = {
 
 const TIFF_METADATA: ArtifactPresentationMetadata = {
   id: "tiff",
+  // The original scan and the preprocessed virtual raster both draw as a
+  // TIFF pane, with or without the catalog's preview kind.
+  typeKeys: ["file.tiff@1", "image.virtual_raster@1"],
   previewKinds: ["tiff"],
   cardLayout: STACKED_PICTURE_LAYOUT,
   selectionLinks: NO_SELECTION_LINKS,
