@@ -8,7 +8,30 @@ export const SCHEMA_SCALAR_TYPES = [
 
 export type SchemaScalarType = (typeof SCHEMA_SCALAR_TYPES)[number];
 export type SchemaFieldTypeChoice =
-  SchemaScalarType | "object" | `list:${SchemaScalarType}` | "list:object";
+  | SchemaScalarType
+  | "choice"
+  | "object"
+  | `list:${SchemaScalarType}`
+  | "list:choice"
+  | "list:object";
+
+/** Every type a field can have, in the order the type menu lists them. */
+export const SCHEMA_TYPE_LABELS: Readonly<
+  Record<SchemaFieldTypeChoice, string>
+> = {
+  string: "Text",
+  integer: "Whole number",
+  number: "Number",
+  boolean: "Yes or no",
+  choice: "Choice",
+  object: "Record",
+  "list:string": "List of text",
+  "list:integer": "List of whole numbers",
+  "list:number": "List of numbers",
+  "list:boolean": "List of yes or no",
+  "list:choice": "List of choices",
+  "list:object": "List of records",
+};
 
 export type SchemaFieldDraft = {
   id: string;
@@ -18,7 +41,9 @@ export type SchemaFieldDraft = {
   nullable: boolean;
   description: string;
   descriptionOpen: boolean;
+  childrenOpen: boolean;
   children: readonly SchemaFieldDraft[];
+  choices: readonly string[];
   additionalProperties: boolean | null;
   annotations: Partial<Record<"title" | "$comment" | "deprecated", unknown>>;
 };
@@ -61,6 +86,35 @@ export function schemaPath(path: string, key: string): string {
 
 export function isSchemaScalar(value: unknown): value is SchemaScalarType {
   return SCHEMA_SCALAR_TYPES.some((type) => type === value);
+}
+
+// A choice is a non-empty list of unique, already-trimmed, non-empty strings
+// without line breaks. Anything else stays in JSON mode.
+export function isChoiceEnum(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") return false;
+    if (!item.length || item !== item.trim()) return false;
+    if (item.includes("\n") || item.includes("\r")) return false;
+    if (seen.has(item)) return false;
+    seen.add(item);
+  }
+  return true;
+}
+
+// One value per line, so a column pasted from a spreadsheet works. Commas are
+// not separators.
+export function choicesFromText(text: string): string[] {
+  const seen = new Set<string>();
+  const values: string[] = [];
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    const value = line.trim();
+    if (!value.length || seen.has(value)) continue;
+    seen.add(value);
+    values.push(value);
+  }
+  return values;
 }
 
 function stringValue(value: unknown): string {
@@ -141,6 +195,12 @@ export function classifySchemaText(
       const { base, nullable } = schemaTypeParts(definition.type);
       if (nullable && !isSchemaScalar(base)) flag(fieldPath, "type");
       const common = ["type", "description", ...annotationKeys];
+      // An enum reads as a choice only on a plain string field. Every other
+      // enum is reported at its own path and the schema stays in JSON mode.
+      const choiceEnum =
+        !nullable && base === "string" && isChoiceEnum(definition.enum)
+          ? definition.enum
+          : null;
       checkKeys(
         definition,
         fieldPath,
@@ -148,7 +208,9 @@ export function classifySchemaText(
           ? [...common, ...objectKeys]
           : base === "array"
             ? [...common, "items"]
-            : common,
+            : choiceEnum
+              ? [...common, "enum"]
+              : common,
       );
       if (
         definition.description !== undefined &&
@@ -157,8 +219,12 @@ export function classifySchemaText(
         flag(fieldPath, "description");
       let type: SchemaFieldTypeChoice;
       let children: SchemaFieldDraft[] = [];
+      let choices: readonly string[] = [];
       let extras: boolean | null = null;
-      if (isSchemaScalar(base)) {
+      if (choiceEnum) {
+        type = "choice";
+        choices = [...choiceEnum];
+      } else if (isSchemaScalar(base)) {
         type = base;
       } else if (base === "object") {
         type = "object";
@@ -167,15 +233,29 @@ export function classifySchemaText(
       } else if (base === "array" && isSchemaRecord(definition.items)) {
         const items = definition.items;
         const itemPath = `${fieldPath}/items`;
+        const { base: itemBase, nullable: itemNullable } = schemaTypeParts(
+          items.type,
+        );
+        const itemChoice =
+          !itemNullable && itemBase === "string" && isChoiceEnum(items.enum)
+            ? items.enum
+            : null;
         checkKeys(
           items,
           itemPath,
-          items.type === "object" ? objectKeys : ["type"],
+          items.type === "object"
+            ? objectKeys
+            : itemChoice
+              ? ["type", "enum"]
+              : ["type"],
         );
         if (items.type === "object") {
           type = "list:object";
           children = readObject(items, itemPath, depth + 1);
           extras = additionalProperties(items.additionalProperties);
+        } else if (itemChoice) {
+          type = "list:choice";
+          choices = [...itemChoice];
         } else if (isSchemaScalar(items.type)) {
           type = `list:${items.type}`;
         } else {
@@ -199,8 +279,10 @@ export function classifySchemaText(
           required: Array.isArray(required) && required.includes(name),
           nullable,
           description: stringValue(definition.description),
-          descriptionOpen: Boolean(definition.description),
+          descriptionOpen: false,
+          childrenOpen: true,
           children,
+          choices,
           additionalProperties: extras,
           annotations,
         },
@@ -245,9 +327,10 @@ function objectContents(
 
 function fieldSchema(field: SchemaFieldDraft): SchemaObject {
   const list = field.type.startsWith("list:");
-  const base = list ? "array" : field.type;
+  const choice = field.type === "choice" || field.type === "list:choice";
+  const base = list ? "array" : choice ? "string" : field.type;
   const schema: SchemaObject = {
-    type: field.nullable ? [base, "null"] : base,
+    type: field.nullable && isSchemaScalar(field.type) ? [base, "null"] : base,
     ...(field.description ? { description: field.description } : {}),
     ...field.annotations,
   };
@@ -261,8 +344,12 @@ function fieldSchema(field: SchemaFieldDraft): SchemaObject {
       type: "object",
       ...objectContents(field.children, field.additionalProperties),
     };
+  } else if (field.type === "list:choice") {
+    schema.items = { type: "string", enum: [...field.choices] };
   } else if (list) {
     schema.items = { type: field.type.slice("list:".length) };
+  } else if (field.type === "choice") {
+    schema.enum = [...field.choices];
   }
   return schema;
 }
@@ -286,11 +373,16 @@ export function validateSchemaDraft(
     const counts = new Map<string, number>();
     for (const { name } of fields)
       counts.set(name, (counts.get(name) ?? 0) + 1);
-    for (const { id, name, children } of fields) {
+    for (const { id, name, type, choices, children } of fields) {
       if (!name.trim()) errors.set(id, "Name needed");
       else if (name.trim() !== name)
         errors.set(id, "Remove spaces at the ends");
       else if ((counts.get(name) ?? 0) > 1) errors.set(id, "Name used twice");
+      else if (
+        (type === "choice" || type === "list:choice") &&
+        choices.length === 0
+      )
+        errors.set(id, "Add at least one choice");
       visit(children);
     }
   }
@@ -370,11 +462,13 @@ export type SchemaEditorAction =
   | { type: "field-rename"; id: string; name: string }
   | { type: "field-type"; id: string; choice: SchemaFieldTypeChoice }
   | { type: "field-required"; id: string; required: boolean }
+  | { type: "field-choices"; id: string; choices: readonly string[] }
+  | { type: "field-description"; id: string; description: string }
   | {
-      type: "field-description";
+      type: "field-disclosure";
       id: string;
-      description?: string;
-      open?: boolean;
+      part: "description" | "children";
+      open: boolean;
     }
   | {
       type: "root-settings";
@@ -411,11 +505,14 @@ export function initialSchemaEditorState(
         ...base,
         mode: "json",
         classification,
-        json:
-          classification.kind === "advanced"
-            ? JSON.stringify(classification.schema, null, 2)
-            : text,
+        json: text,
       };
+}
+
+function hasUnsafeIntegerLiteral(text: string): boolean {
+  const matches = text.match(/-?\d{16,}/g);
+  if (!matches) return false;
+  return matches.some((token) => !Number.isSafeInteger(Number(token)));
 }
 
 export function schemaEditorValue(state: SchemaEditorState): string | null {
@@ -429,7 +526,14 @@ export function isSchemaEditorDirty(state: SchemaEditorState): boolean {
   if (state.invalidFieldEdits) return true;
   if (state.json === state.baselineText) return false;
   const parsed = parseObjectSchema(state.json);
-  return "error" in parsed || !sameSchema(parsed.schema, state.baseline);
+  if ("error" in parsed) return true;
+  if (
+    hasUnsafeIntegerLiteral(state.json) ||
+    hasUnsafeIntegerLiteral(state.baselineText)
+  ) {
+    return true;
+  }
+  return !sameSchema(parsed.schema, state.baseline);
 }
 
 export function hasSchemaChildren(type: SchemaFieldTypeChoice): boolean {
@@ -458,6 +562,18 @@ function updateSiblings(
   }));
 }
 
+function findField(
+  fields: readonly SchemaFieldDraft[],
+  id: string,
+): SchemaFieldDraft | null {
+  for (const field of fields) {
+    if (field.id === id) return field;
+    const nested = findField(field.children, id);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 export function reduceSchemaEditor(
   state: SchemaEditorState,
   action: SchemaEditorAction,
@@ -465,6 +581,31 @@ export function reduceSchemaEditor(
 ): SchemaEditorState {
   if (action.type === "toggle-settings")
     return { ...state, settingsOpen: !state.settingsOpen };
+  if (action.type === "field-disclosure") {
+    // Opening or closing a part is not an edit: no effect is emitted and no
+    // JSON, baseline, stash or invalid flag is touched.
+    if (state.mode !== "fields") return state;
+    const flag =
+      action.part === "description" ? "descriptionOpen" : "childrenOpen";
+    const current = findField(state.draft.fields, action.id);
+    if (!current || current[flag] === action.open) return state;
+    return {
+      ...state,
+      draft: {
+        ...state.draft,
+        fields: updateSiblings(
+          state.draft.fields,
+          action.id,
+          (siblings, index, field) => {
+            siblings[index] =
+              action.part === "description"
+                ? { ...field, descriptionOpen: action.open }
+                : { ...field, childrenOpen: action.open };
+          },
+        ),
+      },
+    };
+  }
   if (action.type === "set-mode") {
     if (action.mode === state.mode) return state;
     if (state.mode === "fields") {
@@ -532,7 +673,7 @@ export function reduceSchemaEditor(
 
 type FieldAction = Exclude<
   SchemaEditorAction,
-  { type: "toggle-settings" | "set-mode" | "json-change" }
+  { type: "toggle-settings" | "set-mode" | "json-change" | "field-disclosure" }
 >;
 
 function editDraft(
@@ -550,7 +691,9 @@ function editDraft(
       nullable: false,
       description: "",
       descriptionOpen: false,
+      childrenOpen: true,
       children: [],
+      choices: [],
       additionalProperties: null,
       annotations: {},
     };
@@ -564,6 +707,7 @@ function editDraft(
               if (hasSchemaChildren(parent.type)) {
                 siblings[index] = {
                   ...parent,
+                  childrenOpen: true,
                   children: [...parent.children, field],
                 };
               }
@@ -597,12 +741,11 @@ function editDraft(
           case "field-required":
             siblings[index] = { ...field, required: action.required };
             return;
+          case "field-choices":
+            siblings[index] = { ...field, choices: action.choices };
+            return;
           case "field-description":
-            siblings[index] = {
-              ...field,
-              description: action.description ?? field.description,
-              descriptionOpen: action.open ?? field.descriptionOpen,
-            };
+            siblings[index] = { ...field, description: action.description };
             return;
           case "field-type": {
             const currentHasChildren = hasSchemaChildren(field.type);
@@ -622,7 +765,8 @@ function editDraft(
             siblings[index] = {
               ...field,
               type: action.choice,
-              nullable: field.nullable && isSchemaScalar(action.choice),
+              nullable: field.nullable,
+              childrenOpen: nextHasChildren ? true : field.childrenOpen,
               children: nextHasChildren ? children.children : [],
               additionalProperties: nextHasChildren
                 ? children.additionalProperties
@@ -693,25 +837,38 @@ export function schemaSummaryRows(text: string): readonly SchemaSummaryRow[] {
   return rows;
 }
 
+function plainTypeName(type: SchemaFieldTypeChoice): string {
+  return SCHEMA_TYPE_LABELS[type].toLowerCase();
+}
+
+function describeList(items: SchemaObject): string {
+  const described = describeType(items);
+  const { base, nullable } = schemaTypeParts(items.type);
+  const plain = isSchemaScalar(base) || base === "object" ? base : null;
+  return plain && !nullable && described === plainTypeName(plain)
+    ? plainTypeName(`list:${plain}`)
+    : `list of ${described}`;
+}
+
 function describeType(schema: SchemaObject): string {
   const { base, nullable } = schemaTypeParts(schema.type);
-  let label =
-    base === "string" ? "text" : typeof base === "string" ? base : "any";
+  let label = "any";
+  if (isSchemaScalar(base) || base === "object") label = plainTypeName(base);
+  else if (typeof base === "string") label = base;
   if (typeof schema.$ref === "string") {
     label = schema.$ref.split("/").pop() || schema.$ref;
   } else if (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf)) {
     const options = Array.isArray(schema.oneOf) ? schema.oneOf : schema.anyOf;
     if (Array.isArray(options)) label = `one of ${options.length}`;
   } else if (Array.isArray(schema.enum)) {
-    label = `${schema.enum.length} choices`;
+    label =
+      schema.enum.length === 1 ? "1 choice" : `${schema.enum.length} choices`;
   } else if (Object.hasOwn(schema, "const")) {
     label = `const ${JSON.stringify(schema.const)}`;
   } else if (typeof schema.format === "string") {
     label = schema.format;
   } else if (base === "array") {
-    label = isSchemaRecord(schema.items)
-      ? `list of ${describeType(schema.items)}`
-      : "list";
+    label = isSchemaRecord(schema.items) ? describeList(schema.items) : "list";
   }
   return nullable ? `${label} or null` : label;
 }

@@ -63,7 +63,7 @@ describe("getDefaultPayloadForType", () => {
       rows: [{ column_1: "" }],
     });
     expect(getDefaultPayloadForType("json.schema", 1)).toEqual({
-      value: '{"type":"object","properties":{}}',
+      value: '{"type":"object","properties":{},"additionalProperties":false}',
     });
     expect(getDefaultPayloadForType("geo.feature_collection", 1)).toEqual({
       type: "FeatureCollection",

@@ -70,7 +70,19 @@ test("pull a new Answer format out of the step that needs one", async ({
   await expect(port).toHaveAttribute("data-port-connected", "true");
 
   await format.getByRole("button", { name: "Add field" }).click();
-  await format.getByRole("textbox", { name: "Name for field 1" }).fill("city");
+  await format.getByRole("textbox", { name: "Name for field 1" }).fill("kind");
+  await format.getByRole("combobox", { name: "Type for kind" }).click();
+  await screen.getByRole("option", { name: "Choice", exact: true }).click();
+  await format
+    .getByRole("textbox", { name: "Choices for kind" })
+    .fill("person\nplace");
+  // One press leaves the choices and reaches the button under them, although
+  // the box closes and the button moves.
+  await format.getByRole("button", { name: "Add field" }).click();
+  await expect(
+    format.getByRole("button", { name: "Edit choices for kind" }),
+  ).toHaveText("person, place");
+  await format.getByRole("textbox", { name: "Name for field 2" }).fill("city");
   await format.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     browser.locator('[data-inline-schema-editor="true"]'),

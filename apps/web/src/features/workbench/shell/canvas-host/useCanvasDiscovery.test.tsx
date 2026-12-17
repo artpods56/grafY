@@ -16,6 +16,7 @@ import type {
   ContextualDiscoverySession,
   DiscoveryPlacement,
 } from "../../cell-canvas/ContextualNodeDiscovery";
+import { skeletonFitsOnCanvas } from "../../cell-canvas/discovery-slot";
 import type { DiscoveryValueOption } from "../../cell-canvas/discovery-values";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { renderHook } from "../../test/renderHook";
@@ -147,6 +148,7 @@ function input(
     edgesRef: { current: [] },
     authoredDocumentRef: { current: document },
     activeArtifactViewers: viewers,
+    cards: [],
     libraryItemsByArtifactId: new Map(),
     canvasTargetRef: {
       current: { kind: "draft", sessionId: "draft" },
@@ -358,7 +360,6 @@ describe("useCanvasDiscovery", () => {
   it("wires a newly created value into the input and opens it for editing", async () => {
     const consumer = {
       id: "source-card",
-      type: "workflow" as const,
       position: { x: 0, y: 0 },
       data: createWorkflowNodeData(spec),
     };
@@ -533,5 +534,175 @@ describe("useCanvasDiscovery", () => {
     expect(props.addArtifactCard).not.toHaveBeenCalled();
     expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
     expect(props.setInlineEditingCardId).not.toHaveBeenCalled();
+  });
+
+  it("creates a starter with its fields and lands it clear of other cards", async () => {
+    const formatSpec = nodeSpecFixture({
+      operator_id: "extract.structured",
+      inputs: [
+        artifactPortFixture({
+          name: "json_schema",
+          direction: "input",
+          artifact_type: { id: "json.schema", schema_version: 1 },
+        }),
+      ],
+      outputs: [],
+    });
+    const slot = { col: 20, row: 2, widthCells: 12, heightCells: 6 };
+    const neighbour = { col: 18, row: 10, widthCells: 12, heightCells: 6 };
+    const props = input({
+      nodesRef: {
+        current: [
+          {
+            id: "source-card",
+            position: { x: 900, y: 0 },
+            data: createWorkflowNodeData(formatSpec),
+          },
+        ],
+      },
+      cards: [neighbour],
+      contextualDiscovery: portSession({
+        slot,
+        sourceEndpoint: {
+          ...textInput,
+          portName: "json_schema",
+          meta: {
+            ...textInput.meta,
+            portName: "json_schema",
+            artifactTypeId: "json.schema",
+          },
+        },
+      }),
+    });
+    const created = Promise.resolve({
+      artifact_id: "created",
+      artifact_type: "json.schema",
+      schema_version: 1,
+      content_hash: null,
+      created_at: "2026-01-01T00:00:00Z",
+      derived_from_artifact_id: null,
+    });
+    api.createArtifact.mockClear();
+    api.createArtifact.mockReturnValue(created);
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.pickDiscoveryValue({
+      kind: "starter",
+      key: "value:starter:named-entities",
+      artifactType: { id: "json.schema", schema_version: 1 },
+      label: "Named entities",
+      title: "Named entities",
+      payload: { value: '{"type":"object","title":"Named entities"}' },
+    });
+    await created;
+    await Promise.resolve();
+
+    expect(api.createArtifact).toHaveBeenCalledExactlyOnceWith(
+      "ws",
+      expect.objectContaining({
+        payload: { value: '{"type":"object","title":"Named entities"}' },
+      }),
+    );
+    const [, position, layout] = vi.mocked(props.addArtifactCard).mock
+      .calls[0]!;
+    expect(layout).toEqual({ width: 350, bodyHeight: 250 });
+    const landed = {
+      col: position.x / 25,
+      row: position.y / 25,
+      widthCells: 14,
+      heightCells: 10,
+    };
+    expect(skeletonFitsOnCanvas(landed, [neighbour])).toBe(true);
+  });
+
+  it("reads the latest obstacle cards when a delayed creation finishes", async () => {
+    const formatSpec = nodeSpecFixture({
+      operator_id: "extract.structured",
+      inputs: [
+        artifactPortFixture({
+          name: "json_schema",
+          direction: "input",
+          artifact_type: { id: "json.schema", schema_version: 1 },
+        }),
+      ],
+      outputs: [],
+    });
+    const slot = { col: 20, row: 2, widthCells: 12, heightCells: 6 };
+    let resolveCreated: (value: {
+      artifact_id: string;
+      artifact_type: string;
+      schema_version: number;
+      content_hash: null;
+      created_at: string;
+      derived_from_artifact_id: null;
+    }) => void = () => {};
+    api.createArtifact.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreated = resolve;
+      }),
+    );
+    const baseProps = input({
+      nodesRef: {
+        current: [
+          {
+            id: "source-card",
+            position: { x: 900, y: 0 },
+            data: createWorkflowNodeData(formatSpec),
+          },
+        ],
+      },
+      cards: [],
+      contextualDiscovery: portSession({
+        slot,
+        sourceEndpoint: {
+          ...textInput,
+          portName: "json_schema",
+          meta: {
+            ...textInput.meta,
+            portName: "json_schema",
+            artifactTypeId: "json.schema",
+          },
+        },
+      }),
+    });
+    const { result, rerender } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      baseProps,
+    );
+
+    result.current.pickDiscoveryValue({
+      kind: "starter",
+      key: "value:starter:named-entities",
+      artifactType: { id: "json.schema", schema_version: 1 },
+      label: "Named entities",
+      title: "Named entities",
+      payload: { value: '{"type":"object","title":"Named entities"}' },
+    });
+
+    // While creation is pending, another card moves right onto the intended slot.
+    const blocker = { col: 18, row: 2, widthCells: 14, heightCells: 10 };
+    await rerender({ ...baseProps, cards: [blocker] });
+
+    resolveCreated({
+      artifact_id: "created",
+      artifact_type: "json.schema",
+      schema_version: 1,
+      content_hash: null,
+      created_at: "2026-01-01T00:00:00Z",
+      derived_from_artifact_id: null,
+    });
+    await Promise.resolve();
+
+    const [, position] = vi.mocked(baseProps.addArtifactCard).mock.calls[0]!;
+    const landed = {
+      col: position.x / 25,
+      row: position.y / 25,
+      widthCells: 14,
+      heightCells: 10,
+    };
+    expect(skeletonFitsOnCanvas(landed, [blocker])).toBe(true);
   });
 });

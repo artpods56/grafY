@@ -500,6 +500,11 @@ export function CellContextualNodeDiscovery({
       options: valueOptions.filter((option) => option.kind === "new"),
     },
     {
+      key: "values-starters",
+      title: "Start from",
+      options: valueOptions.filter((option) => option.kind === "starter"),
+    },
+    {
       key: "values-library",
       title: "Library",
       options: valueOptions.filter((option) => option.kind === "library"),
@@ -1117,9 +1122,9 @@ export function CellContextualNodeDiscovery({
                         data-node-key={option.key}
                         data-discovery-value={option.kind}
                         title={
-                          option.kind === "new"
-                            ? option.title
-                            : `${option.label} · ${option.typeLabel}`
+                          option.kind === "library"
+                            ? `${option.label} (${option.typeLabel})`
+                            : option.title
                         }
                         onClick={() => pickValue(option)}
                       >

@@ -34,11 +34,14 @@ import { stopCardDrag } from "./CellOperatorCard";
 
 const s = stylex.create({
   editor: {
+    boxSizing: "border-box",
     height: "100%",
     display: "flex",
     flexDirection: "column",
     minHeight: 0,
     gap: "4px",
+    paddingBlock: "6px",
+    paddingInlineStart: "8px",
   },
   footer: { display: "flex", alignItems: "center", gap: "4px", flexShrink: 0 },
   gripClearance: { paddingInlineEnd: "4px" },
@@ -69,7 +72,6 @@ export function InlineSchemaArtifact({
   artifact,
   workspaceId,
   plateHeight,
-  contentWidth,
   selected,
   focused = false,
   hasOutputPort = false,
@@ -84,7 +86,6 @@ export function InlineSchemaArtifact({
   artifact: ArtifactRef;
   workspaceId: string;
   plateHeight: number;
-  contentWidth: number;
   selected: boolean;
   focused?: boolean;
   hasOutputPort?: boolean;
@@ -265,7 +266,6 @@ export function InlineSchemaArtifact({
       >
         <SchemaFieldEditor
           density="card"
-          layout={focused && contentWidth >= 420 ? "roomy" : "compact"}
           state={editor}
           disabled={saving}
           dispatch={(action) => dispatch({ type: "edit", action })}

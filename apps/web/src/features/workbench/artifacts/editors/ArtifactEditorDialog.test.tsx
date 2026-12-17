@@ -183,7 +183,7 @@ describe("ArtifactEditorDialog type picker", () => {
     ).toBeNull();
     expect(document.body.textContent).not.toContain("Raw JSON");
     expect(
-      document.body.querySelector('input[aria-label="Schema title"]'),
+      document.body.querySelector('input[aria-label="Format name"]'),
     ).not.toBeNull();
     const jsonMode = Array.from(
       modes?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [],

@@ -8,7 +8,8 @@ import { DEFAULT_TABLE_PAYLOAD } from "./table-editor-reducer";
 import { TextArtifactEditor } from "./TextArtifactEditor";
 import type { ArtifactEditorRegistration } from "./types";
 
-const JSON_SCHEMA_STARTER = '{"type":"object","properties":{}}';
+const JSON_SCHEMA_STARTER =
+  '{"type":"object","properties":{},"additionalProperties":false}';
 
 export const JSON_EDITOR: ArtifactEditorRegistration = {
   typeKey: "json.raw@1",
