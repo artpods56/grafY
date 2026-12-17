@@ -32,7 +32,9 @@ separate PRs. -->
 <!-- Describe the targeted tests or manual checks you ran and the observed
 results. State what you could not check, including suites that silently skip
 locally (PostgreSQL-backed persistence, Docker-backed plugin runtime).
-"Tests pass" alone is insufficient; repo-wide checks are CI's job.
+"Tests pass" alone is insufficient, and nothing else will check for you: this
+repository has no CI gate, so what you write here is the only record of what was
+verified.
 
 For UI changes, include clear before/after screenshots. Upload evidence to
 GitHub and embed or link it here. Never commit PR-only screenshots or assets. -->
