@@ -116,6 +116,19 @@ function resolveSetState<T>(update: React.SetStateAction<T>, current: T): T {
   return update;
 }
 
+type QueuedCommandEffect =
+  | {
+      readonly kind: "effect";
+      readonly effect: WorkbenchAuthoringEffect;
+    }
+  | {
+      readonly kind: "trackedSync";
+      readonly commands: readonly GraphCommand[];
+      readonly before: AuthoredGraphDocument;
+      readonly resolve: (result: AuthoringCommitResult) => void;
+      readonly reject: (error: unknown) => void;
+    };
+
 function runAuthoringEffect(
   effect: WorkbenchAuthoringEffect,
   deps: LiveAuthoringDeps,
@@ -169,6 +182,8 @@ export function useWorkbenchAuthoringReducer(
   const authoredDocumentRef = React.useRef(initialState.document);
   const nodeOverlaysRef = React.useRef(initialState.nodeOverlays);
   const commandEffectsRef = React.useRef<WorkbenchAuthoringEffect[]>([]);
+  const pendingCommandEffectsRef = React.useRef<QueuedCommandEffect[]>([]);
+  const flushingCommandEffectsRef = React.useRef(false);
   const liveDepsRef = React.useRef<LiveAuthoringDeps>({
     localAuthoringEnabledRef,
     localAuthoringBlockedMessageRef,
@@ -234,6 +249,49 @@ export function useWorkbenchAuthoringReducer(
     setRunError,
   ]);
 
+  const drainCommandEffects = React.useCallback(() => {
+    if (flushingCommandEffectsRef.current) return;
+    flushingCommandEffectsRef.current = true;
+    try {
+      while (pendingCommandEffectsRef.current.length > 0) {
+        const entry = pendingCommandEffectsRef.current.shift()!;
+        if (entry.kind === "effect") {
+          runAuthoringEffect(entry.effect, liveDepsRef.current);
+          continue;
+        }
+        const submitTracked =
+          liveDepsRef.current.roomCommandSyncRef.current.submitLocalTracked;
+        if (!submitTracked) {
+          entry.reject(
+            new AuthoringCommitError(
+              "not_connected",
+              "Tracked room sync is not available.",
+            ),
+          );
+          continue;
+        }
+        try {
+          Promise.resolve(submitTracked(entry.commands, entry.before)).then(
+            entry.resolve,
+            entry.reject,
+          );
+        } catch (error: unknown) {
+          entry.reject(error);
+        }
+      }
+    } catch (error: unknown) {
+      const remaining = pendingCommandEffectsRef.current.splice(0);
+      for (const entry of remaining) {
+        if (entry.kind === "trackedSync") {
+          entry.reject(error);
+        }
+      }
+      throw error;
+    } finally {
+      flushingCommandEffectsRef.current = false;
+    }
+  }, []);
+
   const dispatchAction = React.useCallback(
     (action: WorkbenchAuthoringAction) => {
       syncLiveDeps();
@@ -251,11 +309,12 @@ export function useWorkbenchAuthoringReducer(
       }
       if (dispatched && commandEffects.length > 0) {
         for (const effect of commandEffects) {
-          runAuthoringEffect(effect, liveDepsRef.current);
+          pendingCommandEffectsRef.current.push({ kind: "effect", effect });
         }
+        drainCommandEffects();
       }
     },
-    [dispatch, syncLiveDeps],
+    [dispatch, drainCommandEffects, syncLiveDeps],
   );
 
   const applyAuthoringCommands = React.useCallback(
@@ -321,35 +380,30 @@ export function useWorkbenchAuthoringReducer(
       for (const effect of commandEffects) {
         if (effect.kind === "reportBlockedError") {
           blockedMessage = effect.message;
-          runAuthoringEffect(effect, liveDepsRef.current);
+          pendingCommandEffectsRef.current.push({ kind: "effect", effect });
           continue;
         }
         if (effect.kind === "syncRoomCommands") {
-          const submitTracked =
-            liveDepsRef.current.roomCommandSyncRef.current.submitLocalTracked;
-          if (!submitTracked) {
-            trackedCommit = Promise.reject(
-              new AuthoringCommitError(
-                "not_connected",
-                "Tracked room sync is not available.",
-              ),
-            );
-          } else {
-            try {
-              trackedCommit = Promise.resolve(
-                submitTracked(effect.commands, effect.before),
-              );
-            } catch (error: unknown) {
-              trackedCommit = Promise.reject(error);
-            }
-          }
+          trackedCommit = new Promise<AuthoringCommitResult>(
+            (resolve, reject) => {
+              pendingCommandEffectsRef.current.push({
+                kind: "trackedSync",
+                commands: effect.commands,
+                before: effect.before,
+                resolve,
+                reject,
+              });
+            },
+          );
           continue;
         }
         if (effect.kind === "batchApplied") {
           batchApplied = true;
         }
-        runAuthoringEffect(effect, liveDepsRef.current);
+        pendingCommandEffectsRef.current.push({ kind: "effect", effect });
       }
+
+      drainCommandEffects();
 
       if (blockedMessage !== null) {
         return Promise.reject(
@@ -371,6 +425,7 @@ export function useWorkbenchAuthoringReducer(
     },
     [
       dispatch,
+      drainCommandEffects,
       localAuthoringBlockedMessageRef,
       localAuthoringEnabledRef,
       nodeRegistry,

@@ -867,7 +867,9 @@ export function useWorkbenchSyncReducer({
           const mapped = toRoomGraphCommand(command, current, graphId);
           if (mapped === null) {
             const message = `The ${command.kind} change could not be encoded for collaborative sync.`;
-            if (batch.length > 0 && projectIdRef.current === projectId) {
+            // The full batch already applied optimistically, even if the first
+            // command failed to map, so always reconcile back to server head.
+            if (projectIdRef.current === projectId) {
               dispatch({ kind: "requestHeadRefresh", errorMessage: message });
             }
             throw new AuthoringCommitError("unmapped_command", message);
@@ -878,22 +880,37 @@ export function useWorkbenchSyncReducer({
         if (batch.length === 0) {
           return { kind: "noop" };
         }
+        let submitted: Awaited<ReturnType<typeof submitRoomBatch>>;
         try {
-          const { receipt, head } = await submitRoomBatch(batch);
-          return {
-            kind: "confirmed",
-            graphId,
-            commandId: receipt.command_id,
-            roomEpoch: receipt.accepted_room_epoch,
-            sequence: receipt.accepted_sequence,
-            headSequence: head.collaboration_sequence,
-          };
+          submitted = await submitRoomBatch(batch);
         } catch (error: unknown) {
           if (projectIdRef.current === projectId) {
             dispatch(submitFailureAction(error, "Collaborative sync failed."));
           }
           throw error;
         }
+        const { receipt, head } = submitted;
+        // A cross-epoch idempotent_replay receipt can resolve against a newly
+        // restored epoch head that discarded the original epoch's edit. Never
+        // confirm persistence unless the effective head is on the accepted
+        // epoch and at or past the accepted sequence.
+        if (
+          head.room_epoch !== receipt.accepted_room_epoch ||
+          head.collaboration_sequence < receipt.accepted_sequence
+        ) {
+          throw new AuthoringCommitError(
+            "epoch_reset",
+            "The Project room was restored to a different epoch before this change could be confirmed.",
+          );
+        }
+        return {
+          kind: "confirmed",
+          graphId,
+          commandId: receipt.command_id,
+          roomEpoch: receipt.accepted_room_epoch,
+          sequence: receipt.accepted_sequence,
+          headSequence: head.collaboration_sequence,
+        };
       },
     };
   }, [

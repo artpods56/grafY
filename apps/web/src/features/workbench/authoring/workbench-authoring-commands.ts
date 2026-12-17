@@ -23,7 +23,11 @@ import {
 } from "./authoring-command-guard";
 
 export type AuthoringCommitErrorCode =
-  "blocked" | "invalid_command" | "not_connected" | "unmapped_command";
+  | "blocked"
+  | "epoch_reset"
+  | "invalid_command"
+  | "not_connected"
+  | "unmapped_command";
 
 /**
  * Thrown by `commitAuthoringCommands` when a batch never reaches server

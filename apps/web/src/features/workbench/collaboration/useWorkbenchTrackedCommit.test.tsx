@@ -87,6 +87,7 @@ const OTHER_PROJECT_ID = "88888888-8888-4888-8888-888888888881";
 const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 const ROOM_EPOCH = "33333333-3333-4333-8333-333333333333";
+const RESTORED_EPOCH = "44444444-4444-4444-8444-444444444444";
 const DECISION_NODE_ID = "decision-node-1";
 
 const ACTOR = {
@@ -152,7 +153,16 @@ function projectHead(
   };
 }
 
-function roomReady(head: CollaborativeHead = projectHead()) {
+function roomReady(
+  head: CollaborativeHead = projectHead(),
+  capabilities: readonly string[] = [
+    "view_project",
+    "join_project_room",
+    "edit_project",
+    "publish_presence",
+    "start_run",
+  ],
+) {
   return {
     protocol_version: 1,
     type: "room.ready",
@@ -161,13 +171,7 @@ function roomReady(head: CollaborativeHead = projectHead()) {
     project_room_session_id: SESSION_ID,
     actor: ACTOR,
     capabilities: {
-      capabilities: [
-        "view_project",
-        "join_project_room",
-        "edit_project",
-        "publish_presence",
-        "start_run",
-      ],
+      capabilities,
       authorization_version: 2,
     },
     head,
@@ -212,7 +216,11 @@ function commandReceipt(
   commandId: string,
   acceptedSequence: number,
   overrides: {
+    outcome?: "accepted" | "idempotent_replay";
+    acceptedRoomEpoch?: string;
+    currentRoomEpoch?: string;
     currentSequence?: number;
+    deduplicated?: boolean;
     requiresHeadRehydration?: boolean;
   } = {},
 ) {
@@ -220,12 +228,12 @@ function commandReceipt(
     protocol_version: 1,
     type: "project.command.receipt",
     command_id: commandId,
-    outcome: "accepted",
-    accepted_room_epoch: ROOM_EPOCH,
+    outcome: overrides.outcome ?? "accepted",
+    accepted_room_epoch: overrides.acceptedRoomEpoch ?? ROOM_EPOCH,
     accepted_sequence: acceptedSequence,
-    current_room_epoch: ROOM_EPOCH,
+    current_room_epoch: overrides.currentRoomEpoch ?? ROOM_EPOCH,
     current_sequence: overrides.currentSequence ?? acceptedSequence,
-    deduplicated: false,
+    deduplicated: overrides.deduplicated ?? false,
     requires_head_rehydration: overrides.requiresHeadRehydration ?? false,
   };
 }
@@ -735,5 +743,154 @@ describe("tracked authoring commits over the Project room outbox", () => {
     });
     expect(FakeWebSocket.instances[0]?.sentSubmits() ?? []).toEqual([]);
     await hook.unmount();
+  });
+
+  it("rejects cross-epoch idempotent_replay instead of falsely confirming against a restored epoch head", async () => {
+    const refresh = deferred<CollaborativeHead>();
+    mocks.getCollaborativeHead.mockReturnValue(refresh.promise);
+    const { hook, socket } = await connectReadyRoom();
+
+    let commitPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      commitPromise = hook.result.current.authoring.commitAuthoringCommands([
+        {
+          kind: "update_node_configuration",
+          node_id: DECISION_NODE_ID,
+          field: "decisions_artifact_id",
+          value: "art-v2",
+        },
+      ]);
+    });
+    const rejection = commitPromise.catch((error: unknown) => error);
+    const submit = socket.sentSubmits()[0]!;
+
+    // Server replays an earlier acceptance on ROOM_EPOCH/5, but current epoch
+    // is RESTORED_EPOCH/0 (e.g. after a restore that discarded ROOM_EPOCH/5).
+    act(() => {
+      socket.receive(
+        commandReceipt(submit.command_id, 5, {
+          outcome: "idempotent_replay",
+          acceptedRoomEpoch: ROOM_EPOCH,
+          currentRoomEpoch: RESTORED_EPOCH,
+          currentSequence: 0,
+          deduplicated: true,
+          requiresHeadRehydration: true,
+        }),
+      );
+    });
+    expect(mocks.getCollaborativeHead).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      refresh.resolve(
+        projectHead(
+          {
+            room_epoch: RESTORED_EPOCH,
+            collaboration_sequence: 0,
+            checkpoint_revision: 2,
+          },
+          "art-initial",
+        ),
+      );
+      await refresh.promise;
+    });
+
+    const error = await rejection;
+    expect(error).toBeInstanceOf(AuthoringCommitError);
+    expect(error).toMatchObject({ code: "epoch_reset" });
+    await hook.unmount();
+  });
+
+  it("reconciles optimistic edits back to server head when the first command in a batch fails to map", async () => {
+    const refresh = deferred<CollaborativeHead>();
+    mocks.getCollaborativeHead.mockReturnValue(refresh.promise);
+    const { hook, socket } = await connectReadyRoom();
+
+    let commitPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      commitPromise = hook.result.current.authoring.commitAuthoringCommands([
+        // First command maps to null because the node has no such binding.
+        {
+          kind: "reset_artifact_type_binding",
+          node_id: DECISION_NODE_ID,
+          variable: "T",
+        },
+        // Second command mutated the local document optimistically.
+        { kind: "rename_graph", name: "Optimistic rename" },
+      ]);
+    });
+
+    await expect(commitPromise).rejects.toBeInstanceOf(AuthoringCommitError);
+    await expect(commitPromise).rejects.toMatchObject({
+      code: "unmapped_command",
+    });
+    expect(socket.sentSubmits()).toHaveLength(0);
+    expect(mocks.getCollaborativeHead).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      refresh.resolve(projectHead({ collaboration_sequence: 4 }));
+      await refresh.promise;
+    });
+    expect(hook.result.current.authoring.authoredDocument.name).toBe("Main");
+    await hook.unmount();
+  });
+
+  it("rejects stranded commits with forbidden when reconnecting into a read-only room", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook, socket: firstSocket } = await connectReadyRoom();
+
+      let commitPromise!: Promise<AuthoringCommitResult>;
+      act(() => {
+        commitPromise = hook.result.current.authoring.commitAuthoringCommands([
+          {
+            kind: "update_node_configuration",
+            node_id: DECISION_NODE_ID,
+            field: "decisions_artifact_id",
+            value: "art-before-downgrade",
+          },
+        ]);
+      });
+      const rejection = commitPromise.catch((error: unknown) => error);
+      expect(firstSocket.sentSubmits()).toHaveLength(1);
+
+      // Transient disconnect interrupts the in-flight batch and triggers reconnect.
+      act(() => {
+        firstSocket.close(1006, "network drop");
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+
+      const reconnectedSocket = FakeWebSocket.instances.at(-1);
+      if (!reconnectedSocket || reconnectedSocket === firstSocket) {
+        throw new Error("expected reconnected WebSocket");
+      }
+
+      // Server sends room.ready WITHOUT edit_project capability.
+      await act(async () => {
+        reconnectedSocket.open();
+        reconnectedSocket.receive(
+          roomReady(projectHead({ collaboration_sequence: 4 }, "art-initial"), [
+            "view_project",
+            "join_project_room",
+          ]),
+        );
+        await rejection;
+      });
+
+      const error = await rejection;
+      expect(error).toBeInstanceOf(ProjectRoomCommandError);
+      expect(error).toMatchObject({ errorCode: "forbidden" });
+      expect(hook.result.current.sync.projectRoom.hasPendingCommands).toBe(
+        false,
+      );
+      expect(
+        hook.result.current.authoring.authoredDocument.nodes[0]?.config
+          ?.decisions_artifact_id,
+      ).toBe("art-initial");
+      await hook.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

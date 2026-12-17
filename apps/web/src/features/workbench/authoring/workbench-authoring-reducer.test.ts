@@ -813,6 +813,9 @@ describe("useWorkbenchAuthoringReducer", () => {
 
   function mount(options?: {
     readonly submitLocalTracked?: WorkbenchRoomCommandSync["submitLocalTracked"];
+    readonly onClearRunError?: (
+      api: ReturnType<typeof useWorkbenchAuthoringReducer>,
+    ) => void;
   }) {
     const submitted: Array<{
       commands: readonly GraphCommand[];
@@ -880,6 +883,7 @@ describe("useWorkbenchAuthoringReducer", () => {
         onClearRunError: () => {
           events.push("clearRunError");
           closes.cleared += 1;
+          if (latest) options?.onClearRunError?.(latest);
         },
         onBatchApplied: () => {
           events.push("batchApplied");
@@ -1260,6 +1264,67 @@ describe("useWorkbenchAuthoringReducer", () => {
       kind: "confirmed",
       commandId: "cmd-2",
       sequence: 9,
+    });
+  });
+
+  it("serializes reentrant pre-submit callbacks in FIFO order so outer commits submit first", async () => {
+    let reentered = false;
+    let innerPromise: Promise<AuthoringCommitResult> | null = null;
+    const submittedOrder: Array<{
+      commands: readonly GraphCommand[];
+      beforeName: string;
+    }> = [];
+    const view = mount({
+      submitLocalTracked: async (commands, before) => {
+        submittedOrder.push({
+          commands: [...commands],
+          beforeName: before.name,
+        });
+        return {
+          kind: "confirmed",
+          graphId: "graph-1",
+          commandId: `cmd-${submittedOrder.length}`,
+          roomEpoch: "epoch-1",
+          sequence: submittedOrder.length,
+          headSequence: submittedOrder.length,
+        };
+      },
+      onClearRunError: (api) => {
+        if (reentered) return;
+        reentered = true;
+        innerPromise = api.commitAuthoringCommands([
+          { kind: "rename_graph", name: "Inner B" },
+        ]);
+      },
+    });
+
+    let outerPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      outerPromise = view
+        .api()
+        .commitAuthoringCommands([{ kind: "rename_graph", name: "Outer A" }]);
+    });
+
+    expect(innerPromise).not.toBeNull();
+    expect(submittedOrder).toEqual([
+      {
+        commands: [{ kind: "rename_graph", name: "Outer A" }],
+        beforeName: "Untitled project",
+      },
+      {
+        commands: [{ kind: "rename_graph", name: "Inner B" }],
+        beforeName: "Outer A",
+      },
+    ]);
+    await expect(outerPromise).resolves.toMatchObject({
+      kind: "confirmed",
+      commandId: "cmd-1",
+      sequence: 1,
+    });
+    await expect(innerPromise!).resolves.toMatchObject({
+      kind: "confirmed",
+      commandId: "cmd-2",
+      sequence: 2,
     });
   });
 });
