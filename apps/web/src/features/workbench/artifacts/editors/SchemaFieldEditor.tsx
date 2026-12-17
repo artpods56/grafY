@@ -2,23 +2,12 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
-  Ellipsis,
-  MessageSquare,
-  MessageSquareText,
-  Plus,
-} from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Plus } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { TextArea, TextInput } from "@/components/ui/field";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { createUuid } from "../../authoring/uuid";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -35,6 +24,8 @@ import {
   type SchemaFieldDraft,
   type SchemaFieldTypeChoice,
 } from "./schema-editor-reducer";
+import { SchemaFieldLine, SchemaFieldLineHeader } from "./SchemaFieldLine";
+import { useLeaving } from "./use-leaving";
 
 const s = stylex.create({
   editor: {
@@ -73,22 +64,6 @@ const s = stylex.create({
     maxHeight: "3.5em",
     overflowY: "auto",
   },
-  row: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1.35fr) minmax(0, 1fr) 54px 26px 26px",
-    columnGap: "6px",
-    alignItems: "center",
-    minHeight: "38px",
-  },
-  rowDense: {
-    gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) 40px 20px 20px",
-    columnGap: "3px",
-    minHeight: "25px",
-  },
-  header: { minHeight: "22px" },
-  headerDense: { minHeight: "16px" },
-  centered: { justifySelf: "center" },
-  /** A name with the guides of the records it sits in and its own fold. */
   nested: {
     alignSelf: "stretch",
     display: "flex",
@@ -133,7 +108,6 @@ const s = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  noteSet: { color: tokens.colorText },
   add: { color: tokens.colorMuted },
   /** Quiet buttons between the fields read at the size of the fields. */
   quietDense: { fontSize: "9px" },
@@ -186,53 +160,23 @@ function countErrors(
   return count;
 }
 
-/**
- * Tells when the person has left `area`: after the click that landed elsewhere,
- * or after the key that moved the focus out. Blur is too early. It comes as the
- * mouse goes down, the lines below move, and the click misses its button.
- */
-function useLeaving(
-  area: React.RefObject<HTMLElement | null>,
-  watching: boolean,
-  onLeave: () => void,
-) {
-  const leave = React.useEffectEvent(onLeave);
-  React.useEffect(() => {
-    if (!watching) return;
-    const check = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Node && area.current?.contains(target)) return;
-      leave();
-    };
-    document.addEventListener("click", check, true);
-    document.addEventListener("keyup", check, true);
-    return () => {
-      document.removeEventListener("click", check, true);
-      document.removeEventListener("keyup", check, true);
-    };
-  }, [area, watching]);
-}
-
 /** A text box opened on the last visible line would show only its first row. */
 function showWhole(event: React.FocusEvent<HTMLTextAreaElement>) {
   event.currentTarget.scrollIntoView?.({ block: "nearest" });
 }
 
 /** The guides of the records a line sits in, then `fold` or the room for one. */
-function Nested({
+function Guides({
   depth,
-  context,
+  context: { dense, folds },
   fold,
-  children,
 }: {
   depth: number;
   context: RowContext;
   fold?: React.ReactNode;
-  children: React.ReactNode;
 }) {
-  const { dense } = context;
   return (
-    <div {...stylex.props(s.nested)}>
+    <>
       {Array.from({ length: depth }, (_, index) => (
         <span
           key={index}
@@ -241,9 +185,26 @@ function Nested({
         />
       ))}
       {fold ??
-        (context.folds ? (
+        (folds ? (
           <span {...stylex.props(s.foldSlot, dense && s.foldSlotDense)} />
         ) : null)}
+    </>
+  );
+}
+
+/** What stands under a line, in the line's own record. */
+function Nested({
+  depth,
+  context,
+  children,
+}: {
+  depth: number;
+  context: RowContext;
+  children: React.ReactNode;
+}) {
+  return (
+    <div {...stylex.props(s.nested)}>
+      <Guides depth={depth} context={context} />
       {children}
     </div>
   );
@@ -353,8 +314,6 @@ function FieldRow({
   const { dense, disabled, dispatch, errors, addedId, setAddedId } = context;
   const label = field.name || `field ${index + 1}`;
   const added = addedId === field.id;
-  const nameInput = React.useRef<HTMLInputElement>(null);
-  useLeaving(nameInput, added, () => setAddedId(null));
   const isRecord = hasSchemaChildren(field.type);
   const folded = isRecord && !field.childrenOpen;
   const hiddenErrors = folded ? countErrors(field.children, errors) : 0;
@@ -366,149 +325,79 @@ function FieldRow({
         : `${hiddenErrors} fields inside need attention`;
   const controlSize = dense ? "dense" : "md";
   const iconSize = dense ? 12 : 14;
-  const buttonSize = dense ? "2xs" : "sm";
   const caption = [s.caption, dense && s.captionDense];
   const under = stylex.props(s.under, dense && s.underDense);
   const disclose = (part: "description" | "children", open: boolean) =>
     dispatch({ type: "field-disclosure", id: field.id, part, open });
   return (
     <>
-      <div {...stylex.props(s.row, dense && s.rowDense)}>
-        <Nested
-          depth={depth}
-          context={context}
-          fold={
-            isRecord ? (
-              <IconButton
-                className="nodrag"
-                label={folded ? `Unfold ${label}` : `Fold ${label}`}
-                size="2xs"
-                variant="ghost"
-                xstyle={dense ? s.foldDense : s.fold}
-                aria-expanded={!folded}
-                onClick={() => disclose("children", folded)}
-              >
-                {folded ? (
-                  <ChevronRight size={iconSize} />
-                ) : (
-                  <ChevronDown size={iconSize} />
-                )}
-              </IconButton>
-            ) : undefined
-          }
-        >
-          <TextInput
-            ref={nameInput}
-            className="nodrag"
-            size={controlSize}
-            aria-label={`Name for field ${index + 1}`}
-            aria-invalid={Boolean(error)}
-            title={error}
-            placeholder="Field name"
-            autoFocus={added}
-            value={field.name}
-            disabled={disabled}
-            onChange={(event) =>
-              dispatch({
-                type: "field-rename",
-                id: field.id,
-                name: event.target.value,
-              })
+      <SchemaFieldLine
+        label={label}
+        name={field.name}
+        type={field.type}
+        typeOptions={TYPE_CHOICES.map((choice) => ({
+          value: choice,
+          label: SCHEMA_TYPE_LABELS[choice],
+          disabled: hasSchemaChildren(choice) && depth >= SCHEMA_MAX_DEPTH,
+        }))}
+        required={field.required}
+        note={field.description}
+        noteOpen={field.descriptionOpen}
+        error={error}
+        index={index}
+        last={last}
+        dense={dense}
+        disabled={disabled}
+        added={added}
+        onLeaveAdded={() => setAddedId(null)}
+        before={
+          <Guides
+            depth={depth}
+            context={context}
+            fold={
+              isRecord ? (
+                <IconButton
+                  className="nodrag"
+                  label={folded ? `Unfold ${label}` : `Fold ${label}`}
+                  size="2xs"
+                  variant="ghost"
+                  xstyle={dense ? s.foldDense : s.fold}
+                  aria-expanded={!folded}
+                  onClick={() => disclose("children", folded)}
+                >
+                  {folded ? (
+                    <ChevronRight size={iconSize} />
+                  ) : (
+                    <ChevronDown size={iconSize} />
+                  )}
+                </IconButton>
+              ) : undefined
             }
           />
-          {folded ? (
+        }
+        after={
+          folded ? (
             <span {...stylex.props(...caption, s.held)}>
               {field.children.length}{" "}
               {field.children.length === 1 ? "field" : "fields"}
             </span>
-          ) : null}
-        </Nested>
-        <Select
-          className="nodrag"
-          size={controlSize}
-          aria-label={`Type for ${label}`}
-          value={field.type}
-          disabled={disabled}
-          options={TYPE_CHOICES.map((choice) => ({
-            value: choice,
-            label: SCHEMA_TYPE_LABELS[choice],
-            disabled: hasSchemaChildren(choice) && depth >= SCHEMA_MAX_DEPTH,
-          }))}
-          onValueChange={(next) => {
-            const choice = TYPE_CHOICES.find((type) => type === next);
-            if (choice) dispatch({ type: "field-type", id: field.id, choice });
-          }}
-        />
-        <span {...stylex.props(s.centered)}>
-          <Checkbox
-            className="nodrag"
-            size={dense ? "dense" : "sm"}
-            aria-label={`Required for ${label}`}
-            checked={field.required}
-            disabled={disabled}
-            onCheckedChange={(required) =>
-              dispatch({ type: "field-required", id: field.id, required })
-            }
-          />
-        </span>
-        <IconButton
-          className="nodrag"
-          label={
-            field.description ? `Note for ${label}` : `Add note to ${label}`
-          }
-          title={field.description || "Add a note"}
-          size={buttonSize}
-          variant="ghost"
-          xstyle={field.description ? s.noteSet : undefined}
-          aria-expanded={field.descriptionOpen}
-          onClick={() => disclose("description", !field.descriptionOpen)}
-        >
-          {field.description ? (
-            <MessageSquareText size={iconSize} />
-          ) : (
-            <MessageSquare size={iconSize} />
-          )}
-        </IconButton>
-        <Menu>
-          <MenuTrigger
-            disabled={disabled}
-            render={
-              <IconButton
-                className="nodrag"
-                label={`Actions for ${label}`}
-                size={buttonSize}
-                variant="ghost"
-              />
-            }
-          >
-            <Ellipsis size={iconSize} />
-          </MenuTrigger>
-          <MenuContent onKeyDown={(event) => event.stopPropagation()}>
-            <MenuItem
-              disabled={index === 0}
-              onClick={() =>
-                dispatch({ type: "field-move", id: field.id, direction: -1 })
-              }
-            >
-              Move up
-            </MenuItem>
-            <MenuItem
-              disabled={last}
-              onClick={() =>
-                dispatch({ type: "field-move", id: field.id, direction: 1 })
-              }
-            >
-              Move down
-            </MenuItem>
-            <MenuItem
-              danger
-              onClick={() => dispatch({ type: "field-remove", id: field.id })}
-            >
-              Delete field
-            </MenuItem>
-          </MenuContent>
-        </Menu>
-      </div>
+          ) : null
+        }
+        onRename={(name) =>
+          dispatch({ type: "field-rename", id: field.id, name })
+        }
+        onType={(choice) =>
+          dispatch({ type: "field-type", id: field.id, choice })
+        }
+        onRequired={(required) =>
+          dispatch({ type: "field-required", id: field.id, required })
+        }
+        onToggleNote={() => disclose("description", !field.descriptionOpen)}
+        onMove={(direction) =>
+          dispatch({ type: "field-move", id: field.id, direction })
+        }
+        onRemove={() => dispatch({ type: "field-remove", id: field.id })}
+      />
       {error ? (
         <Nested depth={depth} context={context}>
           <div {...stylex.props(...caption, s.error)}>{error}</div>
@@ -778,22 +667,10 @@ export function SchemaFieldEditor({
       {state.mode === "fields" && context ? (
         <div {...scroll} className={`nodrag nowheel ${scroll.className ?? ""}`}>
           {state.draft.fields.length > 0 ? (
-            <div
-              {...stylex.props(
-                s.row,
-                dense && s.rowDense,
-                s.header,
-                dense && s.headerDense,
-                ...caption,
-              )}
-              aria-hidden="true"
-            >
-              <Nested depth={0} context={context}>
-                Name
-              </Nested>
-              <span>Type</span>
-              <span {...stylex.props(s.centered)}>Required</span>
-            </div>
+            <SchemaFieldLineHeader
+              dense={dense}
+              before={<Guides depth={0} context={context} />}
+            />
           ) : null}
           <FieldRows fields={state.draft.fields} depth={0} context={context} />
           <AddField depth={0} context={context} />

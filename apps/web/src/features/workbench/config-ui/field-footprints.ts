@@ -41,6 +41,9 @@ export type ConfigControlKind =
 /** Half of the standard node so two short fields pair on one shelf. */
 export const HALF_WIDTH_CELLS = STANDARD_NODE_WIDTH_CELLS / 2;
 
+/** Card rows an open note takes under a line of a Schema Builder's fields. */
+export const SCHEMA_BUILDER_NOTE_ROWS = 2;
+
 /** A board narrower than one half-width brick cannot pair anything. */
 export const CONFIG_BOARD_COLUMNS_MIN = HALF_WIDTH_CELLS;
 

@@ -6,17 +6,7 @@ import {
   collectContributionLabel,
   createWorkflowInputPlug,
   initialInputPlugs,
-  reconcileSchemaFieldInputPlugs,
-  type WorkflowInputPlug,
 } from "./input-plugs";
-import {
-  withSchemaBuilderTypeChoice,
-  type SchemaBuilderField,
-} from "./schema-builder";
-
-function field(id: string): SchemaBuilderField {
-  return { id, name: id, kind: "string", required: false, description: "" };
-}
 
 describe("ordered input plugs", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -67,36 +57,6 @@ describe("ordered input plugs", () => {
         inputs: [{ ...optionalInstanceSpec.inputs[0]!, required: true }],
       }),
     ).toEqual([{ id: expect.any(String), portName: "schemas" }]);
-  });
-
-  it("aligns nested-schema plugs to stable field ids and order", () => {
-    const stringField = field("title");
-    const objectField = withSchemaBuilderTypeChoice(
-      field("customer"),
-      "schema",
-    );
-    const linesField = withSchemaBuilderTypeChoice(
-      field("lines"),
-      "list:schema",
-    );
-    const existing: WorkflowInputPlug[] = [
-      { id: "other-a", portName: "other" },
-      { id: "stale", portName: "schemas" },
-      { id: "other-b", portName: "other" },
-    ];
-
-    expect(
-      reconcileSchemaFieldInputPlugs(existing, [
-        linesField,
-        stringField,
-        objectField,
-      ]),
-    ).toEqual([
-      { id: "other-a", portName: "other" },
-      { id: "lines", portName: "schemas" },
-      { id: "customer", portName: "schemas" },
-      { id: "other-b", portName: "other" },
-    ]);
   });
 });
 

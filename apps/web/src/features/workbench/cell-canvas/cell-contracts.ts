@@ -351,6 +351,7 @@ export interface CellInstancePlugGroup {
   /** First cell rowOffset where this group's plugs begin. */
   startRowOffset: number;
   plugs: readonly CellInstancePlugItem[];
+  /** False when the step's settings own the plugs: none is added or removed by hand. */
   canAdd?: boolean;
 }
 

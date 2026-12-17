@@ -16,7 +16,8 @@ export type ConfigWidgetKind =
   | "color"
   | "segmented"
   | "switch"
-  | "one-based-integer";
+  | "one-based-integer"
+  | "schema-fields";
 
 export type VisibleWhenPredicate =
   | { readonly field: string; readonly eq: unknown }
@@ -588,7 +589,8 @@ function isWidgetKind(value: unknown): value is ConfigWidgetKind {
     value === "color" ||
     value === "segmented" ||
     value === "switch" ||
-    value === "one-based-integer"
+    value === "one-based-integer" ||
+    value === "schema-fields"
   );
 }
 

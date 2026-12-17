@@ -36,8 +36,7 @@ export interface SchemaBuilderField {
 /**
  * The one type choice a field row offers: the plain types, then a connected
  * format, then the lists in the same order. A field whose choice takes a
- * connected format owns one input plug on the `schemas` port, and the plug id
- * is the field id.
+ * connected format owns one input plug on the `schemas` port.
  */
 export type SchemaBuilderTypeChoice =
   | "string"
@@ -201,7 +200,7 @@ export function readSchemaBuilderRows(value: unknown): SchemaBuilderFieldRow[] {
       kind = entry.kind;
       if (entry.item_kind !== undefined && entry.item_kind !== null) {
         problem =
-          "This type was saved with an extra setting. Saving the field removes it.";
+          "This field was saved with an extra setting. Any change here removes it.";
       }
     }
 
@@ -247,25 +246,33 @@ export function readSchemaBuilderRows(value: unknown): SchemaBuilderFieldRow[] {
   return rows;
 }
 
-/** Field name by plug id for a stored `fields` value: a plug's id is its field's id. */
-export function schemaBuilderFieldNamesByPlugId(
-  value: unknown,
-): ReadonlyMap<string, string> {
-  const names = new Map<string, string>();
-  if (!Array.isArray(value)) return names;
-  for (const item of value) {
-    const entry = objectRecord(item);
-    if (
-      !entry ||
-      typeof entry.id !== "string" ||
-      entry.id === "" ||
-      names.has(entry.id)
-    ) {
-      continue;
-    }
-    names.set(entry.id, typeof entry.name === "string" ? entry.name : "");
-  }
-  return names;
+/** The stored `fields` value as valid fields. */
+export function readSchemaBuilderFields(value: unknown): SchemaBuilderField[] {
+  return readSchemaBuilderRows(value).map(({ field }) => field);
+}
+
+/**
+ * The plug that feeds each field taking a connected format, by field id.
+ *
+ * The step pairs them by position and never sees an empty plug. So a graph that
+ * runs today is read the way it runs: its connected plugs in order, one for
+ * each field. Plug ids say nothing here, because plugs added by hand or by an
+ * agent carry ids of their own.
+ */
+export function schemaBuilderPlugsByField<Plug>(
+  fields: readonly SchemaBuilderField[],
+  plugs: readonly Plug[],
+  isConnected: (plug: Plug) => boolean,
+): Map<string, Plug> {
+  const taking = fields.filter(schemaFieldConsumesInput);
+  const connected = plugs.filter(isConnected);
+  const inOrder = connected.length === taking.length ? connected : plugs;
+  const pairs = new Map<string, Plug>();
+  taking.forEach((field, index) => {
+    const plug = inOrder[index];
+    if (plug !== undefined) pairs.set(field.id, plug);
+  });
+  return pairs;
 }
 
 /** One row edit. `add` takes a caller-owned id from `createUuid()`. */
@@ -289,7 +296,7 @@ export function editSchemaBuilderFields(
   stored: unknown,
   edit: SchemaBuilderEdit,
 ): SchemaBuilderField[] {
-  const fields = readSchemaBuilderRows(stored).map((row) => row.field);
+  const fields = readSchemaBuilderFields(stored);
 
   switch (edit.type) {
     case "add": {

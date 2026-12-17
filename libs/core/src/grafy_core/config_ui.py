@@ -16,6 +16,7 @@ WidgetKind = Literal[
     "segmented",
     "switch",
     "one-based-integer",
+    "schema-fields",
 ]
 
 _FLAG_KEYS = (

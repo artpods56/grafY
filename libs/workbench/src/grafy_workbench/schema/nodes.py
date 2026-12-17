@@ -15,6 +15,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
+from grafy_core.config_ui import field_ui
 from grafy_core.nodes import Node, NodeExecutionContext, Plugs
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.schema_contracts import parse_json_schema
@@ -55,7 +56,7 @@ class JsonSchemaBuilderField(BaseModel):
     id: StrictStr = Field(
         min_length=1,
         max_length=255,
-        description="Stable field identifier and instance-plug identifier.",
+        description="Stable field identifier.",
     )
     name: StrictStr = Field(
         min_length=1,
@@ -80,19 +81,26 @@ class JsonSchemaBuilderField(BaseModel):
 class JsonSchemaBuilderConfig(NodeConfig):
     title: StrictStr = Field(
         default="",
-        description="Optional title included in the generated object schema.",
+        title="Format name",
+        description="What this format is called.",
     )
     description: StrictStr = Field(
         default="",
-        description="Optional description included in the generated object schema.",
+        title="Format description",
+        description="What the whole format is for. The model reads it.",
+        json_schema_extra=field_ui(advanced=True),
     )
     additional_properties: bool = Field(
         default=False,
-        description="Whether properties not declared by the builder are allowed.",
+        title="Allow extra fields",
+        description="Whether an answer may hold fields that are not listed here.",
+        json_schema_extra=field_ui(advanced=True, widget="switch"),
     )
     fields: list[JsonSchemaBuilderField] = Field(
         default_factory=list,
-        description="Ordered fields in the generated object schema.",
+        title="Fields",
+        description="The fields of the format, in order.",
+        json_schema_extra=field_ui(widget="schema-fields"),
     )
 
     @model_validator(mode="after")

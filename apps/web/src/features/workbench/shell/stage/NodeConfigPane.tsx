@@ -36,6 +36,7 @@ import {
 } from "../../config-ui/config-schema";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
+import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
 import {
   suggestDecisionColumnPatch,
   type PortTableSource,
@@ -717,6 +718,7 @@ function SettingRow({
 }) {
   const labelId = React.useId();
   const [jsonInvalid, setJsonInvalid] = React.useState(false);
+  const [openNotes, setOpenNotes] = React.useState<readonly string[]>([]);
   const title = fieldDisplayTitle(field);
   const aside = driven ? (
     <span data-config-driven="" {...stylex.props(s.caption)}>
@@ -845,6 +847,31 @@ function SettingRow({
         {description ? (
           <p {...stylex.props(s.settingNote)}>{description}</p>
         ) : null}
+      </div>
+    );
+  }
+
+  if (field.widget === "schema-fields") {
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <span {...stylex.props(s.settingLabel)}>{title}</span>
+        </div>
+        <SchemaBuilderFields
+          dense={false}
+          title={title}
+          value={value}
+          disabled={disabled}
+          isNoteOpen={(id) => openNotes.includes(id)}
+          onNoteOpenChange={(id, open) =>
+            setOpenNotes(
+              open
+                ? [...openNotes, id]
+                : openNotes.filter((other) => other !== id),
+            )
+          }
+          onChange={onChange}
+        />
       </div>
     );
   }

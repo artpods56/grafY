@@ -39,8 +39,9 @@ import {
   isCollectionSpec,
 } from "../authoring/collection-spec";
 import {
+  readSchemaBuilderFields,
   SCHEMA_BUILDER_OPERATOR_ID,
-  schemaBuilderFieldNamesByPlugId,
+  schemaBuilderPlugsByField,
 } from "../authoring/schema-builder";
 import { addNodeCommand } from "../authoring/graph-document-adapter";
 import type {
@@ -374,13 +375,9 @@ function nodePorts(
         ? firstRow + fixedPortRows * PORT_ROW_PITCH
         : firstRow + (fixedPortRows - 1) * PORT_ROW_PITCH + 2;
 
-  // A schema builder's plugs are its fields' own plugs: each is labelled with the
-  // field's name, and no plug can be added or reordered from the card — a port
-  // appears only by giving a field the Connected format type.
+  // A schema builder's plugs belong to its fields: each carries its field's
+  // name, and one appears or goes away only with the field's type.
   const isSchemaBuilder = node.operator_id === SCHEMA_BUILDER_OPERATOR_ID;
-  const fieldNameByPlugId = isSchemaBuilder
-    ? schemaBuilderFieldNamesByPlugId(node.config?.fields)
-    : null;
 
   for (const port of inputs) {
     if (!port.instance_plugs) continue;
@@ -388,33 +385,39 @@ function nodePorts(
     const artifactTypeId = portTypeId(node, port);
     const startRowOffset = nextRow;
     const canAdd = !isSchemaBuilder;
-    const plugs = node.input_plugs
-      .filter((plug) => plug.port === port.name)
-      .map((plug, index) => {
-        const id = targetPortId(port.name, plug.id);
-        const fieldName = fieldNameByPlugId?.get(plug.id);
-        const label =
-          fieldName === undefined
-            ? `${title} #${index + 1}`
-            : fieldName.trim() === ""
-              ? "Unnamed field"
-              : fieldName;
-        ports.push({
-          id,
-          name: label,
-          direction: "input",
-          rowOffset: nextRow,
-          artifactTypeId,
-          shape: port.shape,
-          required: port.required,
-        });
-        nextRow += PORT_ROW_PITCH;
-        return {
-          plugId: plug.id,
-          label,
-          connected: connections?.has(id) ?? false,
-        };
+    const ownPlugs = node.input_plugs.filter((plug) => plug.port === port.name);
+    const labels = new Map<(typeof ownPlugs)[number], string>();
+    if (isSchemaBuilder) {
+      const fields = readSchemaBuilderFields(node.config?.fields);
+      const plugsByField = schemaBuilderPlugsByField(
+        fields,
+        ownPlugs,
+        (plug) => connections?.has(targetPortId(port.name, plug.id)) ?? false,
+      );
+      for (const field of fields) {
+        const plug = plugsByField.get(field.id);
+        if (plug) labels.set(plug, field.name.trim() || "Unnamed field");
+      }
+    }
+    const plugs = ownPlugs.map((plug, index) => {
+      const id = targetPortId(port.name, plug.id);
+      const label = labels.get(plug) ?? `${title} #${index + 1}`;
+      ports.push({
+        id,
+        name: label,
+        direction: "input",
+        rowOffset: nextRow,
+        artifactTypeId,
+        shape: port.shape,
+        required: port.required,
       });
+      nextRow += PORT_ROW_PITCH;
+      return {
+        plugId: plug.id,
+        label,
+        connected: connections?.has(id) ?? false,
+      };
+    });
     if (canAdd || plugs.length > 0) {
       groups.push({
         portName: port.name,

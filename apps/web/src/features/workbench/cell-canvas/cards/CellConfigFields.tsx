@@ -33,6 +33,7 @@ import {
 import { configControlKind } from "../../config-ui/field-footprints";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
+import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
 import {
   suggestDecisionColumnPatch,
   type PortTableSource,
@@ -53,6 +54,7 @@ import {
   objectListTitleField,
   objectSectionKey,
   schemaFieldDenseRows,
+  schemaFieldNoteKey,
   sectionOpen,
   stringListValues,
   titledBranchValue,
@@ -1934,6 +1936,23 @@ function SchemaFieldControl({
         />
       );
     case "object-list":
+      if (field.widget === "schema-fields") {
+        return (
+          <SchemaBuilderFields
+            dense
+            title={fieldDisplayTitle(field)}
+            value={value}
+            disabled={context.readOnly}
+            isNoteOpen={(id) =>
+              sectionOpen(context.sections, schemaFieldNoteKey(path, id), false)
+            }
+            onNoteOpenChange={(id, open) =>
+              context.onToggleSection?.(schemaFieldNoteKey(path, id), open)
+            }
+            onChange={onChange}
+          />
+        );
+      }
       return (
         <ObjectListControl
           field={field}

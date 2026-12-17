@@ -24,10 +24,6 @@ type Harness = {
   runError: string | null;
 };
 
-function plug(id: string, portName = "input"): WorkflowInputPlug {
-  return { id, portName };
-}
-
 function node(
   id: string,
   data: Partial<NodeFixture["data"]> = {},
@@ -109,14 +105,6 @@ function lastCommand(view: Awaited<ReturnType<typeof mount>>): GraphCommand {
   return command;
 }
 
-const STORED_FIELD = {
-  id: "field-1",
-  name: "customer",
-  kind: "schema",
-  required: false,
-  description: "",
-} as const;
-
 describe("useNodeCommands", () => {
   it("refuses to rebind an artifact type on a node that is already wired", async () => {
     const view = await mount({
@@ -173,99 +161,6 @@ describe("useNodeCommands", () => {
       node_ids: ["node-1"],
     });
     expect(view.forgotten).toEqual(["node-1"]);
-    view.unmount();
-  });
-
-  it("sends one configuration-and-plugs command when a schema builder field is edited", async () => {
-    const view = await mount({
-      nodes: [
-        node("node-1", {
-          config: { timeout: 30, fields: [STORED_FIELD] },
-          inputPlugs: [plug("field-1", "schemas")],
-        }),
-      ],
-    });
-
-    await act(async () => {
-      view.read().api.editSchemaBuilder("node-1", {
-        type: "rename",
-        id: "field-1",
-        name: "client",
-      });
-    });
-
-    const command = lastCommand(view);
-    if (command.kind !== "update_node_configuration_and_input_plugs") {
-      throw new Error(`unexpected command kind: ${command.kind}`);
-    }
-    expect(command.config).toMatchObject({
-      timeout: 30,
-      fields: [{ ...STORED_FIELD, name: "client" }],
-    });
-    expect(command.input_plugs).toEqual([{ id: "field-1", port: "schemas" }]);
-    view.unmount();
-  });
-
-  it("lets two schema builder edits in the same tick both survive", async () => {
-    const view = await mount({
-      nodes: [node("node-1", { config: { fields: [] }, inputPlugs: [] })],
-    });
-
-    await act(async () => {
-      view.read().api.editSchemaBuilder("node-1", { type: "add", id: "a" });
-      view.read().api.editSchemaBuilder("node-1", { type: "add", id: "b" });
-    });
-
-    expect(view.commands).toHaveLength(2);
-    const first = view.commands[0]?.[0];
-    const second = view.commands[1]?.[0];
-    if (
-      first?.kind !== "update_node_configuration_and_input_plugs" ||
-      second?.kind !== "update_node_configuration_and_input_plugs"
-    ) {
-      throw new Error("expected two configuration-and-plugs commands");
-    }
-    expect(first.config.fields).toEqual([
-      { id: "a", name: "", kind: "string", required: false, description: "" },
-    ]);
-    expect(second.config.fields).toEqual([
-      { id: "a", name: "", kind: "string", required: false, description: "" },
-      { id: "b", name: "", kind: "string", required: false, description: "" },
-    ]);
-    expect(second.input_plugs).toEqual([]);
-    view.unmount();
-  });
-
-  it("reconciles the schema builder plugs to the edited fields", async () => {
-    const view = await mount({
-      nodes: [
-        node("node-1", {
-          config: { fields: [STORED_FIELD] },
-          inputPlugs: [
-            plug("field-1", "schemas"),
-            plug("stale", "schemas"),
-            plug("other", "other"),
-          ],
-        }),
-      ],
-    });
-
-    await act(async () => {
-      view.read().api.editSchemaBuilder("node-1", {
-        type: "type",
-        id: "field-1",
-        choice: "string",
-      });
-    });
-
-    const command = lastCommand(view);
-    if (command.kind !== "update_node_configuration_and_input_plugs") {
-      throw new Error(`unexpected command kind: ${command.kind}`);
-    }
-    expect(command.config.fields).toEqual([
-      { ...STORED_FIELD, kind: "string" },
-    ]);
-    expect(command.input_plugs).toEqual([{ id: "other", port: "other" }]);
     view.unmount();
   });
 

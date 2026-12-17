@@ -2921,14 +2921,16 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                   title={group.title}
                   {...stylex.props(s.portTab, punched && s.portTabPunched)}
                 >
-                  <span {...stylex.props(s.plugIndex)}>#{index + 1}</span>
+                  {group.canAdd ? (
+                    <span {...stylex.props(s.plugIndex)}>#{index + 1}</span>
+                  ) : null}
                   <span {...stylex.props(s.portName)}>{plug.label}</span>
                 </span>
                 <span {...stylex.props(s.grow)} />
                 {plug.connectionMeta ? (
                   <span {...stylex.props(s.chip)}>{plug.connectionMeta}</span>
                 ) : null}
-                {onRemovePlug ? (
+                {onRemovePlug && group.canAdd ? (
                   <IconButton
                     size="2xs"
                     variant="ghost"

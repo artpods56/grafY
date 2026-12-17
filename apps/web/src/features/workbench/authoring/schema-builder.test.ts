@@ -4,7 +4,7 @@ import { SCHEMA_TYPE_LABELS } from "../artifacts/editors/schema-editor-reducer";
 import {
   editSchemaBuilderFields,
   readSchemaBuilderRows,
-  schemaBuilderFieldNamesByPlugId,
+  schemaBuilderPlugsByField,
   schemaBuilderTypeChoice,
   schemaFieldConsumesInput,
   SCHEMA_BUILDER_TYPE_LABELS,
@@ -285,7 +285,7 @@ describe("readSchemaBuilderRows", () => {
       description: "",
     });
     expect(rows[0]?.problem).toBe(
-      "This type was saved with an extra setting. Saving the field removes it.",
+      "This field was saved with an extra setting. Any change here removes it.",
     );
     expect(rows[0]?.needsSave).toBe(true);
     expect(rows[1]?.problem).toBeNull();
@@ -448,19 +448,34 @@ describe("readSchemaBuilderRows", () => {
       readSchemaBuilderRows(stored),
     );
   });
+});
 
-  it("maps plug ids to field names for the card labels", () => {
-    expect([
-      ...schemaBuilderFieldNamesByPlugId([
-        field("customer", { name: "Customer" }),
-        field("lines"),
-        { id: 5, name: "ignored" },
-      ]),
-    ]).toEqual([
-      ["customer", "Customer"],
-      ["lines", "lines"],
+describe("schemaBuilderPlugsByField", () => {
+  const fields = [
+    field("customer", { kind: "schema" }),
+    field("title"),
+    field("lines", { kind: "sequence", item_kind: "schema" }),
+  ];
+  const pairs = (plugs: readonly string[], connected: readonly string[]) => [
+    ...schemaBuilderPlugsByField(fields, plugs, (plug) =>
+      connected.includes(plug),
+    ),
+  ];
+
+  it("pairs the fields that take a format with the plugs, in order", () => {
+    expect(pairs(["p1", "p2"], [])).toEqual([
+      ["customer", "p1"],
+      ["lines", "p2"],
     ]);
-    expect([...schemaBuilderFieldNamesByPlugId("nope")]).toEqual([]);
+    expect(pairs(["p1"], ["p1"])).toEqual([["customer", "p1"]]);
+    expect(pairs([], [])).toEqual([]);
+  });
+
+  it("reads past empty plugs when the connected ones fill every field", () => {
+    expect(pairs(["empty", "p1", "p2"], ["p1", "p2"])).toEqual([
+      ["customer", "p1"],
+      ["lines", "p2"],
+    ]);
   });
 });
 

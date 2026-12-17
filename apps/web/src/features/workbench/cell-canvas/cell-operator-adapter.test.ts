@@ -674,8 +674,8 @@ describe("schema builder plug ports", () => {
         ],
         [
           { port: "schemas", id: "customer" },
-          { port: "schemas", id: "lines" },
-          { port: "schemas", id: "legacy" },
+          { port: "schemas", id: "by-hand" },
+          { port: "schemas", id: "spare" },
         ],
       ),
     ]);
@@ -687,9 +687,9 @@ describe("schema builder plug ports", () => {
     expect(group?.canAdd).toBe(false);
     expect(group?.plugs.map((plug) => [plug.plugId, plug.label])).toEqual([
       ["customer", "Customer"],
-      ["lines", "Unnamed field"],
-      // A plug with no field (an old graph) keeps the positional label.
-      ["legacy", "Answer format #3"],
+      ["by-hand", "Unnamed field"],
+      // A plug no field uses keeps the label of its place.
+      ["spare", "Answer format #3"],
     ]);
 
     const card = cards.find((candidate) => candidate.id === "builder");
@@ -699,8 +699,8 @@ describe("schema builder plug ports", () => {
         .map((port) => [port.id, port.name]),
     ).toEqual([
       ["schemas::customer", "Customer"],
-      ["schemas::lines", "Unnamed field"],
-      ["schemas::legacy", "Answer format #3"],
+      ["schemas::by-hand", "Unnamed field"],
+      ["schemas::spare", "Answer format #3"],
     ]);
   });
 

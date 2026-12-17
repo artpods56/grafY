@@ -413,3 +413,53 @@ describe("a field declaring x-grafy-column-from-port", () => {
     expect(html).not.toContain('aria-label="Choose Output column"');
   });
 });
+
+describe("a Schema Builder's fields on a card", () => {
+  const builderFields = schemaFields({
+    type: "object",
+    properties: {
+      fields: {
+        type: "array",
+        title: "Fields",
+        "x-grafy-widget": "schema-fields",
+        items: { type: "object", properties: { name: { type: "string" } } },
+      },
+    },
+  });
+  const rowsOf = (
+    stored: readonly Record<string, unknown>[],
+    sections?: Record<string, boolean>,
+  ) => {
+    const planned = buildSchemaConfigEntries({
+      fields: builderFields,
+      config: { fields: stored },
+      issues: [],
+      sections,
+    });
+    return { planned, rows: planned[0]?.denseRows };
+  };
+  const year = { id: "a", name: "year", kind: "integer" };
+  const customer = { id: "b", name: "customer", kind: "schema" };
+
+  it("counts the column names, a line for each field and the add row", () => {
+    expect(rowsOf([]).rows).toBe(1);
+    expect(rowsOf([year]).rows).toBe(3);
+    expect(rowsOf([year, customer]).rows).toBe(4);
+  });
+
+  it("adds the rows of an open note and draws it under its line", () => {
+    const sections = { "note:fields.a": true };
+    const { planned, rows } = rowsOf([year, customer], sections);
+    expect(rows).toBe(6);
+    const html = renderToStaticMarkup(
+      <CellConfigBand
+        fields={planned}
+        sections={sections}
+        style={{}}
+        onChange={() => undefined}
+      />,
+    );
+    expect(html).toContain('aria-label="Note text for year"');
+    expect(html).not.toContain('aria-label="Note text for customer"');
+  });
+});

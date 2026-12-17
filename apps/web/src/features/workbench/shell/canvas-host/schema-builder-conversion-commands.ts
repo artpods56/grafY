@@ -11,8 +11,10 @@ import type {
   GraphCommand,
 } from "../../authoring/graph-document";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
-import { reconcileSchemaFieldInputPlugs } from "../../authoring/input-plugs";
-import { SCHEMA_BUILDER_INPUT_PORT } from "../../authoring/schema-builder";
+import {
+  SCHEMA_BUILDER_INPUT_PORT,
+  schemaFieldConsumesInput,
+} from "../../authoring/schema-builder";
 import type { SchemaBuilderConversion } from "../../authoring/schema-builder-conversion";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { CELL_SIZE } from "../../cell-canvas/cell-model";
@@ -50,10 +52,9 @@ export function prepareSchemaBuilderCommands({
 }) {
   const builder = createWorkflowNodeData(spec);
   builder.config = { ...builder.config, ...plan.config };
-  builder.inputPlugs = reconcileSchemaFieldInputPlugs(
-    builder.inputPlugs,
-    plan.config.fields,
-  );
+  builder.inputPlugs = plan.config.fields
+    .filter(schemaFieldConsumesInput)
+    .map(({ id }) => ({ id, portName: SCHEMA_BUILDER_INPUT_PORT }));
   const commands: GraphCommand[] = [
     addNodeCommand(nodeId, builder, card.position),
   ];

@@ -24,11 +24,13 @@ import {
 } from "../config-ui/config-schema";
 import {
   HALF_WIDTH_CELLS,
+  SCHEMA_BUILDER_NOTE_ROWS,
   configControlKind,
   fieldFootprint,
   type ConfigControlKind,
 } from "../config-ui/field-footprints";
 
+import { readSchemaBuilderFields } from "../authoring/schema-builder";
 import type {
   CellConfigBinding,
   CellConfigFieldKind,
@@ -49,6 +51,11 @@ export const ADVANCED_TOGGLE_ID = ":advanced";
 
 export function groupSectionKey(name: string): string {
   return `group:${name}`;
+}
+
+/** An open note under one line of a Schema Builder's fields. */
+export function schemaFieldNoteKey(path: string, fieldId: string): string {
+  return `note:${path}.${fieldId}`;
 }
 
 /** An object field's fold, by its path from the config root (`style.fill`). */
@@ -403,6 +410,19 @@ export function schemaFieldDenseRows(
       );
     }
     case "object-list": {
+      if (field.widget === "schema-fields") {
+        const items = readSchemaBuilderFields(value);
+        // The column names, then a line for each field with its open note.
+        let rows = items.length > 0 ? 1 : 0;
+        for (const { id } of items) {
+          const key = schemaFieldNoteKey(path, id);
+          rows += sectionOpen(context.sections, key, false)
+            ? 1 + SCHEMA_BUILDER_NOTE_ROWS
+            : 1;
+        }
+        // The "Add field" row.
+        return rows + 1;
+      }
       const titleField = objectListTitleField(field);
       const bodyFields = field.itemFields.filter(
         (child) => child !== titleField,
