@@ -71,6 +71,22 @@ def parse_json_schema(
     return schema_definition
 
 
+def json_schema_accepts(
+    schema: dict[str, object], value: object, *, root: dict[str, object]
+) -> bool:
+    """Whether ``value`` matches ``schema``, a part of ``root`` that its refs name."""
+
+    evolve = cast(
+        Callable[..., Draft202012Validator],
+        Draft202012Validator(root).evolve,
+    )
+    is_valid = cast(Callable[[object], bool], evolve(schema=schema).is_valid)
+    try:
+        return is_valid(value)
+    except Unresolvable:
+        return False
+
+
 def validate_json_schema_value(schema: str, value: JsonObject) -> JsonObject:
     schema_definition = parse_json_schema(schema)
     validate = cast(

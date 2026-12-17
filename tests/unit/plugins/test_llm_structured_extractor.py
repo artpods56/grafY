@@ -350,6 +350,99 @@ def test_strict_schema_nulls_optional_enums_inside_records_and_keeps_list_items(
     assert tags["items"] == {"type": "string", "enum": ["red", "blue"]}
 
 
+_RECORD_WITH_STATE: dict[str, object] = {
+    "type": "object",
+    "properties": {"state": {"type": "string", "enum": ["open", "done"]}},
+}
+
+
+@pytest.mark.parametrize(
+    ("authored", "answered", "returned"),
+    [
+        pytest.param(
+            {"anyOf": [_RECORD_WITH_STATE, {"type": "null"}]},
+            {"state": None},
+            {"value": {}},
+            id="record-in-anyof",
+        ),
+        pytest.param(
+            {"anyOf": [{"$ref": "#/$defs/Record"}, {"type": "null"}]},
+            {"state": None},
+            {"value": {}},
+            id="referenced-record-in-anyof",
+        ),
+        pytest.param(
+            {
+                "anyOf": [
+                    {"type": "array", "items": _RECORD_WITH_STATE},
+                    {"type": "null"},
+                ]
+            },
+            [{"state": None}, {"state": "open"}],
+            {"value": [{}, {"state": "open"}]},
+            id="records-in-a-list-in-anyof",
+        ),
+        pytest.param(
+            {
+                "type": "object",
+                "properties": {"a": {"type": "string"}, "b": {"type": "string"}},
+                "anyOf": [{"required": ["a"]}, {"required": ["b"]}],
+            },
+            {"a": "x", "b": None},
+            {"value": {"a": "x"}},
+            id="record-with-anyof-beside-its-fields",
+        ),
+        pytest.param(
+            {"enum": ["x", None], "anyOf": [{"type": "string"}, {"type": "number"}]},
+            None,
+            {},
+            id="listed-null-another-keyword-refuses",
+        ),
+        pytest.param(
+            {"$ref": "#/$defs/NullableCode", "enum": ["x"]},
+            None,
+            {},
+            id="reference-narrowed-by-its-own-enum",
+        ),
+        pytest.param(
+            {"anyOf": [{"const": None}, {"type": "string", "enum": ["x"]}]},
+            None,
+            {"value": None},
+            id="null-the-schema-allows-through-const",
+        ),
+    ],
+)
+async def test_strict_schema_answer_fits_the_authored_schema(
+    monkeypatch: pytest.MonkeyPatch,
+    authored: dict[str, object],
+    answered: object,
+    returned: dict[str, object],
+) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"value": authored},
+        "$defs": {
+            "Record": _RECORD_WITH_STATE,
+            "NullableCode": {"enum": ["x", None]},
+        },
+    }
+    answer = {"value": answered}
+    cast(
+        Callable[[object], None],
+        Draft202012Validator(normalize_strict_schema(schema)).validate,
+    )(answer)
+    recorder = RequestRecorder(completion(content=json.dumps(answer)))
+
+    result = await _provider(monkeypatch, recorder).extract(
+        request=ExtractionRequest(text="Report", json_schema=json.dumps(schema)),
+        config=LlmStructuredExtractorConfig(strict_schema=True),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    assert result.data == returned
+
+
 async def test_text_and_image_requests_use_strict_json_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
