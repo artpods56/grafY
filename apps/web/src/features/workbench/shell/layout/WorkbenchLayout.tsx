@@ -27,6 +27,7 @@ export function WorkbenchLayout({
   bottomBar,
   panel,
   canvas,
+  stageHost,
   review,
   children,
 }: {
@@ -39,6 +40,8 @@ export function WorkbenchLayout({
   panel: React.ReactNode;
   /** The canvas region (`section aria-label="Canvas"`), drawn by the Workbench. */
   canvas: React.ReactNode;
+  /** Persistent Stage session owner that renders its own `[data-review-region]` when open. */
+  stageHost?: React.ReactNode;
   /** Review mode over the canvas's region, when it is open. */
   review?: React.ReactNode;
   /** Notices, dialogs, menus and the other hosts that float over the frame. */
@@ -53,6 +56,7 @@ export function WorkbenchLayout({
       ) : null}
       {panel}
       {canvas}
+      {stageHost}
       {review ? (
         <div data-review-region="" {...stylex.props(s.review)}>
           {review}
