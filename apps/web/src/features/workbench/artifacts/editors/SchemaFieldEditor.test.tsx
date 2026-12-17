@@ -74,6 +74,15 @@ async function click(element: HTMLElement) {
   await React.act(async () => element.click());
 }
 
+/** What a click outside the focused box does: press, blur, then the click. */
+async function clickAway(element: HTMLElement) {
+  await React.act(async () => {
+    element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    (document.activeElement as HTMLElement).blur();
+  });
+  await click(element);
+}
+
 async function type(
   element: HTMLInputElement | HTMLTextAreaElement,
   value: string,
@@ -133,9 +142,12 @@ describe("SchemaFieldEditor", () => {
     expect(lines.value).toBe("person\nplace");
     expect(document.activeElement).toBe(lines);
     await type(lines, "person\nplace\nriver, or stream\n");
-    // The empty line being typed stays until focus leaves.
+    // The empty line being typed stays until the person leaves the box.
     expect(lines.value).toBe("person\nplace\nriver, or stream\n");
     await React.act(async () => lines.blur());
+    // Not on blur: the lines would move under the press that caused it.
+    expect(host.contains(lines)).toBe(true);
+    await clickAway(labelled("Format name"));
 
     expect(labelled("Edit choices for kind").textContent).toBe(
       "person, place, river, or stream",
@@ -178,6 +190,12 @@ describe("SchemaFieldEditor", () => {
     expect(document.activeElement).toBe(name);
     expect(host.textContent).not.toContain("Name needed");
     await React.act(async () => name.blur());
+    expect(host.textContent).not.toContain("Name needed");
+    const next = textButton("Add field");
+    await React.act(async () => {
+      next.focus();
+      next.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    });
     expect(host.textContent).toContain("Name needed");
   });
 

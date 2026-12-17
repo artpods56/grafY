@@ -186,6 +186,33 @@ function countErrors(
   return count;
 }
 
+/**
+ * Tells when the person has left `area`: after the click that landed elsewhere,
+ * or after the key that moved the focus out. Blur is too early. It comes as the
+ * mouse goes down, the lines below move, and the click misses its button.
+ */
+function useLeaving(
+  area: React.RefObject<HTMLElement | null>,
+  watching: boolean,
+  onLeave: () => void,
+) {
+  const leave = React.useEffectEvent(onLeave);
+  React.useEffect(() => {
+    if (!watching) return;
+    const check = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && area.current?.contains(target)) return;
+      leave();
+    };
+    document.addEventListener("click", check, true);
+    document.addEventListener("keyup", check, true);
+    return () => {
+      document.removeEventListener("click", check, true);
+      document.removeEventListener("keyup", check, true);
+    };
+  }, [area, watching]);
+}
+
 /** A text box opened on the last visible line would show only its first row. */
 function showWhole(event: React.FocusEvent<HTMLTextAreaElement>) {
   event.currentTarget.scrollIntoView?.({ block: "nearest" });
@@ -268,6 +295,8 @@ function FieldChoices({
   context: RowContext;
 }) {
   const [text, setText] = React.useState<string | null>(null);
+  const area = React.useRef<HTMLTextAreaElement>(null);
+  useLeaving(area, text !== null, () => setText(null));
   if (text === null && field.choices.length > 0) {
     return (
       <Button
@@ -285,6 +314,7 @@ function FieldChoices({
   }
   return (
     <TextArea
+      ref={area}
       className="nodrag nowheel"
       size={dense ? "dense" : "md"}
       rows={Math.min(Math.max(3, field.choices.length + 1), 8)}
@@ -303,7 +333,6 @@ function FieldChoices({
           choices: choicesFromText(event.target.value),
         });
       }}
-      onBlur={() => setText(null)}
     />
   );
 }
@@ -324,6 +353,8 @@ function FieldRow({
   const { dense, disabled, dispatch, errors, addedId, setAddedId } = context;
   const label = field.name || `field ${index + 1}`;
   const added = addedId === field.id;
+  const nameInput = React.useRef<HTMLInputElement>(null);
+  useLeaving(nameInput, added, () => setAddedId(null));
   const isRecord = hasSchemaChildren(field.type);
   const folded = isRecord && !field.childrenOpen;
   const hiddenErrors = folded ? countErrors(field.children, errors) : 0;
@@ -367,6 +398,7 @@ function FieldRow({
           }
         >
           <TextInput
+            ref={nameInput}
             className="nodrag"
             size={controlSize}
             aria-label={`Name for field ${index + 1}`}
@@ -383,9 +415,6 @@ function FieldRow({
                 name: event.target.value,
               })
             }
-            onBlur={() => {
-              if (added) setAddedId(null);
-            }}
           />
           {folded ? (
             <span {...stylex.props(...caption, s.held)}>
