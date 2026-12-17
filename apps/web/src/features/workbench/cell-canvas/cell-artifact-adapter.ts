@@ -70,6 +70,7 @@ import {
   type CellPort,
   artifactCardOutputRow,
 } from "./cell-model";
+import type { CellNodeRunState } from "./cell-operator-adapter";
 
 type PresentationViewers = NonNullable<
   SavedGraphDocument["presentation"]
@@ -373,6 +374,8 @@ export function buildViewerCardsAndSurfaces(
       string,
       NonNullable<ArtifactCardSurfaceData["tiffText"]>
     >;
+    /** Run state of the graph's nodes, so a feed's producer can be working. */
+    nodeRunState?: Readonly<Record<string, CellNodeRunState>>;
   },
 ): { cards: CellCardModel[]; surfaces: Map<string, CellCardSurfaceData> } {
   const cards: CellCardModel[] = [];
@@ -558,6 +561,10 @@ export function buildViewerCardsAndSurfaces(
         : {}),
       ...(catalogSpec?.authorable === true ? { authorable: true } : {}),
       ...(feedLink ? { producerLinked: true } : {}),
+      ...(feedLink &&
+      options.nodeRunState?.[feedLink.source_node_id]?.status === "working"
+        ? { producerWorking: true }
+        : {}),
       ...(tiffWindow ? { tiffWindow } : {}),
       ...(tiffText ? { tiffText } : {}),
     });

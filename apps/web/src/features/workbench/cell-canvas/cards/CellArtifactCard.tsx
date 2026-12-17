@@ -44,6 +44,7 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
+import { PlateShine } from "../../artifacts/plate-shine";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
 import {
   cardTextKey,
@@ -175,6 +176,9 @@ export const STACK_BACK_EXIT_MS = 180;
 /** How long a stack that took a card settles. */
 const STACK_REBOUND_MS = 260;
 
+/** How long a plate takes to settle in the artifact a producer just landed. */
+const ARTIFACT_ARRIVE_MS = 260;
+
 const MOTION_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const stackBackIn = stylex.keyframes({
@@ -190,6 +194,12 @@ const stackRebound = stylex.keyframes({
   "35%": { transform: "translateY(1.5px) scale(0.992)" },
   "70%": { transform: "translateY(-0.5px) scale(1.002)" },
   "100%": { transform: "none" },
+});
+
+// A producer's next artifact replaces the plate's content from almost
+// transparent, so the swap reads as an arrival rather than an abrupt cut.
+const previewArrive = stylex.keyframes({
+  from: { opacity: 0.01 },
 });
 
 interface StackBackGeometry {
@@ -387,6 +397,19 @@ const s = stylex.create({
     animationName: stackRebound,
     animationDuration: {
       default: `${STACK_REBOUND_MS}ms`,
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    animationTimingFunction: MOTION_EASE,
+  },
+  // The plate's content arrives from almost transparent, in the moment a
+  // producer's finished run replaces what the card was showing.
+  previewArrive: {
+    animationName: {
+      default: previewArrive,
+      "@media (prefers-reduced-motion: reduce)": "none",
+    },
+    animationDuration: {
+      default: `${ARTIFACT_ARRIVE_MS}ms`,
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
     animationTimingFunction: MOTION_EASE,
@@ -837,6 +860,14 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const stacked = stackable && spreadable;
   const stackStyle = props.stackStyle ?? "fan";
   const rebounding = useStackRebound(itemCount);
+  // The producer this card follows is working: the plate shines over the
+  // content it is about to replace, and the artifact that lands settles in.
+  const producerWorking = surface.producerWorking === true;
+  const contentArriving = useArtifactArrive(
+    surface.producerLinked === true
+      ? (surface.artifact?.artifact_id ?? null)
+      : null,
+  );
   // The title names the type; the header's right side names the file, or
   // failing that its one measure. A sequence (or multi-page document) says its
   // count there instead, so the picture itself stays clean.
@@ -1001,6 +1032,8 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         focused={props.focused}
         livePreview={props.livePreview ?? true}
         punched={props.well === "punched"}
+        producerWorking={producerWorking}
+        contentArriving={contentArriving}
         interaction={
           (surface.itemCount ?? 1) <= 1
             ? selectionLinks?.interactionFor(card.id)
@@ -1078,6 +1111,28 @@ function useStackRebound(itemCount: number): boolean {
     return () => window.clearTimeout(timer);
   }, [rebounding]);
   return rebounding;
+}
+
+/**
+ * True for a moment after a producer-linked card's artifact id changes: the
+ * producer's finished run replaced the plate's content, which settles in.
+ */
+function useArtifactArrive(artifactId: string | null): boolean {
+  const [seen, setSeen] = React.useState(artifactId);
+  const [arriving, setArriving] = React.useState(false);
+  if (artifactId !== seen) {
+    setSeen(artifactId);
+    setArriving(artifactId !== null && shouldAnimateMotion());
+  }
+  React.useEffect(() => {
+    if (!arriving) return;
+    const timer = window.setTimeout(
+      () => setArriving(false),
+      ARTIFACT_ARRIVE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [arriving]);
+  return arriving;
 }
 
 /**
@@ -1893,6 +1948,8 @@ export function ArtifactPlatePreview({
   punched = false,
   interactive = true,
   livePreview = true,
+  producerWorking = false,
+  contentArriving = false,
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -1925,6 +1982,16 @@ export function ArtifactPlatePreview({
    * to true.
    */
   livePreview?: boolean;
+  /**
+   * The producer this card follows is running or queued: the shine crosses
+   * the content the plate shows while its replacement is on its way.
+   */
+  producerWorking?: boolean;
+  /**
+   * True for a moment after the producer's finished run replaced the
+   * plate's content, which settles in instead of cutting.
+   */
+  contentArriving?: boolean;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -1951,6 +2018,7 @@ export function ArtifactPlatePreview({
     <>
       <div
         data-artifact-preview={surface.previewKind}
+        data-artifact-arrive={contentArriving ? "true" : undefined}
         inert={!interactive}
         {...styled(
           sideInsets,
@@ -1958,8 +2026,10 @@ export function ArtifactPlatePreview({
           image && s.checker,
           surface.previewKind === "map" && s.map,
           !interactive && s.previewStatic,
+          contentArriving && s.previewArrive,
         )}
       >
+        {producerWorking ? <PlateShine /> : null}
         {/* A viewer that throws loses its own plate, not the card: the header,
             menu and ports stay. Showing the static preview instead of the live
             one (`livePreview`) is a reason to try the viewer again. */}
