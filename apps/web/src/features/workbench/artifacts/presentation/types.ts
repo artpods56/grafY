@@ -52,6 +52,11 @@ export interface ArtifactPaneRendererProps {
   readonly editing: boolean;
   readonly onEditingChange?: (editing: boolean) => void;
   readonly onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  /**
+   * Set when the pane shows a card's own artifact and the card can be edited.
+   * What the presentation saves takes its place there, and the wires stay.
+   */
+  readonly onReplaceArtifact?: (nextRef: ArtifactRef) => void;
   readonly onDraftChange?: (
     payload: Record<string, unknown>,
     dirty: boolean,

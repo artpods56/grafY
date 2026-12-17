@@ -322,6 +322,7 @@ describe("artifact presentation metadata", () => {
       expect(kinds.has(kind), kind).toBe(true);
     }
     expect(typeKeys.get("table.data@1")).toBe("table");
+    expect(typeKeys.get("json.schema@1")).toBe("schema");
     expect(typeKeys.get("ocr.tiff_text_regions@1")).toBe("tiff-text");
     expect(typeKeys.get("ocr.tiff_recognized_text@1")).toBe("tiff-text");
   });

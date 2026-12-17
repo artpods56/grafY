@@ -218,6 +218,8 @@ export interface StagePaneData extends Pick<
     ref: ArtifactRef,
     title?: string,
   ) => void;
+  /** Puts an artifact saved in a card's pane on the card. Its wires stay. */
+  readonly onReplaceCardArtifact?: (cardId: string, ref: ArtifactRef) => void;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
   /**
    * When set, an output pane draws this artifact and skips the instance read.
@@ -286,6 +288,7 @@ export interface StagePaneActions {
     ref: ArtifactRef,
     title?: string,
   ) => void;
+  readonly onReplaceCardArtifact?: (cardId: string, ref: ArtifactRef) => void;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
   readonly onSetPaneColumns?: (
     paneId: string,
@@ -381,6 +384,7 @@ const STAGE_PANE_ACTION_KEYS: readonly (keyof StagePaneActions)[] = [
   "onStartTableReview",
   "onSplitBeside",
   "onAdoptPaneArtifact",
+  "onReplaceCardArtifact",
   "onPickServiceEngine",
   "onSetPaneColumns",
 ];
@@ -692,6 +696,7 @@ function Presented({
   editing = false,
   onEditingChange,
   onSaveArtifact,
+  onReplaceArtifact,
   visibleColumns,
   onVisibleColumnsChange,
 }: {
@@ -708,6 +713,7 @@ function Presented({
   readonly editing?: boolean;
   readonly onEditingChange?: (editing: boolean) => void;
   readonly onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  readonly onReplaceArtifact?: (nextRef: ArtifactRef) => void;
   readonly visibleColumns?: readonly string[] | null;
   readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }) {
@@ -731,6 +737,7 @@ function Presented({
         liveTools={liveTools}
         onEditingChange={onEditingChange}
         onSaveArtifact={onSaveArtifact}
+        onReplaceArtifact={onReplaceArtifact}
         visibleColumns={visibleColumns}
         onVisibleColumnsChange={onVisibleColumnsChange}
       />
@@ -912,7 +919,7 @@ function CardBody({
   readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
-  const { onSetPaneColumns } = data;
+  const { onSetPaneColumns, onReplaceCardArtifact } = data;
   const onVisibleColumnsChange = React.useMemo(
     () =>
       onSetPaneColumns
@@ -920,6 +927,13 @@ function CardBody({
             onSetPaneColumns(paneId, columns)
         : undefined,
     [onSetPaneColumns, paneId],
+  );
+  const onReplaceArtifact = React.useMemo(
+    () =>
+      onReplaceCardArtifact
+        ? (ref: ArtifactRef) => onReplaceCardArtifact(cardId, ref)
+        : undefined,
+    [cardId, onReplaceCardArtifact],
   );
   const viewer = data.viewers.find((item) => item.id === cardId);
   const source = React.useMemo<PaneSource>(
@@ -935,7 +949,8 @@ function CardBody({
     data.viewerEdges,
     data.nodes,
   );
-  const artifact = cardArtifactRefs(value)[0] ?? null;
+  const refs = cardArtifactRefs(value);
+  const artifact = refs[0] ?? null;
   if (!artifact) return <PaneNotice>This card is empty.</PaneNotice>;
   const previewKind = previewKindOfType(
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
@@ -957,6 +972,7 @@ function CardBody({
   const producer = producerId
     ? data.nodes.find((node) => node.id === producerId)
     : undefined;
+  const ownsArtifact = producerId === undefined && refs.length === 1;
   return (
     <>
       {producer ? <NodeRunChrome nodeId={producer.id} name={title} /> : null}
@@ -974,6 +990,9 @@ function CardBody({
         active={active}
         mapEditOverlay={mapEditOverlay}
         liveTools={liveTools}
+        onReplaceArtifact={
+          data.canEdit && ownsArtifact ? onReplaceArtifact : undefined
+        }
         visibleColumns={visibleColumns}
         onVisibleColumnsChange={onVisibleColumnsChange}
       />

@@ -13,6 +13,7 @@ import {
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import { artifactCardValue } from "../../artifacts/artifact-card";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -422,6 +423,73 @@ async function click(root: ParentNode, name: string): Promise<void> {
 }
 
 describe("StagePaneHost", () => {
+  it("lets a pane replace only an artifact that is the card's own", () => {
+    let replace: ((ref: ArtifactRef) => void) | undefined;
+    const entry: ArtifactPresentationEntry = {
+      ...defaultPresentationRegistry.resolve({}),
+      PaneRenderer: ({ onReplaceArtifact }) => {
+        replace = onReplaceArtifact;
+        return null;
+      },
+    };
+    vi.spyOn(defaultPresentationRegistry, "resolve").mockReturnValue(entry);
+    const onReplaceCardArtifact = vi.fn();
+    const source: PaneSource = { kind: "card", cardId: "card-1" };
+    const show = (overrides: Partial<StagePaneData> = {}) => {
+      replace = undefined;
+      renderHost(source, data({ onReplaceCardArtifact, ...overrides }), [
+        cardOption,
+      ]);
+    };
+
+    show();
+    const saved: ArtifactRef = { ...fileRef, artifact_id: "art-2" };
+    replace?.(saved);
+    expect(onReplaceCardArtifact).toHaveBeenCalledWith("card-1", saved);
+
+    show({ canEdit: false });
+    expect(replace).toBeUndefined();
+
+    show({
+      viewers: [
+        {
+          ...viewer,
+          data: {
+            ...viewer.data,
+            artifactRef: artifactCardValue([fileRef, saved]),
+          },
+        },
+      ],
+    });
+    expect(replace).toBeUndefined();
+
+    // A card that follows a step shows the step's result.
+    const run: RunNodeResult = {
+      node_id: "step-1",
+      status: "succeeded",
+      error: null,
+      outputs: [
+        { port: "transcript", kind: "single", artifacts: [], value: fileRef },
+      ],
+      result_fingerprint: "fp",
+      created_at: null,
+    };
+    show({
+      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef: null } }],
+      viewerEdges: [
+        {
+          id: "link-1",
+          source: "step-1",
+          target: "card-1",
+          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          data: { sourcePortName: "transcript" },
+        },
+      ],
+      nodes: [{ ...step, data: { ...step.data, run } }],
+    });
+    expect(replace).toBeUndefined();
+  });
+
   it("draws a card through the presentation registry", () => {
     const container = renderHost({ kind: "card", cardId: "card-1" }, data(), [
       cardOption,

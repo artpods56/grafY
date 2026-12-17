@@ -80,6 +80,18 @@ export function parseObjectSchema(
   }
 }
 
+/** The schema text inside a stored `json.schema@1` payload. */
+export function storedSchemaText(payloadText: string): string | null {
+  try {
+    const payload: unknown = JSON.parse(payloadText);
+    return isSchemaRecord(payload) && typeof payload.value === "string"
+      ? payload.value
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function schemaPath(path: string, key: string): string {
   return `${path}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 }
@@ -476,7 +488,8 @@ export type SchemaEditorAction =
         Pick<SchemaDraft, "title" | "description" | "additionalProperties">
       >;
     }
-  | { type: "toggle-settings" };
+  | { type: "toggle-settings" }
+  | { type: "saved" };
 
 export type SchemaEditorEffect =
   { type: "draft"; value: string } | { type: "draft-invalid" };
@@ -581,6 +594,13 @@ export function reduceSchemaEditor(
 ): SchemaEditorState {
   if (action.type === "toggle-settings")
     return { ...state, settingsOpen: !state.settingsOpen };
+  if (action.type === "saved") {
+    // What is on the screen is what is stored now. Its open parts stay open.
+    const { baseline, baselineText, baselineFields } = initialSchemaEditorState(
+      state.json,
+    );
+    return { ...state, baseline, baselineText, baselineFields };
+  }
   if (action.type === "field-disclosure") {
     // Opening or closing a part is not an edit: no effect is emitted and no
     // JSON, baseline, stash or invalid flag is touched.
@@ -673,7 +693,14 @@ export function reduceSchemaEditor(
 
 type FieldAction = Exclude<
   SchemaEditorAction,
-  { type: "toggle-settings" | "set-mode" | "json-change" | "field-disclosure" }
+  {
+    type:
+      | "toggle-settings"
+      | "saved"
+      | "set-mode"
+      | "json-change"
+      | "field-disclosure";
+  }
 >;
 
 function editDraft(
@@ -792,6 +819,8 @@ export type SchemaSummaryRow =
       name: string;
       type: string;
       required: boolean;
+      note?: string;
+      choices?: readonly string[];
       depth: number;
       path: string;
     };
@@ -811,6 +840,10 @@ export function schemaSummaryRows(text: string): readonly SchemaSummaryRow[] {
         name,
         type: isSchemaRecord(field) ? describeType(field) : "any",
         required: Array.isArray(required) && required.includes(name),
+        note: isSchemaRecord(field)
+          ? stringValue(field.description) || undefined
+          : undefined,
+        choices: isSchemaRecord(field) ? choicesOf(field) : undefined,
         depth,
         path: fieldPath,
       });
@@ -835,6 +868,14 @@ export function schemaSummaryRows(text: string): readonly SchemaSummaryRow[] {
   }
   visit(parsed.schema, 0, "");
   return rows;
+}
+
+/** The choices of a Choice field, or of the items of a List of choices. */
+function choicesOf(field: SchemaObject): readonly string[] | undefined {
+  if (isChoiceEnum(field.enum)) return field.enum;
+  return isSchemaRecord(field.items) && isChoiceEnum(field.items.enum)
+    ? field.items.enum
+    : undefined;
 }
 
 function plainTypeName(type: SchemaFieldTypeChoice): string {
@@ -870,5 +911,5 @@ function describeType(schema: SchemaObject): string {
   } else if (base === "array") {
     label = isSchemaRecord(schema.items) ? describeList(schema.items) : "list";
   }
-  return nullable ? `${label} or null` : label;
+  return nullable ? `${label} or empty` : label;
 }

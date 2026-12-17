@@ -180,7 +180,6 @@ const MAP_METADATA: ArtifactPresentationMetadata = {
 const TEXT_METADATA: ArtifactPresentationMetadata = {
   id: "text",
   typeKeys: [
-    "json.schema@1",
     "json.data@1",
     "scalar.boolean@1",
     "scalar.integer@1",
@@ -192,6 +191,14 @@ const TEXT_METADATA: ArtifactPresentationMetadata = {
   cardLayout: GENERIC_LAYOUT,
   selectionLinks: NO_SELECTION_LINKS,
   reviewable: true,
+};
+
+/** An Answer format reads as a list of fields, not as the JSON it is stored in. */
+const SCHEMA_METADATA: ArtifactPresentationMetadata = {
+  ...TEXT_METADATA,
+  id: "schema",
+  typeKeys: ["json.schema@1"],
+  previewKinds: undefined,
 };
 
 const HTML_PAGE_METADATA: ArtifactPresentationMetadata = {
@@ -235,6 +242,7 @@ export const ARTIFACT_PRESENTATION_METADATA: readonly ArtifactPresentationMetada
     TABLE_METADATA,
     MAP_METADATA,
     TEXT_METADATA,
+    SCHEMA_METADATA,
     HTML_PAGE_METADATA,
     EVAL_SUMMARY_METADATA,
     EVAL_RESULT_METADATA,

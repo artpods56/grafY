@@ -1540,6 +1540,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
           selectCanvasNodes={selectCanvasNodes}
           clearCanvasSelection={clearCanvasSelection}
           newStepBeside={canvas.newStepBeside}
+          replaceArtifactCardRef={canvas.replaceArtifactCardRef}
           reviewOutputs={reviewOutputs}
           isReviewable={isReviewable}
           isDecisionStep={isDecisionStep}

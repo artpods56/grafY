@@ -120,10 +120,26 @@ test("pull a new Answer format out of the step that needs one", async ({
     properties: { city: { type: "string" } },
   });
 
-  // Deleting the saved card disconnects the input, and Undo brings both back.
-  const card = browser
+  // The View has the same editor with more room. A save there lands on the
+  // card, and the wire stays.
+  const saved = browser
     .locator('[data-cell-card="true"]')
     .filter({ hasText: "city" });
+  await saved.secondaryTap();
+  await screen.getByRole("menuitem", { name: "Open large" }).click();
+  const pane = browser.locator('[data-schema-pane="edit"]');
+  await pane.getByRole("textbox", { name: "Name for field 2" }).fill("town");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(screen.getByText("Unsaved changes")).toHaveCount(0);
+  await screen.getByRole("radio", { name: "Canvas", exact: true }).click();
+  const card = browser
+    .locator('[data-cell-card="true"]')
+    .filter({ hasText: "town" });
+  await expect(card).toHaveCount(1);
+  await expect(port).toHaveAttribute("data-port-connected", "true");
+
+  // Deleting the card gives the empty input back.
+  await card.click({ position: { x: 4, y: 4 } });
   await browser.keyboard.press("Delete");
   await expect(card).toHaveCount(0);
   await expect(port).toHaveAttribute("data-port-connected", "false");

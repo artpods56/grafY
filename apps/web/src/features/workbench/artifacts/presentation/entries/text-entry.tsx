@@ -61,7 +61,7 @@ function statusFor(text: string): string {
   return `${characters} characters · ${lines} ${lineLabel}`;
 }
 
-function TextPaneRenderer({
+export function TextPaneRenderer({
   workspaceId,
   artifact,
   previewKind,

@@ -278,7 +278,7 @@ describe("schema fields", () => {
       ["reference", "Thing", 0],
       ["status", "2 choices", 0],
       ["customers", "list of records", 0],
-      ["email", "email or null", 1],
+      ["email", "email or empty", 1],
       "Extra fields allowed",
     ]);
   });
@@ -608,6 +608,41 @@ describe("schema choices", () => {
   });
 });
 
+describe("schema summary", () => {
+  it("carries the note and the choices of a field", () => {
+    const rows = schemaSummaryRows(
+      JSON.stringify({
+        type: "object",
+        properties: {
+          kind: {
+            type: "string",
+            description: "What the entry names",
+            enum: ["person", "place"],
+          },
+          tags: {
+            type: "array",
+            items: { type: "string", enum: ["old", "new"] },
+          },
+          page: { type: "integer" },
+        },
+      }),
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({
+        name: "kind",
+        note: "What the entry names",
+        choices: ["person", "place"],
+      }),
+      expect.objectContaining({ name: "tags", choices: ["old", "new"] }),
+      expect.objectContaining({
+        name: "page",
+        note: undefined,
+        choices: undefined,
+      }),
+    ]);
+  });
+});
+
 describe("schema disclosure", () => {
   const withDescription = JSON.stringify({
     type: "object",
@@ -760,6 +795,31 @@ describe("schema disclosure", () => {
         open: true,
       }),
     ).toBe(state);
+  });
+
+  it("is clean after a save and keeps the opened note open", () => {
+    let state = initialSchemaEditorState(
+      JSON.stringify({ type: "object", properties: { a: { type: "string" } } }),
+    );
+    if (state.mode !== "fields") throw new Error("Expected Fields mode");
+    const id = state.draft.fields[0]!.id;
+    for (const action of [
+      { type: "field-disclosure", id, part: "description", open: true },
+      { type: "field-rename", id, name: "b" },
+    ] as const)
+      state = reduceSchemaEditor(state, action);
+    expect(isSchemaEditorDirty(state)).toBe(true);
+
+    state = reduceSchemaEditor(state, { type: "saved" });
+    expect(isSchemaEditorDirty(state)).toBe(false);
+    if (state.mode !== "fields") throw new Error("Expected Fields mode");
+    expect(state.draft.fields[0]).toMatchObject({
+      name: "b",
+      descriptionOpen: true,
+    });
+
+    state = reduceSchemaEditor(state, { type: "field-rename", id, name: "a" });
+    expect(isSchemaEditorDirty(state)).toBe(true);
   });
 
   it("applies a disclosure while another field is invalid", () => {

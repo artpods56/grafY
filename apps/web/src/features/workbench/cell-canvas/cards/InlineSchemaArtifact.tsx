@@ -24,8 +24,8 @@ import {
 } from "../../artifacts/artifact-renderers/inline-schema-edit-session";
 import {
   isSchemaEditorDirty,
-  isSchemaRecord,
   schemaEditorValue,
+  storedSchemaText,
   validateSchemaDraft,
 } from "../../artifacts/editors/schema-editor-reducer";
 import { SchemaFieldEditor } from "../../artifacts/editors/SchemaFieldEditor";
@@ -56,17 +56,6 @@ const s = stylex.create({
   preview: { height: "100%" },
   editable: { cursor: "text" },
 });
-
-function schemaTextFromHead(text: string): string | null {
-  try {
-    const payload: unknown = JSON.parse(text);
-    return isSchemaRecord(payload) && typeof payload.value === "string"
-      ? payload.value
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 export function InlineSchemaArtifact({
   artifact,
@@ -132,7 +121,7 @@ export function InlineSchemaArtifact({
   const root = React.useRef<HTMLDivElement>(null);
   const wasSelected = React.useRef(selected);
   const text = React.useMemo(
-    () => (head && !head.truncated ? schemaTextFromHead(head.text) : null),
+    () => (head && !head.truncated ? storedSchemaText(head.text) : null),
     [head],
   );
   const recentlySaved =

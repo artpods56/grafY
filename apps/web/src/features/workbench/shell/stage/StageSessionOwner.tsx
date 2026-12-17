@@ -163,6 +163,7 @@ export interface StageSessionOwnerProps {
   readonly selectCanvasNodes: (nodeIds: readonly string[]) => void;
   readonly clearCanvasSelection: () => void;
   readonly newStepBeside: UseStartTableReviewInput["newStepBeside"];
+  readonly replaceArtifactCardRef: (cardId: string, ref: ArtifactRef) => void;
   readonly reviewOutputs: readonly ReviewableOutput[];
   readonly isReviewable: (nodeId: string, port: string) => boolean;
   readonly isDecisionStep: (nodeId: string) => boolean;
@@ -267,6 +268,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     selectCanvasNodes,
     clearCanvasSelection,
     newStepBeside,
+    replaceArtifactCardRef,
     reviewOutputs,
     isReviewable,
     isDecisionStep,
@@ -1162,6 +1164,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       onStartTableReview: requestStartTableReview,
       onSplitBeside: splitBeside,
       onAdoptPaneArtifact: adoptPaneArtifact,
+      onReplaceCardArtifact: replaceArtifactCardRef,
       onPickServiceEngine: pickEngineFor,
       onSetPaneColumns: stageSession.setPaneColumns,
     }),
@@ -1172,6 +1175,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       onShowStageNodeOnCanvas,
       openDecisionQueue,
       pickEngineFor,
+      replaceArtifactCardRef,
       requestStartTableReview,
       splitBeside,
       stageSession.patchLiveToolSource,
