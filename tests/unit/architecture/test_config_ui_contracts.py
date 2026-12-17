@@ -12,6 +12,7 @@ from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
 from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
+from grafy_workbench.table.from_structured import MakeTableConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
 from grafy_plugin_map_toponyms.place_matching import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
@@ -109,6 +110,35 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                 "system_prompt": {
                     "x-grafy-advanced": True,
                     "x-grafy-widget": "textarea",
+                },
+            },
+        ),
+        (
+            MakeTableConfig,
+            {
+                "explode_field": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "array",
+                    }
+                },
+                "repeat_fields": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "repeatable",
+                    },
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
+                },
+                "flatten_records": {"x-grafy-widget": "switch"},
+                "keep_empty_rows": {
+                    "x-grafy-widget": "switch",
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
                 },
             },
         ),

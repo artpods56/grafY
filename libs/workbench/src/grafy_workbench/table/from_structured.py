@@ -35,12 +35,20 @@ class MakeTableConfig(NodeConfig):
             "Name a list in the object to make one row for each of its items, "
             "or leave this empty for a single row."
         ),
+        json_schema_extra=field_ui(
+            schema_field_from_port="json_schema",
+            schema_field_kind="array",
+        ),
     )
     repeat_fields: list[StrictStr] = Field(
         default_factory=list,
         title="Repeat on every row",
         description="Names of fields from the object that are copied onto every row.",
-        json_schema_extra=field_ui(visible_when=when_field_truthy("explode_field")),
+        json_schema_extra=field_ui(
+            schema_field_from_port="json_schema",
+            schema_field_kind="repeatable",
+            visible_when=when_field_truthy("explode_field"),
+        ),
     )
     flatten_records: bool = Field(
         default=True,
