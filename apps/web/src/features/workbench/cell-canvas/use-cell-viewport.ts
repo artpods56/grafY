@@ -7,13 +7,16 @@ import { wheelCanScroll, wheelScrollBox } from "@/lib/wheel-scroll";
 import { fitAroundObstacles, type ScreenBox } from "./cell-fit-clearance";
 import type { StageViewport } from "./cell-glass-stage";
 import type { WorldPoint } from "./cell-model";
+import { shouldAnimateMotion } from "./cell-transitions";
 
 /**
  * Pan and zoom for the cell canvas, applied by the caller as a CSS transform
  * (`translate(x, y) scale(zoom)`) on the world plane inside `containerRef`.
  *
  * The latest viewport also lives in a ref, so pointer and wheel handlers and
- * {@link UseCellViewportResult.screenToWorld} never read a stale render.
+ * {@link UseCellViewportResult.screenToWorld} never read a stale render. A
+ * mouse wheel notch sets that ref at once and eases only the rendered
+ * viewport toward it, so everything that reads the ref sees the settled view.
  */
 
 export interface WorldBounds {
@@ -95,6 +98,13 @@ const WHEEL_ZOOM_RATE = 0.01;
 /** Caps one wheel notch so a mouse zooms in steps, not jumps. */
 const WHEEL_ZOOM_MAX_DELTA = 60;
 const LINE_HEIGHT_PX = 16;
+/**
+ * Time constant of a wheel notch's ease, in ms: it covers 95% of the way in
+ * about 240ms, as a card settles into its cell.
+ */
+const WHEEL_EASE_MS = 80;
+/** Frame length assumed for an ease's first frame, which has no previous one. */
+const FIRST_EASE_FRAME_MS = 1000 / 60;
 
 /**
  * The zoom that fits `bounds` into `width` x `height` with `paddingRatio`
@@ -164,6 +174,45 @@ function zoomAround(
   return { x: sx - worldX * zoom, y: sy - worldY * zoom, zoom };
 }
 
+/**
+ * One frame of an eased zoom: `display` closes `fraction` of its zoom gap to
+ * `target`, in log zoom, and its translation closes the same share of the
+ * zoom gap, which keeps still the screen point both views put on the same
+ * world point. A notch eased around the pointer stays around the pointer.
+ */
+export function easeViewportToward(
+  display: StageViewport,
+  target: StageViewport,
+  fraction: number,
+): StageViewport {
+  const zoom = display.zoom * Math.pow(target.zoom / display.zoom, fraction);
+  const zoomGap = target.zoom - display.zoom;
+  // Views of one zoom share no still point: their translation eases straight.
+  const share =
+    Math.abs(zoomGap) > 1e-9 ? (zoom - display.zoom) / zoomGap : fraction;
+  return {
+    x: display.x + (target.x - display.x) * share,
+    y: display.y + (target.y - display.y) * share,
+    zoom,
+  };
+}
+
+/** Whether an ease is close enough to its target to land there. */
+function easeLanded(display: StageViewport, target: StageViewport): boolean {
+  return (
+    Math.abs(Math.log(target.zoom / display.zoom)) < 5e-4 &&
+    Math.abs(target.x - display.x) < 0.5 &&
+    Math.abs(target.y - display.y) < 0.5
+  );
+}
+
+interface ViewportEase {
+  /** The viewport on screen, on its way to `viewportRef`. */
+  display: StageViewport;
+  /** The previous frame's timestamp; `null` before the first frame. */
+  at: number | null;
+}
+
 export function useCellViewport(
   containerRef: React.RefObject<HTMLElement | null>,
   options: UseCellViewportOptions = {},
@@ -186,6 +235,8 @@ export function useCellViewport(
   const viewportRef = React.useRef(viewport);
   const stopPanRef = React.useRef<((commit?: boolean) => void) | null>(null);
   const panFrameRef = React.useRef<number | null>(null);
+  const easeRef = React.useRef<ViewportEase | null>(null);
+  const easeFrameRef = React.useRef<number | null>(null);
 
   const clampZoom = React.useCallback(
     (zoom: number) => {
@@ -195,22 +246,78 @@ export function useCellViewport(
     [minZoom, maxZoom],
   );
 
-  const apply = React.useCallback((next: StageViewport) => {
-    if (panFrameRef.current !== null) {
-      window.cancelAnimationFrame(panFrameRef.current);
-      panFrameRef.current = null;
+  /** Ends a wheel ease where it is; the caller renders what comes next. */
+  const stopEase = React.useCallback(() => {
+    easeRef.current = null;
+    if (easeFrameRef.current !== null) {
+      window.cancelAnimationFrame(easeFrameRef.current);
+      easeFrameRef.current = null;
     }
-    viewportRef.current = next;
-    setViewportState(next);
   }, []);
 
-  const schedule = React.useCallback((next: StageViewport) => {
+  const apply = React.useCallback(
+    (next: StageViewport) => {
+      stopEase();
+      if (panFrameRef.current !== null) {
+        window.cancelAnimationFrame(panFrameRef.current);
+        panFrameRef.current = null;
+      }
+      viewportRef.current = next;
+      setViewportState(next);
+    },
+    [stopEase],
+  );
+
+  const schedule = React.useCallback(
+    (next: StageViewport) => {
+      stopEase();
+      viewportRef.current = next;
+      if (panFrameRef.current !== null) return;
+      panFrameRef.current = window.requestAnimationFrame(() => {
+        panFrameRef.current = null;
+        setViewportState(viewportRef.current);
+      });
+    },
+    [stopEase],
+  );
+
+  /**
+   * Sets the viewport to `next` at once and eases the rendered one toward
+   * it. A notch during an ease retargets it from the frame on screen.
+   */
+  const easeTo = React.useCallback((next: StageViewport) => {
+    if (!easeRef.current) {
+      // The ease renders from here on, starting at the latest viewport.
+      if (panFrameRef.current !== null) {
+        window.cancelAnimationFrame(panFrameRef.current);
+        panFrameRef.current = null;
+      }
+      easeRef.current = { display: viewportRef.current, at: null };
+    }
     viewportRef.current = next;
-    if (panFrameRef.current !== null) return;
-    panFrameRef.current = window.requestAnimationFrame(() => {
-      panFrameRef.current = null;
-      setViewportState(viewportRef.current);
-    });
+    if (easeFrameRef.current !== null) return;
+    const step = (now: number) => {
+      easeFrameRef.current = null;
+      const ease = easeRef.current;
+      if (!ease) return;
+      const elapsed = ease.at === null ? FIRST_EASE_FRAME_MS : now - ease.at;
+      ease.at = now;
+      const target = viewportRef.current;
+      const display = easeViewportToward(
+        ease.display,
+        target,
+        1 - Math.exp(-Math.max(elapsed, 0) / WHEEL_EASE_MS),
+      );
+      if (easeLanded(display, target)) {
+        easeRef.current = null;
+        setViewportState(target);
+        return;
+      }
+      ease.display = display;
+      setViewportState(display);
+      easeFrameRef.current = window.requestAnimationFrame(step);
+    };
+    easeFrameRef.current = window.requestAnimationFrame(step);
   }, []);
 
   const panBy = React.useCallback(
@@ -299,25 +406,30 @@ export function useCellViewport(
       );
       const zoom = clampZoom(current.zoom * Math.exp(-step * WHEEL_ZOOM_RATE));
       if (zoom === current.zoom) return;
-      apply(
-        zoomAround(
-          current,
-          zoom,
-          event.clientX - rect.left,
-          event.clientY - rect.top,
-        ),
+      const next = zoomAround(
+        current,
+        zoom,
+        event.clientX - rect.left,
+        event.clientY - rect.top,
       );
+      // A pinch follows the fingers 1:1; a mouse notch eases.
+      if (event.ctrlKey || event.metaKey || !shouldAnimateMotion()) {
+        apply(next);
+      } else {
+        easeTo(next);
+      }
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [containerRef, apply, clampZoom]);
+  }, [containerRef, apply, easeTo, clampZoom]);
 
   React.useEffect(
     () => () => {
       stopPanRef.current?.(false);
       flushPan(false);
+      stopEase();
     },
-    [flushPan],
+    [flushPan, stopEase],
   );
 
   const onBackgroundPointerDown = React.useCallback(
@@ -344,10 +456,21 @@ export function useCellViewport(
           x: current.x + dx,
           y: current.y + dy,
         };
+        // A drag during a wheel ease moves the eased frame too: the drag
+        // stays 1:1 and the zoom keeps easing, rendered by the ease.
+        const ease = easeRef.current;
+        if (ease) {
+          ease.display = {
+            ...ease.display,
+            x: ease.display.x + dx,
+            y: ease.display.y + dy,
+          };
+          return;
+        }
         if (frame !== null) return;
         frame = window.requestAnimationFrame(() => {
           frame = null;
-          setViewportState(viewportRef.current);
+          if (!easeRef.current) setViewportState(viewportRef.current);
         });
       }
       function onEnd(end: PointerEvent) {
@@ -361,7 +484,9 @@ export function useCellViewport(
         if (frame !== null) {
           window.cancelAnimationFrame(frame);
           frame = null;
-          if (commit) setViewportState(viewportRef.current);
+          if (commit && !easeRef.current) {
+            setViewportState(viewportRef.current);
+          }
         }
         if (commit) setPanning(false);
       }
