@@ -1006,6 +1006,185 @@ it("retains lookup columns across map and mode changes until the tool changes", 
   expect(viewOf(other).panes.tool?.visibleColumns).toBeUndefined();
 });
 
+/** A state with a sequence-review view open, like `openSequenceReview` builds. */
+function reviewState(
+  coordinator: {
+    readonly itemIndex?: number;
+    readonly compare?: string | null;
+    readonly history?: string | null;
+  } = {},
+): StageState {
+  return run(INITIAL_STAGE_STATE, {
+    kind: "open_pair",
+    first: { kind: "review-slot", role: "source" },
+    second: { kind: "review-slot", role: "output" },
+    paneIds: ["src", "out"],
+    splitId: "s0",
+    viewId: "review",
+    coordinator: {
+      kind: "sequence-review",
+      nodeId: "n",
+      port: "text",
+      itemIndex: coordinator.itemIndex ?? 0,
+      compare: coordinator.compare ?? null,
+      history: coordinator.history ?? null,
+    },
+  }).state;
+}
+
+describe("set_review_index", () => {
+  it("pages a sequence review forward and syncs the URL each time", () => {
+    const state = reviewState();
+    const first = run(state, { kind: "set_review_index", index: 2 });
+    expect(viewOf(first.state).coordinator).toMatchObject({
+      kind: "sequence-review",
+      itemIndex: 2,
+    });
+    expect(first.effects).toEqual([
+      { kind: "sync_url", view: viewOf(first.state) },
+    ]);
+
+    const second = run(first.state, { kind: "set_review_index", index: 5 });
+    expect(viewOf(second.state).coordinator).toMatchObject({ itemIndex: 5 });
+    expect(second.effects).toEqual([
+      { kind: "sync_url", view: viewOf(second.state) },
+    ]);
+  });
+
+  it("clamps a negative, fractional, NaN, or infinite index", () => {
+    const state = reviewState({ itemIndex: 3 });
+    for (const [index, expected] of [
+      [-4, 0],
+      [2.7, 2],
+      [Number.NaN, 0],
+      [Number.POSITIVE_INFINITY, 0],
+      [Number.NEGATIVE_INFINITY, 0],
+    ] as const) {
+      const moved = run(state, { kind: "set_review_index", index });
+      expect(viewOf(moved.state).coordinator).toMatchObject({
+        itemIndex: expected,
+      });
+    }
+  });
+
+  it("no-ops when the index is unchanged", () => {
+    const state = reviewState({ itemIndex: 2 });
+    const same = run(state, { kind: "set_review_index", index: 2 });
+    expect(same.state).toBe(state);
+    expect(same.effects).toEqual([]);
+  });
+
+  it("no-ops when the coordinator is not a sequence review", () => {
+    const plain = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const noCoordinator = run(plain, { kind: "set_review_index", index: 4 });
+    expect(noCoordinator.state).toBe(plain);
+    expect(noCoordinator.effects).toEqual([]);
+
+    const queued = run(plain, {
+      kind: "set_coordinator",
+      coordinator: { kind: "decision-queue", nodeId: "n" },
+    }).state;
+    const other = run(queued, { kind: "set_review_index", index: 4 });
+    expect(other.state).toBe(queued);
+    expect(other.effects).toEqual([]);
+
+    const closed = run(plain, { kind: "close_stage" }).state;
+    const none = run(closed, { kind: "set_review_index", index: 4 });
+    expect(none.state).toBe(closed);
+    expect(none.effects).toEqual([]);
+  });
+});
+
+describe("set_review_compare", () => {
+  it("sets compare, clears history, and syncs the URL", () => {
+    const state = reviewState({ history: "h1" });
+    const set = run(state, {
+      kind: "set_review_compare",
+      compare: "previous",
+    });
+    expect(viewOf(set.state).coordinator).toMatchObject({
+      compare: "previous",
+      history: null,
+    });
+    expect(set.effects).toEqual([
+      { kind: "sync_url", view: viewOf(set.state) },
+    ]);
+  });
+
+  it("clears compare back to null", () => {
+    const state = reviewState({ compare: "previous" });
+    const cleared = run(state, { kind: "set_review_compare", compare: null });
+    expect(viewOf(cleared.state).coordinator).toMatchObject({
+      compare: null,
+      history: null,
+    });
+    expect(cleared.effects).toEqual([
+      { kind: "sync_url", view: viewOf(cleared.state) },
+    ]);
+  });
+
+  it("no-ops when compare and history already match", () => {
+    const state = reviewState();
+    const same = run(state, { kind: "set_review_compare", compare: null });
+    expect(same.state).toBe(state);
+    expect(same.effects).toEqual([]);
+  });
+
+  it("no-ops when the coordinator is not a sequence review", () => {
+    const plain = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const noCoordinator = run(plain, {
+      kind: "set_review_compare",
+      compare: "previous",
+    });
+    expect(noCoordinator.state).toBe(plain);
+    expect(noCoordinator.effects).toEqual([]);
+
+    const queued = run(plain, {
+      kind: "set_coordinator",
+      coordinator: { kind: "decision-queue", nodeId: "n" },
+    }).state;
+    const other = run(queued, {
+      kind: "set_review_compare",
+      compare: "previous",
+    });
+    expect(other.state).toBe(queued);
+    expect(other.effects).toEqual([]);
+  });
+});
+
+describe("dismiss_stage", () => {
+  it("clears the open view and the remembered one, and dismisses the URL", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const closed = run(opened, { kind: "close_stage" }).state;
+    expect(closed.lastView).not.toBeNull();
+    const dismissed = run(closed, { kind: "dismiss_stage" });
+    expect(dismissed.state).toEqual({ view: null, lastView: null });
+    expect(dismissed.effects).toEqual([{ kind: "dismiss_url" }]);
+  });
+
+  it("clears an open view without remembering it", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const dismissed = run(opened, { kind: "dismiss_stage" });
+    expect(dismissed.state).toEqual({ view: null, lastView: null });
+    expect(dismissed.effects).toEqual([{ kind: "dismiss_url" }]);
+  });
+
+  it("emits dismiss_url even when nothing is open, and keeps the state", () => {
+    const dismissed = run(INITIAL_STAGE_STATE, { kind: "dismiss_stage" });
+    expect(dismissed.state).toBe(INITIAL_STAGE_STATE);
+    expect(dismissed.effects).toEqual([{ kind: "dismiss_url" }]);
+  });
+
+  it("prevents reopen_last after a dismiss", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const dismissed = run(opened, { kind: "dismiss_stage" }).state;
+    const reopened = run(dismissed, { kind: "reopen_last" });
+    expect(reopened.state).toBe(dismissed);
+    expect(reopened.state.view).toBeNull();
+    expect(reopened.effects).toEqual([]);
+  });
+});
+
 it("takes a changed result column for a changed live binding", () => {
   const opened = run(INITIAL_STAGE_STATE, {
     kind: "open_pair",

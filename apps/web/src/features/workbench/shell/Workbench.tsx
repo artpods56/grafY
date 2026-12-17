@@ -33,7 +33,6 @@ import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
 import { ViewBar } from "./project-bar/ViewBar";
 import type { ReviewFilter } from "./review/review-reducer";
-import { defaultReviewTarget } from "./review/reviewable";
 import type { ReviewTarget } from "./review/use-review-route";
 import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
 import { useOutputHistory } from "./review/use-output-history";
@@ -78,6 +77,13 @@ import {
 } from "./stage/decision-queue-model";
 import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
 import { listLeafPaneIds } from "./stage/stage-layout-reducer";
+import {
+  decisionQueueNodeIdOf,
+  openFlowPaneIdOf,
+  resolveDefaultStageEntry,
+  resolveSelectionReviewTarget,
+  stageFreshnessPanes,
+} from "./stage/stage-entry-model";
 import { MAX_STAGE_PANES, type PaneSource } from "./stage/stage-types";
 import { useStageSession } from "./stage/useStageSession";
 import {
@@ -170,11 +176,7 @@ import {
   COLLECTION_PORT,
   collectionsWithoutSpare,
 } from "../authoring/collection";
-import {
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-  isProjectGraphCallSpec,
-} from "../authoring/project-graphs";
+import { isProjectGraphCallSpec } from "../authoring/project-graphs";
 import {
   isServiceProviderNode,
   type CanvasFitViewOptions,
@@ -229,7 +231,6 @@ import {
   runFreshness,
   staleReason,
   staleReasonText,
-  type FreshnessPane,
   type SavedCause,
 } from "./run/run-freshness-model";
 import { RunProgressLine } from "./run/RunProgressLine";
@@ -947,31 +948,8 @@ function WorkbenchBody({
     // The open Graph arriving on load is not a switch: a reloaded view stays.
     if (previous !== null) dismissStage();
   }, [dismissStage, openGraphId]);
-  const coordinatorRef = React.useRef(reviewCoordinator);
-  const setCoordinator = stageSession.setCoordinator;
-  React.useLayoutEffect(() => {
-    coordinatorRef.current = reviewCoordinator;
-  }, [reviewCoordinator]);
-  const setReviewIndex = React.useCallback(
-    (index: number) => {
-      const current = coordinatorRef.current;
-      if (!current) return;
-      const next = { ...current, itemIndex: Math.max(0, index) };
-      coordinatorRef.current = next;
-      setCoordinator(next);
-    },
-    [setCoordinator],
-  );
-  const setReviewCompare = React.useCallback(
-    (compare: string | null) => {
-      const current = coordinatorRef.current;
-      if (!current) return;
-      const next = { ...current, compare, history: null };
-      coordinatorRef.current = next;
-      setCoordinator(next);
-    },
-    [setCoordinator],
-  );
+  const setReviewIndex = stageSession.setReviewIndex;
+  const setReviewCompare = stageSession.setReviewCompare;
   const openSequenceReview = stageSession.openSequenceReview;
   const closeStage = stageSession.closeStage;
   const openCardsOrNodes = stageSession.openCardsOrNodes;
@@ -1061,16 +1039,10 @@ function WorkbenchBody({
   // A queue opens as a coordinator, and a pane switched to "Review decisions"
   // names the same thing without one. Either way the bridge draws it; a view
   // that holds no queue pane draws none, so the header never floats over nothing.
-  const decisionQueueNodeId = React.useMemo(() => {
-    if (!stageView) return null;
-    const panes = Object.values(stageView.panes);
-    const queued = panes.find((pane) => pane.source.kind === "decision-queue");
-    if (!queued || queued.source.kind !== "decision-queue") return null;
-    const coordinator = stageView.coordinator;
-    return coordinator?.kind === "decision-queue"
-      ? coordinator.nodeId
-      : queued.source.nodeId;
-  }, [stageView]);
+  const decisionQueueNodeId = React.useMemo(
+    () => decisionQueueNodeIdOf(stageView),
+    [stageView],
+  );
   const decisionQueueInputs = useDecisionQueueInputs({
     workspaceId,
     projectId,
@@ -1646,67 +1618,34 @@ function WorkbenchBody({
       setEmptyReviewGraph(null);
       return;
     }
-    const target = defaultReviewTarget(
+    const entry = resolveDefaultStageEntry({
       reviewOutputs,
-      openGraphId ? (lastReviewedRef.current.get(openGraphId) ?? null) : null,
-      (id) => Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
-    );
-    if (target) {
-      openReviewAt(target.nodeId, target.port);
-      return;
-    }
-    const withArtifact = artifactViewers.nodes.find(
-      (viewer) => cardArtifactRefs(viewer.data.artifactRef).length > 0,
-    );
-    const viewer = withArtifact ?? artifactViewers.nodes[0];
-    if (viewer) {
-      setEmptyReviewGraph(null);
-      stageSession.openSingle({ kind: "card", cardId: viewer.id });
-      return;
-    }
-    const step = nodes.find((node) => {
-      const spec = node.data.spec;
-      return (
-        spec.role !== "provider" &&
-        !isServiceProviderNode(spec) &&
-        spec.operator_id !== GRAPH_INPUT_OPERATOR_ID &&
-        spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID
-      );
+      lastReviewed: openGraphId
+        ? (lastReviewedRef.current.get(openGraphId) ?? null)
+        : null,
+      hasStoredResult: (id) =>
+        Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
+      viewers: artifactViewers.nodes,
+      nodes,
     });
-    if (step) {
+    if (entry.kind === "sequence-review") {
+      openReviewAt(entry.nodeId, entry.port);
+      return;
+    }
+    if (entry.kind === "single") {
       setEmptyReviewGraph(null);
-      stageSession.openSingle({ kind: "node", nodeId: step.id });
+      stageSession.openSingle(entry.source);
       return;
     }
     setEmptyReviewOpen(true);
   };
-  const selectionReviewTarget = (():
-    | { readonly kind: "decision-queue"; readonly nodeId: string }
-    | {
-        readonly kind: "sequence";
-        readonly nodeId: string;
-        readonly port: string;
-      }
-    | null => {
-    if (!onlySelectedCardId || selectedNodeIds.length !== 1) return null;
-    if (isDecisionStep(onlySelectedCardId)) {
-      return { kind: "decision-queue", nodeId: onlySelectedCardId };
-    }
-    const own = reviewOutputs.find(
-      (output) => output.nodeId === onlySelectedCardId,
-    );
-    if (own) return { kind: "sequence", nodeId: own.nodeId, port: own.port };
-    const feed = artifactViewers.edges.find(
-      (edge) => edge.target === onlySelectedCardId,
-    );
-    if (feed && isDecisionStep(feed.source)) {
-      return { kind: "decision-queue", nodeId: feed.source };
-    }
-    const port = feed?.data?.sourcePortName;
-    return feed && port && isReviewable(feed.source, port)
-      ? { kind: "sequence", nodeId: feed.source, port }
-      : null;
-  })();
+  const selectionReviewTarget = resolveSelectionReviewTarget({
+    selectedNodeIds,
+    isDecisionStep,
+    reviewOutputs,
+    viewerEdges: artifactViewers.edges,
+    isReviewable,
+  });
 
   const commandHandlers: CommandHandlers = {
     "mode.review": () => (stageOpen ? leaveReview() : openStageDefault()),
@@ -2786,13 +2725,10 @@ function WorkbenchBody({
   const [hoveredFlowPaneId, setHoveredFlowPaneId] = React.useState<
     string | null
   >(null);
-  const openFlowPaneId = React.useMemo(() => {
-    if (!stageView) return null;
-    return (
-      Object.values(stageView.panes).find((pane) => pane.source.kind === "flow")
-        ?.id ?? null
-    );
-  }, [stageView]);
+  const openFlowPaneId = React.useMemo(
+    () => openFlowPaneIdOf(stageView),
+    [stageView],
+  );
   const openOrFocusFlowTile = React.useCallback(() => {
     if (!stageView) return;
     if (openFlowPaneId) {
@@ -3579,25 +3515,11 @@ function WorkbenchBody({
 
   // In a View, Run reads as what is out of date (#454), naming the open panes
   // whose result it is first.
-  const freshnessPanes: FreshnessPane[] = [];
-  if (stageView) {
-    for (const pane of Object.values(stageView.panes)) {
-      const source = pane.source;
-      const nodeId =
-        source.kind === "output"
-          ? source.nodeId
-          : source.kind === "card"
-            ? artifactViewers.edges.find(
-                (edge) => edge.target === source.cardId,
-              )?.source
-            : undefined;
-      if (!nodeId) continue;
-      const title = stageOptions.find((option) =>
-        samePaneSource(option.source, source),
-      )?.label;
-      if (title) freshnessPanes.push({ nodeId, title });
-    }
-  }
+  const freshnessPanes = stageFreshnessPanes(
+    stageView,
+    artifactViewers.edges,
+    stageOptions,
+  );
   const freshness = stageOpen
     ? runFreshness({
         run: runFlow.model,

@@ -1,6 +1,7 @@
 /**
  * Stage layout as a pure state machine. The shell dispatches a `StageAction`
- * and runs the `sync_url` effect. This module imports no React, DOM, or fetch.
+ * and runs the emitted effects (`sync_url`, `dismiss_url`). This module
+ * imports no React, DOM, or fetch.
  *
  * Closing the Stage (`close_stage`, or the last pane) remembers the view so
  * `reopen_last` can bring it back. `prune_missing` does not: a view whose
@@ -128,12 +129,28 @@ export type StageAction =
       readonly knownCardIds: ReadonlySet<string>;
     }
   | { readonly kind: "close_stage" }
-  | { readonly kind: "reopen_last" };
+  | { readonly kind: "reopen_last" }
+  | {
+      /** Moves a sequence review to a 0-based item, clamped to zero. */
+      readonly kind: "set_review_index";
+      readonly index: number;
+    }
+  | {
+      /** Picks a compare entry, clearing the read-only history view. */
+      readonly kind: "set_review_compare";
+      readonly compare: string | null;
+    }
+  | {
+      /** Drops the open and remembered view and clears a pending `?view=`. */
+      readonly kind: "dismiss_stage";
+    };
 
-export type StageEffect = {
-  readonly kind: "sync_url";
-  readonly view: StageView | null;
-};
+export type StageEffect =
+  | {
+      readonly kind: "sync_url";
+      readonly view: StageView | null;
+    }
+  | { readonly kind: "dismiss_url" };
 
 type StageExec = (effect: StageEffect) => void;
 
@@ -263,6 +280,29 @@ export function reduceStage(
       return closeRemembering(state, exec);
     case "reopen_last":
       return reopenLast(state, exec);
+    case "set_review_index": {
+      const coordinator = state.view?.coordinator;
+      if (coordinator?.kind !== "sequence-review") return state;
+      const itemIndex = Number.isFinite(action.index)
+        ? Math.max(0, Math.floor(action.index))
+        : 0;
+      return setCoordinator(state, { ...coordinator, itemIndex }, exec);
+    }
+    case "set_review_compare": {
+      const coordinator = state.view?.coordinator;
+      if (coordinator?.kind !== "sequence-review") return state;
+      return setCoordinator(
+        state,
+        { ...coordinator, compare: action.compare, history: null },
+        exec,
+      );
+    }
+    case "dismiss_stage": {
+      // A pending `?view=` may still need dismissing even when no view is open.
+      exec({ kind: "dismiss_url" });
+      if (state.view === null && state.lastView === null) return state;
+      return { view: null, lastView: null };
+    }
     default: {
       const exhaustive: never = action;
       return exhaustive;
