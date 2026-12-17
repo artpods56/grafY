@@ -14,6 +14,7 @@ import {
   type ActiveArtifactViewerActivity,
 } from "./useArtifactViewerActivity";
 export type { ActiveArtifactViewerActivity };
+import { configPatchCommands } from "../../authoring/config-commands";
 import { nodeOverlaysFromNodes } from "../../authoring/graph-document-adapter";
 import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../../routes";
 import { resolveGraphSemantics } from "../../authoring/graph-semantics";
@@ -353,15 +354,10 @@ export function useWorkbenchSession({
   const updateConfigPatch = React.useCallback(
     (nodeId: string, patch: WorkflowNodeConfig) => {
       applyAuthoringCommands(
-        Object.entries(patch).map(([field, value]) => ({
-          kind: "update_node_configuration",
-          node_id: nodeId,
-          field,
-          value,
-        })),
+        configPatchCommands(authoredDocumentRef.current, nodeId, patch),
       );
     },
-    [applyAuthoringCommands],
+    [applyAuthoringCommands, authoredDocumentRef],
   );
   const updateConfig = React.useCallback(
     (nodeId: string, name: string, value: unknown) =>

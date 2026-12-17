@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import type { WorkflowInputPlug } from "./input-plugs";
-import type { SchemaBuilderField } from "./schema-builder";
 import type { GraphCommand } from "./graph-document";
 import { useNodeCommands } from "./workbench-node-commands";
 
@@ -24,10 +23,6 @@ type Harness = {
   api: ReturnType<typeof useNodeCommands>;
   runError: string | null;
 };
-
-function plug(id: string, portName = "input"): WorkflowInputPlug {
-  return { id, portName };
-}
 
 function node(
   id: string,
@@ -110,14 +105,6 @@ function lastCommand(view: Awaited<ReturnType<typeof mount>>): GraphCommand {
   return command;
 }
 
-const FIELD: SchemaBuilderField = {
-  id: "field-1",
-  name: "city",
-  kind: "string",
-  required: false,
-  description: "",
-};
-
 describe("useNodeCommands", () => {
   it("refuses to rebind an artifact type on a node that is already wired", async () => {
     const view = await mount({
@@ -174,26 +161,6 @@ describe("useNodeCommands", () => {
       node_ids: ["node-1"],
     });
     expect(view.forgotten).toEqual(["node-1"]);
-    view.unmount();
-  });
-
-  it("keeps the rest of the configuration when a schema builder rewrites fields", async () => {
-    const view = await mount({
-      nodes: [node("node-1", { config: { timeout: 30 } })],
-    });
-
-    await act(async () => {
-      view
-        .read()
-        .api.updateSchemaBuilderFields("node-1", [FIELD], [plug("plug-1")]);
-    });
-
-    const command = lastCommand(view);
-    if (command.kind !== "update_node_configuration_and_input_plugs") {
-      throw new Error(`unexpected command kind: ${command.kind}`);
-    }
-    expect(command.config).toMatchObject({ timeout: 30, fields: [FIELD] });
-    expect(command.input_plugs).toEqual([{ id: "plug-1", port: "input" }]);
     view.unmount();
   });
 

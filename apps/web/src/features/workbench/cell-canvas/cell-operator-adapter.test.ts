@@ -1,12 +1,13 @@
 import { assert, describe, expect, it } from "vitest";
 
-import type { NodeSpec, SavedGraphNode } from "@/lib/api";
+import type { NodeRegistry, NodeSpec, SavedGraphNode } from "@/lib/api";
 
 import {
   answerFormatEdge,
   askModelSpec,
   fixtureDocument,
   fixtureNode,
+  fixturePort,
   richRegistry,
   schemaSourceSpec,
   vectorLayerSpec,
@@ -561,5 +562,236 @@ describe("operator execution appendix layout", () => {
       title: "Outputs",
       heightCells: 5,
     });
+  });
+});
+
+describe("schema builder plug ports", () => {
+  const schemaType = { id: "json.schema", schema_version: 1 };
+
+  const schemaBuilderSpec: NodeSpec = {
+    pack_slugs: [],
+    task_slugs: [],
+    role: "operator",
+    operator_id: "schema.builder",
+    operator_version: 1,
+    title: "Schema Builder",
+    description: "",
+    plugin_slug: "builtin.schema",
+    catalog_visible: true,
+    origin: "builtin",
+    runnable: true,
+    input_schema: {},
+    output_schema: {},
+    inputs: [
+      fixturePort("schemas", {
+        title: "Answer format",
+        artifact_type: schemaType,
+        shape: "many",
+        accepted_shapes: ["one"],
+        required: false,
+        variadic: true,
+        instance_plugs: true,
+      }),
+      fixturePort("trigger"),
+      fixturePort("extra"),
+    ],
+    outputs: [
+      fixturePort("json_schema", {
+        direction: "output",
+        artifact_type: schemaType,
+      }),
+    ],
+    config_schema: {},
+  };
+
+  const collectSpec: NodeSpec = {
+    ...schemaBuilderSpec,
+    operator_id: "test.collector",
+    title: "Collect",
+    inputs: [
+      fixturePort("items", {
+        title: "Items",
+        artifact_type: { id: "scalar.text", schema_version: 1 },
+        shape: "many",
+        accepted_shapes: ["many"],
+        required: false,
+        instance_plugs: true,
+      }),
+    ],
+    outputs: [
+      fixturePort("sequence", {
+        direction: "output",
+        artifact_type: { id: "scalar.text", schema_version: 1 },
+        shape: "many",
+      }),
+    ],
+  };
+
+  const registry: NodeRegistry = {
+    ...richRegistry,
+    nodes: [...richRegistry.nodes, schemaBuilderSpec, collectSpec],
+  };
+
+  const builder = (
+    id: string,
+    fields: Record<string, unknown>[],
+    plugs: { port: string; id: string }[],
+  ) => ({
+    ...fixtureNode(id, schemaBuilderSpec, { fields }),
+    input_plugs: plugs,
+  });
+
+  const build = (nodes: Parameters<typeof fixtureDocument>[0]) =>
+    buildOperatorCardsAndSurfaces(fixtureDocument(nodes), registry);
+
+  it("labels a schema builder's plugs with their field names and offers no add row", () => {
+    const { cards, surfaces } = build([
+      builder(
+        "builder",
+        [
+          {
+            id: "customer",
+            name: "Customer",
+            kind: "schema",
+            required: true,
+            description: "",
+          },
+          {
+            id: "lines",
+            name: "",
+            kind: "sequence",
+            item_kind: "schema",
+            required: false,
+            description: "",
+          },
+          {
+            id: "notes",
+            name: "Notes",
+            kind: "string",
+            required: false,
+            description: "",
+          },
+        ],
+        [
+          { port: "schemas", id: "customer" },
+          { port: "schemas", id: "by-hand" },
+          { port: "schemas", id: "spare" },
+        ],
+      ),
+    ]);
+
+    const surface = surfaces.get("builder");
+    const group =
+      surface?.kind === "operator" ? surface.instancePlugGroups?.[0] : null;
+    expect(group?.portName).toBe("schemas");
+    expect(group?.canAdd).toBe(false);
+    expect(group?.plugs.map((plug) => [plug.plugId, plug.label])).toEqual([
+      ["customer", "Customer"],
+      ["by-hand", "Unnamed field"],
+      // A plug no field uses keeps the label of its place.
+      ["spare", "Answer format #3"],
+    ]);
+
+    const card = cards.find((candidate) => candidate.id === "builder");
+    expect(
+      card?.ports
+        .filter((port) => port.id.startsWith("schemas::"))
+        .map((port) => [port.id, port.name]),
+    ).toEqual([
+      ["schemas::customer", "Customer"],
+      ["schemas::by-hand", "Unnamed field"],
+      ["schemas::spare", "Answer format #3"],
+    ]);
+  });
+
+  it("shows no plug group at all when no field takes a connected format", () => {
+    const { cards, surfaces } = build([
+      builder(
+        "builder",
+        [
+          {
+            id: "notes",
+            name: "Notes",
+            kind: "string",
+            required: false,
+            description: "",
+          },
+        ],
+        [],
+      ),
+    ]);
+    const surface = surfaces.get("builder");
+    expect(surface?.kind === "operator" && surface.instancePlugGroups).toEqual(
+      [],
+    );
+    const card = cards.find((candidate) => candidate.id === "builder");
+    expect(
+      card?.ports.filter((port) => port.id.startsWith("schemas::")),
+    ).toEqual([]);
+  });
+
+  it("keeps the card height right without the add row", () => {
+    const { cards } = build([
+      builder(
+        "one",
+        [
+          {
+            id: "customer",
+            name: "Customer",
+            kind: "schema",
+            required: false,
+            description: "",
+          },
+        ],
+        [{ port: "schemas", id: "customer" }],
+      ),
+      builder(
+        "none",
+        [
+          {
+            id: "notes",
+            name: "Notes",
+            kind: "string",
+            required: false,
+            description: "",
+          },
+        ],
+        [],
+      ),
+    ]);
+    const one = cards.find((candidate) => candidate.id === "one");
+    const none = cards.find((candidate) => candidate.id === "none");
+    // One plug row plus the separator row under the group; the add row is gone.
+    expect(one && none && one.heightCells - none.heightCells).toBe(2);
+  });
+
+  it("keeps other nodes' instance plugs exactly as before", () => {
+    const collect = {
+      ...fixtureNode("collect", collectSpec),
+      input_plugs: [
+        { port: "items", id: "plug-a" },
+        { port: "items", id: "plug-b" },
+      ],
+    };
+    const { cards, surfaces } = build([collect]);
+
+    const surface = surfaces.get("collect");
+    const group =
+      surface?.kind === "operator" ? surface.instancePlugGroups?.[0] : null;
+    expect(group?.canAdd).toBe(true);
+    expect(group?.plugs.map((plug) => plug.label)).toEqual([
+      "Items #1",
+      "Items #2",
+    ]);
+
+    const card = cards.find((candidate) => candidate.id === "collect");
+    expect(
+      card?.ports
+        .filter((port) => port.id.startsWith("items::"))
+        .map((port) => [port.id, port.name]),
+    ).toEqual([
+      ["items::plug-a", "Items #1"],
+      ["items::plug-b", "Items #2"],
+    ]);
   });
 });

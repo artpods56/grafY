@@ -3,18 +3,14 @@ import * as React from "react";
 import type { ArtifactTypeKey } from "@/lib/api";
 
 import { appendInputPlug } from "./input-plugs";
-import type { SchemaBuilderField } from "./schema-builder";
-import type { WorkflowNodeConfig, WorkflowInputPlug } from "./types";
+import type { WorkflowInputPlug } from "./types";
 import type { GraphCommand } from "./graph-document";
 import type { PendingConnectionRoute } from "./ConnectionRouteDialog";
 
-/** The part of a canvas node these gestures touch: its plugs and its configuration. */
+/** The part of a canvas node these gestures touch: its plugs. */
 type NodeSubject = {
   readonly id: string;
-  readonly data: {
-    readonly config: WorkflowNodeConfig;
-    readonly inputPlugs: readonly WorkflowInputPlug[];
-  };
+  readonly data: { readonly inputPlugs: readonly WorkflowInputPlug[] };
 };
 
 /** The part of a canvas edge these gestures touch: which node it joins. */
@@ -33,7 +29,7 @@ export type NodeCommandDeps = {
 
 /**
  * Card and node gestures that rewrite one workflow node: delete it, add or reorder an
- * input plug, rewrite a schema builder configuration, or rebind an artifact type.
+ * input plug, or rebind an artifact type.
  *
  * Each one ends in the same place, an authoring command, and each one clears the pending
  * connection route and the visible run error afterwards, because the thing the user was
@@ -53,31 +49,6 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     (nodeId: string) =>
       edges.some((edge) => edge.source === nodeId || edge.target === nodeId),
     [edges],
-  );
-
-  const updateConfigurationAndInputPlugs = React.useCallback(
-    (
-      nodeId: string,
-      inputPlugs: readonly WorkflowInputPlug[],
-      configuration: (config: WorkflowNodeConfig) => WorkflowNodeConfig,
-    ) => {
-      const node = nodes.find((candidate) => candidate.id === nodeId);
-      if (!node) return;
-      applyAuthoringCommands([
-        {
-          kind: "update_node_configuration_and_input_plugs",
-          node_id: nodeId,
-          config: configuration(node.data.config),
-          input_plugs: inputPlugs.map((plug) => ({
-            id: plug.id,
-            port: plug.portName,
-          })),
-        },
-      ]);
-      setPendingConnectionRoute(null);
-      setRunError(null);
-    },
-    [applyAuthoringCommands, nodes, setPendingConnectionRoute, setRunError],
   );
 
   const removeNode = React.useCallback(
@@ -145,20 +116,6 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     [applyAuthoringCommands],
   );
 
-  const updateSchemaBuilderFields = React.useCallback(
-    (
-      nodeId: string,
-      fields: readonly SchemaBuilderField[],
-      inputPlugs: readonly WorkflowInputPlug[],
-    ) => {
-      updateConfigurationAndInputPlugs(nodeId, inputPlugs, (config) => ({
-        ...config,
-        fields,
-      }));
-    },
-    [updateConfigurationAndInputPlugs],
-  );
-
   const resetNodeArtifactTypeBinding = React.useCallback(
     (nodeId: string, variable: string) => {
       if (hasIncidentEdges(nodeId)) return;
@@ -211,6 +168,5 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     removeNodeInputPlug,
     reorderNodeInputPlug,
     resetNodeArtifactTypeBinding,
-    updateSchemaBuilderFields,
   };
 }

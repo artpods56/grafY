@@ -139,4 +139,30 @@ describe("Select", () => {
     });
     expect(options()).toHaveLength(0);
   });
+
+  it("stops Delete and Backspace inside the open popup from reaching window", async () => {
+    mount({ value: "number" });
+    await act(async () => {
+      trigger().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const firstOption = options()[0];
+    if (!firstOption) throw new Error("no option");
+
+    const seen: string[] = [];
+    const onWindowKeyDown = (event: KeyboardEvent) => seen.push(event.key);
+    window.addEventListener("keydown", onWindowKeyDown);
+    try {
+      await act(async () => {
+        firstOption.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+        );
+        firstOption.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }),
+        );
+      });
+    } finally {
+      window.removeEventListener("keydown", onWindowKeyDown);
+    }
+    expect(seen).toEqual([]);
+  });
 });
