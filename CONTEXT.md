@@ -572,8 +572,10 @@ table carries artifact provenance only.
 document and returns one JSON object checked against a JSON Schema. A `None`
 cache revision bypasses ProviderCache. The builtin `extract.structured` node
 calls one extractor once. `extract.from_table` calls it once per source row,
-with a concurrency limit and an optional provider cache. Provider engines stay
-in the `external.llm` Plugin.
+with a concurrency limit and an optional provider cache. A chosen list becomes
+one row per item, named fields that are not lists can be copied onto every one
+of those rows, and a record can be split into one column per field. Provider
+engines stay in the `external.llm` Plugin.
 
 ### Node
 

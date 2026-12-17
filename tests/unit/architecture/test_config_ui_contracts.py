@@ -148,6 +148,23 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                 # keep_columns names several source columns at once, so it stays a
                 # list control rather than a single-column picker.
                 "keep_columns": {},
+                "explode_field": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "array",
+                    }
+                },
+                "repeat_fields": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "repeatable",
+                    },
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
+                },
+                "flatten_records": {"x-grafy-widget": "switch"},
                 "keep_empty_rows": {
                     "x-grafy-widget": "switch",
                     "x-grafy-visible-when": {
