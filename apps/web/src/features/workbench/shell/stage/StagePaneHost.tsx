@@ -69,7 +69,7 @@ import {
 } from "../../artifacts/use-graph-outputs";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import {
-  columnPortsReferencedBySchema,
+  portsReferencedBySchema,
   resolvePortTableSources,
   type TableColumnFetchScope,
 } from "../../config-ui/table-columns";
@@ -1432,7 +1432,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
   const portTableSources = React.useMemo(() => {
     if (
       !node ||
-      columnPortsReferencedBySchema(node.data.spec.config_schema).length === 0
+      portsReferencedBySchema(node.data.spec.config_schema).length === 0
     ) {
       return undefined;
     }

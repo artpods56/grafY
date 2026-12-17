@@ -134,9 +134,14 @@ export function footprintForControlKind(
 /**
  * Footprint for one schema field. Tuples are the one kind whose height is
  * schema-derived: their inputs render two per row, so every extra pair of
- * values costs another cell.
+ * values costs another cell. A `string-list` whose choices come from a
+ * connected answer format renders one labelled picker row, not the add-list
+ * frame, so it takes the select's footprint.
  */
 export function fieldFootprint(field: SchemaField): FieldFootprint {
+  if (field.type === "string-list" && field.schemaFieldFromPort !== undefined) {
+    return FOOTPRINTS.select;
+  }
   const footprint = FOOTPRINTS[configControlKind(field)];
   if (field.type !== "number-tuple") return footprint;
   const itemRows = Math.max(1, Math.ceil(field.items.length / 2));

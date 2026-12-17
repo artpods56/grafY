@@ -463,3 +463,84 @@ describe("a Schema Builder's fields on a card", () => {
     expect(html).not.toContain('aria-label="Note text for customer"');
   });
 });
+
+const formatFields: SchemaField[] = schemaFields({
+  type: "object",
+  properties: {
+    explode_field: {
+      type: "string",
+      title: "One row for each",
+      "x-grafy-schema-field-from-port": {
+        port: "json_schema",
+        kind: "array",
+        noneLabel: "Document",
+      },
+    },
+    repeat_fields: {
+      type: "array",
+      items: { type: "string" },
+      title: "Repeat on every row",
+      "x-grafy-schema-field-from-port": {
+        port: "json_schema",
+        kind: "repeatable",
+      },
+    },
+    plain_list: {
+      type: "array",
+      items: { type: "string" },
+      title: "Plain list",
+    },
+  },
+});
+
+describe("a field declaring x-grafy-schema-field-from-port", () => {
+  it("counts a repeatable string-list as one labelled control row pair", () => {
+    const entries = buildSchemaConfigEntries({
+      fields: formatFields,
+      config: { repeat_fields: ["title", "place"], plain_list: ["a"] },
+      issues: [],
+    });
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    // Two rows whatever the saved names: the picker's list, not the add-list.
+    expect(byId.get("explode_field")?.denseRows).toBe(2);
+    expect(byId.get("repeat_fields")?.denseRows).toBe(2);
+    // An unannotated string list still counts its items and its Add row.
+    expect(byId.get("plain_list")?.denseRows).toBe(3);
+    // The picker pairs on a shelf like a scalar select, not across the band.
+    expect(byId.get("repeat_fields")?.span).toBe(1);
+    expect(byId.get("plain_list")?.span).toBe(2);
+  });
+
+  it("draws the format pickers on the card and keeps a saved name typed-in", () => {
+    const html = renderToStaticMarkup(
+      <CellConfigBand
+        fields={buildSchemaConfigEntries({
+          fields: formatFields,
+          config: { explode_field: "entities", repeat_fields: ["title"] },
+          issues: [],
+        })}
+        operatorId="table.from_structured"
+        tableColumnSources={{
+          json_schema: { kind: "unconnected", portLabel: "Answer format" },
+        }}
+        tableColumnScope={{
+          workspaceId: "ws-1",
+          projectId: "proj-1",
+          graphId: "graph-1",
+          refreshToken: 0,
+        }}
+        style={{}}
+        onChange={() => {}}
+      />,
+    );
+    // No format connected: both pickers fall back to text rows that keep the
+    // saved names, and say what would fill the list.
+    expect(html).toContain('aria-label="One row for each"');
+    expect(html).toContain('value="entities"');
+    expect(html).toContain('aria-label="Repeat on every row"');
+    // On the dense card the reason rides the tooltip, not an extra row.
+    expect(html).toContain("Connect Answer format to list its fields");
+    // The array picker's empty choice reads as the schema's none label.
+    expect(html).toContain("Document (or type a list name)");
+  });
+});

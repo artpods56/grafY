@@ -46,6 +46,17 @@ export interface ColumnFromPortSpec {
   readonly valueTypes?: readonly string[];
 }
 
+/**
+ * `x-grafy-schema-field-from-port`: the field names a list (`array`) or fields
+ * that are not lists (`repeatable`) of the answer format on one input port.
+ */
+export interface SchemaFieldFromPortSpec {
+  readonly port: string;
+  readonly kind: "array" | "repeatable";
+  /** What naming nothing means, as a choice beside the lists. */
+  readonly noneLabel?: string;
+}
+
 interface SchemaFieldBase {
   name: string;
   title: string;
@@ -71,6 +82,8 @@ interface SchemaFieldBase {
   examples?: readonly unknown[];
   /** Reads its choices from the table connected to this input port. */
   columnFromPort?: ColumnFromPortSpec;
+  /** Reads its choices from the answer format connected to this input port. */
+  schemaFieldFromPort?: SchemaFieldFromPortSpec;
 }
 
 type PrimitiveType = "string" | "integer" | "number" | "boolean";
@@ -728,6 +741,21 @@ export function parseColumnFromPort(
   return { port, valueTypes: types };
 }
 
+/** The parsed `x-grafy-schema-field-from-port` hint, or undefined as above. */
+export function parseSchemaFieldFromPort(
+  value: unknown,
+): SchemaFieldFromPortSpec | undefined {
+  const hint = record(value);
+  if (!hint) return undefined;
+  const { port, kind, noneLabel, ...unknownKeys } = hint;
+  if (Object.keys(unknownKeys).length > 0) return undefined;
+  if (!isNonEmptyString(port)) return undefined;
+  if (kind !== "array" && kind !== "repeatable") return undefined;
+  if (noneLabel === undefined) return { port, kind };
+  if (kind !== "array" || !isNonEmptyString(noneLabel)) return undefined;
+  return { port, kind, noneLabel };
+}
+
 function fieldMetadata(
   name: string,
   schema: Record<string, unknown>,
@@ -740,6 +768,9 @@ function fieldMetadata(
   const visibleWhen = parseVisibleWhen(schema["x-grafy-visible-when"]);
   const columnFromPort = parseColumnFromPort(
     schema["x-grafy-column-from-port"],
+  );
+  const schemaFieldFromPort = parseSchemaFieldFromPort(
+    schema["x-grafy-schema-field-from-port"],
   );
 
   return {
@@ -766,6 +797,7 @@ function fieldMetadata(
       : {}),
     ...(Array.isArray(schema.examples) ? { examples: schema.examples } : {}),
     ...(columnFromPort ? { columnFromPort } : {}),
+    ...(schemaFieldFromPort ? { schemaFieldFromPort } : {}),
   };
 }
 

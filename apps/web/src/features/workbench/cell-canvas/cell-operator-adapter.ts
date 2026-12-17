@@ -65,7 +65,7 @@ import {
   validateConfig,
 } from "../config-ui/config-schema";
 import {
-  columnPortsReferencedBySchema,
+  portsReferencedBySchema,
   resolvePortTableSources,
   type TableColumnFetchScope,
 } from "../config-ui/table-columns";
@@ -925,7 +925,7 @@ export function buildOperatorCardsAndSurfaces(
     const tableColumnSources =
       spec &&
       !isCollection &&
-      columnPortsReferencedBySchema(spec.config_schema).length > 0
+      portsReferencedBySchema(spec.config_schema).length > 0
         ? resolvePortTableSources({
             nodeId: node.id,
             spec,

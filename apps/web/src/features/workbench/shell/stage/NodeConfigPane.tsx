@@ -38,10 +38,15 @@ import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
 import {
+  SchemaArrayPickerField,
+  SchemaRepeatablePickerField,
+} from "../../config-ui/SchemaFieldPicker";
+import {
   suggestDecisionColumnPatch,
   type PortTableSource,
   type TableColumnFetchScope,
 } from "../../config-ui/table-columns";
+import { usePortSchemaFields } from "../../config-ui/usePortSchemaFields";
 import { usePortTableColumns } from "../../config-ui/usePortTableColumns";
 import {
   PaneRunStatusControl,
@@ -666,6 +671,88 @@ function PortColumnSettingRow({
 }
 
 /**
+ * A list of the connected answer format, chosen at reading scale: the same
+ * picker the canvas card draws, at the pane's comfortable size.
+ */
+function PortSchemaArraySettingRow({
+  field,
+  value,
+  disabled,
+  aside,
+  source,
+  scope,
+  onChange,
+}: {
+  field: ScalarSchemaField;
+  value: unknown;
+  disabled: boolean;
+  aside: React.ReactNode;
+  source: PortTableSource | undefined;
+  scope: TableColumnFetchScope | null;
+  onChange: (value: unknown) => void;
+}) {
+  const spec = field.schemaFieldFromPort!;
+  const state = usePortSchemaFields(source, scope);
+  const title = fieldDisplayTitle(field);
+  return (
+    <div data-config-field={field.name}>
+      <SchemaArrayPickerField
+        size="md"
+        title={title}
+        label={title}
+        labelAside={aside}
+        description={field.description ?? undefined}
+        value={value}
+        noneLabel={spec.noneLabel}
+        readOnly={disabled}
+        state={state}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+
+/**
+ * The fields beside a list in the connected answer format, chosen as many at
+ * a time, at the pane's comfortable size.
+ */
+function PortSchemaRepeatableSettingRow({
+  field,
+  value,
+  disabled,
+  aside,
+  source,
+  scope,
+  onChange,
+}: {
+  field: SchemaField;
+  value: unknown;
+  disabled: boolean;
+  aside: React.ReactNode;
+  source: PortTableSource | undefined;
+  scope: TableColumnFetchScope | null;
+  onChange: (value: unknown) => void;
+}) {
+  const state = usePortSchemaFields(source, scope);
+  const title = fieldDisplayTitle(field);
+  return (
+    <div data-config-field={field.name}>
+      <SchemaRepeatablePickerField
+        size="md"
+        title={title}
+        label={title}
+        labelAside={aside}
+        description={field.description ?? undefined}
+        value={value}
+        readOnly={disabled}
+        state={state}
+        onChange={(next) => onChange(next)}
+      />
+    </div>
+  );
+}
+
+/**
  * 1-click Auto-fill button for `table.apply_decisions` settings when the wired
  * `items` table schema is ready and at least one column field is still blank.
  */
@@ -740,6 +827,41 @@ function SettingRow({
         disabled={disabled}
         aside={aside}
         source={portTableSources?.[field.columnFromPort.port]}
+        scope={tableColumnScope ?? null}
+        onChange={onChange}
+      />
+    );
+  }
+
+  if (
+    field.type === "string" &&
+    field.schemaFieldFromPort?.kind === "array" &&
+    !field.enumValues?.length
+  ) {
+    return (
+      <PortSchemaArraySettingRow
+        field={field}
+        value={value}
+        disabled={disabled}
+        aside={aside}
+        source={portTableSources?.[field.schemaFieldFromPort.port]}
+        scope={tableColumnScope ?? null}
+        onChange={onChange}
+      />
+    );
+  }
+
+  if (
+    field.type === "string-list" &&
+    field.schemaFieldFromPort?.kind === "repeatable"
+  ) {
+    return (
+      <PortSchemaRepeatableSettingRow
+        field={field}
+        value={value}
+        disabled={disabled}
+        aside={aside}
+        source={portTableSources?.[field.schemaFieldFromPort.port]}
         scope={tableColumnScope ?? null}
         onChange={onChange}
       />

@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Select as BaseSelect } from "@base-ui/react/select";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { layers } from "@/lib/stylex/layers.stylex";
@@ -188,6 +188,8 @@ const select = stylex.create({
     cursor: { default: "pointer", "[data-disabled]": "not-allowed" },
     outline: "none",
   },
+  /** Holds its room on every row, so a check never moves a label. */
+  check: { display: "inline-flex", flexShrink: 0, width: "13px" },
   itemMono: {
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
   },
@@ -196,6 +198,114 @@ const select = stylex.create({
 function joinClassNames(...names: Array<string | undefined>) {
   return names.filter(Boolean).join(" ") || undefined;
 }
+
+type SelectFrameProps = Omit<
+  SelectProps,
+  "value" | "options" | "onValueChange" | "name" | "readOnly"
+>;
+
+/** Keeps the list open while the feedback picker holds the page. */
+function useSelectOpen() {
+  const [open, setOpen] = React.useState(false);
+  return {
+    open,
+    onOpenChange: (next: boolean) => {
+      // The feedback picker holds the page while its owner picks a target,
+      // and an open option list is a target like any other: its focus grab
+      // must not close the list before the row is marked.
+      if (!next && isFeedbackFrozen()) return;
+      setOpen(next);
+    },
+  };
+}
+
+/** The trigger and the popup both selects draw; `children` are the options. */
+const SelectFrame = React.forwardRef<
+  HTMLButtonElement,
+  SelectFrameProps & { children: React.ReactNode }
+>(function SelectFrame(
+  {
+    placeholder,
+    invalid,
+    mono = false,
+    block = true,
+    size = "md",
+    disabled,
+    id,
+    className,
+    xstyle,
+    children,
+    "aria-invalid": ariaInvalid,
+    ...trigger
+  },
+  ref,
+) {
+  const invalidSet =
+    invalid === true || ariaInvalid === true || ariaInvalid === "true";
+  const triggerStyled = stylex.props(
+    select.trigger,
+    select[size],
+    block ? select.block : select.inline,
+    mono ? select.mono : null,
+    invalidSet ? select.invalid : null,
+    xstyle,
+  );
+  const panelStyled = stylex.props(overlay.popup, select.panel);
+  return (
+    <>
+      <BaseSelect.Trigger
+        ref={ref}
+        id={id}
+        disabled={disabled}
+        className={joinClassNames(triggerStyled.className, className)}
+        style={triggerStyled.style}
+        {...trigger}
+      >
+        <BaseSelect.Value
+          placeholder={placeholder}
+          {...stylex.props(select.value)}
+        />
+        <BaseSelect.Icon {...stylex.props(select.icon)}>
+          <ChevronDown size={11} aria-hidden="true" />
+        </BaseSelect.Icon>
+      </BaseSelect.Trigger>
+      <BaseSelect.Portal>
+        <BaseSelect.Positioner
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          {...stylex.props(select.positioner)}
+        >
+          <BaseSelect.Popup
+            // A list over the canvas must not start a drag, a pan or a zoom,
+            // nor leak Delete/Backspace to canvas card deletion.
+            className={joinClassNames(
+              "nodrag nopan nowheel",
+              panelStyled.className,
+            )}
+            style={panelStyled.style}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Delete" ||
+                event.key === "Backspace" ||
+                ((event.key === "f" || event.key === "F") &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.altKey)
+              ) {
+                event.stopPropagation();
+                event.nativeEvent.stopPropagation();
+              }
+            }}
+          >
+            {children}
+          </BaseSelect.Popup>
+        </BaseSelect.Positioner>
+      </BaseSelect.Portal>
+    </>
+  );
+});
 
 /**
  * A choose-one-from-a-list control that matches `Field`'s other controls.
@@ -216,115 +326,79 @@ function joinClassNames(...names: Array<string | undefined>) {
  */
 export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
   function Select(
-    {
-      value,
-      options,
-      onValueChange,
-      placeholder,
-      invalid,
-      mono = false,
-      block = true,
-      size = "md",
-      disabled,
-      readOnly,
-      name,
-      id,
-      className,
-      xstyle,
-      "aria-invalid": ariaInvalid,
-      ...trigger
-    },
+    { value, options, onValueChange, readOnly, name, ...frame },
     ref,
   ) {
-    const invalidSet =
-      invalid === true || ariaInvalid === true || ariaInvalid === "true";
-    const [open, setOpen] = React.useState(false);
-    const triggerStyled = stylex.props(
-      select.trigger,
-      select[size],
-      block ? select.block : select.inline,
-      mono ? select.mono : null,
-      invalidSet ? select.invalid : null,
-      xstyle,
-    );
-    const panelStyled = stylex.props(overlay.popup, select.panel);
+    const openState = useSelectOpen();
     return (
       <BaseSelect.Root
         value={value}
         items={options}
         name={name}
-        disabled={disabled}
+        disabled={frame.disabled}
         readOnly={readOnly}
-        open={open}
-        onOpenChange={(next) => {
-          // The feedback picker holds the page while its owner picks a target,
-          // and an open option list is a target like any other: its focus grab
-          // must not close the list before the row is marked.
-          if (!next && isFeedbackFrozen()) return;
-          setOpen(next);
-        }}
+        {...openState}
         onValueChange={(next) => onValueChange(next as string)}
       >
-        <BaseSelect.Trigger
-          ref={ref}
-          id={id}
-          disabled={disabled}
-          className={joinClassNames(triggerStyled.className, className)}
-          style={triggerStyled.style}
-          {...trigger}
-        >
-          <BaseSelect.Value
-            placeholder={placeholder}
-            {...stylex.props(select.value)}
-          />
-          <BaseSelect.Icon {...stylex.props(select.icon)}>
-            <ChevronDown size={11} aria-hidden="true" />
-          </BaseSelect.Icon>
-        </BaseSelect.Trigger>
-        <BaseSelect.Portal>
-          <BaseSelect.Positioner
-            side="bottom"
-            align="start"
-            sideOffset={4}
-            collisionPadding={8}
-            {...stylex.props(select.positioner)}
-          >
-            <BaseSelect.Popup
-              // A list over the canvas must not start a drag, a pan or a zoom,
-              // nor leak Delete/Backspace to canvas card deletion.
-              className={joinClassNames(
-                "nodrag nopan nowheel",
-                panelStyled.className,
+        <SelectFrame ref={ref} {...frame}>
+          {options.map((option) => (
+            <BaseSelect.Item
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+              {...stylex.props(
+                select.item,
+                frame.mono ? select.itemMono : null,
               )}
-              style={panelStyled.style}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Delete" ||
-                  event.key === "Backspace" ||
-                  ((event.key === "f" || event.key === "F") &&
-                    !event.metaKey &&
-                    !event.ctrlKey &&
-                    !event.altKey)
-                ) {
-                  event.stopPropagation();
-                  event.nativeEvent.stopPropagation();
-                }
-              }}
             >
-              {options.map((option) => (
-                <BaseSelect.Item
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  {...stylex.props(select.item, mono ? select.itemMono : null)}
-                >
-                  {option.label}
-                </BaseSelect.Item>
-              ))}
-            </BaseSelect.Popup>
-          </BaseSelect.Positioner>
-        </BaseSelect.Portal>
+              {option.label}
+            </BaseSelect.Item>
+          ))}
+        </SelectFrame>
       </BaseSelect.Root>
     );
   },
 );
+
+/**
+ * A choose-any-from-a-list control: the same trigger and list as {@link Select},
+ * which stays open while options are checked. The trigger names the chosen ones.
+ */
+export const MultiSelect = React.forwardRef<
+  HTMLButtonElement,
+  SelectFrameProps & {
+    value: readonly string[];
+    options: ReadonlyArray<SelectOption>;
+    onValueChange: (value: string[]) => void;
+  }
+>(function MultiSelect({ value, options, onValueChange, ...frame }, ref) {
+  const openState = useSelectOpen();
+  return (
+    <BaseSelect.Root
+      multiple
+      value={[...value]}
+      items={options}
+      disabled={frame.disabled}
+      {...openState}
+      onValueChange={(next) => onValueChange(next)}
+    >
+      <SelectFrame ref={ref} {...frame}>
+        {options.map((option) => (
+          <BaseSelect.Item
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+            {...stylex.props(select.item, frame.mono ? select.itemMono : null)}
+          >
+            <span aria-hidden="true" {...stylex.props(select.check)}>
+              <BaseSelect.ItemIndicator>
+                <Check size={13} />
+              </BaseSelect.ItemIndicator>
+            </span>
+            {option.label}
+          </BaseSelect.Item>
+        ))}
+      </SelectFrame>
+    </BaseSelect.Root>
+  );
+});

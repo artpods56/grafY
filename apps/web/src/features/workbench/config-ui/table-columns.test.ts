@@ -10,7 +10,7 @@ import type {
 
 import {
   columnMatchesValue,
-  columnPortsReferencedBySchema,
+  portsReferencedBySchema,
   filterPortColumns,
   orderColumnsForField,
   resolvePortTableSources,
@@ -99,10 +99,10 @@ const tableColumns: PortTableColumn[] = [
   { id: "decided_lat", title: "Decided latitude", value_type: "number" },
 ];
 
-describe("columnPortsReferencedBySchema", () => {
+describe("portsReferencedBySchema", () => {
   it("lists the ports the config fields name columns of", () => {
     expect(
-      columnPortsReferencedBySchema(
+      portsReferencedBySchema(
         spec({ column: columnField("input") }).config_schema,
       ),
     ).toEqual(["input"]);
@@ -115,7 +115,7 @@ describe("columnPortsReferencedBySchema", () => {
       lon_column: columnField("geometry", ["number"]),
       engine: { type: "string" },
     }).config_schema;
-    expect(columnPortsReferencedBySchema(schema)).toEqual(["rows", "geometry"]);
+    expect(portsReferencedBySchema(schema)).toEqual(["rows", "geometry"]);
   });
 
   it("reaches ports named by nested object, list, and union fields", () => {
@@ -150,23 +150,40 @@ describe("columnPortsReferencedBySchema", () => {
         ],
       },
     }).config_schema;
-    expect(columnPortsReferencedBySchema(schema)).toEqual([
+    expect(portsReferencedBySchema(schema)).toEqual([
       "nested_object",
       "nested_list",
       "union_branch",
     ]);
   });
 
+  it("counts a format picker's port beside a column picker's", () => {
+    expect(
+      portsReferencedBySchema(
+        spec({
+          explode_field: {
+            type: "string",
+            "x-grafy-schema-field-from-port": {
+              port: "json_schema",
+              kind: "array",
+            },
+          },
+          column: columnField("items"),
+        }).config_schema,
+      ),
+    ).toEqual(["json_schema", "items"]);
+  });
+
   it("lists nothing for a schema without hints or one that is not an object", () => {
     expect(
-      columnPortsReferencedBySchema(
+      portsReferencedBySchema(
         spec({ engine: { type: "string" } }).config_schema,
       ),
     ).toEqual([]);
-    expect(columnPortsReferencedBySchema(null)).toEqual([]);
-    expect(columnPortsReferencedBySchema("config_schema")).toEqual([]);
+    expect(portsReferencedBySchema(null)).toEqual([]);
+    expect(portsReferencedBySchema("config_schema")).toEqual([]);
     expect(
-      columnPortsReferencedBySchema({
+      portsReferencedBySchema({
         properties: {
           column: {
             type: "string",
