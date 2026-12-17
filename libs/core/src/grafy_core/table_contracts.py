@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Literal, Self, cast
+from typing import Final, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -65,10 +65,13 @@ class TableColumn(BaseModel):
         return self
 
 
+MAX_TABLE_COLUMNS: Final = 10_000
+
+
 class Table(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    columns: list[TableColumn] = Field(max_length=10_000)
+    columns: list[TableColumn] = Field(max_length=MAX_TABLE_COLUMNS)
     rows: list[dict[str, TableValue]]
 
     @model_validator(mode="after")
@@ -245,6 +248,7 @@ TABLE_DATA = ArtifactTypeSpec(
 
 
 __all__ = [
+    "MAX_TABLE_COLUMNS",
     "TABLE_DATA",
     "Table",
     "TableChunk",

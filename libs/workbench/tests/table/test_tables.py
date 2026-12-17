@@ -204,6 +204,7 @@ def test_table_plugin_registers_chunked_persistence() -> None:
         ("table.apply_decisions", 1),
         ("table.concat", 1),
         ("table.extract_from_markdown", 1),
+        ("table.from_structured", 1),
     }
 
 

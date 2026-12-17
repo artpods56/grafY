@@ -87,6 +87,7 @@ TASKS = (
         "ai",
         operators=(
             "extract.structured",
+            "table.from_structured",
             "schema.builder",
             "extract.from_table",
             "text.input",
@@ -196,7 +197,12 @@ TASKS = (
         "Work with tables",
         "Read spreadsheets, join tables, and apply review decisions.",
         "tables",
-        operators=("table.import", "table.concat", "table.apply_decisions"),
+        operators=(
+            "table.import",
+            "table.concat",
+            "table.from_structured",
+            "table.apply_decisions",
+        ),
     ),
     TaskDefinition(
         "mark_up_images",
