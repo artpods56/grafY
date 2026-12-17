@@ -281,6 +281,40 @@ async def test_a_diamond_runs_its_join_only_after_both_branches() -> None:
 # 3. Failure and skip propagation.
 
 
+async def test_skipped_join_detaches_from_its_still_running_input() -> None:
+    runner = FakeRunner(failing=["A"])
+    scheduler = build_scheduler(
+        store=InMemoryResultStore(), runner=runner, concurrency=2
+    )
+    await scheduler.submit(
+        "both", plan_from({"D": ["C"], "C": ["A", "B"], "A": [], "B": []})
+    )
+    await _started(runner, "A")
+    await _started(runner, "B")
+    await scheduler.submit("only-a", plan_from({"A": []}))
+
+    runner.release("A").set()
+    assert (await _wait_run(scheduler, "only-a")).status == "failed"
+    assert scheduler.in_flight("C") is None
+    assert scheduler.in_flight("D") is None
+    assert scheduler.in_flight("B") == "running"
+
+    runner.release("B").set()
+    result = await _wait_run(scheduler, "both")
+    assert result.computations["C"] is ComputationState.SKIPPED
+    assert result.computations["D"] is ComputationState.SKIPPED
+    assert result.computations["B"] is ComputationState.SUCCEEDED
+    assert runner.calls == ["A", "B"]
+
+
+async def test_empty_plan_finishes_without_a_transition() -> None:
+    scheduler = build_scheduler(
+        store=InMemoryResultStore(), runner=FakeRunner(), concurrency=1
+    )
+    await scheduler.submit("empty", plan_from({}))
+    assert (await _wait_run(scheduler, "empty")).status == "succeeded"
+
+
 async def test_a_failure_skips_every_dependent_and_fails_the_run(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

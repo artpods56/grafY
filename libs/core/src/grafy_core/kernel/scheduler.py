@@ -151,7 +151,8 @@ class _Computation:
     state: ComputationState = ComputationState.PENDING
     demanders: set[RunId] = field(default_factory=set)
     task: asyncio.Task[None] | None = None
-    dependencies: list[_Computation] = field(default_factory=list)
+    dependencies: set[_Computation] = field(default_factory=set)
+    dependents: dict[_Computation, None] = field(default_factory=dict)
     failure: FailureRecord | None = None
     # The Run whose demand created this attempt: a computation shared by several
     # Runs is credited to the first one in its instances' output history.
@@ -163,6 +164,7 @@ class _Run:
     """A demand set: the computation objects this Run joined, in plan order."""
 
     run_id: RunId
+    remaining: int
     joined: list[_Computation] = field(default_factory=list)
     withdrawn: bool = False
     done: asyncio.Event = field(default_factory=asyncio.Event)
@@ -202,7 +204,7 @@ class _Scheduler:
 
     The only mutable scheduler state is a record per fingerprint and a record per
     Run. Every state change funnels through ``lifecycle.transition`` and is
-    followed by a dispatch, which is a plain synchronous sweep: nothing here
+    followed by a dispatch, which is synchronous: nothing here
     sleeps, polls or sets a timer, so a Run finishes exactly when the last
     computation it joined reaches a terminal state.
     """
@@ -228,6 +230,8 @@ class _Scheduler:
         # keeps its own record and its own answer.
         self._records: dict[str, _Computation] = {}
         self._runs: dict[RunId, _Run] = {}
+        self._pending: deque[_Computation] = deque()
+        self._completed: deque[_Run] = deque()
         self._ready: deque[_Computation] = deque()
         self._running: set[_Computation] = set()
 
@@ -255,12 +259,17 @@ class _Scheduler:
                     "plan must be closed under its dependencies"
                 )
 
-        run = _Run(run_id=run_id)
+        run = _Run(run_id=run_id, remaining=len(computations))
         self._runs[run_id] = run
         joined: dict[str, _Computation] = {}
         for fingerprint, computation in computations.items():
             joined[fingerprint] = await self._join(run_id, computation)
-            run.joined.append(joined[fingerprint])
+            record = joined[fingerprint]
+            run.joined.append(record)
+            if record.state in TERMINAL_STATES:
+                run.remaining -= 1
+        if not run.remaining:
+            self._completed.append(run)
         for fingerprint, computation in computations.items():
             self._wire(joined[fingerprint], joined, computation.depends_on)
 
@@ -293,13 +302,20 @@ class _Scheduler:
         depends_on: frozenset[str],
     ) -> None:
         """Point the record at the objects this Run joined for its upstreams."""
+        if record.state is not ComputationState.PENDING:
+            return
         for dependency in sorted(depends_on):
             upstream = joined.get(dependency)
             # A dependency outside ``joined`` is satisfied by the result store and
             # needs no edge: it can never stop this computation from running.
             if upstream is None or upstream in record.dependencies:
                 continue
-            record.dependencies.append(upstream)
+            if upstream.state is ComputationState.SUCCEEDED:
+                continue
+            record.dependencies.add(upstream)
+            if upstream.state not in TERMINAL_STATES:
+                upstream.dependents[record] = None
+        self._pending.append(record)
 
     # Cancellation ---------------------------------------------------------
 
@@ -361,29 +377,20 @@ class _Scheduler:
         self._complete_runs()
 
     def _resolve_pending(self) -> None:
-        """Decide every pending computation, repeating until nothing changes.
-
-        A failed or skipped upstream skips this computation and that verdict
-        travels down the graph, so one sweep is not enough: the second round sees
-        the skips the first one just made.
-        """
-        changed = True
-        while changed:
-            changed = False
-            for record in list(self._records.values()):
-                if record.state is not ComputationState.PENDING:
-                    continue
-                upstream = [dependency.state for dependency in record.dependencies]
-                if any(state in _FAILED_STATES for state in upstream):
-                    self._apply(record, ComputationEvent.SKIP)
-                elif any(state is ComputationState.CANCELLED for state in upstream):
-                    self._apply(record, ComputationEvent.CANCEL)
-                elif all(state is ComputationState.SUCCEEDED for state in upstream):
-                    self._apply(record, ComputationEvent.DEPENDENCIES_SATISFIED)
-                    self._ready.append(record)
-                else:
-                    continue
-                changed = True
+        """Propagate terminal outcomes iteratively, even for reverse-order plans."""
+        while self._pending:
+            record = self._pending.popleft()
+            if record.state is not ComputationState.PENDING:
+                continue
+            if not record.dependencies:
+                self._apply(record, ComputationEvent.DEPENDENCIES_SATISFIED)
+                self._ready.append(record)
+            elif any(dep.state in _FAILED_STATES for dep in record.dependencies):
+                self._apply(record, ComputationEvent.SKIP)
+            elif any(
+                dep.state is ComputationState.CANCELLED for dep in record.dependencies
+            ):
+                self._apply(record, ComputationEvent.CANCEL)
 
     def _start_ready(self) -> None:
         while len(self._running) < self._concurrency and self._ready:
@@ -474,6 +481,28 @@ class _Scheduler:
             # so every transition is reported exactly once and nothing else is.
             self._listener.computation_changed(record.plan.fingerprint, state)
 
+        if state in TERMINAL_STATES:
+            self._notify_terminal(record)
+
+    def _notify_terminal(self, record: _Computation) -> None:
+        for run_id in record.demanders:
+            run = self._runs[run_id]
+            run.remaining -= 1
+            if not run.remaining:
+                self._completed.append(run)
+
+        # A skipped or cancelled attempt may still have live upstreams.
+        for dependency in record.dependencies:
+            dependency.dependents.pop(record, None)
+        record.dependencies.clear()
+        for dependent in record.dependents:
+            if record.state is ComputationState.SUCCEEDED:
+                dependent.dependencies.remove(record)
+                if dependent.dependencies:
+                    continue
+            self._pending.append(dependent)
+        record.dependents.clear()
+
     def _finish(self, record: _Computation, event: ComputationEvent) -> None:
         if record.state in TERMINAL_STATES:
             # Cancelled in the middle of writing to the store: the withdrawal won.
@@ -483,12 +512,10 @@ class _Scheduler:
         self._dispatch()
 
     def _complete_runs(self) -> None:
-        for run in list(self._runs.values()):
-            if run.result is not None:
-                continue
-            if any(record.state not in TERMINAL_STATES for record in run.joined):
-                continue
-            self._finish_run(run)
+        while self._completed:
+            run = self._completed.popleft()
+            if run.result is None:
+                self._finish_run(run)
 
     def _finish_run(self, run: _Run) -> None:
         run.result = _run_result(run)
