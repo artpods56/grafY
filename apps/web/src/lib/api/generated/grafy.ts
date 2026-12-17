@@ -2036,6 +2036,26 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-results": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Get Instance Results
+         * @description Read root instance results in request order, including stale outputs.
+         */
+        readonly post: operations["get_instance_results_v1_workspaces__workspace_id__projects__project_id__instance_results_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/node-secrets": {
         readonly parameters: {
             readonly query?: never;
@@ -4622,6 +4642,13 @@ export interface components {
             } | null;
             /** Result Fingerprint */
             readonly result_fingerprint: string | null;
+        };
+        /** InstanceResultsRequest */
+        readonly InstanceResultsRequest: {
+            /** Graph Id */
+            readonly graph_id: string;
+            /** Node Ids */
+            readonly node_ids: readonly string[];
         };
         /**
          * InstanceState
@@ -12494,6 +12521,42 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["InstanceResultResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly get_instance_results_v1_workspaces__workspace_id__projects__project_id__instance_results_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["InstanceResultsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly components["schemas"]["InstanceResultResponse"][];
                 };
             };
             /** @description Validation Error */

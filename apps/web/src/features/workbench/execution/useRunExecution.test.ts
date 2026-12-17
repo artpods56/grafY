@@ -39,6 +39,7 @@ const api = vi.hoisted(() => ({
   getRun: vi.fn(),
   cancelRun: vi.fn(),
   listGraphInstances: vi.fn(),
+  getInstanceResults: vi.fn(),
   getInstanceResult: vi.fn(),
 }));
 
@@ -320,6 +321,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.listGraphInstances.mockResolvedValue({ instances: [] });
   api.listRuns.mockResolvedValue({ runs: [] });
+  api.getInstanceResults.mockImplementation(
+    async (_workspaceId, _projectId, body: { node_ids: string[] }) =>
+      body.node_ids.map((id) => storedResult(id)),
+  );
   api.getInstanceResult.mockImplementation(
     (_workspaceId: string, _projectId: string, key: { node_id: string }) =>
       Promise.resolve(storedResult(key.node_id)),

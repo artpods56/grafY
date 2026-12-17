@@ -676,6 +676,11 @@ class FakeResultStoreRepository:
                     return True
         return False
 
+    async def existing_fingerprints(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> set[str]:
+        return {fp for fp in fingerprints if (workspace_id, fp) in self.results}
+
     async def get_result(
         self,
         workspace_id: UUID,

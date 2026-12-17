@@ -63,6 +63,7 @@ from grafy_api.v1.routes.runs.models import (
     InstanceHistoryEntryResponse,
     InstanceHistoryResponse,
     InstanceResultResponse,
+    InstanceResultsRequest,
     InstanceStateListResponse,
     InstanceStateResponse,
     RunListResponse,
@@ -260,6 +261,41 @@ async def list_graph_instances(
             InstanceStateResponse.from_snapshot(snapshot) for snapshot in snapshots
         ]
     )
+
+
+@router.post("/projects/{project_id}/instance-results")
+async def get_instance_results(
+    project_id: UUID,
+    project: ProjectScopeDependency,
+    runs: RunServiceDependency,
+    runs_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
+    artifacts_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
+    ],
+    body: InstanceResultsRequest,
+) -> list[InstanceResultResponse]:
+    """Read root instance results in request order, including stale outputs."""
+    del runs_access, artifacts_access
+    keys = [
+        InstanceKey(
+            project_id=str(project.id),
+            graph_id=body.graph_id,
+            call_path=(),
+            node_id=node_id,
+        )
+        for node_id in body.node_ids
+    ]
+    try:
+        items = await runs.instance_results(
+            workspace_id=project.workspace_id, project_id=project.id, keys=keys
+        )
+    except RunRejectedError as exc:
+        raise _rejected(exc) from exc
+    return [InstanceResultResponse.from_result(*item) for item in items]
 
 
 @router.get("/projects/{project_id}/instance-result")

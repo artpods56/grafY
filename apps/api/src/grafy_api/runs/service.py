@@ -96,7 +96,7 @@ from grafy_core.kernel.tool_calls import (
 from grafy_core.kernel.state import (
     InFlightView,
     InstanceState,
-    derive_instance_state,
+    instance_state_from_inputs,
 )
 from grafy_core.ports.runs import RunUnitOfWorkPort
 
@@ -649,27 +649,39 @@ class RunService:
         Otherwise the result is read through the instance's pointer, which lets
         a stale instance keep showing what it last produced.
         """
+        (item,) = await self.instance_results(
+            workspace_id=workspace_id, project_id=project_id, keys=[key]
+        )
+        return item
+
+    async def instance_results(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        keys: list[InstanceKey],
+    ) -> list[tuple[InstanceStateSnapshot, StoredResult | None]]:
+        """Resolve all requested keys against one expansion of the project."""
         snapshots = await self._snapshots(
-            workspace_id=workspace_id,
-            project_id=project_id,
+            workspace_id=workspace_id, project_id=project_id
         )
-        snapshot = next(
-            (item for item in snapshots if item.key == key),
-            None,
-        )
-        if snapshot is None:
-            raise RunRejectedError(
-                "unknown_target",
-                f"{_describe_key(key)} is not an instance of project {project_id}",
-                node_id=key.node_id,
+        by_key = {snapshot.key: snapshot for snapshot in snapshots}
+        store = self._result_store_factory(workspace_id)
+        results: list[tuple[InstanceStateSnapshot, StoredResult | None]] = []
+        for key in keys:
+            snapshot = by_key.get(key)
+            if snapshot is None:
+                raise RunRejectedError(
+                    "unknown_target",
+                    f"{_describe_key(key)} is not an instance of project {project_id}",
+                    node_id=key.node_id,
+                )
+            fingerprint = snapshot.last_result_fingerprint
+            result = (
+                None if fingerprint is None else await store.get_result(fingerprint)
             )
-        result_fingerprint = snapshot.last_result_fingerprint
-        if result_fingerprint is None:
-            return snapshot, None
-        result = await self._result_store_factory(
-            workspace_id,
-        ).get_result(result_fingerprint)
-        return snapshot, result
+            results.append((snapshot, result))
+        return results
 
     async def instance_history(
         self,
@@ -1073,9 +1085,15 @@ class RunService:
             else runtime.scheduler
         )
         snapshots: list[InstanceStateSnapshot] = []
+        expansions: list[tuple[ExpandedGraph, dict[InstanceKey, str]]] = []
+        requested: set[str] = set()
         for graph in document.graphs:
             expanded = self._expand(document, graph_id=graph.id, project_id=project_id)
             fingerprints = compute_fingerprints(expanded, facts)
+            expansions.append((expanded, fingerprints))
+            requested.update(fingerprints.values())
+        existing, pointers = await store.snapshot_inputs(project_id, requested)
+        for expanded, fingerprints in expansions:
             for key in expanded.order:
                 fingerprint = fingerprints[key]
                 node = expanded.instances[key].node
@@ -1083,10 +1101,11 @@ class RunService:
                     node.operator_id,
                     node.operator_version,
                 ) in self._service_operators
-                state = await derive_instance_state(
-                    instance=key,
+                pointer = pointers.get(key)
+                state = instance_state_from_inputs(
                     fingerprint=fingerprint,
-                    store=store,
+                    fresh=fingerprint in existing,
+                    pointer=pointer,
                     in_flight=in_flight,
                     execution_local=execution_local,
                 )
@@ -1094,7 +1113,6 @@ class RunService:
                     # A service node has no stored result. With nothing in flight
                     # and no failure at this fingerprint, it shows no instance state.
                     continue
-                pointer = await store.get_pointer(key)
                 last_result_fingerprint = (
                     fingerprint
                     if state is InstanceState.FRESH

@@ -218,6 +218,7 @@ export type InstanceKey = Schemas["InstanceKeyResponse"];
 export type InstanceStateName = Schemas["InstanceState"];
 export type InstanceState = Schemas["InstanceStateResponse"];
 export type InstanceStateList = Schemas["InstanceStateListResponse"];
+export type InstanceResultsRequest = Schemas["InstanceResultsRequest"];
 export type InstanceResult = Schemas["InstanceResultResponse"];
 
 /**

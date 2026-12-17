@@ -333,6 +333,24 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
         )
 
     @override
+    async def existing_fingerprints(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> set[str]:
+        table = schema.node_results
+        found: set[str] = set()
+        keys = list(fingerprints)
+        # Keep each IN clause below SQLite's variable limit.
+        for start in range(0, len(keys), 500):
+            rows = await self._session.scalars(
+                select(table.c.fingerprint).where(
+                    table.c.workspace_id == workspace_id,
+                    table.c.fingerprint.in_(keys[start : start + 500]),
+                )
+            )
+            found.update(rows)
+        return found
+
+    @override
     async def get_result(
         self,
         workspace_id: UUID,

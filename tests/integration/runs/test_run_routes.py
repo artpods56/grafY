@@ -282,6 +282,12 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     result = instance_result(harness, project_id, FIRST)
     assert result.status_code == 200, result.text
     body = result.json()
+    batch = harness.post(
+        f"/projects/{project_id}/instance-results",
+        json={"graph_id": FLOW_GRAPH_ID, "node_ids": [SECOND, FIRST]},
+    )
+    assert batch.status_code == 200, batch.text
+    assert batch.json() == [instance_result(harness, project_id, SECOND).json(), body]
     assert body["instance"]["state"] == "fresh"
     assert body["result_fingerprint"] == after[FIRST]["last_result_fingerprint"]
     assert body["created_at"] is not None
@@ -334,6 +340,11 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
     assert after["fingerprint"] != stored_fingerprint
 
     reread = instance_result(harness, project_id, FIRST).json()
+    batch = harness.post(
+        f"/projects/{project_id}/instance-results",
+        json={"graph_id": FLOW_GRAPH_ID, "node_ids": [FIRST]},
+    )
+    assert batch.json() == [reread]
     assert reread["instance"]["state"] == "stale"
     # The same result as before the edit, read through the instance's own pointer.
     assert reread["result_fingerprint"] == stored["result_fingerprint"]
@@ -342,6 +353,13 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
 
 def test_reads_name_the_reason_they_refused(harness: RoomHarness) -> None:
     project_id = harness.project_id
+
+    for ids in ([], [FIRST] * 101, [FIRST, "ghost"]):
+        batch = harness.post(
+            f"/projects/{project_id}/instance-results",
+            json={"graph_id": FLOW_GRAPH_ID, "node_ids": ids},
+        )
+        assert batch.status_code == 422, batch.text
 
     refused = instance_result(harness, project_id, "ghost")
     assert refused.status_code == 422, refused.text
@@ -474,6 +492,13 @@ def test_a_token_scope_without_view_artifacts_is_refused_the_instance_result(
             headers=headers,
         )
     ).status_code == 200
+
+    batch = harness.client.post(
+        harness.path(f"/projects/{project_id}/instance-results"),
+        json={"graph_id": FLOW_GRAPH_ID, "node_ids": [FIRST]},
+        headers=headers,
+    )
+    assert batch.status_code == 403, batch.text
 
     denied = harness.client.get(
         harness.path(

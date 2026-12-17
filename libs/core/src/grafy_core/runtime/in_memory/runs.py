@@ -147,6 +147,14 @@ class InMemoryResultStoreRepository(ResultStoreRepositoryPort):
         return False
 
     @override
+    async def existing_fingerprints(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> set[str]:
+        return {
+            fp for fp in fingerprints if (workspace_id, fp) in self._store.node_results
+        }
+
+    @override
     async def get_result(
         self, workspace_id: UUID, fingerprint: str
     ) -> StoredResult | None:

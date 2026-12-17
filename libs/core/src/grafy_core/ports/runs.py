@@ -71,6 +71,10 @@ class ResultStoreRepositoryPort(Protocol):
         """Whether an immutable stored result still names the artifact."""
         ...
 
+    async def existing_fingerprints(
+        self, workspace_id: UUID, fingerprints: set[str]
+    ) -> set[str]: ...
+
     async def get_result(
         self,
         workspace_id: UUID,

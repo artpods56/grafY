@@ -53,6 +53,17 @@ class PersistentResultStore(ResultStore):
         self._uow_factory = uow_factory
 
     @override
+    async def snapshot_inputs(
+        self, project_id: UUID, fingerprints: set[str]
+    ) -> tuple[set[str], Mapping[InstanceKey, InstancePointer]]:
+        async with self._uow_factory() as uow:
+            existing = await uow.results.existing_fingerprints(
+                self._workspace_id, fingerprints
+            )
+            pointers = await uow.results.list_pointers(self._workspace_id, project_id)
+            return existing, pointers
+
+    @override
     async def get_result(self, fingerprint: str) -> StoredResult | None:
         async with self._uow_factory() as uow:
             return await uow.results.get_result(self._workspace_id, fingerprint)
