@@ -13,7 +13,7 @@ from grafy_core.contracts.eval import (
 )
 from grafy_core.contracts.extract import StructuredExtractor
 from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetector
-from grafy_core.schema_contracts import JSON_DATA
+from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA
 from grafy_core.eval_contracts import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
 from grafy_core.plugins import PluginRegistry
 from grafy_core.raster_transforms import VIRTUAL_RASTER
@@ -104,6 +104,20 @@ def test_application_catalog_has_explicit_descriptions() -> None:
     for node in registry.nodes:
         assert node.description.strip(), node.key
         assert "ABC" not in node.description, node.key
+
+
+def test_every_schema_port_is_called_answer_format() -> None:
+    titles: dict[tuple[str, str], str | None] = {}
+    for node in build_application_registry().nodes:
+        for name, port in node.node_class.input_contract.ports.items():
+            if port.accepts == JSON_SCHEMA.key:
+                titles[node.key[0], name] = port.title
+        for name, port in node.node_class.output_contract.ports.items():
+            if port.produces == JSON_SCHEMA.key:
+                titles[node.key[0], name] = port.title
+
+    assert ("extract.structured", "json_schema") in titles
+    assert set(titles.values()) == {"Answer format"}, titles
 
 
 def test_builtin_ocr_family_owns_the_shared_service_contracts() -> None:

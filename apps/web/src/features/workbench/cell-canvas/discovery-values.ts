@@ -1,7 +1,7 @@
 /**
  * The values a wire dropped from an input port can take besides a new node:
- * a new standalone artifact of the type the port takes, when that type is a
- * scalar a person types in, and the Library artifacts the port accepts as
+ * a new standalone artifact of the type the port takes, when that type is one
+ * a person writes by hand, and the Library artifacts the port accepts as
  * they are or through a canonical conversion.
  *
  * Pure data: the discovery list draws these above its nodes, and the canvas
@@ -28,12 +28,16 @@ import {
 import { artifactDropGroups } from "../artifacts/side-panel/library-drag";
 import { libraryFileDisplayName } from "../artifacts/side-panel/library-tree";
 
-/** Scalar types a person types a value into, so a new one needs no source. */
-export const AUTHORABLE_SCALAR_TYPES: ReadonlySet<string> = new Set([
+/**
+ * Types a person writes by hand on the card, so a new one needs no source: a
+ * typed value, or the fields of an Answer format.
+ */
+const AUTHORABLE_VALUE_TYPES: ReadonlySet<string> = new Set([
   "scalar.text@1",
   "scalar.integer@1",
   "scalar.number@1",
   "scalar.boolean@1",
+  "json.schema@1",
 ]);
 
 /** A new standalone artifact of the type the port takes. */
@@ -97,7 +101,7 @@ function takesOneValue(port: Port): boolean {
 
 /**
  * The new standalone artifact `port` could take: one of its own type when
- * that type is an authorable scalar and the port takes a single value.
+ * a person writes that type by hand and the port takes a single value.
  */
 export function newValueForPort(
   port: Port,
@@ -105,7 +109,7 @@ export function newValueForPort(
 ): DiscoveryNewValue | null {
   const type = port.artifact_type;
   if (!type || !takesOneValue(port)) return null;
-  if (!AUTHORABLE_SCALAR_TYPES.has(artifactTypeKey(type))) return null;
+  if (!AUTHORABLE_VALUE_TYPES.has(artifactTypeKey(type))) return null;
   return {
     kind: "new",
     key: newValueKey(type),

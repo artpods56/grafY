@@ -92,13 +92,8 @@ TASKS = (
             "text.input",
         ),
         engines=(ServiceContractKey("extract.structured", 1),),
-        assembly=("text.input", "schema.builder", "extract.structured"),
-        links=(
-            TaskLink("text.input", "text", "extract.structured", "text"),
-            TaskLink(
-                "schema.builder", "json_schema", "extract.structured", "json_schema"
-            ),
-        ),
+        assembly=("text.input", "extract.structured"),
+        links=(TaskLink("text.input", "text", "extract.structured", "text"),),
     ),
     TaskDefinition(
         "import_geo_data",

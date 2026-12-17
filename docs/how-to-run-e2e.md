@@ -25,6 +25,7 @@ configures a model, a provider login, an API key, or an agent step:
 | `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and delete a Project on the Projects page. |
 | `team-members.e2e.ts` | Create a Team, invite a second person, cancel, invite again, accept as viewer, promote to editor, remove; the server's answer is checked after each state. |
 | `table-pipeline.e2e.ts` | Upload a CSV, read it as a table, run, read the Table in Review, download it as CSV. |
+| `answer-format.e2e.ts` | Pull a wire from the empty Answer format input of Extract structured data, pick a new format, name its first field, and check the wire follows the saved card. |
 | `version-history.e2e.ts` | Cut two versions, open Version history, download one, restore the oldest, and check history only grew. |
 | `core-flow-phone.e2e.ts` | The core flow at 390×844 (`test:e2e:phone`, its own config). |
 | `mcp-reviews.e2e.ts` | An MCP client proposes on 50 records of a Review decisions step. The person accepts, corrects, rejects and hands one record back. |

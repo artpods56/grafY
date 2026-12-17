@@ -295,7 +295,7 @@ export const canvasNodeRegistry: NodeRegistry = {
           json_schema: {
             $ref: "#/$defs/JsonSchemaText",
             description: "Canonical Draft 2020-12 object JSON Schema text.",
-            title: "JSON Schema",
+            title: "Answer format",
           },
         },
         required: ["json_schema"],
@@ -305,7 +305,7 @@ export const canvasNodeRegistry: NodeRegistry = {
       inputs: [
         {
           name: "schemas",
-          title: null,
+          title: "Answer format",
           description:
             "Connected child schemas in the order of schema-consuming fields.",
           direction: "input",
@@ -331,7 +331,7 @@ export const canvasNodeRegistry: NodeRegistry = {
       outputs: [
         {
           name: "json_schema",
-          title: "JSON Schema",
+          title: "Answer format",
           description: "Canonical Draft 2020-12 object JSON Schema text.",
           direction: "output",
           kind: "artifact",
