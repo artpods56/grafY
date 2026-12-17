@@ -232,6 +232,7 @@ class ExtractFromTableConfig(NodeConfig):
         json_schema_extra=field_ui(
             schema_field_from_port="json_schema",
             schema_field_kind="array",
+            schema_field_none_label="Source row",
         ),
     )
     repeat_fields: list[StrictStr] = Field(

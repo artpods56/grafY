@@ -757,6 +757,7 @@ def test_list_settings_name_fields_in_the_answer_format() -> None:
     assert hints["explode_field"]["x-grafy-schema-field-from-port"] == {
         "port": "json_schema",
         "kind": "array",
+        "noneLabel": "Source row",
     }
     assert hints["repeat_fields"]["x-grafy-schema-field-from-port"] == {
         "port": "json_schema",
