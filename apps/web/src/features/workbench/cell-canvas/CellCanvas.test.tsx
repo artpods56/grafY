@@ -8,6 +8,7 @@ import { useCellCardState } from "./CellCanvasContext";
 import {
   CellCanvas,
   DEFAULT_CELL_GLASS_LOOK,
+  projectReadOnlyCard,
   type CellCanvasHandle,
 } from "./CellCanvas";
 import type {
@@ -39,6 +40,28 @@ vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useSearchParams: () => focusQuery.current,
 }));
+
+/**
+ * A memoized stand-in in front of the real operator card: it rerenders only
+ * when CellCanvas hands the memo a changed prop, which is what the read-only
+ * projection must guarantee. It draws the real card, so every other test in
+ * this file still asserts against the real canvas.
+ */
+const cardRenders = vi.hoisted(() => ({ operator: 0 }));
+
+vi.mock("./cards/CellOperatorCard", async (importOriginal) => {
+  const React = await import("react");
+  const actual =
+    await importOriginal<typeof import("./cards/CellOperatorCard")>();
+  const Original = actual.CellOperatorCard;
+  const CellOperatorCard = React.memo(function CellOperatorCardSpy(
+    props: React.ComponentProps<typeof Original>,
+  ) {
+    cardRenders.operator += 1;
+    return <Original {...props} />;
+  });
+  return { ...actual, CellOperatorCard };
+});
 
 const roots = new Map<Root, HTMLElement>();
 
@@ -2878,5 +2901,49 @@ describe("CellCanvas output rows", () => {
       "source",
       TEXT_OUTPUT,
     );
+  });
+});
+
+describe("projectReadOnlyCard", () => {
+  const card = TEST_GRAPH.cards[0]!;
+
+  it("projects a resizable card once and reuses that identity", () => {
+    expect(card.resizable).toBe(true);
+    const projected = projectReadOnlyCard(card);
+    expect(projected).not.toBe(card);
+    expect(projected.resizable).toBe(false);
+    expect(projected.id).toBe(card.id);
+    // An identical call on the same source model returns the same object:
+    // that is what holds the memoized card across a canvas rerender.
+    expect(projectReadOnlyCard(card)).toBe(projected);
+  });
+
+  it("returns a card that is already read-only unchanged", () => {
+    const fixed = { ...card, resizable: false };
+    expect(projectReadOnlyCard(fixed)).toBe(fixed);
+    const unset = { ...card, resizable: undefined };
+    expect(projectReadOnlyCard(unset)).toBe(unset);
+  });
+
+  it("projects a replaced card model afresh", () => {
+    const replaced = { ...card, col: card.col + 1 };
+    const projected = projectReadOnlyCard(replaced);
+    expect(projected).not.toBe(projectReadOnlyCard(card));
+    expect(projected.col).toBe(replaced.col);
+    expect(projected.resizable).toBe(false);
+  });
+});
+
+describe("read-only canvas card identity", () => {
+  it("does not rerender a memoized card when the canvas rerenders unchanged", () => {
+    const { render } = mountCanvas({ editable: false });
+    const rendersAfterMount = cardRenders.operator;
+    expect(rendersAfterMount).toBeGreaterThan(0);
+
+    // An unrelated rerender: same graph object, same surfaces, same props.
+    // The read-only projection keeps each card model's identity, so the
+    // memoized card must not draw again.
+    render();
+    expect(cardRenders.operator).toBe(rendersAfterMount);
   });
 });

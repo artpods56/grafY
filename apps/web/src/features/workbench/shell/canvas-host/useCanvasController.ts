@@ -2996,108 +2996,337 @@ export function useCanvasController({
     [selectedNodeIds],
   );
 
-  const moveCellCards: NonNullable<CellCanvasProps["onMoveCards"]> = (
-    moves,
-  ) => {
-    if (!localAuthoringEnabledRef.current) return;
-    const { graphCommands, viewerPositions, annotationPositions } =
-      partitionCellMoves(moves, authoredDocumentRef.current, artifactViewers);
-    applyAuthoringCommands(graphCommands);
-    if (viewerPositions.length || annotationPositions.length) {
-      const viewers = new Map(
-        viewerPositions.map(({ viewer_id, x, y }) => [viewer_id, { x, y }]),
-      );
-      const annotations = new Map(
-        annotationPositions.map(({ annotation_id, x, y }) => [
-          annotation_id,
-          { x, y },
-        ]),
-      );
-      setArtifactViewers((current) => ({
-        ...current,
-        nodes: current.nodes.map((node) => {
-          const position = viewers.get(node.id);
-          return position ? { ...node, position } : node;
-        }),
-        annotations: current.annotations.map((node) => {
-          const position = annotations.get(node.id);
-          return position ? { ...node, position } : node;
-        }),
-      }));
-      if (viewerPositions.length)
-        presentationRoomSyncRef.current.submitMove(viewerPositions);
-      if (annotationPositions.length)
-        presentationRoomSyncRef.current.submitMoveAnnotations(
-          annotationPositions,
-        );
-    }
-  };
+  /**
+   * The canvas's callbacks are props of `React.memo`'d cards: a new function
+   * identity rerenders every card. Each commit stores the live values here and
+   * the callbacks below are stable, so a card only rerenders when its own data
+   * moves, while a handler still reads the current graph, never a stale one.
+   */
+  const canvasLiveRef = React.useRef({
+    nodes,
+    artifactViewers,
+    activeServicePort,
+    openGraphId,
+    canvasCenter,
+    removeWithUndo,
+    runWorkflow,
+    isValidConnection,
+    onConnect,
+    onCellArtifactImageLoad,
+    canvasSelection,
+    closeGridPanel,
+    closeContextualDiscovery,
+    closeCanvasPopovers,
+    closeInspectedPipe,
+    toggleInspectedPipe,
+    setConfigSection,
+    applyAuthoringCommands,
+    setArtifactViewers,
+    updateArtifactViewerLayout,
+    updateAnnotationLayout,
+    removeNodeInputPlug,
+    pickEngine,
+    closePrompt,
+    handleConnectionDrop,
+    handleArtifactCardConnectionDrop,
+    canEditProject,
+  });
+  React.useLayoutEffect(() => {
+    canvasLiveRef.current = {
+      nodes,
+      artifactViewers,
+      activeServicePort,
+      openGraphId,
+      canvasCenter,
+      removeWithUndo,
+      runWorkflow,
+      isValidConnection,
+      onConnect,
+      onCellArtifactImageLoad,
+      canvasSelection,
+      closeGridPanel,
+      closeContextualDiscovery,
+      closeCanvasPopovers,
+      closeInspectedPipe,
+      toggleInspectedPipe,
+      setConfigSection,
+      applyAuthoringCommands,
+      setArtifactViewers,
+      updateArtifactViewerLayout,
+      updateAnnotationLayout,
+      removeNodeInputPlug,
+      pickEngine,
+      closePrompt,
+      handleConnectionDrop,
+      handleArtifactCardConnectionDrop,
+      canEditProject,
+    };
+  });
 
-  const resizeCellCard: NonNullable<CellCanvasProps["onResizeCard"]> = (
-    commit,
-  ) => {
-    const { cardId, widthCells, heightCells } = commit;
-    const width = widthCells * CELL_SIZE;
-    const height = heightCells * CELL_SIZE;
-    const viewer = artifactViewers.nodes.find((node) => node.id === cardId);
-    if (viewer) {
-      updateArtifactViewerLayout(cardId, {
-        ...viewer.data.layout,
-        width,
-        bodyHeight: height,
-      });
-    } else if (artifactViewers.annotations.some((node) => node.id === cardId)) {
-      updateAnnotationLayout(cardId, { width, height });
-    } else {
-      applyAuthoringCommands(
-        graphCommandsFromCellResizeForDocument(
-          authoredDocumentRef.current,
-          commit,
-        ),
-      );
-    }
-  };
+  const moveCellCards: NonNullable<CellCanvasProps["onMoveCards"]> =
+    React.useCallback(
+      (moves) => {
+        const live = canvasLiveRef.current;
+        if (!localAuthoringEnabledRef.current) return;
+        const { graphCommands, viewerPositions, annotationPositions } =
+          partitionCellMoves(
+            moves,
+            authoredDocumentRef.current,
+            live.artifactViewers,
+          );
+        live.applyAuthoringCommands(graphCommands);
+        if (viewerPositions.length || annotationPositions.length) {
+          const viewers = new Map(
+            viewerPositions.map(({ viewer_id, x, y }) => [viewer_id, { x, y }]),
+          );
+          const annotations = new Map(
+            annotationPositions.map(({ annotation_id, x, y }) => [
+              annotation_id,
+              { x, y },
+            ]),
+          );
+          live.setArtifactViewers((current) => ({
+            ...current,
+            nodes: current.nodes.map((node) => {
+              const position = viewers.get(node.id);
+              return position ? { ...node, position } : node;
+            }),
+            annotations: current.annotations.map((node) => {
+              const position = annotations.get(node.id);
+              return position ? { ...node, position } : node;
+            }),
+          }));
+          if (viewerPositions.length)
+            presentationRoomSyncRef.current.submitMove(viewerPositions);
+          if (annotationPositions.length)
+            presentationRoomSyncRef.current.submitMoveAnnotations(
+              annotationPositions,
+            );
+        }
+      },
+      [authoredDocumentRef, localAuthoringEnabledRef, presentationRoomSyncRef],
+    );
+
+  const resizeCellCard: NonNullable<CellCanvasProps["onResizeCard"]> =
+    React.useCallback(
+      (commit) => {
+        const live = canvasLiveRef.current;
+        const { cardId, widthCells, heightCells } = commit;
+        const width = widthCells * CELL_SIZE;
+        const height = heightCells * CELL_SIZE;
+        const viewer = live.artifactViewers.nodes.find(
+          (node) => node.id === cardId,
+        );
+        if (viewer) {
+          live.updateArtifactViewerLayout(cardId, {
+            ...viewer.data.layout,
+            width,
+            bodyHeight: height,
+          });
+        } else if (
+          live.artifactViewers.annotations.some((node) => node.id === cardId)
+        ) {
+          live.updateAnnotationLayout(cardId, { width, height });
+        } else {
+          live.applyAuthoringCommands(
+            graphCommandsFromCellResizeForDocument(
+              authoredDocumentRef.current,
+              commit,
+            ),
+          );
+        }
+      },
+      [authoredDocumentRef],
+    );
 
   const onCellConnectDropEmpty: NonNullable<
     CellCanvasProps["onConnectDropEmpty"]
-  > = (event) => {
-    closeContextualDiscovery();
-    closeInspectedPipe();
-    if (!canEditProject || !localAuthoringEnabledRef.current) return;
-    // The chooser names a spot beside the card; only a release is hit-tested.
-    // A release over a card still opens: the drop card lands in the nearest
-    // free space, as a dropped card does.
-    const askForNode = event.trigger === "chooser";
-    const target = askForNode
-      ? null
-      : document.elementFromPoint(event.clientPoint.x, event.clientPoint.y);
-    if (!askForNode && !isOnCanvasPane(target)) return;
-    if (
-      event.direction === "downstream" &&
-      event.sourcePortId === ARTIFACT_CARD_OUTPUT_HANDLE
-    ) {
-      handleArtifactCardConnectionDrop({
-        cardId: event.sourceCardId,
+  > = React.useCallback(
+    (event) => {
+      const live = canvasLiveRef.current;
+      live.closeContextualDiscovery();
+      live.closeInspectedPipe();
+      if (!live.canEditProject || !localAuthoringEnabledRef.current) return;
+      // The chooser names a spot beside the card; only a release is hit-tested.
+      // A release over a card still opens: the drop card lands in the nearest
+      // free space, as a dropped card does.
+      const askForNode = event.trigger === "chooser";
+      const target = askForNode
+        ? null
+        : document.elementFromPoint(event.clientPoint.x, event.clientPoint.y);
+      if (!askForNode && !isOnCanvasPane(target)) return;
+      if (
+        event.direction === "downstream" &&
+        event.sourcePortId === ARTIFACT_CARD_OUTPUT_HANDLE
+      ) {
+        live.handleArtifactCardConnectionDrop({
+          cardId: event.sourceCardId,
+          slot: event.slot,
+          enterFrom: event.ghostOrigin,
+        });
+        return;
+      }
+      const fromNode = live.nodes.find(
+        (node) => node.id === event.sourceCardId,
+      );
+      if (!fromNode || !workflowNodeIsSupported(fromNode.data)) return;
+      const resolved = resolveCellPortEndpoint(
+        fromNode,
+        event.sourcePortId,
+        event.direction === "upstream" ? "input" : "output",
+      );
+      if (!resolved) return;
+      live.handleConnectionDrop({
+        fromNode,
+        ...resolved,
         slot: event.slot,
         enterFrom: event.ghostOrigin,
       });
-      return;
-    }
-    const fromNode = nodes.find((node) => node.id === event.sourceCardId);
-    if (!fromNode || !workflowNodeIsSupported(fromNode.data)) return;
-    const resolved = resolveCellPortEndpoint(
-      fromNode,
-      event.sourcePortId,
-      event.direction === "upstream" ? "input" : "output",
-    );
-    if (!resolved) return;
-    handleConnectionDrop({
-      fromNode,
-      ...resolved,
-      slot: event.slot,
-      enterFrom: event.ghostOrigin,
-    });
-  };
+    },
+    [localAuthoringEnabledRef],
+  );
+
+  // --- The canvas's stable callbacks -------------------------------------------
+  // The values these read change far more often than the callbacks' meaning, so
+  // they go through `canvasLiveRef`; the cards are `React.memo`'d and must keep
+  // the same function identity from frame to frame.
+  const onCanConnectStable = React.useCallback(
+    (
+      candidate: Parameters<NonNullable<CellCanvasProps["onCanConnect"]>>[0],
+    ) => {
+      const live = canvasLiveRef.current;
+      const connection = cellConnectionToWorkbenchConnection(
+        live.nodes,
+        live.artifactViewers.nodes,
+        candidate,
+      );
+      return connection !== null && live.isValidConnection(connection);
+    },
+    [],
+  );
+  const onConnectStable = React.useCallback(
+    (candidate: Parameters<NonNullable<CellCanvasProps["onConnect"]>>[0]) => {
+      const live = canvasLiveRef.current;
+      const connection = cellConnectionToWorkbenchConnection(
+        live.nodes,
+        live.artifactViewers.nodes,
+        candidate,
+      );
+      if (connection) live.onConnect(connection);
+    },
+    [],
+  );
+  const onRemoveCardsStable = React.useCallback((ids: readonly string[]) => {
+    canvasLiveRef.current.removeWithUndo(ids, []);
+  }, []);
+  const onRemovePipesStable = React.useCallback((ids: readonly string[]) => {
+    canvasLiveRef.current.removeWithUndo([], ids);
+  }, []);
+  const onSelectionChangeStable = React.useCallback(
+    (
+      selection: Parameters<
+        NonNullable<CellCanvasProps["onSelectionChange"]>
+      >[0],
+    ) => {
+      const live = canvasLiveRef.current;
+      live.canvasSelection.selectOnly(
+        partitionCellSelection(
+          selection,
+          authoredDocumentRef.current,
+          live.artifactViewers,
+        ),
+      );
+    },
+    [authoredDocumentRef],
+  );
+  const onPaneClickStable = React.useCallback(() => {
+    const live = canvasLiveRef.current;
+    live.closeGridPanel();
+    live.closeCanvasPopovers(false);
+  }, []);
+  const onSelectEdgeAttachmentStable = React.useCallback(
+    (
+      pipeId: Parameters<
+        NonNullable<CellCanvasProps["onSelectEdgeAttachment"]>
+      >[0],
+      anchor: Parameters<
+        NonNullable<CellCanvasProps["onSelectEdgeAttachment"]>
+      >[1],
+    ) => {
+      const live = canvasLiveRef.current;
+      live.toggleInspectedPipe(
+        live.openGraphId,
+        pipeId,
+        anchor ?? live.canvasCenter({ x: 0, y: 0 }),
+      );
+    },
+    [],
+  );
+  const onOperatorRunStable = React.useCallback((cardId: string) => {
+    const live = canvasLiveRef.current;
+    live.canvasSelection.selectOnly({ nodeIds: [cardId] });
+    void live.runWorkflow("selected", [cardId]);
+  }, []);
+  const onOperatorPromoteConfigFieldStable = React.useCallback(
+    (cardId: string, fieldId: string) => {
+      if (!localAuthoringEnabledRef.current) return;
+      canvasLiveRef.current.setConfigSection(
+        cardId,
+        configPortSectionKey(fieldId),
+        true,
+      );
+    },
+    [localAuthoringEnabledRef],
+  );
+  const onOperatorUnbindConfigFieldStable = React.useCallback(
+    (cardId: string, fieldId: string) => {
+      if (!localAuthoringEnabledRef.current) return;
+      const live = canvasLiveRef.current;
+      // Back inline: drop what fills it, and its promotion with it.
+      live.setConfigSection(cardId, configPortSectionKey(fieldId), false);
+      const commands = graphCommandsFromConfigUnbind(
+        authoredDocumentRef.current,
+        cardId,
+        fieldId,
+      );
+      if (commands.length > 0) live.applyAuthoringCommands(commands);
+    },
+    [authoredDocumentRef, localAuthoringEnabledRef],
+  );
+  const onOperatorRemovePlugStable = React.useCallback(
+    (cardId: string, portName: string, plugId: string) => {
+      canvasLiveRef.current.removeNodeInputPlug(
+        cardId,
+        plugIdOnPort(portName, plugId),
+      );
+    },
+    [],
+  );
+  // Gated at the call site below: a viewer without local authoring gets
+  // `undefined`, never this function.
+  const onPickServiceEngineStable = React.useCallback(
+    (cardId: string, portId: string) => {
+      const live = canvasLiveRef.current;
+      if (
+        live.activeServicePort?.cardId === cardId &&
+        live.activeServicePort.portId === portId
+      ) {
+        live.closePrompt();
+      } else {
+        live.pickEngine(cardId, portId);
+      }
+    },
+    [],
+  );
+  const onCollectionRemoveMemberStable = React.useCallback(
+    (cardId: string, memberId: string) => {
+      canvasLiveRef.current.removeNodeInputPlug(
+        cardId,
+        plugIdOnPort(COLLECTION_PORT, memberId),
+      );
+    },
+    [],
+  );
 
   const anchor =
     cellScene && activeContextualDiscovery
@@ -3226,132 +3455,151 @@ export function useCanvasController({
     openReview,
   });
 
-  const canvasProps: CanvasHostCanvasProps | null = cellScene
-    ? {
-        presenceStore: projectRoom.presenceStore,
-        localSessionId: projectRoom.localSessionId,
-        graphId: openGraphId,
-        ...cellScene,
-        look: cellLook,
-        routing: cellRouting,
-        editable: localAuthoringEnabled,
-        selectedCardIds: cellSelectedCardIds,
-        selectedPipeIds: selectedEdgeIdSet,
-        inspectedPipeId: activeInspectedPipe?.pipe.edge.id ?? null,
-        autoFitOnMount: false,
-        getFitObstacles: fitObstacles,
-        exposeDebugApi: process.env.NODE_ENV !== "production",
-        onHandleReady: setCellCanvasHandle,
-        onOpenInStage,
-        onMoveCards: moveCellCards,
-        onDragCardsProgress,
-        onResizeCard: resizeCellCard,
-        onCanConnect: (candidate) => {
-          const connection = cellConnectionToWorkbenchConnection(
-            nodes,
-            artifactViewers.nodes,
-            candidate,
-          );
-          return connection !== null && isValidConnection(connection);
-        },
-        onConnect: (candidate) => {
-          const connection = cellConnectionToWorkbenchConnection(
-            nodes,
-            artifactViewers.nodes,
-            candidate,
-          );
-          if (connection) onConnect(connection);
-        },
-        onConnectDropEmpty: onCellConnectDropEmpty,
-        onSwapCard: openNodeSwap,
-        swappingCardId:
-          activeContextualDiscovery?.sourceEndpoint.kind === "node"
-            ? activeContextualDiscovery.sourceNodeId
-            : null,
-        onRemoveCards: (ids) => removeWithUndo(ids, []),
-        onRemovePipes: (ids) => removeWithUndo([], ids),
-        onSelectionChange: (selection) =>
-          canvasSelection.selectOnly(
-            partitionCellSelection(
-              selection,
-              authoredDocumentRef.current,
-              artifactViewers,
-            ),
-          ),
-        onPaneClick: () => {
-          closeGridPanel();
-          closeCanvasPopovers(false);
-        },
-        onSelectEdgeAttachment: (pipeId, anchor) =>
-          toggleInspectedPipe(
-            openGraphId,
-            pipeId,
-            anchor ?? canvasCenter({ x: 0, y: 0 }),
-          ),
-        onOperatorRun: (cardId) => {
-          canvasSelection.selectOnly({ nodeIds: [cardId] });
-          void runWorkflow("selected", [cardId]);
-        },
-        onOperatorConfigChange: updateConfig,
-        onOperatorListFieldOptions: listCellFieldOptions,
-        onOperatorPromoteConfigField: (cardId, fieldId) => {
-          if (!localAuthoringEnabled) return;
-          setConfigSection(cardId, configPortSectionKey(fieldId), true);
-        },
-        onOperatorUnbindConfigField: (cardId, fieldId) => {
-          if (!localAuthoringEnabled) return;
-          // Back inline: drop what fills it, and its promotion with it.
-          setConfigSection(cardId, configPortSectionKey(fieldId), false);
-          const commands = graphCommandsFromConfigUnbind(
-            authoredDocumentRef.current,
-            cardId,
-            fieldId,
-          );
-          if (commands.length > 0) applyAuthoringCommands(commands);
-        },
-        onOperatorToggleConfigSection: setConfigSection,
-        onOperatorAddPlug: addNodeInputPlug,
-        onOperatorRemovePlug: (cardId, portName, plugId) =>
-          removeNodeInputPlug(cardId, plugIdOnPort(portName, plugId)),
-        onOperatorToggleAppendix: toggleAppendix,
-        onOutputPortClick,
-        activeServicePort,
-        onPickServiceEngine: localAuthoringEnabled
-          ? (cardId, portId) => {
-              if (
-                activeServicePort?.cardId === cardId &&
-                activeServicePort.portId === portId
-              ) {
-                closePrompt();
-              } else {
-                pickEngine(cardId, portId);
-              }
-            }
-          : undefined,
-        onAnnotationColorChange: updateAnnotationColor,
-        onAnnotationTextChange: updateAnnotationText,
-        onAnnotationTitleChange: updateAnnotationTitle,
-        canMergeArtifactCards,
-        onMergeArtifactCards: mergeArtifactCards,
-        onReorderArtifactCardItem: reorderArtifactCardItem,
-        onMergeArtifactCardRun: mergeArtifactCardRun,
-        onInsertArtifactCardIntoSequence: insertArtifactCardIntoSequence,
-        onExtractArtifactCardItem: extractArtifactCardItem,
-        onRemoveArtifactCardItem: removeArtifactCardItem,
-        onUngroupArtifactCard: ungroupArtifacts,
-        ...cardVerbs,
-        onConvertToSchemaBuilder: localAuthoringEnabled
-          ? schemaBuilderConversion.open
-          : undefined,
-        onArtifactRename: updateArtifactViewerTitle,
-        inlineEditingCardId,
-        onSetInlineEditingCardId: setInlineEditingCardId,
-        onInlineArtifactSaved: handleInlineArtifactSaved,
-        onArtifactImageLoad: onCellArtifactImageLoad,
-        onCollectionRemoveMember: (cardId, memberId) =>
-          removeNodeInputPlug(cardId, plugIdOnPort(COLLECTION_PORT, memberId)),
-      }
-    : null;
+  // The canvas is rebuilt only when a value it actually draws changes; the
+  // handlers keep their identity between those builds (see `canvasLiveRef`).
+  // The memo waits on the verbs' function identities, not the `cardVerbs`
+  // container, which the command hook rebuilds every render around stable
+  // `useCallback`s; the spread draws those same stable members.
+  const canvasProps: CanvasHostCanvasProps | null = React.useMemo(
+    () =>
+      cellScene
+        ? {
+            presenceStore: projectRoom.presenceStore,
+            localSessionId: projectRoom.localSessionId,
+            graphId: openGraphId,
+            ...cellScene,
+            look: cellLook,
+            routing: cellRouting,
+            editable: localAuthoringEnabled,
+            selectedCardIds: cellSelectedCardIds,
+            selectedPipeIds: selectedEdgeIdSet,
+            inspectedPipeId: activeInspectedPipe?.pipe.edge.id ?? null,
+            autoFitOnMount: false,
+            getFitObstacles: fitObstacles,
+            exposeDebugApi: process.env.NODE_ENV !== "production",
+            onHandleReady: setCellCanvasHandle,
+            onOpenInStage,
+            onMoveCards: moveCellCards,
+            onDragCardsProgress,
+            onResizeCard: resizeCellCard,
+            onCanConnect: onCanConnectStable,
+            onConnect: onConnectStable,
+            onConnectDropEmpty: onCellConnectDropEmpty,
+            onSwapCard: openNodeSwap,
+            swappingCardId:
+              activeContextualDiscovery?.sourceEndpoint.kind === "node"
+                ? activeContextualDiscovery.sourceNodeId
+                : null,
+            onRemoveCards: onRemoveCardsStable,
+            onRemovePipes: onRemovePipesStable,
+            onSelectionChange: onSelectionChangeStable,
+            onPaneClick: onPaneClickStable,
+            onSelectEdgeAttachment: onSelectEdgeAttachmentStable,
+            onOperatorRun: onOperatorRunStable,
+            onOperatorConfigChange: updateConfig,
+            onOperatorListFieldOptions: listCellFieldOptions,
+            onOperatorPromoteConfigField: onOperatorPromoteConfigFieldStable,
+            onOperatorUnbindConfigField: onOperatorUnbindConfigFieldStable,
+            onOperatorToggleConfigSection: setConfigSection,
+            onOperatorAddPlug: addNodeInputPlug,
+            onOperatorRemovePlug: onOperatorRemovePlugStable,
+            onOperatorToggleAppendix: toggleAppendix,
+            onOutputPortClick,
+            activeServicePort,
+            onPickServiceEngine: localAuthoringEnabled
+              ? onPickServiceEngineStable
+              : undefined,
+            onAnnotationColorChange: updateAnnotationColor,
+            onAnnotationTextChange: updateAnnotationText,
+            onAnnotationTitleChange: updateAnnotationTitle,
+            canMergeArtifactCards,
+            onMergeArtifactCards: mergeArtifactCards,
+            onReorderArtifactCardItem: reorderArtifactCardItem,
+            onMergeArtifactCardRun: mergeArtifactCardRun,
+            onInsertArtifactCardIntoSequence: insertArtifactCardIntoSequence,
+            onExtractArtifactCardItem: extractArtifactCardItem,
+            onRemoveArtifactCardItem: removeArtifactCardItem,
+            onUngroupArtifactCard: ungroupArtifacts,
+            ...cardVerbs,
+            onConvertToSchemaBuilder: localAuthoringEnabled
+              ? schemaBuilderConversion.open
+              : undefined,
+            onArtifactRename: updateArtifactViewerTitle,
+            inlineEditingCardId,
+            onSetInlineEditingCardId: setInlineEditingCardId,
+            onInlineArtifactSaved: handleInlineArtifactSaved,
+            onArtifactImageLoad: onCellArtifactImageLoad,
+            onCollectionRemoveMember: onCollectionRemoveMemberStable,
+          }
+        : null,
+    // The spread `...cardVerbs` names the container; its members are the
+    // stable identities listed below, which is what the canvas compares.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      activeContextualDiscovery,
+      activeInspectedPipe,
+      activeServicePort,
+      addNodeInputPlug,
+      canMergeArtifactCards,
+      // The card verbs live in an object the command hook rebuilds each
+      // render; their identities are the stable useCallbacks, so those —
+      // not the container — are what the memo waits on.
+      cardVerbs.onArtifactDownload,
+      cardVerbs.onArtifactSaveToLibrary,
+      cardVerbs.onArtifactEdit,
+      cardVerbs.onArtifactDuplicateAndEdit,
+      cellLook,
+      cellRouting,
+      cellScene,
+      cellSelectedCardIds,
+      extractArtifactCardItem,
+      handleInlineArtifactSaved,
+      insertArtifactCardIntoSequence,
+      localAuthoringEnabled,
+      listCellFieldOptions,
+      mergeArtifactCardRun,
+      mergeArtifactCards,
+      moveCellCards,
+      onCellArtifactImageLoad,
+      onCellConnectDropEmpty,
+      onCollectionRemoveMemberStable,
+      onConnectStable,
+      onCanConnectStable,
+      onDragCardsProgress,
+      onOpenInStage,
+      onOperatorPromoteConfigFieldStable,
+      onOperatorRemovePlugStable,
+      onOperatorRunStable,
+      onOperatorUnbindConfigFieldStable,
+      onPaneClickStable,
+      onPickServiceEngineStable,
+      onRemoveCardsStable,
+      onRemovePipesStable,
+      onSelectionChangeStable,
+      onSelectEdgeAttachmentStable,
+      onOutputPortClick,
+      openGraphId,
+      openNodeSwap,
+      projectRoom.localSessionId,
+      projectRoom.presenceStore,
+      removeArtifactCardItem,
+      reorderArtifactCardItem,
+      resizeCellCard,
+      schemaBuilderConversion.open,
+      selectedEdgeIdSet,
+      setCellCanvasHandle,
+      setConfigSection,
+      setInlineEditingCardId,
+      toggleAppendix,
+      ungroupArtifacts,
+      updateAnnotationColor,
+      updateAnnotationText,
+      updateAnnotationTitle,
+      updateArtifactViewerTitle,
+      updateConfig,
+      inlineEditingCardId,
+    ],
+  );
 
   const discovery: CanvasDiscoveryOverlay | null =
     registry && activeContextualDiscovery
