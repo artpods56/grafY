@@ -36,6 +36,7 @@ import type { ReviewFilter } from "./review/review-reducer";
 import type { ReviewTarget } from "./review/use-review-route";
 import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
 import { useOutputHistory } from "./review/use-output-history";
+import { useDecisionRefresh } from "./review/useDecisionRefresh";
 import {
   graphReviewableOutputs,
   reviewableSteps,
@@ -225,13 +226,11 @@ import { RunLaunchDialogs } from "./run/RunLaunchDialogs";
 import { useRunLaunch } from "./run/useRunLaunch";
 import {
   isExpensiveStep,
-  pruneSaved,
-  recordSaved,
   runFreshness,
   staleReason,
   staleReasonText,
-  type SavedCause,
 } from "./run/run-freshness-model";
+import { useSavedFreshness } from "./run/useSavedFreshness";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import { itemsProgressFor } from "./run/item-progress";
@@ -388,6 +387,7 @@ function WorkbenchBody({
     selectedEdgeIdSet,
     selectedAgentIds,
     applyAuthoringCommands,
+    commitAuthoringCommands,
     fitRevision,
   } = authoring;
   const {
@@ -544,11 +544,6 @@ function WorkbenchBody({
   // Review decisions live only in the open review until Save. The bar counts
   // them, and anything that takes the review off the Stage asks first.
   const [unsavedDecisionCount, setUnsavedDecisionCount] = React.useState(0);
-  // Steps put out of date by decisions or corrections saved in this session:
-  // their panes say so, and the View's Run status names them (#454).
-  const [savedStale, setSavedStale] = React.useState<
-    ReadonlyMap<string, SavedCause>
-  >(() => new Map());
   const [decisionLeave, setDecisionLeave] = React.useState<{
     readonly count: number;
     readonly proceed: () => void;
@@ -1396,14 +1391,12 @@ function WorkbenchBody({
     canRunNow: canRunSavedGraph && Boolean(registry),
     itemsOf,
   });
-  // A saved step that starts running is being recomputed: forget why it was
-  // out of date, adjusting during render when the room's states change.
   const runStates = runFlow.states;
-  const [prunedStates, setPrunedStates] = React.useState(runStates);
-  if (prunedStates !== runStates) {
-    setPrunedStates(runStates);
-    setSavedStale((saved) => pruneSaved(saved, runStates));
-  }
+  const savedFreshness = useSavedFreshness({
+    graphId: openGraphId,
+    states: runStates,
+  });
+  const savedStale = savedFreshness.saved;
   const expensiveSteps = React.useMemo(
     () =>
       new Set(
@@ -1794,7 +1787,7 @@ function WorkbenchBody({
       offline:
         projectRoom.status === "reconnecting" ||
         projectRoom.status === "stopped",
-      apply: (commands) => applyAuthoringCommands([...commands]),
+      apply: (commands) => commitAuthoringCommands([...commands]),
       newStepBeside: canvas.newStepBeside,
       onStepAdded: (nodeId) => {
         reviewStepAddedRef.current = nodeId;
@@ -1802,7 +1795,7 @@ function WorkbenchBody({
       // The Run status names what the correction put out of date, so the
       // notice only confirms the save; off the Stage it keeps its Run.
       onSaved: (outOfDate) => {
-        setSavedStale((saved) => recordSaved(saved, outOfDate, "corrections"));
+        savedFreshness.recordSaved(openGraphId, "corrections", outOfDate);
         toastManager.add({
           title: t("review.saved"),
           type: "success",
@@ -3113,12 +3106,6 @@ function WorkbenchBody({
   const decisionQueueNode = decisionQueueNodeId
     ? nodes.find((node) => node.id === decisionQueueNodeId)
     : undefined;
-  const commitDecisionCommands = React.useCallback(
-    async (commands: Parameters<typeof applyAuthoringCommands>[0]) => {
-      applyAuthoringCommands(commands);
-    },
-    [applyAuthoringCommands],
-  );
   const decisionQueueCompanionMap = React.useMemo(() => {
     if (!decisionQueueNodeId) return null;
     return findCompanionMapSourceForDecisionNode({
@@ -3154,35 +3141,39 @@ function WorkbenchBody({
       })),
     );
   }, [decisionQueueNodeId, edges, nodes]);
-  const pendingDecisionRefreshRef = React.useRef<{
-    readonly nodeId: string;
-    readonly targets: readonly string[];
-  } | null>(null);
-  const [decisionSaveEpoch, setDecisionSaveEpoch] = React.useState(0);
-  React.useEffect(() => {
-    const pending = pendingDecisionRefreshRef.current;
-    if (!pending) return;
-    if (
-      pending.nodeId !== decisionQueueNodeId ||
-      !decisionDownstream?.allCheap
-    ) {
-      pendingDecisionRefreshRef.current = null;
-      return;
-    }
-    if (projectRoom.hasPendingCommands || !canRunSavedGraph || running) {
-      return;
-    }
-    pendingDecisionRefreshRef.current = null;
-    void runWorkflow("selected", [...pending.targets]);
-  }, [
+  const decisionDownstreamTargets = React.useMemo(
+    () => decisionDownstream?.leafTargetIds ?? [],
+    [decisionDownstream],
+  );
+  const openGraphIdRef = React.useRef(openGraphId);
+  React.useLayoutEffect(() => {
+    openGraphIdRef.current = openGraphId;
+  });
+  const commitDecisionCommands = React.useCallback(
+    (commands: Parameters<typeof commitAuthoringCommands>[0]) => {
+      if (openGraphIdRef.current !== openGraphId) {
+        return Promise.reject(
+          new Error("Graph changed before decisions could be saved."),
+        );
+      }
+      return commitAuthoringCommands(commands);
+    },
+    [commitAuthoringCommands, openGraphId],
+  );
+  const decisionRefresh = useDecisionRefresh({
+    projectId,
+    graphId: openGraphId,
+    activeQueueNodeId: decisionQueueNodeId,
+    head: projectRoom.head,
+    localDecisionsArtifactId:
+      decisionQueueInputs.decisionsOrigin?.artifactRef?.artifact_id ?? null,
+    hasPendingCommands: projectRoom.hasPendingCommands,
     canRunSavedGraph,
-    decisionQueueNodeId,
-    decisionDownstream,
-    decisionSaveEpoch,
-    projectRoom.hasPendingCommands,
-    runWorkflow,
     running,
-  ]);
+    downstreamAllCheap: Boolean(decisionDownstream?.allCheap),
+    downstreamTargets: decisionDownstreamTargets,
+    runSelected: (nodeIds) => runWorkflow("selected", [...nodeIds]),
+  });
   const decisionQueuePaneId = React.useMemo(() => {
     if (!stageView || !decisionQueueNodeId) return null;
     return (
@@ -3217,6 +3208,8 @@ function WorkbenchBody({
           stageView={stageView}
           compact={compact}
           workspaceId={workspaceId}
+          projectId={projectId}
+          graphId={openGraphId}
           nodeId={decisionQueueNodeId}
           nodeTitle={decisionQueueNode.data.spec.title}
           nodeConfig={decisionQueueNode.data.config}
@@ -3238,20 +3231,26 @@ function WorkbenchBody({
           canAutoUpdateDownstream={Boolean(
             canStartRun && !running && decisionDownstream?.allCheap,
           )}
-          onSaved={() => {
-            setSavedStale((saved) =>
-              recordSaved(
-                saved,
-                decisionDownstream?.closureIds ?? [decisionQueueNodeId],
-                "decisions",
-              ),
+          onSaved={(artifactRef, commit) => {
+            const savedGraphId =
+              commit?.kind === "confirmed"
+                ? commit.graphId
+                : commit?.kind === "local"
+                  ? (commit.graphId ?? openGraphId)
+                  : openGraphId;
+            savedFreshness.recordSaved(
+              savedGraphId,
+              "decisions",
+              decisionDownstream?.closureIds ?? [decisionQueueNodeId],
             );
             if (decisionDownstream?.allCheap && canStartRun) {
-              pendingDecisionRefreshRef.current = {
+              decisionRefresh.onCommitConfirmed({
+                projectId,
                 nodeId: decisionQueueNodeId,
+                artifactId: artifactRef.artifact_id,
                 targets: decisionDownstream.leafTargetIds,
-              };
-              setDecisionSaveEpoch((epoch) => epoch + 1);
+                commit,
+              });
             }
           }}
           companionMapSource={decisionQueueCompanionMap}
