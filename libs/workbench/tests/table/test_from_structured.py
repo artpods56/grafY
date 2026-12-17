@@ -707,3 +707,98 @@ async def test_data_that_does_not_match_the_format_is_rejected() -> None:
         UserFacingNodeError, match="The data does not match the answer format."
     ):
         await _run(broken, SAMPLE_SCHEMA, explode_field="not-a-list")
+
+
+async def test_field_selectors_preserve_exact_property_names() -> None:
+    document: dict[str, object] = {
+        "type": "object",
+        "properties": {
+            "things": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                },
+            },
+            " things ": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                },
+            },
+            "note": {"type": "string"},
+            " note ": {"type": "string"},
+        },
+    }
+    value: dict[str, object] = {
+        "things": [{"name": "clean"}],
+        " things ": [{"name": "padded"}],
+        "note": "plain",
+        " note ": "padded-note",
+    }
+
+    padded, _context = await _run(value, document, explode_field=" things ")
+    assert padded.rows == [{"name": "padded"}]
+
+    with pytest.raises(
+        UserFacingNodeError, match=r"Column ' note ' is not a valid table column id\."
+    ):
+        await _run(
+            value,
+            document,
+            explode_field="things",
+            repeat_fields=[" note "],
+        )
+
+    with pytest.raises(
+        UserFacingNodeError, match=r"'   ' is not a list in the answer format\."
+    ):
+        await _run(value, document, explode_field="   ")
+
+
+async def test_fixed_string_values_without_explicit_type_become_text() -> None:
+    document: dict[str, object] = {
+        "type": "object",
+        "properties": {
+            "tag": {"const": "archive"},
+            "kind": {"enum": ["person", "place"]},
+            "nullable_kind": {"enum": ["person", "place", None]},
+            "optional_choice": {
+                "anyOf": [{"enum": ["a", "b"]}, {"type": "null"}],
+            },
+            "mixed_enum": {"enum": ["a", 1]},
+            "fixed_number": {"const": 7},
+        },
+    }
+    value: dict[str, object] = {
+        "tag": "archive",
+        "kind": "place",
+        "nullable_kind": None,
+        "optional_choice": "b",
+        "mixed_enum": 1,
+        "fixed_number": 7,
+    }
+    table, _context = await _run(value, document)
+
+    assert _shape(table) == [
+        ("tag", "tag", TableValueType.TEXT),
+        ("kind", "kind", TableValueType.TEXT),
+        ("nullable_kind", "nullable_kind", TableValueType.TEXT),
+        ("optional_choice", "optional_choice", TableValueType.TEXT),
+        ("mixed_enum", "mixed_enum", TableValueType.MIXED),
+        ("fixed_number", "fixed_number", TableValueType.MIXED),
+    ]
+    assert table.rows == [value]
+
+
+async def test_oversized_projection_fails_with_user_facing_error() -> None:
+    properties: dict[str, object] = {
+        f"c{index}": {"type": "string"} for index in range(10_001)
+    }
+    document: dict[str, object] = {"type": "object", "properties": properties}
+    with pytest.raises(
+        UserFacingNodeError,
+        match=r"10001 columns, which exceeds the limit of 10000\.",
+    ):
+        await _run({}, document)

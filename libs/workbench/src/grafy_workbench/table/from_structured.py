@@ -14,7 +14,7 @@ from grafy_core.schema_contracts import (
     parse_json_schema,
     validate_json_schema_value,
 )
-from grafy_core.table_contracts import Table, TableColumn
+from grafy_core.table_contracts import MAX_TABLE_COLUMNS, Table, TableColumn
 
 import grafy_workbench.schema.nodes as _schema_nodes
 from grafy_workbench.schema.values import JsonSchemaText
@@ -121,17 +121,21 @@ class MakeTableNode(Node[MakeTableConfig, MakeTableInput, MakeTableOutput]):
             raise UserFacingNodeError(
                 "The data does not match the answer format."
             ) from exc
-        explode_field = config.explode_field.strip()
         columns = compile_projection(
             schema_def,
-            explode_field=explode_field,
-            repeat_fields=tuple(name.strip() for name in config.repeat_fields),
+            explode_field=config.explode_field,
+            repeat_fields=tuple(config.repeat_fields),
             flatten_records=config.flatten_records,
         )
+        if len(columns) > MAX_TABLE_COLUMNS:
+            raise UserFacingNodeError(
+                f"This table would have {len(columns)} columns, which exceeds "
+                f"the limit of {MAX_TABLE_COLUMNS}."
+            )
         rows = project_rows(
             inputs.data.value,
             columns,
-            explode_field=explode_field,
+            explode_field=config.explode_field,
             keep_empty_rows=config.keep_empty_rows,
         )
         table = Table(

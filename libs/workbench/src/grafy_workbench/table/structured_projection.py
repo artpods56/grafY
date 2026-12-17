@@ -90,6 +90,60 @@ def _table_type(schema: object) -> TableValueType:
     return TableValueType.MIXED
 
 
+def _is_null_only_schema(schema: object) -> bool:
+    mapping = _as_dict(schema)
+    if mapping is None:
+        return False
+    if mapping.get("type") == "null":
+        return True
+    if "const" in mapping and mapping["const"] is None:
+        return True
+    raw_enum = mapping.get("enum")
+    if not isinstance(raw_enum, list):
+        return False
+    enum_values = cast(list[object], raw_enum)
+    return len(enum_values) > 0 and all(item is None for item in enum_values)
+
+
+def _is_fixed_string_schema(mapping: Mapping[str, object]) -> bool:
+    if "const" in mapping:
+        return isinstance(mapping["const"], str)
+    raw_enum = mapping.get("enum")
+    if not isinstance(raw_enum, list):
+        return False
+    enum_values = cast(list[object], raw_enum)
+    if len(enum_values) == 0:
+        return False
+    concrete = [item for item in enum_values if item is not None]
+    if len(concrete) == 0:
+        return False
+    return all(isinstance(item, str) for item in concrete)
+
+
+def _projection_table_type(schema: object) -> TableValueType:
+    base = _table_type(schema)
+    if base is not TableValueType.MIXED:
+        return base
+    mapping = _as_dict(schema)
+    if mapping is None:
+        return base
+    if _is_fixed_string_schema(mapping):
+        return TableValueType.TEXT
+    if "type" in mapping:
+        return base
+    raw_any_of = mapping.get("anyOf")
+    if not isinstance(raw_any_of, list):
+        return base
+    branches = [
+        branch
+        for branch in cast(list[object], raw_any_of)
+        if not _is_null_only_schema(branch)
+    ]
+    if len(branches) != 1:
+        return base
+    return _projection_table_type(branches[0])
+
+
 def extracted_fields(
     schema_def: Mapping[str, object],
     explode_field: str,
@@ -322,7 +376,7 @@ def _field_leaves(
     return [
         ProjectedColumn(
             id=column_id,
-            value_type=_table_type(field_schema),
+            value_type=_projection_table_type(field_schema),
             path=path,
             at_item=at_item,
         )
@@ -380,7 +434,7 @@ def _item_leaves(
     return [
         ProjectedColumn(
             id=explode_field,
-            value_type=_table_type(items),
+            value_type=_projection_table_type(items),
             path=(),
             at_item=True,
         )
