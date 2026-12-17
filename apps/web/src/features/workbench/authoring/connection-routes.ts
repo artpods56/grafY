@@ -285,59 +285,108 @@ function connectionRoute(
     : { kind: "exact", conversionPath, ...binding };
 }
 
-/**
- * What a route delivers: the type after its first step, the conversions after
- * that step, and its type binding. Two routes that agree deliver one value.
- */
-function deliveredValueKey(
-  firstStepTarget: ArtifactTypeKey,
-  laterSteps: readonly ArtifactConversionSpec[],
-  binding: ConnectionArtifactTypeBinding | undefined,
-): string {
-  return JSON.stringify([
-    artifactTypeKey(firstStepTarget),
-    laterSteps.map((step) => [step.key.id, step.key.version]),
-    binding && [
-      binding.endpoint,
-      binding.variable,
-      artifactTypeKey(binding.artifactType),
-    ],
-  ]);
+const MARKDOWN_TYPE_KEY = "text.markdown@1";
+const TEXT_TYPE_KEY = "scalar.text@1";
+const MARKDOWN_TO_TEXT_CONVERSION_ID = "builtin.text.markdown_to_text";
+
+function isMarkdownTextProjection(
+  route: ConnectionRoute,
+): route is Extract<
+  ConnectionRoute,
+  { kind: "projection" | "projection-conversion" }
+> {
+  if (route.kind !== "projection" && route.kind !== "projection-conversion") {
+    return false;
+  }
+  return (
+    route.projection.path.length === 1 &&
+    route.projection.path[0] === "markdown" &&
+    artifactTypeKey(route.projection.target_artifact_type) === TEXT_TYPE_KEY
+  );
+}
+
+function isMarkdownToTextConversion(route: ConnectionRoute): boolean {
+  if (route.kind !== "conversion") return false;
+  const first = route.conversionPath[0];
+  if (!first) return false;
+  return (
+    first.key.id === MARKDOWN_TO_TEXT_CONVERSION_ID &&
+    artifactTypeKey(first.source_artifact_type) === MARKDOWN_TYPE_KEY &&
+    artifactTypeKey(first.target_artifact_type) === TEXT_TYPE_KEY
+  );
 }
 
 /**
- * Drops a conversion that delivers what a field of the same output already
- * delivers, so one wire never offers the same value twice. The field stays,
- * because saved graphs hold it: Markdown to text is such a pair.
+ * What a Markdown-to-text step delivers: the target text type, any conversions
+ * after that step, and its type binding. The `markdown` field projection and
+ * `builtin.text.markdown_to_text` agree on this key when they deliver one value.
  */
-function withoutProjectedConversionRoutes(
+function markdownTextEquivalentKey(route: ConnectionRoute): string | null {
+  if (isMarkdownTextProjection(route)) {
+    return JSON.stringify([
+      artifactTypeKey(route.projection.target_artifact_type),
+      route.conversionPath.map((step) => [step.key.id, step.key.version]),
+      route.artifactTypeBinding && [
+        route.artifactTypeBinding.endpoint,
+        route.artifactTypeBinding.variable,
+        artifactTypeKey(route.artifactTypeBinding.artifactType),
+      ],
+    ]);
+  }
+  if (isMarkdownToTextConversion(route)) {
+    const [first, ...later] = route.conversionPath;
+    if (!first) return null;
+    return JSON.stringify([
+      artifactTypeKey(first.target_artifact_type),
+      later.map((step) => [step.key.id, step.key.version]),
+      route.artifactTypeBinding && [
+        route.artifactTypeBinding.endpoint,
+        route.artifactTypeBinding.variable,
+        artifactTypeKey(route.artifactTypeBinding.artifactType),
+      ],
+    ]);
+  }
+  return null;
+}
+
+/**
+ * Drops the duplicate between the `markdown` field projection and
+ * `builtin.text.markdown_to_text`, so one wire never offers the same text twice.
+ * When `preferredSelection` names a persisted conversion wire, that route stays
+ * and its equivalent projection is dropped instead; otherwise the projection
+ * stays because saved graphs hold it.
+ */
+export function deduplicateMarkdownTextRoutes(
   routes: readonly ConnectionRoute[],
+  preferredSelection?: ConnectionRouteSelection,
 ): ConnectionRoute[] {
-  const projected = new Set<string>();
+  const projectedKeys = new Set<string>();
+  const preferredConversionKeys = new Set<string>();
   for (const route of routes) {
-    if (route.kind !== "projection" && route.kind !== "projection-conversion")
-      continue;
-    projected.add(
-      deliveredValueKey(
-        route.projection.target_artifact_type,
-        route.conversionPath,
-        route.artifactTypeBinding,
-      ),
-    );
+    const key = markdownTextEquivalentKey(route);
+    if (!key) continue;
+    if (isMarkdownTextProjection(route)) {
+      projectedKeys.add(key);
+    } else if (
+      preferredSelection &&
+      connectionRouteMatchesSelection(route, preferredSelection)
+    ) {
+      preferredConversionKeys.add(key);
+    }
   }
   return routes.filter((route) => {
-    if (route.kind !== "conversion") return true;
-    const [first, ...later] = route.conversionPath;
-    return (
-      !first ||
-      !projected.has(
-        deliveredValueKey(
-          first.target_artifact_type,
-          later,
-          route.artifactTypeBinding,
-        ),
-      )
-    );
+    const key = markdownTextEquivalentKey(route);
+    if (!key) return true;
+    if (isMarkdownTextProjection(route)) {
+      return !preferredConversionKeys.has(key);
+    }
+    if (preferredConversionKeys.has(key)) {
+      return (
+        preferredSelection !== undefined &&
+        connectionRouteMatchesSelection(route, preferredSelection)
+      );
+    }
+    return !projectedKeys.has(key);
   });
 }
 
@@ -396,13 +445,19 @@ function genericTargetRoutesFrom(
   return routes;
 }
 
+export interface ConnectionRoutesOptions {
+  readonly includeProjections?: boolean;
+}
+
 /** Shortest simple conversion paths for the whole output and each projection. */
 export function connectionRoutesForPorts(
   source: PortMeta,
   target: PortMeta,
   artifactTypes: readonly ArtifactTypeSpec[],
   conversions: readonly ArtifactConversionSpec[],
+  options?: ConnectionRoutesOptions,
 ): ConnectionRoute[] {
+  const includeProjections = options?.includeProjections ?? true;
   if (source.direction !== "output" || target.direction !== "input") {
     return [];
   }
@@ -443,6 +498,8 @@ export function connectionRoutesForPorts(
     );
     if (routes === null) return [];
 
+    if (!includeProjections) return routes;
+
     const sourceArtifact = artifactTypes.find(
       (artifact) =>
         artifactTypeKey(artifact.key) === artifactTypeKey(sourceArtifactType),
@@ -467,7 +524,7 @@ export function connectionRoutesForPorts(
       }
       routes.push(...projectionRoutes);
     }
-    return withoutProjectedConversionRoutes(routes);
+    return deduplicateMarkdownTextRoutes(routes);
   }
   if (!sourceArtifactType || !targetArtifactType) return [];
 
@@ -496,6 +553,8 @@ export function connectionRoutesForPorts(
   );
   if (routes.length > MAX_CONVERSION_PATH_CANDIDATES) return [];
 
+  if (!includeProjections) return routes;
+
   const projections = [...(sourceArtifact?.field_projections ?? [])].sort(
     (left, right) =>
       left.path.join(".").localeCompare(right.path.join(".")) ||
@@ -520,7 +579,7 @@ export function connectionRoutesForPorts(
     routes.push(...projectionRoutes);
   }
 
-  return withoutProjectedConversionRoutes(routes);
+  return deduplicateMarkdownTextRoutes(routes);
 }
 
 /** Replay one exact persisted selection without replacing it with a shorter path. */

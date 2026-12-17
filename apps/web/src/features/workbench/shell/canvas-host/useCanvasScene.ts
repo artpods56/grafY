@@ -22,6 +22,7 @@ import {
   connectionRouteForPortSelection,
   connectionRouteMatchesSelection,
   connectionRoutesForPorts,
+  deduplicateMarkdownTextRoutes,
 } from "../../authoring/connection-routes";
 import { workflowEdgeRouteOption } from "../../authoring/graph-authoring";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
@@ -113,7 +114,10 @@ export function workflowCanvasEdges(
     ) {
       routes.push(activeRoute);
     }
-    const routeOptions = routes.map(workflowEdgeRouteOption);
+    const routeOptions = deduplicateMarkdownTextRoutes(
+      routes,
+      activeSelection,
+    ).map(workflowEdgeRouteOption);
     const conversionTitles = activeSelection.conversionPath.map(
       (requestedConversion) =>
         artifactConversions?.find(

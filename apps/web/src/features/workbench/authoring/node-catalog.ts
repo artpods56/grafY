@@ -602,6 +602,7 @@ export function downstreamCandidatesFromOutput(options: {
   registry: NodeRegistry;
   nodes: readonly NodeSpec[];
   artifactTypes?: readonly ArtifactTypeSpec[];
+  includeProjections?: boolean;
 }): ContextualCandidate[] {
   const {
     sourcePort,
@@ -609,6 +610,7 @@ export function downstreamCandidatesFromOutput(options: {
     sourceFeed = null,
     registry,
     nodes,
+    includeProjections = true,
   } = options;
   const artifactTypes = options.artifactTypes ?? registry.artifact_types;
   const conversions = registry.artifact_conversions;
@@ -639,6 +641,7 @@ export function downstreamCandidatesFromOutput(options: {
         ),
         artifactTypes,
         conversions,
+        { includeProjections },
       );
       const routes = routesForHandleFeed(allRoutes, sourceFeed ?? undefined);
       for (const route of routes) {

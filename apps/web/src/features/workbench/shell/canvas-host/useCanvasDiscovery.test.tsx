@@ -949,4 +949,99 @@ describe("useCanvasDiscovery", () => {
       "add_edge",
     ]);
   });
+
+  it("discovers text-input nodes for a markdown card via markdown_to_text conversion", async () => {
+    const geonamesSpec = nodeSpecFixture({
+      operator_id: "gis.geonames.lookup",
+      title: "GeoNames lookup",
+      inputs: [
+        artifactPortFixture({
+          name: "name",
+          direction: "input",
+          title: "Place name",
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        }),
+      ],
+      outputs: [],
+    });
+    const markdownRegistry: NodeRegistry = {
+      ...registry,
+      nodes: [geonamesSpec],
+      artifact_types: [
+        ...registry.artifact_types,
+        {
+          key: { id: "text.markdown", schema_version: 1 },
+          title: "Transcribed text",
+          preview_kind: "markdown",
+          payload_schema: {},
+          field_projections: [
+            {
+              path: ["markdown"],
+              target_artifact_type: { id: "scalar.text", schema_version: 1 },
+              title: "Markdown",
+            },
+          ],
+          bundle: { format: "inline-json", version: 1 },
+        },
+      ],
+      artifact_conversions: [
+        {
+          key: { id: "builtin.text.markdown_to_text", version: 1 },
+          title: "As text",
+          source_artifact_type: { id: "text.markdown", schema_version: 1 },
+          target_artifact_type: { id: "scalar.text", schema_version: 1 },
+        },
+      ],
+    };
+    const markdownCard = {
+      id: "card-md",
+      type: "artifactViewer",
+      position: { x: 0, y: 0 },
+      data: {
+        title: "Notes",
+        artifactRef: {
+          artifact_id: "art-md",
+          artifact_type: "text.markdown",
+          schema_version: 1,
+          content_hash: null,
+        },
+      },
+    } as unknown as ArtifactViewerCanvasState["nodes"][number];
+    const openContextualDiscovery = vi.fn();
+    const props = input({
+      registry: markdownRegistry,
+      activeArtifactViewers: { ...viewers, nodes: [markdownCard] },
+      openContextualDiscovery,
+    });
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    const opened = result.current.handleArtifactCardConnectionDrop({
+      cardId: "card-md",
+      slot: { col: 10, row: 2, widthCells: 8, heightCells: 4 },
+    });
+
+    expect(opened).toBe(true);
+    expect(openContextualDiscovery).toHaveBeenCalledTimes(1);
+    const session = openContextualDiscovery.mock.calls[0]?.[0] as
+      ContextualDiscoverySession | undefined;
+    expect(session?.candidates.map((c) => c.spec.operator_id)).toEqual([
+      "gis.geonames.lookup",
+    ]);
+    expect(
+      session?.candidates[0]?.choices.map((c) => ({
+        port: c.candidatePort.name,
+        kind: c.route.kind,
+        conversionIds: c.route.conversionPath.map((step) => step.key.id),
+      })),
+    ).toEqual([
+      {
+        port: "name",
+        kind: "conversion",
+        conversionIds: ["builtin.text.markdown_to_text"],
+      },
+    ]);
+  });
 });

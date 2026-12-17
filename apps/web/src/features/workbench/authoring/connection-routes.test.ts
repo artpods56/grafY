@@ -13,6 +13,7 @@ import {
   connectionRouteForPortSelection,
   connectionRouteSelection,
   connectionRoutesForPorts,
+  deduplicateMarkdownTextRoutes,
   portsCanConnect,
 } from "./connection-routes";
 import type { PortMeta } from "./types";
@@ -606,6 +607,59 @@ describe("conversion routes that repeat a projection", () => {
     ]);
     expect(routes[0]?.conversionPath.map((step) => step.key.id)).toEqual([
       "text-to-number",
+    ]);
+  });
+
+  it("keeps the markdown_to_text conversion when projections are excluded", () => {
+    expect(
+      connectionRoutesForPorts(
+        sourcePort("text.markdown"),
+        targetPort("scalar.text"),
+        markdownTypes,
+        [markdownToText],
+        { includeProjections: false },
+      ),
+    ).toEqual([{ kind: "conversion", conversionPath: [markdownToText] }]);
+  });
+
+  it("keeps an unrelated conversion and projection that reach the same target type", () => {
+    const titleField: FieldProjection = {
+      path: ["title"],
+      target_artifact_type: { id: "scalar.text", schema_version: 1 },
+      title: "Title",
+    };
+    const recordToText = conversion(
+      "custom.record_to_text",
+      "record.entry",
+      "scalar.text",
+    );
+
+    const routes = connectionRoutesForPorts(
+      sourcePort("record.entry"),
+      targetPort("scalar.text"),
+      [artifactType("record.entry", [titleField]), artifactType("scalar.text")],
+      [recordToText],
+    );
+
+    expect(routes.map((route) => route.kind)).toEqual([
+      "conversion",
+      "projection",
+    ]);
+  });
+
+  it("retains a persisted markdown conversion without duplicating its projection", () => {
+    const routes = deduplicateMarkdownTextRoutes(
+      [
+        { kind: "projection", projection: markdownField, conversionPath: [] },
+        { kind: "conversion", conversionPath: [markdownToText] },
+      ],
+      {
+        conversionPath: [{ id: "builtin.text.markdown_to_text", version: 1 }],
+      },
+    );
+
+    expect(routes).toEqual([
+      { kind: "conversion", conversionPath: [markdownToText] },
     ]);
   });
 

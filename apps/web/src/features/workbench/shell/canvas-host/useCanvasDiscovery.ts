@@ -513,6 +513,7 @@ export function useCanvasDiscovery({
         sourceFeed: null,
         registry,
         nodes: catalogNodeSpecs(registry, openGraphId),
+        includeProjections: false,
       })
         .map((candidate) => ({
           ...candidate,
