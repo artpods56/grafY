@@ -90,7 +90,14 @@ def _is_object_schema(schema: dict[str, object]) -> bool:
 
 
 def _allows_null(schema: dict[str, object]) -> bool:
+    if "const" in schema and schema["const"] is not None:
+        return False
+    enum_values = _as_list(schema.get("enum"))
+    if enum_values is not None and not any(value is None for value in enum_values):
+        return False
     declared = schema.get("type")
+    if declared is None and ("const" in schema or enum_values is not None):
+        return True
     if declared == "null":
         return True
     if isinstance(declared, list) and "null" in cast(list[object], declared):
@@ -107,7 +114,8 @@ def _allows_null(schema: dict[str, object]) -> bool:
 
 
 def _with_null(schema: dict[str, object]) -> dict[str, object]:
-    if any(key in schema for key in ("anyOf", "oneOf", "$ref")) or "type" not in schema:
+    nulled_as_branch = ("anyOf", "oneOf", "$ref", "enum", "const")
+    if any(key in schema for key in nulled_as_branch) or "type" not in schema:
         return {"anyOf": [schema, {"type": "null"}]}
     declared = schema["type"]
     if isinstance(declared, str):

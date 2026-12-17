@@ -8,12 +8,15 @@ from uuid import UUID
 
 import httpx
 import pytest
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from PIL import Image
 from pydantic import SecretStr
 
 from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
 from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.nodes import ServiceContractKey
+from grafy_core.schema_contracts import validate_json_schema_value
 from grafy_plugin_llm.openai_client import list_openai_compatible_models
 from grafy_plugin_llm.plugin import LLM
 from grafy_plugin_llm.structured_extractor import (
@@ -224,6 +227,127 @@ def test_strict_schema_requires_every_property_and_nulls_optional_ones() -> None
     tag = cast(dict[str, object], properties["tag"])
     options = cast(list[object], tag["anyOf"])
     assert cast(dict[str, object], options[1]) == {"type": "null"}
+
+
+@pytest.mark.parametrize(
+    "authored",
+    [
+        {"type": "string", "enum": ["low", "high"]},
+        {"type": "string", "const": "fixed"},
+    ],
+)
+def test_strict_schema_sends_a_required_fixed_values_property_unchanged(
+    authored: dict[str, object],
+) -> None:
+    wire = normalize_strict_schema(
+        {
+            "type": "object",
+            "properties": {"priority": authored},
+            "required": ["priority"],
+        }
+    )
+    properties = cast(dict[str, object], wire["properties"])
+    assert properties["priority"] == authored
+
+
+@pytest.mark.parametrize(
+    ("authored", "listed_value", "unlisted_value"),
+    [
+        ({"type": "string", "enum": ["low", "high"]}, "low", "medium"),
+        ({"type": ["string", "null"], "enum": ["low", "high"]}, "high", "medium"),
+        ({"type": "string", "const": "fixed"}, "fixed", "other"),
+    ],
+)
+def test_strict_schema_allows_null_for_an_optional_enum_or_const_property(
+    authored: dict[str, object],
+    listed_value: str,
+    unlisted_value: str,
+) -> None:
+    wire = normalize_strict_schema(
+        {"type": "object", "properties": {"priority": authored}, "required": []}
+    )
+    properties = cast(dict[str, object], wire["properties"])
+    assert properties["priority"] == {"anyOf": [authored, {"type": "null"}]}
+    validate = cast(
+        Callable[[object], None],
+        Draft202012Validator(wire).validate,
+    )
+    validate({"priority": None})
+    validate({"priority": listed_value})
+    with pytest.raises(JsonSchemaValidationError):
+        validate({"priority": unlisted_value})
+
+
+@pytest.mark.parametrize(
+    "authored",
+    [
+        {"type": ["string", "null"], "enum": ["low", "high", None]},
+        {"enum": ["low", "high", None]},
+    ],
+)
+def test_strict_schema_keeps_an_optional_enum_that_already_allows_null(
+    authored: dict[str, object],
+) -> None:
+    wire = normalize_strict_schema(
+        {"type": "object", "properties": {"priority": authored}, "required": []}
+    )
+    properties = cast(dict[str, object], wire["properties"])
+    assert properties["priority"] == authored
+
+
+def test_strict_schema_nulls_optional_enums_inside_records_and_keeps_list_items() -> (
+    None
+):
+    wire = normalize_strict_schema(
+        {
+            "type": "object",
+            "properties": {
+                "meta": {
+                    "type": "object",
+                    "properties": {
+                        "priority": {"type": "string", "enum": ["low", "high"]}
+                    },
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "state": {"type": "string", "enum": ["open", "done"]}
+                        },
+                    },
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": ["red", "blue"]},
+                },
+            },
+            "required": [],
+        }
+    )
+    properties = cast(dict[str, object], wire["properties"])
+    meta = cast(dict[str, object], properties["meta"])
+    meta_priority = cast(
+        dict[str, object],
+        cast(dict[str, object], meta["properties"])["priority"],
+    )
+    assert meta_priority == {
+        "anyOf": [{"type": "string", "enum": ["low", "high"]}, {"type": "null"}]
+    }
+    rows = cast(dict[str, object], properties["rows"])
+    assert rows["type"] == ["array", "null"]
+    row_state = cast(
+        dict[str, object],
+        cast(dict[str, object], cast(dict[str, object], rows["items"])["properties"])[
+            "state"
+        ],
+    )
+    assert row_state == {
+        "anyOf": [{"type": "string", "enum": ["open", "done"]}, {"type": "null"}]
+    }
+    tags = cast(dict[str, object], properties["tags"])
+    assert tags["type"] == ["array", "null"]
+    assert tags["items"] == {"type": "string", "enum": ["red", "blue"]}
 
 
 async def test_text_and_image_requests_use_strict_json_schema(
@@ -445,3 +569,85 @@ async def test_strict_schema_strips_synthesized_nulls_for_optional_non_nullable_
     )
 
     assert result.data == {"title": "Warszawa", "subtitle": None}
+
+
+async def test_strict_schema_round_trip_returns_an_absent_field_for_a_null_enum_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    authored = json.dumps(
+        {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "priority": {"type": "string", "enum": ["low", "high"]},
+                "severity": {
+                    "type": ["string", "null"],
+                    "enum": ["mild", "severe", None],
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": ["red", "blue"]},
+                },
+                "meta": {
+                    "type": "object",
+                    "properties": {
+                        "state": {"type": "string", "enum": ["open", "done"]}
+                    },
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "flag": {"type": "string", "enum": ["yes", "no"]}
+                        },
+                    },
+                },
+            },
+            "required": ["title"],
+        }
+    )
+    recorder = RequestRecorder(
+        completion(
+            content=json.dumps(
+                {
+                    "title": "Report",
+                    "priority": None,
+                    "severity": None,
+                    "tags": None,
+                    "meta": {"state": None},
+                    "rows": [{"flag": None}, {"flag": "yes"}],
+                }
+            )
+        )
+    )
+    provider = _provider(monkeypatch, recorder)
+
+    result = await provider.extract(
+        request=ExtractionRequest(text="Report", json_schema=authored),
+        config=LlmStructuredExtractorConfig(strict_schema=True),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    assert result.data == {
+        "title": "Report",
+        "severity": None,
+        "meta": {},
+        "rows": [{}, {"flag": "yes"}],
+    }
+    validate_json_schema_value(authored, result.data)
+    payload = _payload(recorder.requests[0])
+    response_format = cast(dict[str, object], payload["response_format"])
+    wire = cast(
+        dict[str, object],
+        cast(dict[str, object], response_format["json_schema"])["schema"],
+    )
+    wire_properties = cast(dict[str, object], wire["properties"])
+    assert wire_properties["priority"] == {
+        "anyOf": [{"type": "string", "enum": ["low", "high"]}, {"type": "null"}]
+    }
+    assert wire_properties["tags"] == {
+        "type": ["array", "null"],
+        "items": {"type": "string", "enum": ["red", "blue"]},
+    }
