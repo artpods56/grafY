@@ -243,11 +243,30 @@ export class ProjectRoomCommandOutbox {
   finishHeadRehydration(): readonly OutgoingProjectCommand[] {
     const pending = this.inFlight;
     if (pending?.receipt !== null && pending?.receipt !== undefined) {
-      if (!this.headCoversReceipt(pending.receipt)) {
+      const head = this.headPointer();
+      if (
+        head !== null &&
+        head.room_epoch !== pending.receipt.current_room_epoch &&
+        head.room_epoch !== pending.roomEpoch
+      ) {
+        // An authoritative epoch reset moved the head to a newer epoch while
+        // this receipt waited on rehydration, so the held receipt can never be
+        // covered. Reject instead of looping head refreshes forever.
+        this.inFlight = null;
+        this.localCommandIds.delete(pending.commandId);
+        pending.reject(
+          new ProjectRoomCommandError(
+            pending.commandId,
+            "epoch_reset",
+            "The Project room was restored to a different epoch before this change could be confirmed.",
+          ),
+        );
+      } else if (!this.headCoversReceipt(pending.receipt)) {
         this.requestHeadRefresh();
         return [];
+      } else {
+        this.resolveInFlightReceipt(pending);
       }
-      this.resolveInFlightReceipt(pending);
     }
     this.awaitingHeadRehydration = false;
     this.notifyPendingCommands();

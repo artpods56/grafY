@@ -748,10 +748,25 @@ export class ProjectRoomSession {
     this.sessionProbeConsumedEpisode = false;
     this.setFailure(null);
     this.setStatus("ready");
+    if (!this.canSubmitCommands()) {
+      // Reconnecting into a read-only room strands queued edits forever because
+      // canSend() stays false. Reject them before onReady so pending clears and
+      // the canvas reconciles cleanly from the authoritative ready snapshot.
+      this.outbox.clearLocalCommands();
+      this.outbox.rejectAll(
+        new ProjectRoomCommandError(
+          "",
+          "forbidden",
+          "You no longer have permission to edit this Project.",
+        ),
+      );
+    }
     this.listeners.onReady?.(ready);
     this.emitActiveRunsChange();
     this.emitPresenceChange();
-    this.writeSends(this.outbox.finishHeadRehydration());
+    if (this.canSubmitCommands()) {
+      this.writeSends(this.outbox.finishHeadRehydration());
+    }
   }
 
   private upsertParticipant(participant: PresenceParticipant): void {

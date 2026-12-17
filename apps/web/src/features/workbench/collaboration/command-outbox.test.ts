@@ -443,4 +443,53 @@ describe("ProjectRoomCommandOutbox", () => {
     });
     latest.promise.catch(() => undefined);
   });
+
+  it("rejects a held receipt and resumes draining when rehydration lands on a new epoch", async () => {
+    let head: ProjectRoomHeadPointer | null = {
+      room_epoch: EPOCH_ONE,
+      collaboration_sequence: 4,
+    };
+    const onHeadRefreshRequired = vi.fn();
+    const outbox = new ProjectRoomCommandOutbox({
+      headPointer: () => head,
+      createCommandId: nextId(["command-a", "command-b"]),
+      onHeadRefreshRequired,
+    });
+
+    const first = outbox.submit(batch("Before epoch reset"));
+    const second = outbox.submit(batch("Queued after"));
+    expect(first.sends).toHaveLength(1);
+    expect(second.sends).toEqual([]);
+
+    // Receipt needs rehydration on EPOCH_ONE seq 6.
+    const held = outbox.applyReceipt(
+      receiptMessage("command-a", {
+        accepted_sequence: 5,
+        current_room_epoch: EPOCH_ONE,
+        current_sequence: 6,
+        requires_head_rehydration: true,
+      }),
+    );
+    expect(held).toEqual([]);
+    expect(onHeadRefreshRequired).toHaveBeenCalledTimes(1);
+    expect(outbox.isAwaitingHeadRehydration()).toBe(true);
+
+    // An authoritative restore lands on EPOCH_TWO seq 0: it can never satisfy
+    // EPOCH_ONE/6, so the held receipt must reject instead of looping refreshes.
+    head = { room_epoch: EPOCH_TWO, collaboration_sequence: 0 };
+    const resumed = outbox.finishHeadRehydration();
+    await expect(first.promise).rejects.toMatchObject({
+      commandId: "command-a",
+      errorCode: "epoch_reset",
+    });
+    expect(onHeadRefreshRequired).toHaveBeenCalledTimes(1);
+    expect(outbox.isAwaitingHeadRehydration()).toBe(false);
+    expect(resumed).toHaveLength(1);
+    expect(resumed[0]?.message).toMatchObject({
+      command_id: "command-b",
+      room_epoch: EPOCH_TWO,
+      observed_sequence: 0,
+    });
+    second.promise.catch(() => undefined);
+  });
 });
