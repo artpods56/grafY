@@ -111,11 +111,13 @@ const labels: Record<SchemaFieldTypeChoice, string> = {
   integer: "Integer",
   number: "Number",
   boolean: "Boolean",
+  choice: "Choice",
   object: "Object",
   "list:string": "Text",
   "list:integer": "Integers",
   "list:number": "Numbers",
   "list:boolean": "Booleans",
+  "list:choice": "Choices",
   "list:object": "Objects",
 };
 const choices: readonly SchemaFieldTypeChoice[] = [
@@ -176,6 +178,35 @@ function FieldRows({
     const move = (direction: -1 | 1) =>
       dispatch({ type: "field-move", id: field.id, direction });
     const remove = () => dispatch({ type: "field-remove", id: field.id });
+    const typeOptions: {
+      value: SchemaFieldTypeChoice;
+      label: string;
+      disabled?: boolean;
+    }[] = [
+      ...choices
+        .filter((choice) => !choice.startsWith("list:"))
+        .map((choice) => ({
+          value: choice,
+          label: labels[choice],
+          disabled: choice === "object" && depth >= SCHEMA_MAX_DEPTH,
+        })),
+      ...choices
+        .filter((choice) => choice.startsWith("list:"))
+        .map((choice) => ({
+          value: choice,
+          label: `List of ${labels[choice].toLowerCase()}`,
+          disabled: choice === "list:object" && depth >= SCHEMA_MAX_DEPTH,
+        })),
+    ];
+    // A type the menu cannot offer (a choice read from JSON) still shows up.
+    if (!typeOptions.some((option) => option.value === field.type)) {
+      typeOptions.push({
+        value: field.type,
+        label: field.type.startsWith("list:")
+          ? `List of ${labels[field.type].toLowerCase()}`
+          : labels[field.type],
+      });
+    }
     const description = (
       <TextInput
         className="nodrag"
@@ -221,25 +252,11 @@ function FieldRows({
             value={field.type}
             disabled={disabled}
             xstyle={s.input}
-            options={[
-              ...choices
-                .filter((choice) => !choice.startsWith("list:"))
-                .map((choice) => ({
-                  value: choice,
-                  label: labels[choice],
-                  disabled: choice === "object" && depth >= SCHEMA_MAX_DEPTH,
-                })),
-              ...choices
-                .filter((choice) => choice.startsWith("list:"))
-                .map((choice) => ({
-                  value: choice,
-                  label: `List of ${labels[choice].toLowerCase()}`,
-                  disabled:
-                    choice === "list:object" && depth >= SCHEMA_MAX_DEPTH,
-                })),
-            ]}
+            options={typeOptions}
             onValueChange={(next) => {
-              const choice = choices.find((type) => type === next);
+              const choice = typeOptions.find(
+                (option) => option.value === next,
+              )?.value;
               if (choice)
                 dispatch({ type: "field-type", id: field.id, choice });
             }}
@@ -316,16 +333,16 @@ function FieldRows({
                 <MenuItem
                   onClick={() =>
                     dispatch({
-                      type: "field-description",
+                      type: "field-disclosure",
                       id: field.id,
+                      part: "description",
                       open: !field.descriptionOpen,
-                      ...(field.descriptionOpen ? { description: "" } : {}),
                     })
                   }
                 >
                   {field.descriptionOpen
-                    ? "Remove description"
-                    : "Add description"}
+                    ? "Hide description"
+                    : "Show description"}
                 </MenuItem>
                 <MenuItem danger onClick={remove}>
                   Delete field

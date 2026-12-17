@@ -112,4 +112,19 @@ describe("planSchemaBuilderConversion", () => {
       { path: "/properties/nullable", keyword: "nullable type" },
     ]);
   });
+
+  it("blocks a choice and a list of choices at their own paths", () => {
+    const result = plan({
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["person", "place"] },
+        tags: { type: "array", items: { type: "string", enum: ["x"] } },
+      },
+      required: ["kind", "tags"],
+    });
+    expect(result.blockers).toEqual([
+      { path: "/properties/kind", keyword: "enum" },
+      { path: "/properties/tags/items", keyword: "enum" },
+    ]);
+  });
 });
