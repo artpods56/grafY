@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { NodeRegistry } from "@/lib/api";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
-import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import type {
+  AuthoredGraphDocument,
+  GraphCommand,
+} from "../../authoring/graph-document";
 import type {
   ContextualCandidate,
   ContextualRouteChoice,
@@ -704,5 +707,246 @@ describe("useCanvasDiscovery", () => {
       heightCells: 10,
     };
     expect(skeletonFitsOnCanvas(landed, [blocker])).toBe(true);
+  });
+
+  // --- Make table under an extraction also copies the Answer format -----------
+
+  const extractData = artifactPortFixture({
+    name: "data",
+    direction: "output",
+    title: "Data",
+  });
+  const extractSpec = nodeSpecFixture({
+    operator_id: "extract.structured",
+    title: "Extract structured",
+    inputs: [
+      artifactPortFixture({ name: "text", direction: "input", title: "Text" }),
+      artifactPortFixture({
+        name: "json_schema",
+        direction: "input",
+        title: "Answer format",
+      }),
+    ],
+    outputs: [extractData],
+  });
+  const makeDataInput = artifactPortFixture({
+    name: "data",
+    direction: "input",
+    title: "Data",
+  });
+  const makeTableSpec = nodeSpecFixture({
+    operator_id: "table.from_structured",
+    title: "Make table",
+    inputs: [
+      makeDataInput,
+      artifactPortFixture({
+        name: "json_schema",
+        direction: "input",
+        title: "Answer format",
+      }),
+    ],
+    outputs: [
+      artifactPortFixture({
+        name: "table",
+        direction: "output",
+        title: "Table",
+      }),
+    ],
+  });
+  const makeTableChoice: ContextualRouteChoice = {
+    candidatePort: makeDataInput,
+    route: { kind: "exact", conversionPath: [] },
+    collectionMode: "direct",
+    usesInstancePlug: false,
+  };
+  const makeTableCandidate: ContextualCandidate = {
+    spec: makeTableSpec,
+    choices: [makeTableChoice],
+  };
+  const extractNode = {
+    id: "extract-1",
+    position: { x: 0, y: 0 },
+    data: createWorkflowNodeData(extractSpec),
+  };
+
+  function downstreamSession(): ContextualDiscoverySession {
+    return portSession({
+      sourceNodeId: "extract-1",
+      sourceEndpoint: {
+        kind: "port",
+        portName: "data",
+        direction: "output",
+        meta: {
+          portName: "data",
+          shape: "one",
+          direction: "output",
+          artifactTypeId: "scalar.text",
+          schemaVersion: 1,
+        },
+      },
+      direction: "downstream",
+    });
+  }
+
+  function makeTablePlacement(): DiscoveryPlacement {
+    const placed = placeOperatorAtPort({
+      data: createWorkflowNodeData(makeTableSpec),
+      registry,
+      portName: "data",
+      direction: "input",
+      drop: { x: 200, y: 100 },
+      punched: false,
+    });
+    if (!placed) throw new Error("Make table did not place");
+    return placed;
+  }
+
+  const formatEdge = {
+    id: "edge-format",
+    from_node: "builder-1",
+    from_port: "schema",
+    to_node: "extract-1",
+    to_port: "json_schema",
+    to_plug: null,
+    enabled: true,
+    collection_mode: "direct" as const,
+    projection: null,
+    conversion_path: [],
+  };
+  const formatOrigin = {
+    id: "origin-format",
+    to_node: "extract-1",
+    to_port: "json_schema",
+    to_plug: null,
+    collection_mode: "direct" as const,
+    conversion_path: [],
+    value: {
+      artifact_id: "artifact-format",
+      artifact_type: "json.schema",
+      schema_version: 1,
+      content_hash: null,
+    },
+  };
+
+  function confirmMakeTableDownstream(
+    documentWithFormat: AuthoredGraphDocument,
+  ) {
+    const applyAuthoringCommands =
+      vi.fn<(commands: readonly GraphCommand[]) => void>();
+    const props = input({
+      nodes: [extractNode],
+      nodesRef: { current: [extractNode] },
+      authoredDocumentRef: { current: documentWithFormat },
+      contextualDiscovery: downstreamSession(),
+      applyAuthoringCommands,
+    });
+    return { applyAuthoringCommands, props, placement: makeTablePlacement() };
+  }
+
+  it("adds Make table under an extraction and copies the format's edge in one batch", async () => {
+    const { applyAuthoringCommands, props, placement } =
+      confirmMakeTableDownstream({
+        ...document,
+        edges: [formatEdge],
+      });
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.confirmContextualDiscovery(
+      makeTableCandidate,
+      makeTableChoice,
+      placement,
+    );
+
+    expect(applyAuthoringCommands).toHaveBeenCalledTimes(1);
+    const commands = applyAuthoringCommands.mock.calls[0]?.[0] ?? [];
+    expect(commands.map((command) => command.kind)).toEqual([
+      "add_node",
+      "add_edge",
+      "add_edge",
+    ]);
+    const [node, dataEdge, formatCopy] = commands;
+    if (
+      node?.kind !== "add_node" ||
+      dataEdge?.kind !== "add_edge" ||
+      formatCopy?.kind !== "add_edge"
+    ) {
+      throw new Error("expected a node and two edges");
+    }
+    // The data wire goes where the drop pointed; the format copy is its own
+    // wire from the builder to the new card, with an id of its own.
+    expect(dataEdge.edge.to_node).toBe(node.node.id);
+    expect(dataEdge.edge.to_port).toBe("data");
+    expect(formatCopy.edge).toMatchObject({
+      from_node: "builder-1",
+      from_port: "schema",
+      to_node: node.node.id,
+      to_port: "json_schema",
+      to_plug: null,
+    });
+    expect(formatCopy.edge.id).not.toBe(formatEdge.id);
+    expect(props.closeContextualDiscovery).toHaveBeenCalledTimes(1);
+  });
+
+  it("copies a dropped format origin into the same batch", async () => {
+    const { applyAuthoringCommands, props, placement } =
+      confirmMakeTableDownstream({
+        ...document,
+        origins: [formatOrigin],
+      });
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.confirmContextualDiscovery(
+      makeTableCandidate,
+      makeTableChoice,
+      placement,
+    );
+
+    expect(applyAuthoringCommands).toHaveBeenCalledTimes(1);
+    const commands = applyAuthoringCommands.mock.calls[0]?.[0] ?? [];
+    expect(commands.map((command) => command.kind)).toEqual([
+      "add_node",
+      "add_edge",
+      "add_origin",
+    ]);
+    const originCopy = commands[2];
+    const newNode = commands[0];
+    if (originCopy?.kind !== "add_origin" || newNode?.kind !== "add_node") {
+      throw new Error("expected an origin copy");
+    }
+    expect(originCopy.origin).toMatchObject({
+      to_node: newNode.node.id,
+      to_port: "json_schema",
+      to_plug: null,
+      value: formatOrigin.value,
+    });
+    expect(originCopy.origin.id).not.toBe(formatOrigin.id);
+  });
+
+  it("connects only the data wire when the extraction has no format yet", async () => {
+    const { applyAuthoringCommands, props, placement } =
+      confirmMakeTableDownstream(document);
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.confirmContextualDiscovery(
+      makeTableCandidate,
+      makeTableChoice,
+      placement,
+    );
+
+    expect(applyAuthoringCommands).toHaveBeenCalledTimes(1);
+    const commands = applyAuthoringCommands.mock.calls[0]?.[0] ?? [];
+    expect(commands.map((command) => command.kind)).toEqual([
+      "add_node",
+      "add_edge",
+    ]);
   });
 });
