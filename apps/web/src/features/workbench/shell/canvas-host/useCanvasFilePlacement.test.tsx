@@ -1,0 +1,346 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+import type { PlacedLibraryItem } from "@/lib/api";
+
+import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../../artifacts/artifact-card";
+import type { ArtifactDropPayload } from "../../artifacts/artifact-drop";
+import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { renderHook } from "../../test/renderHook";
+import type { CanvasPlacementTarget } from "../initiatingGraphPlacement";
+import type { PendingFolderDropState } from "../session/shell-ui-reducer";
+import {
+  useCanvasFilePlacement,
+  type UseCanvasFilePlacementInput,
+} from "./useCanvasFilePlacement";
+
+const api = vi.hoisted(() => ({
+  uploadFile: vi.fn(),
+  saveUploadedArtifactToLibrary: vi.fn(),
+  listTree: vi.fn(),
+  createFolder: vi.fn(),
+  moveItems: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  uploadFile: api.uploadFile,
+  saveUploadedArtifactToLibrary: api.saveUploadedArtifactToLibrary,
+  libraryFoldersApi: {
+    listTree: api.listTree,
+    createFolder: api.createFolder,
+    moveItems: api.moveItems,
+  },
+}));
+
+const placedItem = (artifactId: string): PlacedLibraryItem =>
+  ({
+    artifact: {
+      artifact_id: artifactId,
+      artifact_type: "scalar.text",
+      schema_version: 1,
+      content_type: "text/plain",
+    },
+    folder_id: null,
+    name: `${artifactId}.txt`,
+    provenance: {},
+  }) as unknown as PlacedLibraryItem;
+
+const textValue = (artifactId: string) => ({
+  artifact_id: artifactId,
+  artifact_type: "scalar.text",
+  schema_version: 1,
+});
+
+const dropPayload = (artifactId: string): ArtifactDropPayload => ({
+  value: textValue(artifactId),
+  shape: "one",
+});
+
+const emptyDocument: AuthoredGraphDocument = {
+  name: "Graph",
+  nodes: [],
+  edges: [],
+  origins: [],
+  agents: [],
+};
+
+/** A supported node with one artifact input called "in". */
+function consumerNode(accepts: "scalar.text" | "scalar.number") {
+  const spec = nodeSpecFixture({
+    operator_id: "consume",
+    inputs: [
+      artifactPortFixture({
+        name: "in",
+        direction: "input",
+        artifact_type: { id: accepts, schema_version: 1 },
+      }),
+    ],
+  });
+  return {
+    id: "n1",
+    position: { x: 0, y: 0 },
+    data: createWorkflowNodeData(spec),
+  };
+}
+
+function harness(overrides: Partial<UseCanvasFilePlacementInput> = {}): {
+  input: UseCanvasFilePlacementInput;
+  canvasTargetRef: { current: CanvasPlacementTarget | null };
+  spies: {
+    requestAddFiles: ReturnType<typeof vi.fn>;
+    mutateCache: ReturnType<typeof vi.fn>;
+    setRunError: ReturnType<typeof vi.fn>;
+    setCanvasUpload: ReturnType<typeof vi.fn>;
+    applyAuthoringCommands: ReturnType<typeof vi.fn>;
+    addArtifactCards: ReturnType<typeof vi.fn>;
+    setPendingFolderDrop: ReturnType<typeof vi.fn>;
+  };
+} {
+  const canvasTargetRef = {
+    current: { kind: "draft", sessionId: "s1" } as CanvasPlacementTarget | null,
+  };
+  const spies = {
+    requestAddFiles: vi.fn(),
+    mutateCache: vi.fn().mockResolvedValue(undefined),
+    setRunError: vi.fn(),
+    setCanvasUpload: vi.fn(),
+    applyAuthoringCommands: vi.fn(),
+    addArtifactCards: vi.fn().mockReturnValue([]),
+    setPendingFolderDrop: vi.fn(),
+  };
+  const input: UseCanvasFilePlacementInput = {
+    workspaceId: "ws",
+    projectName: "Atlas",
+    registry: undefined,
+    localAuthoringEnabled: true,
+    localAuthoringEnabledRef: { current: true },
+    canvasTargetRef,
+    canEditProject: true,
+    nodesRef: { current: [] },
+    edgesRef: { current: [] },
+    authoredDocumentRef: { current: emptyDocument },
+    cellScene: null,
+    canvasSectionRef: { current: null },
+    screenToCanvasPoint: (point: { x: number; y: number }) => point,
+    pendingFolderDrop: null as PendingFolderDropState | null,
+    ...spies,
+    ...overrides,
+  };
+  return { input, canvasTargetRef, spies };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.listTree.mockResolvedValue({ folders: [] });
+  api.createFolder.mockResolvedValue({ folder_id: "folder-1" });
+});
+
+describe("useCanvasFilePlacement.addFilesFrom", () => {
+  it("asks the Add files dialog for several files and uploads one directly", async () => {
+    const { input, spies } = harness();
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    const first = new File(["a"], "a.txt", { type: "text/plain" });
+    const second = new File(["b"], "b.txt", { type: "text/plain" });
+
+    rendered.result.current.addFilesFrom(
+      {
+        entries: [
+          { file: first, path: "a.txt" },
+          { file: second, path: "b.txt" },
+        ],
+        fromFolder: false,
+      },
+      { x: 12, y: 20 },
+    );
+    expect(input.requestAddFiles).toHaveBeenCalledWith({
+      entries: [
+        { file: first, path: "a.txt" },
+        { file: second, path: "b.txt" },
+      ],
+      folderName: null,
+      point: { x: 12, y: 20 },
+    });
+    expect(api.uploadFile).not.toHaveBeenCalled();
+
+    api.uploadFile.mockResolvedValue({
+      artifact_id: "a1",
+      filename: "a.txt",
+    });
+    api.saveUploadedArtifactToLibrary.mockResolvedValue(placedItem("a1"));
+    await React.act(async () => {
+      rendered.result.current.addFilesFrom({
+        entries: [{ file: first, path: "a.txt" }],
+        fromFolder: false,
+      });
+    });
+
+    expect(input.requestAddFiles).toHaveBeenCalledTimes(1);
+    expect(api.uploadFile).toHaveBeenCalledWith("ws", first);
+    expect(api.saveUploadedArtifactToLibrary).toHaveBeenCalledWith("ws", {
+      artifact_id: "a1",
+      original_filename: "a.txt",
+    });
+    // The upload's card carries the uploaded artifact.
+    expect(input.addArtifactCards).toHaveBeenCalledTimes(1);
+    const [cards] = spies.addArtifactCards.mock.calls[0] as [
+      { value: { artifact_id?: string } }[],
+    ];
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.value).toMatchObject({ artifact_id: "a1" });
+    // Filed in the Project's folder (created when missing) and the tree refreshes.
+    expect(api.createFolder).toHaveBeenCalledWith({
+      workspaceId: "ws",
+      name: "Atlas",
+      parentId: null,
+    });
+    expect(api.moveItems).toHaveBeenCalledWith({
+      workspaceId: "ws",
+      artifactIds: ["a1"],
+      folderId: "folder-1",
+    });
+    expect(input.mutateCache).toHaveBeenCalledWith(["library-tree", "ws"]);
+    expect(input.setCanvasUpload).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("useCanvasFilePlacement.uploadFilesOntoCanvas", () => {
+  it("skips a canvas that changed mid-upload, clears progress, and reports failures", async () => {
+    const { input, canvasTargetRef } = harness();
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    const kept = new File(["a"], "kept.txt", { type: "text/plain" });
+    const lost = new File(["b"], "lost.txt", { type: "text/plain" });
+    api.uploadFile
+      .mockImplementationOnce(async () => {
+        // The person switches Graph while this upload is in flight.
+        canvasTargetRef.current = { kind: "draft", sessionId: "s2" };
+        return { artifact_id: "a1", filename: "kept.txt" };
+      })
+      .mockRejectedValueOnce(new Error("disk on fire"));
+    api.saveUploadedArtifactToLibrary.mockResolvedValue(placedItem("a1"));
+
+    await React.act(async () => {
+      await rendered.result.current.uploadFilesOntoCanvas([kept, lost]);
+    });
+
+    // The card the finished upload earned stays off the no-longer-initiating canvas.
+    expect(input.addArtifactCards).not.toHaveBeenCalled();
+    // The Library still got the artifact and its tree refresh.
+    expect(input.mutateCache).toHaveBeenCalledWith(["library-tree", "ws"]);
+    expect(input.setCanvasUpload).toHaveBeenLastCalledWith(null);
+    expect(input.setRunError).toHaveBeenCalledWith(
+      "Couldn't upload lost.txt (disk on fire).",
+    );
+  });
+
+  it("places nothing when authoring is off", async () => {
+    const { input } = harness({
+      localAuthoringEnabledRef: { current: false },
+    });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    await React.act(async () => {
+      await rendered.result.current.uploadFilesOntoCanvas([
+        new File(["a"], "a.txt", { type: "text/plain" }),
+      ]);
+    });
+    expect(api.uploadFile).not.toHaveBeenCalled();
+    expect(input.addArtifactCards).not.toHaveBeenCalled();
+  });
+});
+
+describe("useCanvasFilePlacement.placeFolderDropGroups", () => {
+  it("clears the pending drop and lays a chosen group on the canvas point", async () => {
+    const pending: PendingFolderDropState = {
+      drop: { folderName: "Field notes", groups: [], canPlaceAll: true },
+      destination: { kind: "canvas", point: { x: 40, y: 60 } },
+    };
+    const { input, spies } = harness({ pendingFolderDrop: pending });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+
+    rendered.result.current.placeFolderDropGroups([dropPayload("a1")]);
+
+    expect(input.setPendingFolderDrop).toHaveBeenCalledWith(null);
+    expect(input.addArtifactCards).toHaveBeenCalledTimes(1);
+    const [cards] = spies.addArtifactCards.mock.calls[0] as [
+      { value: { artifact_id?: string }; position: { x: number; y: number } }[],
+    ];
+    expect(cards?.[0]?.value).toMatchObject({ artifact_id: "a1" });
+    // Dropped, not button-placed: centred on the drop point, one card high.
+    expect(cards?.[0]?.position).toEqual({
+      x: 40 - DEFAULT_ARTIFACT_CARD_WIDTH / 2,
+      y: 36,
+    });
+  });
+
+  it("routes a single group to an input row and reports a refused type", async () => {
+    const node = consumerNode("scalar.number");
+    const pending: PendingFolderDropState = {
+      drop: { folderName: "Field notes", groups: [], canPlaceAll: false },
+      destination: {
+        kind: "input",
+        target: { nodeId: "n1", portName: "in", plugId: null },
+      },
+    };
+    const { input } = harness({
+      pendingFolderDrop: pending,
+      nodesRef: { current: [node] },
+    });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+
+    rendered.result.current.placeFolderDropGroups([dropPayload("a1")]);
+
+    expect(input.setPendingFolderDrop).toHaveBeenCalledWith(null);
+    // The text artifact reached the number input: placed nowhere, and said.
+    expect(input.addArtifactCards).not.toHaveBeenCalled();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(input.setRunError).toHaveBeenCalledWith(
+      expect.stringContaining("That input will not take"),
+    );
+  });
+});
+
+describe("useCanvasFilePlacement.placeArtifactOnInput", () => {
+  it("binds an accepted artifact to the input slot", async () => {
+    const node = consumerNode("scalar.text");
+    const { input, spies } = harness({ nodesRef: { current: [node] } });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+
+    rendered.result.current.placeArtifactOnInput(dropPayload("a1"), {
+      nodeId: "n1",
+      portName: "in",
+      plugId: null,
+    });
+
+    expect(input.applyAuthoringCommands).toHaveBeenCalledTimes(1);
+    const [commands] = spies.applyAuthoringCommands.mock.calls[0] as [
+      { kind: string; origin?: { to_node: string; to_port: string } }[],
+    ];
+    expect(commands).toMatchObject([
+      { kind: "add_origin", origin: { to_node: "n1", to_port: "in" } },
+    ]);
+    expect(input.setRunError).not.toHaveBeenCalled();
+  });
+
+  it("reports why an input refuses the dropped type", async () => {
+    const node = consumerNode("scalar.number");
+    const { input } = harness({ nodesRef: { current: [node] } });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+
+    rendered.result.current.placeArtifactOnInput(dropPayload("a1"), {
+      nodeId: "n1",
+      portName: "in",
+      plugId: null,
+    });
+
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(input.setRunError).toHaveBeenCalledWith(
+      expect.stringContaining(
+        ": the port refuses the type, or two conversions tie.",
+      ),
+    );
+  });
+});
