@@ -86,8 +86,52 @@ export type DecisionRefreshEffect = {
   readonly operationId: string;
   readonly projectId: string | null;
   readonly graphId: string | null;
+  readonly nodeId: string;
+  readonly artifactId: string;
+  readonly confirmedRoomEpoch: string | null;
+  readonly confirmedSequence: number | null;
   readonly nodeIds: readonly string[];
 };
+
+/**
+ * Re-validates a queued `runSelected` effect against the live environment right
+ * before launching a Run. Returns the current cheap downstream targets when the
+ * effect is still valid, or null if the Graph, queue, epoch, artifact, or
+ * cheapness changed between reducer transition and effect execution.
+ */
+export function resolveLiveDecisionRefreshTargets(
+  effect: DecisionRefreshEffect,
+  env: DecisionRefreshEnvironment,
+): readonly string[] | null {
+  if (
+    effect.projectId !== env.projectId ||
+    effect.graphId !== env.graphId ||
+    effect.nodeId !== env.activeQueueNodeId ||
+    !env.downstreamAllCheap ||
+    env.downstreamTargets.length === 0 ||
+    env.hasPendingCommands ||
+    !env.canRunSavedGraph ||
+    env.running
+  ) {
+    return null;
+  }
+  if (
+    effect.confirmedRoomEpoch !== null &&
+    env.headRoomEpoch !== effect.confirmedRoomEpoch
+  ) {
+    return null;
+  }
+  if (
+    effect.confirmedSequence !== null &&
+    (env.headSequence === null || env.headSequence < effect.confirmedSequence)
+  ) {
+    return null;
+  }
+  if (env.headDecisionsArtifactId !== effect.artifactId) {
+    return null;
+  }
+  return [...env.downstreamTargets];
+}
 
 /**
  * Re-check an armed request against the environment: invalidate it when it no
@@ -130,6 +174,10 @@ function evaluateWaiting(
     operationId: pending.operationId,
     projectId: pending.projectId,
     graphId: pending.graphId,
+    nodeId: pending.nodeId,
+    artifactId: pending.artifactId,
+    confirmedRoomEpoch: pending.confirmedRoomEpoch,
+    confirmedSequence: pending.confirmedSequence,
     nodeIds: [...env.downstreamTargets],
   });
   return INITIAL_DECISION_REFRESH_STATE;

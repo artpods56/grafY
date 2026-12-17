@@ -11,6 +11,7 @@ import { DECISION_DECISIONS_PORT } from "../stage/stage-sources";
 import {
   decisionRefreshReducer,
   INITIAL_DECISION_REFRESH_STATE,
+  resolveLiveDecisionRefreshTargets,
   type DecisionRefreshEffect,
   type DecisionRefreshEnvironment,
 } from "./decision-refresh-reducer";
@@ -52,7 +53,7 @@ export interface UseDecisionRefreshInput {
   readonly running: boolean;
   readonly downstreamAllCheap: boolean;
   readonly downstreamTargets: readonly string[];
-  readonly runSelected: (nodeIds: readonly string[]) => void;
+  readonly runSelected: (nodeIds: readonly string[]) => void | Promise<unknown>;
 }
 
 export interface DecisionRefreshController {
@@ -100,6 +101,19 @@ export function useDecisionRefresh(
     [activeQueueNodeId, graphId, head, localDecisionsArtifactId, projectId],
   );
 
+  // Reserve the Run synchronously from launch start until `runSelected` settles
+  // so rapid back-to-back saves cannot start overlapping Runs while `startRun`
+  // is still in flight.
+  const [launchInFlight, setLaunchInFlight] = React.useState(false);
+  const launchInFlightRef = React.useRef(false);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const env = React.useMemo<DecisionRefreshEnvironment>(
     () => ({
       projectId,
@@ -111,7 +125,7 @@ export function useDecisionRefresh(
       headDecisionsArtifactId,
       hasPendingCommands,
       canRunSavedGraph,
-      running,
+      running: running || launchInFlight,
       downstreamAllCheap,
       downstreamTargets,
     }),
@@ -125,6 +139,7 @@ export function useDecisionRefresh(
       head?.collaboration_sequence,
       head?.room_epoch,
       headDecisionsArtifactId,
+      launchInFlight,
       projectId,
       running,
     ],
@@ -136,9 +151,27 @@ export function useDecisionRefresh(
   });
 
   const runEffect = React.useCallback((effect: DecisionRefreshEffect) => {
-    if (effect.kind === "runSelected") {
-      liveRef.current.runSelected(effect.nodeIds);
+    if (effect.kind !== "runSelected") return;
+    if (launchInFlightRef.current) return;
+    const live = liveRef.current;
+    const liveTargets = resolveLiveDecisionRefreshTargets(effect, live.env);
+    if (!liveTargets) return;
+    launchInFlightRef.current = true;
+    setLaunchInFlight(true);
+    let launched: void | Promise<unknown>;
+    try {
+      launched = live.runSelected(liveTargets);
+    } catch {
+      launchInFlightRef.current = false;
+      if (mountedRef.current) setLaunchInFlight(false);
+      return;
     }
+    void Promise.resolve(launched)
+      .catch(() => {})
+      .finally(() => {
+        launchInFlightRef.current = false;
+        if (mountedRef.current) setLaunchInFlight(false);
+      });
   }, []);
 
   const [, dispatch] = useEffectReducer(

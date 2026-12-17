@@ -91,11 +91,15 @@ function publish(id: string, decisions: Record<string, RecordDecision>) {
 interface HarnessProps {
   decisionsId: string | null;
   originId?: string;
+  graphId?: string | null;
+  onSaved?: () => void;
 }
 
 function SessionProbe({
   decisionsId,
   originId = "origin-1",
+  graphId = "graph-1",
+  onSaved,
   onSession,
   commitCommands,
 }: HarnessProps & {
@@ -104,6 +108,8 @@ function SessionProbe({
 }) {
   const session = useDecisionQueueSession({
     workspaceId: "ws",
+    projectId: "proj-1",
+    graphId,
     nodeId: "step-1",
     nodeConfig: {
       key_column: "seat_id",
@@ -118,6 +124,7 @@ function SessionProbe({
     canEdit: true,
     actorName: "Ada",
     commitCommands,
+    onSaved,
   });
   onSession(session);
   return null;
@@ -670,6 +677,190 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().decidedPins).toEqual([
       { key: "b", lon: 31, lat: 32, status: "manual_pin", label: "Beta" },
     ]);
+  });
+
+  it("drops an in-flight upload when the queue unmounts or returns via A -> B -> A", async () => {
+    let resolveUpload!: (created: {
+      artifact_id: string;
+      artifact_type: string;
+      schema_version: number;
+      content_hash: string;
+      created_at: string;
+      derived_from_artifact_id: string | null;
+    }) => void;
+    const onSaved = vi.fn();
+    const harness = await mount({
+      decisionsId: null,
+      graphId: "graph-a",
+      onSaved,
+    });
+    api.createArtifact.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    let savePromise!: Promise<void>;
+    await React.act(async () => {
+      savePromise = harness.session().saveAll();
+    });
+
+    // Bounce A -> B -> A while upload is still in flight.
+    harness.render({ decisionsId: null, graphId: "graph-b", onSaved });
+    harness.render({ decisionsId: null, graphId: "graph-a", onSaved });
+
+    await React.act(async () => {
+      resolveUpload({
+        artifact_id: "art-stale",
+        artifact_type: "table.data",
+        schema_version: 1,
+        content_hash: "h",
+        created_at: "2026-12-09T00:00:00.000Z",
+        derived_from_artifact_id: null,
+      });
+      await savePromise;
+    });
+    expect(harness.commitCommands).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+
+    // Also verify unmount mid-upload never commits or calls onSaved.
+    let resolveUnmountUpload!: typeof resolveUpload;
+    api.createArtifact.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUnmountUpload = resolve;
+        }),
+    );
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    let unmountSave!: Promise<void>;
+    await React.act(async () => {
+      unmountSave = harness.session().saveAll();
+    });
+    await React.act(async () => {
+      root?.unmount();
+      root = null;
+    });
+    await React.act(async () => {
+      resolveUnmountUpload({
+        artifact_id: "art-unmounted",
+        artifact_type: "table.data",
+        schema_version: 1,
+        content_hash: "h",
+        created_at: "2026-12-09T00:00:00.000Z",
+        derived_from_artifact_id: null,
+      });
+      await unmountSave;
+    });
+    expect(harness.commitCommands).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("preserves unsaved drafts when an optimistic commit is rejected and rolls back", async () => {
+    publish("dec-0", {});
+    const harness = await mount({ decisionsId: "dec-0" });
+
+    let rejectCommit!: (error: Error) => void;
+    let markCommitEntered!: () => void;
+    const commitEntered = new Promise<void>((resolve) => {
+      markCommitEntered = resolve;
+    });
+    harness.commitCommands.mockImplementationOnce(() => {
+      // Simulate optimistic origin arriving with our uploaded artifact before
+      // the server rejects and rolls back to dec-0.
+      publish("art-new", {
+        a: decision("a", { basedOnHash: hashA, lon: 10, lat: 20 }),
+      });
+      harness.render({ decisionsId: "art-new" });
+      return new Promise<void>((_resolve, reject) => {
+        rejectCommit = reject;
+        markCommitEntered();
+      });
+    });
+
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    expect(harness.session().dirtyCount).toBe(1);
+
+    let savePromise!: Promise<void>;
+    await React.act(async () => {
+      savePromise = harness.session().saveAll();
+      await commitEntered;
+    });
+
+    // Wait for SWR to settle art-new (if it ever tried to hydrate, it would
+    // have polluted committed state before rollback).
+    await settle(() => true);
+
+    // Server rejects and reconciliation rolls the origin back to dec-0.
+    await React.act(async () => {
+      rejectCommit(new Error("conflict"));
+      harness.render({ decisionsId: "dec-0" });
+      await savePromise;
+    });
+
+    expect(harness.session().dirtyCount).toBe(1);
+    expect(harness.session().conflict).toBeNull();
+    expect(harness.session().saveError).toBe("conflict");
+  });
+
+  it("aborts before commitCommands when a collaborator updates the decisions origin during upload", async () => {
+    publish("dec-0", {});
+    const harness = await mount({ decisionsId: "dec-0" });
+    let resolveUpload!: (created: {
+      artifact_id: string;
+      artifact_type: string;
+      schema_version: number;
+      content_hash: string;
+      created_at: string;
+      derived_from_artifact_id: string | null;
+    }) => void;
+    api.createArtifact.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    let savePromise!: Promise<void>;
+    await React.act(async () => {
+      savePromise = harness.session().saveAll();
+    });
+
+    // Peer saves dec-peer while our table is still uploading.
+    publish("dec-peer", {
+      b: decision("b", {
+        basedOnHash: computeRowSnapshotHash([rowB]),
+        lon: 30,
+        lat: 40,
+      }),
+    });
+    harness.render({ decisionsId: "dec-peer" });
+
+    await React.act(async () => {
+      resolveUpload({
+        artifact_id: "art-stale-base",
+        artifact_type: "table.data",
+        schema_version: 1,
+        content_hash: "h",
+        created_at: "2026-12-09T00:00:00.000Z",
+        derived_from_artifact_id: "dec-0",
+      });
+      await savePromise;
+    });
+
+    expect(harness.commitCommands).not.toHaveBeenCalled();
+    expect(harness.session().dirtyCount).toBe(1);
+    expect(harness.session().saveError).toContain("collaborator");
   });
 });
 

@@ -7,8 +7,8 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import type { RunInstanceFacts } from "./run-button-model";
 import type { SavedCause } from "./run-freshness-model";
 import {
+  createSavedFreshnessState,
   savedFreshnessReducer,
-  type SavedFreshnessState,
 } from "./saved-freshness-reducer";
 
 export interface UseSavedFreshnessInput {
@@ -36,9 +36,14 @@ export function useSavedFreshness({
   graphId,
   states,
 }: UseSavedFreshnessInput): SavedFreshnessController {
+  const statesRef = React.useRef(states);
+  React.useLayoutEffect(() => {
+    statesRef.current = states;
+  });
+
   const [state, dispatch] = useEffectReducer(
     savedFreshnessReducer,
-    (): SavedFreshnessState => ({ graphId, saved: new Map() }),
+    () => createSavedFreshnessState(graphId),
     NOOP_EFFECT,
   );
 
@@ -61,6 +66,7 @@ export function useSavedFreshness({
         graphId: savedGraphId,
         cause,
         nodeIds,
+        states: statesRef.current,
       });
     },
     [dispatch],

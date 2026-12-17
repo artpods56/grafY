@@ -229,6 +229,7 @@ interface QueueUi {
 interface QueueSession {
   readonly scope: string;
   readonly seenRemoteId: string | null | undefined;
+  readonly ownOptimisticArtifactIds: readonly string[];
   readonly edit: SharedEditState;
 }
 
@@ -272,6 +273,7 @@ function initialSession(scope: string): QueueSession {
   return {
     scope,
     seenRemoteId: undefined,
+    ownOptimisticArtifactIds: [],
     edit: INITIAL_SHARED_EDIT_STATE,
   };
 }
@@ -283,6 +285,12 @@ function applyRemote(
 ): QueueSession {
   const scoped = session.scope === scope ? session : initialSession(scope);
   if (!remote.ready || scoped.seenRemoteId === remote.id) return scoped;
+  if (
+    remote.id !== null &&
+    scoped.ownOptimisticArtifactIds.includes(remote.id)
+  ) {
+    return scoped;
+  }
   const edit = reduceSharedEdit(
     scoped.edit,
     {
@@ -292,7 +300,12 @@ function applyRemote(
     },
     () => {},
   );
-  return { scope, seenRemoteId: remote.id, edit };
+  return {
+    scope,
+    seenRemoteId: remote.id,
+    ownOptimisticArtifactIds: scoped.ownOptimisticArtifactIds,
+    edit,
+  };
 }
 
 function errorText(error: unknown): string | null {
@@ -554,6 +567,47 @@ export function useDecisionQueueSession(
     return buildDecisionQueueRows(tableRef.current, configRef.current, state);
   }, []);
 
+  const sessionTokenRef = React.useRef(1);
+  const mountedRef = React.useRef(true);
+  React.useLayoutEffect(() => {
+    sessionTokenRef.current += 1;
+  }, [scope]);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      sessionTokenRef.current += 1;
+    };
+  }, []);
+
+  const registerOwnOptimisticArtifact = React.useCallback(
+    (artifactId: string) => {
+      const current = sessionRef.current;
+      if (current.ownOptimisticArtifactIds.includes(artifactId)) return;
+      const next: QueueSession = {
+        ...current,
+        ownOptimisticArtifactIds: [
+          ...current.ownOptimisticArtifactIds,
+          artifactId,
+        ],
+      };
+      sessionRef.current = next;
+      setSession((prev) =>
+        prev.scope !== current.scope ||
+        prev.ownOptimisticArtifactIds.includes(artifactId)
+          ? prev
+          : {
+              ...prev,
+              ownOptimisticArtifactIds: [
+                ...prev.ownOptimisticArtifactIds,
+                artifactId,
+              ],
+            },
+      );
+    },
+    [],
+  );
+
   const dispatch = React.useCallback(
     (action: SharedEditAction): Promise<void> => {
       const host = hostRef.current;
@@ -572,19 +626,35 @@ export function useDecisionQueueSession(
       const editNext = reduceSharedEdit(current.edit, action, (effect) => {
         effects.push(effect);
       });
-      const next: QueueSession = { ...current, edit: editNext };
+      const next: QueueSession =
+        action.type === "commit_succeeded"
+          ? {
+              ...current,
+              seenRemoteId: action.artifactId,
+              ownOptimisticArtifactIds: current.ownOptimisticArtifactIds.filter(
+                (id) => id !== action.artifactId,
+              ),
+              edit: editNext,
+            }
+          : { ...current, edit: editNext };
       sessionRef.current = next;
       setSession(next);
       if (effects.length === 0) return Promise.resolve();
+      const saveToken = sessionTokenRef.current;
       return persistEffects(
         effects,
         dirty,
         host,
-        () => hostRef.current.scope === host.scope,
+        () => hostRef.current,
+        () =>
+          mountedRef.current &&
+          sessionTokenRef.current === saveToken &&
+          hostRef.current.scope === host.scope,
+        registerOwnOptimisticArtifact,
         (followUp) => dispatchRef.current(followUp),
       );
     },
-    [],
+    [registerOwnOptimisticArtifact],
   );
 
   React.useLayoutEffect(() => {
@@ -1011,12 +1081,22 @@ async function persistEffects(
   effects: readonly SharedEditEffect[],
   dirtyKeys: ReadonlySet<string>,
   host: SessionHost,
-  isScopeCurrent: () => boolean,
+  getLiveHost: () => SessionHost,
+  isSessionCurrent: () => boolean,
+  registerOwnOptimisticArtifact: (artifactId: string) => void,
   followUp: (action: SharedEditAction) => Promise<void>,
 ): Promise<void> {
   for (const effect of effects) {
     if (effect.kind !== "persist_decisions_table") continue;
-    await persistDecisions(effect, dirtyKeys, host, isScopeCurrent, followUp);
+    await persistDecisions(
+      effect,
+      dirtyKeys,
+      host,
+      getLiveHost,
+      isSessionCurrent,
+      registerOwnOptimisticArtifact,
+      followUp,
+    );
   }
 }
 
@@ -1024,9 +1104,14 @@ async function persistDecisions(
   effect: SharedEditEffect & { kind: "persist_decisions_table" },
   dirtyKeys: ReadonlySet<string>,
   host: SessionHost,
-  isScopeCurrent: () => boolean,
+  getLiveHost: () => SessionHost,
+  isSessionCurrent: () => boolean,
+  registerOwnOptimisticArtifact: (artifactId: string) => void,
   followUp: (action: SharedEditAction) => Promise<void>,
 ): Promise<void> {
+  const baseOriginId = host.decisionsOrigin?.id ?? null;
+  const baseRemoteArtifactId =
+    host.decisionsOrigin?.artifactRef?.artifact_id ?? null;
   try {
     const stamped = stampDecisions(
       effect.decisions,
@@ -1040,23 +1125,42 @@ async function persistDecisions(
       payload: payloadRecord(stamped),
       derived_from_artifact_id: effect.derivedFromArtifactId,
     });
-    if (!isScopeCurrent()) return;
+    if (!isSessionCurrent()) return;
+    const liveHost = getLiveHost();
+    const liveOriginId = liveHost.decisionsOrigin?.id ?? null;
+    const liveRemoteArtifactId =
+      liveHost.decisionsOrigin?.artifactRef?.artifact_id ?? null;
+    if (
+      liveOriginId !== baseOriginId ||
+      liveRemoteArtifactId !== baseRemoteArtifactId
+    ) {
+      await followUp({
+        type: "commit_failed",
+        message:
+          "Another collaborator updated these decisions while saving. Review the latest changes and save again.",
+      });
+      return;
+    }
     const artifactRef = createdArtifactToRef(created);
     const commands = buildDecisionOriginCommands(
-      host.nodeId,
-      host.decisionsOrigin,
+      liveHost.nodeId,
+      liveHost.decisionsOrigin,
       artifactRef,
     );
-    const commitResult = await host.commitCommands(commands);
-    if (!isScopeCurrent()) return;
-    host.onSaved?.(artifactRef, commitResult ?? undefined);
+    // Exclude our own optimistic origin from remote hydration while awaiting
+    // server confirmation (and on rejection before rollback settles) so a
+    // failed commit cannot self-hydrate and then erase unsaved drafts.
+    registerOwnOptimisticArtifact(created.artifact_id);
+    const commitResult = await liveHost.commitCommands(commands);
+    if (!isSessionCurrent()) return;
+    liveHost.onSaved?.(artifactRef, commitResult ?? undefined);
     await followUp({
       type: "commit_succeeded",
       artifactId: created.artifact_id,
       saved: stamped,
     });
   } catch (error) {
-    if (!isScopeCurrent()) return;
+    if (!isSessionCurrent()) return;
     const message =
       error instanceof Error && error.message
         ? error.message

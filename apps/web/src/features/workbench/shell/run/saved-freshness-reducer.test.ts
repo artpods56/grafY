@@ -8,6 +8,7 @@ import {
 
 import type { RunInstanceFacts } from "./run-button-model";
 import {
+  createSavedFreshnessState,
   INITIAL_SAVED_FRESHNESS_STATE,
   savedFreshnessReducer,
   type SavedFreshnessAction,
@@ -17,15 +18,27 @@ import {
 const reducer: EffectReducer<SavedFreshnessState, SavedFreshnessAction, never> =
   savedFreshnessReducer;
 
-function facts(state: RunInstanceFacts["state"]): RunInstanceFacts {
-  return { state, lastResultFingerprint: "r" };
+function facts(
+  state: RunInstanceFacts["state"],
+  lastResultFingerprint: string | null = "r",
+): RunInstanceFacts {
+  return { state, lastResultFingerprint };
 }
 
 function saved(
   graphId: string | null,
   entries: readonly (readonly [string, "decisions" | "corrections"])[],
 ): SavedFreshnessState {
-  return { graphId, saved: new Map(entries) };
+  return {
+    graphId,
+    saved: new Map(entries),
+    entries: new Map(
+      entries.map(([id, cause]) => [
+        id,
+        { cause, seenStale: false, baselineFingerprint: null },
+      ]),
+    ),
+  };
 }
 
 function step(
@@ -42,7 +55,7 @@ describe("savedFreshnessReducer", () => {
       INITIAL_SAVED_FRESHNESS_STATE,
       { kind: "graphChanged", graphId: "g1" },
     );
-    expect(state).toEqual({ graphId: "g1", saved: new Map() });
+    expect(state).toEqual(createSavedFreshnessState("g1"));
     expect(effects).toEqual([]);
   });
 
@@ -60,17 +73,26 @@ describe("savedFreshnessReducer", () => {
     ]);
   });
 
-  it("adopts the graph id when state has none", () => {
+  it("drops late saves for a named graph when the active graphId is null", () => {
     const { state } = step(INITIAL_SAVED_FRESHNESS_STATE, {
       kind: "saveConfirmed",
       graphId: "g1",
       cause: "corrections",
       nodeIds: ["a"],
     });
-    expect(state).toEqual({
-      graphId: "g1",
-      saved: new Map([["a", "corrections"]]),
+    expect(state).toBe(INITIAL_SAVED_FRESHNESS_STATE);
+    expect(state.saved.size).toBe(0);
+  });
+
+  it("accepts a draft save when both active and confirmed graphId are null", () => {
+    const { state } = step(INITIAL_SAVED_FRESHNESS_STATE, {
+      kind: "saveConfirmed",
+      graphId: null,
+      cause: "decisions",
+      nodeIds: ["a"],
     });
+    expect(state.graphId).toBeNull();
+    expect(state.saved.get("a")).toBe("decisions");
   });
 
   it("the latest save wins: decisions overwrite corrections and vice versa", () => {
@@ -121,6 +143,59 @@ describe("savedFreshnessReducer", () => {
     expect(state.graphId).toBe("g1");
   });
 
+  it("retires a saved cause when a step moves directly from stale to fresh (reconnect/batch)", () => {
+    const { state: afterSave } = step(createSavedFreshnessState("g1"), {
+      kind: "saveConfirmed",
+      graphId: "g1",
+      cause: "decisions",
+      nodeIds: ["a"],
+      states: { a: facts("fresh", "fp-1") },
+    });
+    expect(afterSave.saved.get("a")).toBe("decisions");
+
+    const { state: afterStale } = step(afterSave, {
+      kind: "executionChanged",
+      states: { a: facts("stale", "fp-1") },
+    });
+    expect(afterStale.saved.get("a")).toBe("decisions");
+
+    // Reconnect / batched room update jumps directly from stale to fresh without
+    // showing running/queued.
+    const { state: afterFresh } = step(afterStale, {
+      kind: "executionChanged",
+      states: { a: facts("fresh", "fp-2") },
+    });
+    expect(afterFresh.saved.size).toBe(0);
+
+    // A later unrelated stale transition must not inherit the old decisions cause.
+    const { state: afterUnrelatedStale } = step(afterFresh, {
+      kind: "executionChanged",
+      states: { a: facts("stale", "fp-2") },
+    });
+    expect(afterUnrelatedStale.saved.size).toBe(0);
+  });
+
+  it("retires a saved cause when a fresh step recomputes directly to a new fingerprint", () => {
+    const { state: afterSave } = step(createSavedFreshnessState("g1"), {
+      kind: "saveConfirmed",
+      graphId: "g1",
+      cause: "decisions",
+      nodeIds: ["a"],
+      states: { a: facts("fresh", "fp-1") },
+    });
+    const { state: sameFp } = step(afterSave, {
+      kind: "executionChanged",
+      states: { a: facts("fresh", "fp-1") },
+    });
+    expect(sameFp).toBe(afterSave);
+
+    const { state: newFp } = step(sameFp, {
+      kind: "executionChanged",
+      states: { a: facts("fresh", "fp-2") },
+    });
+    expect(newFp.saved.size).toBe(0);
+  });
+
   it("keeps saved steps whose instance facts have not arrived", () => {
     const start = saved("g1", [["a", "decisions"]]);
     const { state } = step(start, { kind: "executionChanged", states: {} });
@@ -130,7 +205,7 @@ describe("savedFreshnessReducer", () => {
   it("switching graphs clears the saved map and re-scopes", () => {
     const start = saved("g1", [["a", "decisions"]]);
     const { state } = step(start, { kind: "graphChanged", graphId: "g2" });
-    expect(state).toEqual({ graphId: "g2", saved: new Map() });
+    expect(state).toEqual(createSavedFreshnessState("g2"));
   });
 
   it("ignores a late saveConfirmed for a graph the person left", () => {
@@ -160,7 +235,13 @@ describe("savedFreshnessReducer", () => {
   });
 
   it("is referentially stable on every no-op", () => {
-    const start = saved("g1", [["a", "decisions"]]);
+    const start = step(createSavedFreshnessState("g1"), {
+      kind: "saveConfirmed",
+      graphId: "g1",
+      cause: "decisions",
+      nodeIds: ["a"],
+      states: { a: facts("stale") },
+    }).state;
     const noop = step(
       start,
       { kind: "graphChanged", graphId: "g1" },

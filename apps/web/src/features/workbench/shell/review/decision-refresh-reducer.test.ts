@@ -8,6 +8,7 @@ import {
 import {
   INITIAL_DECISION_REFRESH_STATE,
   decisionRefreshReducer,
+  resolveLiveDecisionRefreshTargets,
   type DecisionRefreshAction,
   type DecisionRefreshEffect,
   type DecisionRefreshEnvironment,
@@ -69,12 +70,20 @@ function run(
   return runEffectSequence(decisionRefreshReducer, state, actions);
 }
 
-const effect = (nodeIds: readonly string[]): DecisionRefreshEffect => ({
+const effect = (
+  nodeIds: readonly string[],
+  overrides: Partial<DecisionRefreshEffect> = {},
+): DecisionRefreshEffect => ({
   kind: "runSelected",
   operationId: "op-1",
   projectId: "p1",
   graphId: "g1",
+  nodeId: "n1",
+  artifactId: "art-1",
+  confirmedRoomEpoch: "epoch-1",
+  confirmedSequence: 10,
   nodeIds,
+  ...overrides,
 });
 
 describe("decisionRefreshReducer", () => {
@@ -93,7 +102,12 @@ describe("decisionRefreshReducer", () => {
         env: { headRoomEpoch: null, headSequence: null },
       }),
     );
-    expect(effects).toEqual([effect(["b", "c"])]);
+    expect(effects).toEqual([
+      effect(["b", "c"], {
+        confirmedRoomEpoch: null,
+        confirmedSequence: null,
+      }),
+    ]);
   });
 
   it("waits while the room still has pending commands", () => {
@@ -143,7 +157,9 @@ describe("decisionRefreshReducer", () => {
       kind: "environmentChanged",
       env: env({ headSequence: 12 }),
     });
-    expect(fired.effects).toEqual([effect(["b", "c"])]);
+    expect(fired.effects).toEqual([
+      effect(["b", "c"], { confirmedSequence: 12 }),
+    ]);
   });
 
   it("waits until the head carries the committed decisions artifact", () => {
@@ -290,13 +306,7 @@ describe("decisionRefreshReducer", () => {
     ).state;
     const replaced = run(first, confirmed({ operationId: "op-2" }));
     expect(replaced.effects).toEqual([
-      {
-        kind: "runSelected",
-        operationId: "op-2",
-        projectId: "p1",
-        graphId: "g1",
-        nodeIds: ["b", "c"],
-      },
+      effect(["b", "c"], { operationId: "op-2" }),
     ]);
     expect(replaced.state).toEqual(INITIAL_DECISION_REFRESH_STATE);
   });
@@ -366,5 +376,31 @@ describe("decisionRefreshReducer", () => {
       graphId: "g2",
     });
     expect(movedScope.state).toEqual(INITIAL_DECISION_REFRESH_STATE);
+  });
+
+  it("resolveLiveDecisionRefreshTargets re-validates effect identity and returns live targets", () => {
+    const queued = effect(["b", "c"]);
+    expect(
+      resolveLiveDecisionRefreshTargets(
+        queued,
+        env({ downstreamTargets: ["b", "d"] }),
+      ),
+    ).toEqual(["b", "d"]);
+
+    for (const stale of [
+      env({ graphId: "g2" }),
+      env({ projectId: "p2" }),
+      env({ activeQueueNodeId: "n2" }),
+      env({ headRoomEpoch: "epoch-2" }),
+      env({ headSequence: 9 }),
+      env({ headDecisionsArtifactId: "art-other" }),
+      env({ downstreamAllCheap: false }),
+      env({ downstreamTargets: [] }),
+      env({ hasPendingCommands: true }),
+      env({ running: true }),
+      env({ canRunSavedGraph: false }),
+    ]) {
+      expect(resolveLiveDecisionRefreshTargets(queued, stale)).toBeNull();
+    }
   });
 });

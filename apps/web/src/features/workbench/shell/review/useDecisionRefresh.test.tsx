@@ -207,6 +207,126 @@ describe("useDecisionRefresh", () => {
     expect(runSelected).not.toHaveBeenCalled();
     await hook.unmount();
   });
+
+  it("drops a queued refresh when the active graph changes before effect flush", async () => {
+    const runSelected = vi.fn();
+    const initial = baseInput({
+      runSelected,
+      head: makeHead({
+        roomEpoch: "epoch-1",
+        sequence: 5,
+        decisionsArtifactId: "art-new",
+      }),
+    });
+    const hook = await renderHook(useDecisionRefresh, initial);
+
+    // Queue a ready commit in graph g1 and switch to graph g2 in the same act
+    // before effects flush: runSelected must not fire against g2.
+    await act(async () => {
+      hook.result.current.onCommitConfirmed({
+        projectId: "p1",
+        nodeId: "n1",
+        artifactId: "art-new",
+        targets: ["leaf-1"],
+        commit: {
+          kind: "confirmed",
+          graphId: "g1",
+          commandId: "cmd-1",
+          roomEpoch: "epoch-1",
+          sequence: 5,
+          headSequence: 5,
+        },
+      });
+      await hook.rerender({
+        ...initial,
+        graphId: "g2",
+        head: makeHead({
+          graphId: "g2",
+          roomEpoch: "epoch-1",
+          sequence: 5,
+          decisionsArtifactId: "art-new",
+        }),
+        downstreamTargets: ["leaf-g2"],
+      });
+    });
+
+    expect(runSelected).not.toHaveBeenCalled();
+    await hook.unmount();
+  });
+
+  it("serializes rapid back-to-back saves while a Run launch is still in flight", async () => {
+    let resolveFirstLaunch!: () => void;
+    const firstLaunch = new Promise<void>((resolve) => {
+      resolveFirstLaunch = resolve;
+    });
+    const runSelected = vi
+      .fn<(nodeIds: readonly string[]) => Promise<void>>()
+      .mockImplementationOnce(() => firstLaunch)
+      .mockResolvedValue(undefined);
+
+    const initial = baseInput({
+      runSelected,
+      head: makeHead({
+        roomEpoch: "epoch-1",
+        sequence: 5,
+        decisionsArtifactId: "art-1",
+      }),
+    });
+    const hook = await renderHook(useDecisionRefresh, initial);
+
+    act(() => {
+      hook.result.current.onCommitConfirmed({
+        projectId: "p1",
+        nodeId: "n1",
+        artifactId: "art-1",
+        targets: ["leaf-1"],
+        commit: {
+          kind: "confirmed",
+          graphId: "g1",
+          commandId: "cmd-1",
+          roomEpoch: "epoch-1",
+          sequence: 5,
+          headSequence: 5,
+        },
+      });
+    });
+    expect(runSelected).toHaveBeenCalledTimes(1);
+
+    // A second save lands while startRun() for the first is still pending.
+    await hook.rerender({
+      ...initial,
+      head: makeHead({
+        roomEpoch: "epoch-1",
+        sequence: 6,
+        decisionsArtifactId: "art-2",
+      }),
+    });
+    act(() => {
+      hook.result.current.onCommitConfirmed({
+        projectId: "p1",
+        nodeId: "n1",
+        artifactId: "art-2",
+        targets: ["leaf-1"],
+        commit: {
+          kind: "confirmed",
+          graphId: "g1",
+          commandId: "cmd-2",
+          roomEpoch: "epoch-1",
+          sequence: 6,
+          headSequence: 6,
+        },
+      });
+    });
+    // Must not start an overlapping Run while the first launch is still pending.
+    expect(runSelected).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFirstLaunch();
+      await Promise.resolve();
+    });
+    expect(runSelected).toHaveBeenCalledTimes(2);
+    await hook.unmount();
+  });
 });
 
 describe("useSavedFreshness", () => {

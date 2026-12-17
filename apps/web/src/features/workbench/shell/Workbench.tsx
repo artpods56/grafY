@@ -3145,6 +3145,21 @@ function WorkbenchBody({
     () => decisionDownstream?.leafTargetIds ?? [],
     [decisionDownstream],
   );
+  const openGraphIdRef = React.useRef(openGraphId);
+  React.useLayoutEffect(() => {
+    openGraphIdRef.current = openGraphId;
+  });
+  const commitDecisionCommands = React.useCallback(
+    (commands: Parameters<typeof commitAuthoringCommands>[0]) => {
+      if (openGraphIdRef.current !== openGraphId) {
+        return Promise.reject(
+          new Error("Graph changed before decisions could be saved."),
+        );
+      }
+      return commitAuthoringCommands(commands);
+    },
+    [commitAuthoringCommands, openGraphId],
+  );
   const decisionRefresh = useDecisionRefresh({
     projectId,
     graphId: openGraphId,
@@ -3157,9 +3172,7 @@ function WorkbenchBody({
     running,
     downstreamAllCheap: Boolean(decisionDownstream?.allCheap),
     downstreamTargets: decisionDownstreamTargets,
-    runSelected: (nodeIds) => {
-      void runWorkflow("selected", [...nodeIds]);
-    },
+    runSelected: (nodeIds) => runWorkflow("selected", [...nodeIds]),
   });
   const decisionQueuePaneId = React.useMemo(() => {
     if (!stageView || !decisionQueueNodeId) return null;
@@ -3205,7 +3218,7 @@ function WorkbenchBody({
           decisionsOrigin={decisionQueueInputs.decisionsOrigin}
           canEdit={canEditProject && localAuthoringEnabled}
           actorName={sessionDisplayName(authSession)}
-          commitCommands={commitAuthoringCommands}
+          commitCommands={commitDecisionCommands}
           options={stageOptions}
           onBack={() => leaveReview()}
           onShowOnCanvas={() => {
