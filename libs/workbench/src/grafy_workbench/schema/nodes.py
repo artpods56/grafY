@@ -113,6 +113,7 @@ class JsonSchemaBuilderInput(NodeInput):
         Plugs(variadic=True, instance=True),
     ] = Field(
         default_factory=list,
+        title="Answer format",
         description=(
             "Connected child schemas in the order of schema-consuming fields."
         ),
@@ -123,7 +124,7 @@ class JsonSchemaBuilderOutput(NodeOutput):
     json_schema: Annotated[
         JsonSchemaText,
         Field(
-            title="JSON Schema",
+            title="Answer format",
             description="Canonical Draft 2020-12 object JSON Schema text.",
         ),
     ]

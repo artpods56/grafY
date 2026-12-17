@@ -105,6 +105,7 @@ export interface UseCanvasDiscoveryInput {
     position: XYPosition,
     layout?: ArtifactViewerNode["data"]["layout"],
   ) => string | null;
+  setInlineEditingCardId: React.Dispatch<React.SetStateAction<string | null>>;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   canvasSelection: {
     readonly selectOnly: (
@@ -168,6 +169,7 @@ export function useCanvasDiscovery({
   openContextualDiscovery,
   closeContextualDiscovery,
   addArtifactCard,
+  setInlineEditingCardId,
   applyAuthoringCommands,
   canvasSelection,
   chooseProvider,
@@ -278,7 +280,7 @@ export function useCanvasDiscovery({
         const node = nodesRef.current.find(
           (candidate) => candidate.id === target.nodeId,
         );
-        if (!node || !workflowNodeIsSupported(node.data)) return;
+        if (!node || !workflowNodeIsSupported(node.data)) return null;
         const port = findInputPort(node.data.spec, target.portName);
         const payload = artifactDropPayload(value);
         const fits =
@@ -293,10 +295,10 @@ export function useCanvasDiscovery({
           setRunError(
             "That input no longer takes this value: the port refuses the type, or two conversions tie.",
           );
-          return;
+          return null;
         }
         const cardId = addArtifactCard(value, position);
-        if (!cardId) return;
+        if (!cardId) return null;
         const commands = artifactDropCommands(
           payload,
           target,
@@ -311,6 +313,7 @@ export function useCanvasDiscovery({
         );
         if (commands?.length) applyAuthoringCommands(commands);
         clearRunError();
+        return cardId;
       };
       if (option.kind === "library") {
         place(option.value);
@@ -332,7 +335,10 @@ export function useCanvasDiscovery({
             })
           )
             return;
-          place(createdArtifactToRef(created));
+          // A new value is empty: what it needs next is to be written. A card
+          // opened while this one was being created keeps its editor.
+          const cardId = place(createdArtifactToRef(created));
+          if (cardId) setInlineEditingCardId((current) => current ?? cardId);
         })
         .catch((error: unknown) =>
           setRunError(
@@ -356,6 +362,7 @@ export function useCanvasDiscovery({
       nodesRef,
       registry,
       running,
+      setInlineEditingCardId,
       setRunError,
       workspaceId,
     ],

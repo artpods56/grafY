@@ -115,7 +115,7 @@ class ExtractStructuredInput(NodeInput):
     json_schema: Annotated[
         JsonSchemaText,
         Field(
-            title="Schema",
+            title="Answer format",
             description="JSON Schema defining the structured fields to extract.",
         ),
     ]
@@ -277,7 +277,7 @@ class ExtractFromTableInput(NodeInput):
     json_schema: Annotated[
         JsonSchemaText,
         Field(
-            title="Schema",
+            title="Answer format",
             description=(
                 "JSON Schema defining the structured fields to extract per row."
             ),

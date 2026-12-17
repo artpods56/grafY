@@ -155,6 +155,7 @@ function input(
     openContextualDiscovery: vi.fn(),
     closeContextualDiscovery: vi.fn(),
     addArtifactCard: vi.fn(() => "card"),
+    setInlineEditingCardId: vi.fn(),
     applyAuthoringCommands: vi.fn(),
     canvasSelection: { selectOnly: vi.fn() },
     chooseProvider: vi.fn(),
@@ -351,5 +352,48 @@ describe("useCanvasDiscovery", () => {
 
     expect(props.addArtifactCard).not.toHaveBeenCalled();
     expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(props.setInlineEditingCardId).not.toHaveBeenCalled();
+  });
+
+  it("wires a newly created value into the input and opens it for editing", async () => {
+    const consumer = {
+      id: "source-card",
+      type: "workflow" as const,
+      position: { x: 0, y: 0 },
+      data: createWorkflowNodeData(spec),
+    };
+    const props = input({
+      nodesRef: { current: [consumer] },
+      contextualDiscovery: portSession(),
+    });
+    const created = Promise.resolve({
+      artifact_id: "created",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+      content_hash: null,
+      created_at: "2026-01-01T00:00:00Z",
+      derived_from_artifact_id: null,
+    });
+    api.createArtifact.mockReturnValue(created);
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.pickDiscoveryValue({
+      kind: "new",
+      key: "value:new:scalar.text@1",
+      artifactType: { id: "scalar.text", schema_version: 1 },
+      label: "New Text",
+      title: "Text",
+    });
+    await created;
+    await Promise.resolve();
+
+    expect(props.applyAuthoringCommands).toHaveBeenCalledTimes(1);
+    const open = vi.mocked(props.setInlineEditingCardId).mock.calls[0]?.[0];
+    if (typeof open !== "function") throw new Error("expected an updater");
+    expect(open(null)).toBe("card");
+    expect(open("already-open")).toBe("already-open");
   });
 });

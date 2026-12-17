@@ -482,6 +482,7 @@ export function useCanvasController({
     openContextualDiscovery,
     closeContextualDiscovery,
     addArtifactCard,
+    setInlineEditingCardId,
     applyAuthoringCommands,
     canvasSelection,
     chooseProvider,

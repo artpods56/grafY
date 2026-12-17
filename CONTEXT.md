@@ -543,13 +543,16 @@ toggle between them without moving coordinates.
 ### JSON Schema
 
 A provider-neutral Draft 2020-12 object schema stored as serialized JSON text in
-the nominal `json.schema@1` artifact type. The Schema Builder owns an ordered
-field list: primitive and primitive-sequence fields are configured inline, while
-an object field or object-sequence item consumes another JSON Schema through a
-stable field-owned input plug. The builder inserts connected child schemas into
-the parent, so canvas composition occurs at reusable object boundaries rather
-than exposing every JSON Schema token as a node. A runtime schema does not create
-a new artifact type or dynamic output ports; provider results remain fixed typed
+the nominal `json.schema@1` artifact type. A person sees it as an **Answer
+format**: every port that takes or gives one carries that title, and a new one
+is created from the empty input that needs it and edited on its card. The Schema
+Builder is for composing formats on the canvas. It owns an ordered field list:
+primitive and primitive-sequence fields are configured inline, while an object
+field or object-sequence item consumes another JSON Schema through a stable
+field-owned input plug. The builder inserts connected child schemas into the
+parent, so canvas composition occurs at reusable object boundaries rather than
+exposing every JSON Schema token as a node. A runtime schema does not create a
+new artifact type or dynamic output ports; provider results remain fixed typed
 envelopes containing schema-governed JSON objects.
 
 ### Structured data

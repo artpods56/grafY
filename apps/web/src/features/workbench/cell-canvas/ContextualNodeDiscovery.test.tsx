@@ -885,6 +885,20 @@ describe("CellContextualNodeDiscovery: values for an input", () => {
     ).toBe("New Number");
   });
 
+  it("offers a new Answer format for an input that takes one", () => {
+    expect(
+      newValueForPort(port("json_schema", "input", "json.schema"), [
+        {
+          key: { id: "json.schema", schema_version: 1 },
+          title: "Answer format",
+        },
+      ]),
+    ).toMatchObject({
+      label: "New Answer format",
+      artifactType: { id: "json.schema", schema_version: 1 },
+    });
+  });
+
   it("lists the Library artifacts the port takes, exact ones before converted, and filters them", async () => {
     const catalog = scalarRegistry();
     const onPickValue = vi.fn();
