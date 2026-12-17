@@ -221,7 +221,6 @@ function baseProps(
     cleanup: stubCleanup,
     selectedForegroundCount: 0,
     canCleanUpCanvas: false,
-    viewportZoom: 1,
     canvasReady: true,
     onZoomIn: vi.fn(),
     onZoomOut: vi.fn(),

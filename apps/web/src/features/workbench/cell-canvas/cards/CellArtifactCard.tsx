@@ -774,7 +774,7 @@ export interface CellArtifactCardProps
     size: { width: number; height: number },
   ) => void;
   /** Opens a scan in the Stage. TIFF previews show the button when this is set. */
-  onRequestOpenInStage?: () => void;
+  onRequestOpenInStage?: (cardId: string) => void;
   /**
    * False when the person can neither read nor act on the card — it sits
    * outside the canvas viewport and its margin, or the zoom leaves its plate
@@ -1018,7 +1018,11 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         inlineEditingCardId={props.inlineEditingCardId}
         onSetInlineEditingCardId={props.onSetInlineEditingCardId}
         onInlineArtifactSaved={props.onInlineArtifactSaved}
-        onRequestOpenInStage={props.onRequestOpenInStage}
+        onRequestOpenInStage={
+          props.onRequestOpenInStage
+            ? () => props.onRequestOpenInStage?.(card.id)
+            : undefined
+        }
         textEditHeader={textEditHeader}
       />
     </CellCardShell>

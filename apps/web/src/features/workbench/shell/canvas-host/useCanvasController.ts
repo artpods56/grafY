@@ -330,7 +330,6 @@ export interface CanvasControllerInput {
   canvasSectionRef: React.RefObject<HTMLElement | null>;
   cellCanvasHandle: CellCanvasHandle | null;
   setCellCanvasHandle: (handle: CellCanvasHandle | null) => void;
-  setViewportZoom: (zoom: number) => void;
   screenToCanvasPoint: (point: XYPosition) => WorldPoint | undefined;
   canvasReady: boolean;
   selectedNodeIds: readonly string[];
@@ -400,7 +399,6 @@ export function useCanvasController({
   canvasSectionRef,
   cellCanvasHandle,
   setCellCanvasHandle,
-  setViewportZoom,
   screenToCanvasPoint,
   canvasReady,
   selectedNodeIds,
@@ -3245,7 +3243,6 @@ export function useCanvasController({
         exposeDebugApi: process.env.NODE_ENV !== "production",
         onHandleReady: setCellCanvasHandle,
         onOpenInStage,
-        onViewportZoomChange: setViewportZoom,
         onMoveCards: moveCellCards,
         onDragCardsProgress,
         onResizeCard: resizeCellCard,

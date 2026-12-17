@@ -150,31 +150,30 @@ describe("CanvasZoomControls", () => {
       pipes: [],
     };
 
+    const renderHost = vi.fn();
     function Harness() {
+      renderHost();
       const [handle, setHandle] = React.useState<CellCanvasHandle | null>(null);
-      const [zoom, setZoom] = React.useState(1);
       return (
-        <div>
-          <CellCanvas
-            graph={graph}
-            surfaceById={{ n1: { kind: "operator", configFields: [] } }}
-            autoFitOnMount={false}
-            onHandleReady={setHandle}
-            onViewportZoomChange={setZoom}
-          />
+        <CellCanvas
+          graph={graph}
+          surfaceById={{ n1: { kind: "operator", configFields: [] } }}
+          autoFitOnMount={false}
+          onHandleReady={setHandle}
+        >
           <CanvasZoomControls
-            zoom={zoom}
             disabled={handle === null}
             onZoomIn={() => handle?.zoomIn()}
             onZoomOut={() => handle?.zoomOut()}
             onResetZoom={() => handle?.resetZoom()}
             onFitView={() => handle?.fitGraph()}
           />
-        </div>
+        </CellCanvas>
       );
     }
 
     const { container } = await mount(<Harness />);
+    renderHost.mockClear();
     const reset = buttonByLabel(container, "Zoom to 100%");
     expect(reset?.textContent).toBe("100%");
 
@@ -192,6 +191,7 @@ describe("CanvasZoomControls", () => {
 
     await act(async () => buttonByLabel(container, "Fit to screen")?.click());
     expect(reset?.textContent).toBe("92%");
+    expect(renderHost).not.toHaveBeenCalled();
   });
 
   it("keeps the group's name and Zoom in for the e2e pilot", async () => {

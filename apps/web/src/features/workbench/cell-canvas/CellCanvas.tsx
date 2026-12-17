@@ -714,6 +714,10 @@ export function CellCanvas({
     if (ids.length === 0) return;
     onOpenInStageRef.current?.(ids);
   }, []);
+  const inspectArtifact = React.useCallback(
+    (cardId: string) => openCardsInStage([cardId]),
+    [openCardsInStage],
+  );
   const openCardInStage = React.useCallback(
     (cardId: string) => {
       const selected = store.getSelection().cardIds;
@@ -2280,12 +2284,14 @@ export function CellCanvas({
   const toggleSequence = React.useCallback(
     (cardId: string) => {
       const width = containerRef.current?.clientWidth ?? 0;
-      setSpreadViewportWidth(width > 0 ? width / viewport.zoom : undefined);
+      setSpreadViewportWidth(
+        width > 0 ? width / getViewport().zoom : undefined,
+      );
       setSpreadVisibleCount(undefined);
       setSpreadWindowStart(0);
       setExpandedSequenceId((current) => (current === cardId ? null : cardId));
     },
-    [viewport.zoom],
+    [getViewport],
   );
   const closeSequence = React.useCallback(() => {
     setExpandedSequenceId(null);
@@ -2483,12 +2489,9 @@ export function CellCanvas({
               !focused && mergeTarget !== null && draggedCardId === card.id
             }
             onInspect={
-              onArtifactInspect ??
-              (onOpenInStage ? (id) => openCardsInStage([id]) : undefined)
+              onArtifactInspect ?? (onOpenInStage ? inspectArtifact : undefined)
             }
-            onRequestOpenInStage={
-              onOpenInStage ? () => openCardsInStage([card.id]) : undefined
-            }
+            onRequestOpenInStage={onOpenInStage ? inspectArtifact : undefined}
             onDownload={onArtifactDownload}
             onSaveToLibrary={onArtifactSaveToLibrary}
             onEdit={editable ? onArtifactEdit : undefined}
@@ -2711,7 +2714,7 @@ export function CellCanvas({
               onMove={editable && onMoveCards ? moveSpreadSequence : undefined}
               onInspect={
                 onArtifactInspect ??
-                (onOpenInStage ? (id) => openCardsInStage([id]) : undefined)
+                (onOpenInStage ? inspectArtifact : undefined)
               }
               onReorder={
                 editable &&
