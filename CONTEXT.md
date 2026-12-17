@@ -465,10 +465,9 @@ Formats with parsing options, such as CSV or Excel tables, still go through a
 visible import node.
 
 `text.markdown@1` to `scalar.text@1` is the source text of the Markdown, byte
-for byte: no stripping, no rendering, and images attached to the value are
-ignored. A field projection of the same value delivers the same text, so
-authoring keeps the projection for that wire and never offers the conversion
-beside it.
+for byte; attached images are left out. The `markdown` field of the same value
+delivers the same text, so a wire offers the field and never the conversion
+beside it. An uploaded `.md` file is a `file.txt@1`.
 
 ### Artifact conversion path
 

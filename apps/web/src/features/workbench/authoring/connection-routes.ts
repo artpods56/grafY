@@ -286,61 +286,55 @@ function connectionRoute(
 }
 
 /**
- * Identity of the choice a route hands the person: the artifact type the
- * route's first step delivers, the conversion steps after it, and the type
- * binding it carries. Two routes with one identity deliver one value.
+ * What a route delivers: the type after its first step, the conversions after
+ * that step, and its type binding. Two routes that agree deliver one value.
  */
-function equivalentRouteKey(
+function deliveredValueKey(
   firstStepTarget: ArtifactTypeKey,
-  remainingSteps: readonly ArtifactConversionSpec[],
-  route: ConnectionRoute,
+  laterSteps: readonly ArtifactConversionSpec[],
+  binding: ConnectionArtifactTypeBinding | undefined,
 ): string {
-  const steps = remainingSteps
-    .map((step) => `${step.key.id}@${step.key.version}`)
-    .join(",");
-  const binding = route.artifactTypeBinding;
-  const bindingKey = binding
-    ? `${binding.endpoint}:${binding.variable}:${artifactTypeKey(binding.artifactType)}`
-    : "";
-  return `${artifactTypeKey(firstStepTarget)}|${steps}|${bindingKey}`;
+  return JSON.stringify([
+    artifactTypeKey(firstStepTarget),
+    laterSteps.map((step) => [step.key.id, step.key.version]),
+    binding && [
+      binding.endpoint,
+      binding.variable,
+      artifactTypeKey(binding.artifactType),
+    ],
+  ]);
 }
 
 /**
- * A whole-artifact conversion that delivers the artifact type a plain field
- * projection of the same source delivers is the same choice twice, and the
- * person must not pick between them. Saved graphs store the projection, so
- * the projection route stays and the conversion route is left out. The only
- * such pair today is `text.markdown@1`'s `markdown` field and
- * `builtin.text.markdown_to_text`; the remaining conversion steps must match
- * too, so a route delivering another type through that conversion survives.
+ * Drops a conversion that delivers what a field of the same output already
+ * delivers, so one wire never offers the same value twice. The field stays,
+ * because saved graphs hold it: Markdown to text is such a pair.
  */
 function withoutProjectedConversionRoutes(
   routes: readonly ConnectionRoute[],
 ): ConnectionRoute[] {
   const projected = new Set<string>();
   for (const route of routes) {
-    if (route.kind === "projection" || route.kind === "projection-conversion") {
-      projected.add(
-        equivalentRouteKey(
-          route.projection.target_artifact_type,
-          route.conversionPath,
-          route,
-        ),
-      );
-    }
+    if (route.kind !== "projection" && route.kind !== "projection-conversion")
+      continue;
+    projected.add(
+      deliveredValueKey(
+        route.projection.target_artifact_type,
+        route.conversionPath,
+        route.artifactTypeBinding,
+      ),
+    );
   }
   return routes.filter((route) => {
-    if (route.kind !== "conversion" || route.conversionPath.length === 0) {
-      return true;
-    }
-    const [firstStep, ...remainingSteps] = route.conversionPath;
+    if (route.kind !== "conversion") return true;
+    const [first, ...later] = route.conversionPath;
     return (
-      !firstStep ||
+      !first ||
       !projected.has(
-        equivalentRouteKey(
-          firstStep.target_artifact_type,
-          remainingSteps,
-          route,
+        deliveredValueKey(
+          first.target_artifact_type,
+          later,
+          route.artifactTypeBinding,
         ),
       )
     );
