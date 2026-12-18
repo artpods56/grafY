@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from io import BytesIO
 from math import isclose
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -40,6 +40,7 @@ from grafy_core.node_ports import Ref
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_transforms import (
     VIRTUAL_RASTER,
+    RasterTransform,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
@@ -59,6 +60,10 @@ from grafy_plugin_image.transforms import (  # noqa: E402
     IMAGE_TRANSFORMS_BY_KEY,
     GrayscaleConfig,
     NormalizeBackgroundConfig,
+)
+from grafy_plugin_gis.mask import (  # noqa: E402
+    PolygonMaskConfig,
+    PolygonMaskTransform,
 )
 
 WS = UUID(int=1)
@@ -366,6 +371,7 @@ async def _make(
     steps: list[RasterTransformStep],
     *,
     max_level: int,
+    transforms: Mapping[tuple[str, int], RasterTransform[Any]] | None = None,
 ) -> Harness:
     tiff = ArtifactObject(
         workspace_id=WS,
@@ -403,7 +409,9 @@ async def _make(
         uow,
         _tiler_config(),
         cast(TilerPort, tiler),
-        raster_transforms=IMAGE_TRANSFORMS_BY_KEY,
+        raster_transforms=(
+            dict(transforms) if transforms is not None else IMAGE_TRANSFORMS_BY_KEY
+        ),
     )
     storage = Storage()
     thumbnails = ArtifactThumbnailService(uow, cast(FileStoragePort, storage), images)
@@ -1064,3 +1072,105 @@ async def test_corrupt_tiler_bytes_map_to_422_not_500() -> None:
             _access(), harness.virtual.id, col=0, row=0, width=16, height=16, page=0
         )
     assert win_err.value.status == 422
+
+
+def _polygon_mask_step(
+    left: float, top: float, right: float, bottom: float
+) -> RasterTransformStep:
+    ring = [
+        [left, top],
+        [right, top],
+        [right, bottom],
+        [left, bottom],
+        [left, top],
+    ]
+    config = PolygonMaskConfig(polygons=[[ring]], fill=(255, 255, 255))
+    dumped = config.model_dump(mode="json")
+    assert isinstance(dumped, dict)
+    return RasterTransformStep(
+        transform_id="gis.polygon_mask",
+        version=1,
+        config=cast(JsonObject, dumped),
+    )
+
+
+def _mask_transforms() -> Mapping[tuple[str, int], RasterTransform[Any]]:
+    transform = PolygonMaskTransform()
+    return {**IMAGE_TRANSFORMS_BY_KEY, transform.key: transform}
+
+
+async def test_polygon_mask_native_window_uses_the_window_origin() -> None:
+    image = Image.new("RGB", (200, 120), (10, 200, 30))
+    # Mask square over source pixel corners (50, 30)-(100, 80).
+    harness = await _make(
+        image,
+        [_polygon_mask_step(50.0, 30.0, 100.0, 80.0)],
+        max_level=0,
+        transforms=_mask_transforms(),
+    )
+    window = await harness.images.read_window(
+        _access(), harness.virtual.id, col=40, row=20, width=30, height=20, page=0
+    )
+    opened = _open(window.body)
+    assert opened.size == (30, 20)
+    # Buffer pixel (5, 5) is source pixel (45, 25): outside the square.
+    assert _rgb(opened, 5, 5) == (255, 255, 255)
+    # Buffer pixel (15, 15) is source pixel (55, 35): inside the square.
+    assert _rgb(opened, 15, 15) == (10, 200, 30)
+
+
+async def test_polygon_mask_tiles_use_the_tile_grid_origin() -> None:
+    image = Image.new("RGB", (512, 512), (10, 200, 30))
+    harness = await _make(
+        image,
+        [_polygon_mask_step(100.0, 100.0, 200.0, 200.0)],
+        max_level=0,
+        transforms=_mask_transforms(),
+    )
+    first = await harness.images.tile(
+        WS,
+        harness.virtual.id,
+        z=0,
+        x=0,
+        y=0,
+        extension="png",
+        page=0,
+        if_none_match=None,
+    )
+    opened = _open(first.body)
+    assert _rgb(opened, 50, 50) == (255, 255, 255)
+    assert _rgb(opened, 150, 150) == (10, 200, 30)
+
+    # The next tile column starts at source pixel 256, past the square, so the
+    # whole tile is masked out.
+    second = await harness.images.tile(
+        WS,
+        harness.virtual.id,
+        z=0,
+        x=1,
+        y=0,
+        extension="png",
+        page=0,
+        if_none_match=None,
+    )
+    opened_second = _open(second.body)
+    assert _rgb(opened_second, 10, 10) == (255, 255, 255)
+    assert _rgb(opened_second, 200, 200) == (255, 255, 255)
+
+
+async def test_polygon_mask_thumbnail_uses_the_page_origin_and_scale() -> None:
+    image = Image.new("RGB", (512, 512), (10, 200, 30))
+    harness = await _make(
+        image,
+        [_polygon_mask_step(100.0, 100.0, 200.0, 200.0)],
+        max_level=0,
+        transforms=_mask_transforms(),
+    )
+    read = await harness.images.thumbnail(
+        WS, harness.virtual.id, edge=256, page=0, if_none_match=None
+    )
+    opened = _open(read.body)
+    assert opened.size == (256, 256)
+    # scale is 0.5, so the square covers thumbnail pixels (50, 50)-(100, 100).
+    assert _rgb(opened, 25, 25) == (255, 255, 255)
+    assert _rgb(opened, 75, 75) == (10, 200, 30)

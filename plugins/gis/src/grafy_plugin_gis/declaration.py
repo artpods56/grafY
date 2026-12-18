@@ -4,6 +4,7 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.eval_contracts import EVAL_ITEM_RESULT
 from grafy_core.file_contracts import GEOJSON_FILE, JSON_FILE, TIFF_FILE
 from grafy_core.plugins import Plugin
+from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.table_contracts import TABLE_DATA
 
 
@@ -20,5 +21,6 @@ GIS.register_artifact_type_dependency(TEXT_VALUE)
 GIS.register_artifact_type_dependency(GEOJSON_FILE)
 GIS.register_artifact_type_dependency(JSON_FILE)
 GIS.register_artifact_type_dependency(TIFF_FILE)
+GIS.register_artifact_type_dependency(VIRTUAL_RASTER)
 GIS.register_artifact_type_dependency(EVAL_ITEM_RESULT)
 GIS.register_service_contract_dependency(GeoPointScorer)

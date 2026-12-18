@@ -117,6 +117,14 @@ TASKS = (
         ),
     ),
     TaskDefinition(
+        "mask_raster",
+        "Mask a raster to an area",
+        "Limit a georeferenced TIFF to the polygons of a feature collection, "
+        "lazily per tile and window.",
+        "maps",
+        operators=("gis.raster.mask",),
+    ),
+    TaskDefinition(
         "compose_map",
         "Compose a map",
         "Stack vector, raster, and WMS layers into one map.",
@@ -306,7 +314,7 @@ PACKS = (
         "maps",
         "Maps & GIS",
         "Import geographic data and assemble map layers.",
-        tasks=("import_geo_data", "compose_map"),
+        tasks=("import_geo_data", "mask_raster", "compose_map"),
     ),
     PackDefinition(
         "map_toponyms",

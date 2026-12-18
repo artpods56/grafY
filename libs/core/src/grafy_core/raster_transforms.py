@@ -79,6 +79,23 @@ def is_virtual_raster_artifact(artifact: ArtifactObject) -> bool:
     )
 
 
+class RasterTransformContext(BaseModel):
+    """Where the transformed buffer sits in the source raster's pixel space.
+
+    ``origin_x``/``origin_y`` are the source-pixel corner coordinates of the
+    buffer's top-left corner and may be negative when halo padding extends
+    past the image edge. A buffer pixel ``(i, j)`` covers source pixels around
+    ``(origin_x + i / scale, origin_y + j / scale)``. Transforms that depend on
+    where a window lies (as opposed to shift-invariant pixel filters) read this
+    context; the host passes ``None`` only when no position is known.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    origin_x: float = Field(allow_inf_nan=False)
+    origin_y: float = Field(allow_inf_nan=False)
+
+
 class RasterTransform[ConfigT: BaseModel](ABC):
     """One plugin-registered, geometry-preserving pixel transform."""
 
@@ -115,6 +132,7 @@ class RasterTransform[ConfigT: BaseModel](ABC):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
         """Transform one PNG buffer while preserving exact ``(width, height)``."""
 
@@ -158,6 +176,7 @@ def apply_raster_steps(
     width: int,
     height: int,
     scale: float = 1.0,
+    context: RasterTransformContext | None = None,
 ) -> bytes:
     """Apply an ordered chain of registered raster transforms to a PNG window."""
 
@@ -171,6 +190,7 @@ def apply_raster_steps(
             width=width,
             height=height,
             scale=scale,
+            context=context,
         )
     return current
 
@@ -210,6 +230,7 @@ def derived_raster_digest(
 __all__ = [
     "MAX_VIRTUAL_RASTER_STEPS",
     "RasterTransform",
+    "RasterTransformContext",
     "RasterTransformStep",
     "VIRTUAL_RASTER",
     "VIRTUAL_RASTER_ARTIFACT",

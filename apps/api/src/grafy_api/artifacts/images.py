@@ -16,6 +16,7 @@ from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.raster_transforms import (
     RasterTransform,
+    RasterTransformContext,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
@@ -427,6 +428,8 @@ def _render_display_image(
     transforms: Mapping[tuple[str, int], RasterTransform[Any]],
     scale: float,
     extension: TileExtension,
+    origin_x: float,
+    origin_y: float,
 ) -> bytes:
     try:
         with Image.open(BytesIO(center_bytes)) as opened:
@@ -461,6 +464,7 @@ def _render_display_image(
         width=padded_w,
         height=padded_h,
         scale=scale,
+        context=RasterTransformContext(origin_x=origin_x, origin_y=origin_y),
     )
 
     try:
@@ -499,6 +503,8 @@ def _transform_native_window(
     crop_height: int,
     steps: Sequence[RasterTransformStep],
     transforms: Mapping[tuple[str, int], RasterTransform[Any]],
+    origin_x: float,
+    origin_y: float,
 ) -> bytes:
     """Apply virtual-raster steps to a native window, preserving transparent skips."""
     if raw_png.startswith(_PNG_SIGNATURE):
@@ -554,6 +560,7 @@ def _transform_native_window(
         width=read_width,
         height=read_height,
         scale=1.0,
+        context=RasterTransformContext(origin_x=origin_x, origin_y=origin_y),
     )
     if (
         crop_left == 0
@@ -893,6 +900,8 @@ class ArtifactImageService:
                 crop_height=height,
                 steps=target.steps,
                 transforms=self._raster_transforms,
+                origin_x=float(col - pad_left),
+                origin_y=float(row - pad_top),
             )
         except UserFacingNodeError as exc:
             raise ImageProxyError(422, str(exc)) from exc
@@ -1072,6 +1081,8 @@ class ArtifactImageService:
                 transforms=self._raster_transforms,
                 scale=scale,
                 extension=extension,
+                origin_x=(x * info.tile_size - halo) / scale,
+                origin_y=(y * info.tile_size - halo) / scale,
             )
         except UserFacingNodeError as exc:
             raise ImageProxyError(422, str(exc)) from exc
@@ -1123,6 +1134,8 @@ class ArtifactImageService:
                 transforms=self._raster_transforms,
                 scale=scale,
                 extension=extension,
+                origin_x=0.0,
+                origin_y=0.0,
             )
         except UserFacingNodeError as exc:
             raise ImageProxyError(422, str(exc)) from exc
