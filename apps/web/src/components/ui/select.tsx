@@ -275,6 +275,7 @@ const SelectFrame = React.forwardRef<
           align="start"
           sideOffset={4}
           collisionPadding={8}
+          alignItemWithTrigger={false}
           {...stylex.props(select.positioner)}
         >
           <BaseSelect.Popup
