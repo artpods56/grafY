@@ -46,6 +46,8 @@ type GeoMapRendererProps = {
   autoLoad?: boolean;
   presentation?: "inspector" | "canvas";
   editOverlay?: GeoMapEditOverlay;
+  /** See `GeoMapPreviewProps.keepFrameAs`. */
+  keepFrameAs?: string;
 };
 
 function GeoMapRendererState({
@@ -56,6 +58,7 @@ function GeoMapRendererState({
   autoLoad = false,
   presentation = autoLoad ? "canvas" : "inspector",
   editOverlay,
+  keepFrameAs,
 }: GeoMapRendererProps) {
   const { workspace } = useWorkspaceContext();
   const [loadRequested, setLoadRequested] = React.useState(
@@ -180,6 +183,7 @@ function GeoMapRendererState({
       onUnload={onUnload}
       interaction={interaction}
       editOverlay={editOverlay}
+      keepFrameAs={keepFrameAs}
     />
   );
 }

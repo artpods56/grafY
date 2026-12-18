@@ -11,6 +11,7 @@ import {
 import {
   incomingForCard,
   INITIAL_SELECTION_LINKS_STATE,
+  liveLinkCardIds,
   outgoingFieldsForCard,
   reduceSelectionLinks,
   type SelectionLinkCard,
@@ -115,6 +116,12 @@ export function useSelectionLinks({
     );
   }, [bindings, state.cards]);
 
+  const { selections, editor } = state;
+  const liveCardIds = React.useMemo(
+    () => liveLinkCardIds({ selections, editor }, bindings),
+    [bindings, selections, editor],
+  );
+
   const context = React.useMemo<SelectionLinksContextValue>(() => {
     return {
       interactionFor(cardId) {
@@ -158,8 +165,17 @@ export function useSelectionLinks({
         return items;
       },
       lines,
+      liveCardIds,
     };
-  }, [bindings, dispatch, editable, interactions, lines, state.cards]);
+  }, [
+    bindings,
+    dispatch,
+    editable,
+    interactions,
+    lines,
+    liveCardIds,
+    state.cards,
+  ]);
 
   return {
     context,

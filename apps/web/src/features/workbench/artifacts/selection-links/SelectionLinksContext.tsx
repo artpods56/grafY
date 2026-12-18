@@ -23,6 +23,8 @@ export interface SelectionLinksContextValue {
   menuItemsFor(cardId: string): readonly SelectionLinkMenuItem[];
   /** One line per stored link whose two cards are on the canvas. */
   readonly lines: readonly SelectionLinkLine[];
+  /** Cards a link needs live right now (see `liveLinkCardIds`). */
+  readonly liveCardIds: ReadonlySet<string>;
 }
 
 export const SelectionLinksContext =

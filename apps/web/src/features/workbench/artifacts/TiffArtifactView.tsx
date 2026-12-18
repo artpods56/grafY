@@ -43,6 +43,7 @@ import {
   svgNamespace,
   type PixelPolygon,
 } from "./tiff-reading-label";
+import { mountRegionOverview } from "./tiff-region-overview";
 import { GeoMapArtifactRenderer } from "./geo-map-artifact-renderer";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
 import { PlateShine } from "./plate-shine";
@@ -265,6 +266,10 @@ export interface ScanSourceToggle {
 }
 
 type TiffOverlay = {
+  /** A dense idle card: draw the outlines alone, on one canvas. */
+  overview?: boolean;
+  /** Says what the regions are when they are not this result's own. */
+  notice?: string;
   page: number;
   polygons: readonly PixelPolygon[];
   readings?: readonly (string | null)[];
@@ -813,6 +818,15 @@ function TiffPage({
     const { viewer } = opened;
     const image = viewer.world.getItemAt(0);
     if (!image) return;
+    if (overlay.overview && overlay.polygons.length >= 256) {
+      const dispose = mountRegionOverview(
+        viewer,
+        image,
+        overlay.polygons,
+        !!overlay.readings,
+      );
+      if (dispose) return dispose;
+    }
     const layer = createTiffOverlay(
       info.width,
       info.height,
@@ -1041,7 +1055,8 @@ function TiffPage({
     };
   }, [inPane, opened, showMap]);
 
-  const message = error ?? (loaded ? outdatedNotice : "Loading image…");
+  const message =
+    error ?? (loaded ? (outdatedNotice ?? overlay?.notice) : "Loading image…");
 
   const root = stylex.props(s.root);
   const viewport = stylex.props(s.viewport);

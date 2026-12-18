@@ -2655,6 +2655,55 @@ describe("artifact card pictures", () => {
     }).surfaceById.regions;
     assert(unlinked?.kind === "artifact");
     expect(unlinked.tiffText).toEqual({ url: null, recognized: false });
+
+    const recognition = buildWorkbenchCellScene({
+      ...input,
+      nodes: [
+        {
+          ...producer,
+          data: {
+            ...producer.data,
+            spec: {
+              ...textSpec,
+              outputs: [
+                {
+                  ...output,
+                  artifact_type: {
+                    id: "ocr.tiff_recognized_text",
+                    schema_version: 1,
+                  },
+                },
+              ],
+            },
+          },
+        },
+        textTarget,
+      ],
+      document: {
+        ...textGraph,
+        origins: [
+          {
+            id: "fed-regions",
+            to_node: "source",
+            to_port: "regions",
+            collection_mode: "direct",
+            conversion_path: [],
+            value: {
+              artifact_id: "detected",
+              artifact_type: "ocr.tiff_text_regions",
+              schema_version: 1,
+            },
+          },
+        ],
+      },
+    }).surfaceById.regions;
+    assert(recognition?.kind === "artifact");
+    expect(recognition.artifact).toBeUndefined();
+    expect(recognition.tiffText).toEqual({
+      url: null,
+      recognized: true,
+      inputRegionsUrl: artifactInlineContentUrl("ws", "detected"),
+    });
   });
 
   it("shows what a following card's run produced", () => {
