@@ -168,7 +168,7 @@ function mountCanvas(
 }
 
 describe("CellCanvas", () => {
-  it("pans without re-rendering a subscriber to an unchanged card", () => {
+  it("zooms with the wheel without re-rendering a subscriber to an unchanged card", () => {
     const renderCard = vi.fn();
     function CardSubscriber() {
       const state = useCellCardState("source");
@@ -184,13 +184,41 @@ describe("CellCanvas", () => {
     renderCard.mockClear();
 
     React.act(() => {
-      canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: 40 }));
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
     });
     expect(world.style.transform).not.toBe(initialTransform);
     expect(renderCard).not.toHaveBeenCalled();
   });
 
-  it("keeps an unchanged artifact preview mounted without rendering it on pan", () => {
+  it("zooms around the pointer with a plain mouse wheel", () => {
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      exposeDebugApi: true,
+    });
+    const canvas = container.querySelector<HTMLElement>(
+      '[data-cell-canvas="true"]',
+    )!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
+
+    React.act(() => {
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -20,
+          clientX: 200,
+          clientY: 150,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const after = window.__cellCanvas!.getViewport();
+    const expectedZoom = Math.exp(20 * 0.01);
+    expect(after.zoom).toBeCloseTo(expectedZoom, 6);
+    expect(after.x).toBeCloseTo(200 - 200 * expectedZoom, 6);
+    expect(after.y).toBeCloseTo(150 - 150 * expectedZoom, 6);
+  });
+
+  it("keeps an unchanged artifact preview mounted without rendering it on zoom", () => {
     const readFilename = vi.fn(() => "note.txt");
     const { container } = mountCanvas({
       autoFitOnMount: false,
@@ -217,7 +245,7 @@ describe("CellCanvas", () => {
     expect(readFilename).toHaveBeenCalled();
     readFilename.mockClear();
     React.act(() => {
-      canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: 5 }));
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -5 }));
     });
     expect(world.style.transform).not.toBe(initialTransform);
     expect(readFilename).not.toHaveBeenCalled();

@@ -1,7 +1,18 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
 
-import { fitZoom } from "./use-cell-viewport";
-import type { WorldBounds } from "./use-cell-viewport";
+import * as React from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { StageViewport } from "./cell-glass-stage";
+import {
+  easeViewportToward,
+  fitZoom,
+  useCellViewport,
+} from "./use-cell-viewport";
+import type { UseCellViewportResult, WorldBounds } from "./use-cell-viewport";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 function bounds(width: number, height: number): WorldBounds {
   return { x: 0, y: 0, width, height };
@@ -70,5 +81,214 @@ describe("fitZoom", () => {
       0.8,
       10,
     );
+  });
+});
+
+/** The viewport that keeps the screen point `(sx, sy)` over the same world point. */
+function zoomAround(
+  view: StageViewport,
+  zoom: number,
+  sx: number,
+  sy: number,
+): StageViewport {
+  return {
+    x: sx - ((sx - view.x) / view.zoom) * zoom,
+    y: sy - ((sy - view.y) / view.zoom) * zoom,
+    zoom,
+  };
+}
+
+describe("easeViewportToward", () => {
+  const start: StageViewport = { x: 0, y: 0, zoom: 1 };
+
+  it("keeps the pointer over the same world point while it zooms", () => {
+    const target = zoomAround(start, 2, 300, 200);
+    const frame = easeViewportToward(start, target, 0.3);
+    expect(frame.zoom).toBeGreaterThan(1);
+    expect(frame.zoom).toBeLessThan(2);
+    expect(300 * frame.zoom + frame.x).toBeCloseTo(300, 9);
+    expect(200 * frame.zoom + frame.y).toBeCloseTo(200, 9);
+  });
+
+  it("lands on the target with the whole fraction", () => {
+    const target = zoomAround(start, 0.4, 120, 640);
+    const frame = easeViewportToward(start, target, 1);
+    expect(frame.zoom).toBeCloseTo(target.zoom, 12);
+    expect(frame.x).toBeCloseTo(target.x, 9);
+    expect(frame.y).toBeCloseTo(target.y, 9);
+  });
+
+  it("eases a translation at one zoom straight", () => {
+    const frame = easeViewportToward(start, { x: 80, y: -40, zoom: 1 }, 0.25);
+    expect(frame).toEqual({ x: 20, y: -10, zoom: 1 });
+  });
+});
+
+describe("useCellViewport wheel ease", () => {
+  let frames = new Map<number, FrameRequestCallback>();
+  let nextFrameId = 1;
+  let now = 0;
+  const roots: Root[] = [];
+
+  beforeEach(() => {
+    frames = new Map();
+    now = 0;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      const id = nextFrameId++;
+      frames.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      frames.delete(id);
+    });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue({ matches: false }),
+    });
+  });
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) React.act(() => root.unmount());
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+  });
+
+  /** Runs the frames due now, one display refresh after the last. */
+  function runFrame() {
+    now += 16;
+    const due = [...frames.values()];
+    frames.clear();
+    React.act(() => {
+      for (const frame of due) frame(now);
+    });
+  }
+
+  function runFrames() {
+    for (let round = 0; round < 200 && frames.size > 0; round += 1) {
+      runFrame();
+    }
+  }
+
+  function mountViewport() {
+    const element = document.createElement("div");
+    element.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
+    document.body.append(element);
+    const containerRef = { current: element };
+    let latest: UseCellViewportResult | null = null;
+    function Harness() {
+      latest = useCellViewport(containerRef);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    roots.push(root);
+    React.act(() => root.render(React.createElement(Harness)));
+    return {
+      element,
+      get hook(): UseCellViewportResult {
+        return latest!;
+      },
+      wheel(init: WheelEventInit) {
+        React.act(() => {
+          element.dispatchEvent(
+            new WheelEvent("wheel", { cancelable: true, ...init }),
+          );
+        });
+      },
+    };
+  }
+
+  it("sets the viewport at once and eases what is rendered onto it", () => {
+    const view = mountViewport();
+    view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
+
+    const target = zoomAround({ x: 0, y: 0, zoom: 1 }, Math.exp(0.2), 200, 150);
+    expect(view.hook.getViewport().zoom).toBeCloseTo(target.zoom, 12);
+    expect(view.hook.getViewport().x).toBeCloseTo(target.x, 9);
+    expect(view.hook.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
+
+    runFrame();
+    const frame = view.hook.viewport;
+    expect(frame.zoom).toBeGreaterThan(1);
+    expect(frame.zoom).toBeLessThan(target.zoom);
+    expect(200 * frame.zoom + frame.x).toBeCloseTo(200, 9);
+
+    runFrames();
+    expect(view.hook.viewport).toEqual(view.hook.getViewport());
+    expect(frames.size).toBe(0);
+  });
+
+  it("lands a notch during an ease where two instant notches would", () => {
+    const view = mountViewport();
+    view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
+    runFrame();
+    view.wheel({ deltaY: -20, clientX: 600, clientY: 400 });
+    runFrames();
+
+    const once = zoomAround({ x: 0, y: 0, zoom: 1 }, Math.exp(0.2), 200, 150);
+    const twice = zoomAround(once, Math.exp(0.4), 600, 400);
+    expect(view.hook.viewport.zoom).toBeCloseTo(twice.zoom, 12);
+    expect(view.hook.viewport.x).toBeCloseTo(twice.x, 9);
+    expect(view.hook.viewport.y).toBeCloseTo(twice.y, 9);
+  });
+
+  it("follows a pinch 1:1", () => {
+    const view = mountViewport();
+    view.wheel({ ctrlKey: true, deltaY: -20, clientX: 200, clientY: 150 });
+    expect(view.hook.viewport).toEqual(view.hook.getViewport());
+    expect(view.hook.viewport.zoom).toBeCloseTo(Math.exp(0.2), 12);
+    expect(frames.size).toBe(0);
+  });
+
+  it("moves the frame on screen 1:1 with a drag during an ease", () => {
+    const still = mountViewport();
+    const dragged = mountViewport();
+    for (const view of [still, dragged]) {
+      view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
+    }
+    runFrame();
+    React.act(() => {
+      dragged.hook.onBackgroundPointerDown({
+        button: 1,
+        pointerId: 7,
+        clientX: 0,
+        clientY: 0,
+        preventDefault() {},
+      } as unknown as React.PointerEvent<HTMLElement>);
+      const move = new PointerEvent("pointermove", { clientX: 40, clientY: 0 });
+      // The setup's PointerEvent shim is a MouseEvent, with no pointer id.
+      Object.defineProperty(move, "pointerId", { value: 7 });
+      window.dispatchEvent(move);
+    });
+    runFrame();
+
+    expect(dragged.hook.viewport.zoom).toBeLessThan(
+      dragged.hook.getViewport().zoom,
+    );
+    expect(dragged.hook.viewport.zoom).toBe(still.hook.viewport.zoom);
+    expect(dragged.hook.viewport.x).toBeCloseTo(still.hook.viewport.x + 40, 9);
+
+    runFrames();
+    expect(dragged.hook.viewport).toEqual(dragged.hook.getViewport());
+    expect(dragged.hook.viewport.x).toBeCloseTo(still.hook.viewport.x + 40, 9);
+  });
+
+  it("gives way to a viewport set during an ease", () => {
+    const view = mountViewport();
+    view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
+    runFrame();
+    React.act(() => view.hook.setViewport({ x: 10, y: 20, zoom: 0.5 }));
+    runFrame();
+    expect(view.hook.viewport).toEqual({ x: 10, y: 20, zoom: 0.5 });
+    expect(frames.size).toBe(0);
+  });
+
+  it("zooms at once under reduced motion", () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true });
+    const view = mountViewport();
+    view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
+    expect(view.hook.viewport).toEqual(view.hook.getViewport());
+    expect(view.hook.viewport.zoom).toBeCloseTo(Math.exp(0.2), 12);
   });
 });
