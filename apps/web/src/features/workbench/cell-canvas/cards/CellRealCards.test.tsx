@@ -1810,7 +1810,7 @@ describe("CellAnnotationCard", () => {
       expect(html).toContain('data-annotation-label="true"');
       expect(html).toContain("Ingest zone");
       expectExactBox(html, 16, 12);
-      expect(html).toContain("transform:translate3d(100px, 150px, 0)");
+      expect(html).toContain("transform:translate(100px, 150px)");
       expect(html).toMatch(/background-color:light-dark\(color-mix/);
       // A section has no plate and no header: it is tint on the glass.
       expect(html).not.toContain("<article");
@@ -2400,7 +2400,7 @@ describe("CellViewportLayer", () => {
     );
     const layer = tagWith(html, "data-cell-viewport-layer", "under-cards");
     expect(layer).toContain("underCards");
-    expect(layer).toContain("transform:translate3d(40px, -20px, 0) scale(1.5)");
+    expect(layer).toContain("transform:translate(40px, -20px) scale(1.5)");
   });
 
   it("places the over-cards plane above the cards and wiring", () => {
@@ -2413,7 +2413,7 @@ describe("CellViewportLayer", () => {
     );
     const layer = tagWith(html, "data-cell-viewport-layer", "over-cards");
     expect(layer).toContain("overCards");
-    expect(layer).toContain("transform:translate3d(0px, 0px, 0) scale(1)");
+    expect(layer).toContain("transform:translate(0px, 0px) scale(1)");
     expect(html).toContain('data-cell-marquee="true"');
   });
 });

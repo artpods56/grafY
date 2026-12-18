@@ -46,7 +46,6 @@ const s = stylex.create({
     pointerEvents: "auto",
     touchAction: "none",
     userSelect: "none",
-    willChange: "transform",
   },
   section: { borderWidth: "1px", borderStyle: "solid" },
   selected: {
@@ -268,7 +267,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
         {
           width: card.widthCells * CELL_SIZE,
           height: card.heightCells * CELL_SIZE,
-          transform: `translate3d(${x}px, ${y}px, 0)`,
+          transform: `translate(${x}px, ${y}px)`,
           color: ink,
           cursor: editing ? "text" : state.dragging ? "grabbing" : "grab",
           ...(section
