@@ -96,6 +96,10 @@ class TiffThumbnailReader(Protocol):
     async def __call__(self, *, edge: int) -> bytes: ...
 
 
+class TiffWindowEmptyChecker(Protocol):
+    def __call__(self, *, col: int, row: int, width: int, height: int) -> bool: ...
+
+
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 type PixelAffine = tuple[float, float, float, float, float, float]
@@ -115,6 +119,8 @@ class TiffPage:
     crs: str | None = None
     read_thumbnail: TiffThumbnailReader | None = None
     source_ref: ArtifactRef | None = None
+    # True when a window is guaranteed completely masked out (skip without reading).
+    window_is_empty: TiffWindowEmptyChecker | None = None
 
     def __post_init__(self) -> None:
         if _SHA256.fullmatch(self.source_sha256) is None:

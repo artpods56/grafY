@@ -4,16 +4,28 @@ from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from grafy_core.artifact_collections import load_json_collections_page
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.egress import validated_public_destination
+from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.raster_masks import RasterMaskCompiler
+from grafy_core.raster_transforms import (
+    RasterMask,
+    RasterTransformStep,
+    VIRTUAL_RASTER,
+    VirtualRaster,
+    is_virtual_raster_artifact,
+)
 from grafy_core.spatial_contracts import BasemapKind
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.artifact_availability import ArtifactAvailability, ArtifactReferenceError
 from grafy_api.artifacts.errors import GeoRenderArtifactNotFoundError
+from grafy_api.artifacts.raster_masks import RasterMaskCache
 from grafy_api.artifacts.geo_tiff import (
     TIFF_ARTIFACT_TYPE,
     GeoTiffInfo,
@@ -50,7 +62,19 @@ GEO_FEATURE_COLLECTION_ARTIFACT_TYPE = "geo.feature_collection"
 GEO_MAP_LAYER_ARTIFACT_TYPE = "geo.map_layer"
 GEO_MAP_DOCUMENT_ARTIFACT_TYPE = "geo.map_document"
 GEO_INTERACTION_FEATURE_LIMIT = 250_000
-RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE,)
+RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE, VIRTUAL_RASTER.key.id)
+MOSAIC_RASTER_SOURCE_TYPES = (TIFF_ARTIFACT_TYPE,)
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedGeoRaster:
+    """A physical TIFF and the deferred operations applied to it."""
+
+    root: ArtifactObject
+    info: GeoTiffInfo
+    bounds: GeoBounds
+    steps: tuple[RasterTransformStep, ...]
+    page_masks: tuple[RasterMask, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +269,7 @@ async def load_mosaic_infos(
     artifacts = await resolve_exact_artifacts(
         availability,
         refs,
-        expected_type=RASTER_SOURCE_TYPES,
+        expected_type=MOSAIC_RASTER_SOURCE_TYPES,
         context=context,
         workspace_id=workspace_id,
     )
@@ -253,6 +277,76 @@ async def load_mosaic_infos(
         await asyncio.gather(
             *(load_geo_tiff(artifact, tiler) for artifact in artifacts)
         )
+    )
+
+
+async def load_geo_raster_info(
+    artifact: ArtifactObject,
+    *,
+    workspace_id: UUID,
+    uow: UnitOfWorkPort,
+    tiler: TilerPort,
+    mask_cache: RasterMaskCache | None,
+) -> ResolvedGeoRaster:
+    """Resolve a stored TIFF or virtual raster to its physical source."""
+
+    if artifact.artifact_type == TIFF_ARTIFACT_TYPE:
+        info = await load_geo_tiff(artifact, tiler)
+        return ResolvedGeoRaster(
+            root=artifact,
+            info=info,
+            bounds=info.bounds,
+            steps=(),
+            page_masks=(),
+        )
+    if not is_virtual_raster_artifact(artifact):
+        raise WorkbenchOperationError(
+            f"Artifact {artifact.id} is not a supported raster source"
+        )
+    if artifact.inline_payload is None:
+        raise WorkbenchOperationError(
+            f"Virtual raster artifact {artifact.id} has no payload"
+        )
+    try:
+        virtual = VirtualRaster.model_validate(artifact.inline_payload)
+    except ValidationError as exc:
+        raise WorkbenchOperationError(
+            f"Virtual raster artifact {artifact.id} has an invalid payload"
+        ) from exc
+
+    async with uow as uow:
+        root = await uow.artifacts.get(workspace_id, virtual.source.artifact_id)
+    if root is None:
+        raise ArtifactContentUnavailableError(
+            f"Virtual raster source {virtual.source.artifact_id} was not found"
+        )
+    if root.artifact_type != TIFF_ARTIFACT_TYPE or root.schema_version != 1:
+        raise ArtifactContentUnavailableError(
+            f"Virtual raster source {root.id} is not a file.tiff@1 artifact"
+        )
+
+    info = await load_geo_tiff(root, tiler)
+    page_masks = tuple(mask for mask in virtual.masks if mask.page == 0)
+    bounds = info.bounds
+    if page_masks:
+        if mask_cache is None:
+            raise WorkbenchOperationError("Spatial raster masking is unavailable")
+        try:
+            geo_mask = await mask_cache.geo_mask(
+                workspace_id=workspace_id,
+                masks=page_masks,
+            )
+            clipped = geo_mask.clip_bounds_wgs84(info.bounds)
+        except UserFacingNodeError as exc:
+            raise WorkbenchOperationError(str(exc)) from exc
+        if clipped is not None:
+            bounds = clipped
+    return ResolvedGeoRaster(
+        root=root,
+        info=info,
+        bounds=bounds,
+        steps=tuple(virtual.steps),
+        page_masks=page_masks,
     )
 
 
@@ -267,12 +361,19 @@ class ArtifactGeoService:
         availability: ArtifactAvailability,
         tiler: TilerPort | None = None,
         tiler_config: TilerConfig | None = None,
+        raster_mask_compiler: RasterMaskCompiler | None = None,
+        mask_cache: RasterMaskCache | None = None,
     ) -> None:
         self._uow = uow
         self._storage = storage
         self._availability = availability
         self._tiler = tiler
         self._tiler_config = tiler_config
+        self._mask_cache = (
+            mask_cache
+            if mask_cache is not None
+            else RasterMaskCache(uow, storage, raster_mask_compiler)
+        )
 
     async def get(
         self,
@@ -485,12 +586,21 @@ class ArtifactGeoService:
                     initial_bounds=feature_layer.source.bounds,
                     layers=[feature_layer],
                 )
-            if artifact.artifact_type == TIFF_ARTIFACT_TYPE:
+            if (
+                artifact.artifact_type == TIFF_ARTIFACT_TYPE
+                or is_virtual_raster_artifact(artifact)
+            ):
                 tiler = require_raster_tiler(self._tiler, self._tiler_config)
-                info = await load_geo_tiff(artifact, tiler)
+                resolved = await load_geo_raster_info(
+                    artifact,
+                    workspace_id=workspace_id,
+                    uow=self._uow,
+                    tiler=tiler,
+                    mask_cache=self._mask_cache,
+                )
                 raster_layer = GeoRenderLayerResponse(
                     id=str(artifact.id),
-                    title=tiff_title(artifact),
+                    title=tiff_title(resolved.root),
                     visible=True,
                     opacity=1.0,
                     min_zoom=0,
@@ -501,7 +611,7 @@ class ArtifactGeoService:
                             f"/v1/workspaces/{artifact.workspace_id}/artifacts/"
                             f"{artifact.id}/geo/raster/tilejson.json"
                         ),
-                        bounds=info.bounds,
+                        bounds=resolved.bounds,
                     ),
                     style=GeoRasterStyle.default(),
                 )
@@ -614,7 +724,14 @@ class ArtifactGeoService:
             if layer.style.kind != "raster":
                 raise ValueError("Raster layer has non-raster style")
             tiler = require_raster_tiler(self._tiler, self._tiler_config)
-            bounds = (await load_geo_tiff(source_artifact, tiler)).bounds
+            resolved = await load_geo_raster_info(
+                source_artifact,
+                workspace_id=workspace_id,
+                uow=self._uow,
+                tiler=tiler,
+                mask_cache=self._mask_cache,
+            )
+            bounds = resolved.bounds
             return _ResolvedRenderLayer(
                 GeoRenderLayerResponse(
                     id=str(layer_artifact.id),
@@ -700,10 +817,13 @@ __all__ = [
     "GEO_INTERACTION_FEATURE_LIMIT",
     "GEO_MAP_DOCUMENT_ARTIFACT_TYPE",
     "GEO_MAP_LAYER_ARTIFACT_TYPE",
+    "MOSAIC_RASTER_SOURCE_TYPES",
     "RASTER_SOURCE_TYPES",
+    "ResolvedGeoRaster",
     "bounds_union",
     "collection_bounds",
     "feature_count",
+    "load_geo_raster_info",
     "load_mosaic_infos",
     "resolve_exact_artifacts",
 ]

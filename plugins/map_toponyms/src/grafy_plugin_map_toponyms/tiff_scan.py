@@ -156,6 +156,14 @@ async def _detect(
     cache_ttl_seconds: int,
     hits: list[bool],
 ) -> list[TextRegion]:
+    if page.window_is_empty is not None and page.window_is_empty(
+        col=window.col,
+        row=window.row,
+        width=window.width,
+        height=window.height,
+    ):
+        return []
+
     async def compute() -> list[TextRegion]:
         png = await page.read(
             col=window.col, row=window.row, width=window.width, height=window.height

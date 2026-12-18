@@ -494,17 +494,23 @@ class SplitTiffWindowsNode(
         skipped_empty = 0
         for row, height in row_spans:
             for col, width in col_spans:
-                if alpha is not None and not _window_has_opaque_pixels(
-                    alpha,
-                    page_width=page.width,
-                    page_height=page.height,
-                    col=col,
-                    row=row,
-                    width=width,
-                    height=height,
-                ):
-                    skipped_empty += 1
-                    continue
+                if config.skip_empty:
+                    if page.window_is_empty is not None and page.window_is_empty(
+                        col=col, row=row, width=width, height=height
+                    ):
+                        skipped_empty += 1
+                        continue
+                    if alpha is not None and not _window_has_opaque_pixels(
+                        alpha,
+                        page_width=page.width,
+                        page_height=page.height,
+                        col=col,
+                        row=row,
+                        width=width,
+                        height=height,
+                    ):
+                        skipped_empty += 1
+                        continue
                 windows.append(
                     TiffTextRegions(
                         source=source_ref,
@@ -522,7 +528,8 @@ class SplitTiffWindowsNode(
 
         if not windows:
             raise UserFacingNodeError(
-                "All windows in this area are empty in the TIFF transparency mask."
+                "All windows in this area are empty in the TIFF transparency "
+                "or spatial mask."
             )
 
         context.output_metadata["total_windows"] = total_windows

@@ -39,6 +39,7 @@ from grafy_api.artifacts.tiler_client import HttpTiler
 from grafy_shared.config.tiler import TilerConfig
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
+from grafy_api.artifacts.raster_masks import RasterMaskCache
 from grafy_api.artifacts.lineage import ArtifactLineageService
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.wms import WmsTileClient
@@ -161,11 +162,19 @@ def build_workbench_components(
         tiler_config if tiler_config is not None else TilerConfig.model_construct()
     )
     tiler = HttpTiler(resolved_tiler_config)
+    raster_mask_cache = RasterMaskCache(
+        uow,
+        resolved_storage,
+        plugin_registry.raster_mask_compiler,
+    )
     artifact_images = ArtifactImageService(
         uow,
         resolved_tiler_config,
         tiler,
         raster_transforms=plugin_registry.raster_transforms,
+        storage=resolved_storage,
+        raster_mask_compiler=plugin_registry.raster_mask_compiler,
+        mask_cache=raster_mask_cache,
     )
     plugin_context = PluginRuntimeContext(
         workspace=resolved_workspace,
@@ -195,6 +204,8 @@ def build_workbench_components(
         availability=availability,
         tiler=tiler,
         tiler_config=resolved_tiler_config,
+        raster_mask_compiler=plugin_registry.raster_mask_compiler,
+        mask_cache=raster_mask_cache,
     )
     artifact_geo_tiles = ArtifactGeoTileService(
         uow,
@@ -203,6 +214,9 @@ def build_workbench_components(
         wms=wms,
         tiler=tiler,
         tiler_config=resolved_tiler_config,
+        raster_transforms=plugin_registry.raster_transforms,
+        raster_mask_compiler=plugin_registry.raster_mask_compiler,
+        mask_cache=raster_mask_cache,
     )
     artifact_lineage = ArtifactLineageService(uow, resolved_storage)
     artifact_source_views = ArtifactSourceViewService(

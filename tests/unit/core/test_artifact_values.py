@@ -1,5 +1,6 @@
 """Declarations load and store one Python class per artifact type."""
 
+from hashlib import sha256
 from io import BytesIO
 from typing import cast
 from uuid import UUID, uuid4
@@ -35,6 +36,7 @@ from grafy_core.runtime.artifact_values import (
     inline_model_artifact,
     scalar_artifact,
 )
+from grafy_core.node_ports import Ref
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import Plugin, PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort
@@ -45,6 +47,7 @@ from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ArtifactContractError
 from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA, JsonData
 from grafy_core.spatial_contracts import (
+    GeoFeatureCollection,
     GeoMapDocument,
     GeoMapLayer,
     GeoRasterStyle,
@@ -269,7 +272,7 @@ class _MemoryStorage:
             etag=None,
             version_id=None,
             byte_size=len(content),
-            sha256="a" * 64,
+            sha256=sha256(content).hexdigest(),
         )
 
     async def load(self, bucket: str, path: str) -> BytesIO:
@@ -332,3 +335,22 @@ def test_scalar_helpers_are_not_the_schema_declaration() -> None:
     number = scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload)
     assert text.value_type is str
     assert number.value_type is int
+
+
+@pytest.mark.asyncio
+async def test_resolve_typed_mask_features_from_stored_artifact() -> None:
+    values = ArtifactValues(
+        GIS.artifacts,
+        uow=InMemoryUnitOfWork(),
+        storage=cast(FileStoragePort, _MemoryStorage()),
+        bucket="artifacts",
+        storage_backend="local",
+    )
+    features = GeoFeatureCollection.from_geojson_bytes(
+        b'{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},'
+        b'"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}}]}',
+        "mask.geojson",
+    )
+    ref = await values.write(GEO_FEATURE_COLLECTION.key, features, _context("mask"))
+    typed = Ref[GeoFeatureCollection].model_validate(ref.model_dump())
+    assert await values.resolve(typed, WORKSPACE_ID) == features

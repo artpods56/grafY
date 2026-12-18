@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from io import BytesIO
-from uuid import uuid4
+from typing import cast
+from uuid import UUID, uuid4
 
 import pytest
 from grafy_core.contracts.ocr import (
@@ -23,7 +24,12 @@ from grafy_plugin_map_toponyms.text_regions import (
     SplitTiffWindowsInput,
     SplitTiffWindowsNode,
 )
-from grafy_plugin_map_toponyms.tiff_scan import CORE_EDGE, MAX_READS, Window, _plan
+from grafy_plugin_map_toponyms.tiff_scan import (
+    CORE_EDGE,
+    MAX_READS,
+    Window,
+    _plan,  # pyright: ignore[reportPrivateUsage]
+)
 from PIL import Image
 from pydantic import ValidationError
 
@@ -46,7 +52,9 @@ async def _unused_read(*, col: int, row: int, width: int, height: int) -> bytes:
 
 
 async def test_split_whole_page_produces_grid_aligned_non_overlapping_windows() -> None:
-    async def open_page(workspace_id, artifact_id, *, page: int) -> TiffPage:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
         return TiffPage(
             30_500,
             25_000,
@@ -90,7 +98,9 @@ async def test_split_whole_page_produces_grid_aligned_non_overlapping_windows() 
 async def test_split_selected_area_never_exceeds_detector_read_limit() -> None:
     page = TiffPage(50_000, 50_000, _unused_read, source_sha256="b" * 64, page=0)
 
-    async def open_page(workspace_id, artifact_id, *, page: int) -> TiffPage:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
         return TiffPage(50_000, 50_000, _unused_read, source_sha256="b" * 64, page=page)
 
     node = SplitTiffWindowsNode(open_page)
@@ -127,7 +137,9 @@ async def test_split_skips_fully_transparent_windows_using_overview_alpha() -> N
         assert edge == 1024
         return overview_png
 
-    async def open_page(workspace_id, artifact_id, *, page: int) -> TiffPage:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
         return TiffPage(
             24_000,
             24_000,
@@ -164,13 +176,59 @@ async def test_split_skips_fully_transparent_windows_using_overview_alpha() -> N
     assert len(keep_all.windows) == 4
 
 
+async def test_split_skips_spatially_masked_windows_with_opaque_overview() -> None:
+    opaque = _png_bytes(Image.new("RGBA", (100, 100), (200, 180, 160, 255)))
+
+    async def read_thumb(*, edge: int) -> bytes:
+        assert edge == 1024
+        return opaque
+
+    def window_is_empty(*, col: int, row: int, width: int, height: int) -> bool:
+        del row, width, height
+        return col >= 12_000
+
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        return TiffPage(
+            24_000,
+            24_000,
+            _unused_read,
+            source_sha256="c" * 64,
+            page=page,
+            read_thumbnail=read_thumb,
+            window_is_empty=window_is_empty,
+        )
+
+    node = SplitTiffWindowsNode(open_page)
+    output = await node.run(
+        NodeExecutionContext(workspace_id=uuid4(), node_id="split-spatial"),
+        SplitTiffWindowsConfig(tile_width=12_000, tile_height=12_000, skip_empty=True),
+        SplitTiffWindowsInput(tiff=SOURCE_REF),
+    )
+
+    assert [
+        (item.window.col, item.window.row, item.window.width, item.window.height)
+        for item in output.windows
+    ] == [(0, 0, 12_000, 12_000), (0, 12_000, 12_000, 12_000)]
+
+    keep_all = await node.run(
+        NodeExecutionContext(workspace_id=uuid4(), node_id="split-spatial-all"),
+        SplitTiffWindowsConfig(tile_width=12_000, tile_height=12_000, skip_empty=False),
+        SplitTiffWindowsInput(tiff=SOURCE_REF),
+    )
+    assert len(keep_all.windows) == 4
+
+
 async def test_split_errors_when_all_windows_are_empty() -> None:
     blank = _png_bytes(Image.new("RGBA", (64, 64), (0, 0, 0, 0)))
 
     async def read_thumb(*, edge: int) -> bytes:
         return blank
 
-    async def open_page(workspace_id, artifact_id, *, page: int) -> TiffPage:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
         return TiffPage(
             12_000,
             12_000,
@@ -220,7 +278,7 @@ async def test_split_feeds_detect_in_windows_with_seam_dedup_and_transparent_ski
             self, png: bytes, *, width: int, height: int
         ) -> list[TextRegion]:
             with Image.open(BytesIO(png)) as img:
-                r, g, _, _ = img.getpixel((0, 0))
+                r, g, _, _ = cast(tuple[int, int, int, int], img.getpixel((0, 0)))
                 col, row = int(r) * 10, int(g) * 10
             detector_calls.append((col, row))
             text, left, top, right, bottom = seam_label
@@ -235,7 +293,9 @@ async def test_split_feeds_detect_in_windows_with_seam_dedup_and_transparent_ski
                 ]
             return []
 
-    async def open_page(workspace_id, artifact_id, *, page: int) -> TiffPage:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
         return TiffPage(page_w, page_h, read_window, source_sha256="e" * 64, page=page)
 
     split_out = await SplitTiffWindowsNode(open_page).run(
@@ -266,7 +326,9 @@ async def test_split_feeds_detect_in_windows_with_seam_dedup_and_transparent_ski
     async def blank_read(*, col: int, row: int, width: int, height: int) -> bytes:
         return blank_png
 
-    async def open_blank_page(workspace_id, artifact_id, *, page: int) -> TiffPage:
+    async def open_blank_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
         return TiffPage(
             CORE_EDGE, CORE_EDGE, blank_read, source_sha256="f" * 64, page=page
         )

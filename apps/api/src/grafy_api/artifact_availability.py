@@ -85,7 +85,7 @@ class ArtifactAvailabilityBatch:
         resolved: list[ArtifactObject] = []
         for index, ref in enumerate(refs):
             artifact = self.artifacts.get(ref.artifact_id)
-            if artifact is None or artifact.ref() != ref:
+            if artifact is None or not artifact.ref().matches(ref):
                 raise ArtifactReferenceError(
                     ref,
                     reason="missing" if artifact is None else "mismatch",

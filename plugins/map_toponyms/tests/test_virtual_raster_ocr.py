@@ -239,6 +239,71 @@ async def test_detect_tiff_text_keeps_root_and_raster_and_isolates_the_cache() -
     assert detector.calls == 2
 
 
+async def test_detect_skips_spatially_masked_window_read_cache_and_detector() -> None:
+    reads: list[tuple[int, int, int, int]] = []
+    empty_checks: list[tuple[int, int, int, int]] = []
+    cache_calls: list[str] = []
+
+    class CacheSpy:
+        async def get(self, workspace: UUID, key: str) -> bytes | None:
+            del workspace
+            cache_calls.append(key)
+            return None
+
+        async def put_if_absent(
+            self,
+            workspace: UUID,
+            key: str,
+            value: bytes,
+            *,
+            ttl_seconds: int,
+        ) -> bytes:
+            del workspace, ttl_seconds
+            cache_calls.append(key)
+            return value
+
+    async def read(*, col: int, row: int, width: int, height: int) -> bytes:
+        reads.append((col, row, width, height))
+        return _png(Image.new("RGB", (width, height)))
+
+    def window_is_empty(*, col: int, row: int, width: int, height: int) -> bool:
+        empty_checks.append((col, row, width, height))
+        return True
+
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        del workspace_id, artifact_id
+        return TiffPage(
+            100,
+            80,
+            read,
+            source_sha256=RAW_SHA,
+            page=page,
+            window_is_empty=window_is_empty,
+        )
+
+    detector = _Detector()
+    output = await DetectTiffTextNode(open_page, cache=ProviderCache(CacheSpy())).run(
+        _context(),
+        DetectTextConfig(
+            scope="Selected area",
+            strategy="Single crop",
+            col=0,
+            row=0,
+            width=40,
+            height=30,
+        ),
+        DetectTextInput(tiff=_tiff(), detector=detector),
+    )
+
+    assert output.regions.regions == []
+    assert empty_checks == [(0, 0, 40, 30)]
+    assert reads == []
+    assert cache_calls == []
+    assert detector.calls == 0
+
+
 async def test_split_windows_carry_the_virtual_raster_and_skip_empty_alpha() -> None:
     root = _tiff()
     virtual = _raster()

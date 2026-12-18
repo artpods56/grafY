@@ -1,5 +1,6 @@
 from io import BytesIO
 from typing import Any, cast
+from uuid import UUID
 
 from PIL import Image
 
@@ -15,8 +16,10 @@ from grafy_core.artifact_contracts import (
     MarkdownValue,
     TextValuePayload,
 )
+from grafy_core.artifacts import ArtifactRef
 from grafy_core.canonical_conversions import (
     BOOLEAN_TO_TEXT,
+    GEOJSON_FILE_TO_FEATURE_COLLECTION,
     CANONICAL_ARTIFACT_CONVERSIONS,
     CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY,
     INTEGER_TO_NUMBER,
@@ -33,6 +36,7 @@ from grafy_core.canonical_conversions import (
 from grafy_core.conversions import ArtifactConversionKey, Conversion
 from grafy_core.documents import (
     BmpFile,
+    GeoJsonFile,
     JpegFile,
     PngFile,
     RasterImage,
@@ -40,8 +44,11 @@ from grafy_core.documents import (
     TxtFile,
     WebpFile,
 )
-from grafy_core.file_contracts import TXT_FILE
+from grafy_core.file_contracts import GEOJSON_FILE, TXT_FILE
+from grafy_core.node_ports import Ref
 from grafy_core.runtime.artifact_values import scalar_artifact
+from grafy_core.spatial_artifacts import GEO_FEATURE_COLLECTION
+from grafy_core.spatial_contracts import GeoFeatureCollection
 
 
 def test_integer_to_text_is_an_exact_deployment_owned_conversion() -> None:
@@ -57,6 +64,7 @@ def test_integer_to_text_is_an_exact_deployment_owned_conversion() -> None:
         WEBP_FILE_TO_RASTER,
         TIFF_FILE_TO_RASTER,
         BMP_FILE_TO_RASTER,
+        GEOJSON_FILE_TO_FEATURE_COLLECTION,
     )
     assert CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY == {
         ArtifactConversionKey(conversion.id, conversion.version): conversion
@@ -70,6 +78,80 @@ def test_canonical_conversion_registry_is_immutable() -> None:
 
     with pytest.raises(TypeError):
         mutable_view[key] = INTEGER_TO_TEXT
+
+
+@pytest.mark.asyncio
+async def test_geojson_file_converts_to_an_exact_feature_collection() -> None:
+    conversion = GEOJSON_FILE_TO_FEATURE_COLLECTION
+    assert conversion.id == "builtin.file.geojson_to_feature_collection"
+    assert conversion.version == 1
+    assert conversion.source.spec.key == GEOJSON_FILE.key
+    assert conversion.target.spec.key == GEO_FEATURE_COLLECTION.key
+    assert conversion.title == "As feature collection"
+
+    content = b"""{
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "properties": {"name": "Boundary"},
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[
+                    [10.0, 40.0], [11.0, 40.0], [11.0, 41.0],
+                    [10.0, 41.0], [10.0, 40.0]
+                ]]
+            }
+        }]
+    }"""
+    source = GeoJsonFile.from_content(
+        content,
+        content_type=GeoJsonFile.media_type,
+        filename="boundary.geojson",
+    )
+    converted = await conversion.convert(source)
+    assert isinstance(converted, GeoFeatureCollection)
+    assert converted.source_name == "boundary.geojson"
+    assert len(converted.features) == 1
+    assert converted.features[0]["properties"] == {"name": "Boundary"}
+    assert converted.bounds == (10.0, 40.0, 11.0, 41.0)
+
+    broken = GeoJsonFile.from_content(
+        b"{not valid GeoJSON",
+        content_type=GeoJsonFile.media_type,
+        filename="broken.geojson",
+    )
+    with pytest.raises(ValueError, match="not a valid GeoJSON FeatureCollection"):
+        _ = await conversion.convert(broken)
+
+
+def test_artifact_refs_match_across_plain_and_typed_references() -> None:
+    plain = ArtifactRef(
+        artifact_id=UUID(int=41),
+        artifact_type=GEO_FEATURE_COLLECTION.key.id,
+        schema_version=GEO_FEATURE_COLLECTION.key.schema_version,
+        content_hash="d" * 64,
+    )
+    typed = Ref[GeoFeatureCollection](
+        artifact_id=plain.artifact_id,
+        artifact_type=plain.artifact_type,
+        schema_version=plain.schema_version,
+        content_hash=plain.content_hash,
+    )
+
+    assert plain.matches(typed)
+    assert typed.matches(plain)
+    assert type(typed.plain()) is ArtifactRef
+    assert typed.plain() == plain
+
+    mismatches = (
+        {"artifact_id": UUID(int=42)},
+        {"artifact_type": "file.geojson"},
+        {"schema_version": 2},
+        {"content_hash": "e" * 64},
+    )
+    for update in mismatches:
+        assert not plain.matches(typed.model_copy(update=update))
+        assert not typed.matches(plain.model_copy(update=update))
 
 
 @pytest.mark.asyncio

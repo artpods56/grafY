@@ -30,6 +30,7 @@ from grafy_core.documents import (
     RASTER_IMAGE_ARTIFACT,
     BmpFile,
     File,
+    GeoJsonFile,
     JpegFile,
     PngFile,
     RasterImage,
@@ -42,6 +43,8 @@ from grafy_core.runtime.artifact_values import (
     inline_model_artifact,
     scalar_artifact,
 )
+from grafy_core.spatial_artifacts import FEATURE_COLLECTION_ARTIFACT
+from grafy_core.spatial_contracts import GeoFeatureCollection
 
 
 type CanonicalArtifactConversionMap = Mapping[
@@ -243,6 +246,24 @@ BMP_FILE_TO_RASTER: Final = Conversion(
 )
 
 
+async def _geojson_file_to_feature_collection(
+    geojson_file: GeoJsonFile,
+) -> GeoFeatureCollection:
+    content = await _file_bytes(geojson_file)
+    source_name = geojson_file.filename or "this file"
+    return GeoFeatureCollection.from_geojson_bytes(content, source_name)
+
+
+GEOJSON_FILE_TO_FEATURE_COLLECTION: Final = Conversion(
+    id="builtin.file.geojson_to_feature_collection",
+    version=1,
+    title="As feature collection",
+    source=_file_declaration(GeoJsonFile),
+    target=FEATURE_COLLECTION_ARTIFACT,
+    convert=_geojson_file_to_feature_collection,
+)
+
+
 CANONICAL_ARTIFACT_CONVERSIONS: Final = (
     INTEGER_TO_TEXT,
     INTEGER_TO_NUMBER,
@@ -255,6 +276,7 @@ CANONICAL_ARTIFACT_CONVERSIONS: Final = (
     WEBP_FILE_TO_RASTER,
     TIFF_FILE_TO_RASTER,
     BMP_FILE_TO_RASTER,
+    GEOJSON_FILE_TO_FEATURE_COLLECTION,
 )
 
 
@@ -282,6 +304,7 @@ __all__ = [
     "WEBP_FILE_TO_RASTER",
     "TIFF_FILE_TO_RASTER",
     "BMP_FILE_TO_RASTER",
+    "GEOJSON_FILE_TO_FEATURE_COLLECTION",
     "BOOLEAN_TO_TEXT",
     "INTEGER_TO_NUMBER",
     "INTEGER_TO_TEXT",

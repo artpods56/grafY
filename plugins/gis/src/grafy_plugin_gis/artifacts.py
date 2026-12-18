@@ -1,11 +1,13 @@
 from typing import cast
 
 from grafy_core.artifacts import (
-    ArtifactBundleContract,
     ArtifactPreviewKind,
     ArtifactTypeKey,
     ArtifactTypeSpec,
     JsonObject,
+)
+from grafy_core.spatial_artifacts import (
+    GEO_FEATURE_COLLECTION as GEO_FEATURE_COLLECTION,
 )
 
 from grafy_core.spatial_contracts import (
@@ -15,13 +17,6 @@ from grafy_core.spatial_contracts import (
 
 from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
 
-
-GEO_FEATURE_COLLECTION = ArtifactTypeSpec(
-    key=ArtifactTypeKey("geo.feature_collection", 1),
-    title="GeoJSON feature collection",
-    bundle=ArtifactBundleContract(format="object-set", version=1),
-    preview_kind=ArtifactPreviewKind.MAP,
-)
 
 GEO_MAP_LAYER = ArtifactTypeSpec(
     key=ArtifactTypeKey("geo.map_layer", 1),

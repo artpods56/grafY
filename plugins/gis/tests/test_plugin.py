@@ -1,6 +1,7 @@
 from importlib.metadata import requires
 
 from grafy_core.plugins import Plugin, PluginRegistry
+from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER
 from grafy_plugin_gis.plugin import GIS
 
 
@@ -10,6 +11,10 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
     registry.freeze()
 
     assert isinstance(GIS, Plugin)
+    assert GIS.raster_mask_compiler is SHAPELY_RASTER_MASK_COMPILER
+    assert ("gis.polygon_mask", 1) in {
+        transform.key for transform in GIS.raster_transforms
+    }
     assert GIS.slug == "external.gis"
     assert GIS.title == "Maps"
     assert {registration.key for registration in GIS.nodes} == {

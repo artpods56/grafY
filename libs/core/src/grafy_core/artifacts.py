@@ -269,6 +269,26 @@ class ArtifactRef(BaseModel):
     def key(self) -> ArtifactTypeKey:
         return ArtifactTypeKey(self.artifact_type, self.schema_version)
 
+    def plain(self) -> "ArtifactRef":
+        """Return a plain ``ArtifactRef`` (stripping typed ``Ref[T]`` subclasses)."""
+        if type(self) is ArtifactRef:
+            return self
+        return ArtifactRef(
+            artifact_id=self.artifact_id,
+            artifact_type=self.artifact_type,
+            schema_version=self.schema_version,
+            content_hash=self.content_hash,
+        )
+
+    def matches(self, other: "ArtifactRef") -> bool:
+        """Compare artifact identity across ``ArtifactRef`` and ``Ref[T]`` subclasses."""
+        return (
+            self.artifact_id == other.artifact_id
+            and self.artifact_type == other.artifact_type
+            and self.schema_version == other.schema_version
+            and self.content_hash == other.content_hash
+        )
+
 
 # [TODO] Review if this is really needed to represent a sequence of artifacts
 class ArtifactRefSequence(BaseModel):
@@ -472,7 +492,9 @@ class LibraryProvenance(BaseModel):
         return cls(
             source="authored",
             saved_at=saved_at,
-            name=_required_text(name, label="name", max_length=_LIBRARY_NAME_MAX_LENGTH),
+            name=_required_text(
+                name, label="name", max_length=_LIBRARY_NAME_MAX_LENGTH
+            ),
         )
 
 
