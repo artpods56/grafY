@@ -12,9 +12,7 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
 
     assert isinstance(GIS, Plugin)
     assert GIS.raster_mask_compiler is SHAPELY_RASTER_MASK_COMPILER
-    assert ("gis.polygon_mask", 1) in {
-        transform.key for transform in GIS.raster_transforms
-    }
+    assert not GIS.raster_transforms
     assert GIS.slug == "external.gis"
     assert GIS.title == "Maps"
     assert {registration.key for registration in GIS.nodes} == {

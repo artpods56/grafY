@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
@@ -20,11 +19,8 @@ from grafy_core.raster_transforms import (
     VIRTUAL_RASTER,
     VIRTUAL_RASTER_ARTIFACT,
     RasterMask,
-    RasterTransformContext,
     RasterTransformStep,
     VirtualRaster,
-    apply_raster_steps,
-    resolve_raster_steps,
 )
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -38,9 +34,7 @@ from grafy_plugin_gis.mask import (
     MaskRasterNode,
     ShapelyRasterMaskCompiler,
 )
-from grafy_plugin_gis.legacy_mask import PolygonMaskConfig, PolygonMaskTransform
 from grafy_plugin_gis.persistence import feature_collection_artifact
-from grafy_plugin_gis.plugin import GIS
 from grafy_storage import LocalFileObjectStore
 
 _WS = UUID(int=1)
@@ -168,12 +162,6 @@ def _assert_bounds(
         math.isclose(observed, wanted, abs_tol=1e-6)
         for observed, wanted in zip(actual, expected, strict=True)
     )
-
-
-def _rgb_at(image: Image.Image, x: int, y: int) -> tuple[int, int, int]:
-    value = image.getpixel((x, y))
-    assert isinstance(value, tuple)
-    return int(value[0]), int(value[1]), int(value[2])
 
 
 def _page(
@@ -594,58 +582,3 @@ def test_fill_color_validation() -> None:
     with pytest.raises(ValueError):
         MaskRasterConfig(fill_color="white")
     assert MaskRasterConfig(fill_color="#FF8800").fill_color == "#FF8800"
-
-
-def test_legacy_polygon_mask_descriptor_resolves_and_renders_at_nonzero_origin() -> (
-    None
-):
-    source = Image.new("RGB", (8, 8), (10, 20, 30))
-    buffer = BytesIO()
-    source.save(buffer, format="PNG")
-    source_png = buffer.getvalue()
-    config = PolygonMaskConfig(
-        polygons=[
-            [
-                [
-                    [4.0, 4.0],
-                    [8.0, 4.0],
-                    [8.0, 8.0],
-                    [4.0, 8.0],
-                    [4.0, 4.0],
-                ]
-            ]
-        ],
-        fill=(1, 2, 3),
-    )
-    step = RasterTransformStep(
-        transform_id="gis.polygon_mask",
-        version=1,
-        config=config.model_dump(mode="json"),
-    )
-    transforms = {transform.key: transform for transform in GIS.raster_transforms}
-
-    resolved = resolve_raster_steps([step], transforms)
-    assert len(resolved) == 1
-    assert isinstance(resolved[0][1], PolygonMaskConfig)
-
-    rendered = apply_raster_steps(
-        source_png,
-        [step],
-        transforms,
-        width=8,
-        height=8,
-        context=RasterTransformContext(origin_x=2, origin_y=3),
-    )
-    with Image.open(BytesIO(rendered)) as opened:
-        image = opened.convert("RGB")
-    assert _rgb_at(image, 1, 1) == (1, 2, 3)
-    assert _rgb_at(image, 3, 3) == (10, 20, 30)
-    assert _rgb_at(image, 7, 7) == (1, 2, 3)
-
-    with pytest.raises(UserFacingNodeError, match="window position context"):
-        PolygonMaskTransform().apply(
-            source_png,
-            config,
-            width=8,
-            height=8,
-        )

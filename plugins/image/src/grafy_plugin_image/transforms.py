@@ -7,7 +7,7 @@ from PIL import Image, ImageFilter, ImageMath, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from grafy_core.raster_codec import decode_transform_png, encode_transform_png
-from grafy_core.raster_transforms import RasterTransform, RasterTransformContext
+from grafy_core.raster_transforms import RasterTransform
 
 from grafy_plugin_image.declaration import IMAGES
 
@@ -35,9 +35,8 @@ class GrayscaleTransform(RasterTransform[GrayscaleConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
-        context: RasterTransformContext | None = None,
     ) -> bytes:
-        del config, scale, context
+        del config, scale
         image = decode_transform_png(png, width=width, height=height)
         return encode_transform_png(
             ImageOps.grayscale(image), width=width, height=height
@@ -100,7 +99,6 @@ class NormalizeBackgroundTransform(RasterTransform[NormalizeBackgroundConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
-        context: RasterTransformContext | None = None,
     ) -> bytes:
         radius = self._effective_radius(config, scale=scale)
         image = decode_transform_png(png, width=width, height=height)
@@ -173,7 +171,6 @@ class ContrastStretchTransform(RasterTransform[ContrastStretchConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
-        context: RasterTransformContext | None = None,
     ) -> bytes:
         del scale
         image = decode_transform_png(png, width=width, height=height)
@@ -213,7 +210,6 @@ class AutoContrastTransform(RasterTransform[AutoContrastConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
-        context: RasterTransformContext | None = None,
     ) -> bytes:
         del scale
         image = decode_transform_png(png, width=width, height=height)
@@ -252,7 +248,6 @@ class MedianDenoiseTransform(RasterTransform[MedianDenoiseConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
-        context: RasterTransformContext | None = None,
     ) -> bytes:
         image = decode_transform_png(png, width=width, height=height)
         if scale < 0.5:
@@ -296,7 +291,6 @@ class UnsharpMaskTransform(RasterTransform[UnsharpMaskConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
-        context: RasterTransformContext | None = None,
     ) -> bytes:
         image = decode_transform_png(png, width=width, height=height)
         effective = config.radius * scale

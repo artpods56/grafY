@@ -85,7 +85,6 @@ from grafy_plugin_image.transforms import (  # noqa: E402
     GrayscaleConfig,
     NormalizeBackgroundConfig,
 )
-from grafy_plugin_gis.plugin import GIS  # noqa: E402
 from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER  # noqa: E402
 
 WS = UUID(int=1)
@@ -1581,23 +1580,3 @@ def test_mask_preserves_partial_opacity_and_color_inside_polygon() -> None:
     result = apply_alpha_mask_to_image(source, alpha, fill=(90, 80, 70))
     assert result.getpixel((0, 0)) == (12, 34, 56, 128)
     assert result.getpixel((1, 0)) == (90, 80, 70, 0)
-
-
-async def test_stored_polygon_step_uses_source_coordinates_in_native_windows() -> None:
-    step = RasterTransformStep(
-        transform_id="gis.polygon_mask",
-        version=1,
-        config={"polygons": [[[[40, 10], [55, 10], [55, 30], [40, 30], [40, 10]]]]},
-    )
-    harness = await _make(
-        Image.new("RGB", (256, 256), "black"),
-        [step],
-        max_level=0,
-        transforms={(t.transform_id, t.version): t for t in GIS.raster_transforms},
-    )
-    window = await harness.images.read_window(
-        _access(), harness.virtual.id, col=40, row=10, width=30, height=20, page=0
-    )
-    image = _open(window.body).convert("RGB")
-    assert image.getpixel((5, 5)) == (0, 0, 0)
-    assert image.getpixel((25, 5)) == (255, 255, 255)

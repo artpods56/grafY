@@ -241,10 +241,6 @@ plugins. Pixel filters and spatial masks are separate contracts:
   and geographic masks by digest. Masked-out pixels are transparent with the
   configured fill RGB underneath (`(*fill, 0)`), while pixels inside the mask
   retain the transformed image.
-- Existing `gis.polygon_mask@1` steps retain their original pixel coordinates
-  and opaque fill. The image service supplies the source window origin for
-  these steps. New masks use feature references so GIS tiles can project
-  the polygon independently of the source pixel grid.
 - After mask compilation, disjoint tiles and native windows skip source reads and pixel
   filters. They return a transparent RGBA PNG instead of asking the tiler to
   render a region that the mask removes. `open_run_tiff_page` wires
