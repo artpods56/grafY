@@ -1001,6 +1001,45 @@ describe("cell document adapter", () => {
     });
   });
 
+  it("marks a following card's plate while its producer is working", () => {
+    const document = authoredGraphDocument(savedDocument());
+    const viewers = [
+      {
+        id: "viewer-1",
+        position: { x: 500, y: 50 },
+        layout: { width: 200, body_height: 150, appendix_height: null },
+        mode: "artifact",
+        artifact_ref: {
+          artifact_id: "art-1",
+          artifact_type: "image.raster",
+          schema_version: 1,
+        },
+      },
+    ];
+    const links = [
+      {
+        id: "link-1",
+        source_node_id: "source",
+        source_port_name: "result",
+        target_viewer_id: "viewer-1",
+        projection: { path: ["preview"] },
+        route_offset: null,
+      },
+    ];
+    const sceneFor = (status: "working" | "done") =>
+      cellGraphFromAuthoredDocument(document, registry, {
+        nodeRunState: { source: { status } },
+        presentation: { ...presentation, viewers, links },
+      });
+    expect(sceneFor("working").surfaceById["viewer-1"]).toMatchObject({
+      producerLinked: true,
+      producerWorking: true,
+    });
+    const resting = sceneFor("done").surfaceById["viewer-1"];
+    assert(resting?.kind === "artifact");
+    expect(resting.producerWorking).toBeUndefined();
+  });
+
   it("extracts service-contract ports, origin pipes, and following-card output ports", () => {
     const providerSpec: NodeSpec = {
       ...baseSpec,

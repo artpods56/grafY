@@ -21,7 +21,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import { IconButton } from "@/components/ui/button";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
@@ -47,6 +47,7 @@ import {
   useMapFrameRequest,
 } from "../../artifacts/geo-map/use-map-frame";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
+import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
 import {
   cardTextKey,
@@ -77,7 +78,6 @@ import {
   TiffTextArtifact,
   useTiffTextOverlay,
 } from "../../artifacts/artifact-renderers/tiff-text-renderer";
-import { PlateShine } from "../../artifacts/plate-shine";
 import {
   tiffTextCardImageUrl,
   tiffTextCardPictureRect,
@@ -114,6 +114,11 @@ import {
 import { schemaInlineFits, type CardPreviewMode } from "../cell-card-geometry";
 import { InlineSchemaArtifact } from "./InlineSchemaArtifact";
 import { shouldAnimateMotion } from "../cell-transitions";
+import {
+  initialPlateReplacement,
+  plateTargetId,
+  reducePlateReplacement,
+} from "./plate-replacement-model";
 import { PUNCHED_LABEL_INSET } from "../punched-port";
 import {
   CellCardShell,
@@ -183,6 +188,20 @@ export const STACK_BACK_EXIT_MS = 180;
 /** How long a stack that took a card settles. */
 const STACK_REBOUND_MS = 260;
 
+/** How long the band of light takes to wipe a producer's new artifact in. */
+function plateRevealMs(widthCells: number) {
+  return Math.min(640, Math.max(450, widthCells * 32));
+}
+
+/**
+ * The longest a plate keeps its old content waiting for the new content to
+ * load; past it the new artifact is revealed and finishes loading itself.
+ */
+const PLATE_HOLD_LIMIT_MS = 4000;
+
+/** The plate shine's own curve, so the reveal reads as its last pass. */
+const SHINE_EASE = "cubic-bezier(0.45, 0, 0.25, 1)";
+
 const MOTION_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const stackBackIn = stylex.keyframes({
@@ -198,6 +217,18 @@ const stackRebound = stylex.keyframes({
   "35%": { transform: "translateY(1.5px) scale(0.992)" },
   "70%": { transform: "translateY(-0.5px) scale(1.002)" },
   "100%": { transform: "none" },
+});
+
+// The reveal moves a soft edge across the plate. Masks and the band share one
+// 300%-wide gradient whose edge sits at its middle: from 90% to 10% that edge
+// travels from just before the plate's left side to just past its right side.
+const plateRevealMask = stylex.keyframes({
+  from: { maskPosition: "90% 0" },
+  to: { maskPosition: "10% 0" },
+});
+const plateRevealBand = stylex.keyframes({
+  from: { backgroundPosition: "90% 0" },
+  to: { backgroundPosition: "10% 0" },
 });
 
 interface StackBackGeometry {
@@ -398,6 +429,45 @@ const s = stylex.create({
       "@media (prefers-reduced-motion: reduce)": "0s",
     },
     animationTimingFunction: MOTION_EASE,
+  },
+  // Content about to be replaced steps back while the shine crosses it.
+  stale: {
+    opacity: 0.5,
+    transitionProperty: "opacity",
+    transitionDuration: "240ms",
+    transitionTimingFunction: MOTION_EASE,
+  },
+  // A producer's new artifact is revealed behind the edge, left to right, and
+  // the one it replaces is wiped away ahead of it. A mask reads only alpha,
+  // so its black paints nothing.
+  revealIncoming: {
+    maskImage: "linear-gradient(100deg, black 48%, transparent 52%)",
+    maskSize: "300% 100%",
+    maskRepeat: "no-repeat",
+    animationName: plateRevealMask,
+    animationTimingFunction: SHINE_EASE,
+    animationFillMode: "both",
+  },
+  revealOutgoing: {
+    maskImage: "linear-gradient(100deg, transparent 48%, black 52%)",
+    maskSize: "300% 100%",
+    maskRepeat: "no-repeat",
+    animationName: plateRevealMask,
+    animationTimingFunction: SHINE_EASE,
+    animationFillMode: "both",
+  },
+  // The shine's band riding the edge, wide enough to cover where the old and
+  // the new content overlap, a little brighter than its idle passes.
+  revealBand: {
+    position: "absolute",
+    inset: 0,
+    pointerEvents: "none",
+    backgroundImage: `linear-gradient(100deg, transparent 45%, color-mix(in srgb, ${tokens.colorAccent} 14%, transparent) 50%, transparent 55%)`,
+    backgroundSize: "300% 100%",
+    backgroundRepeat: "no-repeat",
+    animationName: plateRevealBand,
+    animationTimingFunction: SHINE_EASE,
+    animationFillMode: "both",
   },
   stackCount: {
     flexShrink: 0,
@@ -847,6 +917,9 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const stacked = stackable && spreadable;
   const stackStyle = props.stackStyle ?? "fan";
   const rebounding = useStackRebound(itemCount);
+  // The producer this card follows is working, or its new artifact is still
+  // loading: the plate shines over what it shows until the new one is revealed.
+  const plate = usePlateReplacement(surface, card.widthCells);
   // The title names the type; the header's right side names the file, or
   // failing that its one measure. A sequence (or multi-page document) says its
   // count there instead, so the picture itself stays clean.
@@ -1006,11 +1079,14 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
     >
       <ArtifactPlatePreview
         card={card}
-        surface={surface}
+        surface={plate.surface}
         selected={state.selected}
         focused={props.focused}
         previewMode={props.previewMode ?? "live"}
         punched={props.well === "punched"}
+        shineRef={plate.shineRef}
+        shining={plate.shining}
+        reveal={plate.reveal}
         interaction={
           (surface.itemCount ?? 1) <= 1
             ? selectionLinks?.interactionFor(card.id)
@@ -1088,6 +1164,137 @@ function useStackRebound(itemCount: number): boolean {
     return () => window.clearTimeout(timer);
   }, [rebounding]);
   return rebounding;
+}
+
+interface PlateReplacement {
+  shineRef: React.RefObject<HTMLSpanElement | null>;
+  /** What the plate draws now: the old artifact while the new one loads. */
+  surface: ArtifactCardSurfaceData;
+  shining: boolean;
+  reveal: PlateReveal | null;
+}
+
+interface PlateReveal {
+  /** What the plate showed before, when it is cheap to draw once more. */
+  outgoing: ArtifactCardSurfaceData | null;
+}
+
+/**
+ * Moves a producer-linked card from the artifact it shows to the one its
+ * producer lands (`plate-replacement-model.ts`): holds the old content under
+ * the shine while the new content loads, then wipes the new one in.
+ */
+function usePlateReplacement(
+  surface: ArtifactCardSurfaceData,
+  widthCells: number,
+): PlateReplacement {
+  const id =
+    surface.producerLinked === true
+      ? (surface.artifact?.artifact_id ?? null)
+      : null;
+  const { mutate } = useSWRConfig();
+  const latest = React.useRef(surface);
+  const painted = React.useRef(surface);
+  const shineRef = React.useRef<HTMLSpanElement>(null);
+  const [state, dispatch] = useEffectReducer(
+    reducePlateReplacement<ArtifactCardSurfaceData>,
+    () => initialPlateReplacement<ArtifactCardSurfaceData>(id),
+    (effect, send) => {
+      if (effect.type === "reveal") {
+        window.setTimeout(
+          () => send({ type: "revealed", id: effect.id }),
+          plateRevealMs(widthCells),
+        );
+        return;
+      }
+      const loaded = () => send({ type: "loaded", id: effect.id });
+      const pending = latest.current;
+      if (pending.artifact?.artifact_id !== effect.id) return;
+      const limit = window.setTimeout(loaded, PLATE_HOLD_LIMIT_MS);
+      void loadPlateContent(pending, mutate)
+        .catch(() => undefined)
+        .then(() => {
+          const finish = () => {
+            window.clearTimeout(limit);
+            loaded();
+          };
+          const delay = remainingShineMs(shineRef.current);
+          if (delay) window.setTimeout(finish, delay);
+          else finish();
+        });
+    },
+  );
+  const target = plateTargetId(state);
+  React.useLayoutEffect(() => {
+    latest.current = surface;
+    if (id !== target) {
+      dispatch({
+        type: "landed",
+        id,
+        previous: painted.current,
+        motion: shouldAnimateMotion(),
+      });
+      return;
+    }
+    if (state.phase !== "loading") painted.current = surface;
+  });
+  // The render that first sees a new artifact precedes the hold by a layout
+  // effect; it keeps shining so the old content does not flicker bright.
+  const landing = id !== null && target !== null && id !== target;
+  return {
+    shineRef,
+    surface: state.phase === "loading" ? state.held : surface,
+    shining:
+      surface.producerWorking === true || state.phase === "loading" || landing,
+    reveal:
+      state.phase === "revealing"
+        ? {
+            outgoing: CHEAP_REDRAW_PREVIEWS.has(state.outgoing.previewKind)
+              ? state.outgoing
+              : null,
+          }
+        : null,
+  };
+}
+
+/**
+ * Kinds whose old content can be drawn once more for the wipe from what is
+ * already loaded. A map or a scan would start loading again, so its old
+ * content leaves with the reveal instead.
+ */
+const CHEAP_REDRAW_PREVIEWS: ReadonlySet<
+  ArtifactCardSurfaceData["previewKind"]
+> = new Set(["text", "markdown", "table", "image"]);
+
+/**
+ * Loads what the plate will need to draw a producer's new artifact: the text
+ * a text or data card reads, or the picture of an image card. Other kinds
+ * load themselves once revealed.
+ */
+function loadPlateContent(
+  surface: ArtifactCardSurfaceData,
+  mutate: ReturnType<typeof useSWRConfig>["mutate"],
+): Promise<unknown> {
+  const { workspaceId, artifact, previewKind } = surface;
+  if (
+    (previewKind === "text" || previewKind === "markdown") &&
+    workspaceId &&
+    artifact &&
+    surface.previewText == null
+  ) {
+    const key = cardTextKey(
+      workspaceId,
+      artifact.artifact_id,
+      cardTextLimit(artifact),
+    );
+    return mutate(key, fetchCardText(key), { revalidate: false });
+  }
+  if (previewKind === "image" && surface.imageUrl) {
+    const picture = new Image();
+    picture.src = surface.imageUrl;
+    return picture.decode();
+  }
+  return Promise.resolve();
 }
 
 /**
@@ -2010,6 +2217,9 @@ export function ArtifactPlatePreview({
   focused = false,
   punched = false,
   interactive = true,
+  shineRef,
+  shining = false,
+  reveal = null,
   previewMode = "live",
   interaction,
   onImageLoad,
@@ -2037,6 +2247,14 @@ export function ArtifactPlatePreview({
    * control or animation owns every interaction.
    */
   interactive?: boolean;
+  /**
+   * The content the plate shows is about to be replaced: the producer it
+   * follows is running or queued, or its new artifact is still loading.
+   */
+  shining?: boolean;
+  shineRef?: React.RefObject<HTMLSpanElement | null>;
+  /** A producer's new artifact is being wiped in over the old one. */
+  reveal?: PlateReveal | null;
   /** How much of the preview runs; defaults to live. */
   previewMode?: CardPreviewMode;
   interaction?: ArtifactViewerInteractionContext;
@@ -2052,7 +2270,9 @@ export function ArtifactPlatePreview({
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
-  const sideInsets: React.CSSProperties = {};
+  const sideInsets: React.CSSProperties = reveal
+    ? { animationDuration: plateRevealMs(card.widthCells) + "ms" }
+    : {};
   if (punched && !isFullBleedArtifactPreview(surface.previewKind)) {
     if (card.ports.some((port) => port.direction === "input")) {
       sideInsets.left = PUNCHED_LABEL_INSET;
@@ -2063,8 +2283,35 @@ export function ArtifactPlatePreview({
   }
   return (
     <>
+      {reveal?.outgoing ? (
+        <div
+          aria-hidden="true"
+          data-artifact-outgoing="true"
+          inert
+          {...styled(
+            sideInsets,
+            s.preview,
+            reveal.outgoing.previewKind === "image" && s.checker,
+            s.previewStatic,
+            s.stale,
+            s.revealOutgoing,
+          )}
+        >
+          <ArtifactPreview
+            card={card}
+            surface={reveal.outgoing}
+            height={plateHeight}
+            selected={false}
+            punched={punched}
+            interactive={false}
+            previewMode={previewMode}
+            textEditHeader={null}
+          />
+        </div>
+      ) : null}
       <div
         data-artifact-preview={surface.previewKind}
+        data-artifact-reveal={reveal ? "true" : undefined}
         inert={!interactive}
         {...styled(
           sideInsets,
@@ -2072,6 +2319,8 @@ export function ArtifactPlatePreview({
           image && s.checker,
           surface.previewKind === "map" && s.map,
           !interactive && s.previewStatic,
+          shining && !reveal && s.stale,
+          reveal && s.revealIncoming,
         )}
       >
         {/* A viewer that throws loses its own plate, not the card: the header,
@@ -2116,6 +2365,15 @@ export function ArtifactPlatePreview({
           />
         </ErrorBoundary>
       </div>
+      {shining && !reveal ? <PlateShine ref={shineRef} /> : null}
+      {reveal ? (
+        <span
+          aria-hidden="true"
+          data-plate-reveal-band="true"
+          style={{ animationDuration: sideInsets.animationDuration }}
+          {...stylex.props(s.revealBand)}
+        />
+      ) : null}
       {(image || surface.previewKind === "pdf") && surface.imageUrl ? (
         <span
           aria-hidden="true"

@@ -1040,6 +1040,20 @@ describe("CellArtifactCard", () => {
     authoringAction: null,
   };
 
+  it("shines the plate of a card whose producer is working, and leaves a resting one bare", () => {
+    const working = renderArtifact({
+      ...PREVIEWS.table,
+      producerLinked: true,
+      producerWorking: true,
+    });
+    expect(working).toContain('data-plate-shine="true"');
+    const resting = renderArtifact({
+      ...PREVIEWS.table,
+      producerLinked: true,
+    });
+    expect(resting).not.toContain('data-plate-shine="true"');
+  });
+
   it("offers each structured format and saves the card's artifact to the Library", () => {
     const onDownload = vi.fn();
     const onSaveToLibrary = vi.fn();

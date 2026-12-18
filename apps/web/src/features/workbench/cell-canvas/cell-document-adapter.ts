@@ -125,6 +125,7 @@ export function cellGraphFromAuthoredDocument(
       viewerArtifacts: options?.viewerArtifacts,
       viewerTiffWindows: options?.viewerTiffWindows,
       viewerTiffTexts: options?.viewerTiffTexts,
+      nodeRunState: options?.nodeRunState,
     },
   );
   const annotations = buildAnnotationCardsAndSurfaces(

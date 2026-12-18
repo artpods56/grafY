@@ -527,6 +527,11 @@ export interface ArtifactCardSurfaceData {
   authorable?: boolean;
   /** The card follows a producer output rather than holding its own ref. */
   producerLinked?: boolean;
+  /**
+   * The producer this card follows is running or queued: the artifact the
+   * plate shows is about to be replaced, so it shines until the new one lands.
+   */
+  producerWorking?: boolean;
   /** Crop window a single TIFF card edits on the one node that consumes it. */
   tiffWindow?: { artifactId: string; selection: TiffWindowSelection };
   /** TIFF text overlay, and the scan window it is read against when one is wired. */
