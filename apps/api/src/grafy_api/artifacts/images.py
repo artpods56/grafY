@@ -18,7 +18,6 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_transforms import (
     RasterMask,
     RasterTransform,
-    RasterTransformContext,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
@@ -442,8 +441,6 @@ def _render_display_image(
     transforms: Mapping[tuple[str, int], RasterTransform[Any]],
     scale: float,
     extension: TileExtension,
-    origin_x: float,
-    origin_y: float,
 ) -> bytes:
     try:
         with Image.open(BytesIO(center_bytes)) as opened:
@@ -478,7 +475,6 @@ def _render_display_image(
         width=padded_w,
         height=padded_h,
         scale=scale,
-        context=RasterTransformContext(origin_x=origin_x, origin_y=origin_y),
     )
 
     try:
@@ -517,8 +513,6 @@ def _transform_native_window(
     crop_height: int,
     steps: Sequence[RasterTransformStep],
     transforms: Mapping[tuple[str, int], RasterTransform[Any]],
-    origin_x: float,
-    origin_y: float,
 ) -> bytes:
     """Apply virtual-raster steps to a native window, preserving transparent skips."""
     target_alpha: Image.Image | None = None
@@ -575,7 +569,6 @@ def _transform_native_window(
         width=read_width,
         height=read_height,
         scale=1.0,
-        context=RasterTransformContext(origin_x=origin_x, origin_y=origin_y),
     )
     no_crop = (
         crop_left == 0
@@ -1081,8 +1074,6 @@ class ArtifactImageService:
                     crop_height=height,
                     steps=target.steps,
                     transforms=self._raster_transforms,
-                    origin_x=float(col - pad_left),
-                    origin_y=float(row - pad_top),
                 )
             else:
                 body = window.body
@@ -1343,8 +1334,6 @@ class ArtifactImageService:
                     halo=halo,
                     steps=target.steps,
                     transforms=self._raster_transforms,
-                    origin_x=(x * info.tile_size - halo) / scale,
-                    origin_y=(y * info.tile_size - halo) / scale,
                     scale=scale,
                     extension=extension,
                 )
@@ -1433,8 +1422,6 @@ class ArtifactImageService:
                     halo=0,
                     steps=target.steps,
                     transforms=self._raster_transforms,
-                    origin_x=0.0,
-                    origin_y=0.0,
                     scale=scale,
                     extension=extension,
                 )

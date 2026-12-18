@@ -23,7 +23,6 @@ from grafy_core.raster_transforms import (
     VIRTUAL_RASTER_ARTIFACT,
     RasterMask,
     RasterTransform,
-    RasterTransformContext,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
@@ -416,9 +415,8 @@ def test_derived_digest_tracks_steps_order_config_and_revision() -> None:
             width: int,
             height: int,
             scale: float = 1.0,
-            context: RasterTransformContext | None = None,
         ) -> bytes:
-            del config, width, height, scale, context
+            del config, width, height, scale
             return png
 
     class _Revised(_Tagged):
