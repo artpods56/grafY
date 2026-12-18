@@ -338,15 +338,17 @@ export function useWorkbenchSession({
     [cellCanvasHandle],
   );
   const fitCanvasView = React.useCallback(
-    ({ nodes, padding, maxZoom, minZoom }: CanvasFitViewOptions) => {
+    ({ nodes, padding, maxZoom, minZoom, glide }: CanvasFitViewOptions) => {
+      const motion = glide ? "glide" : "jump";
       if (nodes) {
         cellCanvasHandle?.fitCards(
           nodes.map(({ id }) => id),
           padding,
           maxZoom,
+          motion,
         );
       } else {
-        cellCanvasHandle?.fitGraph(padding, maxZoom, minZoom);
+        cellCanvasHandle?.fitGraph(padding, maxZoom, minZoom, motion);
       }
     },
     [cellCanvasHandle],

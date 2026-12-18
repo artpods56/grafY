@@ -202,7 +202,7 @@ describe("useOutputPortClick", () => {
     click();
     expect(beforeReveal).toHaveBeenCalledTimes(2);
     expect(selectOnly).toHaveBeenCalledWith({ viewerIds: ["card"] });
-    expect(canvas.fitCards).toHaveBeenCalledWith(["card"], 0.3, 0.8);
+    expect(canvas.fitCards).toHaveBeenCalledWith(["card"], 0.3, 0.8, "glide");
     expect(placeOutputCard).not.toHaveBeenCalled();
   });
 
@@ -238,6 +238,7 @@ describe("useOutputPortClick", () => {
       ["placed"],
       0.3,
       0.8,
+      "glide",
     );
   });
 

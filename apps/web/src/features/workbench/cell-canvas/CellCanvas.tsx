@@ -119,6 +119,8 @@ import {
   MAX_CELL_ZOOM,
   MIN_CELL_ZOOM,
   useCellViewport,
+  type CameraMotion,
+  type ViewportMotion,
   type WorldBounds,
 } from "./use-cell-viewport";
 import { useRemoteCellDrag } from "./use-remote-cell-drag";
@@ -168,11 +170,17 @@ export interface CellCanvasViewportHandle {
 
 export interface CellCanvasHandle {
   viewportHandle: CellCanvasViewportHandle;
-  fitGraph(paddingRatio?: number, maxZoom?: number, minZoom?: number): void;
+  fitGraph(
+    paddingRatio?: number,
+    maxZoom?: number,
+    minZoom?: number,
+    motion?: ViewportMotion,
+  ): void;
   fitCards(
     cardIds: readonly string[],
     paddingRatio?: number,
     maxZoom?: number,
+    motion?: ViewportMotion,
   ): void;
   zoomAtCenter(nextZoom: number): void;
   zoomBy(factor: number): void;
@@ -185,6 +193,7 @@ export interface CellCanvasHandle {
     zoom: number,
     screenX?: number,
     screenY?: number,
+    motion?: ViewportMotion,
   ): StageViewport;
   /** The world point at the middle of the canvas, and the zoom: what `viewAt` restores. */
   viewCenter(): StageViewport;
@@ -198,7 +207,8 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   /** A port to light in a render fixture, using the same key as a wiring target. */
   previewPortKey?: string | null;
-  look?: CellGlassLook;
+  /** The card look, and the camera motion the Canvas lab tunes. */
+  look?: CellGlassLook & Partial<CameraMotion>;
   routing?: CellRoutingOptions;
   editable?: boolean;
   selectedCardIds?: ReadonlySet<string>;
@@ -696,7 +706,11 @@ export function CellCanvas({
     viewCenter,
     screenToWorld,
     worldToScreen,
-  } = useCellViewport(containerRef, { fitLeftClearance, getFitObstacles });
+  } = useCellViewport(containerRef, {
+    fitLeftClearance,
+    getFitObstacles,
+    motion: look,
+  });
 
   // The canvas's own size, for deciding which cards may mount a live
   // viewer. Unknown until the first observation, and the live-preview rule
@@ -1473,28 +1487,36 @@ export function CellCanvas({
   }, [remotePeers, store]);
 
   const fitGraph = React.useCallback(
-    (paddingRatio?: number, maxZoom?: number, minZoom?: number) => {
+    (
+      paddingRatio?: number,
+      maxZoom?: number,
+      minZoom?: number,
+      motion?: ViewportMotion,
+    ) => {
       fitRect(
         cellGraphBounds(graphRef.current.cards),
         paddingRatio,
         maxZoom,
         minZoom,
+        motion,
       );
     },
     [fitRect],
   );
 
   const fitCards = React.useCallback(
-    (cardIds: readonly string[], paddingRatio?: number, maxZoom?: number) => {
+    (
+      cardIds: readonly string[],
+      paddingRatio?: number,
+      maxZoom?: number,
+      motion?: ViewportMotion,
+    ) => {
       const idSet = new Set(cardIds);
       const subset = graphRef.current.cards.filter((card) =>
         idSet.has(card.id),
       );
-      if (subset.length === 0) {
-        fitRect(cellGraphBounds(graphRef.current.cards), paddingRatio, maxZoom);
-        return;
-      }
-      fitRect(cellGraphBounds(subset), paddingRatio, maxZoom);
+      const shown = subset.length > 0 ? subset : graphRef.current.cards;
+      fitRect(cellGraphBounds(shown), paddingRatio, maxZoom, undefined, motion);
     },
     [fitRect],
   );
@@ -1592,12 +1614,20 @@ export function CellCanvas({
       const offScreen = pipeEnds.find((card) => !onScreen(card));
       if (!offScreen) return;
       const { zoom } = getViewport();
-      fitCards([ends.sourceCardId, ends.targetCardId]);
+      fitCards(
+        [ends.sourceCardId, ends.targetCardId],
+        undefined,
+        undefined,
+        "glide",
+      );
       if (pipeEnds.every(onScreen)) return;
       viewAt(
         (offScreen.col + offScreen.widthCells / 2) * CELL_SIZE,
         (offScreen.row + offScreen.heightCells / 2) * CELL_SIZE,
         zoom,
+        undefined,
+        undefined,
+        "glide",
       );
     },
     [fitCards, getViewport, viewAt, worldToScreen],

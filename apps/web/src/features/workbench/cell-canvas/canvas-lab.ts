@@ -2,12 +2,16 @@ import type { CellGlassLook } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK, DEFAULT_CELL_ROUTING } from "./cell-look";
 import type { CellRoutingOptions } from "./cell-model";
 import { PIPE_FAMILIES } from "./pipe-visuals";
+import { type CameraMotion, DEFAULT_CAMERA_MOTION } from "./use-cell-viewport";
 
-export type CanvasLabSettings = CellGlassLook & CellRoutingOptions;
+export type CanvasLabSettings = CellGlassLook &
+  CellRoutingOptions &
+  CameraMotion;
 
 export const DEFAULT_CANVAS_LAB: CanvasLabSettings = {
   ...DEFAULT_CELL_GLASS_LOOK,
   ...DEFAULT_CELL_ROUTING,
+  ...DEFAULT_CAMERA_MOTION,
 };
 
 type Choice<Value extends string = string> = { value: Value; label: string };
@@ -61,7 +65,7 @@ function toggle(field: "grid" | "depth", label: string): Control {
 }
 
 function range(
-  field: "blur" | "frost" | "cardFill",
+  field: "blur" | "frost" | "cardFill" | "glideMs" | "stepEaseMs" | "flyBeyond",
   key: string,
   label: string,
   bounds: NumericRange,
@@ -129,6 +133,37 @@ export const CANVAS_LAB_SECTIONS = [
         { value: "avoid", label: "Avoid" },
       ]),
       toggle("depth", "Depth layers"),
+    ],
+  },
+  {
+    id: "motion",
+    title: "Camera motion",
+    scope: "canvas",
+    dev: true,
+    controls: [
+      choice("glide", "glide", "Focus glide", [
+        { value: "now", label: "Now" },
+        { value: "inout", label: "InOut" },
+        { value: "out", label: "Out" },
+        { value: "chase", label: "Chase" },
+        { value: "spring", label: "Spring" },
+        { value: "fly", label: "Fly" },
+      ]),
+      range("glideMs", "glidems", "Glide length (ms)", {
+        min: 150,
+        max: 1000,
+        step: 10,
+      }),
+      range("stepEaseMs", "stepms", "Zoom step ease (ms)", {
+        min: 30,
+        max: 250,
+        step: 5,
+      }),
+      range("flyBeyond", "flyfar", "Fly beyond (screens)", {
+        min: 0,
+        max: 4,
+        step: 0.25,
+      }),
     ],
   },
 ] satisfies readonly {

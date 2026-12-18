@@ -20,10 +20,14 @@ describe("Canvas lab URLs", () => {
       exits: "side",
       underCards: "avoid",
       depth: false,
+      glide: "fly",
+      glideMs: 420,
+      stepEaseMs: 60,
+      flyBeyond: 1.5,
     } satisfies typeof DEFAULT_CANVAS_LAB;
     const encoded = encodeCanvasLab(settings);
     expect(encoded).toBe(
-      "1:glass:frost,well:recessed,corners:sharp,stack:deck,blur:1.2,frost:0.75,fill:72,grid:0,pipe:fibre,exits:side,under:avoid,depth:0",
+      "1:glass:frost,well:recessed,corners:sharp,stack:deck,blur:1.2,frost:0.75,fill:72,grid:0,pipe:fibre,exits:side,under:avoid,depth:0,glide:fly,glidems:420,stepms:60,flyfar:1.5",
     );
     expect(readCanvasLab(encoded)).toEqual(settings);
   });

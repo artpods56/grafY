@@ -53,8 +53,8 @@ const subscribeGrid = (notify: () => void) => {
 };
 
 /**
- * The lab is on in the sandbox, in a development build asked for it, and for
- * an Operator in any build. Its settings only change how this viewer's canvas
+ * The lab is on in the sandbox, in every development build, and for an
+ * Operator in any build. Its settings only change how this viewer's canvas
  * draws, live in this viewer's address, and never reach the document, so a
  * lab link opened by anyone else renders with the shipped defaults.
  */
@@ -72,13 +72,7 @@ export function CanvasLabProvider({
   const params = useSearchParams();
   const lab = params.get("lab");
   const showHelp = params.get("help") === "1";
-  const enabled =
-    sandbox ||
-    operator ||
-    (process.env.NODE_ENV === "development" &&
-      (process.env.NEXT_PUBLIC_GRAFY_DEV_LO === "1" ||
-        lab === "1" ||
-        lab?.startsWith("1:") === true));
+  const enabled = sandbox || operator || process.env.NODE_ENV === "development";
   const grid = React.useSyncExternalStore(
     subscribeGrid,
     readGridPreference,

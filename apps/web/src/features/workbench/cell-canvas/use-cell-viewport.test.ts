@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { StageViewport } from "./cell-glass-stage";
 import {
-  easeViewportToward,
   fitZoom,
+  glideCurve,
   useCellViewport,
+  viewportBetween,
 } from "./use-cell-viewport";
 import type { UseCellViewportResult, WorldBounds } from "./use-cell-viewport";
 
@@ -98,12 +99,12 @@ function zoomAround(
   };
 }
 
-describe("easeViewportToward", () => {
+describe("viewportBetween", () => {
   const start: StageViewport = { x: 0, y: 0, zoom: 1 };
 
   it("keeps the pointer over the same world point while it zooms", () => {
     const target = zoomAround(start, 2, 300, 200);
-    const frame = easeViewportToward(start, target, 0.3);
+    const frame = viewportBetween(start, target, 0.3);
     expect(frame.zoom).toBeGreaterThan(1);
     expect(frame.zoom).toBeLessThan(2);
     expect(300 * frame.zoom + frame.x).toBeCloseTo(300, 9);
@@ -112,19 +113,35 @@ describe("easeViewportToward", () => {
 
   it("lands on the target with the whole fraction", () => {
     const target = zoomAround(start, 0.4, 120, 640);
-    const frame = easeViewportToward(start, target, 1);
+    const frame = viewportBetween(start, target, 1);
     expect(frame.zoom).toBeCloseTo(target.zoom, 12);
     expect(frame.x).toBeCloseTo(target.x, 9);
     expect(frame.y).toBeCloseTo(target.y, 9);
   });
 
   it("eases a translation at one zoom straight", () => {
-    const frame = easeViewportToward(start, { x: 80, y: -40, zoom: 1 }, 0.25);
+    const frame = viewportBetween(start, { x: 80, y: -40, zoom: 1 }, 0.25);
     expect(frame).toEqual({ x: 20, y: -10, zoom: 1 });
   });
 });
 
-describe("useCellViewport wheel ease", () => {
+describe("glideCurve", () => {
+  it("leaves moving and lands at rest on the target", () => {
+    expect(glideCurve(0)).toBe(0);
+    expect(glideCurve(1)).toBeCloseTo(1, 12);
+    // Leaving at 0.4 times the mean speed, and arriving at none.
+    expect(glideCurve(1e-4) / 1e-4).toBeCloseTo(0.4, 3);
+    expect((1 - glideCurve(1 - 1e-4)) / 1e-4).toBeCloseTo(0, 3);
+    let previous = 0;
+    for (let step = 1; step <= 100; step += 1) {
+      const next = glideCurve(step / 100);
+      expect(next).toBeGreaterThan(previous);
+      previous = next;
+    }
+  });
+});
+
+describe("useCellViewport eased motion", () => {
   let frames = new Map<number, FrameRequestCallback>();
   let nextFrameId = 1;
   let now = 0;
@@ -290,5 +307,122 @@ describe("useCellViewport wheel ease", () => {
     view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
     expect(view.hook.viewport).toEqual(view.hook.getViewport());
     expect(view.hook.viewport.zoom).toBeCloseTo(Math.exp(0.2), 12);
+  });
+
+  it("jumps unless a caller asks for motion", () => {
+    const view = mountViewport();
+    React.act(() => {
+      view.hook.viewAt(400, 300, 0.5);
+    });
+    expect(view.hook.viewport).toEqual(view.hook.getViewport());
+    expect(frames.size).toBe(0);
+  });
+
+  it("glides to a near focus in a fixed time and lands on it", () => {
+    const view = mountViewport();
+    React.act(() => {
+      view.hook.viewAt(700, 400, 0.5, undefined, undefined, "glide");
+    });
+    const target = { x: 500 - 700 * 0.5, y: 300 - 400 * 0.5, zoom: 0.5 };
+    expect(view.hook.getViewport()).toEqual(target);
+    expect(view.hook.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
+
+    for (let frame = 0; frame < 15; frame += 1) runFrame();
+    const midway = view.hook.viewport;
+    expect(midway.zoom).toBeLessThan(1);
+    expect(midway.zoom).toBeGreaterThan(0.5);
+    expect(midway.x).toBeGreaterThan(0);
+    expect(midway.x).toBeLessThan(target.x);
+
+    // 500ms: still short of it after 31 frames of 16ms, on it at the 32nd.
+    for (let frame = 0; frame < 16; frame += 1) runFrame();
+    expect(view.hook.viewport).not.toEqual(target);
+    runFrame();
+    expect(view.hook.viewport).toEqual(target);
+    expect(frames.size).toBe(0);
+  });
+
+  it("flies to a far focus, zooming out on the way", () => {
+    const view = mountViewport();
+    // Two canvases away, at the same zoom.
+    React.act(() => {
+      view.hook.viewAt(2500, 300, 1, undefined, undefined, "glide");
+    });
+    const target = { x: 500 - 2500, y: 0, zoom: 1 };
+    let lowest = 1;
+    for (let round = 0; round < 200 && frames.size > 0; round += 1) {
+      runFrame();
+      lowest = Math.min(lowest, view.hook.viewport.zoom);
+    }
+    expect(lowest).toBeLessThan(0.8);
+    expect(view.hook.viewport).toEqual(target);
+  });
+
+  it("pans to a near focus at one zoom without zooming", () => {
+    const view = mountViewport();
+    React.act(() => {
+      view.hook.viewAt(800, 300, 1, undefined, undefined, "glide");
+    });
+    for (let round = 0; round < 200 && frames.size > 0; round += 1) {
+      runFrame();
+      expect(view.hook.viewport.zoom).toBe(1);
+    }
+    expect(view.hook.viewport).toEqual({ x: -300, y: 0, zoom: 1 });
+  });
+
+  it("holds a glide at the frame on screen when the canvas is pressed", () => {
+    const view = mountViewport();
+    React.act(() => {
+      view.hook.viewAt(2000, 1500, 0.5, undefined, undefined, "glide");
+    });
+    for (let frame = 0; frame < 5; frame += 1) runFrame();
+    const onScreen = view.hook.viewport;
+    React.act(() => {
+      view.element.dispatchEvent(new PointerEvent("pointerdown"));
+    });
+    runFrames();
+    expect(view.hook.getViewport()).toEqual(onScreen);
+    expect(view.hook.viewport).toEqual(onScreen);
+  });
+
+  it("zooms a notch during a glide around what is on screen", () => {
+    const view = mountViewport();
+    React.act(() => {
+      view.hook.viewAt(2000, 1500, 0.5, undefined, undefined, "glide");
+    });
+    for (let frame = 0; frame < 5; frame += 1) runFrame();
+    const onScreen = view.hook.viewport;
+    view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
+    runFrames();
+
+    const target = zoomAround(
+      onScreen,
+      onScreen.zoom * Math.exp(0.2),
+      200,
+      150,
+    );
+    expect(view.hook.viewport.zoom).toBeCloseTo(target.zoom, 12);
+    expect(view.hook.viewport.x).toBeCloseTo(target.x, 9);
+    expect(view.hook.viewport.y).toBeCloseTo(target.y, 9);
+  });
+
+  it("steps the zoom buttons like a wheel notch", () => {
+    const view = mountViewport();
+    React.act(() => view.hook.zoomIn());
+    React.act(() => view.hook.zoomIn());
+    expect(view.hook.getViewport().zoom).toBeCloseTo(1.5625, 12);
+    expect(view.hook.viewport.zoom).toBe(1);
+
+    runFrame();
+    expect(view.hook.viewport.zoom).toBeGreaterThan(1);
+    expect(view.hook.viewport.zoom).toBeLessThan(1.5625);
+    // Around the middle of the canvas.
+    expect(500 - view.hook.viewport.x).toBeCloseTo(
+      500 * view.hook.viewport.zoom,
+      9,
+    );
+
+    runFrames();
+    expect(view.hook.viewport).toEqual(view.hook.getViewport());
   });
 });
