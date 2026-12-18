@@ -282,6 +282,7 @@ export function useWorkbenchCommandHandlers(
         nodes: selectedNodeIds.map((id) => ({ id })),
         padding: 0.3,
         maxZoom: 1.2,
+        glide: true,
       }),
     "project.copyLink": () => copyViewLink?.(),
     "panel.files": () => togglePanelView("files"),

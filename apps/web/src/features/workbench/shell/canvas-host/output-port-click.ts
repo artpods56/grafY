@@ -148,7 +148,7 @@ export function useOutputPortClick({
     (cardId: string) => {
       if (!cellCanvasHandle) return;
       const zoom = cellCanvasHandle.viewportHandle.getViewport().zoom;
-      cellCanvasHandle.fitCards([cardId], REVEAL_PADDING, zoom);
+      cellCanvasHandle.fitCards([cardId], REVEAL_PADDING, zoom, "glide");
     },
     [cellCanvasHandle],
   );
