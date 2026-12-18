@@ -69,6 +69,8 @@ import {
   layerRenderIds,
 } from "./layer-identity";
 import { mapInteractionProps } from "./map-interaction-props";
+import { keepLiveMapFrame } from "./map-snapshot-store";
+import "./maplibre-worker";
 import { MapWheelRoot } from "./use-map-surface-wheel";
 import {
   FEATURE_INDEX_PROPERTY,
@@ -98,8 +100,6 @@ import {
   MAP_FIT_OPTIONS,
   type SelectedGeoFeature,
 } from "./style-constants";
-
-maplibregl.workerUrl = "/maplibre-gl-csp-worker.js";
 
 /** The map half of a View Session pane's viewport. */
 export type ViewSessionMapViewport = Extract<
@@ -763,6 +763,11 @@ export interface GeoMapPreviewProps {
   interaction?: ArtifactViewerInteractionContext;
   /** Review pins. Omitted, the card stays the plain GIS preview. */
   editOverlay?: GeoMapEditOverlay;
+  /**
+   * The artifact id under which a canvas card keeps this map's last frame when
+   * the map goes away, for its settled preview. Omitted, nothing is kept.
+   */
+  keepFrameAs?: string;
 }
 
 export function GeoMapPreview({
@@ -771,6 +776,7 @@ export function GeoMapPreview({
   onUnload,
   interaction,
   editOverlay: fullOverlay,
+  keepFrameAs,
 }: GeoMapPreviewProps) {
   const { workspace } = useWorkspaceContext();
   const workspaceId = workspace.id;
@@ -806,6 +812,7 @@ export function GeoMapPreview({
   const [mapChrome, setMapChrome] =
     React.useState<MapChromeState>(IDLE_MAP_CHROME);
   const layersRef = React.useRef(layers);
+  const keepFrameAsRef = React.useRef(keepFrameAs);
   const interactionRef = React.useRef(interaction);
   const editOverlayRef = React.useRef<GeoMapEditOverlay | undefined>(undefined);
   const pinDragRef = React.useRef<GeoPoint | null>(null);
@@ -960,6 +967,10 @@ export function GeoMapPreview({
   React.useEffect(() => {
     layersRef.current = layers;
   }, [layers]);
+
+  React.useEffect(() => {
+    keepFrameAsRef.current = keepFrameAs;
+  }, [keepFrameAs]);
 
   React.useEffect(() => {
     interactionRef.current = interaction;
@@ -1243,6 +1254,8 @@ export function GeoMapPreview({
       if (message) setMapError(message);
     });
     return () => {
+      const frameKey = keepFrameAsRef.current;
+      const drawn = frameKey !== undefined && map.loaded();
       pinDragRef.current = null;
       lastFocusedKeyRef.current = null;
       removeEditOverlay(map);
@@ -1251,6 +1264,12 @@ export function GeoMapPreview({
       resizeObserver?.disconnect();
       mapRef.current = null;
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
+      if (frameKey !== undefined && drawn) {
+        // Draws the map without the overlays just removed, then reads the
+        // canvas in this task, before `remove()` releases its WebGL context.
+        map.redraw();
+        keepLiveMapFrame(frameKey, map.getCanvas());
+      }
       map.remove();
       setMapChrome(IDLE_MAP_CHROME);
     };

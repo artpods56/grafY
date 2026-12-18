@@ -38,6 +38,7 @@ import {
   useSelectionLinksContext,
   type SelectionLinkLine,
 } from "../artifacts/selection-links/SelectionLinksContext";
+import { noteCanvasCameraMotion } from "../artifacts/geo-map/map-snapshot-store";
 import {
   computeSequenceSpreadLayout,
   findArtifactMergeSuggestions,
@@ -78,7 +79,7 @@ import {
   type StackTuckJoin,
 } from "./cell-canvas-interaction-reducer";
 import { isAnnotationCard } from "./section-containment";
-import { cardLivePreview } from "./cell-card-geometry";
+import { cardPreviewMode } from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
 import {
@@ -119,6 +120,8 @@ import {
   MAX_CELL_ZOOM,
   MIN_CELL_ZOOM,
   useCellViewport,
+  type CameraMotion,
+  type ViewportMotion,
   type WorldBounds,
 } from "./use-cell-viewport";
 import { useRemoteCellDrag } from "./use-remote-cell-drag";
@@ -168,11 +171,17 @@ export interface CellCanvasViewportHandle {
 
 export interface CellCanvasHandle {
   viewportHandle: CellCanvasViewportHandle;
-  fitGraph(paddingRatio?: number, maxZoom?: number, minZoom?: number): void;
+  fitGraph(
+    paddingRatio?: number,
+    maxZoom?: number,
+    minZoom?: number,
+    motion?: ViewportMotion,
+  ): void;
   fitCards(
     cardIds: readonly string[],
     paddingRatio?: number,
     maxZoom?: number,
+    motion?: ViewportMotion,
   ): void;
   zoomAtCenter(nextZoom: number): void;
   zoomBy(factor: number): void;
@@ -185,6 +194,7 @@ export interface CellCanvasHandle {
     zoom: number,
     screenX?: number,
     screenY?: number,
+    motion?: ViewportMotion,
   ): StageViewport;
   /** The world point at the middle of the canvas, and the zoom: what `viewAt` restores. */
   viewCenter(): StageViewport;
@@ -198,7 +208,8 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   /** A port to light in a render fixture, using the same key as a wiring target. */
   previewPortKey?: string | null;
-  look?: CellGlassLook;
+  /** The card look, and the camera motion the Canvas lab tunes. */
+  look?: CellGlassLook & Partial<CameraMotion>;
   routing?: CellRoutingOptions;
   editable?: boolean;
   selectedCardIds?: ReadonlySet<string>;
@@ -696,21 +707,40 @@ export function CellCanvas({
     viewCenter,
     screenToWorld,
     worldToScreen,
-  } = useCellViewport(containerRef, { fitLeftClearance, getFitObstacles });
+  } = useCellViewport(containerRef, {
+    fitLeftClearance,
+    getFitObstacles,
+    motion: look,
+  });
 
-  // The canvas's own size, for deciding which cards may mount a live
-  // viewer. Unknown until the first observation, and the live-preview rule
-  // culls nothing then.
+  // The canvas's own size, for deciding which cards are on screen. Measured
+  // before the first paint: until then no card counts as on screen, so no
+  // settled preview starts fetching for a card that turns out far away.
   const [viewSize, setViewSize] = React.useState({ width: 0, height: 0 });
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const element = containerRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      setViewSize({ width: element.clientWidth, height: element.clientHeight });
-    });
+    if (!element) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setViewSize((current) =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  // Settled map cards' frames are drawn on a hidden map; none starts while the
+  // camera moves. Primitive deps: a re-render with the same camera is no motion.
+  React.useEffect(() => {
+    noteCanvasCameraMotion();
+  }, [viewport.x, viewport.y, viewport.zoom]);
 
   const [store] = React.useState(createCellInteractionStore);
   const selection = React.useSyncExternalStore(
@@ -1473,28 +1503,36 @@ export function CellCanvas({
   }, [remotePeers, store]);
 
   const fitGraph = React.useCallback(
-    (paddingRatio?: number, maxZoom?: number, minZoom?: number) => {
+    (
+      paddingRatio?: number,
+      maxZoom?: number,
+      minZoom?: number,
+      motion?: ViewportMotion,
+    ) => {
       fitRect(
         cellGraphBounds(graphRef.current.cards),
         paddingRatio,
         maxZoom,
         minZoom,
+        motion,
       );
     },
     [fitRect],
   );
 
   const fitCards = React.useCallback(
-    (cardIds: readonly string[], paddingRatio?: number, maxZoom?: number) => {
+    (
+      cardIds: readonly string[],
+      paddingRatio?: number,
+      maxZoom?: number,
+      motion?: ViewportMotion,
+    ) => {
       const idSet = new Set(cardIds);
       const subset = graphRef.current.cards.filter((card) =>
         idSet.has(card.id),
       );
-      if (subset.length === 0) {
-        fitRect(cellGraphBounds(graphRef.current.cards), paddingRatio, maxZoom);
-        return;
-      }
-      fitRect(cellGraphBounds(subset), paddingRatio, maxZoom);
+      const shown = subset.length > 0 ? subset : graphRef.current.cards;
+      fitRect(cellGraphBounds(shown), paddingRatio, maxZoom, undefined, motion);
     },
     [fitRect],
   );
@@ -1592,12 +1630,20 @@ export function CellCanvas({
       const offScreen = pipeEnds.find((card) => !onScreen(card));
       if (!offScreen) return;
       const { zoom } = getViewport();
-      fitCards([ends.sourceCardId, ends.targetCardId]);
+      fitCards(
+        [ends.sourceCardId, ends.targetCardId],
+        undefined,
+        undefined,
+        "glide",
+      );
       if (pipeEnds.every(onScreen)) return;
       viewAt(
         (offScreen.col + offScreen.widthCells / 2) * CELL_SIZE,
         (offScreen.row + offScreen.heightCells / 2) * CELL_SIZE,
         zoom,
+        undefined,
+        undefined,
+        "glide",
       );
     },
     [fitCards, getViewport, viewAt, worldToScreen],
@@ -2365,18 +2411,13 @@ export function CellCanvas({
         : undefined;
     }
     const isSelected = selection.cardIds.has(card.id);
-    // A heavy live preview (an interactive map, a tile-served scan) mounts
-    // only for a card the person can be reading or acting on: engaged cards
-    // stay live whatever their geometry says, and everything else must sit
-    // in or near the visible canvas viewport at a zoom that makes its plate
-    // legible. A zoomed-out canvas of many heavy cards draws none of them.
-    const livePreview = cardLivePreview(
+    const previewMode = cardPreviewMode(
       card,
       {
         focused,
-        selected: isSelected,
-        moving: isMoving,
-        remote: remotePosition !== undefined,
+        soleSelected: isSelected && selection.cardIds.size === 1,
+        editing: inlineEditingCardId === card.id,
+        linked: selectionLinks?.liveCardIds.has(card.id) ?? false,
       },
       viewport,
       viewSize,
@@ -2500,7 +2541,7 @@ export function CellCanvas({
             key={card.id}
             {...baseProps}
             surface={surface}
-            livePreview={livePreview}
+            previewMode={previewMode}
             stackStyle={look.stackStyle}
             mergeHover={!focused && mergeTarget?.cardId === card.id}
             merging={

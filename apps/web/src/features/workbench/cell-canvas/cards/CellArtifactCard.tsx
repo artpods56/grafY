@@ -31,20 +31,23 @@ import {
   artifactInlineContentUrl,
   createArtifact,
   createdArtifactToRef,
-  fetchArtifactJsonPayload,
   type ArtifactRef,
 } from "@/lib/api";
 import {
   ErrorBoundary,
   ErrorBoundaryNotice,
 } from "@/components/error-boundary";
-import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
+import { getImageInfo, imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
+import {
+  useMapFrame,
+  useMapFrameRequest,
+} from "../../artifacts/geo-map/use-map-frame";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
-import { PlateShine } from "../../artifacts/plate-shine";
+import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
 import {
   cardTextKey,
@@ -71,11 +74,15 @@ import {
   ImageCardPreview,
   type FocusedImagePage,
 } from "../../artifacts/artifact-renderers/image-card-preview";
-import { TiffTextArtifact } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import {
-  readTiffTextCardPayload,
+  TiffTextArtifact,
+  useTiffTextOverlay,
+} from "../../artifacts/artifact-renderers/tiff-text-renderer";
+import {
   tiffTextCardImageUrl,
+  tiffTextCardPictureRect,
 } from "./tiff-text-card-preview";
+import { TiffTextRegionOutlines } from "./TiffTextRegionOutlines";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
 import {
@@ -104,7 +111,7 @@ import {
   collectionRowOffset,
   punchedPortCardCentre,
 } from "../cell-model";
-import { schemaInlineFits } from "../cell-card-geometry";
+import { schemaInlineFits, type CardPreviewMode } from "../cell-card-geometry";
 import { InlineSchemaArtifact } from "./InlineSchemaArtifact";
 import { shouldAnimateMotion } from "../cell-transitions";
 import {
@@ -182,7 +189,9 @@ export const STACK_BACK_EXIT_MS = 180;
 const STACK_REBOUND_MS = 260;
 
 /** How long the band of light takes to wipe a producer's new artifact in. */
-const PLATE_REVEAL_MS = 640;
+function plateRevealMs(widthCells: number) {
+  return Math.min(640, Math.max(450, widthCells * 32));
+}
 
 /**
  * The longest a plate keeps its old content waiting for the new content to
@@ -436,7 +445,6 @@ const s = stylex.create({
     maskSize: "300% 100%",
     maskRepeat: "no-repeat",
     animationName: plateRevealMask,
-    animationDuration: `${PLATE_REVEAL_MS}ms`,
     animationTimingFunction: SHINE_EASE,
     animationFillMode: "both",
   },
@@ -445,7 +453,6 @@ const s = stylex.create({
     maskSize: "300% 100%",
     maskRepeat: "no-repeat",
     animationName: plateRevealMask,
-    animationDuration: `${PLATE_REVEAL_MS}ms`,
     animationTimingFunction: SHINE_EASE,
     animationFillMode: "both",
   },
@@ -459,7 +466,6 @@ const s = stylex.create({
     backgroundSize: "300% 100%",
     backgroundRepeat: "no-repeat",
     animationName: plateRevealBand,
-    animationDuration: `${PLATE_REVEAL_MS}ms`,
     animationTimingFunction: SHINE_EASE,
     animationFillMode: "both",
   },
@@ -712,8 +718,9 @@ const s = stylex.create({
     color: tokens.colorText,
     fontSize: tokens.fontSizeXs,
   },
+  // `preview` already positions the plate absolutely, which is what holds the
+  // frame and the motif; a `position` here would collapse it to no height.
   map: {
-    position: "relative",
     backgroundColor: tokens.colorSurfaceSunken,
   },
   mapArt: {
@@ -721,6 +728,9 @@ const s = stylex.create({
     inset: 0,
     width: "100%",
     height: "100%",
+  },
+  mapFrame: {
+    objectFit: "cover",
   },
   mapLegend: {
     position: "absolute",
@@ -848,14 +858,12 @@ export interface CellArtifactCardProps
   /** Opens a scan in the Stage. TIFF previews show the button when this is set. */
   onRequestOpenInStage?: (cardId: string) => void;
   /**
-   * False when the person can neither read nor act on the card — it sits
-   * outside the canvas viewport and its margin, or the zoom leaves its plate
-   * too small to read — so the heavy live previews (an interactive map, a
-   * tile-served scan) stay unmounted and the plate draws its static preview
-   * instead. Held, focused and dragged cards are always live. Defaults to
-   * true; a spread face always renders live.
+   * How much of the preview runs (see `CardPreviewMode`): only a `live` card
+   * mounts its heavy viewer (an interactive map, a tile-served scan); a
+   * settled or offscreen one draws its static picture. Defaults to live; a
+   * spread face always renders live.
    */
-  livePreview?: boolean;
+  previewMode?: CardPreviewMode;
 }
 
 const BOXED_IN_HINT = "Move card into open space to spread";
@@ -911,7 +919,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const rebounding = useStackRebound(itemCount);
   // The producer this card follows is working, or its new artifact is still
   // loading: the plate shines over what it shows until the new one is revealed.
-  const plate = usePlateReplacement(surface);
+  const plate = usePlateReplacement(surface, card.widthCells);
   // The title names the type; the header's right side names the file, or
   // failing that its one measure. A sequence (or multi-page document) says its
   // count there instead, so the picture itself stays clean.
@@ -1074,8 +1082,9 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         surface={plate.surface}
         selected={state.selected}
         focused={props.focused}
-        livePreview={props.livePreview ?? true}
+        previewMode={props.previewMode ?? "live"}
         punched={props.well === "punched"}
+        shineRef={plate.shineRef}
         shining={plate.shining}
         reveal={plate.reveal}
         interaction={
@@ -1158,6 +1167,7 @@ function useStackRebound(itemCount: number): boolean {
 }
 
 interface PlateReplacement {
+  shineRef: React.RefObject<HTMLSpanElement | null>;
   /** What the plate draws now: the old artifact while the new one loads. */
   surface: ArtifactCardSurfaceData;
   shining: boolean;
@@ -1176,6 +1186,7 @@ interface PlateReveal {
  */
 function usePlateReplacement(
   surface: ArtifactCardSurfaceData,
+  widthCells: number,
 ): PlateReplacement {
   const id =
     surface.producerLinked === true
@@ -1184,6 +1195,7 @@ function usePlateReplacement(
   const { mutate } = useSWRConfig();
   const latest = React.useRef(surface);
   const painted = React.useRef(surface);
+  const shineRef = React.useRef<HTMLSpanElement>(null);
   const [state, dispatch] = useEffectReducer(
     reducePlateReplacement<ArtifactCardSurfaceData>,
     () => initialPlateReplacement<ArtifactCardSurfaceData>(id),
@@ -1191,7 +1203,7 @@ function usePlateReplacement(
       if (effect.type === "reveal") {
         window.setTimeout(
           () => send({ type: "revealed", id: effect.id }),
-          PLATE_REVEAL_MS,
+          plateRevealMs(widthCells),
         );
         return;
       }
@@ -1202,8 +1214,13 @@ function usePlateReplacement(
       void loadPlateContent(pending, mutate)
         .catch(() => undefined)
         .then(() => {
-          window.clearTimeout(limit);
-          loaded();
+          const finish = () => {
+            window.clearTimeout(limit);
+            loaded();
+          };
+          const delay = remainingShineMs(shineRef.current);
+          if (delay) window.setTimeout(finish, delay);
+          else finish();
         });
     },
   );
@@ -1225,6 +1242,7 @@ function usePlateReplacement(
   // effect; it keeps shining so the old content does not flicker bright.
   const landing = id !== null && target !== null && id !== target;
   return {
+    shineRef,
     surface: state.phase === "loading" ? state.held : surface,
     shining:
       surface.producerWorking === true || state.phase === "loading" || landing,
@@ -1689,60 +1707,168 @@ function FileTile({
 }
 
 /**
- * The static `tiff-text` plate: a cropped PNG of the window the regions were
- * detected in — on the preprocessed raster when the payload carries one —
- * or the scan's thumbnail for a whole-page detection. The payload is the only
- * place a standalone card learns its `raster`, so it is read here, falling
- * back to the wired scan while it loads.
+ * The settled `tiff-text` plate: a cropped PNG of the window the regions were
+ * detected in — on the preprocessed raster when the result carries one — or
+ * the scan's thumbnail for a whole-page detection, with the region outlines
+ * painted over it. The result is the only place a standalone card learns its
+ * `raster`, so it is read here, through the key the live viewer reads, falling
+ * back to the wired scan while it loads. An offscreen card reads nothing new.
+ * While the producer works, the last picture holds under the loading shine.
  */
 function StaticTiffTextPreview({
   card,
   surface,
   alt,
+  offscreen,
   onImageLoad,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
   alt: string;
+  offscreen: boolean;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
 }) {
-  const { workspaceId, tiffText, artifact } = surface;
-  const payloadSource =
-    workspaceId && artifact && tiffText?.url
-      ? { url: tiffText.url, workspaceId, artifactId: artifact.artifact_id }
-      : null;
-  const { data: rawPayload } = useSWR(
-    payloadSource
-      ? ([
-          payloadSource.url,
-          payloadSource.workspaceId,
-          payloadSource.artifactId,
-        ] as const)
-      : null,
-    ([, ws, artifactId]) => fetchArtifactJsonPayload(ws, artifactId),
-    { keepPreviousData: true },
-  );
-  const parsed = React.useMemo(
-    () => readTiffTextCardPayload(rawPayload),
-    [rawPayload],
-  );
+  const { workspaceId, tiffText } = surface;
+  const url = tiffText?.url ?? tiffText?.inputRegionsUrl ?? null;
+  const working = tiffText?.producerState === "working";
+  const { data } = useTiffTextOverlay(url, !offscreen);
+  const overlay = data?.overlay;
   const linked = tiffText?.linkedWindow;
   const scanId =
-    parsed?.rasterId ?? parsed?.sourceId ?? linked?.artifactId ?? null;
-  const window = parsed?.window ?? linked?.selection.window ?? null;
-  if (!workspaceId || !scanId)
-    return <FileTile card={card} surface={surface} />;
+    overlay?.rasterRef?.artifact_id ??
+    overlay?.sourceRef.artifact_id ??
+    linked?.artifactId ??
+    null;
+  const window = overlay?.bounds ?? linked?.selection.window ?? null;
+  // A thumbnail shows the whole page: its outlines need the page's size.
+  const pageSizeKey =
+    workspaceId &&
+    scanId &&
+    overlay &&
+    !offscreen &&
+    tiffTextCardPictureRect(window, null) === null
+      ? ([
+          "tiff-text-page-size",
+          imagePath(workspaceId, scanId),
+          window?.page ?? 0,
+        ] as const)
+      : null;
+  const { data: pageSize } = useSWR(
+    pageSizeKey,
+    ([, path, page]) => getImageInfo(path, page),
+    { keepPreviousData: true },
+  );
+  const picture = tiffTextCardPictureRect(window, pageSize ?? null);
+  // With no result to wait for and no run under way, the held regions are
+  // out of date: the scan stays, its old outlines go.
+  const outlines = url !== null || working ? overlay : undefined;
+  const shine = working ? <PlateShine /> : null;
+  if (!workspaceId || !scanId) {
+    return (
+      <>
+        <FileTile card={card} surface={surface} />
+        {shine}
+      </>
+    );
+  }
   return (
-    <ImageCardPreview
-      imageUrl={tiffTextCardImageUrl({ workspaceId, scanId, window })}
-      alt={alt}
-      dimensionsLabel={surface.dimensionsLabel}
-      showDimensions={(surface.itemCount ?? 1) <= 1}
-      onImageLoad={onImageLoad}
-    />
+    <>
+      <ImageCardPreview
+        imageUrl={tiffTextCardImageUrl({ workspaceId, scanId, window })}
+        alt={alt}
+        dimensionsLabel={surface.dimensionsLabel}
+        showDimensions={(surface.itemCount ?? 1) <= 1}
+        onImageLoad={onImageLoad}
+      />
+      {outlines && picture && outlines.polygons.length > 0 ? (
+        <TiffTextRegionOutlines
+          polygons={outlines.polygons}
+          picture={picture}
+          recognized={
+            !!tiffText?.recognized &&
+            !(tiffText.url === null && tiffText.inputRegionsUrl)
+          }
+        />
+      ) : null}
+      {shine}
+    </>
+  );
+}
+
+/**
+ * The settled map plate: a picture of the map from the page's frame cache,
+ * either the live map's last frame or one drawn on a hidden map. The motif
+ * stands in until the first frame exists. When the card's artifact changes, as
+ * a Run's new result, the old picture holds under the loading shine until the
+ * new one is drawn, ahead of the frames other cards wait for. An offscreen
+ * card asks for nothing.
+ */
+function StaticMapPreview({
+  surface,
+  alt,
+  width,
+  height,
+  offscreen,
+}: {
+  surface: ArtifactCardSurfaceData;
+  alt: string;
+  width: number;
+  height: number;
+  offscreen: boolean;
+}) {
+  const { workspaceId } = surface;
+  const artifactId = surface.artifact?.artifact_id ?? null;
+  const frame = useMapFrame(artifactId);
+  const [firstArtifactId] = React.useState(artifactId);
+  useMapFrameRequest(
+    !offscreen && workspaceId && artifactId && frame === undefined
+      ? {
+          artifactId,
+          workspaceId,
+          width,
+          height,
+          fresh: artifactId !== firstArtifactId,
+        }
+      : null,
+  );
+  const [heldFrame, setHeldFrame] = React.useState(frame ?? undefined);
+  if (frame && frame !== heldFrame) setHeldFrame(frame);
+  const shown = frame === undefined ? heldFrame : frame;
+  if (!shown) {
+    return (
+      <>
+        <MapMotif />
+        {surface.previewText ? (
+          <span {...stylex.props(s.mapCaption, m.ellipsis)}>
+            {surface.previewText}
+          </span>
+        ) : null}
+        <span {...stylex.props(s.mapLegend)}>
+          <MapIcon size={11} aria-hidden="true" />
+          <span {...stylex.props(m.ellipsis, m.grow)}>{surface.typeLabel}</span>
+          {surface.dimensionsLabel ? (
+            <span {...stylex.props(s.placeholderMeta)}>
+              {surface.dimensionsLabel}
+            </span>
+          ) : null}
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <img /* eslint-disable-line @next/next/no-img-element -- blob: URL of a frame drawn in this tab */
+        src={shown}
+        alt={alt}
+        draggable={false}
+        data-map-frame=""
+        {...stylex.props(s.mapArt, s.mapFrame)}
+      />
+      {frame === undefined ? <PlateShine /> : null}
+    </>
   );
 }
 
@@ -2091,9 +2217,10 @@ export function ArtifactPlatePreview({
   focused = false,
   punched = false,
   interactive = true,
-  livePreview = true,
+  shineRef,
   shining = false,
   reveal = null,
+  previewMode = "live",
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -2121,18 +2248,15 @@ export function ArtifactPlatePreview({
    */
   interactive?: boolean;
   /**
-   * False when the person can neither read nor act on the card: heavy live
-   * previews stay unmounted and the static preview draws instead. Defaults
-   * to true.
-   */
-  livePreview?: boolean;
-  /**
    * The content the plate shows is about to be replaced: the producer it
    * follows is running or queued, or its new artifact is still loading.
    */
   shining?: boolean;
+  shineRef?: React.RefObject<HTMLSpanElement | null>;
   /** A producer's new artifact is being wiped in over the old one. */
   reveal?: PlateReveal | null;
+  /** How much of the preview runs; defaults to live. */
+  previewMode?: CardPreviewMode;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -2146,7 +2270,9 @@ export function ArtifactPlatePreview({
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
-  const sideInsets: React.CSSProperties = {};
+  const sideInsets: React.CSSProperties = reveal
+    ? { animationDuration: plateRevealMs(card.widthCells) + "ms" }
+    : {};
   if (punched && !isFullBleedArtifactPreview(surface.previewKind)) {
     if (card.ports.some((port) => port.direction === "input")) {
       sideInsets.left = PUNCHED_LABEL_INSET;
@@ -2178,7 +2304,7 @@ export function ArtifactPlatePreview({
             selected={false}
             punched={punched}
             interactive={false}
-            livePreview={livePreview}
+            previewMode={previewMode}
             textEditHeader={null}
           />
         </div>
@@ -2199,13 +2325,13 @@ export function ArtifactPlatePreview({
       >
         {/* A viewer that throws loses its own plate, not the card: the header,
             menu and ports stay. Showing the static preview instead of the live
-            one (`livePreview`) is a reason to try the viewer again. */}
+            one (a card that went live) is a reason to try the viewer again. */}
         <ErrorBoundary
           boundary="artifact preview"
           resetKeys={[
             surface.artifact?.artifact_id,
             surface.previewKind,
-            livePreview,
+            previewMode === "live",
             interactive,
           ]}
           fallback={({ error, reset }) => (
@@ -2226,7 +2352,7 @@ export function ArtifactPlatePreview({
             focused={interactive && focused}
             punched={punched}
             interactive={interactive}
-            livePreview={livePreview}
+            previewMode={previewMode}
             interaction={interaction}
             onImageLoad={onImageLoad}
             inlineEditingCardId={inlineEditingCardId}
@@ -2239,11 +2365,12 @@ export function ArtifactPlatePreview({
           />
         </ErrorBoundary>
       </div>
-      {shining && !reveal ? <PlateShine /> : null}
+      {shining && !reveal ? <PlateShine ref={shineRef} /> : null}
       {reveal ? (
         <span
           aria-hidden="true"
           data-plate-reveal-band="true"
+          style={{ animationDuration: sideInsets.animationDuration }}
           {...stylex.props(s.revealBand)}
         />
       ) : null}
@@ -2266,7 +2393,7 @@ function ArtifactPreview({
   focused = false,
   punched = false,
   interactive = true,
-  livePreview = true,
+  previewMode = "live",
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -2285,12 +2412,7 @@ function ArtifactPreview({
   focused?: boolean;
   punched?: boolean;
   interactive?: boolean;
-  /**
-   * False when the person can neither read nor act on the card: heavy live
-   * previews stay unmounted and the static preview draws instead. Defaults
-   * to true.
-   */
-  livePreview?: boolean;
+  previewMode?: CardPreviewMode;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -2324,6 +2446,7 @@ function ArtifactPreview({
     [card.id, onInlineArtifactSaved],
   );
   const alt = surface.filename ?? card.title;
+  const live = interactive && previewMode === "live";
   switch (surface.previewKind) {
     case "image":
       return (
@@ -2340,7 +2463,7 @@ function ArtifactPreview({
       );
     case "tiff": {
       const { workspaceId, artifact } = surface;
-      if (interactive && livePreview && workspaceId && artifact) {
+      if (live && workspaceId && artifact) {
         return (
           <div
             data-cell-interactive-viewport="true"
@@ -2415,16 +2538,40 @@ function ArtifactPreview({
       const scanId = tiffText?.linkedWindow?.artifactId;
       const editing = interactive && inlineEditingCardId === card.id;
       // A region edit in progress keeps the viewer mounted even when the
-      // zoom gate says otherwise: tearing it down would drop the session.
-      if (interactive && (livePreview || editing) && workspaceId && tiffText) {
+      // card leaves the viewport: tearing it down would drop the session.
+      if ((live || editing) && workspaceId && tiffText) {
+        const showingInput =
+          tiffText.url === null && tiffText.inputRegionsUrl !== undefined;
+        let inputNotice: string | undefined;
+        let waiting: string;
+        if (tiffText.producerState === "failed") {
+          inputNotice = "Showing input regions: the last run failed";
+          waiting = "The last run failed";
+        } else if (tiffText.producerState === "working") {
+          inputNotice = "Showing input regions while the text is recognized";
+          waiting = tiffText.recognized
+            ? "Recognizing text…"
+            : "Detecting text…";
+        } else {
+          inputNotice = "Showing input regions until the text is recognized";
+          waiting = tiffText.recognized
+            ? "Waiting for recognized text…"
+            : "Waiting for text regions…";
+        }
         return (
           <TiffTextArtifact
-            url={tiffText.url}
+            url={tiffText.url ?? tiffText.inputRegionsUrl ?? null}
+            inputNotice={showingInput ? inputNotice : undefined}
             workspaceId={workspaceId}
             height={height}
             linkedWindow={tiffText.linkedWindow}
             recognized={tiffText.recognized}
-            placeholder={<FileTile card={card} surface={surface} />}
+            overview={
+              !editing &&
+              !focused &&
+              (!selected || !tiffText.recognized || showingInput)
+            }
+            placeholder={<p role="status">{waiting}</p>}
             viewportProps={
               interactive
                 ? {
@@ -2463,13 +2610,14 @@ function ArtifactPreview({
           />
         );
       }
-      // Static fallback: a cropped PNG of the window the regions were read
-      // against, without mounting the tile-served viewer.
+      // Settled: a cropped PNG of the window the regions were read against,
+      // outlines drawn over it, without mounting the tile-served viewer.
       return (
         <StaticTiffTextPreview
           card={card}
           surface={surface}
           alt={alt}
+          offscreen={previewMode === "offscreen"}
           onImageLoad={onImageLoad}
         />
       );
@@ -2545,11 +2693,11 @@ function ArtifactPreview({
     }
     case "map": {
       const { workspaceId, artifact } = surface;
-      if (interactive && livePreview && workspaceId && artifact) {
+      if (live && workspaceId && artifact) {
         return (
           <div
-            data-cell-interactive-viewport={interactive ? "true" : undefined}
-            onPointerDown={interactive ? stopCardDrag : undefined}
+            data-cell-interactive-viewport="true"
+            onPointerDown={stopCardDrag}
             style={{ width: "100%", height: "100%" }}
           >
             <GeoMapArtifactRenderer
@@ -2559,30 +2707,19 @@ function ArtifactPreview({
               presentation="canvas"
               availableHeight={Math.max(120, height - 2)}
               interaction={interaction}
+              keepFrameAs={artifact.artifact_id}
             />
           </div>
         );
       }
       return (
-        <>
-          <MapMotif />
-          {surface.previewText ? (
-            <span {...stylex.props(s.mapCaption, m.ellipsis)}>
-              {surface.previewText}
-            </span>
-          ) : null}
-          <span {...stylex.props(s.mapLegend)}>
-            <MapIcon size={11} aria-hidden="true" />
-            <span {...stylex.props(m.ellipsis, m.grow)}>
-              {surface.typeLabel}
-            </span>
-            {surface.dimensionsLabel ? (
-              <span {...stylex.props(s.placeholderMeta)}>
-                {surface.dimensionsLabel}
-              </span>
-            ) : null}
-          </span>
-        </>
+        <StaticMapPreview
+          surface={surface}
+          alt={alt}
+          width={card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2}
+          height={height}
+          offscreen={previewMode === "offscreen"}
+        />
       );
     }
     case "html-page": {

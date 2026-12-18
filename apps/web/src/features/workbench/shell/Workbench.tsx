@@ -103,6 +103,7 @@ const NO_GRAPHS: readonly GraphDefinition[] = [];
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
   maxZoom: 0.88,
+  glide: true,
 };
 
 /**
@@ -114,6 +115,7 @@ const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
 const WORKBENCH_OPEN_FIT_VIEW: CanvasFitViewOptions = {
   ...WORKBENCH_FIT_VIEW,
   minZoom: 0.5,
+  glide: false,
 };
 
 interface WorkbenchProps {
@@ -923,13 +925,23 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const showStep = React.useCallback(
     (nodeId: string) => {
       canvasSelection.selectOnly({ nodeIds: [nodeId] });
-      fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
+      fitCanvasView({
+        nodes: [{ id: nodeId }],
+        padding: 0.3,
+        maxZoom: 1.2,
+        glide: true,
+      });
     },
     [canvasSelection, fitCanvasView],
   );
   const showCard = (cardId: string) => {
     canvasSelection.selectOnly({ viewerIds: [cardId] });
-    fitCanvasView({ nodes: [{ id: cardId }], padding: 0.3, maxZoom: 1.2 });
+    fitCanvasView({
+      nodes: [{ id: cardId }],
+      padding: 0.3,
+      maxZoom: 1.2,
+      glide: true,
+    });
   };
   const pickEngineFor = (nodeId: string, portName?: string) => {
     let port = portName;

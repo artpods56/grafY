@@ -80,6 +80,8 @@ export interface CanvasFitViewOptions {
    */
   minZoom?: number;
   nodes?: readonly { id: string }[];
+  /** A person's fit or show glides there; a fit the app makes jumps. */
+  glide?: boolean;
 }
 
 export interface WorkflowNode {

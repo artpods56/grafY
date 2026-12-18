@@ -4,6 +4,16 @@ import * as stylex from "@stylexjs/stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 // A soft band of light crosses the surface, then rests before the next pass.
+// Let a visible pass leave the plate before starting the replacement wipe.
+export function remainingShineMs(band: HTMLSpanElement | null) {
+  const progress = band
+    ?.getAnimations?.()[0]
+    ?.effect?.getComputedTiming().progress;
+  return progress == null
+    ? 0
+    : Math.max(0, Math.ceil((0.55 - progress) * 1800));
+}
+
 const sweep = stylex.keyframes({
   "0%": { transform: "translateX(-100%)" },
   "55%": { transform: "translateX(250%)" },
@@ -42,9 +52,7 @@ const s = stylex.create({
  * render descriptor, a map's first tiles, a scan's first page. The host fills
  * the nearest positioned ancestor, and the band sweeps inside it.
  */
-export function PlateShine({
-  ...rest
-}: React.ComponentPropsWithoutRef<"span">) {
+export function PlateShine({ ...rest }: React.ComponentPropsWithRef<"span">) {
   return (
     <span aria-hidden="true" data-plate-shine="true" {...stylex.props(s.host)}>
       <span {...stylex.props(s.band)} {...rest} />
