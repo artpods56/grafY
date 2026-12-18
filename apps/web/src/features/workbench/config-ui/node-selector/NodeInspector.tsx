@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import type { StyleXStyles } from "@stylexjs/stylex";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -114,14 +113,8 @@ export function NodeInspector({
   return (
     <>
       {leading}
-      <div
-        {...stylex.props(s.body)}
-        className={withGlobal(s.body, "grafy-node-detail")}
-      >
-        <div
-          {...stylex.props(s.previewStage)}
-          className={withGlobal(s.previewStage, "grafy-node-preview-stage")}
-        >
+      <div {...stylex.props(s.body)}>
+        <div {...stylex.props(s.previewStage)}>
           <CatalogNodePreview
             spec={spec}
             registry={registry}
@@ -236,11 +229,6 @@ export function NodeInspector({
       </footer>
     </>
   );
-}
-
-/** StyleX classes plus a global hook the app stylesheet animates. */
-function withGlobal(style: StyleXStyles, globalClass: string): string {
-  return [stylex.props(style).className, globalClass].filter(Boolean).join(" ");
 }
 
 function SectionTitle({
@@ -633,6 +621,12 @@ const s = stylex.create({
     flex: 1,
     display: "flex",
     flexDirection: "column",
+    animationName: {
+      default: "grafy-node-detail-in",
+      "@media (prefers-reduced-motion: reduce)": "none",
+    },
+    animationDuration: "150ms",
+    animationTimingFunction: "ease-out",
   },
   previewStage: {
     flexShrink: 0,
@@ -642,6 +636,10 @@ const s = stylex.create({
     justifyContent: "center",
     padding: "18px 14px",
     overflow: "auto",
+    backgroundColor: "light-dark(#f4f4f4, #141414)",
+    backgroundImage:
+      "linear-gradient(light-dark(rgba(17,17,17,0.06), rgba(255,255,255,0.05)) 1px, transparent 1px), linear-gradient(90deg, light-dark(rgba(17,17,17,0.06), rgba(255,255,255,0.05)) 1px, transparent 1px)",
+    backgroundSize: "20px 20px",
   },
   scroll: { minHeight: 0, flex: 1, overflowY: "auto" },
   header: {

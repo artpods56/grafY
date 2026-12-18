@@ -404,9 +404,7 @@ export function WorkspaceRail({
               >
                 <span {...stylex.props(s.accountName)}>{displayName}</span>
                 {email ? (
-                  <span
-                    className={`${stylex.props(s.accountEmail).className} grafy-workspace-rail__account-email`}
-                  >
+                  <span {...stylex.props(s.accountEmail)}>
                     {email}
                   </span>
                 ) : null}
