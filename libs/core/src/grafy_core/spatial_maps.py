@@ -28,7 +28,8 @@ BasemapKind = Literal["openstreetmap", "none"]
 
 
 MAX_RASTER_MOSAIC_SOURCES = 64
-RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff",)
+RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff", "image.virtual_raster")
+MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES = ("file.tiff",)
 
 
 def _validate_ref(
@@ -63,11 +64,11 @@ class GeoFeatureArtifactSource(BaseModel):
 
 
 class GeoRasterArtifactSource(BaseModel):
-    """One georeferenced TIFF read on demand by the tiler.
+    """One georeferenced TIFF or virtual raster read on demand by the tiler.
 
     The ``raster_scan`` discriminator is the stored name of this source shape in
     geo.map_layer payloads; the retired geo.raster_scan artifact type is gone and
-    only file.tiff@1 satisfies it.
+    ``file.tiff@1`` or ``image.virtual_raster@1`` satisfies it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -83,7 +84,8 @@ class GeoRasterArtifactSource(BaseModel):
             or ref.schema_version != 1
         ):
             raise ValueError(
-                "raster source artifact must reference file.tiff@1, got "
+                "raster source artifact must reference file.tiff@1 or "
+                "image.virtual_raster@1, got "
                 f"{ref.artifact_type}@{ref.schema_version}"
             )
         return self
@@ -104,7 +106,7 @@ class GeoRasterMosaicSource(BaseModel):
         seen: set[object] = set()
         for artifact in self.artifacts:
             if (
-                artifact.artifact_type not in RASTER_SOURCE_ARTIFACT_TYPES
+                artifact.artifact_type not in MOSAIC_RASTER_SOURCE_ARTIFACT_TYPES
                 or artifact.schema_version != 1
             ):
                 raise ValueError(

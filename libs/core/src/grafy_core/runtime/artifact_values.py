@@ -281,7 +281,7 @@ class ArtifactValues:
             row = await uow.artifacts.get(workspace_id, ref.artifact_id)
         if row is None:
             raise NotFoundError("Artifact", str(ref.artifact_id))
-        if row.ref() != ref:
+        if not row.ref().matches(ref):
             raise ArtifactContractError(
                 "Artifact repository returned a different artifact ref for "
                 f"{ref.artifact_id}"

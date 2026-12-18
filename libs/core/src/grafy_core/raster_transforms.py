@@ -1,21 +1,32 @@
-"""Deferred pixel-preserving raster transforms and virtual TIFF rasters.
+"""Deferred pixel-preserving raster transforms, spatial masks, and virtual TIFF rasters.
 
 ``libs/core`` defines only the generic contract and descriptor. Concrete image
-algorithms live in plugins and register themselves into ``PluginRegistry`` so
-neither core, API, nor the storage tiler depends on specific filters.
+algorithms and spatial mask compilers live in plugins and register themselves
+into ``PluginRegistry`` so neither core, API, nor the storage tiler depends on
+specific filters or GIS libraries.
 """
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 import hashlib
 import json
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactPreviewKind,
+    ArtifactRef,
     ArtifactReferenceContract,
     ArtifactTypeKey,
     ArtifactTypeSpec,
@@ -29,6 +40,10 @@ from grafy_core.node_ports import Ref
 from grafy_core.runtime.artifact_values import inline_model_artifact
 
 MAX_VIRTUAL_RASTER_STEPS = 32
+MAX_VIRTUAL_RASTER_MASKS = 8
+
+_GEO_FEATURE_COLLECTION_KEY = ArtifactTypeKey("geo.feature_collection", 1)
+_Channel = Annotated[int, Field(ge=0, le=255)]
 
 
 class RasterTransformStep(BaseModel):
@@ -45,14 +60,50 @@ class RasterTransformStep(BaseModel):
         return (self.transform_id, self.version)
 
 
+class RasterMask(BaseModel):
+    """Reference-backed spatial polygon mask restricting a virtual raster's active area.
+
+    Masked-out pixels become transparent (``alpha = 0``) with ``fill`` RGB
+    underneath so viewers, GIS maps, empty-window checks, and RGB-only OCR
+    detectors all respect the boundary without copying the source TIFF.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    features: ArtifactRef
+    page: StrictInt = Field(default=0, ge=0)
+    invert: bool = False
+    simplify_tolerance_px: float = Field(default=0.0, ge=0.0, le=1_000.0)
+    fill: tuple[_Channel, _Channel, _Channel] = (255, 255, 255)
+
+    @field_validator("features", mode="before")
+    @classmethod
+    def _normalize_feature_ref(cls, value: object) -> object:
+        if isinstance(value, ArtifactRef):
+            return value.plain()
+        return value
+
+    @model_validator(mode="after")
+    def _validate_feature_ref(self) -> Self:
+        if self.features.key() != _GEO_FEATURE_COLLECTION_KEY:
+            raise ValueError(
+                "Raster mask features must reference geo.feature_collection@1, got "
+                f"{self.features.artifact_type}@{self.features.schema_version}"
+            )
+        return self
+
+
 class VirtualRaster(BaseModel):
-    """Lazy raster descriptor referencing a stored TIFF plus deferred pixel steps."""
+    """Lazy raster descriptor referencing a stored TIFF plus deferred steps and spatial masks."""
 
     model_config = ConfigDict(extra="forbid")
 
     source: Ref[TiffFile]
     steps: list[RasterTransformStep] = Field(
         default_factory=list, max_length=MAX_VIRTUAL_RASTER_STEPS
+    )
+    masks: list[RasterMask] = Field(
+        default_factory=list, max_length=MAX_VIRTUAL_RASTER_MASKS
     )
 
 
@@ -195,21 +246,51 @@ def apply_raster_steps(
     return current
 
 
+def masks_digest(
+    masks: Sequence[RasterMask],
+    *,
+    mask_revision: str | None = None,
+) -> str:
+    """Stable 64-hex digest identifying one ordered stack of spatial masks."""
+
+    payload = {
+        "revision": mask_revision or "1",
+        "masks": [
+            {
+                "artifact_id": str(mask.features.artifact_id),
+                "content_hash": mask.features.content_hash,
+                "page": mask.page,
+                "invert": mask.invert,
+                "simplify_tolerance_px": mask.simplify_tolerance_px,
+                "fill": list(mask.fill),
+            }
+            for mask in masks
+        ],
+    }
+    encoded = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def derived_raster_digest(
     source_sha256: str,
     steps: Sequence[RasterTransformStep],
     transforms: Mapping[tuple[str, int], RasterTransform[Any]],
+    *,
+    masks: Sequence[RasterMask] = (),
+    mask_revision: str | None = None,
 ) -> str:
-    """Stable 64-hex digest identifying ``source_sha256`` after ``steps``.
+    """Stable 64-hex digest identifying ``source_sha256`` after ``steps`` and ``masks``.
 
-    An empty step list returns ``source_sha256`` verbatim so unmodified sources
-    share exact cache entries with the raw TIFF.
+    An empty step and mask list returns ``source_sha256`` verbatim so unmodified
+    sources share exact cache entries with the raw TIFF.
     """
 
-    if not steps:
+    if not steps and not masks:
         return source_sha256
     resolved = resolve_raster_steps(steps, transforms)
-    payload = {
+    payload: dict[str, Any] = {
         "source_sha256": source_sha256,
         "steps": [
             {
@@ -221,6 +302,8 @@ def derived_raster_digest(
             for transform, parsed in resolved
         ],
     }
+    if masks:
+        payload["masks_digest"] = masks_digest(masks, mask_revision=mask_revision)
     encoded = json.dumps(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
@@ -228,7 +311,9 @@ def derived_raster_digest(
 
 
 __all__ = [
+    "MAX_VIRTUAL_RASTER_MASKS",
     "MAX_VIRTUAL_RASTER_STEPS",
+    "RasterMask",
     "RasterTransform",
     "RasterTransformContext",
     "RasterTransformStep",
@@ -238,6 +323,7 @@ __all__ = [
     "apply_raster_steps",
     "derived_raster_digest",
     "is_virtual_raster_artifact",
+    "masks_digest",
     "resolve_raster_steps",
     "total_halo_px",
 ]

@@ -479,9 +479,11 @@ class PreprocessImageNode(
                     raise UserFacingNodeError("Input artifact is not a virtual raster")
                 root_source = resolved.source
                 upstream_steps = list(resolved.steps)
+                upstream_masks = list(resolved.masks)
             else:
                 root_source = Ref[TiffFile].model_validate(inputs.tiff.model_dump())
                 upstream_steps = []
+                upstream_masks = []
 
             combined = [*upstream_steps, *new_steps]
             if len(combined) > MAX_VIRTUAL_RASTER_STEPS:
@@ -493,8 +495,12 @@ class PreprocessImageNode(
             context.output_metadata["step_kinds"] = [
                 step.transform_id for step in combined
             ]
+            if upstream_masks:
+                context.output_metadata["mask_count"] = len(upstream_masks)
             return PreprocessImageOutput(
-                tiff=VirtualRaster(source=root_source, steps=combined)
+                tiff=VirtualRaster(
+                    source=root_source, steps=combined, masks=upstream_masks
+                )
             )
 
         if inputs.image is not None:

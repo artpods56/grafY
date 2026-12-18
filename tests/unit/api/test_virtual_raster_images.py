@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from hashlib import sha256
 from io import BytesIO
+import json
 from math import isclose
 from typing import Any, cast
 from uuid import UUID
@@ -12,6 +14,9 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw
 from pydantic import BaseModel, HttpUrl, SecretStr
 
+from grafy_api.artifact_availability import ArtifactAvailability
+from grafy_api.artifacts.geo import ArtifactGeoService
+from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
 from grafy_api.artifacts.images import (
     ArtifactImageService,
     ImageProxyError,
@@ -23,8 +28,10 @@ from grafy_api.artifacts.images import (
     WindowPlacement,
 )
 from grafy_api.artifacts.models import ImageInfoResponse, SourceRegionResponse
+from grafy_api.artifacts.raster_masks import RasterMaskCache, apply_alpha_mask_to_image
 from grafy_api.artifacts.source_views import ArtifactSourceViewService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
+from grafy_api.artifacts.wms import WmsTileClient
 from grafy_api.renders.service import content_kind_of
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.declared_values import note_declaration
@@ -35,18 +42,35 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.node_ports import Ref
-from grafy_core.ports.storage import FileStoragePort
+from grafy_core.ports.storage import (
+    FileStoragePort,
+    SaveFileCommand,
+    StoredFile,
+    StoredObjectInfo,
+)
 from grafy_core.raster_transforms import (
     VIRTUAL_RASTER,
+    RasterMask,
     RasterTransform,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
     derived_raster_digest,
 )
+from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.runtime.materialization import MaterializationProvenance
+from grafy_core.runtime.persistence import ArtifactWriteContext
+from grafy_core.spatial_artifacts import GEO_FEATURE_COLLECTION
+from grafy_core.spatial_contracts import (
+    GeoFeatureCollection,
+    GeoMapLayer,
+    GeoRasterArtifactSource,
+    GeoRasterStyle,
+)
+from grafy_plugin_gis.persistence import feature_collection_artifact
 from grafy_plugin_map_toponyms.tiff_scan import (
     _is_fully_transparent,  # pyright: ignore[reportPrivateUsage]
 )
@@ -61,10 +85,8 @@ from grafy_plugin_image.transforms import (  # noqa: E402
     GrayscaleConfig,
     NormalizeBackgroundConfig,
 )
-from grafy_plugin_gis.mask import (  # noqa: E402
-    PolygonMaskConfig,
-    PolygonMaskTransform,
-)
+from grafy_plugin_gis.plugin import GIS  # noqa: E402
+from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER  # noqa: E402
 
 WS = UUID(int=1)
 USER = UUID(int=9)
@@ -89,6 +111,23 @@ def _rgb(image: Image.Image, x: int, y: int) -> tuple[int, int, int]:
     pixel = image.convert("RGB").getpixel((x, y))
     assert isinstance(pixel, tuple)
     return int(pixel[0]), int(pixel[1]), int(pixel[2])
+
+
+def _rgba(image: Image.Image, x: int, y: int) -> tuple[int, int, int, int]:
+    pixel = image.convert("RGBA").getpixel((x, y))
+    assert isinstance(pixel, tuple)
+    return int(pixel[0]), int(pixel[1]), int(pixel[2]), int(pixel[3])
+
+
+def _assert_close_sequence(
+    actual: Sequence[float] | None, expected: Sequence[float]
+) -> None:
+    assert actual is not None
+    assert len(actual) == len(expected)
+    assert all(
+        isclose(got, want, abs_tol=1e-9)
+        for got, want in zip(actual, expected, strict=True)
+    )
 
 
 def _max_channel_diff(
@@ -189,12 +228,17 @@ class CanvasTiler:
         *,
         max_level: int,
         page_affine: tuple[float, float, float, float, float, float] = PAGE_AFFINE,
+        page_crs: str = PAGE_CRS,
+        tile_format: TileExtension = "png",
     ) -> None:
         self.image = image
         self.max_level = max_level
         self.tile_size = 256
         self.page_affine = page_affine
+        self.page_crs = page_crs
+        self.tile_format: TileExtension = tile_format
         self.tiles: list[tuple[int, int, int]] = []
+        self.geo_tiles: list[tuple[int, int, int]] = []
         self.missing_tiles: set[tuple[int, int, int]] = set()
         self.corrupt_body: bytes | None = None
         self.windows: list[tuple[int, int, int, int, bytes]] = []
@@ -210,7 +254,7 @@ class CanvasTiler:
             tile_size=256,
             min_level=0,
             max_level=self.max_level,
-            tile_format="png",
+            tile_format=self.tile_format,
             georeferenced=True,
             bounds_wgs84=(10.0, 40.0, 11.0, 41.0),
         )
@@ -271,8 +315,10 @@ class CanvasTiler:
         y: int,
         extension: TileExtension,
     ) -> TilerImage:
-        del source, z, x, y, extension
-        raise AssertionError("geo tiles are not part of this fixture")
+        del source, extension
+        self.geo_tiles.append((z, x, y))
+        overview = self.image.resize((256, 256), Image.Resampling.NEAREST)
+        return TilerImage(_png(overview), "image/png")
 
     async def geo_mosaic_tile(
         self,
@@ -308,7 +354,7 @@ class CanvasTiler:
                     width=width,
                     height=height,
                     affine=self._affine(col, row),
-                    crs=PAGE_CRS,
+                    crs=self.page_crs,
                 ),
             )
         assert width * height <= 1_000_000, (
@@ -325,7 +371,7 @@ class CanvasTiler:
                 width=width,
                 height=height,
                 affine=self._affine(col, row),
-                crs=PAGE_CRS,
+                crs=self.page_crs,
             ),
         )
 
@@ -343,6 +389,58 @@ class Storage:
         return BytesIO(b"")
 
 
+class InMemoryObjectStore:
+    """Small storage stub with real object identities for artifact persistence."""
+
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+        self.load_calls = 0
+
+    async def save(self, command: SaveFileCommand) -> StoredFile:
+        content = command.stream.read()
+        self.objects[(command.bucket, command.path)] = content
+        return StoredFile(
+            bucket=command.bucket,
+            path=command.path,
+            etag=None,
+            version_id=None,
+            byte_size=len(content),
+            sha256=sha256(content).hexdigest(),
+        )
+
+    async def move(self, bucket: str, source_path: str, destination_path: str) -> None:
+        self.objects[(bucket, destination_path)] = self.objects.pop(
+            (bucket, source_path)
+        )
+
+    async def load(self, bucket: str, path: str) -> BytesIO:
+        self.load_calls += 1
+        return BytesIO(self.objects[(bucket, path)])
+
+    async def open_chunks(self, bucket: str, path: str) -> BytesIO:
+        return BytesIO(self.objects[(bucket, path)])
+
+    async def stat(self, bucket: str, path: str) -> StoredObjectInfo | None:
+        content = self.objects.get((bucket, path))
+        if content is None:
+            return None
+        return StoredObjectInfo(
+            bucket=bucket,
+            path=path,
+            byte_size=len(content),
+            etag=None,
+            version_id=None,
+        )
+
+    async def load_range(
+        self, bucket: str, path: str, start: int, end_exclusive: int
+    ) -> bytes:
+        return self.objects[(bucket, path)][start:end_exclusive]
+
+    async def delete(self, bucket: str, path: str) -> None:
+        self.objects.pop((bucket, path), None)
+
+
 class Harness:
     def __init__(
         self,
@@ -354,7 +452,10 @@ class Harness:
         views: ArtifactSourceViewService,
         tiff: ArtifactObject,
         virtual: ArtifactObject,
-        storage: Storage,
+        storage: Any,
+        geo: ArtifactGeoService | None = None,
+        tiles: ArtifactGeoTileService | None = None,
+        features: ArtifactObject | None = None,
     ) -> None:
         self.uow = uow
         self.tiler = tiler
@@ -364,6 +465,9 @@ class Harness:
         self.tiff = tiff
         self.virtual = virtual
         self.storage = storage
+        self.geo = geo
+        self.tiles = tiles
+        self.features = features
 
 
 async def _make(
@@ -426,6 +530,201 @@ async def _make(
         virtual=virtual,
         storage=storage,
     )
+
+
+MASK_FILL = (12, 34, 56)
+MASK_CRS = "EPSG:4326"
+MASK_SOURCE_BOUNDS = (10.0, 40.0, 11.0, 41.0)
+
+
+def _mask_collection(
+    image: Image.Image,
+    pixel_bounds: tuple[float, float, float, float],
+) -> GeoFeatureCollection:
+    left, top, right, bottom = pixel_bounds
+    west = MASK_SOURCE_BOUNDS[0] + left / image.width
+    east = MASK_SOURCE_BOUNDS[0] + right / image.width
+    north = MASK_SOURCE_BOUNDS[3] - top / image.height
+    south = MASK_SOURCE_BOUNDS[3] - bottom / image.height
+    ring = [
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+        [west, south],
+    ]
+    features = cast(
+        list[JsonObject],
+        [
+            {
+                "type": "Feature",
+                "properties": {"kind": "mask"},
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            }
+        ],
+    )
+    return GeoFeatureCollection.from_features(features, "mask.geojson")
+
+
+async def _store_feature_collection(
+    uow: InMemoryUnitOfWork,
+    storage: InMemoryObjectStore,
+    collection: GeoFeatureCollection,
+) -> ArtifactObject:
+    values = ArtifactValues(
+        (feature_collection_artifact(),),
+        uow=uow,
+        storage=cast(FileStoragePort, storage),
+        bucket="bucket",
+        storage_backend="memory",
+    )
+    ref = await values.write(
+        GEO_FEATURE_COLLECTION.key,
+        collection,
+        ArtifactWriteContext(
+            node_context=NodeExecutionContext(workspace_id=WS, node_id="mask-test"),
+            provenance=MaterializationProvenance(refs_by_input={}),
+        ),
+    )
+    async with uow as transaction:
+        artifact = await transaction.artifacts.get(WS, ref.artifact_id)
+    assert artifact is not None
+    return artifact
+
+
+async def _make_masked(
+    image: Image.Image,
+    *,
+    steps: list[RasterTransformStep] | None = None,
+    pixel_bounds: tuple[float, float, float, float] = (100.0, 100.0, 200.0, 200.0),
+    max_level: int = 0,
+    tile_format: TileExtension = "png",
+) -> Harness:
+    collection = _mask_collection(image, pixel_bounds)
+    uow = InMemoryUnitOfWork()
+    storage = InMemoryObjectStore()
+    features = await _store_feature_collection(uow, storage, collection)
+    tiff = ArtifactObject(
+        workspace_id=WS,
+        artifact_type="file.tiff",
+        schema_version=1,
+        content_type="image/tiff",
+        bucket="bucket",
+        object_key="workspace/masked-scan.tif",
+        sha256=TIFF_SHA,
+        byte_size=2048,
+    )
+    virtual_model = VirtualRaster(
+        source=Ref[TiffFile](
+            artifact_id=tiff.id,
+            artifact_type="file.tiff",
+            schema_version=1,
+            content_hash=TIFF_SHA,
+        ),
+        steps=steps or [],
+        masks=[RasterMask(features=features.ref(), fill=MASK_FILL)],
+    )
+    virtual = ArtifactObject(
+        workspace_id=WS,
+        artifact_type="image.virtual_raster",
+        schema_version=1,
+        content_type="application/json",
+        inline_payload=cast(JsonObject, virtual_model.model_dump(mode="json")),
+    )
+    async with uow:
+        await uow.artifacts.add(tiff)
+        await uow.artifacts.add(virtual)
+        await uow.commit()
+
+    page_affine = (
+        1.0 / image.width,
+        0.0,
+        MASK_SOURCE_BOUNDS[0],
+        0.0,
+        -1.0 / image.height,
+        MASK_SOURCE_BOUNDS[3],
+    )
+    tiler = CanvasTiler(
+        image,
+        max_level=max_level,
+        page_affine=page_affine,
+        page_crs=MASK_CRS,
+        tile_format=tile_format,
+    )
+    config = _tiler_config()
+    cache = RasterMaskCache(
+        uow,
+        cast(FileStoragePort, storage),
+        SHAPELY_RASTER_MASK_COMPILER,
+    )
+    images = ArtifactImageService(
+        uow,
+        config,
+        cast(TilerPort, tiler),
+        raster_transforms=IMAGE_TRANSFORMS_BY_KEY,
+        storage=cast(FileStoragePort, storage),
+        raster_mask_compiler=SHAPELY_RASTER_MASK_COMPILER,
+        mask_cache=cache,
+    )
+    thumbnails = ArtifactThumbnailService(uow, cast(FileStoragePort, storage), images)
+    views = ArtifactSourceViewService(uow, cast(FileStoragePort, storage), images)
+    availability = ArtifactAvailability(uow)
+    geo = ArtifactGeoService(
+        uow,
+        cast(FileStoragePort, storage),
+        availability=availability,
+        tiler=cast(TilerPort, tiler),
+        tiler_config=config,
+        raster_mask_compiler=SHAPELY_RASTER_MASK_COMPILER,
+        mask_cache=cache,
+    )
+    tiles = ArtifactGeoTileService(
+        uow,
+        cast(FileStoragePort, storage),
+        availability=availability,
+        wms=WmsTileClient(),
+        tiler=cast(TilerPort, tiler),
+        tiler_config=config,
+        raster_mask_compiler=SHAPELY_RASTER_MASK_COMPILER,
+        mask_cache=cache,
+    )
+    return Harness(
+        uow=uow,
+        tiler=tiler,
+        images=images,
+        thumbnails=thumbnails,
+        views=views,
+        tiff=tiff,
+        virtual=virtual,
+        storage=storage,
+        geo=geo,
+        tiles=tiles,
+        features=features,
+    )
+
+
+async def _add_map_layer(harness: Harness) -> ArtifactObject:
+    layer = GeoMapLayer(
+        title="Masked raster",
+        source=GeoRasterArtifactSource(artifact=harness.virtual.ref()),
+        style=GeoRasterStyle(),
+    )
+    payload = cast(JsonObject, layer.model_dump(mode="json"))
+    content = json.dumps(payload, sort_keys=True).encode()
+    artifact = ArtifactObject(
+        workspace_id=WS,
+        artifact_type="geo.map_layer",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=payload,
+        byte_size=len(content),
+        sha256=sha256(content).hexdigest(),
+    )
+    async with harness.uow as uow:
+        await uow.artifacts.add(artifact)
+        await uow.commit()
+    return artifact
 
 
 async def test_info_uses_the_derived_digest_and_honors_if_none_match() -> None:
@@ -1074,103 +1373,231 @@ async def test_corrupt_tiler_bytes_map_to_422_not_500() -> None:
     assert win_err.value.status == 422
 
 
-def _polygon_mask_step(
-    left: float, top: float, right: float, bottom: float
-) -> RasterTransformStep:
-    ring = [
-        [left, top],
-        [right, top],
-        [right, bottom],
-        [left, bottom],
-        [left, top],
-    ]
-    config = PolygonMaskConfig(polygons=[[ring]], fill=(255, 255, 255))
-    dumped = config.model_dump(mode="json")
-    assert isinstance(dumped, dict)
-    return RasterTransformStep(
-        transform_id="gis.polygon_mask",
-        version=1,
-        config=cast(JsonObject, dumped),
+async def test_masked_info_and_disjoint_display_tile_skip_tiler() -> None:
+    harness = await _make_masked(
+        Image.new("RGB", (512, 512), (10, 200, 30)),
+        max_level=1,
+        tile_format="jpg",
     )
+    info = await harness.images.info(WS, harness.virtual.id, page=0, if_none_match=None)
+    parsed = ImageInfoResponse.model_validate_json(info.body)
+    assert parsed.has_alpha is True
+    assert parsed.tile_format == "png"
 
-
-def _mask_transforms() -> Mapping[tuple[str, int], RasterTransform[Any]]:
-    transform = PolygonMaskTransform()
-    return {**IMAGE_TRANSFORMS_BY_KEY, transform.key: transform}
-
-
-async def test_polygon_mask_native_window_uses_the_window_origin() -> None:
-    image = Image.new("RGB", (200, 120), (10, 200, 30))
-    # Mask square over source pixel corners (50, 30)-(100, 80).
-    harness = await _make(
-        image,
-        [_polygon_mask_step(50.0, 30.0, 100.0, 80.0)],
-        max_level=0,
-        transforms=_mask_transforms(),
-    )
-    window = await harness.images.read_window(
-        _access(), harness.virtual.id, col=40, row=20, width=30, height=20, page=0
-    )
-    opened = _open(window.body)
-    assert opened.size == (30, 20)
-    # Buffer pixel (5, 5) is source pixel (45, 25): outside the square.
-    assert _rgb(opened, 5, 5) == (255, 255, 255)
-    # Buffer pixel (15, 15) is source pixel (55, 35): inside the square.
-    assert _rgb(opened, 15, 15) == (10, 200, 30)
-
-
-async def test_polygon_mask_tiles_use_the_tile_grid_origin() -> None:
-    image = Image.new("RGB", (512, 512), (10, 200, 30))
-    harness = await _make(
-        image,
-        [_polygon_mask_step(100.0, 100.0, 200.0, 200.0)],
-        max_level=0,
-        transforms=_mask_transforms(),
-    )
-    first = await harness.images.tile(
+    rendered = await harness.images.tile(
         WS,
         harness.virtual.id,
-        z=0,
-        x=0,
-        y=0,
-        extension="png",
-        page=0,
-        if_none_match=None,
-    )
-    opened = _open(first.body)
-    assert _rgb(opened, 50, 50) == (255, 255, 255)
-    assert _rgb(opened, 150, 150) == (10, 200, 30)
-
-    # The next tile column starts at source pixel 256, past the square, so the
-    # whole tile is masked out.
-    second = await harness.images.tile(
-        WS,
-        harness.virtual.id,
-        z=0,
+        z=1,
         x=1,
         y=0,
         extension="png",
         page=0,
         if_none_match=None,
     )
-    opened_second = _open(second.body)
-    assert _rgb(opened_second, 10, 10) == (255, 255, 255)
-    assert _rgb(opened_second, 200, 200) == (255, 255, 255)
+    opened = _open(rendered.body)
+    assert opened.mode == "RGBA"
+    assert set(_alphas(opened)) == {0}
+    assert _rgba(opened, 0, 0) == (*MASK_FILL, 0)
+    assert harness.tiler.tiles == []
 
 
-async def test_polygon_mask_thumbnail_uses_the_page_origin_and_scale() -> None:
-    image = Image.new("RGB", (512, 512), (10, 200, 30))
-    harness = await _make(
-        image,
-        [_polygon_mask_step(100.0, 100.0, 200.0, 200.0)],
-        max_level=0,
-        transforms=_mask_transforms(),
+async def test_masked_display_tiles_preserve_interior_and_boundary_pixels() -> None:
+    boundary = await _make_masked(
+        Image.new("RGB", (512, 512), (10, 200, 30)), max_level=1
     )
+    boundary_tile = await boundary.images.tile(
+        WS,
+        boundary.virtual.id,
+        z=1,
+        x=0,
+        y=0,
+        extension="png",
+        page=0,
+        if_none_match=None,
+    )
+    opened = _open(boundary_tile.body)
+    assert _rgba(opened, 150, 150) == (10, 200, 30, 255)
+    assert _rgba(opened, 10, 10) == (*MASK_FILL, 0)
+
+    interior = await _make_masked(
+        Image.new("RGB", (512, 512), (10, 200, 30)),
+        pixel_bounds=(0.0, 0.0, 512.0, 512.0),
+        max_level=1,
+    )
+    interior_tile = await interior.images.tile(
+        WS,
+        interior.virtual.id,
+        z=1,
+        x=0,
+        y=0,
+        extension="png",
+        page=0,
+        if_none_match=None,
+    )
+    opened_interior = _open(interior_tile.body)
+    assert _rgba(opened_interior, 128, 128) == (10, 200, 30, 255)
+    assert "A" not in opened_interior.getbands() or set(_alphas(opened_interior)) == {
+        255
+    }
+
+
+async def test_masked_thumbnail_returns_rgba_with_transparent_outside() -> None:
+    harness = await _make_masked(Image.new("RGB", (512, 512), (10, 200, 30)))
     read = await harness.images.thumbnail(
         WS, harness.virtual.id, edge=256, page=0, if_none_match=None
     )
     opened = _open(read.body)
+    assert opened.mode == "RGBA"
     assert opened.size == (256, 256)
-    # scale is 0.5, so the square covers thumbnail pixels (50, 50)-(100, 100).
-    assert _rgb(opened, 25, 25) == (255, 255, 255)
-    assert _rgb(opened, 75, 75) == (10, 200, 30)
+    assert _rgba(opened, 75, 75) == (10, 200, 30, 255)
+    assert _rgba(opened, 25, 25) == (*MASK_FILL, 0)
+
+
+async def test_disjoint_native_window_skips_reads_and_shifts_placement() -> None:
+    harness = await _make_masked(
+        Image.new("RGB", (512, 512), (10, 200, 30)), steps=[_grayscale()]
+    )
+    window = await harness.images.read_window(
+        _access(),
+        harness.virtual.id,
+        col=300,
+        row=300,
+        width=20,
+        height=20,
+        page=0,
+    )
+    opened = _open(window.body)
+    assert opened.size == (20, 20)
+    assert set(_alphas(opened)) == {0}
+    assert _rgba(opened, 10, 10) == (*MASK_FILL, 0)
+    assert window.placement.col == 300
+    assert window.placement.row == 300
+    assert window.placement.width == 20
+    assert window.placement.height == 20
+    assert window.placement.crs == MASK_CRS
+    _assert_close_sequence(
+        window.placement.affine,
+        (
+            1.0 / 512,
+            0.0,
+            10.0 + 300.0 / 512,
+            0.0,
+            -1.0 / 512,
+            41.0 - 300.0 / 512,
+        ),
+    )
+    # Mask compilation may cache one origin read, but the disjoint request
+    # itself must not cause another tiler read.
+    assert [call[:4] for call in harness.tiler.windows] == [(0, 0, 1, 1)]
+
+
+async def test_boundary_native_window_applies_preprocess_before_mask() -> None:
+    harness = await _make_masked(
+        Image.new("RGB", (512, 512), (10, 200, 30)),
+        steps=[_normalize(25), _grayscale()],
+        pixel_bounds=(50.0, 30.0, 100.0, 80.0),
+    )
+    window = await harness.images.read_window(
+        _access(),
+        harness.virtual.id,
+        col=40,
+        row=20,
+        width=30,
+        height=20,
+        page=0,
+    )
+    opened = _open(window.body)
+    assert opened.size == (30, 20)
+    # Source (55, 35) is inside the mask and has been normalized and grayed.
+    assert _rgba(opened, 15, 15) == (235, 235, 235, 255)
+    # Source (45, 25) is outside and retains the fill RGB with zero alpha.
+    assert _rgba(opened, 5, 5) == (*MASK_FILL, 0)
+
+
+async def test_open_run_tiff_page_wires_window_is_empty() -> None:
+    harness = await _make_masked(Image.new("RGB", (512, 512), (10, 200, 30)))
+    page = await harness.images.open_run_tiff_page(WS, harness.virtual.id, page=0)
+    assert page.window_is_empty is not None
+    reads_before_checks = len(harness.tiler.windows)
+
+    assert page.window_is_empty(col=300, row=300, width=20, height=20) is True
+    assert page.window_is_empty(col=90, row=90, width=20, height=20) is False
+    assert page.window_is_empty(col=120, row=120, width=20, height=20) is False
+    assert len(harness.tiler.windows) == reads_before_checks
+
+
+@pytest.mark.parametrize("via_map_layer", [False, True])
+async def test_gis_services_render_masked_virtual_raster(via_map_layer: bool) -> None:
+    harness = await _make_masked(Image.new("RGB", (512, 512), (10, 200, 30)))
+    assert harness.geo is not None
+    assert harness.tiles is not None
+    artifact = await _add_map_layer(harness) if via_map_layer else harness.virtual
+    expected_bounds = (
+        10.0 + 100.0 / 512,
+        41.0 - 200.0 / 512,
+        10.0 + 200.0 / 512,
+        41.0 - 100.0 / 512,
+    )
+
+    render = await harness.geo.load_geo_render(artifact, workspace_id=WS)
+    _assert_close_sequence(render.initial_bounds, expected_bounds)
+    [rendered] = render.layers
+    assert rendered.source.kind == "raster"
+    _assert_close_sequence(rendered.source.bounds, expected_bounds)
+
+    tilejson = await harness.tiles.load_raster_tilejson(artifact, workspace_id=WS)
+    _assert_close_sequence(tilejson.bounds, expected_bounds)
+
+    disjoint = await harness.tiles.load_raster_tile(
+        artifact, workspace_id=WS, z=2, x=0, y=0
+    )
+    assert disjoint is None
+    assert harness.tiler.geo_tiles == []
+
+    boundary = await harness.tiles.load_raster_tile(
+        artifact, workspace_id=WS, z=2, x=2, y=1
+    )
+    assert boundary is not None
+    assert boundary.content_type == "image/png"
+    assert harness.tiler.geo_tiles == [(2, 2, 1)]
+    opened = _open(boundary.content)
+    assert opened.mode == "RGBA"
+    rgba = opened.convert("RGBA")
+    pixels: list[tuple[int, int, int, int]] = []
+    for y in range(rgba.height):
+        for x in range(rgba.width):
+            pixel = rgba.getpixel((x, y))
+            assert isinstance(pixel, tuple)
+            pixels.append((int(pixel[0]), int(pixel[1]), int(pixel[2]), int(pixel[3])))
+    transparent = next(pixel for pixel in pixels if pixel[3] == 0)
+    opaque = next(pixel for pixel in pixels if pixel[3] == 255)
+    assert transparent[:3] == MASK_FILL
+    assert opaque == (10, 200, 30, 255)
+
+
+def test_mask_preserves_partial_opacity_and_color_inside_polygon() -> None:
+    source = Image.new("RGBA", (2, 1), (12, 34, 56, 128))
+    alpha = Image.frombytes("L", (2, 1), bytes([255, 0]))
+    result = apply_alpha_mask_to_image(source, alpha, fill=(90, 80, 70))
+    assert result.getpixel((0, 0)) == (12, 34, 56, 128)
+    assert result.getpixel((1, 0)) == (90, 80, 70, 0)
+
+
+async def test_stored_polygon_step_uses_source_coordinates_in_native_windows() -> None:
+    step = RasterTransformStep(
+        transform_id="gis.polygon_mask",
+        version=1,
+        config={"polygons": [[[[40, 10], [55, 10], [55, 30], [40, 30], [40, 10]]]]},
+    )
+    harness = await _make(
+        Image.new("RGB", (256, 256), "black"),
+        [step],
+        max_level=0,
+        transforms={(t.transform_id, t.version): t for t in GIS.raster_transforms},
+    )
+    window = await harness.images.read_window(
+        _access(), harness.virtual.id, col=40, row=10, width=30, height=20, page=0
+    )
+    image = _open(window.body).convert("RGB")
+    assert image.getpixel((5, 5)) == (0, 0, 0)
+    assert image.getpixel((25, 5)) == (255, 255, 255)

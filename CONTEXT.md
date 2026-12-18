@@ -496,6 +496,10 @@ fetch whole is refused rather than tiled. A map raster is an uploaded georeferen
 `file.tiff@1` read on demand by the tiler, which renders one XYZ tile per
 request; nothing precomputes a pyramid or a Cloud Optimized copy.
 
+A `file.geojson@1` upload converts canonically to `geo.feature_collection@1`
+through `builtin.file.geojson_to_feature_collection`, so imported GeoJSON and
+features written by GIS nodes share the same stored representation.
+
 A `geo.map_layer@1` is an inline, lightweight drawing recipe. It references one
 feature collection, one georeferenced TIFF, or an ordered list of them as a
 mosaic, or declares one public remote WMS source, and owns visibility, zoom
@@ -524,24 +528,32 @@ carried into the renderer.
 ### Virtual raster
 
 `image.virtual_raster@1` is an inline, geometry-preserving lazy view over one
-`file.tiff@1` artifact: a declared reference to the root `file.tiff@1` (`source`)
-plus an ordered list of up to 32 transform steps (`transform_id`, `version`,
-`config`). Chaining preprocessing steps flattens onto the original `file.tiff@1`
-reference so virtual rasters never nest, and no derived multi-gigabyte raster is
-written to object storage.
+`file.tiff@1` artifact: a declared reference to the root `file.tiff@1` (`source`),
+an ordered list of up to 32 pixel-filter steps (`transform_id`, `version`,
+`config`), and a bounded list of spatial `RasterMask` entries. Each mask's
+`features` reference points to a `geo.feature_collection@1`; raw polygon
+coordinates are never embedded in the virtual raster. Chaining preprocessing
+steps flattens onto the original `file.tiff@1` reference so virtual rasters never
+nest, and no derived multi-gigabyte raster is written to object storage.
 
 Transform implementations (`RasterTransform`) are registered by Plugins on
 `PluginRegistry` with globally unique `(transform_id, version)` keys (Inversion
 of Control); `apps/tiler` and `libs/crypto` stay unaware of transforms. Shift-invariant
 transforms with finite `halo_px` match full-frame rendering across display tiles
 and native windows, whereas histogram-based `image.autocontrast@1` is global on
-eager `image.raster@1` images and tile/window-local on virtual rasters.
-Position-dependent transforms instead read a `RasterTransformContext` carrying
-the window's origin in root-TIFF pixel coordinates (negative under halo
-padding); `gis.polygon_mask@1` uses it to paint everything outside configured
-pixel-space polygons with a fill color, which is how a georeferenced sheet is
-masked to an administrative boundary without materializing a copy. The API
-image, thumbnail, source-view, and native-window services resolve
+eager `image.raster@1` images and tile/window-local on virtual rasters. Spatial
+mask compilation is separate from pixel filters. `RasterMaskCompiler`, supplied
+by `plugins/gis` through `PluginRegistry`, turns referenced feature collections
+into pixel and geographic masks and caches them by digest. Masked-out pixels
+become transparent with the configured fill RGB underneath (`alpha = 0`,
+`(*fill, 0)`). Disjoint tiles and windows short-circuit before tiler I/O and
+pixel filters. `open_run_tiff_page` wires `window_is_empty` so
+`ocr.split_tiff_windows` and `detect_area` skip outside windows without reading
+pixels or calling detectors. GIS map layers and map previews
+(`ArtifactGeoService` and `ArtifactGeoTileService`) also render masked virtual
+rasters, with WGS84 bounds clipped to the mask.
+
+The API image, thumbnail, source-view, and native-window services resolve
 `image.virtual_raster@1` on demand, key HTTP ETags and `TiffPage.source_sha256`
 by `derived_raster_digest`, and preserve the root TIFF's dimensions, page count,
 and georeferencing. Downstream OCR artifacts (`ocr.tiff_text_regions@1` and

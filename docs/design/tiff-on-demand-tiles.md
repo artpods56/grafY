@@ -203,52 +203,76 @@ pointing at the canonical `file.tiff@1` and propagate optional `raster` so
 georeferencing stays anchored to the source TIFF while viewers can toggle
 `Preprocessed | Original` in place.
 
-## Virtual rasters (on-demand pixel transforms)
+## Virtual rasters
 
 `image.virtual_raster@1` (owned by the builtin `image` family, `preview_kind:
-"tiff"`) layers non-destructive, geometry-preserving pixel transforms on top of
-a `file.tiff@1` without duplicating gigabyte scans or teaching the tiler about
-plugins:
+"tiff"`) layers non-destructive, geometry-preserving processing on top of a
+`file.tiff@1` without duplicating gigabyte scans or teaching the tiler about
+plugins. Pixel filters and spatial masks are separate contracts:
 
-- **Tiler stays a dumb block reader.** Neither `apps/tiler` nor `libs/crypto`
-  knows about transforms or `image.virtual_raster@1`. `ArtifactImageService` in
-  `apps/api` resolves the virtual raster to its root `file.tiff@1` grant, calls
-  the tiler for raw blocks/tiles, and applies plugin-registered
-  `RasterTransform` steps in process (loaded via `PluginRegistry.raster_transforms`).
-- **Seamless tile borders and padded native reads.** Display tiles compute a
+- Tiler stays a dumb block reader. Neither `apps/tiler` nor `libs/crypto` knows
+  about transforms, masks, or `image.virtual_raster@1`. `ArtifactImageService`
+  in `apps/api` resolves the virtual raster to its root `file.tiff@1` grant,
+  calls the tiler for raw blocks/tiles, and applies plugin-registered
+  `RasterTransform` steps in process (loaded via
+  `PluginRegistry.raster_transforms`).
+- Seamless tile borders and padded native reads. Display tiles compute a
   scale-aware halo (`total_halo_px`), fetch up to 8 adjacent tiles at the same
   level to stitch a padded canvas (clamping border pixels at page edges), run
-  the pipeline, and crop back to the tile. Native window reads (`read_window`
-  and `open_run_tiff_page`) pad around the requested rectangle — splitting into
-  abutting sub-window reads whenever the padded area exceeds the tiler's
-  1,000,000-pixel per-read cap so standard 1,000 × 1,000 detection windows never
-  lose their halo — and shift `WindowPlacement.affine` back to the requested
-  `(col, row)`.
-- **Transform locality contract.** Shift-invariant transforms with finite
-  `halo_px` (`image.grayscale`, `image.normalize_background`,
-  `image.contrast_stretch`, `image.median_denoise`, `image.unsharp_mask`) render
-  seamlessly across tiles, zoom levels, and detection windows; built-in presets
-  use only shift-invariant steps. Histogram-based `image.autocontrast@1` is
-  global on eager `image.raster@1` images and tile/window-local on virtual
-  rasters (opt-in under Custom). This architecture supersedes the earlier
-  single-plugin `ocr.window_preprocessor` / `ocr.preview_tiff_window` /
+  the pixel pipeline, and crop back to the tile. Native window reads
+  (`read_window` and `open_run_tiff_page`) pad around the requested rectangle,
+  splitting into abutting sub-window reads whenever the padded area exceeds the
+  tiler's 1,000,000-pixel per-read cap so standard 1,000 × 1,000 detection
+  windows never lose their halo. They shift `WindowPlacement.affine` back to the
+  requested `(col, row)`.
+- Transform locality contract. Shift-invariant transforms with finite `halo_px`
+  (`image.grayscale`, `image.normalize_background`, `image.contrast_stretch`,
+  `image.median_denoise`, `image.unsharp_mask`) render seamlessly across tiles,
+  zoom levels, and detection windows; built-in presets use only shift-invariant
+  steps. Histogram-based `image.autocontrast@1` is global on eager
+  `image.raster@1` images and tile/window-local on virtual rasters (opt-in under
+  Custom). This architecture supersedes the earlier single-plugin
+  `ocr.window_preprocessor` / `ocr.preview_tiff_window` /
   `ocr.window_preprocess_pipeline` prototype.
-- **Low-zoom filter guard.** Spatial filters whose kernel collapses below pixel
+- Spatial masks are reference-backed layers, not pixel transforms. Each
+  `RasterMask` points to a `geo.feature_collection@1`; it does not embed raw
+  polygon coordinates in the virtual raster. `RasterMaskCompiler`, implemented
+  by `plugins/gis` and registered on `PluginRegistry`, compiles and caches pixel
+  and geographic masks by digest. Masked-out pixels are transparent with the
+  configured fill RGB underneath (`(*fill, 0)`), while pixels inside the mask
+  retain the transformed image.
+- Existing `gis.polygon_mask@1` steps retain their original pixel coordinates
+  and opaque fill. The image service supplies the source window origin for
+  these steps. New masks use feature references so GIS tiles can project
+  the polygon independently of the source pixel grid.
+- After mask compilation, disjoint tiles and native windows skip source reads and pixel
+  filters. They return a transparent RGBA PNG instead of asking the tiler to
+  render a region that the mask removes. `open_run_tiff_page` wires
+  `window_is_empty`, allowing `ocr.split_tiff_windows` and `detect_area` to skip
+  outside windows without reading pixels or calling detectors. Masked
+  thumbnails use the same alpha mask; unmasked thumbnails retain the source
+  overview behavior.
+- GIS map layers and previews support the same masked virtual rasters through
+  `ArtifactGeoService` and `ArtifactGeoTileService`. Render descriptors and
+  TileJSON clip WGS84 bounds to the mask, disjoint XYZ tiles return no tile
+  without calling `tiler.geo_tile`, and boundary tiles receive the transparent
+  alpha mask.
+- Low-zoom filter guard. Spatial filters whose kernel collapses below pixel
   resolution at overview zoom levels (`normalize_background` when
   `round(radius_px * scale) < 2`, `median_denoise` when `scale < 0.5`,
   `unsharp_mask` when `radius * scale < 0.3`) pass through instead of washing
   out or distorting the overview.
-- **Rotated GeoTIFF alpha trap.** Fully transparent tiles and native windows
-  bypass RGB-over-white compositing and return untouched transparent pixels so
-  rotated map margins stay transparent and `skip_empty` / `detect_area` still
-  drop empty corners. Partially transparent display tiles preserve their alpha
-  mask after transforming RGB. `TiffPage.read_thumbnail` reads the raw source
-  overview so `ocr.split_tiff_windows` empty-mask checks remain faithful.
-- **Digest isolation.** `derived_raster_digest` hashes the root TIFF `sha256`
+- Rotated GeoTIFF alpha trap. Fully transparent tiles and native windows bypass
+  RGB-over-white compositing and return untouched transparent pixels so rotated
+  map margins stay transparent and `skip_empty` / `detect_area` still drop empty
+  corners. Partially transparent display tiles preserve their alpha mask after
+  transforming RGB.
+- Digest isolation. `derived_raster_digest` hashes the root TIFF `sha256`
   together with the ordered `(transform_id, version, canonical_config)` tuples
-  (returning raw `sha256` when `steps` is empty). Both HTTP ETags and
-  `TiffPage.source_sha256` (which keys detector `ProviderCache`) derive from it,
-  so preprocessed views never collide with raw TIFF responses or cached detections.
+  and the digest of the ordered spatial masks (returning raw `sha256` when both
+  lists are empty). Both HTTP ETags and `TiffPage.source_sha256` (which keys
+  detector `ProviderCache`) derive from it, so preprocessed or masked views never
+  collide with raw TIFF responses or cached detections.
 
 ## Cache lives in the tiler
 

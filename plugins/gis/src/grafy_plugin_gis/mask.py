@@ -1,168 +1,390 @@
-"""Polygon mask transform and node for georeferenced virtual rasters.
+"""Spatial raster masks compiled from WGS84 feature collections.
 
-The node projects a WGS84 feature collection into the source TIFF's pixel
-space once, and the transform then paints every window pixel outside the
-polygons with a fill color, lazily per tile and window. No derived raster is
-materialized: the mask lives as one more step on ``image.virtual_raster@1``.
+The node stores a small, reference-backed mask description on a virtual raster.
+The GIS plugin compiles that description into pixel or Web Mercator geometry when
+a consumer needs to classify or rasterize a window.
 """
 
 import asyncio
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated, Final, cast, final, override
 from uuid import UUID
 
 from PIL import Image, ImageChops, ImageDraw
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 from pyproj import CRS, Transformer
 from shapely import from_geojson  # pyright: ignore[reportUnknownVariableType]
-from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
+from shapely import make_valid, prepare  # pyright: ignore[reportUnknownVariableType]
+from shapely.geometry import GeometryCollection, MultiPolygon, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform as transform_geometry
 from shapely.ops import unary_union
 
 from grafy_core.artifacts import (
     ArtifactRef,
-    JsonObject,
     NodeConfig,
     NodeInput,
     NodeOutput,
 )
 from grafy_core.config_ui import field_ui
-from grafy_core.contracts.ocr import TiffPage, TiffPageOpener
+from grafy_core.contracts.ocr import PixelAffine, TiffPageOpener
 from grafy_core.documents import TiffFile
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
-from grafy_core.raster_codec import decode_transform_png, encode_transform_png
+from grafy_core.raster_masks import (
+    CompiledGeoMask,
+    CompiledPixelMask,
+    MaskRelation,
+)
 from grafy_core.raster_transforms import (
-    MAX_VIRTUAL_RASTER_STEPS,
+    MAX_VIRTUAL_RASTER_MASKS,
     VIRTUAL_RASTER,
-    RasterTransform,
-    RasterTransformContext,
-    RasterTransformStep,
+    RasterMask,
     VirtualRaster,
 )
+from grafy_core.spatial_bounds import GeoBounds
 from grafy_core.spatial_contracts import GeoFeatureCollection
 
 from grafy_plugin_gis.declaration import GIS
 
-_MAX_MASK_POINTS: Final = 200_000
 _FILL_COLOR_PATTERN: Final = re.compile(r"^#[0-9a-fA-F]{6}$")
+_HALF_WORLD: Final = 20037508.342789244
+_MAX_LAT: Final = 85.05112878
 
 _parse_geojson = cast(Callable[[str], BaseGeometry], from_geojson)
 _parse_crs = cast(Callable[[str], CRS], CRS.from_user_input)
 
-_Point = Annotated[list[float], Field(min_length=2, max_length=2)]
-_Ring = Annotated[list[_Point], Field(min_length=4)]
-_PolygonRings = Annotated[list[_Ring], Field(min_length=1)]
-_Channel = Annotated[int, Field(ge=0, le=255)]
+type _PointMapper = Callable[[float, float], tuple[float, float]]
 
 
-class PolygonMaskConfig(BaseModel):
-    """Pixel-space polygons plus the fill painted outside them.
+def _polygonal(geometry: BaseGeometry) -> BaseGeometry:
+    """Keep only the polygonal parts of a geometry."""
 
-    ``polygons`` holds source-pixel corner coordinates: polygons, then rings
-    (first ring is the outer boundary, the rest are holes), then ``[x, y]``
-    points. Rings combine with the even-odd rule, so holes and nested islands
-    behave like GeoJSON polygons.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    polygons: Annotated[list[_PolygonRings], Field(min_length=1)]
-    fill: tuple[_Channel, _Channel, _Channel] = (255, 255, 255)
-    invert: bool = False
-
-
-def _ring_points_in_buffer(
-    ring: list[list[float]],
-    *,
-    context: RasterTransformContext,
-    scale: float,
-) -> list[tuple[float, float]]:
-    return [
-        ((point[0] - context.origin_x) * scale, (point[1] - context.origin_y) * scale)
-        for point in ring
-    ]
+    if isinstance(geometry, Polygon | MultiPolygon):
+        return geometry
+    if isinstance(geometry, GeometryCollection):
+        # Shapely types GeometryCollection.geoms as a sequence of Unknown.
+        children = cast(
+            list[BaseGeometry],
+            list(geometry.geoms),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        )
+        parts = [_polygonal(child) for child in children]
+        return unary_union([part for part in parts if not part.is_empty])
+    return GeometryCollection()
 
 
-def _rasterize_fill_mask(
-    config: PolygonMaskConfig,
-    *,
-    width: int,
-    height: int,
-    scale: float,
-    context: RasterTransformContext,
+def _extract_polygonal(features: GeoFeatureCollection) -> BaseGeometry:
+    """Read, repair, and merge all polygonal feature geometries."""
+
+    geometries: list[BaseGeometry] = []
+    for feature in features.features:
+        geometry = feature.get("geometry")
+        if not isinstance(geometry, dict):
+            continue
+        parsed = _parse_geojson(json.dumps(geometry))
+        if not parsed.is_valid:
+            parsed = make_valid(parsed)
+        if not parsed.is_empty:
+            geometries.append(parsed)
+    if not geometries:
+        raise UserFacingNodeError("The feature collection has no geometries")
+
+    merged = _polygonal(unary_union(geometries))
+    if merged.is_empty or not isinstance(merged, Polygon | MultiPolygon):
+        raise UserFacingNodeError(
+            "The feature collection contains no polygonal area to mask with"
+        )
+    return merged
+
+
+def _polygon_parts(geometry: BaseGeometry) -> list[Polygon]:
+    """Return the polygon members of a polygonal geometry."""
+
+    if isinstance(geometry, Polygon):
+        return [] if geometry.is_empty else [geometry]
+    if isinstance(geometry, MultiPolygon):
+        return [part for part in geometry.geoms if not part.is_empty]
+    if isinstance(geometry, GeometryCollection):
+        children = cast(
+            list[BaseGeometry],
+            list(geometry.geoms),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        )
+        parts: list[Polygon] = []
+        for child in children:
+            parts.extend(_polygon_parts(child))
+        return parts
+    return []
+
+
+def _draw_polygon(
+    output: Image.Image,
+    polygon: Polygon,
+    map_point: _PointMapper,
 ) -> Image.Image:
-    """Mode ``L`` mask, 255 exactly where the fill color must be painted."""
+    """Draw one polygon, preserving holes when nested islands are present."""
 
-    inside = Image.new("1", (width, height), 0)
-    for polygon in config.polygons:
-        for ring in polygon:
-            points = _ring_points_in_buffer(ring, context=context, scale=scale)
-            xs = [point[0] for point in points]
-            ys = [point[1] for point in points]
-            if max(xs) < 0 or min(xs) > width or max(ys) < 0 or min(ys) > height:
-                continue
-            layer = Image.new("1", (width, height), 0)
-            ImageDraw.Draw(layer).polygon(points, fill=1)
-            inside = ImageChops.logical_xor(inside, layer)
-    inside_mask = inside.convert("L")
-    if config.invert:
-        return inside_mask
-    return ImageChops.invert(inside_mask)
+    exterior = [map_point(float(x), float(y)) for x, y in polygon.exterior.coords]
+    if not polygon.interiors:
+        ImageDraw.Draw(output).polygon(exterior, fill=255)
+        return output
+
+    temporary = Image.new("L", output.size, 0)
+    draw = ImageDraw.Draw(temporary)
+    draw.polygon(exterior, fill=255)
+    for interior in polygon.interiors:
+        draw.polygon(
+            [map_point(float(x), float(y)) for x, y in interior.coords],
+            fill=0,
+        )
+    return ImageChops.lighter(output, temporary)
 
 
-@final
-class PolygonMaskTransform(RasterTransform[PolygonMaskConfig]):
-    """Paints window pixels outside the configured polygons with a fill color."""
+def _rasterize_polygonal(
+    geometry: BaseGeometry,
+    output: Image.Image,
+    map_point: _PointMapper,
+) -> Image.Image:
+    for polygon in _polygon_parts(_polygonal(geometry)):
+        output = _draw_polygon(output, polygon, map_point)
+    return output
 
-    transform_id = "gis.polygon_mask"
-    version = 1
-    implementation_revision = "1"
-    config_model = PolygonMaskConfig
 
-    @override
-    def apply(
+class ShapelyCompiledPixelMask:
+    """A spatial mask in one TIFF page's pixel coordinate system."""
+
+    def __init__(
         self,
-        png: bytes,
-        config: PolygonMaskConfig,
         *,
+        kept: BaseGeometry,
+        fill: tuple[int, int, int],
+    ) -> None:
+        self._kept = kept
+        self._fill = fill
+
+    @property
+    def fill(self) -> tuple[int, int, int]:
+        return self._fill
+
+    @property
+    def pixel_bounds(self) -> tuple[float, float, float, float] | None:
+        if self._kept.is_empty:
+            return None
+        min_x, min_y, max_x, max_y = self._kept.bounds
+        return float(min_x), float(min_y), float(max_x), float(max_y)
+
+    def classify_rect(
+        self,
+        left: float,
+        top: float,
+        right: float,
+        bottom: float,
+    ) -> MaskRelation:
+        if self._kept.is_empty:
+            return "disjoint"
+        rect = box(left, top, right, bottom)
+        if self._kept.disjoint(rect):
+            return "disjoint"
+        if self._kept.contains(rect):
+            return "inside"
+        return "intersects"
+
+    def rasterize_alpha(
+        self,
+        *,
+        origin_x: float,
+        origin_y: float,
         width: int,
         height: int,
-        scale: float = 1.0,
-        context: RasterTransformContext | None = None,
-    ) -> bytes:
-        if context is None:
-            raise UserFacingNodeError(
-                "Polygon mask transform requires the window position context"
-            )
-        fill_mask = _rasterize_fill_mask(
-            config,
-            width=width,
-            height=height,
-            scale=scale,
-            context=context,
+        scale_x: float,
+        scale_y: float,
+    ) -> Image.Image:
+        output = Image.new("L", (width, height), 0)
+        if self._kept.is_empty:
+            return output
+
+        clip = box(
+            origin_x,
+            origin_y,
+            origin_x + width / scale_x,
+            origin_y + height / scale_y,
         )
-        low, high = fill_mask.getextrema()
-        if high == 0:
-            return png
-        if low == 255:
-            fill_only = Image.new("RGB", (width, height), config.fill)
-            return encode_transform_png(fill_only, width=width, height=height)
-        image = decode_transform_png(png, width=width, height=height)
-        fill_image = Image.new("RGB", (width, height), config.fill)
-        masked = Image.composite(fill_image, image, fill_mask)
-        return encode_transform_png(masked, width=width, height=height)
+        clipped = _polygonal(self._kept.intersection(clip))
+
+        def to_buffer(x: float, y: float) -> tuple[float, float]:
+            return (x - origin_x) * scale_x, (y - origin_y) * scale_y
+
+        return _rasterize_polygonal(clipped, output, to_buffer)
 
 
-GIS.register_raster_transform(PolygonMaskTransform())
+class ShapelyCompiledGeoMask:
+    """A spatial mask in WGS84 and Web Mercator coordinate systems."""
+
+    def __init__(
+        self,
+        *,
+        kept_wgs84: BaseGeometry,
+        kept_merc: BaseGeometry,
+        fill: tuple[int, int, int],
+    ) -> None:
+        self._kept_wgs84 = kept_wgs84
+        self._kept_merc = kept_merc
+        self._fill = fill
+
+    @property
+    def fill(self) -> tuple[int, int, int]:
+        return self._fill
+
+    def clip_bounds_wgs84(self, source_bounds: GeoBounds) -> GeoBounds | None:
+        clipped = self._kept_wgs84.intersection(box(*source_bounds))
+        if clipped.is_empty:
+            return None
+        min_x, min_y, max_x, max_y = clipped.bounds
+        return float(min_x), float(min_y), float(max_x), float(max_y)
+
+    def classify_xyz_tile(self, z: int, x: int, y: int) -> MaskRelation:
+        if self._kept_merc.is_empty:
+            return "disjoint"
+        min_x, min_y, max_x, max_y = _xyz_tile_bounds(z, x, y)
+        tile = box(min_x, min_y, max_x, max_y)
+        if self._kept_merc.disjoint(tile):
+            return "disjoint"
+        if self._kept_merc.contains(tile):
+            return "inside"
+        return "intersects"
+
+    def rasterize_xyz_tile_alpha(
+        self,
+        z: int,
+        x: int,
+        y: int,
+        *,
+        size: int = 256,
+    ) -> Image.Image:
+        output = Image.new("L", (size, size), 0)
+        if self._kept_merc.is_empty:
+            return output
+
+        min_x, min_y, max_x, max_y = _xyz_tile_bounds(z, x, y)
+        tile = box(min_x, min_y, max_x, max_y)
+        clipped = _polygonal(self._kept_merc.intersection(tile))
+        tile_span = max_x - min_x
+        pixels_per_unit = size / tile_span
+
+        def to_tile_pixel(mx: float, my: float) -> tuple[float, float]:
+            return (
+                (mx - min_x) * pixels_per_unit,
+                (max_y - my) * pixels_per_unit,
+            )
+
+        return _rasterize_polygonal(clipped, output, to_tile_pixel)
 
 
-type ArtifactValueResolver = Callable[[ArtifactRef, UUID], Awaitable[object]]
+def _xyz_tile_bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
+    tile_span = (2.0 * _HALF_WORLD) / (1 << z)
+    min_x = -_HALF_WORLD + x * tile_span
+    max_x = min_x + tile_span
+    max_y = _HALF_WORLD - y * tile_span
+    min_y = max_y - tile_span
+    return min_x, min_y, max_x, max_y
+
+
+class ShapelyRasterMaskCompiler:
+    """Compile WGS84 feature collections into Shapely-backed masks."""
+
+    implementation_revision: str = "1"
+
+    def compile_pixel_mask(
+        self,
+        layers: Sequence[tuple[GeoFeatureCollection, RasterMask]],
+        *,
+        affine: PixelAffine,
+        crs: str,
+        page_width: int,
+        page_height: int,
+    ) -> CompiledPixelMask:
+        if page_width < 1 or page_height < 1:
+            raise UserFacingNodeError("Raster page dimensions must be positive")
+        a, b, c, d, e, f = affine
+        determinant = a * e - b * d
+        if determinant == 0:
+            raise UserFacingNodeError("The raster georeferencing is not invertible")
+
+        kept: BaseGeometry = box(0.0, 0.0, float(page_width), float(page_height))
+        transformer = Transformer.from_crs(
+            CRS.from_epsg(4326), _parse_crs(crs), always_xy=True
+        )
+
+        for features, mask in layers:
+            geometry = _extract_polygonal(features)
+            projected = transform_geometry(transformer.transform, geometry)
+
+            def to_pixel(
+                x: float, y: float, z: float | None = None
+            ) -> tuple[float, float]:
+                del z
+                return (
+                    (e * (x - c) - b * (y - f)) / determinant,
+                    (a * (y - f) - d * (x - c)) / determinant,
+                )
+
+            pixel_geometry = transform_geometry(to_pixel, projected)
+            if not pixel_geometry.is_valid:
+                pixel_geometry = _polygonal(make_valid(pixel_geometry))
+            if mask.simplify_tolerance_px > 0:
+                pixel_geometry = pixel_geometry.simplify(
+                    mask.simplify_tolerance_px, preserve_topology=True
+                )
+            if mask.invert:
+                kept = _polygonal(kept.difference(pixel_geometry))
+            else:
+                kept = _polygonal(kept.intersection(pixel_geometry))
+
+        prepare(kept)
+        fill = layers[-1][1].fill if layers else (255, 255, 255)
+        return ShapelyCompiledPixelMask(kept=kept, fill=fill)
+
+    def compile_geo_mask(
+        self,
+        layers: Sequence[tuple[GeoFeatureCollection, RasterMask]],
+    ) -> CompiledGeoMask:
+        kept_wgs84: BaseGeometry = box(-180.0, -_MAX_LAT, 180.0, _MAX_LAT)
+        kept_merc: BaseGeometry = box(
+            -_HALF_WORLD, -_HALF_WORLD, _HALF_WORLD, _HALF_WORLD
+        )
+        transformer = Transformer.from_crs(
+            CRS.from_epsg(4326), CRS.from_epsg(3857), always_xy=True
+        )
+
+        for features, mask in layers:
+            geometry = _extract_polygonal(features)
+            layer_wgs84 = _polygonal(geometry.intersection(kept_wgs84))
+            layer_merc = transform_geometry(transformer.transform, layer_wgs84)
+            if not layer_merc.is_valid:
+                layer_merc = _polygonal(make_valid(layer_merc))
+
+            if mask.invert:
+                kept_wgs84 = _polygonal(kept_wgs84.difference(layer_wgs84))
+                kept_merc = _polygonal(kept_merc.difference(layer_merc))
+            else:
+                kept_wgs84 = _polygonal(kept_wgs84.intersection(layer_wgs84))
+                kept_merc = _polygonal(kept_merc.intersection(layer_merc))
+
+        prepare(kept_wgs84)
+        prepare(kept_merc)
+        fill = layers[-1][1].fill if layers else (255, 255, 255)
+        return ShapelyCompiledGeoMask(
+            kept_wgs84=kept_wgs84,
+            kept_merc=kept_merc,
+            fill=fill,
+        )
+
+
+SHAPELY_RASTER_MASK_COMPILER = ShapelyRasterMaskCompiler()
+GIS.register_raster_mask_compiler(SHAPELY_RASTER_MASK_COMPILER)
 
 
 def _parse_fill_color(value: str) -> tuple[int, int, int]:
@@ -171,27 +393,28 @@ def _parse_fill_color(value: str) -> tuple[int, int, int]:
 
 class MaskRasterConfig(NodeConfig):
     page: int = Field(default=0, ge=0, title="TIFF page (zero-based)")
-    fill_color: str = Field(
-        default="#ffffff",
-        title="Fill color",
-        description="Hex color painted over the masked-out area.",
-        json_schema_extra=field_ui(widget="color"),
-    )
-    simplify_tolerance_px: float = Field(
-        default=8.0,
-        ge=0.0,
-        le=1_000.0,
-        title="Simplify tolerance (px)",
-        description=(
-            "Boundary simplification in source pixels before the mask is stored; "
-            "0 keeps every vertex. At 1:126,000 one pixel is about 5 m on the "
-            "ground, so the default stays far below print and OCR window scale."
-        ),
-    )
     invert: bool = Field(
         default=False,
         title="Mask inside instead of outside",
         json_schema_extra=field_ui(widget="switch"),
+    )
+    fill_color: str = Field(
+        default="#ffffff",
+        title="Masked RGB color",
+        description=(
+            "Hex color stored behind transparent masked pixels for RGB-only consumers."
+        ),
+        json_schema_extra=field_ui(widget="color", advanced=True),
+    )
+    simplify_tolerance_px: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1_000.0,
+        title="Simplify tolerance (px)",
+        description=(
+            "Optional boundary simplification in source pixels; 0 keeps every vertex."
+        ),
+        json_schema_extra=field_ui(advanced=True),
     )
 
     @field_validator("fill_color")
@@ -214,9 +437,7 @@ class MaskRasterInput(NodeInput):
         Ref[GeoFeatureCollection],
         Field(
             title="Features",
-            description=(
-                "WGS84 feature collection whose polygons bound the kept area."
-            ),
+            description="WGS84 feature collection whose polygons bound the kept area.",
         ),
     ]
 
@@ -234,98 +455,7 @@ class MaskRasterOutput(NodeOutput):
     ]
 
 
-def _polygonal(geometry: BaseGeometry) -> BaseGeometry:
-    """Keep only the polygonal parts of a geometry."""
-
-    if isinstance(geometry, Polygon | MultiPolygon):
-        return geometry
-    if isinstance(geometry, GeometryCollection):
-        # shapely types GeometryCollection.geoms as a sequence of Unknown.
-        children = cast(
-            list[BaseGeometry],
-            list(geometry.geoms),  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        )
-        parts = [_polygonal(child) for child in children]
-        return unary_union([part for part in parts if not part.is_empty])
-    return GeometryCollection()
-
-
-def _project_features_to_pixel_polygons(
-    features: GeoFeatureCollection,
-    *,
-    page: TiffPage,
-    tolerance_px: float,
-) -> list[list[list[list[float]]]]:
-    """Project WGS84 feature polygons into source-pixel corner coordinates."""
-
-    if page.affine is None or page.crs is None:
-        raise UserFacingNodeError(
-            "The raster is not georeferenced; connect a georeferenced TIFF"
-        )
-    geometries: list[BaseGeometry] = []
-    for feature in features.features:
-        geometry = feature.get("geometry")
-        if not isinstance(geometry, dict):
-            continue
-        parsed = _parse_geojson(json.dumps(geometry))
-        if not parsed.is_empty:
-            geometries.append(parsed)
-    if not geometries:
-        raise UserFacingNodeError("The feature collection has no geometries")
-    merged = _polygonal(unary_union(geometries))
-    if isinstance(merged, GeometryCollection) or merged.is_empty:
-        raise UserFacingNodeError(
-            "The feature collection contains no polygonal area to mask with"
-        )
-
-    transformer = Transformer.from_crs(
-        CRS.from_epsg(4326), _parse_crs(page.crs), always_xy=True
-    )
-    projected = transform_geometry(transformer.transform, merged)
-
-    a, b, c, d, e, f = page.affine
-    determinant = a * e - b * d
-    if determinant == 0:
-        raise UserFacingNodeError("The raster georeferencing is not invertible")
-
-    def to_pixel(x: float, y: float, z: float | None = None) -> tuple[float, float]:
-        del z
-        return (
-            (e * (x - c) - b * (y - f)) / determinant,
-            (a * (y - f) - d * (x - c)) / determinant,
-        )
-
-    pixel_geometry = transform_geometry(to_pixel, projected)
-    if tolerance_px > 0:
-        pixel_geometry = pixel_geometry.simplify(tolerance_px, preserve_topology=True)
-
-    polygons: list[list[list[list[float]]]] = []
-    parts: list[BaseGeometry] = (
-        list(pixel_geometry.geoms)
-        if isinstance(pixel_geometry, MultiPolygon)
-        else [pixel_geometry]
-    )
-    point_count = 0
-    for part in parts:
-        if not isinstance(part, Polygon) or part.is_empty:
-            continue
-        rings: list[list[list[float]]] = []
-        for ring in (part.exterior, *part.interiors):
-            coordinates = [
-                [round(float(x), 2), round(float(y), 2)] for x, y in ring.coords
-            ]
-            point_count += len(coordinates)
-            rings.append(coordinates)
-        if rings:
-            polygons.append(rings)
-    if not polygons:
-        raise UserFacingNodeError("The projected boundary has no polygon rings")
-    if point_count > _MAX_MASK_POINTS:
-        raise UserFacingNodeError(
-            f"The mask boundary has {point_count:,} points (maximum is "
-            f"{_MAX_MASK_POINTS:,}); increase the simplify tolerance"
-        )
-    return polygons
+type ArtifactValueResolver = Callable[[ArtifactRef, UUID], Awaitable[object]]
 
 
 @GIS.node(
@@ -342,7 +472,7 @@ def _project_features_to_pixel_polygons(
 )
 @final
 class MaskRasterNode(Node[MaskRasterConfig, MaskRasterInput, MaskRasterOutput]):
-    """Masks a georeferenced raster to a feature collection, lazily per window."""
+    """Append a reference-backed spatial mask to a virtual raster."""
 
     def __init__(
         self,
@@ -382,44 +512,60 @@ class MaskRasterNode(Node[MaskRasterConfig, MaskRasterInput, MaskRasterOutput]):
                 raise UserFacingNodeError("Input artifact is not a virtual raster")
             root_source = resolved_raster.source
             upstream_steps = list(resolved_raster.steps)
+            upstream_masks = list(resolved_raster.masks)
         else:
             root_source = Ref[TiffFile].model_validate(inputs.raster.model_dump())
             upstream_steps = []
+            upstream_masks = []
 
         page = await self._open_page(
             context.workspace_id, inputs.raster.artifact_id, page=config.page
         )
-        polygons = await asyncio.to_thread(
-            _project_features_to_pixel_polygons,
-            resolved_features,
-            page=page,
-            tolerance_px=config.simplify_tolerance_px,
+        if page.affine is None or page.crs is None:
+            raise UserFacingNodeError(
+                "The raster is not georeferenced; connect a georeferenced TIFF"
+            )
+        affine = page.affine
+        crs = page.crs
+
+        new_mask = RasterMask(
+            features=inputs.features.plain(),
+            page=config.page,
+            invert=config.invert,
+            simplify_tolerance_px=config.simplify_tolerance_px,
+            fill=_parse_fill_color(config.fill_color),
+        )
+        compiled = await asyncio.to_thread(
+            SHAPELY_RASTER_MASK_COMPILER.compile_pixel_mask,
+            [(resolved_features, new_mask)],
+            affine=affine,
+            crs=crs,
+            page_width=page.width,
+            page_height=page.height,
         )
 
-        mask_config = PolygonMaskConfig(
-            polygons=polygons,
-            fill=_parse_fill_color(config.fill_color),
-            invert=config.invert,
-        )
-        mask_step = RasterTransformStep(
-            transform_id=PolygonMaskTransform.transform_id,
-            version=PolygonMaskTransform.version,
-            config=cast(JsonObject, mask_config.model_dump(mode="json")),
-        )
-        combined = [*upstream_steps, mask_step]
-        if len(combined) > MAX_VIRTUAL_RASTER_STEPS:
+        combined_masks = [*upstream_masks, new_mask]
+        if len(combined_masks) > MAX_VIRTUAL_RASTER_MASKS:
             raise UserFacingNodeError(
-                f"Virtual raster has {len(combined)} transform steps "
-                f"(maximum is {MAX_VIRTUAL_RASTER_STEPS})."
+                f"Virtual raster has {len(combined_masks)} spatial masks "
+                f"(maximum is {MAX_VIRTUAL_RASTER_MASKS})."
             )
-        context.output_metadata["step_count"] = len(combined)
-        context.output_metadata["step_kinds"] = [step.transform_id for step in combined]
-        context.output_metadata["mask_polygon_count"] = len(polygons)
-        context.output_metadata["mask_point_count"] = sum(
-            len(ring) for polygon in polygons for ring in polygon
-        )
+
+        context.output_metadata["step_count"] = len(upstream_steps)
+        context.output_metadata["step_kinds"] = [
+            step.transform_id for step in upstream_steps
+        ]
+        context.output_metadata["mask_count"] = len(combined_masks)
+        if compiled.pixel_bounds is not None:
+            context.output_metadata["mask_pixel_bounds"] = [
+                round(value, 2) for value in compiled.pixel_bounds
+            ]
         return MaskRasterOutput(
-            raster=VirtualRaster(source=root_source, steps=combined)
+            raster=VirtualRaster(
+                source=root_source,
+                steps=upstream_steps,
+                masks=combined_masks,
+            )
         )
 
 
@@ -428,6 +574,8 @@ __all__ = [
     "MaskRasterInput",
     "MaskRasterNode",
     "MaskRasterOutput",
-    "PolygonMaskConfig",
-    "PolygonMaskTransform",
+    "SHAPELY_RASTER_MASK_COMPILER",
+    "ShapelyCompiledGeoMask",
+    "ShapelyCompiledPixelMask",
+    "ShapelyRasterMaskCompiler",
 ]

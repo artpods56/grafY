@@ -10,15 +10,18 @@ import pytest
 from PIL import Image
 from pydantic import BaseModel, ValidationError
 
-from grafy_core.artifacts import JsonObject
+from grafy_core.artifacts import ArtifactRef, JsonObject
 from grafy_core.documents import RasterImage, TiffFile
 from grafy_core.file_contracts import TIFF_FILE
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.plugins import Plugin, PluginRegistrationError, PluginRegistry
+from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.raster_transforms import (
     MAX_VIRTUAL_RASTER_STEPS,
     VIRTUAL_RASTER,
+    VIRTUAL_RASTER_ARTIFACT,
+    RasterMask,
     RasterTransform,
     RasterTransformContext,
     RasterTransformStep,
@@ -28,6 +31,10 @@ from grafy_core.raster_transforms import (
     resolve_raster_steps,
     total_halo_px,
 )
+from grafy_core.runtime.artifact_values import ArtifactValues
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.runtime.materialization import MaterializationProvenance
+from grafy_core.runtime.persistence import ArtifactWriteContext
 
 from grafy_plugin_image.plugin import IMAGES
 from grafy_plugin_image.preprocess import (
@@ -118,6 +125,37 @@ def _tiff_ref() -> Ref[TiffFile]:
         schema_version=1,
         content_hash="cd" * 32,
     )
+
+
+def _mask() -> RasterMask:
+    return RasterMask(
+        features=ArtifactRef(
+            artifact_id=uuid4(),
+            artifact_type="geo.feature_collection",
+            schema_version=1,
+            content_hash="ab" * 32,
+        )
+    )
+
+
+class _MemoryStorage:
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+
+    async def save(self, command: SaveFileCommand) -> StoredFile:
+        content = command.stream.read()
+        self.objects[(command.bucket, command.path)] = content
+        return StoredFile(
+            bucket=command.bucket,
+            path=command.path,
+            etag=None,
+            version_id=None,
+            byte_size=len(content),
+            sha256="a" * 64,
+        )
+
+    async def load(self, bucket: str, path: str) -> BytesIO:
+        return BytesIO(self.objects[(bucket, path)])
 
 
 def test_image_plugin_registers_six_versioned_transforms() -> None:
@@ -525,6 +563,82 @@ async def test_lazy_tiff_keeps_the_source_hash_and_chains_without_nesting() -> N
         "image.contrast_stretch",
     ]
     assert context.output_metadata["step_count"] == 3
+
+
+async def test_preprocess_preserves_upstream_spatial_masks() -> None:
+    source = _tiff_ref()
+    mask = _mask()
+    upstream = VirtualRaster(source=source, masks=[mask])
+    virtual = Ref[VirtualRaster](
+        artifact_id=uuid4(),
+        artifact_type="image.virtual_raster",
+        schema_version=1,
+        content_hash="ef" * 32,
+    )
+    context = NodeExecutionContext(workspace_id=uuid4(), node_id="preprocess")
+
+    async def resolve(ref: object, workspace_id: object) -> object:
+        assert ref == virtual
+        assert workspace_id == context.workspace_id
+        return upstream
+
+    output = await PreprocessImageNode(resolve).run(
+        context,
+        PreprocessImageConfig(preset="auto_contrast"),
+        PreprocessImageInput(tiff=virtual),
+    )
+
+    assert output.tiff is not None
+    assert output.tiff.source == source
+    assert output.tiff.masks == [mask]
+    assert context.output_metadata["mask_count"] == 1
+
+
+async def test_preprocess_resolves_a_typed_virtual_raster_ref_end_to_end() -> None:
+    workspace_id = uuid4()
+    uow = InMemoryUnitOfWork()
+    storage = _MemoryStorage()
+    values = ArtifactValues(
+        (VIRTUAL_RASTER_ARTIFACT,),
+        uow=uow,
+        storage=cast(FileStoragePort, storage),
+        bucket="artifacts",
+        storage_backend="inline",
+    )
+    upstream = VirtualRaster(
+        source=_tiff_ref(),
+        steps=[_step("image.grayscale", GrayscaleConfig())],
+        masks=[_mask()],
+    )
+    stored_ref = await values.write(
+        VIRTUAL_RASTER.key,
+        upstream,
+        ArtifactWriteContext(
+            node_context=NodeExecutionContext(
+                workspace_id=workspace_id,
+                node_id="mask-raster",
+            ),
+            provenance=MaterializationProvenance(refs_by_input={}),
+        ),
+    )
+    virtual = Ref[VirtualRaster].model_validate(stored_ref.model_dump())
+    context = NodeExecutionContext(workspace_id=workspace_id, node_id="preprocess")
+
+    output = await PreprocessImageNode(values.resolve).run(
+        context,
+        PreprocessImageConfig(preset="auto_contrast"),
+        PreprocessImageInput(tiff=virtual),
+    )
+
+    assert output.tiff is not None
+    assert output.tiff.source == upstream.source
+    assert output.tiff.masks == upstream.masks
+    assert [step.transform_id for step in output.tiff.steps] == [
+        "image.grayscale",
+        "image.normalize_background",
+        "image.contrast_stretch",
+    ]
+    assert context.output_metadata["mask_count"] == 1
 
 
 async def test_chaining_stops_at_the_step_limit() -> None:

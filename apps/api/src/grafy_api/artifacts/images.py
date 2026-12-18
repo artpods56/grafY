@@ -10,11 +10,13 @@ from uuid import UUID
 
 from PIL import Image
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
-from grafy_core.contracts.ocr import TiffPage
+from grafy_core.contracts.ocr import TiffPage, TiffWindowEmptyChecker
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
+from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_transforms import (
+    RasterMask,
     RasterTransform,
     RasterTransformContext,
     RasterTransformStep,
@@ -25,10 +27,20 @@ from grafy_core.raster_transforms import (
     resolve_raster_steps,
     total_halo_px,
 )
+from grafy_core.raster_masks import RasterMaskCompiler
 from grafy_shared.config.tiler import TilerConfig
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from grafy_api.artifacts.models import ImageInfoResponse
+from grafy_api.artifacts.raster_masks import (
+    CompiledPixelMaskEntry,
+    RasterMaskCache,
+    apply_alpha_mask_to_image,
+    apply_alpha_mask_to_png,
+    empty_transparent_png,
+    shifted_affine,
+    solid_fill_jpeg,
+)
 
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 _TILER_WINDOW_MAX_PIXELS = 1_000_000
@@ -93,6 +105,8 @@ class _ResolvedTiffTarget:
     source: TiffSource
     source_ref: ArtifactRef
     steps: tuple[RasterTransformStep, ...] = ()
+    masks: tuple[RasterMask, ...] = ()
+    page_masks: tuple[RasterMask, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -507,6 +521,7 @@ def _transform_native_window(
     origin_y: float,
 ) -> bytes:
     """Apply virtual-raster steps to a native window, preserving transparent skips."""
+    target_alpha: Image.Image | None = None
     if raw_png.startswith(_PNG_SIGNATURE):
         try:
             with Image.open(BytesIO(raw_png)) as opened:
@@ -562,24 +577,39 @@ def _transform_native_window(
         scale=1.0,
         context=RasterTransformContext(origin_x=origin_x, origin_y=origin_y),
     )
-    if (
+    no_crop = (
         crop_left == 0
         and crop_top == 0
         and read_width == crop_width
         and read_height == crop_height
-    ):
+    )
+    if target_alpha is None and no_crop:
         return transformed_png
     try:
         with Image.open(BytesIO(transformed_png)) as transformed:
-            cropped = transformed.crop(
-                (crop_left, crop_top, crop_left + crop_width, crop_top + crop_height)
+            cropped = (
+                transformed.crop(
+                    (
+                        crop_left,
+                        crop_top,
+                        crop_left + crop_width,
+                        crop_top + crop_height,
+                    )
+                )
+                if not no_crop
+                else transformed.copy()
             )
+            if target_alpha is not None:
+                output = cropped.convert("RGBA")
+                output.putalpha(target_alpha)
+            else:
+                output = cropped
             buf = BytesIO()
-            cropped.save(buf, format="PNG")
+            output.save(buf, format="PNG")
             return buf.getvalue()
     except (OSError, Image.DecompressionBombError):
         raise UserFacingNodeError(
-            "Could not crop the transformed TIFF window"
+            "Could not encode the transformed TIFF window"
         ) from None
 
 
@@ -616,6 +646,86 @@ def _shift_placement(
     )
 
 
+def _mask_rendered_image(
+    raw: bytes,
+    mask_alpha: Image.Image,
+    *,
+    fill: tuple[int, int, int],
+    extension: TileExtension,
+) -> bytes:
+    try:
+        with Image.open(BytesIO(raw)) as opened:
+            masked = apply_alpha_mask_to_image(opened, mask_alpha, fill=fill)
+            buffer = BytesIO()
+            if extension == "jpg":
+                background = Image.new("RGBA", masked.size, (*fill, 255))
+                output = Image.alpha_composite(background, masked).convert("RGB")
+                output.save(buffer, format="JPEG", quality=90)
+            else:
+                masked.save(buffer, format="PNG")
+            return buffer.getvalue()
+    except (OSError, Image.DecompressionBombError):
+        raise UserFacingNodeError(
+            "Could not apply the spatial raster mask to the image"
+        ) from None
+
+
+def _mask_thumbnail_png(raw: bytes, entry: CompiledPixelMaskEntry) -> bytes:
+    try:
+        with Image.open(BytesIO(raw)) as opened:
+            width, height = opened.size
+            mask_alpha = entry.mask.rasterize_alpha(
+                origin_x=0.0,
+                origin_y=0.0,
+                width=width,
+                height=height,
+                scale_x=width / entry.page_width,
+                scale_y=height / entry.page_height,
+            )
+            masked = apply_alpha_mask_to_image(opened, mask_alpha, fill=entry.mask.fill)
+            buffer = BytesIO()
+            masked.save(buffer, format="PNG")
+            return buffer.getvalue()
+    except (OSError, Image.DecompressionBombError):
+        raise UserFacingNodeError(
+            "Could not apply the spatial raster mask to the thumbnail"
+        ) from None
+
+
+def _masked_window_is_empty(
+    entry: CompiledPixelMaskEntry,
+) -> TiffWindowEmptyChecker:
+    def check(*, col: int, row: int, width: int, height: int) -> bool:
+        return (
+            entry.mask.classify_rect(
+                float(col), float(row), float(col + width), float(row + height)
+            )
+            == "disjoint"
+        )
+
+    return check
+
+
+def _mask_window_png(
+    raw: bytes,
+    entry: CompiledPixelMaskEntry,
+    *,
+    col: int,
+    row: int,
+    width: int,
+    height: int,
+) -> bytes:
+    mask_alpha = entry.mask.rasterize_alpha(
+        origin_x=float(col),
+        origin_y=float(row),
+        width=width,
+        height=height,
+        scale_x=1.0,
+        scale_y=1.0,
+    )
+    return apply_alpha_mask_to_png(raw, mask_alpha, fill=entry.mask.fill)
+
+
 class ArtifactImageService:
     def __init__(
         self,
@@ -624,6 +734,9 @@ class ArtifactImageService:
         tiler: TilerPort,
         *,
         raster_transforms: Mapping[tuple[str, int], RasterTransform[Any]] | None = None,
+        storage: FileStoragePort | None = None,
+        raster_mask_compiler: RasterMaskCompiler | None = None,
+        mask_cache: RasterMaskCache | None = None,
     ) -> None:
         self._uow = uow
         self._config = config
@@ -631,6 +744,31 @@ class ArtifactImageService:
         self._raster_transforms: Mapping[tuple[str, int], RasterTransform[Any]] = (
             dict(raster_transforms) if raster_transforms is not None else {}
         )
+        if mask_cache is not None:
+            self._mask_cache = mask_cache
+        elif storage is not None or raster_mask_compiler is not None:
+            self._mask_cache = RasterMaskCache(uow, storage, raster_mask_compiler)
+        else:
+            self._mask_cache = None
+
+    @property
+    def _mask_revision(self) -> str | None:
+        return self._mask_cache.revision if self._mask_cache is not None else None
+
+    async def _load_pixel_mask(
+        self, workspace_id: UUID, target: _ResolvedTiffTarget
+    ) -> CompiledPixelMaskEntry:
+        if self._mask_cache is None:
+            raise ImageProxyError(422, "Spatial raster masking is unavailable")
+        try:
+            return await self._mask_cache.pixel_mask(
+                workspace_id=workspace_id,
+                source=target.source,
+                masks=target.page_masks,
+                tiler=self._tiler,
+            )
+        except UserFacingNodeError as exc:
+            raise ImageProxyError(422, str(exc)) from exc
 
     async def close(self) -> None:
         await self._tiler.close()
@@ -662,6 +800,7 @@ class ArtifactImageService:
         self, workspace_id: UUID, artifact_id: UUID, *, page: int
     ) -> TiffPage:
         """Resolve a Run input once before issuing concurrent native reads."""
+        mask_entry: CompiledPixelMaskEntry | None = None
         try:
             target = await self._resolve_target(
                 workspace_id,
@@ -670,13 +809,19 @@ class ArtifactImageService:
                 unsupported_detail="Pixel windows require a TIFF artifact",
             )
             info = await self._tiler.info(target.source)
+            if target.page_masks:
+                mask_entry = await self._load_pixel_mask(workspace_id, target)
             # A window's affine is local to its corner, so the one at (0, 0)
             # is the page's own pixel-to-CRS transform.
             origin = await self._tiler.read_window(
                 target.source, col=0, row=0, width=1, height=1
             )
             source_sha256 = derived_raster_digest(
-                target.source.sha256, target.steps, self._raster_transforms
+                target.source.sha256,
+                target.steps,
+                self._raster_transforms,
+                masks=target.masks,
+                mask_revision=self._mask_revision,
             )
             halo = (
                 total_halo_px(target.steps, self._raster_transforms, scale=1.0)
@@ -697,6 +842,7 @@ class ArtifactImageService:
                     row=row,
                     width=width,
                     height=height,
+                    mask_entry=mask_entry,
                 )
                 return window.body
             except ImageProxyError as exc:
@@ -714,6 +860,9 @@ class ArtifactImageService:
                 ) from exc
             return thumb.body
 
+        window_is_empty = (
+            _masked_window_is_empty(mask_entry) if mask_entry is not None else None
+        )
         return TiffPage(
             info.width,
             info.height,
@@ -724,6 +873,7 @@ class ArtifactImageService:
             crs=origin.placement.crs,
             read_thumbnail=read_thumbnail,
             source_ref=target.source_ref,
+            window_is_empty=window_is_empty,
         )
 
     async def _resolve_target(
@@ -762,7 +912,11 @@ class ArtifactImageService:
                     source=stored_tiff_source(root, page=page),
                     source_ref=root.ref(),
                     steps=tuple(virtual.steps),
+                    masks=tuple(virtual.masks),
+                    page_masks=tuple(m for m in virtual.masks if m.page == page),
                 )
+                if target.page_masks and self._mask_cache is None:
+                    raise ImageProxyError(422, "Spatial raster masking is unavailable")
             elif _media_type(artifact) == "image/tiff":
                 target = _ResolvedTiffTarget(
                     source=stored_tiff_source(artifact, page=page),
@@ -777,11 +931,13 @@ class ArtifactImageService:
         return target
 
     def _target_digest(self, target: _ResolvedTiffTarget) -> str:
-        if not target.steps:
-            return target.source.sha256
         try:
             return derived_raster_digest(
-                target.source.sha256, target.steps, self._raster_transforms
+                target.source.sha256,
+                target.steps,
+                self._raster_transforms,
+                masks=target.masks,
+                mask_revision=self._mask_revision,
             )
         except UserFacingNodeError as exc:
             raise ImageProxyError(422, str(exc)) from exc
@@ -868,8 +1024,32 @@ class ArtifactImageService:
         row: int,
         width: int,
         height: int,
+        mask_entry: CompiledPixelMaskEntry | None = None,
     ) -> TilerWindow:
-        if not target.steps:
+        relation = None
+        if mask_entry is not None:
+            relation = mask_entry.mask.classify_rect(
+                float(col), float(row), float(col + width), float(row + height)
+            )
+            if relation == "disjoint":
+                return TilerWindow(
+                    body=empty_transparent_png(
+                        width, height, fill=mask_entry.mask.fill
+                    ),
+                    placement=WindowPlacement(
+                        col=col,
+                        row=row,
+                        width=width,
+                        height=height,
+                        affine=shifted_affine(mask_entry.affine, col=col, row=row),
+                        crs=mask_entry.crs,
+                    ),
+                )
+            if relation == "inside" and not target.steps:
+                return await self._tiler.read_window(
+                    target.source, col=col, row=row, width=width, height=height
+                )
+        elif not target.steps:
             return await self._tiler.read_window(
                 target.source, col=col, row=row, width=width, height=height
             )
@@ -889,20 +1069,35 @@ class ArtifactImageService:
             height=read_h,
         )
         try:
-            body = await asyncio.to_thread(
-                _transform_native_window,
-                window.body,
-                read_width=read_w,
-                read_height=read_h,
-                crop_left=pad_left,
-                crop_top=pad_top,
-                crop_width=width,
-                crop_height=height,
-                steps=target.steps,
-                transforms=self._raster_transforms,
-                origin_x=float(col - pad_left),
-                origin_y=float(row - pad_top),
-            )
+            if target.steps:
+                body = await asyncio.to_thread(
+                    _transform_native_window,
+                    window.body,
+                    read_width=read_w,
+                    read_height=read_h,
+                    crop_left=pad_left,
+                    crop_top=pad_top,
+                    crop_width=width,
+                    crop_height=height,
+                    steps=target.steps,
+                    transforms=self._raster_transforms,
+                    origin_x=float(col - pad_left),
+                    origin_y=float(row - pad_top),
+                )
+            else:
+                body = window.body
+            if relation == "intersects":
+                if mask_entry is None:
+                    raise AssertionError("intersecting mask requires an entry")
+                body = await asyncio.to_thread(
+                    _mask_window_png,
+                    body,
+                    mask_entry,
+                    col=col,
+                    row=row,
+                    width=width,
+                    height=height,
+                )
         except UserFacingNodeError as exc:
             raise ImageProxyError(422, str(exc)) from exc
         placement = _shift_placement(
@@ -926,6 +1121,7 @@ class ArtifactImageService:
         row: int,
         width: int,
         height: int,
+        mask_entry: CompiledPixelMaskEntry | None = None,
     ) -> TilerWindow:
         target = await self._resolve_target(
             workspace_id,
@@ -933,22 +1129,35 @@ class ArtifactImageService:
             page=page,
             unsupported_detail="Pixel windows require a TIFF artifact",
         )
-        if not target.steps:
+        if mask_entry is None and target.page_masks:
+            mask_entry = await self._load_pixel_mask(workspace_id, target)
+        if not target.steps and mask_entry is None:
             return await self._tiler.read_window(
                 target.source, col=col, row=row, width=width, height=height
             )
 
-        info = await self._tiler.info(target.source)
-        halo = total_halo_px(target.steps, self._raster_transforms, scale=1.0)
+        if mask_entry is not None:
+            page_width = mask_entry.page_width
+            page_height = mask_entry.page_height
+        else:
+            info = await self._tiler.info(target.source)
+            page_width = info.width
+            page_height = info.height
+        halo = (
+            total_halo_px(target.steps, self._raster_transforms, scale=1.0)
+            if target.steps
+            else 0
+        )
         return await self._read_transformed_window(
             target,
-            page_width=info.width,
-            page_height=info.height,
+            page_width=page_width,
+            page_height=page_height,
             halo=halo,
             col=col,
             row=row,
             width=width,
             height=height,
+            mask_entry=mask_entry,
         )
 
     async def info(
@@ -975,7 +1184,11 @@ class ArtifactImageService:
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
+        if target.page_masks:
+            await self._load_pixel_mask(workspace_id, target)
         info = await self._tiler.info(target.source)
+        if target.page_masks:
+            info = info.model_copy(update={"has_alpha": True, "tile_format": "png"})
 
         return ImageRead(info.model_dump_json().encode(), "application/json", etag)
 
@@ -1007,13 +1220,60 @@ class ArtifactImageService:
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
+        mask_entry = (
+            await self._load_pixel_mask(workspace_id, target)
+            if target.page_masks
+            else None
+        )
+        info: ImageInfoResponse | None = None
+        relation = None
+        mask_geometry: tuple[float, float, float, float, int, int] | None = None
+        if mask_entry is not None:
+            info = await self._tiler.info(target.source)
+            downsample = 1 << max(0, info.max_level - z)
+            level_w = max(1, math.ceil(info.width / downsample))
+            level_h = max(1, math.ceil(info.height / downsample))
+            out_x = x * info.tile_size
+            out_y = y * info.tile_size
+            if (
+                z < 0
+                or z > info.max_level
+                or x < 0
+                or y < 0
+                or out_x >= level_w
+                or out_y >= level_h
+            ):
+                raise ImageProxyError(404, "Tile not found")
+            out_w = min(info.tile_size, level_w - out_x)
+            out_h = min(info.tile_size, level_h - out_y)
+            src_x0 = float(out_x * downsample)
+            src_y0 = float(out_y * downsample)
+            src_x1 = float(min(info.width, (out_x + out_w) * downsample))
+            src_y1 = float(min(info.height, (out_y + out_h) * downsample))
+            relation = mask_entry.mask.classify_rect(src_x0, src_y0, src_x1, src_y1)
+            mask_geometry = (src_x0, src_y0, src_x1, src_y1, out_w, out_h)
+            if relation == "disjoint":
+                if extension == "jpg":
+                    return ImageRead(
+                        solid_fill_jpeg(out_w, out_h, fill=mask_entry.mask.fill),
+                        "image/jpeg",
+                        etag,
+                    )
+                return ImageRead(
+                    empty_transparent_png(out_w, out_h, fill=mask_entry.mask.fill),
+                    "image/png",
+                    etag,
+                )
+
         center = await self._tiler.tile(
             target.source, z=z, x=x, y=y, extension=extension
         )
-        if not target.steps:
+        if mask_entry is None and not target.steps:
+            return ImageRead(center.body, center.content_type, etag)
+        if relation == "inside" and not target.steps:
             return ImageRead(center.body, center.content_type, etag)
 
-        if extension == "png":
+        if mask_entry is None and extension == "png":
             try:
                 center_empty = await asyncio.to_thread(
                     _is_png_fully_transparent, center.body
@@ -1023,12 +1283,15 @@ class ArtifactImageService:
             if center_empty:
                 return ImageRead(center.body, center.content_type, etag)
 
-        info = await self._tiler.info(target.source)
+        if info is None:
+            info = await self._tiler.info(target.source)
         downsample = 1 << max(0, info.max_level - z)
         scale = 1.0 / downsample
         halo = min(
             info.tile_size,
-            total_halo_px(target.steps, self._raster_transforms, scale=scale),
+            total_halo_px(target.steps, self._raster_transforms, scale=scale)
+            if target.steps
+            else 0,
         )
 
         neighbors: dict[tuple[int, int], bytes] = {}
@@ -1071,21 +1334,48 @@ class ArtifactImageService:
                     if raw is not None:
                         neighbors[offset] = raw
 
-        try:
-            rendered = await asyncio.to_thread(
-                _render_display_image,
-                center.body,
-                neighbors,
-                halo=halo,
-                steps=target.steps,
-                transforms=self._raster_transforms,
-                scale=scale,
-                extension=extension,
-                origin_x=(x * info.tile_size - halo) / scale,
-                origin_y=(y * info.tile_size - halo) / scale,
-            )
-        except UserFacingNodeError as exc:
-            raise ImageProxyError(422, str(exc)) from exc
+        if target.steps:
+            try:
+                rendered = await asyncio.to_thread(
+                    _render_display_image,
+                    center.body,
+                    neighbors,
+                    halo=halo,
+                    steps=target.steps,
+                    transforms=self._raster_transforms,
+                    origin_x=(x * info.tile_size - halo) / scale,
+                    origin_y=(y * info.tile_size - halo) / scale,
+                    scale=scale,
+                    extension=extension,
+                )
+            except UserFacingNodeError as exc:
+                raise ImageProxyError(422, str(exc)) from exc
+        else:
+            rendered = center.body
+
+        if relation == "intersects":
+            if mask_entry is None or mask_geometry is None:
+                raise AssertionError("intersecting mask requires an entry")
+            src_x0, src_y0, src_x1, src_y1, out_w, out_h = mask_geometry
+            try:
+                mask_alpha = await asyncio.to_thread(
+                    mask_entry.mask.rasterize_alpha,
+                    origin_x=src_x0,
+                    origin_y=src_y0,
+                    width=out_w,
+                    height=out_h,
+                    scale_x=out_w / max(1e-9, src_x1 - src_x0),
+                    scale_y=out_h / max(1e-9, src_y1 - src_y0),
+                )
+                rendered = await asyncio.to_thread(
+                    _mask_rendered_image,
+                    rendered,
+                    mask_alpha,
+                    fill=mask_entry.mask.fill,
+                    extension=extension,
+                )
+            except UserFacingNodeError as exc:
+                raise ImageProxyError(422, str(exc)) from exc
 
         content_type = "image/jpeg" if extension == "jpg" else "image/png"
         return ImageRead(rendered, content_type, etag)
@@ -1115,30 +1405,52 @@ class ArtifactImageService:
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
+        mask_entry = (
+            await self._load_pixel_mask(workspace_id, target)
+            if target.page_masks
+            else None
+        )
         image = await self._tiler.thumbnail(target.source, edge=edge)
-        if not target.steps:
+        if mask_entry is None and not target.steps:
             return ImageRead(image.body, image.content_type, etag)
 
-        info = await self._tiler.info(target.source)
-        scale = min(1.0, edge / max(1, info.width, info.height))
-        extension: TileExtension = (
-            "jpg" if "jpeg" in image.content_type.lower() else "png"
-        )
-        try:
-            rendered = await asyncio.to_thread(
-                _render_display_image,
-                image.body,
-                {},
-                halo=0,
-                steps=target.steps,
-                transforms=self._raster_transforms,
-                scale=scale,
-                extension=extension,
-                origin_x=0.0,
-                origin_y=0.0,
+        extension: TileExtension = "png"
+        if target.steps:
+            info = await self._tiler.info(target.source)
+            scale = min(1.0, edge / max(1, info.width, info.height))
+            extension = (
+                "png"
+                if mask_entry is not None
+                else "jpg"
+                if "jpeg" in image.content_type.lower()
+                else "png"
             )
-        except UserFacingNodeError as exc:
-            raise ImageProxyError(422, str(exc)) from exc
+            try:
+                rendered = await asyncio.to_thread(
+                    _render_display_image,
+                    image.body,
+                    {},
+                    halo=0,
+                    steps=target.steps,
+                    transforms=self._raster_transforms,
+                    origin_x=0.0,
+                    origin_y=0.0,
+                    scale=scale,
+                    extension=extension,
+                )
+            except UserFacingNodeError as exc:
+                raise ImageProxyError(422, str(exc)) from exc
+        else:
+            rendered = image.body
+
+        if mask_entry is not None:
+            try:
+                masked = await asyncio.to_thread(
+                    _mask_thumbnail_png, rendered, mask_entry
+                )
+            except UserFacingNodeError as exc:
+                raise ImageProxyError(422, str(exc)) from exc
+            return ImageRead(masked, "image/png", etag)
 
         content_type = "image/jpeg" if extension == "jpg" else "image/png"
         return ImageRead(rendered, content_type, etag)

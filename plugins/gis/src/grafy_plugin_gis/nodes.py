@@ -30,6 +30,7 @@ from grafy_core.plugins import (
     NodeHttpEgressInput,
 )
 from grafy_core.runtime.artifact_values import inline_model_artifact
+from grafy_core.raster_transforms import VirtualRaster
 from grafy_core.table_contracts import (
     Table,
     TableColumn,
@@ -736,8 +737,8 @@ class RasterLayerConfig(_CommonLayerConfig):
 
 class RasterLayerInput(NodeInput):
     raster: Annotated[
-        Ref[TiffFile],
-        Field(description="Georeferenced TIFF file artifact reference."),
+        Ref[TiffFile] | Ref[VirtualRaster],
+        Field(description="Georeferenced TIFF or virtual raster artifact reference."),
     ]
 
 
@@ -769,7 +770,7 @@ async def build_raster_layer(
             opacity=config.opacity,
             min_zoom=config.min_zoom,
             max_zoom=config.max_zoom,
-            source=GeoRasterArtifactSource(artifact=_plain_ref(inputs.raster)),
+            source=GeoRasterArtifactSource(artifact=inputs.raster.plain()),
             style=config.style,
         )
     )

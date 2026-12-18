@@ -41,6 +41,7 @@ from grafy_core.config_ports import ConfigInputPort, config_input_ports
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.field_options import NodeFieldOptionsProvider
 from grafy_core.provider_cache import ProviderCache
+from grafy_core.raster_masks import RasterMaskCompiler
 from grafy_core.raster_transforms import RasterTransform
 from grafy_core.contracts.ocr import TiffPageOpener
 from grafy_core.nodes import (
@@ -313,6 +314,7 @@ class Plugin:
         self._service_contracts: dict[tuple[str, int], ServiceContract] = {}
         self._service_contract_dependencies: dict[tuple[str, int], ServiceContract] = {}
         self._raster_transforms: dict[tuple[str, int], RasterTransform[Any]] = {}
+        self._raster_mask_compiler: RasterMaskCompiler | None = None
         self._artifacts: list[Artifact[Any]] = []
 
     def node[NodeT: Node[Any, Any, Any]](
@@ -777,6 +779,19 @@ class Plugin:
     def raster_transforms(self) -> tuple[RasterTransform[Any], ...]:
         return tuple(self._raster_transforms.values())
 
+    def register_raster_mask_compiler(self, compiler: RasterMaskCompiler) -> None:
+        """Register the spatial polygon mask compiler for virtual rasters."""
+
+        if self._raster_mask_compiler is not None:
+            raise PluginRegistrationError(
+                f"Plugin {self.slug!r} already declares a raster mask compiler"
+            )
+        self._raster_mask_compiler = compiler
+
+    @property
+    def raster_mask_compiler(self) -> RasterMaskCompiler | None:
+        return self._raster_mask_compiler
+
     @property
     def service_contracts(self) -> tuple[ServiceContract, ...]:
         return tuple(self._service_contracts.values())
@@ -801,6 +816,7 @@ class _InstalledPluginDeclaration:
     service_contracts: tuple[ServiceContract, ...]
     service_contract_dependencies: tuple[ServiceContract, ...]
     raster_transforms: tuple[RasterTransform[Any], ...]
+    raster_mask_compiler: RasterMaskCompiler | None
     artifacts: tuple[Artifact[Any], ...]
 
 
@@ -812,6 +828,8 @@ class PluginRegistry:
         self._artifact_type_owners: dict[tuple[str, int], str] = {}
         self._service_contracts: dict[tuple[str, int], ServiceContract] = {}
         self._raster_transforms: dict[tuple[str, int], RasterTransform[Any]] = {}
+        self._raster_mask_compiler: RasterMaskCompiler | None = None
+        self._raster_mask_compiler_owner: str | None = None
         self._frozen = False
 
     def install(
@@ -833,6 +851,7 @@ class PluginRegistry:
             service_contracts=plugin.service_contracts,
             service_contract_dependencies=plugin.service_contract_dependencies,
             raster_transforms=plugin.raster_transforms,
+            raster_mask_compiler=plugin.raster_mask_compiler,
             artifacts=plugin.artifacts,
         )
 
@@ -889,11 +908,23 @@ class PluginRegistry:
                 f"{transform_id}@{transform_version} is already installed"
             )
 
+        if (
+            declaration.raster_mask_compiler is not None
+            and self._raster_mask_compiler is not None
+        ):
+            raise PluginRegistrationError(
+                f"Plugin {plugin.slug!r} raster mask compiler conflicts with "
+                f"plugin {self._raster_mask_compiler_owner!r}"
+            )
+
         self._declarations[plugin.slug] = declaration
         for registration in declaration.nodes:
             self._nodes[registration.key] = registration
         for transform in declaration.raster_transforms:
             self._raster_transforms[transform.key] = transform
+        if declaration.raster_mask_compiler is not None:
+            self._raster_mask_compiler = declaration.raster_mask_compiler
+            self._raster_mask_compiler_owner = plugin.slug
         for artifact_type in declaration.artifact_types:
             key = (
                 artifact_type.key.id,
@@ -1108,6 +1139,12 @@ class PluginRegistry:
         """Registered raster transforms keyed by ``(transform_id, version)``."""
 
         return dict(self._raster_transforms)
+
+    @property
+    def raster_mask_compiler(self) -> RasterMaskCompiler | None:
+        """Registered spatial polygon mask compiler for virtual rasters, if any."""
+
+        return self._raster_mask_compiler
 
     @property
     def service_contracts(self) -> tuple[ServiceContract, ...]:
