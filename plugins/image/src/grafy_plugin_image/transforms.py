@@ -1,77 +1,18 @@
 """Plugin-owned raster transforms registered with the external.image plugin."""
 
-from io import BytesIO
 from math import ceil
 from typing import Any, Literal, Self, cast, final, override
 
 from PIL import Image, ImageFilter, ImageMath, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from grafy_core.node_context import UserFacingNodeError
-from grafy_core.raster_transforms import RasterTransform
+from grafy_core.raster_codec import decode_transform_png, encode_transform_png
+from grafy_core.raster_transforms import RasterTransform, RasterTransformContext
 
 from grafy_plugin_image.declaration import IMAGES
 
 _MAX_NORMALIZE_HALO_PX = 128
 _MAX_UNSHARP_HALO_PX = 32
-
-
-def _scale_16bit_to_8bit(value: Any) -> Any:
-    return value * (1.0 / 256.0)
-
-
-def _decode_16bit_gray(opened: Image.Image) -> Image.Image:
-    scaled = opened.point(_scale_16bit_to_8bit).convert("L")
-    transparent_value = opened.info.get("transparency")
-    if isinstance(transparent_value, int) and not isinstance(transparent_value, bool):
-        mask = ImageMath.lambda_eval(
-            lambda d: (d["a"] == transparent_value) * 255,
-            a=opened.convert("I"),
-        ).convert("L")
-        white = Image.new("L", scaled.size, 255)
-        scaled = Image.composite(white, scaled, mask)
-    return scaled.convert("RGB")
-
-
-def decode_transform_png(png: bytes, *, width: int, height: int) -> Image.Image:
-    """Decode one PNG buffer for pixel transforms, validating exact geometry."""
-
-    try:
-        with Image.open(BytesIO(png)) as opened:
-            if getattr(opened, "is_animated", False):
-                raise UserFacingNodeError(
-                    "Raster transform expects a single-frame image"
-                )
-            if opened.size != (width, height):
-                raise UserFacingNodeError(
-                    "Image dimensions do not match the requested window"
-                )
-            if opened.mode == "I;16":
-                return _decode_16bit_gray(opened)
-            if "A" in opened.getbands() or "transparency" in opened.info:
-                rgba = opened.convert("RGBA")
-                white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-                return Image.alpha_composite(white, rgba).convert("RGB")
-            if opened.mode in ("L", "RGB"):
-                return opened.copy()
-            return opened.convert("RGB")
-    except UserFacingNodeError:
-        raise
-    except (OSError, Image.DecompressionBombError) as exc:
-        raise UserFacingNodeError(
-            "Raster transform received a malformed or oversized image"
-        ) from exc
-
-
-def encode_transform_png(image: Image.Image, *, width: int, height: int) -> bytes:
-    """Encode a transformed PIL image as RGB PNG while enforcing exact geometry."""
-
-    if image.size != (width, height):
-        raise UserFacingNodeError("Raster transform changed the image dimensions")
-    output = image.convert("RGB") if image.mode not in ("L", "RGB") else image
-    buffer = BytesIO()
-    output.save(buffer, format="PNG")
-    return buffer.getvalue()
 
 
 class GrayscaleConfig(BaseModel):
@@ -94,8 +35,9 @@ class GrayscaleTransform(RasterTransform[GrayscaleConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
-        del config, scale
+        del config, scale, context
         image = decode_transform_png(png, width=width, height=height)
         return encode_transform_png(
             ImageOps.grayscale(image), width=width, height=height
@@ -158,6 +100,7 @@ class NormalizeBackgroundTransform(RasterTransform[NormalizeBackgroundConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
         radius = self._effective_radius(config, scale=scale)
         image = decode_transform_png(png, width=width, height=height)
@@ -230,6 +173,7 @@ class ContrastStretchTransform(RasterTransform[ContrastStretchConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
         del scale
         image = decode_transform_png(png, width=width, height=height)
@@ -269,6 +213,7 @@ class AutoContrastTransform(RasterTransform[AutoContrastConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
         del scale
         image = decode_transform_png(png, width=width, height=height)
@@ -307,6 +252,7 @@ class MedianDenoiseTransform(RasterTransform[MedianDenoiseConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
         image = decode_transform_png(png, width=width, height=height)
         if scale < 0.5:
@@ -350,6 +296,7 @@ class UnsharpMaskTransform(RasterTransform[UnsharpMaskConfig]):
         width: int,
         height: int,
         scale: float = 1.0,
+        context: RasterTransformContext | None = None,
     ) -> bytes:
         image = decode_transform_png(png, width=width, height=height)
         effective = config.radius * scale

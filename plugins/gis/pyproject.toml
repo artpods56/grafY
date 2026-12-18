@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.28.1",
     "grafy-core==0.1.0",
     "grafy-workbench",
+    "pillow",
     "pydantic",
     "pyproj>=3.7.0",
     "shapely>=2.1.0",

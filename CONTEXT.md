@@ -535,7 +535,12 @@ Transform implementations (`RasterTransform`) are registered by Plugins on
 of Control); `apps/tiler` and `libs/crypto` stay unaware of transforms. Shift-invariant
 transforms with finite `halo_px` match full-frame rendering across display tiles
 and native windows, whereas histogram-based `image.autocontrast@1` is global on
-eager `image.raster@1` images and tile/window-local on virtual rasters. The API
+eager `image.raster@1` images and tile/window-local on virtual rasters.
+Position-dependent transforms instead read a `RasterTransformContext` carrying
+the window's origin in root-TIFF pixel coordinates (negative under halo
+padding); `gis.polygon_mask@1` uses it to paint everything outside configured
+pixel-space polygons with a fill color, which is how a georeferenced sheet is
+masked to an administrative boundary without materializing a copy. The API
 image, thumbnail, source-view, and native-window services resolve
 `image.virtual_raster@1` on demand, key HTTP ETags and `TiffPage.source_sha256`
 by `derived_raster_digest`, and preserve the root TIFF's dimensions, page count,
