@@ -17,6 +17,7 @@ vi.mock("@/lib/stylex/tokens.stylex", () => ({
 }));
 
 const viewport = { x: 12, y: 24, zoom: 1 };
+const viewSize = { width: 800, height: 600 };
 
 const well: StageWell = {
   key: "well-1",
@@ -48,6 +49,7 @@ function markup(
   return renderToStaticMarkup(
     <CellGlassStage
       viewport={viewport}
+      viewSize={viewSize}
       look={DEFAULT_CELL_GLASS_LOOK}
       restingPipes={[]}
       restingWells={[]}
@@ -64,7 +66,27 @@ function markup(
 
 /** Resting depth planes set opacity. The moving plane does not. */
 function restingBlurredPlanes(html: string): number {
-  return html.match(/class="plane pipes" style="[^"]*opacity:/g)?.length ?? 0;
+  return (
+    html.match(/class="boundedPlane pipes" style="[^"]*opacity:/g)?.length ?? 0
+  );
+}
+
+function boundedPlanes(html: string, kind: "pipes" | "through"): string[] {
+  return (
+    html.match(
+      new RegExp(`<div[^>]*class="boundedPlane ${kind}"[\\s\\S]*?</div>`, "g"),
+    ) ?? []
+  );
+}
+
+function throughPathD(html: string, clipId: string): string {
+  const clip = html
+    .split(`<clipPath id="${clipId}">`)[1]
+    ?.split("</clipPath>")[0];
+  expect(clip).toBeDefined();
+  expect(clip?.match(/<path/g) ?? []).toHaveLength(1);
+  expect(clip).not.toContain("<circle");
+  return clip?.match(/d="([^"]*)"/)?.[1] ?? "";
 }
 
 describe("CellGlassStage frost sheet", () => {
@@ -143,17 +165,31 @@ describe("CellGlassStage through layer", () => {
     sequence: false,
     depth: 0,
   };
+  const twoDiscPath =
+    "M20 40a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z " +
+    "M100 90a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z";
 
-  it("redraws the pipes through the hole discs their ends bore", () => {
+  it("draws one clip path with a disc at each pipe end", () => {
     const html = markup({ restingPipes: [holeToHole] });
     expect(html).toContain('id="cell-stage-through-resting"');
     expect(html).toContain('data-pipe-through="p1"');
     // The discs are the pipes' ends, cut exactly as the plates cut them.
-    expect(html).toContain('<circle cx="30" cy="40" r="10">');
-    expect(html).toContain('<circle cx="110" cy="90" r="10">');
+    expect(throughPathD(html, "cell-stage-through-resting")).toBe(twoDiscPath);
   });
 
-  it("keeps a shared end in one disc", () => {
+  it("bounds the through SVG and keeps its world transform and clip", () => {
+    const html = markup({
+      viewport: { x: 12, y: 24, zoom: 0.5 },
+      restingPipes: [holeToHole],
+    });
+    const [plane] = boundedPlanes(html, "through");
+    expect(plane).toContain('viewBox="-30 -30 860 660"');
+    expect(plane).toContain('transform="translate(12 24) scale(0.5)"');
+    expect(plane).toContain('clip-path="url(#cell-stage-through-resting)"');
+    expect(plane).toContain(`d="${twoDiscPath}"`);
+  });
+
+  it("keeps a shared end in one disc subpath", () => {
     const shared: StagePipe = {
       ...holeToHole,
       id: "p2",
@@ -163,7 +199,7 @@ describe("CellGlassStage through layer", () => {
       ],
     };
     const html = markup({ restingPipes: [holeToHole, shared] });
-    expect(html.match(/<circle cx="30" cy="40" r="10">/g)?.length ?? 0).toBe(1);
+    expect(throughPathD(html, "cell-stage-through-resting")).toBe(twoDiscPath);
   });
 
   it("bores no through layer for gutter wells", () => {
@@ -179,6 +215,7 @@ describe("CellGlassStage through layer", () => {
     const html = markup({ movingPipes: [holeToHole] });
     expect(html).toContain('id="cell-stage-through-moving"');
     expect(html).toContain('data-pipe-through="p1"');
+    expect(throughPathD(html, "cell-stage-through-moving")).toBe(twoDiscPath);
   });
 });
 
@@ -203,9 +240,25 @@ describe("CellGlassStage pipe layers", () => {
     expect(restingBlurredPlanes(html)).toBe(3);
   });
 
+  it("bounds resting and moving blurred pipes and scales their blur", () => {
+    const html = markup({
+      viewport: { x: 12, y: 24, zoom: 0.5 },
+      restingPipes: [pipe("resting", 0)],
+      movingPipes: [pipe("moving", 0)],
+    });
+    const planes = boundedPlanes(html, "pipes");
+    expect(planes).toHaveLength(2);
+    for (const plane of planes) {
+      expect(plane).toContain('viewBox="-30 -30 860 660"');
+      expect(plane).toContain('transform="translate(12 24) scale(0.5)"');
+      expect(plane).toContain("blur(1.5px)");
+      expect(plane).not.toContain("translate3d");
+    }
+  });
+
   it("skips moving pipe and well planes when nothing is moving", () => {
     const idleHtml = markup();
-    expect(idleHtml).not.toContain('class="plane pipes"');
+    expect(idleHtml).not.toContain('class="boundedPlane pipes"');
     expect(idleHtml).not.toContain('class="plane movingOver"');
 
     const movingHtml = markup({
@@ -213,7 +266,7 @@ describe("CellGlassStage pipe layers", () => {
       movingPipes: [pipe("moving-1", 0)],
       movingWells: [well],
     });
-    expect(movingHtml).toContain('class="plane pipes"');
+    expect(movingHtml).toContain('class="boundedPlane pipes"');
     expect(movingHtml).toContain('data-pipe="moving-1"');
     expect(movingHtml).toContain('class="plane movingOver"');
   });

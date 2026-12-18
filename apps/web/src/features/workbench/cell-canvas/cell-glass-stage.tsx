@@ -82,6 +82,11 @@ export interface StageViewport {
   zoom: number;
 }
 
+export interface StageViewSize {
+  width: number;
+  height: number;
+}
+
 export interface StagePipe {
   id: string;
   points: readonly Point[];
@@ -113,6 +118,7 @@ export interface LiveConnectionPreview {
 
 export interface CellGlassStageProps {
   viewport: StageViewport;
+  viewSize: StageViewSize;
   look: CellGlassLook;
   restingPipes: readonly StagePipe[];
   restingWells: readonly StageWell[];
@@ -128,6 +134,8 @@ export interface CellGlassStageProps {
 }
 
 const ROUNDED_CORNER_RADIUS = 12;
+// The bounded pipe planes outset by this many screen pixels for blur edges.
+const PIPE_PLANE_OVERSCAN = 30;
 
 /**
  * A card plate's paint at `cardFill` (see {@link CellGlassLook.cardFill}): the
@@ -337,6 +345,14 @@ const s = stylex.create({
     transformOrigin: "0 0",
     willChange: "transform",
   },
+  // Pipe art is clipped to a viewport-sized plane. The outset leaves room for
+  // filter edges without creating an unbounded transformed layer.
+  boundedPlane: {
+    position: "absolute",
+    inset: -PIPE_PLANE_OVERSCAN,
+    overflow: "hidden",
+    pointerEvents: "none",
+  },
   pipes: { zIndex: 1 },
   glass: { zIndex: 2 },
   // The pipes seen through the cards' punched holes: over the frost, under
@@ -361,6 +377,13 @@ const s = stylex.create({
     height: "1px",
     overflow: "visible",
   },
+  boundedPlaneSvg: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    overflow: "hidden",
+  },
   // Hit targets need a box the pointer can reach, so this SVG covers the
   // stage and passes every event its paths do not take. Under the cards.
   hitSvg: {
@@ -381,17 +404,27 @@ function planeTransform(x: number, y: number, zoom: number): string {
   return `translate3d(${x}px, ${y}px, 0) scale(${zoom})`;
 }
 
+function svgPlaneTransform(x: number, y: number, zoom: number): string {
+  return `translate(${x} ${y}) scale(${zoom})`;
+}
+
+function pipePlaneViewBox(viewSize: StageViewSize): string {
+  const overscan = PIPE_PLANE_OVERSCAN * 2;
+  return `${-PIPE_PLANE_OVERSCAN} ${-PIPE_PLANE_OVERSCAN} ${viewSize.width + overscan} ${viewSize.height + overscan}`;
+}
+
 /**
- * A CSS filter runs in the element's own units, so this blur is in flow units
- * and scales with zoom by itself.
+ * A CSS filter runs in the element's own units. Transformed callers scale the
+ * blur with their plane; viewport planes pass `zoom` to do that explicitly.
  */
 export function depthFilter(
   blur: number,
   liquid: boolean,
   depth: Depth,
+  zoom = 1,
 ): string | undefined {
   const filters: string[] = [];
-  const depthBlur = blur * (1 + depth * DEPTH_BLUR_STEP);
+  const depthBlur = blur * (1 + depth * DEPTH_BLUR_STEP) * zoom;
   if (depthBlur > 0) filters.push(`blur(${depthBlur}px)`);
   const brightness = DEPTH_BRIGHTNESS[depth];
   if (brightness < 1) filters.push(`brightness(${brightness})`);
@@ -884,6 +917,7 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
   x,
   y,
   zoom,
+  viewSize,
   blur,
   liquid,
   grid,
@@ -894,6 +928,7 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
   x: number;
   y: number;
   zoom: number;
+  viewSize: StageViewSize;
   blur: number;
   liquid: boolean;
   grid: boolean;
@@ -901,7 +936,8 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
   layers: PipeLayers;
   design: PipeDesign;
 }) {
-  const transform = planeTransform(x, y, zoom);
+  const transform = svgPlaneTransform(x, y, zoom);
+  const viewBox = pipePlaneViewBox(viewSize);
   return (
     <>
       <div
@@ -941,15 +977,20 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
           <div
             key={depth}
             aria-hidden="true"
-            {...stylex.props(s.plane, s.pipes)}
+            {...stylex.props(s.boundedPlane, s.pipes)}
             style={{
-              transform,
-              filter: depthFilter(blur, liquid, depth),
+              filter: depthFilter(blur, liquid, depth, zoom),
               opacity: DEPTH_OPACITY[depth],
             }}
           >
-            <svg {...stylex.props(s.planeSvg)}>
-              <PipeLayer pipes={layers[depth]} design={design} depth={depth} />
+            <svg {...stylex.props(s.boundedPlaneSvg)} viewBox={viewBox}>
+              <g transform={transform}>
+                <PipeLayer
+                  pipes={layers[depth]}
+                  design={design}
+                  depth={depth}
+                />
+              </g>
             </svg>
           </div>
         ),
@@ -1142,11 +1183,13 @@ function WipeStrokes({ path, intensity }: { path: string; intensity: number }) {
  * The discs the cards' punched holes cut, taken from the pipes' own ends: in
  * punched mode every pipe is carried on into the centre of the hole it serves,
  * so each end is a hole's centre. Deduplicated, so a hole shared by two pipes
- * is cut once.
+ * is cut once. One path avoids WebKit's per-circle clip cost while panning;
+ * all subpaths use the same winding so overlaps union under the nonzero rule.
  */
-function throughHoles(pipes: readonly StagePipe[]): readonly Point[] {
+function throughHolePath(pipes: readonly StagePipe[]): string {
   const holes: Point[] = [];
   const seen = new Set<string>();
+  const r = PUNCH_OUTER_RADIUS;
   for (const pipe of pipes) {
     for (const end of [pipe.points[0], pipe.points[pipe.points.length - 1]]) {
       if (!end) continue;
@@ -1156,7 +1199,12 @@ function throughHoles(pipes: readonly StagePipe[]): readonly Point[] {
       holes.push(end);
     }
   }
-  return holes;
+  return holes
+    .map(
+      (end) =>
+        `M${end.x - r} ${end.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`,
+    )
+    .join(" ");
 }
 
 /**
@@ -1169,57 +1217,53 @@ const ThroughPlane = React.memo(function ThroughPlane({
   x,
   y,
   zoom,
+  viewSize,
   clipId,
   pipes,
-  holes,
+  holePath,
   design,
 }: {
   x: number;
   y: number;
   zoom: number;
+  viewSize: StageViewSize;
   /** Fixed per plane: one id for the resting copy, one for the moving one. */
   clipId: string;
   pipes: readonly DrawnPipe[];
-  holes: readonly Point[];
+  holePath: string;
   design: PipeDesign;
 }) {
-  if (pipes.length === 0 || holes.length === 0) return null;
+  if (pipes.length === 0 || holePath === "") return null;
   return (
-    <div
-      aria-hidden="true"
-      {...stylex.props(s.plane, s.through)}
-      style={{ transform: planeTransform(x, y, zoom) }}
-    >
-      <svg {...stylex.props(s.planeSvg)}>
+    <div aria-hidden="true" {...stylex.props(s.boundedPlane, s.through)}>
+      <svg
+        {...stylex.props(s.boundedPlaneSvg)}
+        viewBox={pipePlaneViewBox(viewSize)}
+      >
         <defs>
           <clipPath id={clipId}>
-            {holes.map((hole, index) => (
-              <circle
-                key={index}
-                cx={hole.x}
-                cy={hole.y}
-                r={PUNCH_OUTER_RADIUS}
-              />
-            ))}
+            <path d={holePath} />
           </clipPath>
         </defs>
-        <g clipPath={`url(#${clipId})`}>
-          {pipes.map((pipe) => (
-            <g
-              key={pipe.id}
-              data-pipe-through={pipe.id}
-              data-pipe-disabled={pipe.disabled ? "true" : undefined}
-              opacity={pipe.disabled ? 0.45 : undefined}
-              strokeDasharray={pipe.disabled ? "7 5" : undefined}
-            >
-              <PipeBody
-                design={design}
-                {...pipe.paths}
-                color={pipe.color}
-                sharp
-              />
-            </g>
-          ))}
+        <g transform={svgPlaneTransform(x, y, zoom)}>
+          <g clipPath={`url(#${clipId})`}>
+            {pipes.map((pipe) => (
+              <g
+                key={pipe.id}
+                data-pipe-through={pipe.id}
+                data-pipe-disabled={pipe.disabled ? "true" : undefined}
+                opacity={pipe.disabled ? 0.45 : undefined}
+                strokeDasharray={pipe.disabled ? "7 5" : undefined}
+              >
+                <PipeBody
+                  design={design}
+                  {...pipe.paths}
+                  color={pipe.color}
+                  sharp
+                />
+              </g>
+            ))}
+          </g>
         </g>
       </svg>
     </div>
@@ -1437,6 +1481,7 @@ const PipeHitPlane = React.memo(function PipeHitPlane({
 /** Layers 1 to 3 and the wiring preview of the cell canvas. */
 export function CellGlassStage({
   viewport,
+  viewSize,
   look,
   restingPipes,
   restingWells,
@@ -1459,6 +1504,8 @@ export function CellGlassStage({
   const design = pipeDesign(look.pipe, "opus");
   const radius = cellCornerRadius(look.corners);
   const transform = planeTransform(x, y, zoom);
+  const svgTransform = svgPlaneTransform(x, y, zoom);
+  const viewBox = pipePlaneViewBox(viewSize);
 
   // Resting props keep their identity across drag frames, so these do too.
   const restingDrawn = React.useMemo(
@@ -1481,11 +1528,11 @@ export function CellGlassStage({
   // The pipes seen through the punched holes, with the holes taken from the
   // pipes' own ends. Resting keeps its identity across drag frames; the
   // moving copy is rebuilt each frame, from the few moving pipes.
-  const restingThroughHoles = React.useMemo(
-    () => (punched ? throughHoles(restingPipes) : []),
+  const restingThroughHolePath = React.useMemo(
+    () => (punched ? throughHolePath(restingPipes) : ""),
     [punched, restingPipes],
   );
-  const movingThroughHoles = punched ? throughHoles(movingPipes) : [];
+  const movingThroughHolePath = punched ? throughHolePath(movingPipes) : "";
 
   // Stable handlers, so a caller's inline callbacks do not re-render the hits.
   const hoverRef = React.useRef(onPipeHover);
@@ -1507,6 +1554,7 @@ export function CellGlassStage({
         x={x}
         y={y}
         zoom={zoom}
+        viewSize={viewSize}
         blur={look.blur}
         liquid={liquid}
         grid={look.grid}
@@ -1519,30 +1567,32 @@ export function CellGlassStage({
       {movingDrawn.length > 0 ? (
         <div
           aria-hidden="true"
-          {...stylex.props(s.plane, s.pipes)}
-          style={{ transform, filter: depthFilter(look.blur, liquid, 0) }}
+          {...stylex.props(s.boundedPlane, s.pipes)}
+          style={{ filter: depthFilter(look.blur, liquid, 0, zoom) }}
         >
-          <svg {...stylex.props(s.planeSvg)}>
-            {movingDrawn.map((pipe) => (
-              <g
-                key={pipe.id}
-                data-pipe={pipe.id}
-                data-pipe-disabled={pipe.disabled ? "true" : undefined}
-                opacity={
-                  pipe.disabled
-                    ? DEPTH_OPACITY[pipe.depth] * 0.45
-                    : DEPTH_OPACITY[pipe.depth]
-                }
-                strokeDasharray={pipe.disabled ? "7 5" : undefined}
-              >
-                <PipeBody
-                  design={design}
-                  {...pipe.paths}
-                  color={pipe.color}
-                  girth={DEPTH_GIRTH[pipe.depth]}
-                />
-              </g>
-            ))}
+          <svg {...stylex.props(s.boundedPlaneSvg)} viewBox={viewBox}>
+            <g transform={svgTransform}>
+              {movingDrawn.map((pipe) => (
+                <g
+                  key={pipe.id}
+                  data-pipe={pipe.id}
+                  data-pipe-disabled={pipe.disabled ? "true" : undefined}
+                  opacity={
+                    pipe.disabled
+                      ? DEPTH_OPACITY[pipe.depth] * 0.45
+                      : DEPTH_OPACITY[pipe.depth]
+                  }
+                  strokeDasharray={pipe.disabled ? "7 5" : undefined}
+                >
+                  <PipeBody
+                    design={design}
+                    {...pipe.paths}
+                    color={pipe.color}
+                    girth={DEPTH_GIRTH[pipe.depth]}
+                  />
+                </g>
+              ))}
+            </g>
           </svg>
         </div>
       ) : null}
@@ -1564,9 +1614,10 @@ export function CellGlassStage({
           x={x}
           y={y}
           zoom={zoom}
+          viewSize={viewSize}
           clipId={`${STAGE_PREFIX}through-resting`}
           pipes={restingDrawn}
-          holes={restingThroughHoles}
+          holePath={restingThroughHolePath}
           design={design}
         />
       ) : null}
@@ -1575,9 +1626,10 @@ export function CellGlassStage({
           x={x}
           y={y}
           zoom={zoom}
+          viewSize={viewSize}
           clipId={`${STAGE_PREFIX}through-moving`}
           pipes={movingDrawn}
-          holes={movingThroughHoles}
+          holePath={movingThroughHolePath}
           design={design}
         />
       ) : null}
