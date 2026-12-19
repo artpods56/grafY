@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from grafy_api.auth.secrets import digest_secret
+from grafy_api.shared.secret_digest import digest_secret
 from grafy_api.auth.service import DEV_LOGIN_DEFAULT_USER, DEV_LOGIN_ISSUER
 from grafy_api.auth.sessions import parse_personal_access_token
 from grafy_core.application.identity import IdentityService

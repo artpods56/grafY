@@ -23,7 +23,7 @@ from uuid import UUID
 
 import pytest
 
-from grafy_api.agents.models import AgentModelConfigurationError
+from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_api.agents.publishing import AgentTurnSnapshot
 from grafy_api.agents.turns import (
     INTERRUPTED_DETAIL,

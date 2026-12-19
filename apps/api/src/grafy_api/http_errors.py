@@ -18,7 +18,7 @@ from grafy_api.agents.keys import (
     AgentKeyDeclarationError,
     AgentKeyValueError,
 )
-from grafy_api.agents.models import AgentModelConfigurationError
+from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_api.agents.turns import (
     AgentTurnConflictError,
     AgentTurnRequestError,

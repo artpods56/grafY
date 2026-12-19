@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.auth import AuthService, IssuedSession
 from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
 from grafy_api.shared.settings import Settings
@@ -77,6 +78,7 @@ async def _issue(settings: Settings, database: Database, user: User) -> IssuedSe
         return SqlAlchemyUnitOfWork(database.sessions)
 
     auth = AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=unit_of_work_factory,

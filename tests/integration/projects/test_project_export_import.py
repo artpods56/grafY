@@ -37,6 +37,7 @@ from grafy_core.kernel.project import (
     GraphDefinition,
     ProjectDocument,
 )
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.auth import AuthService
 from grafy_api.project_contracts import (
     CheckpointProjectRequest,
@@ -468,6 +469,7 @@ def test_export_and_import_enforce_tenancy_and_pat_capabilities(
                 user=owner, workspace=ws_b, role=WorkspaceRole.OWNER
             )
             auth = AuthService(
+                provider_factory=OidcProvider,
                 auth=settings.auth,
                 public_origin=settings.app.public_origin,
                 unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions),

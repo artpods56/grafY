@@ -30,9 +30,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.messages import ModelMessage
 
 from grafy_api.agents.conversations import AgentConversationService
-from grafy_api.agents.models import ResolvedAgentModel
+from grafy_api.ports.agent_model import ResolvedAgentModel
 from grafy_api.agents.publishing import AgentConversationNotice, AgentTextPartial
-from grafy_api.agents.turns import AgentService, AgentTurnModel
+from grafy_api.agents.turns import AgentService
+from grafy_api.ports.agent_model import AgentTurnModel
 from grafy_core.domain.agent_conversations import (
     AgentConversation,
     AgentConversationEvent,

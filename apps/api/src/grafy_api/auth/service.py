@@ -46,11 +46,8 @@ from grafy_api.auth.abuse import (
     set_browser_abuse_cookie as write_browser_abuse_cookie,
 )
 from grafy_api.auth.audit import failure_audit_event, write_failure_audit_event
-from grafy_api.auth.errors import (
-    OidcCallbackInternalError,
-    OidcProtocolError,
-    require_config_value,
-)
+from grafy_api.auth.errors import OidcCallbackInternalError
+from grafy_api.ports.oidc import OidcProtocolError, require_config_value
 from grafy_api.auth.http import (
     OIDC_TRANSACTION_COOKIE,
     SESSION_COOKIE,
@@ -60,9 +57,9 @@ from grafy_api.auth.http import (
     set_session_cookies,
     set_transaction_cookie,
 )
-from grafy_api.auth.provider import pkce_challenge
-from grafy_api.auth.provider import OidcProvider
-from grafy_api.auth.secrets import digest_secret as hash_secret
+from grafy_api.ports.oidc import OidcFactory
+from grafy_api.auth.pkce import pkce_challenge
+from grafy_api.shared.secret_digest import digest_secret as hash_secret
 from grafy_api.auth.sessions import (
     IssuedSession,
     credential_matches,
@@ -88,6 +85,7 @@ class AuthService:
         self,
         *,
         auth: AuthConfig,
+        provider_factory: OidcFactory,
         public_origin: str,
         unit_of_work_factory: Callable[[], IdentityUnitOfWorkPort],
         identity_service: IdentityService,
@@ -118,7 +116,7 @@ class AuthService:
             network_outstanding_login_limit=(auth.auth_outstanding_login_network_limit),
             outstanding_login_ttl_seconds=auth.oidc_login_transaction_ttl_seconds,
         )
-        self.provider = OidcProvider(auth, callback_url=self._oidc_callback_url)
+        self.provider = provider_factory(auth, callback_url=self._oidc_callback_url)
         self.transactions = LoginTransactions(auth)
 
     @staticmethod
@@ -205,12 +203,14 @@ class AuthService:
                 "provider_callback_failed",
                 transaction_consumed=consumed,
             )
-        _transaction, verifier, return_path = (
-            await self.transactions.consume_for_callback(
-                unit_of_work_factory=self._uow_factory,
-                transaction_id=transaction_id,
-                state=state,
-            )
+        (
+            _transaction,
+            verifier,
+            return_path,
+        ) = await self.transactions.consume_for_callback(
+            unit_of_work_factory=self._uow_factory,
+            transaction_id=transaction_id,
+            state=state,
         )
         try:
             try:
@@ -545,9 +545,7 @@ class AuthService:
 
     async def list_sessions(self, *, actor: ActorContext) -> list[AuthSession]:
         async with self._uow_factory() as uow:
-            return await uow.identity.list_auth_sessions_for_user(
-                actor.user_id
-            )
+            return await uow.identity.list_auth_sessions_for_user(actor.user_id)
 
     async def revoke_session(
         self,
@@ -601,13 +599,9 @@ class AuthService:
     ) -> tuple[int, int, int]:
         cutoff = now or datetime.now(UTC)
         async with self._uow_factory() as uow:
-            transactions = (
-                await uow.identity.delete_expired_login_transactions(cutoff)
-            )
+            transactions = await uow.identity.delete_expired_login_transactions(cutoff)
             sessions = await uow.identity.delete_expired_sessions(cutoff)
-            tokens = await uow.identity.delete_expired_personal_access_tokens(
-                cutoff
-            )
+            tokens = await uow.identity.delete_expired_personal_access_tokens(cutoff)
             await uow.commit()
         return transactions, sessions, tokens
 

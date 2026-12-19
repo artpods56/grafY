@@ -24,11 +24,12 @@ import json
 import logging
 import os
 import socket
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Final, NoReturn, cast
 
 import httpx
+import httpx2
 from pydantic import AnyHttpUrl
 
 logger = logging.getLogger(__name__)
@@ -348,6 +349,44 @@ async def resolved_dial_addresses(
     return tuple(addresses)
 
 
+async def _dial_pinned[Response](
+    url: httpx.URL | httpx2.URL,
+    send: Callable[[str, str, str], Awaitable[Response]],
+    policy: EgressPolicy | None,
+    timeout_seconds: float,
+) -> Response:
+    raw_host = url.raw_host
+    host = _normalized_host(raw_host.decode("ascii"))
+    if not host:
+        raise EgressRejectedError(f"request to {url} has no host")
+    if url.scheme not in _ALLOWED_SCHEMES:
+        raise EgressRejectedError(
+            f"request to {host!r} uses unsupported scheme {url.scheme!r}"
+        )
+    port = url.port or (443 if url.scheme == "https" else 80)
+    addresses = await resolved_dial_addresses(
+        host,
+        port,
+        policy=policy if policy is not None else default_egress_policy(),
+        timeout_seconds=timeout_seconds,
+    )
+    configured_netloc = (
+        host if port == (443 if url.scheme == "https" else 80) else f"{host}:{port}"
+    )
+    for index, address in enumerate(addresses):
+        try:
+            return await send(address, host, configured_netloc)
+        except (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx2.ConnectError,
+            httpx2.ConnectTimeout,
+        ):
+            if index == len(addresses) - 1:
+                raise
+    raise AssertionError("resolved address list was empty")
+
+
 class PinnedPublicAddressTransport(httpx.AsyncBaseTransport):
     """Dial the validated address while the request keeps the configured name.
 
@@ -372,38 +411,52 @@ class PinnedPublicAddressTransport(httpx.AsyncBaseTransport):
         )
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raw_host = request.url.raw_host
-        host = _normalized_host(raw_host.decode("ascii"))
-        if not host:
-            raise EgressRejectedError(f"request to {request.url} has no host")
-        if request.url.scheme not in _ALLOWED_SCHEMES:
-            raise EgressRejectedError(
-                f"request to {host!r} uses unsupported scheme {request.url.scheme!r}"
-            )
-        port = request.url.port or (443 if request.url.scheme == "https" else 80)
-        addresses = await resolved_dial_addresses(
-            host,
-            port,
-            policy=self._policy
-            if self._policy is not None
-            else default_egress_policy(),
-            timeout_seconds=self._timeout_seconds,
-        )
-        configured_netloc = (
-            host
-            if port == (443 if request.url.scheme == "https" else 80)
-            else f"{host}:{port}"
-        )
-        for index, address in enumerate(addresses):
+        async def send(address: str, host: str, netloc: str) -> httpx.Response:
             request.url = request.url.copy_with(host=address)
             request.extensions = {**request.extensions, "sni_hostname": host}
-            request.headers["host"] = configured_netloc
-            try:
-                return await self._transport.handle_async_request(request)
-            except (httpx.ConnectError, httpx.ConnectTimeout):
-                if index == len(addresses) - 1:
-                    raise
-        raise AssertionError("resolved address list was empty")
+            request.headers["host"] = netloc
+            return await self._transport.handle_async_request(request)
+
+        return await _dial_pinned(
+            request.url,
+            send,
+            self._policy,
+            self._timeout_seconds,
+        )
+
+    async def aclose(self) -> None:
+        await self._transport.aclose()
+
+
+class EgressPinnedHttpx2Transport(httpx2.AsyncBaseTransport):
+    """Use the same DNS, Host, SNI and retry policy for SDKs built on httpx2."""
+
+    def __init__(
+        self,
+        *,
+        policy: EgressPolicy | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        timeout_seconds: float = DNS_TIMEOUT_SECONDS,
+    ) -> None:
+        self._policy = policy
+        self._timeout_seconds = timeout_seconds
+        self._transport = (
+            transport if transport is not None else httpx2.AsyncHTTPTransport()
+        )
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        async def send(address: str, host: str, netloc: str) -> httpx2.Response:
+            request.url = request.url.copy_with(host=address)
+            request.extensions = {**request.extensions, "sni_hostname": host}
+            request.headers["host"] = netloc
+            return await self._transport.handle_async_request(request)
+
+        return await _dial_pinned(
+            request.url,
+            send,
+            self._policy,
+            self._timeout_seconds,
+        )
 
     async def aclose(self) -> None:
         await self._transport.aclose()
@@ -413,6 +466,7 @@ __all__ = [
     "DNS_TIMEOUT_SECONDS",
     "TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE",
     "EgressPolicy",
+    "EgressPinnedHttpx2Transport",
     "EgressRejectedError",
     "PinnedPublicAddressTransport",
     "dial_port",

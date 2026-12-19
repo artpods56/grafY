@@ -580,6 +580,7 @@ dependencies = [
     { name = "grafy-storage" },
     { name = "grafy-workbench" },
     { name = "httpx" },
+    { name = "httpx2" },
     { name = "ijson" },
     { name = "jsonschema" },
     { name = "mcp" },
@@ -606,6 +607,7 @@ requires-dist = [
     { name = "grafy-storage", editable = "libs/storage" },
     { name = "grafy-workbench", editable = "libs/workbench" },
     { name = "httpx", specifier = ">=0.28.0" },
+    { name = "httpx2", specifier = ">=2.0" },
     { name = "ijson", specifier = ">=3.5.1" },
     { name = "jsonschema", specifier = ">=4.23.0" },
     { name = "mcp", specifier = ">=2.3,<3" },
@@ -641,6 +643,7 @@ version = "0.1.0"
 source = { editable = "libs/core" }
 dependencies = [
     { name = "httpx" },
+    { name = "httpx2" },
     { name = "jsonschema" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -650,6 +653,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "httpx2", specifier = ">=2.0" },
     { name = "jsonschema", specifier = ">=4.23.0" },
     { name = "pillow" },
     { name = "pydantic" },

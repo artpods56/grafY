@@ -31,6 +31,7 @@ from pydantic import SecretStr
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.identity import User, Workspace, WorkspaceKind, WorkspaceRole
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.project_contracts import (
     AssignProjectFolderRequest,
     CheckpointProjectRequest,
@@ -74,6 +75,7 @@ def _auth_service(settings: Settings, database: Database) -> AuthService:
         return SqlAlchemyUnitOfWork(database.sessions)
 
     return AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=unit_of_work_factory,

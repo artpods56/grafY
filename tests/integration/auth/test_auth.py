@@ -8,6 +8,7 @@ from pydantic import BaseModel, SecretStr, TypeAdapter
 import pytest
 from sqlalchemy import select
 
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.shared.settings import Settings
 from grafy_api.auth.abuse import (
     BROWSER_ABUSE_COOKIE,
@@ -61,6 +62,7 @@ def _auth_service(settings: Settings, database: Database) -> AuthService:
         return SqlAlchemyUnitOfWork(database.sessions)
 
     return AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=unit_of_work_factory,

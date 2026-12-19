@@ -60,7 +60,6 @@ from pydantic_ai.messages import (
     TextPartDelta,
     ThinkingPartDelta,
 )
-from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRunResultEvent
 
 from grafy_api.agents.context import (
@@ -76,11 +75,6 @@ from grafy_api.agents.toolbox import (
     AgentToolbox,
     output_artifact_refs,
 )
-from grafy_api.agents.models import (
-    AgentModelReader,
-    OwnedAgentChatModel,
-    ResolvedAgentModel,
-)
 from grafy_api.agents.publishing import (
     AGENT_TEXT_PARTIAL_INTERVAL_SECONDS,
     AgentConversationNotice,
@@ -90,6 +84,7 @@ from grafy_api.agents.publishing import (
     AgentTurnSnapshot,
     NullAgentTurnPublisher,
 )
+from grafy_api.ports import agent_model as agent_model_port
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.agent_conversations import (
     MAX_AGENT_MESSAGE_CHARS,
@@ -232,35 +227,6 @@ def redact_agent_turn_error(detail: str, secrets: Sequence[str] = ()) -> str:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class AgentTurnModel:
-    """What the runtime needs from a dialled model, and how to hand it back.
-
-    `close` is optional so a test can hand in a scripted in-process model that owns
-    nothing; a model that dials a network always brings one, and every path out of a turn
-    calls it.
-    """
-
-    chat_model: Model
-    close: Callable[[], Awaitable[None]] | None = None
-
-    async def aclose(self) -> None:
-        if self.close is not None:
-            await self.close()
-
-
-def resolved_agent_model_turn_model(resolved: ResolvedAgentModel) -> AgentTurnModel:
-    """The production wiring: dial the resolved endpoint, and own its client.
-
-    `OwnedAgentChatModel` is the shape that can be closed, so the credential and the
-    connection it opened leave with the turn instead of outliving the conversation that
-    needed them.
-    """
-
-    owned: OwnedAgentChatModel = resolved.build_owned_chat_model()
-    return AgentTurnModel(chat_model=owned.chat_model, close=owned.aclose)
-
-
 @dataclass
 class _RunningTurn:
     """One live turn: its identity, the text it has streamed, and the handle that stops it."""
@@ -268,7 +234,7 @@ class _RunningTurn:
     turn: AgentTurn
     user_text: str
     history: list[ModelMessage]
-    model: AgentTurnModel
+    model: agent_model_port.AgentTurnModel
     partial: AgentTextPartial
     coalescer: AgentTextPartialCoalescer
     message_id: UUID
@@ -313,7 +279,7 @@ class _Admission:
     """
 
     turn: AgentTurn
-    resolved: ResolvedAgentModel
+    resolved: agent_model_port.ResolvedAgentModel
     history: Sequence[AgentConversationEvent]
     user_message: AgentConversationEvent
     user_text: str
@@ -328,10 +294,11 @@ class AgentService:
         self,
         *,
         unit_of_work_factory: Callable[[], AgentTurnUnitOfWorkPort],
-        models: AgentModelReader,
+        models: agent_model_port.AgentModelReader,
         publisher: AgentTurnPublisher | None = None,
-        turn_model_factory: Callable[[ResolvedAgentModel], AgentTurnModel]
-        | None = None,
+        turn_model_factory: Callable[
+            [agent_model_port.ResolvedAgentModel], agent_model_port.AgentTurnModel
+        ],
         partial_interval_seconds: float = AGENT_TEXT_PARTIAL_INTERVAL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         toolbox_factory: AgentToolboxFactory | None = None,
@@ -344,11 +311,7 @@ class AgentService:
         self._publisher: AgentTurnPublisher = (
             publisher if publisher is not None else NullAgentTurnPublisher()
         )
-        self._turn_model_factory = (
-            turn_model_factory
-            if turn_model_factory is not None
-            else resolved_agent_model_turn_model
-        )
+        self._turn_model_factory = turn_model_factory
         self._partial_interval_seconds = partial_interval_seconds
         self._clock = clock
         # Fan-out travels on a queue of its own, in the order the turns produced it, and a
@@ -1244,9 +1207,7 @@ class AgentService:
             return entry.snapshot()
         async with self._uow_factory() as uow:
             if (
-                await uow.agent_conversations.get(
-                    access.workspace_id, conversation_id
-                )
+                await uow.agent_conversations.get(access.workspace_id, conversation_id)
             ) is None:
                 raise NotFoundError("Agent conversation", str(conversation_id))
             running = await uow.agent_turns.running_for_conversation(
@@ -1564,7 +1525,9 @@ def _thinking_payload(thinking: str) -> AssistantThinkingPayload:
     return AssistantThinkingPayload(text=thinking[:MAX_AGENT_MESSAGE_CHARS])
 
 
-def _dial_secrets(resolved: ResolvedAgentModel) -> tuple[str, ...]:
+def _dial_secrets(
+    resolved: agent_model_port.ResolvedAgentModel,
+) -> tuple[str, ...]:
     """What must never appear in a failure account, named so the redaction has a list."""
 
     return (resolved.api_key.get_secret_value(),)
@@ -1575,10 +1538,8 @@ __all__ = [
     "MAX_AGENT_TURN_ERROR_DETAIL_CHARS",
     "AgentService",
     "AgentTurnConflictError",
-    "AgentTurnModel",
     "AgentTurnRequestError",
     "AgentTurnScope",
     "AgentTurnStoppingError",
     "redact_agent_turn_error",
-    "resolved_agent_model_turn_model",
 ]

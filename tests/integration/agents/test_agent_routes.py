@@ -45,9 +45,11 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from starlette.testclient import WebSocketTestSession
 
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.app_state import get_resources
 from grafy_api.realtime.agent_events import ProjectAgentEvents
-from grafy_api.agents.turns import AgentService, AgentTurnModel
+from grafy_api.agents.turns import AgentService
+from grafy_api.ports.agent_model import AgentTurnModel
 from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.agents.dependencies import agent_turn_service
 from grafy_api.auth import AuthService, IssuedSession
@@ -537,6 +539,7 @@ async def _sessions(
             return SqlAlchemyUnitOfWork(database.sessions)
 
         service = AuthService(
+            provider_factory=OidcProvider,
             auth=settings.auth,
             public_origin=settings.app.public_origin,
             unit_of_work_factory=unit_of_work_factory,

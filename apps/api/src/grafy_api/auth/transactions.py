@@ -16,12 +16,9 @@ from grafy_core.domain.identity import OidcLoginTransaction
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 from grafy_shared.config import AuthConfig
 
-from grafy_api.auth.errors import (
-    OidcProtocolError,
-    require_config_value,
-    require_oidc_configuration,
-)
-from grafy_api.auth.secrets import digest_secret
+from grafy_api.ports.oidc import OidcProtocolError, require_config_value
+from grafy_api.auth.errors import require_oidc_configuration
+from grafy_api.shared.secret_digest import digest_secret
 
 
 class LoginTransactions:

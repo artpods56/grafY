@@ -12,6 +12,7 @@ import httpx2
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.auth import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
@@ -111,6 +112,7 @@ def _auth_service(settings: Settings, database: Database) -> AuthService:
         return SqlAlchemyUnitOfWork(database.sessions)
 
     return AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=unit_of_work_factory,

@@ -9,16 +9,14 @@ unless the operator granted that destination, whichever of the two choices named
 from typing import Any
 from uuid import UUID
 
-import httpx
+import httpx2
 import pytest
 from pydantic import SecretStr
 
+from grafy_api.adapters.agent_model import build_transport, build_owned_chat_model
 from grafy_api.agents.keys import AgentKeyState, AgentKeyUnavailableError
-from grafy_api.agents.models import (
-    AgentModelConfigurationError,
-    AgentModelResolver,
-    ResolvedAgentModel,
-)
+from grafy_api.ports.agent_model import AgentModelConfigurationError, ResolvedAgentModel
+from grafy_api.agents.models import AgentModelResolver
 from grafy_core import egress as egress_module
 from grafy_core.domain.graph_documents import (
     CustomAgentModel,
@@ -33,6 +31,7 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.egress import EgressPolicy
 from grafy_shared.config import AgentsConfig
+from grafy_testkit.egress import loopback_http_listener, trusted_loopback_destination
 
 WORKSPACE = UUID(int=601)
 PROJECT = UUID(int=602)
@@ -52,7 +51,7 @@ def deployment_config(**overrides: object) -> AgentsConfig:
         "agent_default_api_key": SecretStr(DEPLOYMENT_KEY),
     }
     values.update(overrides)
-    return AgentsConfig(**values)  # pyright: ignore[reportCallIssue]
+    return AgentsConfig.model_validate(values)
 
 
 def viewer_access() -> WorkspaceAccess:
@@ -235,13 +234,15 @@ async def test_the_resolved_model_dials_the_pinned_transport_with_the_deployment
 
     monkeypatch.setattr(egress_module, "_lookup", resolves_to_private)
 
-    class Recorder:
+    class Recorder(httpx2.AsyncBaseTransport):
         def __init__(self) -> None:
-            self.seen: list[httpx.Request] = []
+            self.seen: list[httpx2.Request] = []
 
-        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        async def handle_async_request(
+            self, request: httpx2.Request
+        ) -> httpx2.Response:
             self.seen.append(request)
-            return httpx.Response(200, json={"ok": True})
+            return httpx2.Response(200, json={"ok": True})
 
         async def aclose(self) -> None:
             return None
@@ -254,8 +255,8 @@ async def test_the_resolved_model_dials_the_pinned_transport_with_the_deployment
         egress_policy=EgressPolicy.from_destinations([]),
     )
     refused = Recorder()
-    transport = ungranted.build_transport(transport=refused)
-    request = httpx.Request("POST", "https://models.internal/v1/chat/completions")
+    transport = build_transport(ungranted, transport=refused)
+    request = httpx2.Request("POST", "https://models.internal/v1/chat/completions")
 
     with pytest.raises(egress_module.EgressRejectedError, match="non-public address"):
         await transport.handle_async_request(request)
@@ -269,7 +270,7 @@ async def test_the_resolved_model_dials_the_pinned_transport_with_the_deployment
         egress_policy=EgressPolicy.from_destinations(["models.internal"]),
     )
     dialled_into = Recorder()
-    transport = granted.build_transport(transport=dialled_into)
+    transport = build_transport(granted, transport=dialled_into)
     response = await transport.handle_async_request(request)
 
     assert response.status_code == 200
@@ -280,3 +281,23 @@ async def test_the_resolved_model_dials_the_pinned_transport_with_the_deployment
     assert dialled.headers["host"] == "models.internal"
     assert dialled.extensions["sni_hostname"] == "models.internal"
     await transport.aclose()
+
+
+async def test_real_model_client_pins_the_request_and_closes_twice() -> None:
+    async with loopback_http_listener(body=b'{"object":"list","data":[]}') as listener:
+        resolved = ResolvedAgentModel(
+            source="deployment",
+            model_name="llama-4",
+            base_url=listener.base_url + "/v1",
+            api_key=SecretStr(DEPLOYMENT_KEY),
+            egress_policy=trusted_loopback_destination(),
+        )
+        owned = build_owned_chat_model(resolved)
+        try:
+            page = await owned.client.models.list()
+            assert page.data == []
+            assert [r.path for r in listener.requests] == ["/v1/models"]
+        finally:
+            await owned.aclose()
+            await owned.aclose()
+        assert owned.client.is_closed()

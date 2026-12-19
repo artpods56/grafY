@@ -19,6 +19,7 @@ from pydantic import SecretStr
 
 from grafy_shared.config import AppConfig, AuthConfig
 
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.shared.settings import Settings
 from grafy_api.auth import (
     CSRF_COOKIE,
@@ -53,6 +54,7 @@ def _auth_service() -> AuthService:
         ),
     )
     return AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=cast(Callable[[], IdentityUnitOfWorkPort], lambda: None),
@@ -301,6 +303,7 @@ async def test_secondary_failure_audit_write_is_fail_open(
     repository = _FailureOnlyAuditRepository()
     uow = _FailureOnlyAuditUnitOfWork(repository)
     auth = _auth_service()
+    assert isinstance(auth.provider, OidcProvider)
     monkeypatch.setattr(auth, "_uow_factory", lambda: uow)
     operation = "workspace.authorize"
     workspace_id = UUID("00000000-0000-0000-0000-000000000001")
@@ -372,6 +375,7 @@ async def test_id_token_rejects_nonce_and_required_time_claim_failures(
     overrides: dict[str, object],
 ) -> None:
     auth = _auth_service()
+    assert isinstance(auth.provider, OidcProvider)
     private_key, public_keys = _keys()
     monkeypatch.setattr(auth.provider, "_jwks", public_keys)
     monkeypatch.setattr(
@@ -401,6 +405,7 @@ async def test_id_token_rejects_disallowed_algorithm_and_invalid_signature(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     auth = _auth_service()
+    assert isinstance(auth.provider, OidcProvider)
     private_key, public_keys = _keys()
     monkeypatch.setattr(auth.provider, "_jwks", public_keys)
     monkeypatch.setattr(
@@ -426,6 +431,7 @@ async def test_unknown_signing_key_gets_one_forced_refresh_then_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     auth = _auth_service()
+    assert isinstance(auth.provider, OidcProvider)
     _, old_public_keys = _keys()
     new_private_key, new_public_keys = _keys()
     token = _signed_token(new_private_key, _claims())
@@ -476,6 +482,7 @@ async def test_provider_and_jwks_caches_fail_closed_only_after_expiry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     auth = _auth_service()
+    assert isinstance(auth.provider, OidcProvider)
     monkeypatch.setattr(httpx, "AsyncClient", _UnavailableProviderClient)
 
     metadata = ProviderMetadata(
@@ -529,6 +536,7 @@ async def test_malformed_token_endpoint_response_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     auth = _auth_service()
+    assert isinstance(auth.provider, OidcProvider)
 
     metadata = ProviderMetadata(
         issuer="https://issuer.example.test",
@@ -592,6 +600,7 @@ async def test_protocol_issuer_successfully_provisions_identity_and_rotates_sess
         ),
     )
     auth = AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions),

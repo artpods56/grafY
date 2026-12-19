@@ -26,12 +26,14 @@ from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import EgressConfig, ProviderCacheConfig
 
+from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.app_state import AppIdentity, AppResources
 from grafy_api.auth import AuthService
 from grafy_api.catalog_packs import CatalogPolicy
 from grafy_api.agents.conversations import AgentConversationService
 from grafy_api.agents.keys import AgentKeyService
 from grafy_api.agents.models import AgentModelResolver
+from grafy_api.adapters.agent_model import resolved_agent_model_turn_model
 from grafy_api.agents.project_tools import ProjectContextReader, build_toolbox_factory
 from grafy_api.agents.turns import AgentService
 from grafy_api.bootstrap.families import build_application_registry
@@ -117,6 +119,7 @@ def build_app_identity(
             "without the OIDC provider"
         )
     auth_service = AuthService(
+        provider_factory=OidcProvider,
         auth=settings.auth,
         public_origin=settings.app.public_origin,
         unit_of_work_factory=identity_uow_factory,
@@ -277,6 +280,7 @@ async def build_app_resources(
     # An Agent calls a node as a tool through the Run service, so the turn runtime is built
     # once Runs exist: it shares the Project's scheduler and its concurrency budget.
     agent_turns = AgentService(
+        turn_model_factory=resolved_agent_model_turn_model,
         unit_of_work_factory=new_unit_of_work,
         models=agent_models,
         publisher=ProjectAgentEvents(hub=project_room_hub),

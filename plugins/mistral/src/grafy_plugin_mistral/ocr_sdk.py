@@ -19,7 +19,7 @@ from mistralai.client.models.imageurlchunk import ImageURLChunkTypedDict
 from mistralai.client.models.ocrresponse import OCRResponse
 from pydantic import SecretStr
 
-from grafy_plugin_mistral.egress_transport import EgressPinnedHttpx2Transport
+from grafy_core.egress import EgressPinnedHttpx2Transport
 from grafy_plugin_mistral.ocr import (
     MistralOcrConfig,
     MistralOcrProvider,

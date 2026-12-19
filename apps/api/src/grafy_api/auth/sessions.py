@@ -19,7 +19,7 @@ from grafy_core.domain.security_audit import (
 )
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
-from grafy_api.auth.secrets import digest_secret
+from grafy_api.shared.secret_digest import digest_secret
 
 
 # Stored rows and clients address a token by this prefix. It is the wire format.

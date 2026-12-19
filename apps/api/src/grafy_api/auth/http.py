@@ -7,8 +7,8 @@ from fastapi import HTTPException, Request, Response, status
 
 from grafy_core.domain.identity import AuthSession
 
-from grafy_api.auth.errors import OidcProtocolError
-from grafy_api.auth.secrets import digest_secret
+from grafy_api.ports.oidc import OidcProtocolError
+from grafy_api.shared.secret_digest import digest_secret
 from grafy_api.auth.sessions import IssuedSession
 
 

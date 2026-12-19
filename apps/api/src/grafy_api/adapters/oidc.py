@@ -5,10 +5,7 @@ not serve that cache: the caller already returned it while it was fresh, and a
 provider outage after expiry fails closed.
 """
 
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-import base64
-import hashlib
 import hmac
 import math
 from typing import Any, cast
@@ -18,16 +15,12 @@ import httpx
 
 from grafy_shared.config import AuthConfig
 
-from grafy_api.auth.errors import OidcProtocolError, require_config_value
-from grafy_api.auth.secrets import digest_secret
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderMetadata:
-    issuer: str
-    authorization_endpoint: str
-    token_endpoint: str
-    jwks_uri: str
+from grafy_api.ports.oidc import (
+    ProviderMetadata,
+    OidcProtocolError,
+    require_config_value,
+)
+from grafy_api.shared.secret_digest import digest_secret
 
 
 class OidcProvider:
@@ -215,11 +208,3 @@ class OidcProvider:
         ):
             raise OidcProtocolError("future_id_token")
         return values
-
-
-def pkce_challenge(verifier: str) -> str:
-    return (
-        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
-        .rstrip(b"=")
-        .decode("ascii")
-    )
