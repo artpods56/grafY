@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends
 
 from grafy_core.domain.identity import ActorContext
 
-from grafy_api.v1.routes.admin.models import (
+from grafy_api.features.admin.schemas import (
     AdminOperatorStatusResponse,
     AdminUserResponse,
 )

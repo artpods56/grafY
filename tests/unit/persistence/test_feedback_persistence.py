@@ -67,12 +67,16 @@ async def test_feedback_reports_round_trip_and_outlive_context(
 
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         assert await uow.feedback.get(newest.id) == newest
-        assert await uow.feedback.list_page(status=None, before=None, limit=1) == [
-            newest
-        ]
-        assert await uow.feedback.list_page(
+        [view] = await uow.feedback.list_page(status=None, before=None, limit=1)
+        assert view.report == newest
+        assert view.reporter is not None
+        assert view.reporter.id == reporter.id
+        assert view.workspace is not None
+        assert view.workspace.id == WORKSPACE_ONE
+        [previous] = await uow.feedback.list_page(
             status=FeedbackStatus.OPEN, before=now, limit=2
-        ) == [older]
+        )
+        assert previous.report == older
         assert (
             await uow.feedback.count_by_reporter_since(
                 reporter.id, now - timedelta(minutes=1)
@@ -84,9 +88,10 @@ async def test_feedback_reports_round_trip_and_outlive_context(
         await uow.commit()
 
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        assert await uow.feedback.list_page(
+        [resolved] = await uow.feedback.list_page(
             status=FeedbackStatus.RESOLVED, before=None, limit=2
-        ) == [newest]
+        )
+        assert resolved.report == newest
         newest.reopen()
         await uow.feedback.save(newest)
         await uow.commit()
@@ -110,6 +115,9 @@ async def test_feedback_reports_round_trip_and_outlive_context(
             workspace_id=None,
             resolved_by_user_id=None,
         )
+        page = await uow.feedback.list_page(status=None, before=None, limit=2)
+        assert [view.report.id for view in page] == [newest.id, older.id]
+        assert all(view.workspace is None and view.reporter is None for view in page)
         await uow.feedback.delete(newest.id)
         await uow.commit()
 

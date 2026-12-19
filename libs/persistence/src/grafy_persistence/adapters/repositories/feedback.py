@@ -11,8 +11,9 @@ from grafy_core.domain.feedback import (
     FeedbackScreenshot,
     FeedbackStatus,
 )
-from grafy_core.ports.feedback import FeedbackRepositoryPort
-from grafy_persistence.schema import feedback_reports, users
+from grafy_core.domain.identity import User, Workspace
+from grafy_core.ports.feedback import FeedbackReportView, FeedbackRepositoryPort
+from grafy_persistence.schema import feedback_reports, users, workspaces
 
 
 def _report_from_row(row: Row[Any]) -> FeedbackReport:
@@ -106,10 +107,14 @@ class SqlFeedbackRepository(FeedbackRepositoryPort):
         )
 
     @override
-    async def delete(self, report_id: UUID) -> None:
-        await self._session.execute(
-            delete(feedback_reports).where(feedback_reports.c.id == report_id)
+    async def delete(self, report_id: UUID) -> FeedbackReport | None:
+        result = await self._session.execute(
+            delete(feedback_reports)
+            .where(feedback_reports.c.id == report_id)
+            .returning(*feedback_reports.c)
         )
+        row = result.one_or_none()
+        return None if row is None else _report_from_row(row)
 
     @override
     async def list_page(
@@ -118,9 +123,12 @@ class SqlFeedbackRepository(FeedbackRepositoryPort):
         status: FeedbackStatus | None,
         before: datetime | None,
         limit: int,
-    ) -> Sequence[FeedbackReport]:
+    ) -> Sequence[FeedbackReportView]:
         query = (
-            select(feedback_reports)
+            select(feedback_reports, User, Workspace)
+            .select_from(feedback_reports)
+            .outerjoin(User, feedback_reports.c.reporter_user_id == users.c.id)
+            .outerjoin(Workspace, feedback_reports.c.workspace_id == workspaces.c.id)
             .order_by(
                 feedback_reports.c.created_at.desc(), feedback_reports.c.id.desc()
             )
@@ -131,7 +139,12 @@ class SqlFeedbackRepository(FeedbackRepositoryPort):
         if before is not None:
             query = query.where(feedback_reports.c.created_at < before)
         result = await self._session.execute(query)
-        return [_report_from_row(row) for row in result]
+        return [
+            FeedbackReportView(
+                report=_report_from_row(row), reporter=row.User, workspace=row.Workspace
+            )
+            for row in result
+        ]
 
     @override
     async def count_by_reporter_since(

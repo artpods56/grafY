@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from grafy_api.feedback import FeedbackReportView
+from grafy_core.ports.feedback import FeedbackReportView
 from grafy_core.domain.feedback import (
     FeedbackClient,
     FeedbackElement,

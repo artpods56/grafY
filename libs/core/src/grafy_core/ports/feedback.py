@@ -5,7 +5,17 @@ from typing import Protocol
 from uuid import UUID
 
 from grafy_core.domain.feedback import FeedbackReport, FeedbackStatus
+from grafy_core.domain.identity import User, Workspace
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
+
+
+@dataclass(frozen=True, slots=True)
+class FeedbackReportView:
+    """A report with the people and Workspace an operator reads it by."""
+
+    report: FeedbackReport
+    reporter: User | None
+    workspace: Workspace | None
 
 
 class FeedbackRepositoryPort(Protocol):
@@ -21,7 +31,7 @@ class FeedbackRepositoryPort(Protocol):
         """Write back the triage fields: status, resolution and the GitHub link."""
         ...
 
-    async def delete(self, report_id: UUID) -> None: ...
+    async def delete(self, report_id: UUID) -> FeedbackReport | None: ...
 
     async def list_page(
         self,
@@ -29,7 +39,7 @@ class FeedbackRepositoryPort(Protocol):
         status: FeedbackStatus | None,
         before: datetime | None,
         limit: int,
-    ) -> Sequence[FeedbackReport]:
+    ) -> Sequence[FeedbackReportView]:
         """Newest first; ``before`` is an exclusive bound on ``created_at``."""
         ...
 
@@ -73,6 +83,7 @@ class FeedbackIssueTrackerPort(Protocol):
 __all__ = [
     "FeedbackIssueScreenshot",
     "FeedbackIssueTrackerPort",
+    "FeedbackReportView",
     "FeedbackRepositoryPort",
     "FeedbackUnitOfWorkPort",
 ]

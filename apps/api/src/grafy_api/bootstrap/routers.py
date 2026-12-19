@@ -1,9 +1,9 @@
 from fastapi import FastAPI
 from starlette.routing import Route
 
-from grafy_api.health import HealthResponse, health, readiness
+from grafy_api.features.health import HealthResponse, health, readiness
 from grafy_api.mcp import MCP_PATH, McpEndpoint
-from grafy_api.v1.routes.admin.views import router as admin_router
+from grafy_api.features.admin.router import router as admin_router
 from grafy_api.v1.routes.agents.views import router as agents_router
 from grafy_api.v1.routes.artifacts.views import router as artifacts_router
 from grafy_api.v1.routes.artifacts.images import router as images_router
@@ -13,8 +13,8 @@ from grafy_api.v1.routes.artifacts.thumbnails import router as thumbnails_router
 from grafy_api.v1.routes.auth.views import router as auth_router
 from grafy_api.v1.routes.catalog.views import router as catalog_router
 from grafy_api.v1.routes.credentials.views import router as credentials_router
-from grafy_api.v1.routes.feedback.views import admin_router as feedback_admin_router
-from grafy_api.v1.routes.feedback.views import router as feedback_router
+from grafy_api.features.feedback.router import admin_router as feedback_admin_router
+from grafy_api.features.feedback.router import router as feedback_router
 from grafy_api.v1.routes.library.views import folders_router as library_folders_router
 from grafy_api.v1.routes.library.views import router as library_router
 from grafy_api.v1.routes.node_fields.views import router as node_fields_router

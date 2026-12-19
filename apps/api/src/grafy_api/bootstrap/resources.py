@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from grafy_api.agents.models import AgentModelResolver
     from grafy_api.agents.turns import AgentService
     from grafy_api.credentials import CredentialService
-    from grafy_api.feedback import FeedbackService
+    from grafy_api.features.feedback.service import FeedbackService
     from grafy_api.field_options import NodeFieldOptionsService
     from grafy_api.node_secrets import NodeSecretService
     from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer

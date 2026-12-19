@@ -479,7 +479,6 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
             offenders.append((source, target))
         if _under(target, "grafy_api.shared.app_state") and not _under(
             source,
-            "grafy_api.health",
             "grafy_api.bootstrap.application",
             "grafy_api.shared",
             "grafy_api.bootstrap",

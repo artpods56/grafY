@@ -64,11 +64,14 @@ never carries operator authority, so feedback has no MCP tools.
 - Resolve and reopen. Reopening clears `resolved_at` and `resolved_by_user_id`.
 - Link an issue and unlink it. `github_issue_url: null` clears the link, and an
   absent field leaves it alone.
-- Delete removes the screenshot object and then commits the row's removal, so a
-  failed object delete keeps the report for another try rather than leaving an
-  object nothing points at. A failed insert deletes the object it had just saved.
-  Neither delete nor unlink reaches GitHub: a sent issue and its screenshot are
-  removed there by hand, and git history keeps the file until it is rewritten.
+- Delete commits the row removal before deleting the screenshot. A rollback
+  leaves the screenshot available. If cleanup fails, the log records the report
+  ID and object path so an operator can remove the orphan. Submission uploads
+  outside the database transaction and rechecks membership and the hourly limit
+  under the reporter lock. A lost commit acknowledgement triggers a fresh read
+  before cleanup to protect screenshots referenced by committed reports.
+  Deleting or unlinking a report leaves its GitHub issue and screenshot in place.
+  Remove those by hand. Git history retains the file until it is rewritten.
 - A deleted User or Workspace sets the reference to NULL and keeps the report.
 
 ## The picker and the screenshot
