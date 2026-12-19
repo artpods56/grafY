@@ -72,7 +72,6 @@ from grafy_core.table_contracts import (
     TableValue,
     TableValueType,
 )
-from grafy_workbench.table.decision_snapshots import record_key as item_record_key
 from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     decision_needs_review,
@@ -514,12 +513,7 @@ class ReviewService:
         records = _mark_stale(records, evidence)
         queue_statuses = _queue_statuses(records, evidence)
         hashes: dict[str, ReviewEvidenceHashes] = {}
-        item_keys: tuple[str | None, ...] = ()
-        if evidence is not None and inputs.items is not None:
-            item_keys = tuple(
-                item_record_key(row.get(evidence.key_column))
-                for row in inputs.items.rows
-            )
+        if evidence is not None:
             for key in evidence.groups:
                 if record_key is not None and key != record_key:
                     continue
@@ -546,7 +540,11 @@ class ReviewService:
             items_artifact_id=inputs.items_id,
             candidates_artifact_id=inputs.candidates_id,
             evidence_hashes=hashes,
-            item_keys=item_keys,
+            item_keys=tuple(evidence.item_keys) if evidence else (),
+            group_candidate_ids=tuple(evidence.group_candidate_ids) if evidence else (),
+            related_candidate_keys=tuple(evidence.related_candidate_keys)
+            if evidence
+            else (),
             project_id=project_id,
             graph_id=graph_id,
             node_id=node_id,

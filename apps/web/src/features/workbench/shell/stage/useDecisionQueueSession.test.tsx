@@ -200,6 +200,8 @@ describe("useDecisionQueueSession", () => {
             ).decisions
           : [],
         item_keys: ["a", "b"],
+        group_candidate_ids: [],
+        related_candidate_keys: [["a", "c1"]],
         evidence_hashes: {
           a: { item: hashA, related: { c1: relatedHash } },
           b: { item: hashB, related: {} },

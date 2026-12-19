@@ -452,11 +452,18 @@ export function useDecisionQueueSession(
       ),
     [nodeConfig, itemsTable, config],
   );
+  const queue = decisionsSwr.data;
   const relatedIndex = React.useMemo(() => {
-    if (!candidatesSwr.data || !relatedConfig) return null;
+    if (!candidatesSwr.data || !relatedConfig || !queue) return null;
     const table = parseTablePayload(candidatesSwr.data);
-    return table ? indexRelatedCandidates(table, relatedConfig) : null;
-  }, [candidatesSwr.data, relatedConfig]);
+    return table
+      ? indexRelatedCandidates(
+          table,
+          relatedConfig,
+          queue.related_candidate_keys,
+        )
+      : null;
+  }, [candidatesSwr.data, relatedConfig, queue]);
   const ignored = React.useMemo(() => {
     const ids = new Set<string>();
     const add = (refs: unknown, table: TablePayload | null) => {
@@ -471,7 +478,6 @@ export function useDecisionQueueSession(
     add(nodeConfig.ignored_candidate_columns, relatedIndex?.table ?? null);
     return ids;
   }, [nodeConfig, itemsTable, relatedIndex]);
-  const queue = decisionsSwr.data;
   const remote = React.useMemo<RemoteSnapshot>(
     () => ({
       ready: !!queue && !decisionsSwr.error,

@@ -297,7 +297,7 @@ function selectBaseRow(
   groupRows: readonly Record<string, unknown>[],
   decision: RecordDecision | RecordDraft | null,
   mode: DecisionQueueMode,
-  sourceColumn: string | null,
+  ids: readonly string[],
 ): Record<string, unknown> {
   const first = groupRows[0] ?? {};
   if (
@@ -308,12 +308,7 @@ function selectBaseRow(
   ) {
     return first;
   }
-  for (const [index, row] of groupRows.entries()) {
-    const id =
-      (sourceColumn ? cellText(row[sourceColumn]) : null) ?? `row-${index}`;
-    if (id === decision.pickedCandidate) return row;
-  }
-  return first;
+  return groupRows[ids.indexOf(decision.pickedCandidate)] ?? first;
 }
 
 export type DecisionBucket =
@@ -422,7 +417,10 @@ function countItems(items: readonly DecisionQueueItem[]): DecisionQueueCounts {
 
 export type QueueEvidence = Pick<
   ReviewDecisionsResponse,
-  "item_keys" | "evidence_hashes" | "decisions_artifact_id"
+  | "item_keys"
+  | "group_candidate_ids"
+  | "evidence_hashes"
+  | "decisions_artifact_id"
 > & {
   readonly needsReview: ReadonlyMap<string, boolean>;
 };
@@ -507,6 +505,10 @@ export function buildDecisionQueueRows(
     buildItem({
       key,
       keyColumn,
+      groupIds:
+        config.mode === "candidate_groups"
+          ? rowIndices.map((i) => evidence.group_candidate_ids[i]!)
+          : [],
       hashes: evidence.evidence_hashes[key]!,
       needsReview:
         !editState.drafts[key] &&
@@ -538,6 +540,7 @@ export function buildDecisionQueueRows(
 function buildItem(input: {
   readonly keyColumn: string;
   readonly needsReview: boolean | undefined;
+  readonly groupIds: readonly string[];
   readonly hashes: QueueEvidence["evidence_hashes"][string];
   readonly key: string;
   readonly rows: readonly Record<string, unknown>[];
@@ -585,16 +588,16 @@ function buildItem(input: {
       (missingCandidate || effective.basedOnHash !== currentHash),
     );
   const applicable = hasNewData ? null : decision;
-  const baseRow = selectBaseRow(rows, applicable, config.mode, sourceColumn);
+  const baseRow = selectBaseRow(rows, applicable, config.mode, input.groupIds);
   const pickedPos = rows.indexOf(baseRow);
   const sourceRowIndex = rowIndices[pickedPos >= 0 ? pickedPos : 0] ?? 0;
-  const showCandidates = config.mode === "candidate_groups" || rows.length > 1;
+  const showCandidates = config.mode === "candidate_groups";
   const reference = pinFrom(rows[0] ?? {}, lonColumn, latColumn);
   const candidates = showCandidates
     ? rows.map((row, index) =>
         candidateFrom(
           row,
-          index,
+          input.groupIds[index]!,
           key,
           labelColumn,
           lonColumn,
@@ -648,7 +651,7 @@ function buildItem(input: {
 
 function candidateFrom(
   row: Record<string, unknown>,
-  index: number,
+  id: string,
   key: string,
   labelColumn: string | null,
   lonColumn: string | null,
@@ -662,7 +665,7 @@ function candidateFrom(
   const pin = pinFrom(row, lonColumn, latColumn);
   const distanceKm = reference && pin ? haversineKm(reference, pin) : null;
   return {
-    id: source || `row-${index}`,
+    id,
     source,
     label,
     lon: pin?.lon ?? null,

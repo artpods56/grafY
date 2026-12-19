@@ -6043,8 +6043,10 @@ export interface components {
             };
             /** Graph Id */
             readonly graph_id: string;
+            /** Group Candidate Ids */
+            readonly group_candidate_ids: readonly string[];
             /** Item Keys */
-            readonly item_keys: readonly (string | null)[];
+            readonly item_keys: readonly string[];
             /** Items Artifact Id */
             readonly items_artifact_id: string | null;
             /** Node Id */
@@ -6054,6 +6056,11 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /** Related Candidate Keys */
+            readonly related_candidate_keys: readonly (readonly [
+                string | null,
+                string | null
+            ])[];
         };
         /**
          * ReviewEvidenceHashes

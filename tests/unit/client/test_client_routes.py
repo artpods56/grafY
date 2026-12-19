@@ -275,6 +275,8 @@ def _decisions_payload(record_key: str = "site-1") -> dict[str, Any]:
         "items_artifact_id": str(ARTIFACT_ID),
         "candidates_artifact_id": str(ROOM_EPOCH),
         "item_keys": [record_key],
+        "group_candidate_ids": [],
+        "related_candidate_keys": [[record_key, "c2"]],
         "evidence_hashes": {
             record_key: {"item": "b" * 64, "related": {"c2": "a" * 64}}
         },
@@ -1139,10 +1141,13 @@ async def test_handback_sends_a_slash_key_in_the_body() -> None:
         )
 
     path, body = seen[0]
-    assert path == (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-        "/graphs/main/reviews/lookup/decisions/handback"
-    ).encode()
+    assert (
+        path
+        == (
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+            "/graphs/main/reviews/lookup/decisions/handback"
+        ).encode()
+    )
     assert b"Site A / plan 3" in body
     assert result.decision.record_key == "Site A / plan 3"
 

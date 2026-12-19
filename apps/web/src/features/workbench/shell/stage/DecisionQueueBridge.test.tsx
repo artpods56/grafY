@@ -326,6 +326,13 @@ function mount(options: MountOptions = {}) {
       decisions_artifact_id:
         merged.decisionsOrigin?.artifactRef?.artifact_id ?? null,
       decisions: merged.decisions ?? [],
+      group_candidate_ids: [],
+      related_candidate_keys: [
+        ["a", "c1"],
+        ["a", "c2"],
+        ["a", null],
+        ["b", "c1"],
+      ],
       item_keys:
         merged.nodeConfig?.key_column === "match_id" ? ["m-1"] : ["a", "b"],
       evidence_hashes: {

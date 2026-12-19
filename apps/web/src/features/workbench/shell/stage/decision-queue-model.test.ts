@@ -98,9 +98,12 @@ function buildDecisionQueueRows(
   related: Record<string, string> = {},
 ) {
   const id = resolveColumnId(input.columns, cfg.keyColumn)!;
-  const keys = input.rows.map((row) => String(row[id] ?? "").trim() || null);
+  const keys = input.rows.map((row) => String(row[id]));
   return buildRows(input, cfg, edit, {
     item_keys: keys,
+    group_candidate_ids: input.rows.map((row, i) =>
+      String(row[cfg.candidateSourceColumn ?? ""] ?? `row-${i}`),
+    ),
     decisions_artifact_id: null,
     needsReview: new Map(),
     evidence_hashes: Object.fromEntries(
@@ -221,7 +224,6 @@ describe("buildDecisionQueueRows", () => {
     const rows = [
       { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 },
       firstAlpha,
-      { seat_id: " ", name: "Blank", longitude: 0, latitude: 0 },
       secondAlpha,
     ];
     const hashA = CURRENT;

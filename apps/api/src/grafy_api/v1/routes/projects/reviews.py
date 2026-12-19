@@ -68,14 +68,16 @@ router = APIRouter(
 )
 
 ViewAccess = Annotated[
-    WorkspaceAccess, require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT)
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT),
 ]
 ArtifactsAccess = Annotated[
     WorkspaceAccess,
     require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
 ]
 EditAccess = Annotated[
-    WorkspaceAccess, require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT)
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
 ]
 SubmitDecisionsAccess = Annotated[
     WorkspaceAccess,
@@ -140,7 +142,10 @@ async def _publish_write[ResponseT](
             uow_factory=uow_factory,
         )
     actor = access.actor
-    if actor.personal_access_token_id is not None and actor.credential_reference is not None:
+    if (
+        actor.personal_access_token_id is not None
+        and actor.credential_reference is not None
+    ):
         presentation = await actor_presentation_for(uow_factory, actor)
         try:
             await resources.project_room_hub.apply_agent_activity(

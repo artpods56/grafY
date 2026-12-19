@@ -581,6 +581,7 @@ def test_review_changes_only_invalidate_review(
     # Exercise the real package initializers and imports on a disposable copy.
     root = tmp_path / "grafy_workbench"
     shutil.copytree(REPO_ROOT / "libs/workbench/src/grafy_workbench", root)
+
     def family_root(_: str) -> Path:
         return root
 

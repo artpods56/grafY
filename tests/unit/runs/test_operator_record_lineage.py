@@ -116,7 +116,9 @@ WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000aa1")
 OCR_TEXT_KEY = ArtifactTypeKey("ocr.tiff_recognized_text", 1)
 
 
-def _col(column_id: str, value_type: TableValueType = TableValueType.TEXT) -> TableColumn:
+def _col(
+    column_id: str, value_type: TableValueType = TableValueType.TEXT
+) -> TableColumn:
     return TableColumn(id=column_id, title=column_id, value_type=value_type)
 
 
@@ -278,8 +280,12 @@ async def test_collect_map_places_shifts_each_sheet_by_its_row_offset() -> None:
             regions=regions,
         )
 
-    sheet_a = recognized([_region(0, "Городище", 0.9), _region(1, "Корма", 0.8, y=100.0)])
-    sheet_b = recognized([_region(0, "Кричевъ", 0.9), _region(1, "Рясна", 0.8, y=100.0)])
+    sheet_a = recognized(
+        [_region(0, "Городище", 0.9), _region(1, "Корма", 0.8, y=100.0)]
+    )
+    sheet_b = recognized(
+        [_region(0, "Кричевъ", 0.9), _region(1, "Рясна", 0.8, y=100.0)]
+    )
 
     context = _ctx()
     result = await CollectMapPlacesNode().run(
@@ -441,7 +447,9 @@ async def test_gis_nodes_record_identity_lineage() -> None:
 
     context = _ctx()
     back = await GeoFeaturesToTableNode().run(
-        context, GeoFeaturesToTableConfig(), GeoFeaturesToTableInput(features=features.features)
+        context,
+        GeoFeaturesToTableConfig(),
+        GeoFeaturesToTableInput(features=features.features),
     )
     assert len(back.table.rows) == 2
     table_registration = context.output_lineage["table"]
@@ -452,7 +460,9 @@ async def test_gis_nodes_record_identity_lineage() -> None:
 
     # The direct-call wrappers still work for tests that call them as functions.
     direct = await table_to_geo_features(
-        TableToGeoFeaturesConfig(geometry_column="geometry_wkt", source_crs="EPSG:4326"),
+        TableToGeoFeaturesConfig(
+            geometry_column="geometry_wkt", source_crs="EPSG:4326"
+        ),
         TableToGeoFeaturesInput(table=table),
     )
     assert len(direct.features.features) == 2
@@ -486,7 +496,9 @@ class _Harness:
             persister=OutputPersister(self.values),
         )
 
-    async def seed(self, key: ArtifactTypeKey, value: object, node_id: str) -> ArtifactRef:
+    async def seed(
+        self, key: ArtifactTypeKey, value: object, node_id: str
+    ) -> ArtifactRef:
         return await self.values.write(
             key,
             value,
@@ -540,7 +552,9 @@ class _Harness:
         )
 
 
-def _recognized(artifact_id: UUID, regions: list[TiffRecognizedRegion]) -> TiffRecognizedText:
+def _recognized(
+    artifact_id: UUID, regions: list[TiffRecognizedRegion]
+) -> TiffRecognizedText:
     return TiffRecognizedText(
         source=Ref[TiffFile](
             artifact_id=artifact_id, artifact_type="file.tiff", schema_version=1
@@ -820,15 +834,17 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
         extra_b.artifact_id,
     ]
     assert concat_doc.mappings == [
-        IdentityLineageMapping(source_index=0, output_offset=0, source_offset=0, count=1),
-        IdentityLineageMapping(source_index=1, output_offset=1, source_offset=0, count=2),
+        IdentityLineageMapping(
+            source_index=0, output_offset=0, source_offset=0, count=1
+        ),
+        IdentityLineageMapping(
+            source_index=1, output_offset=1, source_offset=0, count=2
+        ),
     ]
 
     translit_doc = await harness.lineage_document(translit_ref)
     assert translit_doc is not None
-    assert translit_doc.mappings == [
-        IdentityLineageMapping(source_index=0, count=3)
-    ]
+    assert translit_doc.mappings == [IdentityLineageMapping(source_index=0, count=3)]
     assert translit_doc.sources[0].artifact_id == concat_ref.artifact_id
 
     matched_doc = await harness.lineage_document(matched_ref)
@@ -837,12 +853,8 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
         "reference": register.artifact_id,
         "candidates": collect_ref.artifact_id,
     }
-    ref_mapping = next(
-        m for m in matched_doc.mappings if m.source_index == 0
-    )
-    cand_mapping = next(
-        m for m in matched_doc.mappings if m.source_index == 1
-    )
+    ref_mapping = next(m for m in matched_doc.mappings if m.source_index == 0)
+    cand_mapping = next(m for m in matched_doc.mappings if m.source_index == 1)
     assert isinstance(ref_mapping, ExplicitLineageMapping)
     assert isinstance(cand_mapping, ExplicitLineageMapping)
     assert ref_mapping.role == "reference"
@@ -856,12 +868,8 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
         "items": matched_ref.artifact_id,
         "decisions": decisions.artifact_id,
     }
-    item_mapping = next(
-        m for m in resolved_doc.mappings if m.role == "item"
-    )
-    decision_mapping = next(
-        m for m in resolved_doc.mappings if m.role == "decision"
-    )
+    item_mapping = next(m for m in resolved_doc.mappings if m.role == "item")
+    decision_mapping = next(m for m in resolved_doc.mappings if m.role == "decision")
     assert isinstance(item_mapping, ExplicitLineageMapping)
     assert isinstance(decision_mapping, ExplicitLineageMapping)
     # r2 was rejected and dropped, so resolved holds only matched row 0.
@@ -880,18 +888,14 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
     assert features_doc.output_kind == "feature"
     assert features_doc.sources[0].artifact_id == resolved.artifact_id
     assert features_doc.sources[0].item_kind == "row"
-    assert features_doc.mappings == [
-        IdentityLineageMapping(source_index=0, count=1)
-    ]
+    assert features_doc.mappings == [IdentityLineageMapping(source_index=0, count=1)]
 
     back_doc = await harness.lineage_document(back_ref)
     assert back_doc is not None
     assert back_doc.output_kind == "row"
     assert back_doc.sources[0].artifact_id == features_ref.artifact_id
     assert back_doc.sources[0].item_kind == "feature"
-    assert back_doc.mappings == [
-        IdentityLineageMapping(source_index=0, count=1)
-    ]
+    assert back_doc.mappings == [IdentityLineageMapping(source_index=0, count=1)]
 
     # --- Multi-hop resolve_lineage from the pin on to_features ---
 

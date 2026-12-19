@@ -1066,8 +1066,12 @@ _Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
 
 ### Review decision
 
-One record's answer in a review node's decision queue, keyed by record key within
-the node's single digest-addressed decisions artifact. A **proposal** (status
+One record's answer in a Review node's queue. Its `record_key` is the value of
+the configured key column within that queue. Single-row keys are unique.
+Candidate groups share one key and preserve row order. A table producer may
+identify natural keys, content hashes, ordinals and run metadata. Review owns
+the key choice and evidence policy. A missing key leaves an orphan. Record
+Lineage traces provenance within a Run. A **proposal** (status
 `proposed`) is a draft decision an agent or person files with evidence (a summary,
 an optional 0..1 confidence, and sources naming the page region, candidate, table
 row, artifact or URL behind the claim) and a reproducible inspection context (the
@@ -1077,17 +1081,19 @@ for queue counts) or a rejection (`rejected`). A **handback** (`handback`) stays
 out of that gold table. An agent writes one, with a note, when it cannot decide.
 A person writes one from Review to send the record back for another pass, and
 that write also clears a human decision so the agent may propose again. `pending`
-includes undecided records and records awaiting re-review. A changed
-`based_on_hash` makes a human decision `stale` on the resolved output. Review
+includes undecided records and records awaiting re-review. The server computes
+`based_on_hash` from the resolved Review policy, the item's ordered rows and
+any chosen related row, after explicit exclusions. Changed evidence makes a
+human decision `stale` on the resolved output. Review
 retains the saved answer and its note until a person confirms or replaces it.
 A standalone manual pin supplies its own coordinates for the same key.
-A proposal records the items-row digest or the digest the caller supplied. A proposal
+A proposal records current evidence and may require a matching digest. A proposal
 on a record that already has a human decision is refused until that record is
 handed back.
 
 An owner or editor can submit human decisions. A viewer needs an explicit
-Workspace membership grant of `submit_decisions`. The browser submits changed
-rows and resets against the version it read. The server verifies the evidence
+Workspace membership grant of `submit_decisions`. Both Edit and Use submit changed
+rows and resets against the version the reviewer read. The server verifies the evidence
 and binds its own decision table to the existing review step. The grant cannot
 edit a graph, publish a View or start a Run.
 _Avoid_: auto-approve, agent gold row, silent overwrite

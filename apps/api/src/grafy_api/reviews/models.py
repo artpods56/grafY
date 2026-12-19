@@ -126,7 +126,10 @@ class ReviewEvidenceHashes(ReviewModel):
 
 
 class ReviewDecisionsResponse(ReviewModel):
-    item_keys: tuple[str | None, ...]
+    # Row-aligned strings preserve identifiers beyond a browser's numeric precision.
+    item_keys: tuple[str, ...]
+    group_candidate_ids: tuple[str, ...]
+    related_candidate_keys: tuple[tuple[str | None, str | None], ...]
     items_artifact_id: UUID | None
     candidates_artifact_id: UUID | None
     evidence_hashes: dict[str, ReviewEvidenceHashes]

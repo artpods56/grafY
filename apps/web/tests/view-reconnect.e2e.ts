@@ -1,4 +1,5 @@
 import { researchClient } from "./support/mcp";
+import { submitRecord } from "./support/review";
 import { expect, test } from "./support/stack";
 import {
   currentProject,
@@ -23,19 +24,15 @@ test("the same Use URL follows a named output once its producer is replaced", as
   await expectDraftSaved(ui);
   await expectRoomCurrent(ui);
   const { workspaceId, projectId } = await currentProject(browser);
-  const writer = await researchClient(
-    app.baseUrl,
-    await apiAs(person),
-    workspaceId,
-    [
-      "view_project",
-      "view_artifacts",
-      "edit_project",
-      "view_runs",
-      "checkpoint_project",
-      "start_run",
-    ],
-  );
+  const owner = await apiAs(person);
+  const writer = await researchClient(app.baseUrl, owner, workspaceId, [
+    "view_project",
+    "view_artifacts",
+    "edit_project",
+    "view_runs",
+    "checkpoint_project",
+    "start_run",
+  ]);
   const graph = { project_id: projectId, graph_id: "register" };
   const card = {
     id: "artifact-viewer-settlements",
@@ -51,7 +48,7 @@ test("the same Use URL follows a named output once its producer is replaced", as
         command,
       })),
     });
-  async function connectProducer(id: string, name: string) {
+  async function items(name: string, position: number) {
     const data = await writer.call<{
       artifact_id: string;
       content_hash: string;
@@ -59,37 +56,53 @@ test("the same Use URL follows a named output once its producer is replaced", as
       artifact_type: "table.data",
       payload: {
         columns: [
-          { id: "seat", title: "Key", value_type: "text" },
+          {
+            id: "seat",
+            title: "Key",
+            value_type: "text",
+            identity_hint: "natural_key",
+          },
+          {
+            id: "position",
+            title: "Row",
+            value_type: "integer",
+            identity_hint: "ordinal",
+          },
           { id: "name", title: "Place", value_type: "text" },
         ],
-        rows: [{ seat: "one", name }],
+        rows: [{ seat: "one", name, position }],
       },
     });
+    return {
+      artifact_id: data.artifact_id,
+      artifact_type: "table.data",
+      schema_version: 1,
+      content_hash: data.content_hash,
+    };
+  }
+  async function connectProducer(id: string, name: string) {
     await writer.call("add_nodes", {
       ...graph,
       nodes: [
         {
           id,
           operator_id: "table.apply_decisions",
-          config: { key_column: "seat", label_column: "name" },
+          config: {
+            key_column: "seat",
+            label_column: "name",
+            ignored_item_columns: ["position"],
+          },
         },
       ],
     });
+    const origin = {
+      id: "origin-" + id,
+      to_node: id,
+      to_port: "items",
+      value: await items(name, 1),
+    };
     await apply(
-      {
-        kind: "add_origin",
-        origin: {
-          id: "origin-" + id,
-          to_node: id,
-          to_port: "items",
-          value: {
-            artifact_id: data.artifact_id,
-            artifact_type: "table.data",
-            schema_version: 1,
-            content_hash: data.content_hash,
-          },
-        },
-      },
+      { kind: "add_origin", origin },
       {
         kind: "replace_presentation",
         presentation: {
@@ -105,6 +118,7 @@ test("the same Use URL follows a named output once its producer is replaced", as
         },
       },
     );
+    return origin;
   }
   async function calculate(nodeId: string) {
     await writer.call("checkpoint_project", { project_id: projectId });
@@ -169,11 +183,50 @@ test("the same Use URL follows a named output once its producer is replaced", as
     ).toHaveText("No data is available in this view yet.");
     await expect(place("Maslaki-1890")).toHaveCount(0);
 
-    await connectProducer("next", "Maslaki-1905");
+    let current = await connectProducer("next", "Maslaki-1905");
     await calculate("next");
     await openSharedView();
     await expect(place("Maslaki-1905")).toBeVisible();
     await expect(place("Maslaki-1890")).toHaveCount(0);
+
+    const { view: queue } = await writer.call<{ view: { id: string } }>(
+      "save_view",
+      {
+        ...graph,
+        view: {
+          title: "Check settlements",
+          coordinator: { kind: "decision-queue", node_id: "next" },
+          panes: [
+            {
+              id: "queue",
+              source: { kind: "decision-queue", node_id: "next" },
+            },
+          ],
+        },
+      },
+    );
+    await app.open(url.replace(view.id, queue.id));
+    await expect(browser.locator('[data-view-mode="use"]')).toBeVisible();
+    await submitRecord(
+      browser,
+      owner,
+      `/v1/workspaces/${workspaceId}/projects/${projectId}/graphs/${graph.graph_id}/reviews/next/decisions`,
+      "one",
+    );
+
+    // A rerun may change the ordinal. A new reading of the same place needs review.
+    for (const [name, status] of [
+      ["Maslaki-1905", "approved"],
+      ["Maslaki-1906", "stale"],
+    ] as const) {
+      const origin = { ...current, value: await items(name, 2) };
+      await apply({ kind: "update_origin", origin, expected_origin: current });
+      current = origin;
+      await calculate("next");
+      await openSharedView();
+      await expect(place(name)).toBeVisible();
+      await expect(place(status)).toBeVisible();
+    }
   } finally {
     await writer.revoke();
   }

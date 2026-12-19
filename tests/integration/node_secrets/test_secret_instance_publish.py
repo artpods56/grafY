@@ -130,7 +130,9 @@ class Stage:
             "llm",
             "api_key",
             SharedCredentialBindingRequest(
-                mode=SharedCredentialBindingMode.CREDENTIAL if credential_id is not None else "none",
+                mode=SharedCredentialBindingMode.CREDENTIAL
+                if credential_id is not None
+                else "none",
                 credential_id=credential_id,
                 expected_head_sequence=0,
             ),

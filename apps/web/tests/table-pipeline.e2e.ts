@@ -77,14 +77,20 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
   ).toBeVisible();
 
   const table = review.getByRole("region", { name: "Table" });
-  await expect(table.getByText("6 rows · 3 columns")).toBeVisible();
   const preview = table.getByRole("region", { name: "Table preview" });
-  await expect(
-    preview.getByRole("columnheader", { name: /^city/ }),
-  ).toBeVisible();
+  // A single page in a pane has no summary or pager. Count the rendered grid.
+  await expect(preview.getByRole("rowheader")).toHaveCount(6);
+  await expect(preview.getByRole("columnheader")).toHaveCount(4);
+  for (const name of ["#", "name", "city", "population"]) {
+    await expect(
+      preview.getByRole("columnheader", { name, exact: true }),
+    ).toBeVisible();
+  }
   await expect(preview.getByRole("cell", { name: "Gdansk" })).toBeVisible();
   await expect(preview.getByRole("cell", { name: "340000" })).toBeVisible();
-  await expect(table.getByText("1–6 of 6")).toBeVisible();
+  await expect(
+    table.getByRole("combobox", { name: "Rows per page" }),
+  ).toHaveCount(0);
 
   // Download hands back what the viewer shows, as CSV.
   await table.getByRole("button", { name: "Download", exact: true }).click();

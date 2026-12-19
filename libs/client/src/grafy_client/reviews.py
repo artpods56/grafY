@@ -169,7 +169,10 @@ class ReviewDecisionsResponse(ReviewModel):
     decisions_artifact_id: UUID | None
     items_artifact_id: UUID | None
     candidates_artifact_id: UUID | None
-    item_keys: tuple[str | None, ...]
+    # Row-aligned strings preserve identifiers beyond a browser's numeric precision.
+    item_keys: tuple[str, ...]
+    group_candidate_ids: tuple[str, ...]
+    related_candidate_keys: tuple[tuple[str | None, str | None], ...]
     evidence_hashes: dict[str, ReviewEvidenceHashes]
     counts: ReviewQueueCounts
     decisions: tuple[ReviewDecisionRecord, ...]

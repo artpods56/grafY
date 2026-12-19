@@ -100,6 +100,9 @@ def _wire_shape(
 
     schema_type = fragment.get("type")
     if schema_type == "array":
+        if "prefixItems" in fragment:
+            entries = cast(list[dict[str, object]], fragment["prefixItems"])
+            return ("tuple", *(_wire_shape(entry, document) for entry in entries))
         items = cast(dict[str, object], fragment["items"])
         return ("array", _wire_shape(items, document))
     if schema_type == "string":

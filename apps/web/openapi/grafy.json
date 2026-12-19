@@ -9970,16 +9970,16 @@
             "title": "Graph Id",
             "type": "string"
           },
+          "group_candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Candidate Ids",
+            "type": "array"
+          },
           "item_keys": {
             "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": "string"
             },
             "title": "Item Keys",
             "type": "array"
@@ -10004,10 +10004,43 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "related_candidate_keys": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Related Candidate Keys",
+            "type": "array"
           }
         },
         "required": [
           "item_keys",
+          "group_candidate_ids",
+          "related_candidate_keys",
           "items_artifact_id",
           "candidates_artifact_id",
           "evidence_hashes",

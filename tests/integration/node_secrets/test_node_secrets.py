@@ -944,6 +944,7 @@ async def test_deployment_default_requires_binding(
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await current.cache_revision(**args)
 
+
 # Fixtures shared with the instance publication suite.
 create_credential = _create_credential
 encryption_key = _encryption_key

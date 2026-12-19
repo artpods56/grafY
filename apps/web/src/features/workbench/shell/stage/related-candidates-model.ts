@@ -16,13 +16,13 @@
  * No React, no DOM, and no fetch.
  */
 
+import type { ReviewDecisionsResponse } from "@/lib/api";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import {
   parseTablePlaceCandidates,
   type ParsedPlaceCandidates,
 } from "../../artifacts/presentation/place-candidates-model";
 import {
-  cellText,
   resolveColumnId,
   type TablePayload,
   type TablePayloadColumn,
@@ -80,6 +80,7 @@ export interface ResolvedRelatedColumns {
 export interface RelatedCandidatesIndex {
   readonly table: TablePayload;
   readonly columns: ResolvedRelatedColumns;
+  readonly ids: ReadonlyMap<Record<string, unknown>, string | null>;
   readonly byKey: ReadonlyMap<string, readonly Record<string, unknown>[]>;
 }
 
@@ -135,6 +136,7 @@ function namedColumn(
 export function indexRelatedCandidates(
   table: TablePayload,
   config: RelatedCandidatesConfig,
+  keys: ReviewDecisionsResponse["related_candidate_keys"],
 ): RelatedCandidatesIndex {
   const columns: ResolvedRelatedColumns = {
     keyColumn: resolved(table.columns, config.keyColumn),
@@ -146,16 +148,18 @@ export function indexRelatedCandidates(
     latColumn: resolved(table.columns, config.latColumn),
   };
   const byKey = new Map<string, Record<string, unknown>[]>();
+  const ids = new Map<Record<string, unknown>, string | null>();
   if (columns.keyColumn !== null) {
-    for (const row of table.rows) {
-      const key = cellText(row[columns.keyColumn]);
+    for (const [i, row] of table.rows.entries()) {
+      const [key, id] = keys[i]!;
       if (key === null) continue;
+      ids.set(row, id);
       const group = byKey.get(key);
       if (group) group.push(row);
       else byKey.set(key, [row]);
     }
   }
-  return { table, columns, byKey };
+  return { table, columns, byKey, ids };
 }
 
 /**
@@ -180,14 +184,13 @@ export function relatedCandidateRows(
       },
     },
   );
-  const id = columns.idColumn;
-  if (!id) return parsed;
+  if (!columns.idColumn) return parsed;
   // Display labels may be trimmed. Candidate identifiers are exact cell values.
   return {
     ...parsed,
     rows: parsed.rows.map((row) => ({
       ...row,
-      id: cellText(rows[row.index - 1]?.[id]) ?? row.id,
+      id: index.ids.get(rows[row.index - 1]!) ?? row.id,
     })),
   };
 }
@@ -231,7 +234,7 @@ export function pickedRelatedRow(
   if (idColumn === null) return null;
   let found: Record<string, unknown> | null = null;
   for (const row of index.byKey.get(itemKey) ?? []) {
-    if (cellText(row[idColumn]) !== candidateId) continue;
+    if (index.ids.get(row) !== candidateId) continue;
     // Two rows under one id are no answer: the pick cannot say which.
     if (found) return null;
     found = row;
@@ -252,7 +255,7 @@ export function choosableRelatedIndices(
   const rows = itemKey === null ? [] : (index.byKey.get(itemKey) ?? []);
   if (idColumn === null) return new Set();
   const counts = new Map<string, number>();
-  const ids = rows.map((row) => cellText(row[idColumn]) ?? null);
+  const ids = rows.map((row) => index.ids.get(row) ?? null);
   for (const id of ids) {
     if (id !== null && id !== "") counts.set(id, (counts.get(id) ?? 0) + 1);
   }

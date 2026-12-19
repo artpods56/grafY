@@ -414,7 +414,10 @@ async def test_rejected_rows_leave_the_gold_table(drop_rejected: bool) -> None:
 
 @pytest.mark.parametrize(
     "decisions",
-    [None, Table(columns=[], rows=[])],
+    [
+        None,
+        _decisions([], extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)]),
+    ],
 )
 async def test_missing_decisions_mark_every_row_pending(
     decisions: Table | None,
@@ -679,12 +682,17 @@ async def test_related_table_matches_within_key_and_preserves_manual_edits() -> 
         [
             {
                 DECISION_KEY_COL: "b",
+                DECISION_STATUS_COL: "edited",
                 DECISION_CANDIDATE_COL: "7",
                 "picked_candidate_source": "related",
                 DECISION_PATCH_COL: {"name": "Edited"},
                 DECISION_LON_COL: 31,
             },
-            {DECISION_KEY_COL: "a", DECISION_LAT_COL: 50},
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "edited",
+                DECISION_LAT_COL: 50,
+            },
         ]
     )
     result = await _apply(
@@ -1218,7 +1226,15 @@ def test_cannot_ignore_related_join_identity_or_point(column: str) -> None:
 @pytest.mark.parametrize("port", ["item", "candidate"])
 async def test_cannot_ignore_overridden_columns(port: str) -> None:
     items = _items([{"seat_id": "a"}])
-    choices = _decisions([{"record_key": "a", "field_overrides": {"name": "Jane"}}])
+    choices = _decisions(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "edited",
+                "field_overrides": {"name": "Jane"},
+            }
+        ]
+    )
     with pytest.raises(UserFacingNodeError, match="overridden"):
         await _apply(
             items,
@@ -1292,3 +1308,53 @@ async def test_decision_without_snapshot_column_is_invalid() -> None:
                 ),
             ),
         )
+
+
+@pytest.mark.parametrize("column", ["record_key", "decision_status", "based_on_hash"])
+async def test_even_an_empty_decision_table_requires_the_contract(column: str) -> None:
+    schema = _decisions(
+        [], extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)]
+    )
+    incomplete = Table(columns=[c for c in schema.columns if c.id != column], rows=[])
+    with pytest.raises(UserFacingNodeError, match=column):
+        await _apply(_items([{"seat_id": "a"}]), incomplete)
+
+
+@pytest.mark.parametrize("column", ["record_key", "decision_status"])
+async def test_incomplete_decision_cannot_silently_disappear_or_verify(
+    column: str,
+) -> None:
+    items = _items([{"seat_id": "a"}])
+    row: dict[str, TableValue] = {
+        "record_key": "a",
+        "decision_status": "approved",
+        "based_on_hash": ReviewEvidence(_config(), items).snapshot("a"),
+    }
+    row[column] = " "
+    decisions = _decisions(
+        [row], extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)]
+    )
+    with pytest.raises(UserFacingNodeError, match=column):
+        await _apply(items, decisions)
+
+
+def test_numeric_candidate_ids_preserve_exact_keys_on_both_ports() -> None:
+    table = Table(
+        columns=[
+            _column("key", "Key", TableValueType.NUMBER),
+            _column("id", "ID", TableValueType.INTEGER),
+        ],
+        rows=[{"key": 1e-7, "id": 9007199254740993}],
+    )
+    config = _config(
+        key_column="key",
+        mode="candidate_groups",
+        candidate_source_column="id",
+        candidate_id_column="id",
+    )
+    evidence = ReviewEvidence(config, table, table)
+    assert evidence.item_keys == ["1e-07"]
+    assert evidence.group_candidate_ids == ["9007199254740993"]
+    assert evidence.related_candidate_keys == [("1e-07", "9007199254740993")]
+    assert evidence.group_index("1e-07", "9007199254740993") == 0
+    assert evidence.snapshot("1e-07", "9007199254740993") != evidence.snapshot("1e-07")

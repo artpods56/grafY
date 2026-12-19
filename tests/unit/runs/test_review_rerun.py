@@ -24,15 +24,26 @@ def _table(rows: list[dict[str, TableValue]]) -> Table:
     return Table(columns=[TableColumn(id=k, title=k) for k in rows[0]], rows=rows)
 
 
-async def _match(change: str) -> MatchPlacesOutput:
+async def _match(
+    change: str, *, alternative_lon: float | None = None
+) -> MatchPlacesOutput:
     references: list[dict[str, TableValue]] = [
         {"seat_id": "a", "seat_name": "Маслаки", "label": "alpha"},
         {"seat_id": "b", "seat_name": "Корма", "label": "beta"},
     ]
     candidates: list[dict[str, TableValue]] = [
-        {"name": "Маслаки", "longitude": 30.25, "latitude": 54.1},
-        {"name": "Корма", "longitude": 31.5, "latitude": 54.3},
+        {"code": "m", "name": "Маслаки", "longitude": 30.25, "latitude": 54.1},
+        {"code": "k", "name": "Корма", "longitude": 31.5, "latitude": 54.3},
     ]
+    if alternative_lon is not None:
+        candidates.append(
+            {
+                "code": "alt",
+                "name": "Маслакии",
+                "longitude": alternative_lon,
+                "latitude": 54.2,
+            }
+        )
     if change == "order":
         references.reverse()
     if change in {"longitude", "manual pin"}:
@@ -43,7 +54,7 @@ async def _match(change: str) -> MatchPlacesOutput:
         candidates[0]["name"] = "Маслакии"
     return await MatchPlacesNode().run(
         NodeExecutionContext(workspace_id=uuid4()),
-        MatchPlacesConfig(reference_key_column="seat_id"),
+        MatchPlacesConfig(reference_key_column="seat_id", candidate_key_column="code"),
         MatchPlacesInput(reference=_table(references), candidates=_table(candidates)),
     )
 
@@ -137,3 +148,45 @@ async def test_review_survives_only_unchanged_evidence_or_an_independent_pin(
         [row] if expected_status in {"approved", "manual_pin"} else []
     )
     assert saved.model_dump() == before
+
+
+@pytest.mark.parametrize(("longitude", "status"), [(30.4, "picked"), (32.0, "stale")])
+async def test_real_alternative_follows_its_key_when_both_outputs_reorder(
+    longitude: float, status: str
+) -> None:
+    first = await _match("none", alternative_lon=30.4)
+    fresh = await _match("order", alternative_lon=longitude)
+    config = ApplyTableDecisionsConfig(
+        key_column="reference_id",
+        lon_column="longitude",
+        lat_column="latitude",
+        ignored_item_columns=["match_id"],
+        ignored_candidate_columns=["match_id"],
+    )
+    evidence = ReviewEvidence(config, first.matched, first.alternatives)
+    saved = _table(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "picked",
+                "picked_candidate": "alt",
+                "picked_candidate_source": "related",
+                "based_on_hash": evidence.snapshot("a", "alt"),
+            }
+        ]
+    )
+    for output, ordinal in ((first, 1), (fresh, 2)):
+        for table in (output.matched, output.alternatives):
+            positions = [r["match_id"] for r in table.rows if r["reference_id"] == "a"]
+            assert positions and all(value == ordinal for value in positions)
+    result = await ApplyTableDecisionsNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        config,
+        ApplyTableDecisionsInput(
+            items=fresh.matched, candidates=fresh.alternatives, decisions=saved
+        ),
+    )
+    [row] = [r for r in result.resolved.rows if r["reference_id"] == "a"]
+    assert row["decision_status"] == status
+    assert row["longitude"] == (30.4 if status == "picked" else 30.25)
+    assert result.decisions.rows == ([row] if status == "picked" else [])

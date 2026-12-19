@@ -4,7 +4,8 @@ import type { TablePayload } from "./decision-queue-model";
 import {
   choosableRelatedIndices,
   defaultRelatedColumns,
-  indexRelatedCandidates,
+  indexRelatedCandidates as indexFromQueue,
+  type RelatedCandidatesConfig,
   isStaleRelatedPick,
   parseRelatedCandidatesConfig,
   pickedRelatedRow,
@@ -15,6 +16,22 @@ import {
   relatedCandidatesPhase,
   relatedPickCandidateId,
 } from "./related-candidates-model";
+
+function indexRelatedCandidates(
+  table: TablePayload,
+  config: RelatedCandidatesConfig,
+) {
+  return indexFromQueue(
+    table,
+    config,
+    table.rows.map((row) => [
+      String(row[config.keyColumn]),
+      String(row[config.idColumn] ?? "").trim()
+        ? String(row[config.idColumn])
+        : null,
+    ]),
+  );
+}
 
 const column = (id: string, value_type = "text") => ({
   id,
@@ -164,6 +181,23 @@ describe("relatedCandidateRows", () => {
 });
 
 describe("choosableRelatedIndices", () => {
+  it("uses exact server keys even when numeric values round in JSON", () => {
+    const id = "9007199254740993";
+    const original = candidate(1e-7, null, 1, { candidate_id: Number(id) });
+    const exact = indexFromQueue(
+      { columns: MATCHER_COLUMNS, rows: [original] },
+      MATCHER_CONFIG,
+      [["1e-07", id]],
+    );
+    expect(relatedCandidateRows(exact, "1e-07").rows[0]?.id).toBe(id);
+    expect(
+      pickedRelatedRow(exact, "1e-07", {
+        pickedCandidate: id,
+        pickedCandidateSource: "related",
+      }),
+    ).toBe(original);
+  });
+
   const index = indexRelatedCandidates(CANDIDATES, MATCHER_CONFIG);
 
   it("refuses a blank id and an id two rows share", () => {

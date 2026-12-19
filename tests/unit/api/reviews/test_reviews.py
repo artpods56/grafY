@@ -1231,6 +1231,7 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
     _set_table_origin(client, project_id, original, port="candidates")
     queue = _get_decisions(client, project_id).json()
     assert queue["candidates_artifact_id"] == str(original)
+    assert queue["related_candidate_keys"] == [["a", "c1"]]
     snapshot = queue["evidence_hashes"]["a"]["related"]["c1"]
     saved = _human_decisions_artifact(
         client,
@@ -1565,6 +1566,7 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
     _set_table_origin(client, project_id, original, port="candidates")
     queue = _get_decisions(client, project_id).json()
     assert queue["candidates_artifact_id"] == str(original)
+    assert queue["related_candidate_keys"] == [["a", "c1"]]
     snapshot = queue["evidence_hashes"]["a"]["related"]["c1"]
     pick = _change(
         status="picked",
@@ -1737,6 +1739,7 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
         client, project_id, _create_table(client, ITEMS_COLUMNS, rows), port="items"
     )
     queue = _get_decisions(client, project_id).json()
+    assert queue["group_candidate_ids"] == [rows[0]["name"], "Second"]
     selected = _change(
         status="picked",
         picked_candidate="Second",

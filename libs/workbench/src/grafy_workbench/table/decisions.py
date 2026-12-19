@@ -291,6 +291,9 @@ class ReviewEvidence:
         self.lon_column = self.policy.lon_column
         self.lat_column = self.policy.lat_column
         self.candidate_source_column = self.policy.candidate_source_column
+        self.item_keys: list[str] = []
+        self.group_candidate_ids: list[str] = []
+        self.related_candidate_keys: list[tuple[str | None, str | None]] = []
         self.groups: dict[str, list[dict[str, TableValue]]] = {}
         self.group_indices: dict[str, list[int]] = {}
         for i, row in enumerate(items.rows):
@@ -303,7 +306,13 @@ class ReviewEvidence:
                 raise UserFacingNodeError(
                     f"Duplicate key {key!r} in column {self.key_column!r}. Choose a unique key or use candidate groups."
                 )
-            self.groups.setdefault(key, []).append(row)
+            self.item_keys.append(key)
+            group = self.groups.setdefault(key, [])
+            if config.mode == "candidate_groups":
+                source = self.candidate_source_column
+                identity = record_key(row[source]) if source else None
+                self.group_candidate_ids.append(identity or f"row-{len(group)}")
+            group.append(row)
             self.group_indices.setdefault(key, []).append(i)
 
         self.candidates = candidates
@@ -319,6 +328,7 @@ class ReviewEvidence:
         for i, row in enumerate(candidates.rows):
             key = record_key(row[foreign])
             candidate_id = record_key(row[identity])
+            self.related_candidate_keys.append((key, candidate_id))
             if key is None or key not in self.groups or candidate_id is None:
                 continue
             if (key, candidate_id) in ambiguous:
@@ -333,11 +343,9 @@ class ReviewEvidence:
     def group_index(self, key: str, picked: str) -> int | None:
         if self.policy.mode != "candidate_groups":
             return None
-        source = self.candidate_source_column
         selected = None
-        for i, row in enumerate(self.groups[key]):
-            identity = record_key(row[source]) if source else None
-            if (identity or f"row-{i}") == picked:
+        for i, index in enumerate(self.group_indices[key]):
+            if self.group_candidate_ids[index] == picked:
                 if selected is not None:
                     return None
                 selected = i
@@ -434,17 +442,25 @@ def _index_decisions(
     """Decision rows by key, plus the 0-based source row index of each key."""
     if decisions is None:
         return {}, {}
+    required = {DECISION_KEY_COL, DECISION_STATUS_COL, DECISION_BASED_ON_COL}
+    missing = required.difference(column.id for column in decisions.columns)
+    if missing:
+        raise UserFacingNodeError(
+            f"Missing required decision columns: {', '.join(sorted(missing))}."
+        )
     by_key: dict[str, dict[str, TableValue]] = {}
     row_indices: dict[str, int] = {}
     for row_index, row in enumerate(decisions.rows):
-        key = record_key(row.get(DECISION_KEY_COL))
+        key = record_key(row[DECISION_KEY_COL])
         if key is None:
-            continue
+            raise UserFacingNodeError(
+                f"Empty record_key in decision row {row_index + 1}."
+            )
         if key in by_key:
             raise UserFacingNodeError(
                 f"Duplicate decision for key {key!r}. Remove one in Review."
             )
-        saved = row.get(DECISION_BASED_ON_COL)
+        saved = row[DECISION_BASED_ON_COL]
         if not isinstance(saved, str) or not re.fullmatch(r"[a-f0-9]{64}", saved):
             raise UserFacingNodeError(
                 f"Decision for key {key!r} requires a valid based_on_hash."
@@ -458,7 +474,7 @@ def _decision_status(decision: Mapping[str, TableValue]) -> str:
     raw = decision.get(DECISION_STATUS_COL)
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
-    return "edited"
+    raise UserFacingNodeError("A decision requires a non-empty decision_status.")
 
 
 def _undecided_status(
