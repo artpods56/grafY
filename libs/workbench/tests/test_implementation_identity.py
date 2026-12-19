@@ -17,9 +17,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-
-from grafy_core.kernel.implementation_identity import (
+from grafy_core.domain.graph_documents import GraphNode, GraphPoint
+from grafy_core.kernel.implementation_digests import (
     EXECUTION_EPOCH,
+    ImplementationDigests,
+)
+from grafy_workbench.implementation_identity import (
     RegistryImplementationDigests,
     family_project_name,
     implementation_digest,
@@ -27,12 +30,23 @@ from grafy_core.kernel.implementation_identity import (
     import_closure_digest,
     locked_dependency_versions,
 )
-from tests.unit.kernel.builders import make_node
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = next(
+    root for root in Path(__file__).resolve().parents if (root / "uv.lock").is_file()
+)
 UV_LOCK = REPO_ROOT / "uv.lock"
 
 HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+
+
+def _node(node_id: str, *, operator_id: str, operator_version: int = 1) -> GraphNode:
+    return GraphNode(
+        kind="builtin",
+        id=node_id,
+        operator_id=operator_id,
+        operator_version=operator_version,
+        position=GraphPoint(x=0, y=0),
+    )
 
 
 def _fam(label: str) -> str:
@@ -147,6 +161,62 @@ def test_closure_includes_every_static_import_form(
         f"{name}.cycle_b",
     ):
         assert included in closure, included
+
+
+def test_parent_import_tracks_the_parent_module_instead_of_a_local_shadow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _fam("parent")
+    root = _make_family(
+        tmp_path,
+        monkeypatch,
+        name,
+        {
+            "__init__.py": "",
+            "shared.py": "VALUE = 1\n",
+            "nested/__init__.py": "",
+            "nested/node.py": "from ..shared import VALUE\n",
+            "nested/shared.py": "VALUE = 2\n",
+        },
+    )
+    module = f"{name}.nested.node"
+    assert import_closure(module) == {name, f"{name}.nested", module, f"{name}.shared"}
+    before = import_closure_digest(module)
+    _write(root / "nested/shared.py", "VALUE = 3\n")
+    assert import_closure_digest(module) == before
+    _write(root / "shared.py", "VALUE = 4\n")
+    assert import_closure_digest(module) != before
+
+
+def test_relative_imports_in_package_initializers_stop_at_the_family_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = _fam("ancestor")
+    _make_family(
+        tmp_path,
+        monkeypatch,
+        name,
+        {
+            "__init__.py": "",
+            "helper.py": "",
+            "outside.py": "",
+            "nested/__init__.py": "",
+            "nested/sibling.py": "",
+            "nested/deep/__init__.py": (
+                "from .. import sibling\n"
+                "from ... import helper\n"
+                "from .... import outside\n"
+            ),
+        },
+    )
+    module = f"{name}.nested.deep"
+    assert import_closure(module) == {
+        name,
+        f"{name}.nested",
+        module,
+        f"{name}.nested.sibling",
+        f"{name}.helper",
+    }
 
 
 def test_closure_excludes_unimported_and_foreign_modules(
@@ -479,23 +549,23 @@ def test_registry_digests_known_and_unknown_operators(
         {("op.one", 1): f"{name}.node", ("op.sibling", 2): f"{name}.depmod"},
         uv_lock=lock,
     )
-    known = digests.implementation_digest(make_node("n1", operator_id="op.one"))
+    known = digests.implementation_digest(_node("n1", operator_id="op.one"))
     assert HEX_RE.match(known)
     assert known == _digest(name, lock)
     assert (
         digests.implementation_digest(
-            make_node("n2", operator_id="op.sibling", operator_version=2)
+            _node("n2", operator_id="op.sibling", operator_version=2)
         )
         != known
     )
     with pytest.raises(KeyError, match="ghost.operator"):
         digests.implementation_digest(
-            make_node("n3", operator_id="ghost.operator", operator_version=1)
+            _node("n3", operator_id="ghost.operator", operator_version=1)
         )
     # A known operator id at an unknown version is also unknown.
     with pytest.raises(KeyError, match="op.one"):
         digests.implementation_digest(
-            make_node("n4", operator_id="op.one", operator_version=99)
+            _node("n4", operator_id="op.one", operator_version=99)
         )
 
 
@@ -544,10 +614,12 @@ def test_real_registry_digests_across_families() -> None:
     from grafy_api.bootstrap.families import build_application_registry
 
     registry = build_application_registry()
-    digests = RegistryImplementationDigests.from_registry(registry, uv_lock=UV_LOCK)
+    digests: ImplementationDigests = RegistryImplementationDigests.from_registry(
+        registry, uv_lock=UV_LOCK
+    )
     family_of: dict[tuple[str, int], str] = {}
     for registration in registry.nodes:
-        node = make_node(
+        node = _node(
             "n",
             operator_id=registration.key[0],
             operator_version=registration.key[1],
@@ -560,9 +632,9 @@ def test_real_registry_digests_across_families() -> None:
     other_key = next(k for k, f in family_of.items() if f != first_family)
     first_key = next(k for k, f in family_of.items() if f == first_family)
     assert digests.implementation_digest(
-        make_node("a", operator_id=first_key[0], operator_version=first_key[1])
+        _node("a", operator_id=first_key[0], operator_version=first_key[1])
     ) != digests.implementation_digest(
-        make_node("b", operator_id=other_key[0], operator_version=other_key[1])
+        _node("b", operator_id=other_key[0], operator_version=other_key[1])
     )
 
 
@@ -586,9 +658,12 @@ def test_review_changes_only_invalidate_review(
         return root
 
     monkeypatch.setattr(
-        "grafy_core.kernel.implementation_identity._family_root", family_root
+        "grafy_workbench.implementation_identity._family_root", family_root
     )
     before = {name: import_closure_digest(name) for name in modules}
+    with (root / "implementation_identity.py").open("a") as source:
+        source.write("\n# Digest implementation changed\n")
+    assert {name: import_closure_digest(name) for name in modules} == before
     with (root / "table/decisions.py").open("a") as source:
         source.write("\n# Review changed\n")
     assert {

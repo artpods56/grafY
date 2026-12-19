@@ -20,13 +20,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-
 from grafy_api.runs.facts import UNAVAILABLE_SECRET_REVISION, ApplicationFacts
 from grafy_api.runs.ports import RunRejectedError
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.fingerprints import compute_fingerprints
-from grafy_core.kernel.implementation_identity import EXECUTION_EPOCH
+from grafy_core.kernel.implementation_digests import EXECUTION_EPOCH
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.project import (
     GRAPH_INPUT_OPERATOR_ID,
@@ -35,6 +34,7 @@ from grafy_core.kernel.project import (
     ProjectDocument,
 )
 from grafy_core.plugins import NodeCachePolicy, UnknownOperatorError
+
 from tests.unit.runs.fakes import (
     GHOST_OPERATOR,
     NEVER_OPERATOR,
@@ -51,9 +51,9 @@ from tests.unit.runs.fakes import (
     edge,
     facts_factory,
     graph,
+    input_node,
     main_graph,
     never_node,
-    input_node,
     output_node,
     secret_node,
     value_node,
@@ -276,14 +276,13 @@ async def test_a_config_the_operator_contract_refuses_is_an_invalid_document(
 
 
 async def test_an_empty_nonempty_config_field_reports_cannot_be_empty() -> None:
-    from pydantic import BaseModel, Field, ValidationError
-
     from grafy_api.runs.facts import (
         _config_validation_summary,  # pyright: ignore[reportPrivateUsage]
     )
     from grafy_api.v1.routes.runs.views import (
         _rejected,  # pyright: ignore[reportPrivateUsage]
     )
+    from pydantic import BaseModel, Field, ValidationError
 
     class RequiredFieldConfig(BaseModel):
         model: str = Field(min_length=1)

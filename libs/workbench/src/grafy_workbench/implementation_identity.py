@@ -18,16 +18,13 @@ import json
 import tomllib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Final, cast
+from typing import cast
 
 from grafy_core.domain.graph_documents import GraphNode
+from grafy_core.kernel.implementation_digests import EXECUTION_EPOCH
 from grafy_core.plugins import PluginRegistry
 
-#: Deployment-wide epoch. Bump it by hand to invalidate every stored result.
-EXECUTION_EPOCH: Final[str] = "1"
-
 __all__ = [
-    "EXECUTION_EPOCH",
     "RegistryImplementationDigests",
     "family_project_name",
     "implementation_digest",
@@ -107,6 +104,8 @@ def _static_imports(
                 ascend = node.level - 1
                 if ascend >= len(anchor):
                     continue  # escapes above the family root: never in-family
+                if ascend:
+                    anchor = anchor[:-ascend]
                 if node.module is not None:
                     anchor = anchor + tuple(node.module.split("."))
                 found.append(anchor)

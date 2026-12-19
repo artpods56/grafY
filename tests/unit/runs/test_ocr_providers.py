@@ -56,7 +56,6 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.runs import RunStatus, RunTarget
 from grafy_core.file_contracts import TIFF_FILE
 from grafy_core.kernel.expansion import expand_graph
-from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
@@ -74,6 +73,7 @@ from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
     ResolvedNodeSecret,
 )
+from grafy_core.provider_http import serve_client
 from grafy_core.runtime.artifact_values import ArtifactValues, inline_model_artifact
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -85,13 +85,13 @@ from grafy_core.table_contracts import (
     TableColumn,
     TableValueType,
 )
-from grafy_storage import LocalFileObjectStore
+from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL
 from grafy_plugin_litellm_ocr.plugin import LITELLM_OCR
 from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
-from grafy_workbench.ocr import OCR
-from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL
-from grafy_core.provider_http import serve_client
 from grafy_plugin_map_toponyms.text_regions import TiffTextRegions
+from grafy_storage import LocalFileObjectStore
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
+from grafy_workbench.ocr import OCR
 from grafy_workbench.table import TABLES
 from grafy_workbench.text import TEXT
 from PIL import Image

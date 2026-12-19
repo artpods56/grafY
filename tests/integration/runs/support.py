@@ -38,11 +38,8 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
-from starlette.testclient import WebSocketTestSession
-
-from grafy_api.shared.app_state import get_identity
 from grafy_api.bootstrap.resources import AppResources, get_resources
+from grafy_api.features.collaboration.router import websocket_browser_actor
 from grafy_api.realtime.run_events import ProjectRunEvents
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import (
@@ -50,9 +47,9 @@ from grafy_api.runs.persistence import (
     RepositoryProjectDocuments,
 )
 from grafy_api.runs.service import RunService
-from grafy_api.shared.settings import Settings
+from grafy_api.shared.app_state import get_identity
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
-from grafy_api.features.collaboration.router import websocket_browser_actor
+from grafy_api.shared.settings import Settings
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
@@ -68,18 +65,19 @@ from grafy_core.domain.identity import (
     Workspace,
     WorkspaceRole,
 )
-from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
 from grafy_core.kernel.scheduler import ComputationRequest
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-
-from grafy_testkit.factories.identity import IdentitySeeder
-from grafy_testkit.identity import ActorSwitcher
 from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,
     with_setting_values,
 )
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.identity import ActorSwitcher
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
+from pydantic import SecretStr
+from starlette.testclient import WebSocketTestSession
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 UV_LOCK = REPO_ROOT / "uv.lock"

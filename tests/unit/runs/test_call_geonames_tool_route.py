@@ -26,20 +26,19 @@ from uuid import UUID, uuid5
 import httpx
 import pytest
 from fastapi import FastAPI
-
-from grafy_api.features.artifacts.tables.service import ArtifactTableService
-from grafy_api.features.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
 from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.runs.facts import ApplicationFactsFactory
-from grafy_api.runs.persistence import ProjectDocumentSource
-from grafy_api.runs.service import RunService
-from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.bootstrap.families import build_application_registry
+from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.artifacts.dependencies import (
     artifact_authoring_service,
     artifact_content_service,
 )
 from grafy_api.features.artifacts.router import router as artifacts_router
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
+from grafy_api.features.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
+from grafy_api.runs.facts import ApplicationFactsFactory
+from grafy_api.runs.persistence import ProjectDocumentSource
+from grafy_api.runs.service import RunService
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.shared.project_scope import project_in_workspace
 from grafy_api.v1.routes.runs.dependencies import run_service
@@ -56,7 +55,6 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.runs import Run
-from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import ProjectDocument
@@ -68,6 +66,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.table_contracts import TABLE_DATA, TablePage
 from grafy_plugin_gis import geonames as geonames_module
 from grafy_storage import LocalFileObjectStore
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import SecretStr
 
 from tests.unit.kernel.builders import make_edge, make_node, make_origin

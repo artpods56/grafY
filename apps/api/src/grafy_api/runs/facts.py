@@ -31,15 +31,12 @@ from types import MappingProxyType
 from typing import Protocol
 from uuid import UUID
 
-from pydantic import ValidationError
-
-from grafy_api.runs.ports import RunRejectedError
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.kernel.facts import FingerprintFacts
-from grafy_core.kernel.implementation_identity import (
+from grafy_core.kernel.implementation_digests import (
     EXECUTION_EPOCH,
-    RegistryImplementationDigests,
+    ImplementationDigests,
 )
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import (
@@ -48,7 +45,6 @@ from grafy_core.kernel.project import (
     GRAPH_OUTPUT_OPERATOR_ID,
     ProjectDocument,
 )
-from grafy_core.ports.node_secrets import NodeSecretUnavailableError
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeRegistration,
@@ -56,6 +52,10 @@ from grafy_core.plugins import (
     PluginRegistry,
     UnknownOperatorError,
 )
+from grafy_core.ports.node_secrets import NodeSecretUnavailableError
+from pydantic import ValidationError
+
+from grafy_api.runs.ports import RunRejectedError
 
 #: The revision a node runs under while its secret has never been set. Setting
 #: one moves the fingerprint without any secret value entering it.
@@ -169,7 +169,7 @@ class ApplicationFacts:
     """``FingerprintFacts`` for one document: catalog, digests, secret revisions."""
 
     registry: PluginRegistry
-    digests: RegistryImplementationDigests
+    digests: ImplementationDigests
     secrets: Mapping[tuple[str, str], Mapping[str, str]]
 
     def implementation_digest(self, node: GraphNode) -> str:
@@ -205,7 +205,7 @@ class ApplicationFactsFactory:
         self,
         *,
         registry: PluginRegistry,
-        digests: RegistryImplementationDigests,
+        digests: ImplementationDigests,
         secrets: SecretRevisionResolver,
     ) -> None:
         self._registry = registry

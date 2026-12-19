@@ -19,7 +19,6 @@ from typing import Protocol
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import parse_oidc_domain_workspace_grants
 from grafy_core.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE, EgressPolicy
-from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.feedback import FeedbackIssueTrackerPort
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
@@ -30,6 +29,7 @@ from grafy_persistence.adapters.repositories.provider_operations import (
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AuthConfig, EgressConfig, ProviderCacheConfig
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
 
 from grafy_api.adapters.agent_model import resolved_agent_model_turn_model
 from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
@@ -44,11 +44,12 @@ from grafy_api.bootstrap.resources import AppResources
 from grafy_api.bootstrap.single_owner import ApiOwnerLease
 from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_api.bootstrap.workbench import ComputationLimits, build_workbench_components
-from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.catalog.packs import CatalogPolicy
+from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.feedback.service import FeedbackService
 from grafy_api.features.node_fields.service import NodeFieldOptionsService
 from grafy_api.features.node_secrets.service import NodeSecretService
+from grafy_api.features.uploads.contracts import UploadServiceConfig
 from grafy_api.ports.oidc import OidcFactory
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
@@ -61,7 +62,6 @@ from grafy_api.runs.service import RunService
 from grafy_api.shared.app_state import AppIdentity
 from grafy_api.shared.auth_boundary import AuthBoundary
 from grafy_api.shared.settings import Settings
-from grafy_api.features.uploads.contracts import UploadServiceConfig
 
 logger = logging.getLogger(__name__)
 

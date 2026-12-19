@@ -31,7 +31,6 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.domain.runs import RunTarget
 from grafy_core.egress import EgressRejectedError
-from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
 from grafy_core.nodes import NodeExecutionContext
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -53,6 +52,7 @@ from grafy_testkit.api.node_secrets import (
     secret_registry,
 )
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, ActorSwitcher
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import SecretStr
 
 EDITOR = UUID(int=2)
