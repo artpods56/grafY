@@ -20,7 +20,7 @@ from grafy_api.features.library.router import router as library_router
 from grafy_api.features.node_fields.router import router as node_fields_router
 from grafy_api.features.node_secrets.router import router as node_secrets_router
 from grafy_api.v1.routes.projects.renders import router as renders_router
-from grafy_api.v1.routes.projects.reviews import router as reviews_router
+from grafy_api.features.reviews.router import router as reviews_router
 from grafy_api.features.view_sessions.router import router as view_sessions_router
 from grafy_api.features.projects.router import browser_router as project_browser_router
 from grafy_api.features.projects.router import folder_router as project_folders_router

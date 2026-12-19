@@ -7,9 +7,14 @@ from the realtime View sessions so a Review UI can reopen the exact
 View/panes/selection/filters/viewports/candidates the proposal was made in.
 """
 
-from typing import Annotated, Any, Literal, Self
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Any, Literal, Protocol, Self
 from uuid import UUID
 
+from grafy_core.application.collaboration import CommandSubmission
+from grafy_core.artifacts import ArtifactObject, JsonObject
+from grafy_core.domain.collaboration import InGraphCommand
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from grafy_api.features.view_sessions.contracts import ViewSessionPane
@@ -192,37 +197,41 @@ class ProposeReviewDecisionsResponse(ReviewModel):
     counts: ReviewQueueCountsResponse
 
 
-class ReviewHandbackRequest(ReviewModel):
-    """Hand one record back. The key is a body field so a slash stays one record."""
-
-    record_key: str = Field(min_length=1, max_length=255)
-    note: str = Field(min_length=1, max_length=4000)
-
-
 class ReviewHandbackResponse(ReviewModel):
     decisions_artifact_id: UUID
     content_hash: str
     decision: ReviewDecisionRecord
 
 
-__all__ = [
-    "DECISION_STATUSES",
-    "DecisionStatus",
-    "EvidenceSource",
-    "EvidenceSourceRegion",
-    "InspectionContext",
-    "ProposalEvidence",
-    "ProposeReviewDecisionsRequest",
-    "ProposeReviewDecisionsResponse",
-    "ReviewDecisionChange",
-    "ReviewDecisionRecord",
-    "ReviewDecisionsResponse",
-    "ReviewEvidenceHashes",
-    "ReviewHandbackRequest",
-    "ReviewHandbackResponse",
-    "ReviewModel",
-    "ReviewProposalItem",
-    "ReviewQueueCountsResponse",
-    "SubmitReviewDecisionsRequest",
-    "SubmitReviewDecisionsResponse",
-]
+@dataclass(frozen=True, slots=True)
+class AcceptedReviewWrite[ResponseT]:
+    """A committed review write plus the batch peers still have to hear about."""
+
+    response: ResponseT
+    commands: tuple[InGraphCommand, ...]
+    submission: CommandSubmission
+
+
+class ArtifactTableReader(Protocol):
+    """The workspace-scoped table lookup needed by Review."""
+
+    async def get(
+        self, workspace_id: UUID, artifact_id: UUID
+    ) -> ArtifactObject | None: ...
+
+
+class ArtifactAuthoring(Protocol):
+    """Append the next table to the immutable decisions chain."""
+
+    async def create(
+        self,
+        workspace_id: UUID,
+        *,
+        artifact_type: str,
+        schema_version: int,
+        payload: JsonObject,
+        author_id: UUID,
+        authored_by: Literal["user", "agent"],
+        derived_from_artifact_id: UUID | None,
+        title: str,
+    ) -> tuple[ArtifactObject, datetime]: ...

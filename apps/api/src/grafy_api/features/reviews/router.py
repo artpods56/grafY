@@ -14,21 +14,18 @@ handback routes require ``edit_project``. All three also check ``view_project``
 and ``view_artifacts``. The
 domain rules — the human authority guard, the immutable artifact chain behind
 the ``decisions`` origin, the captured inspection context — live in
-:mod:`grafy_api.reviews`, which is HTTP-free; this module only translates its
-errors and publishes the write afterwards.
+the Review handlers. The router translates their errors and publishes the
+accepted write afterwards.
 """
 
 import logging
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
-
 from grafy_core.domain.collaboration import CommandReceiptOutcome
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.shared.app_state import get_resources
-from grafy_api.shared.display_names import member_display_names
 from grafy_api.realtime.hub import AgentActivity
 from grafy_api.realtime.protocol import PresenceActivityKind
 from grafy_api.realtime.publish import (
@@ -36,26 +33,30 @@ from grafy_api.realtime.publish import (
     publish_accepted_command,
     rederive_instances,
 )
-from grafy_api.reviews.models import (
-    ProposeReviewDecisionsRequest,
-    ProposeReviewDecisionsResponse,
-    ReviewDecisionsResponse,
-    ReviewHandbackRequest,
-    ReviewHandbackResponse,
-    SubmitReviewDecisionsRequest,
-    SubmitReviewDecisionsResponse,
-)
-from grafy_api.reviews.service import AcceptedReviewWrite, ReviewError
+from grafy_api.shared.app_state import get_resources
 from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
 )
-from grafy_api.v1.routes.projects.dependencies import (
+from grafy_api.shared.display_names import member_display_names
+
+from .contracts import (
+    AcceptedReviewWrite,
+    ProposeReviewDecisionsRequest,
+    ProposeReviewDecisionsResponse,
+    ReviewDecisionsResponse,
+    ReviewHandbackResponse,
+    SubmitReviewDecisionsRequest,
+    SubmitReviewDecisionsResponse,
+)
+from .dependencies import (
     CollaborationDependency,
     ProjectRoomHubDependency,
     ReviewServiceDependency,
+    RunServiceDependency,
 )
-from grafy_api.v1.routes.runs.dependencies import RunServiceDependency
+from .errors import ReviewError
+from .schemas import ReviewHandbackRequest, StatusFilter
 
 logger = logging.getLogger(__name__)
 
@@ -82,18 +83,6 @@ EditAccess = Annotated[
 SubmitDecisionsAccess = Annotated[
     WorkspaceAccess,
     require_workspace_capability_dependency(WorkspaceCapability.SUBMIT_DECISIONS),
-]
-
-type StatusFilter = Literal[
-    "pending",
-    "proposed",
-    "handback",
-    "verified",
-    "rejected",
-    "approved",
-    "picked",
-    "manual_pin",
-    "edited",
 ]
 
 

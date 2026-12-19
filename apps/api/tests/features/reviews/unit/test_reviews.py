@@ -34,8 +34,8 @@ from grafy_api.features.projects.schemas import (
     SubmitProjectCommandRequest,
 )
 from grafy_api.shared.auth_dependencies import workspace_actor
-from grafy_api.reviews.models import ProposalEvidence
-from grafy_api.reviews.service import view_version
+from grafy_api.features.reviews.contracts import ProposalEvidence
+from grafy_api.features.reviews._engine.inspection import view_version
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.shared.settings import Settings
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
