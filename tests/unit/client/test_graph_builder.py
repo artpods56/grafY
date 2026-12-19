@@ -664,3 +664,54 @@ def test_cards_refuse_unknown_outputs_and_self_bindings() -> None:
             graph.add(CollectNode, NoConfig()).input("items"),
             graph.add_output_card(text.output("text")),
         )
+
+
+def test_typed_review_builder_matches_the_served_catalog() -> None:
+    from grafy_api.catalog import CatalogSnapshot
+    from grafy_api.catalog_packs import CatalogPolicy
+    from grafy_api.services.families import build_application_registry
+    from grafy_api.v1.routes.catalog.models import NodeRegistryResponse
+    from grafy_plugin_map_toponyms.place_matching import (
+        MatchPlacesConfig,
+        MatchPlacesNode,
+    )
+    from grafy_shared.config.catalog import CatalogOverrides
+    from grafy_workbench.table.decisions import (
+        ApplyTableDecisionsConfig,
+        ApplyTableDecisionsNode,
+    )
+
+    registry = build_application_registry()
+    policy = CatalogPolicy(registry, CatalogOverrides())
+    response = NodeRegistryResponse.from_snapshot(
+        CatalogSnapshot.from_registry(registry),
+        policy,
+        frozenset(pack.definition.slug for pack in policy.packs),
+    )
+    catalog = NodeCatalog.model_validate_json(response.model_dump_json())
+    match = next(
+        node for node in catalog.nodes if node.operator_id == "table.match_places"
+    )
+    hints = next(port for port in match.outputs if port.name == "matched").review
+    assert hints is not None and hints.candidate_port == "alternatives"
+    graph = GraphBuilder(catalog)
+    producer = graph.add(
+        MatchPlacesNode,
+        MatchPlacesConfig(reference_key_column="seat", candidate_key_column="place"),
+    )
+    review = graph.add(
+        ApplyTableDecisionsNode,
+        ApplyTableDecisionsConfig(
+            key_column=hints.key_column,
+            ignored_item_columns=list(hints.ignored_item_columns),
+            ignored_candidate_columns=list(hints.ignored_candidate_columns),
+        ),
+    )
+    graph.connect(producer.output("matched"), review.input("items"))
+    graph.connect(producer.output(hints.candidate_port), review.input("candidates"))
+    document = graph.build(require_complete=False)
+    assert document.nodes[0].config_dict()["reference_key_column"] == "seat"
+    assert document.nodes[1].config_dict()["ignored_candidate_columns"] == [
+        "match_id",
+        "shared_match_count",
+    ]

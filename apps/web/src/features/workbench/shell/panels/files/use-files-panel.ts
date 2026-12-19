@@ -12,12 +12,16 @@ import {
   type PlacedLibraryItem,
   type SavedGraphOrigin,
 } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 import {
   cardArtifactRefs,
   type ArtifactCardValue,
 } from "../../../artifacts/artifact-card";
-import type { ArtifactViewerNode } from "../../../artifacts/artifact-viewer";
+import type {
+  ArtifactViewerEdge,
+  ArtifactViewerNode,
+} from "../../../artifacts/artifact-viewer";
 import {
   libraryFileDisplayName,
   libraryTypeTitles,
@@ -36,6 +40,7 @@ import {
   type FilesLibraryFacts,
   type FilesOrigin,
   type FilesStepState,
+  type OutputCard,
   type ProjectFilesInput,
 } from "./project-files-model";
 
@@ -50,6 +55,8 @@ export interface FilesPanelInput {
   readonly openNodes: readonly WorkflowNode[];
   readonly openOrigins: readonly SavedGraphOrigin[];
   readonly openCards: readonly ArtifactViewerNode[];
+  readonly openLinks: readonly ArtifactViewerEdge[];
+  readonly onNameResult?: FilesPanelContext["onNameResult"];
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly statesLoaded: boolean;
   readonly itemsOf: (
@@ -145,24 +152,49 @@ function cardsOf(
   cards: readonly {
     readonly id: string;
     readonly value: ArtifactCardValue | null | undefined;
+    readonly title: string | null | undefined;
   }[],
-): FilesCard[] {
-  return cards
-    .filter((card) => card.value)
-    .map((card) => ({
-      id: card.id,
-      artifactIds: refIds(card.value),
-      artifactType: refType(card.value),
-      isList: Boolean(card.value && "item_refs" in card.value),
-    }));
+  links: readonly {
+    readonly source: string;
+    readonly target: string;
+    readonly port: string | undefined;
+  }[],
+  outputsByNode: ReadonlyMap<
+    string,
+    | readonly { readonly name: string; readonly title?: string | null }[]
+    | undefined
+  >,
+) {
+  const sources: FilesCard[] = [];
+  const outputCards: OutputCard[] = [];
+  const byTarget = new Map(links.map((link) => [link.target, link]));
+  for (const card of cards) {
+    if (card.value) {
+      sources.push({
+        id: card.id,
+        artifactIds: refIds(card.value),
+        artifactType: refType(card.value),
+        isList: "item_refs" in card.value,
+      });
+      continue;
+    }
+    const link = byTarget.get(card.id);
+    if (!link?.port || !outputsByNode.has(link.source)) continue;
+    const port = outputsByNode
+      .get(link.source)
+      ?.find((output) => output.name === link.port);
+    outputCards.push({
+      cardId: card.id,
+      nodeId: link.source,
+      portTitle: port?.title ?? link.port,
+      title: card.title ?? null,
+    });
+  }
+  return { cards: sources, outputCards };
 }
 
-/**
- * The Files panel's context (§9.1): the inputs of *In this project* from the
- * head document (the open Graph from the canvas itself), the Library tree for
- * names, and each Graph's instance states (the room's for the open Graph, one
- * instance list per other Graph); plus the row actions bound to the shell.
- */
+/** The open canvas can be ahead of its saved definition. Other definitions
+ * come from the project head, with one instance list per definition. */
 export type FilesPanelController = FilesPanelContext & {
   /** Records a cross-graph reveal target and switches to its Graph. */
   readonly revealCrossGraphUse: (
@@ -179,6 +211,7 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     openNodes,
     openOrigins,
     openCards,
+    openLinks,
     instanceStates,
     statesLoaded,
     itemsOf,
@@ -242,11 +275,9 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     );
   }, [items, library.data?.folders, typeTitles]);
 
-  const operatorTitles = React.useMemo(
+  const operatorSpecs = React.useMemo(
     () =>
-      new Map(
-        (registry?.nodes ?? []).map((spec) => [spec.operator_id, spec.title]),
-      ),
+      new Map((registry?.nodes ?? []).map((spec) => [spec.operator_id, spec])),
     [registry],
   );
   const graphNames = React.useMemo(
@@ -280,16 +311,29 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
           document.nodes.map((node) => [
             node.id,
             node.kind === "call"
-              ? (graphNames.get(node.operator_id) ?? node.operator_id)
-              : (operatorTitles.get(node.operator_id) ?? node.operator_id),
+              ? (graphNames.get(node.operator_id) ?? t("runs.what.unknown"))
+              : (operatorSpecs.get(node.operator_id)?.title ??
+                t("runs.what.unknown")),
           ]),
         ),
         origins: originsOf(document.origins),
-        cards: cardsOf(
+        ...cardsOf(
           (document.presentation?.viewers ?? []).map((viewer) => ({
             id: viewer.id,
             value: viewer.artifact_ref,
+            title: viewer.title,
           })),
+          (document.presentation?.links ?? []).map((link) => ({
+            source: link.source_node_id,
+            target: link.target_viewer_id,
+            port: link.source_port_name,
+          })),
+          new Map(
+            document.nodes.map((node) => [
+              node.id,
+              operatorSpecs.get(node.operator_id)?.outputs,
+            ]),
+          ),
         ),
         states: others.data?.[graph.id] ?? null,
       });
@@ -308,11 +352,18 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
           ]),
         ),
         origins: originsOf(openOrigins),
-        cards: cardsOf(
+        ...cardsOf(
           openCards.map((card) => ({
             id: card.id,
             value: card.data.artifactRef,
+            title: card.data.title,
           })),
+          openLinks.map((edge) => ({
+            source: edge.source,
+            target: edge.target,
+            port: edge.data?.sourcePortName,
+          })),
+          new Map(openNodes.map((node) => [node.id, node.data.spec.outputs])),
         ),
         states: openStates,
         itemsOf,
@@ -325,10 +376,11 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     itemsOf,
     openCards,
     openGraphId,
+    openLinks,
     openNodes,
     openOrigins,
     openStates,
-    operatorTitles,
+    operatorSpecs,
     others.data,
   ]);
 
@@ -421,6 +473,7 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
     uploading: input.uploading,
     offline: input.offline,
     onShowUse: showUse,
+    onNameResult: input.canEdit ? input.onNameResult : undefined,
     revealCrossGraphUse,
     onShowUses: (artifactId) => {
       const [first] = model.uses.get(artifactId) ?? [];

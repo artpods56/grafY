@@ -196,9 +196,7 @@ async def get_related_artifact_lineage(
         raise HTTPException(status_code=404, detail="Artifact not found")
     return RelatedLineageResponse(
         artifact_id=body.artifact_id,
-        related=[
-            RelatedLineageArtifactResponse.from_entry(entry) for entry in related
-        ],
+        related=[RelatedLineageArtifactResponse.from_entry(entry) for entry in related],
     )
 
 
@@ -561,7 +559,12 @@ async def get_table_artifact_schema(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return TableSchemaResponse(
         columns=[
-            TableColumnResponse(id=col.id, title=col.title, value_type=col.value_type)
+            TableColumnResponse(
+                id=col.id,
+                title=col.title,
+                value_type=col.value_type,
+                identity_hint=col.identity_hint,
+            )
             for col in page.columns
         ],
         total_rows=page.total_rows,

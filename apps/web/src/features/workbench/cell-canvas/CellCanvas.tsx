@@ -78,7 +78,8 @@ import {
   type OpenSpreadSnapshot,
   type StackTuckJoin,
 } from "./cell-canvas-interaction-reducer";
-import { isAnnotationCard } from "./section-containment";
+import { isAnnotationCard, isSectionCard } from "./section-containment";
+import { frameAroundMembers } from "./section-frames";
 import { cardPreviewMode } from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
@@ -870,8 +871,7 @@ export function CellCanvas({
       effect: CellCanvasInteractionEffect,
       dispatchAction: React.Dispatch<CellCanvasInteractionAction>,
     ) => {
-      // A card is wholly inside a section or wholly outside it: after a move or
-      // a resize, any section it now hangs over grows around it.
+      // Only legacy sections can require an extra move or resize.
       const growSectionsAround = (change: CellLayoutChange) => {
         const fit = planSectionFit(
           graphRef.current.cards,
@@ -1231,15 +1231,22 @@ export function CellCanvas({
 
   const { underCardsAnnotations, foregroundCards } = React.useMemo(() => {
     const frames: CellCardModel[] = [];
+    const notes: CellCardModel[] = [];
     const foreground: CellCardModel[] = [];
     for (const card of effectiveGraph.cards) {
-      if (isAnnotationCard(card.id, surfaceById)) {
+      if (isSectionCard(card.id, surfaceById)) {
         frames.push(card);
+      } else if (isAnnotationCard(card.id, surfaceById)) {
+        notes.push(card);
       } else {
         foreground.push(card);
       }
     }
-    return { underCardsAnnotations: frames, foregroundCards: foreground };
+    // A frame created around an existing note must leave it clickable.
+    return {
+      underCardsAnnotations: [...frames, ...notes],
+      foregroundCards: foreground,
+    };
   }, [effectiveGraph.cards, surfaceById]);
 
   const docking = React.useMemo(
@@ -2394,22 +2401,35 @@ export function CellCanvas({
       />
     ) : null;
 
+  const offsetOf = (card: CellCardModel) => {
+    if (movingCardIds.has(card.id)) return dragFrame?.visualOffset;
+    const remotePosition = remoteCardPositions.get(card.id);
+    if (!remotePosition) return undefined;
+    return {
+      x: remotePosition.x - card.col * CELL_SIZE,
+      y: remotePosition.y - card.row * CELL_SIZE,
+    };
+  };
+
+  // Stretch the visible frame during a member drag or resize, without
+  // changing the hit-test grid or relaying out pipes on every animation frame.
+  const memberRect = (id: string) => {
+    const member = index.cardsById.get(id);
+    if (!member || isSectionCard(id, surfaceById)) return undefined;
+    const offset = offsetOf(member);
+    if (!offset) return member;
+    return {
+      ...member,
+      col: member.col + offset.x / CELL_SIZE,
+      row: member.row + offset.y / CELL_SIZE,
+    };
+  };
+
   /** One card on the canvas. */
   const renderCard = (card: CellCardModel) => {
     const focused = false;
     const isMoving = !focused && movingCardIds.has(card.id);
-    const remotePosition = focused
-      ? undefined
-      : remoteCardPositions.get(card.id);
-    let visualOffset = dragFrame?.visualOffset;
-    if (!isMoving) {
-      visualOffset = remotePosition
-        ? {
-            x: remotePosition.x - card.col * CELL_SIZE,
-            y: remotePosition.y - card.row * CELL_SIZE,
-          }
-        : undefined;
-    }
+    const visualOffset = offsetOf(card);
     const isSelected = selection.cardIds.has(card.id);
     const previewMode = cardPreviewMode(
       card,
@@ -2591,6 +2611,17 @@ export function CellCanvas({
           <CellAnnotationCard
             key={card.id}
             {...baseProps}
+            card={
+              surface.memberIds?.length &&
+              !visualOffset &&
+              (dragFrame || resizePreview || remoteCardPositions.size > 0)
+                ? frameAroundMembers(
+                    resolvedCard,
+                    surface.memberIds,
+                    memberRect,
+                  )
+                : resolvedCard
+            }
             surface={surface}
             onColorChange={editable ? onAnnotationColorChange : undefined}
             onTextChange={editable ? onAnnotationTextChange : undefined}

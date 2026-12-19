@@ -23,7 +23,7 @@ import type {
   CellCardSurfaceData,
 } from "./cell-contracts";
 import type { CellGraph } from "./cell-model";
-import { withSectionResizeFloors } from "./section-resize-floors";
+import { withSectionFrames } from "./section-frames";
 import {
   buildAgentCardsAndSurfaces,
   buildAnnotationCardsAndSurfaces,
@@ -132,20 +132,20 @@ export function cellGraphFromAuthoredDocument(
     presentation?.annotations ?? [],
   );
 
-  const surfaces = new Map([
+  const surfaceById = Object.fromEntries([
     ...operators.surfaces,
     ...agents.surfaces,
     ...artifacts.surfaces,
     ...annotations.surfaces,
   ]);
-  const cards = withSectionResizeFloors(
+  const cards = withSectionFrames(
     [
       ...operators.cards,
       ...agents.cards,
       ...artifacts.cards,
       ...annotations.cards,
     ],
-    Object.fromEntries(surfaces),
+    surfaceById,
   );
 
   return {
@@ -163,7 +163,7 @@ export function cellGraphFromAuthoredDocument(
         },
       ),
     },
-    surfaceById: Object.fromEntries(surfaces),
+    surfaceById,
   };
 }
 

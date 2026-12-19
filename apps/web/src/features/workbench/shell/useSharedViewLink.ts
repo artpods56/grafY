@@ -7,8 +7,16 @@ import { t } from "@/lib/i18n";
 
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import {
+  projectViewEntries,
+  resolveProjectView,
+  type ProjectViewMode,
+  type ProjectViewTarget,
+} from "./project-views";
+import type { SavedPresentationView } from "./stage/stage-views-adapter";
+import {
   nextSharedViewStep,
   parseSharedView,
+  savedProjectViewHref,
   sharedViewHref,
   type SharedView,
   type SharedViewStep,
@@ -22,6 +30,11 @@ interface SharedViewLinkOptions {
   readonly projectId: string | null;
   readonly projectHead: CollaborativeHead | null;
   readonly openGraphId: string | null;
+  readonly savedViews: readonly SavedPresentationView[];
+  readonly canSwitchGraph: boolean;
+  readonly requestedGraphId: string | null;
+  readonly requestedViewId: string | null;
+  readonly useMode: boolean;
   /** A Graph is being fetched; its arrival refits the camera. */
   readonly loading: boolean;
   readonly openGraph: (graphId: string) => void;
@@ -40,24 +53,26 @@ interface SharedViewLinkOptions {
 }
 
 /**
- * Opens the Graph and camera a shared link names, keeps `?graph=` in the
- * address bar true to the Graph on screen, and copies a link to the current
- * view. The address is rewritten in place, never pushed: switching Graphs
- * inside a Project is not a step in browser history.
+ * Camera links are consumed once. Saved View links can change within a
+ * mounted Project through guarded navigation or the browser's Back button.
  */
 export function useSharedViewLink({
   canvas,
   projectId,
   projectHead,
   openGraphId,
+  savedViews,
+  canSwitchGraph,
+  requestedGraphId,
+  requestedViewId,
+  useMode,
   loading,
   openGraph,
   workspaceName,
   onManualCopy,
   notify,
-}: SharedViewLinkOptions): { copyViewLink: (() => void) | null } {
-  // The link is read once: the Workbench outlives moves between Projects, and
-  // only the Project it was opened on is the one the link names.
+}: SharedViewLinkOptions) {
+  const hasSavedViewRoute = requestedViewId !== null || useMode;
   const [arrival] = React.useState(() => ({
     projectId,
     view:
@@ -65,8 +80,7 @@ export function useSharedViewLink({
         ? NO_VIEW
         : parseSharedView(new URLSearchParams(window.location.search)),
   }));
-  // Set only from a frame callback, once the camera has landed.
-  const [looked, setLooked] = React.useState(false);
+  const [arrived, setArrived] = React.useState(hasSavedViewRoute);
   const openRequestedRef = React.useRef<string | null>(null);
   const missingReportedRef = React.useRef(false);
 
@@ -79,9 +93,50 @@ export function useSharedViewLink({
         : null,
     [headIsThisProject, projectHead],
   );
+  const projectViews = React.useMemo(
+    () =>
+      headIsThisProject
+        ? projectViewEntries(
+            projectHead.document.graphs,
+            openGraphId,
+            savedViews,
+          )
+        : [],
+    [headIsThisProject, projectHead, openGraphId, savedViews],
+  );
+  const { viewStatus, viewTarget } = resolveProjectView({
+    projectViews: headIsThisProject ? projectViews : null,
+    requestedGraphId,
+    requestedViewId,
+    useMode,
+    loading,
+    openGraphId,
+  });
+  const request = JSON.stringify([
+    projectId,
+    requestedGraphId,
+    requestedViewId,
+    useMode,
+  ]);
+  const handledView = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (viewStatus !== "pending") {
+      handledView.current = viewStatus === "ready" ? request : null;
+      return;
+    }
+    if (
+      !viewTarget ||
+      !openGraphId ||
+      !canSwitchGraph ||
+      handledView.current === request
+    )
+      return;
+    handledView.current = request;
+    openGraph(viewTarget.graphId);
+  }, [canSwitchGraph, openGraph, openGraphId, request, viewStatus, viewTarget]);
 
   const step: SharedViewStep =
-    looked || projectId !== arrival.projectId
+    arrived || hasSavedViewRoute || projectId !== arrival.projectId
       ? DONE
       : nextSharedViewStep(arrival.view, {
           openGraphId,
@@ -89,9 +144,18 @@ export function useSharedViewLink({
           loading,
         });
   const settled = step.kind === "done";
+  // A graph-only link is consumed as soon as its definition is on screen.
+  // A later manual switch must never send the person back to the arrival URL.
+  if (
+    !arrived &&
+    (hasSavedViewRoute ||
+      (settled && arrival.view.graphId === openGraphId && openGraphId !== null))
+  ) {
+    setArrived(true);
+  }
   const missingGraph =
     settled &&
-    !looked &&
+    !arrived &&
     projectId === arrival.projectId &&
     arrival.view.graphId !== null &&
     projectGraphIds !== null &&
@@ -110,7 +174,7 @@ export function useSharedViewLink({
     // After the refit a Graph's arrival schedules, which runs first.
     const frame = window.requestAnimationFrame(() => {
       canvas.viewAt(camera.x, camera.y, camera.zoom);
-      setLooked(true);
+      setArrived(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [camera, canvas]);
@@ -127,34 +191,70 @@ export function useSharedViewLink({
 
   React.useEffect(() => {
     if (!settled || openGraphId === null) return;
+    // Resolving against another definition or reporting an invalid link must
+    // never rewrite its owner to the initially open canvas.
+    if (viewStatus !== "none" && viewStatus !== "ready") return;
     if (!projectGraphIds?.includes(openGraphId)) return;
     const href = sharedViewHref(window.location.href, openGraphId, null);
     if (href === window.location.href) return;
     window.history.replaceState(null, "", href);
-  }, [openGraphId, projectGraphIds, settled]);
+  }, [openGraphId, projectGraphIds, settled, viewStatus]);
 
+  const projectViewHref = React.useCallback(
+    (target: ProjectViewTarget, mode: ProjectViewMode) =>
+      savedProjectViewHref(window.location.href, target, mode),
+    [],
+  );
+  const copyLink = React.useCallback(
+    (href: string) => {
+      // A plain-HTTP LAN origin has no async clipboard; hand the link over instead.
+      if (!navigator.clipboard) {
+        onManualCopy(href);
+        return;
+      }
+      navigator.clipboard.writeText(href).then(
+        () =>
+          notify({
+            title: t("project.link.copied", { workspace: workspaceName }),
+            type: "success",
+          }),
+        () => onManualCopy(href),
+      );
+    },
+    [notify, onManualCopy, workspaceName],
+  );
+  const copyUseLink = React.useCallback(
+    (target: ProjectViewTarget) => copyLink(projectViewHref(target, "use")),
+    [copyLink, projectViewHref],
+  );
   const copyViewLink = React.useCallback(() => {
-    if (canvas === null || openGraphId === null) return;
-    const href = sharedViewHref(
-      window.location.href,
-      openGraphId,
-      canvas.viewCenter(),
-    );
-    // A plain-HTTP LAN origin has no async clipboard; hand the link over instead.
-    if (!navigator.clipboard) {
-      onManualCopy(href);
+    if (viewTarget && viewStatus === "ready") {
+      copyUseLink(viewTarget);
       return;
     }
-    navigator.clipboard.writeText(href).then(
-      () =>
-        notify({
-          title: t("project.link.copied", { workspace: workspaceName }),
-          type: "success",
-        }),
-      () => onManualCopy(href),
+    if (!canvas || openGraphId === null || hasSavedViewRoute) return;
+    copyLink(
+      sharedViewHref(window.location.href, openGraphId, canvas.viewCenter()),
     );
-  }, [canvas, notify, onManualCopy, openGraphId, workspaceName]);
-
-  const canCopy = canvas !== null && projectId !== null && openGraphId !== null;
-  return { copyViewLink: canCopy ? copyViewLink : null };
+  }, [
+    canvas,
+    copyLink,
+    copyUseLink,
+    hasSavedViewRoute,
+    openGraphId,
+    viewStatus,
+    viewTarget,
+  ]);
+  const canCopy =
+    projectId !== null &&
+    openGraphId !== null &&
+    (hasSavedViewRoute ? viewStatus === "ready" : canvas !== null);
+  return {
+    projectViews,
+    viewTarget,
+    viewStatus,
+    copyUseLink,
+    projectViewHref,
+    copyViewLink: canCopy ? copyViewLink : null,
+  };
 }

@@ -45,6 +45,10 @@ import type { RoomInstanceState } from "../../collaboration";
 import type { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncReducer";
 import { DialogBoundary } from "../dialogs/DialogBoundary";
 import { layoutStyles } from "../layout/layout.styles";
+import type { ProjectViewStatus } from "../project-views";
+import { useStageMode } from "./stage-mode";
+import { hasNewerSources } from "./view-source-freshness";
+import { NewSourceDataNotice, ViewUnavailable } from "./UseViewFrame";
 import { noticeTone } from "../notices/notice-model";
 import type { WorkbenchToastManager } from "../notices/NoticeHost";
 import { usePresenceFollow } from "../presence/usePresenceFollow";
@@ -123,6 +127,9 @@ const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 const NO_ARTIFACT_TYPES: NonNullable<NodeRegistry["artifact_types"]> = [];
 
 export interface StageSessionOwnerProps {
+  readonly requestedViewGraphId: string | null;
+  readonly viewStatus: ProjectViewStatus;
+  readonly canSubmitDecisions: boolean;
   readonly store: StageChromeStore;
   readonly workspaceId: string;
   readonly projectId: string | null;
@@ -183,7 +190,6 @@ export interface StageSessionOwnerProps {
   readonly canRunSavedGraph: boolean;
   readonly running: boolean;
   readonly currentUserId: string | null;
-  readonly actorName: string | null;
   readonly credentials: readonly Credential[];
   readonly nodeSecretStatuses: Readonly<
     Record<string, WorkflowNodeSecretStatuses>
@@ -241,7 +247,11 @@ export interface StageSessionOwnerProps {
 export const StageSessionOwner = React.memo(function StageSessionOwner(
   props: StageSessionOwnerProps,
 ) {
+  const useMode = useStageMode() === "use";
   const {
+    requestedViewGraphId,
+    viewStatus,
+    canSubmitDecisions,
     store,
     workspaceId,
     projectId,
@@ -288,7 +298,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     canRunSavedGraph,
     running,
     currentUserId,
-    actorName,
     credentials,
     nodeSecretStatuses,
     itemsOf,
@@ -347,13 +356,17 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   >((transition) => guardStageUrlChangeRef.current(transition), []);
 
   const stageSession = useStageSession({
+    graphId: openGraphId,
     projectGraphs,
     knownNodeIds,
     knownCardIds,
-    graphReady: documentLoaded,
+    graphReady: documentLoaded && viewStatus !== "pending",
     resolveLegacyFocusKind,
     onMissingTarget: onMissingStageTarget,
-    savedViews,
+    savedViews:
+      viewStatus === "ambiguous" || viewStatus === "missing"
+        ? undefined
+        : savedViews,
     onSavedViewOpened,
     guardUrlChange: guardStageUrlChange,
   });
@@ -413,8 +426,13 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     const previous = reviewGraphRef.current;
     reviewGraphRef.current = openGraphId;
     // The open Graph arriving on load is not a switch: a reloaded view stays.
-    if (previous !== null) dismissStage();
-  }, [dismissStage, openGraphId]);
+    if (
+      previous !== null &&
+      viewStatus !== "pending" &&
+      requestedViewGraphId !== openGraphId
+    )
+      dismissStage();
+  }, [dismissStage, openGraphId, requestedViewGraphId, viewStatus]);
 
   const {
     setReviewIndex,
@@ -723,7 +741,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       closeReview();
       showStep(nodeId);
     },
-    initialEdit: reviewEdit,
+    initialEdit: !useMode && reviewEdit,
     onInitialEditDone: () => setReviewEdit(false),
     canCheck: canEditProject,
     corrections: {
@@ -1328,22 +1346,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     [decisionDownstream],
   );
 
-  const openGraphIdRef = React.useRef(openGraphId);
-  React.useLayoutEffect(() => {
-    openGraphIdRef.current = openGraphId;
-  });
-  const commitDecisionCommands = React.useCallback(
-    (commands: Parameters<typeof commitAuthoringCommands>[0]) => {
-      if (openGraphIdRef.current !== openGraphId) {
-        return Promise.reject(
-          new Error("Graph changed before decisions could be saved."),
-        );
-      }
-      return commitAuthoringCommands(commands);
-    },
-    [commitAuthoringCommands, openGraphId],
-  );
-
   const decisionRefresh = useDecisionRefresh({
     projectId,
     graphId: openGraphId,
@@ -1405,6 +1407,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     newBlankView,
   } = useSavedViews({
     stageView,
+    artifactViewers,
     savedViews,
     paneModes,
     stageOptions,
@@ -1424,6 +1427,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           closeReview();
           return;
         case "openGraph":
+          dismissStage();
           openProjectGraph(intent.graphId);
           return;
         case "openGraphInCanvas":
@@ -1443,9 +1447,11 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           removeProjectGraph(intent.graphId);
           return;
         case "openCall":
+          dismissStage();
           openCall(intent.nodeId, intent.calleeGraphId);
           return;
         case "backFromCall":
+          dismissStage();
           backFromCall();
           return;
         case "navigate":
@@ -1602,9 +1608,13 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           itemsArtifactRef={decisionQueueInputs.itemsArtifactRef}
           candidatesArtifactRef={decisionQueueInputs.candidatesArtifactRef}
           decisionsOrigin={decisionQueueInputs.decisionsOrigin}
-          canEdit={canEditProject && localAuthoringEnabled}
-          actorName={actorName}
-          commitCommands={commitDecisionCommands}
+          useMode={useMode}
+          canEdit={Boolean(
+            projectId &&
+            openGraphId &&
+            canSubmitDecisions &&
+            (useMode || (canEditProject && localAuthoringEnabled)),
+          )}
           options={stageOptions}
           onBack={leaveReview}
           onShowOnCanvas={() =>
@@ -1620,15 +1630,10 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           canAutoUpdateDownstream={Boolean(
             canStartRun && !running && decisionDownstream?.allCheap,
           )}
-          onSaved={(artifactRef, commit) => {
-            const savedGraphId =
-              commit?.kind === "confirmed"
-                ? commit.graphId
-                : commit?.kind === "local"
-                  ? (commit.graphId ?? openGraphId)
-                  : openGraphId;
+          onSaved={(receipt) => {
+            if (useMode || !openGraphId || !projectId) return;
             recordSavedFreshness(
-              savedGraphId,
+              openGraphId,
               "decisions",
               decisionDownstream?.closureIds ?? [decisionQueueNodeId],
             );
@@ -1636,9 +1641,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
               decisionRefresh.onCommitConfirmed({
                 projectId,
                 nodeId: decisionQueueNodeId,
-                artifactId: artifactRef.artifact_id,
+                graphId: openGraphId,
                 targets: decisionDownstream.leafTargetIds,
-                commit,
+                receipt,
               });
             }
           }}
@@ -1754,14 +1759,30 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   return (
     <>
+      {useMode &&
+        stageView &&
+        hasNewerSources(
+          stageView,
+          edges,
+          artifactViewers.edges,
+          runStates,
+          savedStale,
+        ) && <NewSourceDataNotice />}
       {stageReview ? (
-        <div data-review-region="" {...stylex.props(layoutStyles.review)}>
+        <div
+          data-review-region=""
+          {...stylex.props(
+            useMode ? layoutStyles.reviewInUse : layoutStyles.review,
+          )}
+        >
           <StageBoundary onClose={closeReview}>
             <StageObservation.Provider value={viewFollow.observation}>
               {stageReview}
             </StageObservation.Provider>
           </StageBoundary>
         </div>
+      ) : useMode ? (
+        <ViewUnavailable />
       ) : null}
       <DialogBoundary
         name="unsaved decisions confirmation"

@@ -92,6 +92,7 @@ function makeHarness(
   ): UseSavedViewsInput => ({
     stageView,
     savedViews: state.views,
+    artifactViewers: state,
     paneModes: {},
     stageOptions: [] as PaneSourceOption[],
     canEditProject: true,
@@ -261,6 +262,64 @@ describe("useSavedViews", () => {
     });
     expect(harnessRefused.commitArtifactViewers).toHaveBeenCalledTimes(1);
     expect(harnessRefused.openSavedView).not.toHaveBeenCalled();
+  });
+
+  it("follows a named result on save and on update without flagging an unchanged layout", async () => {
+    const artifactViewers = {
+      nodes: [
+        {
+          id: "card-places",
+          position: { x: 10, y: 30 },
+          data: { title: "Named places", mode: "table", layout: null },
+        },
+      ],
+      edges: [
+        {
+          id: "feed",
+          source: "match",
+          target: "card-places",
+          data: { sourcePortName: "places" },
+        },
+      ],
+    };
+    const harness = makeHarness();
+    const rendered = await renderViews(harness, { artifactViewers });
+    await React.act(async () =>
+      rendered.result.current.saveNewView("Compare places"),
+    );
+    const saved = harness.state().views[0]!;
+    expect(saved.panes[0]?.source).toEqual({
+      kind: "card",
+      card_id: "card-places",
+    });
+    expect(harness.openSavedView).toHaveBeenCalledWith(saved);
+
+    const update = makeHarness([saved], outputView(saved.id));
+    const active = await renderViews(update, { artifactViewers });
+    expect(active.result.current.activeViewDirty).toBe(false);
+    await React.act(async () => active.result.current.updateActiveView());
+    expect(update.state().views).toEqual([saved]);
+    expect(update.openSavedView).toHaveBeenCalledWith(saved);
+  });
+
+  it("cannot change shared views through a read-only session", async () => {
+    const view = outputView("view-places");
+    const saved = savedOf(view, "Places");
+    const harness = makeHarness([saved], view);
+    const rendered = await renderViews(harness, { canEditProject: false });
+    expect(rendered.result.current.canEditViews).toBe(false);
+    await React.act(async () => {
+      const actions = rendered.result.current;
+      actions.saveNewView("Other");
+      actions.updateActiveView();
+      actions.renameView(saved.id, "Changed");
+      actions.duplicateView(saved.id);
+      actions.duplicateViewNow(saved.id);
+      actions.deleteView(saved.id);
+      actions.deleteViewNow(saved.id);
+    });
+    expect(harness.commitArtifactViewers).not.toHaveBeenCalled();
+    expect(harness.state().views).toEqual([saved]);
   });
 
   it("updates and resets only the active saved view", async () => {

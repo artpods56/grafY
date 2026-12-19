@@ -199,7 +199,7 @@ export function createGraphDraft(
       agents: document.agents.map(projectSavedGraphAgent),
       presentation: presentationForDocument(
         presentation ?? emptyPresentation(),
-        document.nodes,
+        document,
       ),
     },
   };
@@ -217,16 +217,14 @@ function emptyPresentation(): PresentationBody {
  * The canvas keeps its artifact cards in a slice of state separate from the authored
  * document, so a slice that fell behind the nodes would otherwise be sent as a body the
  * server has to refuse: a card link naming a deleted node, or card wiring whose viewer is
- * gone, is a 422 against a canvas the person can see does not contain it. Viewers and
- * annotations never name a node, so they survive untouched; only the references that can
- * dangle are reconciled here. The server validates the same invariant and stays the
- * authority; this only keeps a stale client from proving it.
+ * gone, is a 422 against a canvas the person can see does not contain it.
+ * Graph frames survive removal of their last member with an explicit empty list.
  */
 function presentationForDocument(
   presentation: PresentationBody,
-  nodes: readonly SavedGraphNode[],
+  document: AuthoredGraphDocument,
 ): PresentationBody {
-  const nodeIds = new Set(nodes.map((node) => node.id));
+  const nodeIds = new Set(document.nodes.map((node) => node.id));
   const viewerIds = new Set(presentation.viewers.map((viewer) => viewer.id));
   const links = presentation.links.filter(
     (link) =>
@@ -237,18 +235,46 @@ function presentationForDocument(
       viewerIds.has(binding.source_viewer_id) &&
       viewerIds.has(binding.target_viewer_id),
   );
-  const views = pruneSavedViews(presentation.views, {
-    node: (id) => !nodeIds.has(id),
-    card: (id) => !viewerIds.has(id),
-  });
+  const views = pruneSavedViews(
+    presentation.views,
+    {
+      node: (id) => !nodeIds.has(id),
+      card: (id) => !viewerIds.has(id),
+    },
+    presentation,
+  );
+  const annotations = pruneGraphMembership(document, presentation);
   if (
+    annotations === presentation.annotations &&
     links.length === presentation.links.length &&
     bindings.length === presentation.bindings.length &&
     views === presentation.views
   ) {
     return presentation;
   }
-  return { ...presentation, links, bindings, views: [...views] };
+  return { ...presentation, annotations, links, bindings, views: [...views] };
+}
+
+export function pruneGraphMembership(
+  document: AuthoredGraphDocument,
+  { viewers, annotations }: PresentationBody,
+): PresentationBody["annotations"] {
+  if (!annotations.some((annotation) => annotation.member_ids?.length))
+    return annotations;
+  const members = new Set([
+    ...document.nodes.map((node) => node.id),
+    ...document.agents.map((agent) => agent.id),
+    ...viewers.map((viewer) => viewer.id),
+    ...annotations.filter((a) => a.kind === "text").map((a) => a.id),
+  ]);
+  let changed = false;
+  const pruned = annotations.map((annotation) => {
+    const ids = annotation.member_ids;
+    if (!ids || ids.every((id) => members.has(id))) return annotation;
+    changed = true;
+    return { ...annotation, member_ids: ids.filter((id) => members.has(id)) };
+  });
+  return changed ? pruned : annotations;
 }
 
 export function projectSavedGraphNode(node: SavedGraphNode): SavedGraphNode {

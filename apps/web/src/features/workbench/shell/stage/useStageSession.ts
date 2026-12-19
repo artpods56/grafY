@@ -36,6 +36,8 @@ import {
 import { useStageRoute } from "./use-stage-route";
 
 export interface UseStageSessionOptions {
+  /** Older projects can use the same saved view id in two definitions. */
+  readonly graphId?: string | null;
   readonly projectGraphs?: readonly GraphDefinition[];
   readonly knownNodeIds: ReadonlySet<string>;
   readonly knownCardIds: ReadonlySet<string>;
@@ -224,6 +226,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
   );
   const [missingViewId, setMissingViewId] = React.useState<string | null>(null);
   const [trackedUrlKey, setTrackedUrlKey] = React.useState(urlKey);
+  const [resolvedGraph, setResolvedGraph] = React.useState(options.graphId);
   const [popEpoch, setPopEpoch] = React.useState(0);
   const [appliedPop, setAppliedPop] = React.useState(0);
   const [missingEpoch, setMissingEpoch] = React.useState(0);
@@ -240,6 +243,12 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
   if (popEpoch !== appliedPop) {
     nextAppliedPop = popEpoch;
     nextState = adoptUrl(nextState, urlView, urlViewId);
+  }
+  if (graphReady && resolvedGraph !== options.graphId) {
+    setResolvedGraph(options.graphId);
+    if (urlViewId !== null && urlView !== null) {
+      nextState = { view: urlView, lastView: null };
+    }
   }
   const adoptedView = nextState.view;
   const adoptedSaved =

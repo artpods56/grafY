@@ -10,7 +10,8 @@ from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
 from grafy_core.kernel.project import ProjectDocument
-from grafy_core.nodes import PortShape
+from grafy_core.nodes import PortShape, TableReviewHints
+from grafy_core.table_contracts import TableIdentityHint
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -61,6 +62,7 @@ class CatalogPort(ClientModel):
     service_features: tuple[ServiceContractFeatures, ...] = ()
     requires_service_feature: RequiresServiceFeature | None = None
     requires_input: str | None = None
+    review: TableReviewHints | None = None
     exclusive_group: str | None = None
     shape: PortShape
     accepted_shapes: tuple[PortShape, ...]
@@ -322,6 +324,7 @@ class TableColumn(ClientModel):
     id: str
     title: str
     value_type: str
+    identity_hint: TableIdentityHint | None = None
 
 
 class TableSchema(ClientModel):

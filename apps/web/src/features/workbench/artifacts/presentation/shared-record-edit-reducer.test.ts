@@ -3,22 +3,8 @@ import { describe, expect, it } from "vitest";
 import { runEffectReducer } from "@/lib/state/effect-reducer";
 
 import {
-  DECISION_AT_COL,
-  DECISION_BASED_ON_COL,
-  DECISION_BY_COL,
-  DECISION_CANDIDATE_COL,
-  DECISION_CONTEXT_COL,
-  DECISION_EVIDENCE_COL,
-  DECISION_KEY_COL,
-  DECISION_LAT_COL,
-  DECISION_LON_COL,
-  DECISION_NOTE_COL,
-  DECISION_PATCH_COL,
-  DECISION_STATUS_COL,
   INITIAL_SHARED_EDIT_STATE,
-  computeRowSnapshotHash,
-  decisionsFromTablePayload,
-  decisionsToTablePayload,
+  decisionsFromResponse,
   dirtyDecisionKeys,
   effectiveDecisionForKey,
   isVerifiedDecisionStatus,
@@ -37,6 +23,7 @@ function decision(
   return {
     status: "approved",
     pickedCandidate: null,
+    pickedCandidateSource: null,
     lon: null,
     lat: null,
     note: null,
@@ -90,98 +77,6 @@ function apply(state: SharedEditState, action: SharedEditAction) {
 
 const HASH = "hash-1";
 
-describe("computeRowSnapshotHash", () => {
-  it("hashes canonical JSON so object key order does not matter", () => {
-    const forward = computeRowSnapshotHash([{ b: 1, a: "Ada" }]);
-    const backward = computeRowSnapshotHash([{ a: "Ada", b: 1 }]);
-    expect(forward).toBe(backward);
-    expect(computeRowSnapshotHash([])).toBe(
-      "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    );
-    expect(computeRowSnapshotHash([{ name: "Ada" }])).toBe(
-      "a9b7f9ce12106c612d9ec98c67c75bf58c052e2d85654a41bbdf6bf9dd2096d4",
-    );
-    expect(forward).not.toBe(computeRowSnapshotHash([{ a: "Ada", b: 2 }]));
-    expect(computeRowSnapshotHash([{ a: 1 }, { a: 2 }])).not.toBe(
-      computeRowSnapshotHash([{ a: 2 }, { a: 1 }]),
-    );
-  });
-});
-
-describe("decision table payload", () => {
-  it("round-trips a table.data@1 payload sorted by record_key", () => {
-    const decisions = {
-      b: decision({
-        key: "b",
-        status: "manual_pin",
-        lon: 30.6,
-        lat: 53.9,
-        note: "moved",
-        fieldOverrides: { name: "Mohylew", souls: 12 },
-        basedOnHash: "row-b",
-      }),
-      a: decision({
-        key: "a",
-        status: "picked",
-        pickedCandidate: "geonames",
-        basedOnHash: "row-a",
-        decidedBy: null,
-        decidedAt: "",
-      }),
-    };
-    const payload = decisionsToTablePayload(decisions);
-    expect(payload.columns.map((column) => column.id)).toEqual([
-      DECISION_KEY_COL,
-      DECISION_STATUS_COL,
-      DECISION_CANDIDATE_COL,
-      DECISION_LON_COL,
-      DECISION_LAT_COL,
-      DECISION_NOTE_COL,
-      DECISION_PATCH_COL,
-      DECISION_BASED_ON_COL,
-      DECISION_BY_COL,
-      DECISION_AT_COL,
-    ]);
-    expect(payload.rows.map((row) => row[DECISION_KEY_COL])).toEqual([
-      "a",
-      "b",
-    ]);
-    expect(payload.rows[1]?.[DECISION_PATCH_COL]).toEqual({
-      name: "Mohylew",
-      souls: 12,
-    });
-    expect(decisionsFromTablePayload(payload)).toEqual(decisions);
-  });
-
-  it("reads field overrides from a JSON string or an object", () => {
-    const payload = decisionsToTablePayload({
-      seat: decision({
-        key: "seat",
-        fieldOverrides: { name: "Mogilev" },
-      }),
-    });
-    const [row] = payload.rows;
-    if (!row) throw new Error("expected a row");
-    const asText = {
-      ...payload,
-      rows: [
-        {
-          ...row,
-          [DECISION_PATCH_COL]: JSON.stringify(row[DECISION_PATCH_COL]),
-        },
-      ],
-    };
-    expect(decisionsFromTablePayload(asText).seat?.fieldOverrides).toEqual({
-      name: "Mogilev",
-    });
-    expect(
-      decisionsFromTablePayload({
-        rows: [{ [DECISION_KEY_COL]: "seat", [DECISION_STATUS_COL]: "nope" }],
-      }),
-    ).toEqual({});
-  });
-});
-
 describe("reduceSharedEdit", () => {
   it("drops the field edits a new pick makes stale, and its old point", () => {
     let state = INITIAL_SHARED_EDIT_STATE;
@@ -206,6 +101,7 @@ describe("reduceSharedEdit", () => {
     }
     state = apply(state, {
       type: "pick_candidate",
+      candidateSource: "related",
       key: "12",
       candidateId: "related:c2",
       lon: null,
@@ -216,6 +112,7 @@ describe("reduceSharedEdit", () => {
     expect(effectiveDecisionForKey(state, "12")).toMatchObject({
       status: "picked",
       pickedCandidate: "related:c2",
+      pickedCandidateSource: "related",
       lon: null,
       lat: null,
       fieldOverrides: { note_col: "kept" },
@@ -227,6 +124,7 @@ describe("reduceSharedEdit", () => {
     state = apply(state, { type: "select_key", key: "12" }).state;
     state = apply(state, {
       type: "pick_candidate",
+      candidateSource: "group",
       key: "12",
       candidateId: "geonames",
       lon: 30.1,
@@ -236,6 +134,7 @@ describe("reduceSharedEdit", () => {
     expect(effectiveDecisionForKey(state, "12")).toMatchObject({
       status: "picked",
       pickedCandidate: "geonames",
+      pickedCandidateSource: "group",
       lon: 30.1,
       lat: 54.2,
     });
@@ -250,6 +149,7 @@ describe("reduceSharedEdit", () => {
     expect(effectiveDecisionForKey(state, "12")).toMatchObject({
       status: "manual_pin",
       pickedCandidate: "geonames",
+      pickedCandidateSource: "group",
       lon: 30.2,
     });
 
@@ -301,6 +201,7 @@ describe("reduceSharedEdit", () => {
           key: "12",
           status: "edited",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: null,
           lat: null,
           note: "mine",
@@ -354,6 +255,7 @@ describe("reduceSharedEdit", () => {
           key: "a",
           status: "edited",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: null,
           lat: null,
           note: "draft-a",
@@ -365,6 +267,7 @@ describe("reduceSharedEdit", () => {
           key: "m",
           status: "edited",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: null,
           lat: null,
           note: "draft-m",
@@ -387,7 +290,7 @@ describe("reduceSharedEdit", () => {
     expect(next.state.drafts.m?.note).toBe("draft-m");
   });
 
-  it("drops a draft when the remote deleted that key", () => {
+  it("retains a draft when the remote deleted that key", () => {
     const state: SharedEditState = {
       ...INITIAL_SHARED_EDIT_STATE,
       baseArtifactId: "decisions-1",
@@ -397,6 +300,7 @@ describe("reduceSharedEdit", () => {
           key: "12",
           status: "edited",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: null,
           lat: null,
           note: "mine",
@@ -411,7 +315,7 @@ describe("reduceSharedEdit", () => {
       artifactId: "decisions-2",
       decisions: {},
     });
-    expect(next.state.drafts).toEqual({});
+    expect(next.state.drafts).toEqual(state.drafts);
     expect(next.state.conflict).toBeNull();
   });
 
@@ -426,6 +330,7 @@ describe("reduceSharedEdit", () => {
           key: "12",
           status: "edited",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: null,
           lat: null,
           note: "mine",
@@ -462,6 +367,7 @@ describe("reduceSharedEdit", () => {
           key: "12",
           status: "edited",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: 1,
           lat: 2,
           note: "draft",
@@ -521,7 +427,22 @@ describe("reduceSharedEdit", () => {
     expect(next.committed["12"]?.basedOnHash).toBe("old");
   });
 
-  it("persists the merged table and clears drafts that the save echoed", () => {
+  it.each(["constructor", "__proto__"])(
+    "submits a producer key named %s",
+    (key) => {
+      const edited = apply(INITIAL_SHARED_EDIT_STATE, {
+        type: "approve_current",
+        key,
+        basedOnHash: HASH,
+      }).state;
+      expect(effectiveDecisionForKey(edited, key)?.status).toBe("approved");
+      expect(
+        apply(edited, { type: "commit_requested" }).effects[0]?.changes[0]?.key,
+      ).toBe(key);
+    },
+  );
+
+  it("submits a delta and clears drafts that the save echoed", () => {
     const state = apply(INITIAL_SHARED_EDIT_STATE, {
       type: "edit_field",
       key: "12",
@@ -533,26 +454,29 @@ describe("reduceSharedEdit", () => {
     expect(requested.state.saving).toBe(true);
     expect(requested.effects).toEqual([
       {
-        kind: "persist_decisions_table",
-        derivedFromArtifactId: null,
-        decisions: {
-          "12": expect.objectContaining({
+        kind: "submit_decisions",
+        baseArtifactId: null,
+        resetKeys: [],
+        changes: [
+          expect.objectContaining({
             key: "12",
             status: "edited",
             fieldOverrides: { name: "Mohylew" },
           }),
-        },
+        ],
       },
     ]);
     const again = apply(requested.state, { type: "commit_requested" });
     expect(again.effects).toEqual([]);
 
-    const saved = requested.effects[0]?.decisions["12"];
+    const saved = requested.effects[0]?.changes[0];
     if (!saved) throw new Error("expected a saved decision");
     const succeeded = apply(requested.state, {
       type: "commit_succeeded",
       artifactId: "decisions-9",
-      saved: { "12": { ...saved, decidedAt: "2026-02-01T00:00:00Z" } },
+      saved: {
+        "12": { ...saved, decidedBy: null, decidedAt: "2026-02-01T00:00:00Z" },
+      },
     });
     expect(succeeded.state.saving).toBe(false);
     expect(succeeded.state.baseArtifactId).toBe("decisions-9");
@@ -585,108 +509,24 @@ describe("isVerifiedDecisionStatus", () => {
   });
 });
 
-describe("proposal wire format", () => {
-  it("keeps the ten fixed columns when no row carries evidence or context", () => {
-    const payload = decisionsToTablePayload({
-      a: decision({ key: "a" }),
-      b: decision({ key: "b", status: "rejected" }),
-    });
-    expect(payload.columns.map((column) => column.id)).toEqual([
-      DECISION_KEY_COL,
-      DECISION_STATUS_COL,
-      DECISION_CANDIDATE_COL,
-      DECISION_LON_COL,
-      DECISION_LAT_COL,
-      DECISION_NOTE_COL,
-      DECISION_PATCH_COL,
-      DECISION_BASED_ON_COL,
-      DECISION_BY_COL,
-      DECISION_AT_COL,
-    ]);
-    for (const row of payload.rows) {
-      expect(row).not.toHaveProperty(DECISION_EVIDENCE_COL);
-      expect(row).not.toHaveProperty(DECISION_CONTEXT_COL);
-    }
-    expect(decisionsFromTablePayload(payload)).toEqual({
-      a: decision({ key: "a" }),
-      b: decision({ key: "b", status: "rejected" }),
-    });
-  });
-
-  it("round-trips the two optional JSON columns on a twelve-column table", () => {
-    const proposed = decision({
-      key: "a",
-      status: "proposed",
-      pickedCandidate: "geonames",
-      lon: 30.1,
-      lat: 54.2,
-      note: "agent note",
-      evidence: SAMPLE_EVIDENCE,
-      inspectionContext: SAMPLE_CONTEXT,
-      decidedBy: "agent",
-    });
-    const payload = decisionsToTablePayload({ a: proposed });
-    expect(payload.columns.map((column) => column.id)).toEqual([
-      DECISION_KEY_COL,
-      DECISION_STATUS_COL,
-      DECISION_CANDIDATE_COL,
-      DECISION_LON_COL,
-      DECISION_LAT_COL,
-      DECISION_NOTE_COL,
-      DECISION_PATCH_COL,
-      DECISION_BASED_ON_COL,
-      DECISION_BY_COL,
-      DECISION_AT_COL,
-      DECISION_EVIDENCE_COL,
-      DECISION_CONTEXT_COL,
-    ]);
-    expect(payload.columns[10]).toMatchObject({
-      id: "evidence",
-      value_type: "json",
-    });
-    expect(payload.columns[11]).toMatchObject({
-      id: "inspection_context",
-      value_type: "json",
-    });
-    const [row] = payload.rows;
-    expect(row?.[DECISION_STATUS_COL]).toBe("proposed");
-    expect(row?.[DECISION_EVIDENCE_COL]).toEqual(SAMPLE_EVIDENCE);
-    expect(row?.[DECISION_CONTEXT_COL]).toEqual(SAMPLE_CONTEXT);
-    expect(decisionsFromTablePayload(payload)).toEqual({ a: proposed });
-  });
-
-  it("reads the optional columns from JSON strings and ignores malformed ones", () => {
-    const parsed = decisionsFromTablePayload({
-      rows: [
-        {
-          [DECISION_KEY_COL]: "a",
-          [DECISION_STATUS_COL]: "handback",
-          [DECISION_EVIDENCE_COL]: JSON.stringify(SAMPLE_EVIDENCE),
-          [DECISION_CONTEXT_COL]: JSON.stringify(SAMPLE_CONTEXT),
-        },
-        {
-          [DECISION_KEY_COL]: "b",
-          [DECISION_STATUS_COL]: "proposed",
-          [DECISION_EVIDENCE_COL]: "{not json",
-          [DECISION_CONTEXT_COL]: { graph_id: "g" },
-        },
-        {
-          [DECISION_KEY_COL]: "c",
-          [DECISION_STATUS_COL]: "proposed",
-          [DECISION_EVIDENCE_COL]: { summary: "  " },
-        },
-      ],
-    });
-    expect(parsed.a).toMatchObject({
-      status: "handback",
-      evidence: SAMPLE_EVIDENCE,
-      inspectionContext: SAMPLE_CONTEXT,
-    });
-    // Malformed evidence/context read as null, and the row still parses.
-    expect(parsed.b?.status).toBe("proposed");
-    expect(parsed.b?.evidence).toBeNull();
-    expect(parsed.b?.inspectionContext).toBeNull();
-    expect(parsed.c?.evidence).toBeNull();
+it("reads the exact candidate ID and its source from the server", () => {
+  const decisions = decisionsFromResponse([
+    {
+      record_key: "a",
+      decision_status: "picked",
+      picked_candidate: "related:x",
+      picked_candidate_source: "related",
+      based_on_hash: HASH,
+      decided_by: "Ada",
+      decided_at: "2026-01-01",
+      needs_review: false,
+    },
+  ]);
+  expect(decisions.a).toMatchObject({
+    key: "a",
+    pickedCandidate: "related:x",
+    pickedCandidateSource: "related",
+    basedOnHash: HASH,
   });
 });
 
@@ -699,6 +539,7 @@ describe("proposed and handback decisions", () => {
           key: "12",
           status: "proposed",
           pickedCandidate: "geonames",
+          pickedCandidateSource: "group",
           lon: 30.1,
           lat: 54.2,
           note: "agent note",
@@ -719,6 +560,7 @@ describe("proposed and handback decisions", () => {
     expect(effectiveDecisionForKey(state, "12")).toMatchObject({
       status: "approved",
       pickedCandidate: "geonames",
+      pickedCandidateSource: "group",
       evidence: SAMPLE_EVIDENCE,
       inspectionContext: SAMPLE_CONTEXT,
     });
@@ -736,6 +578,7 @@ describe("proposed and handback decisions", () => {
       { type: "set_pin", key: "12", lon: 31, lat: 55, basedOnHash: HASH },
       {
         type: "pick_candidate",
+        candidateSource: "group",
         key: "12",
         candidateId: "osm",
         lon: 32,
@@ -814,7 +657,7 @@ describe("proposed and handback decisions", () => {
     });
   });
 
-  it("a persisted proposal round-trips through the twelve-column payload", () => {
+  it("a handback draft retains evidence and the inspection context until saved", () => {
     const state = apply(proposedState(), {
       type: "hand_back",
       key: "12",
@@ -822,18 +665,12 @@ describe("proposed and handback decisions", () => {
       basedOnHash: HASH,
     }).state;
     const requested = apply(state, { type: "commit_requested" });
-    const decisions = requested.effects[0]?.decisions;
-    expect(decisions?.["12"]).toMatchObject({
+    expect(requested.effects[0]?.changes[0]).toMatchObject({
       status: "handback",
       note: "fix",
       evidence: SAMPLE_EVIDENCE,
       inspectionContext: SAMPLE_CONTEXT,
     });
-    const payload = decisionsToTablePayload(
-      requested.effects[0]?.decisions ?? {},
-    );
-    expect(payload.columns).toHaveLength(12);
-    expect(decisionsFromTablePayload(payload)["12"]).toEqual(decisions?.["12"]);
   });
 
   it("tracks reverting a committed decision as a dirty deletion until saved", () => {
@@ -851,12 +688,15 @@ describe("proposed and handback decisions", () => {
     expect(reverted.committed.a).toBeDefined();
 
     const requested = apply(reverted, { type: "commit_requested" });
-    expect(Object.keys(requested.effects[0]?.decisions ?? {})).toEqual(["b"]);
+    expect(requested.effects[0]).toMatchObject({
+      changes: [],
+      resetKeys: ["a"],
+    });
 
     const saved = apply(requested.state, {
       type: "commit_succeeded",
       artifactId: "art-2",
-      saved: requested.effects[0]!.decisions,
+      saved: { b: start.committed.b! },
     }).state;
     expect(dirtyDecisionKeys(saved)).toEqual([]);
     expect(saved.committed.a).toBeUndefined();
@@ -878,8 +718,9 @@ describe("proposed and handback decisions", () => {
     expect(dirtyDecisionKeys(pruned)).toEqual(["orphan"]);
 
     const requested = apply(pruned, { type: "commit_requested" });
-    expect(Object.keys(requested.effects[0]?.decisions ?? {})).toEqual([
-      "live",
-    ]);
+    expect(requested.effects[0]).toMatchObject({
+      changes: [],
+      resetKeys: ["orphan"],
+    });
   });
 });

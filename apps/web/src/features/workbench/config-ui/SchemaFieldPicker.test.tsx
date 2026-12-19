@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommitOnBlur } from "./CommitOnBlur";
 import {
   SchemaArrayPickerField,
-  SchemaRepeatablePickerField,
+  PortMultiPickerField,
   formatNamesDraft,
   parseNamesDraft,
 } from "./SchemaFieldPicker";
@@ -170,7 +170,7 @@ describe("SchemaArrayPickerField", () => {
   });
 });
 
-describe("SchemaRepeatablePickerField", () => {
+describe("PortMultiPickerField", () => {
   function mountRepeatable(props: {
     value: unknown;
     state: PortSchemaFieldState;
@@ -178,7 +178,7 @@ describe("SchemaRepeatablePickerField", () => {
   }): void {
     act(() => {
       root.render(
-        <SchemaRepeatablePickerField
+        <PortMultiPickerField
           size="md"
           title="Repeat on every row"
           value={props.value}
@@ -189,6 +189,41 @@ describe("SchemaRepeatablePickerField", () => {
     });
   }
 
+  it.each(["dense", "md"] as const)(
+    "stores column IDs and keeps missing values removable at %s size",
+    async (size) => {
+      const onChange = vi.fn();
+      act(() =>
+        root.render(
+          <PortMultiPickerField
+            size={size}
+            title="Ignored item columns"
+            value={["Row number", "removed"]}
+            state={{
+              status: "ready",
+              sourceLabel: "Rows",
+              columns: [
+                { id: "index", title: "Row number", value_type: "integer" },
+                { id: "date", title: "Last changed", value_type: "text" },
+              ],
+            }}
+            onChange={onChange}
+          />,
+        ),
+      );
+      await openTrigger("Ignored item columns");
+      expect(optionRows().map((row) => row.textContent)).toEqual([
+        "Row number (index)",
+        "Last changed (date)",
+        "removed (not in table)",
+      ]);
+      await pickOption("Last changed");
+      expect(onChange).toHaveBeenLastCalledWith(["index", "removed", "date"]);
+      await pickOption("removed");
+      expect(onChange).toHaveBeenLastCalledWith(["index"]);
+    },
+  );
+
   it("checks several format fields and shows the chosen names on the trigger", async () => {
     const seen: (readonly string[])[] = [];
     // The host owns the value, as a card does: each pick lands and re-renders.
@@ -196,7 +231,7 @@ describe("SchemaRepeatablePickerField", () => {
       const [value, setValue] = React.useState<readonly string[]>([]);
       seen.push(value);
       return (
-        <SchemaRepeatablePickerField
+        <PortMultiPickerField
           size="md"
           title="Repeat on every row"
           value={value}
@@ -329,7 +364,7 @@ describe("SchemaRepeatablePickerField", () => {
               />
             )}
           </CommitOnBlur>
-          <SchemaRepeatablePickerField
+          <PortMultiPickerField
             size="md"
             title="Repeat on every row"
             label="Repeat on every row"

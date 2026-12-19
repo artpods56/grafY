@@ -11,6 +11,7 @@ import { withSettingsParam } from "../../routes";
 export interface WorkbenchPermissions {
   readonly canCreateProject: boolean;
   readonly canEditProject: boolean;
+  readonly canSubmitDecisions: boolean;
   readonly canManageSecrets: boolean;
   readonly canStartRun: boolean;
   readonly canCancelRun: boolean;
@@ -28,15 +29,17 @@ export interface WorkbenchPermissions {
 export function workbenchPermissions(
   capabilities: readonly string[],
   projectPath: string,
+  useMode = false,
 ): WorkbenchPermissions {
-  const canManagePacks = capabilities.includes("manage_packs");
+  const canManagePacks = !useMode && capabilities.includes("manage_packs");
   return {
-    canCreateProject: capabilities.includes("create_project"),
-    canEditProject: capabilities.includes("edit_project"),
-    canManageSecrets: capabilities.includes("manage_secrets"),
-    canStartRun: capabilities.includes("start_run"),
-    canCancelRun: capabilities.includes("cancel_run"),
-    canDeleteProject: capabilities.includes("delete_project"),
+    canCreateProject: !useMode && capabilities.includes("create_project"),
+    canEditProject: !useMode && capabilities.includes("edit_project"),
+    canSubmitDecisions: capabilities.includes("submit_decisions"),
+    canManageSecrets: !useMode && capabilities.includes("manage_secrets"),
+    canStartRun: !useMode && capabilities.includes("start_run"),
+    canCancelRun: !useMode && capabilities.includes("cancel_run"),
+    canDeleteProject: !useMode && capabilities.includes("delete_project"),
     canManagePacks,
     packsSettingsHref: canManagePacks
       ? withSettingsParam(projectPath, "packs")

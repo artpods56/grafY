@@ -50,6 +50,7 @@ from grafy_core.node_ports import (
     ResolvedNodeContracts as ResolvedNodeContracts,
     ServiceContractFeatures as ServiceContractFeatures,
     ServiceContractKey as ServiceContractKey,
+    TableReviewHints as TableReviewHints,
 )
 from grafy_core.node_progress import (
     active_node_context as active_node_context,

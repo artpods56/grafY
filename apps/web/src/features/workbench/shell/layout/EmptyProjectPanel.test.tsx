@@ -32,12 +32,12 @@ async function render(canAdd: boolean) {
 }
 
 describe("EmptyProjectPanel", () => {
-  it("says the Project holds no Graphs and offers to add one", async () => {
+  it("says the Project has no canvas and offers to create one", async () => {
     const { container, button, onAddGraph } = await render(true);
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "This project has no graphs yet.",
+      "This project has no canvas yet.",
     );
-    expect(button.textContent).toBe("Add graph");
+    expect(button.textContent).toBe("Create canvas");
     expect(button.disabled).toBe(false);
     await act(async () => button.click());
     expect(onAddGraph).toHaveBeenCalledTimes(1);

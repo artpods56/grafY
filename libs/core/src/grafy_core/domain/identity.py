@@ -39,6 +39,7 @@ class WorkspaceCapability(StrEnum):
     PUBLISH_PRESENCE = "publish_presence"
     CREATE_PROJECT = "create_project"
     EDIT_PROJECT = "edit_project"
+    SUBMIT_DECISIONS = "submit_decisions"
     CHECKPOINT_PROJECT = "checkpoint_project"
     START_RUN = "start_run"
     CANCEL_RUN = "cancel_run"
@@ -69,6 +70,7 @@ _ROLE_CAPABILITIES: dict[WorkspaceRole, frozenset[WorkspaceCapability]] = {
             WorkspaceCapability.PUBLISH_PRESENCE,
             WorkspaceCapability.CREATE_PROJECT,
             WorkspaceCapability.EDIT_PROJECT,
+            WorkspaceCapability.SUBMIT_DECISIONS,
             WorkspaceCapability.CHECKPOINT_PROJECT,
             WorkspaceCapability.START_RUN,
             WorkspaceCapability.CANCEL_RUN,
@@ -314,6 +316,8 @@ class WorkspaceMembership:
     revoked_at: datetime | None = None
     created_at: datetime = field(default_factory=_utc_now)
     updated_at: datetime = field(default_factory=_utc_now)
+    # Only viewers need an explicit grant. Editors and owners have it by role.
+    can_submit_decisions: bool = False
 
     def __post_init__(self) -> None:
         self.role = WorkspaceRole(self.role)
@@ -332,7 +336,10 @@ class WorkspaceMembership:
     def capabilities(self) -> frozenset[WorkspaceCapability]:
         if not self.is_active:
             return frozenset()
-        return capabilities_for_role(self.role)
+        capabilities = capabilities_for_role(self.role)
+        if self.role is WorkspaceRole.VIEWER and self.can_submit_decisions:
+            return capabilities | {WorkspaceCapability.SUBMIT_DECISIONS}
+        return capabilities
 
     def grants(self, capability: WorkspaceCapability) -> bool:
         return capability in self.capabilities
@@ -341,16 +348,25 @@ class WorkspaceMembership:
         self,
         role: WorkspaceRole,
         *,
+        can_submit_decisions: bool | None = None,
         updated_at: datetime | None = None,
     ) -> None:
-        if self.role is not role:
+        if can_submit_decisions is not None and role is not WorkspaceRole.VIEWER:
+            raise IdentityInvariantError("Only a viewer needs an explicit review grant")
+        # Keep a grant on an unchanged role, but never carry it across roles.
+        grant = self.can_submit_decisions if self.role is role else False
+        if can_submit_decisions is not None:
+            grant = can_submit_decisions
+        if self.role is not role or self.can_submit_decisions != grant:
             self.role = role
+            self.can_submit_decisions = grant
             self.authorization_version += 1
         self.updated_at = updated_at or _utc_now()
 
     def revoke(self, *, revoked_at: datetime | None = None) -> None:
         if self.revoked_at is None:
             self.revoked_at = revoked_at or _utc_now()
+            self.can_submit_decisions = False
             self.authorization_version += 1
         self.updated_at = revoked_at or _utc_now()
 
@@ -362,6 +378,7 @@ class WorkspaceMembership:
     ) -> None:
         self.role = role
         self.revoked_at = None
+        self.can_submit_decisions = False
         self.authorization_version += 1
         self.updated_at = updated_at or _utc_now()
 

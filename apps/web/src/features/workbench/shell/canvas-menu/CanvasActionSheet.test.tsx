@@ -34,7 +34,7 @@ describe("CanvasActionSheet", () => {
     expect(rows().slice(0, 4)).toEqual([
       "Add step",
       "Note",
-      "Section",
+      "Named graph",
       "Write text or a table…",
     ]);
     expect(rows()).toContain("Fit to screen");

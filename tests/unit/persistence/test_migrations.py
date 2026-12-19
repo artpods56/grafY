@@ -116,12 +116,14 @@ def test_revisions_form_one_chain() -> None:
         "0008_map_item_results.py",
         "0009_output_checks_and_history.py",
         "0010_credential_preferences.py",
+        "0011_review_grant.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0010_credential_preferences"]
+    assert script.get_heads() == ["0011_review_grant"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0011_review_grant",
         "0010_credential_preferences",
         "0009_output_checks_and_history",
         "0008_map_item_results",
@@ -136,6 +138,66 @@ def test_revisions_form_one_chain() -> None:
     for current, previous in zip(revisions[:-1], revisions[1:], strict=True):
         assert current.down_revision == previous.revision
     assert revisions[-1].down_revision is None
+
+
+def test_existing_viewers_receive_no_review_grant_on_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    database_path = tmp_path / "review-grant.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    workspace_id = uuid4()
+    user_id = uuid4()
+    now = datetime.now(UTC)
+    try:
+        command.upgrade(config, "0010_credential_preferences")
+        with engine.begin() as connection:
+            connection.execute(
+                schema.workspaces.insert().values(
+                    id=workspace_id,
+                    slug="existing",
+                    name="Existing",
+                    kind="shared",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            connection.execute(
+                schema.users.insert().values(id=user_id, created_at=now, updated_at=now)
+            )
+            connection.execute(
+                text("""
+                INSERT INTO workspace_memberships
+                (workspace_id, user_id, role, authorization_version, created_at, updated_at)
+                VALUES (:workspace, :user, 'viewer', 3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """),
+                {"workspace": workspace_id.hex, "user": user_id.hex},
+            )
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            membership = (
+                connection.execute(schema.workspace_memberships.select())
+                .mappings()
+                .one()
+            )
+            assert membership["can_submit_decisions"] is False
+            assert membership["authorization_version"] == 3
+        command.downgrade(config, "0010_credential_preferences")
+        with engine.connect() as connection:
+            columns = inspect(connection).get_columns("workspace_memberships")
+            assert "can_submit_decisions" not in {c["name"] for c in columns}
+            assert (
+                connection.scalar(text("SELECT role FROM workspace_memberships"))
+                == "viewer"
+            )
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
 
 
 def test_fresh_postgresql_database_upgrades_to_head(

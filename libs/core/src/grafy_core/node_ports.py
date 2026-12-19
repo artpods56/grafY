@@ -51,9 +51,7 @@ class ServiceContractKey:
 
     def __post_init__(self) -> None:
         if self.id.strip() == "" or self.id != self.id.strip() or " " in self.id:
-            raise ValueError(
-                "Service contract id must be non-empty without whitespace"
-            )
+            raise ValueError("Service contract id must be non-empty without whitespace")
         if len(self.id) > 255:
             raise ValueError("Service contract id must be at most 255 characters")
         if isinstance(self.version, bool) or self.version < 1:
@@ -262,6 +260,18 @@ class InputPortSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TableReviewHints:
+    """Defaults for authoring a Review from this output. No execution semantics."""
+
+    key_column: str
+    candidate_port: str | None = None
+    candidate_key_column: str | None = None
+    candidate_id_column: str | None = None
+    ignored_item_columns: tuple[str, ...] = ()
+    ignored_candidate_columns: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class OutputPortSpec:
     name: str
     produces: ArtifactTypeContract | None
@@ -276,6 +286,7 @@ class OutputPortSpec:
     service_features: tuple[ServiceContractFeatures, ...] = ()
     requires_service_feature: RequiresServiceFeature | None = None
     requires_input: str | None = None
+    review: TableReviewHints | None = None
 
     def __post_init__(self) -> None:
         if self.kind == "service":

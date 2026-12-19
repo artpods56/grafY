@@ -33,7 +33,7 @@ boundary.
 | `PersonalAccessToken` (`PAT`) | Workspace-bound bearer credential for SDK, CLI, MCP, and other non-browser HTTP automation; effective permission is token scope ∩ current membership. |
 | `SecurityAuditEvent` | Metadata-only security audit row; never stores credentials, provider payloads, or command/config bodies. |
 | `GraphRoomSession` | Ephemeral WebSocket participant identity inside one `(workspace_id, graph_id)` collaboration room. |
-| Capability | Fine-grained permission derived from role (and intersected with PAT scopes), such as `edit_graph`, `execute_graph`, or `join_graph_room`. |
+| Capability | Permission derived from Workspace membership and intersected with PAT scopes. Examples include `edit_project`, `start_run` and `join_project_room`. A browser session can have `submit_decisions` independently of `edit_project`. |
 
 “Team” and “organization” in conversation both mean a shared workspace. There is
 no second grouping aggregate, per-graph ACL, or public-link grant in the first
@@ -201,21 +201,39 @@ _Avoid_: edit, override, patch
 ### Project
 
 The Workspace-owned collaborative document and the unit of append-only
-checkpoints. A Project is the collaboration room and the object folders,
-archive, starring and last-opened state attach to. It holds named **Graphs** and
-the results its nodes have produced. Every Project belongs to exactly one
-Workspace; effective permission is role ∩ PAT scope ∩ capability. There is no
-per-Project ACL. A Project's name is separate from its Graphs' names.
+checkpoints. A Project owns its main Canvas, data references, Views and callable
+definitions. Folders, archive, starring and last-opened state attach to it.
+Every Project belongs to one Workspace. Workspace membership, token scope and
+capability govern access. There is no per-Project ACL.
 _Avoid_: saved graph, workspace document, canvas
+
+### Canvas
+
+The Project's main authoring surface. It can hold loose steps, connected
+anonymous graphs, named graphs, notes and data cards together. Opening the
+Project without a target shows this Canvas. The first stored graph definition
+supplies its nodes. Other definitions remain reachable as callable subgraphs.
 
 ### Graph
 
-A named definition inside a Project: a typed interface (inputs and outputs
-declared by `graph.input` / `graph.output` boundary nodes), nodes, edges, origins
-and its own canvas layout. Any Graph can be run directly or called from a sibling
-Graph. A View can invoke its public outputs directly without placing a call
-node. Graph ids are unique within their Project.
+A connected component of unnamed steps is an **anonymous graph**. A lone
+unassigned step stays loose. A **named graph** has an explicit set of members
+and a stable id on the Canvas. Connecting two named graphs preserves both
+boundaries. Running one requests its steps through the usual dependency rules.
+
+The API also uses `GraphDefinition` for the stored definitions inside a
+Project. These have Project-unique ids, nodes, edges, origins and optionally a
+typed interface declared by `graph.input` and `graph.output`. A definition
+can be run directly, called by a sibling or used by a View via its public
+outputs. Giving a graph a name on the Canvas only changes presentation.
 _Avoid_: workflow, module
+
+### Data
+
+The Project tab contains source references and live results the author named
+on connected output cards. Clearing a card's name removes it from this list.
+Other outputs remain available under their steps in Graphs. The Library tab
+shows the Workspace's resources. Saving a version to the Library is explicit.
 
 ### Call node
 
@@ -229,15 +247,12 @@ reference is presentation only and never counts as a caller.
 
 ### Canvas annotation
 
-Presentation on a Graph's canvas that nothing runs, wires or authorizes by: a
-**note** (bare text) or a **section**. A **Section** is a
-named region that holds cards. The document stores no membership: a card belongs
-to a Section when its centre is inside it, and a Section carries its members when
-it moves. A card is wholly inside a Section or wholly outside it, so a Section
-grows to take in a card dropped with its centre inside, and a card is moved clear
-of an edge it would otherwise straddle. A Section is not a grouping aggregate: it
-has no id other than its annotation id, no ACL and no meaning to a run.
-_Avoid_: group, frame, zone, lane
+A note or a named graph's visual boundary. The stored `section` annotation id
+is the graph id. Its member list determines the frame, which moves its members
+when dragged. A card crossing a frame keeps its membership. A legacy section
+without a list uses card centres once on read, as described in the
+[canvas decision](docs/design/adr-domain-simplification.md). Membership
+affects presentation only and grants no permissions.
 
 ### Node instance
 
@@ -346,7 +361,7 @@ _Avoid_: directory, collection
 ### Run artifact
 
 An output a node instance's result holds, shown as an Outputs row under its step in
-the Steps panel (and opened in Review). The panel is a view of the Project's stored results (the last result of each instance), so an
+the Graphs panel (and opened in Review). The panel is a view of the Project's stored results (the last result of each instance), so an
 item stays visible after the node goes stale and one reaches the Library only through
 an explicit save. Saving into the Library adds a reference to the same identity
 rather than moving or copying it.
@@ -1015,8 +1030,13 @@ creates, edits and removes it.
 
 ### Named view
 
-A saved split layout of up to eight panes in `GraphPresentationDocument.views`,
-shared by every participant. A pane shows a Node output, artifact card, Node,
+A Project's saved split layout of up to eight panes. Each layout stays in its
+owning definition's `GraphPresentationDocument.views` to preserve old documents,
+checkpoints and tool addresses. The Project lists them together. A link names
+both the definition and the View. A View id alone must be unique in the Project.
+Edit lets authors arrange and save panes. Use opens the saved data and review
+panes without authoring controls or tool invocations. It grants no additional
+access. A pane shows a Node output, artifact card, Node,
 decision queue, review slot, live tool or interactive data-flow tile (`flow`).
 A recursive split tree places the panes. A view may name a decision-queue or
 sequence-review coordinator. A live tool can bind a local Node, a sibling
@@ -1033,17 +1053,25 @@ layout through `render_view` or `render_pane` with no connected person. Each wri
 replaces the Graph's presentation at the head sequence it read, changing only
 `views`, and replacing or deleting a view needs the `version` the client read.
 
-Removing a Node, card or referenced Graph drops its panes and collapses their
-splits. Removed map targets leave the remaining list explicit, even when empty.
-A view goes with its coordinator or last pane. A presentation replacement that
+An output with one unambiguous, named, directly connected result card can bind
+to that card's id. Rebuilding the producer leaves the card and the View intact.
+Reconnecting the card restores its data. Removing an unbound Node, card or
+referenced Graph drops dependent panes and collapses their splits. Removing a
+coordinator releases the independent panes and drops its review slots. A View
+goes with its last pane. Removed map targets leave the remaining list explicit,
+even when empty. A presentation replacement that
 omits views keeps them. Portable transfer keeps step references and drops
 panes pointing at Workspace-local artifact-ref cards.
 _Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
 
 ### Review decision
 
-One record's answer in a review node's decision queue, keyed by record key within
-the node's single digest-addressed decisions artifact. A **proposal** (status
+One record's answer in a Review node's queue. Its `record_key` is the value of
+the configured key column within that queue. Single-row keys are unique.
+Candidate groups share one key and preserve row order. A table producer may
+identify natural keys, content hashes, ordinals and run metadata. Review owns
+the key choice and evidence policy. A missing key leaves an orphan. Record
+Lineage traces provenance within a Run. A **proposal** (status
 `proposed`) is a draft decision an agent or person files with evidence (a summary,
 an optional 0..1 confidence, and sources naming the page region, candidate, table
 row, artifact or URL behind the claim) and a reproducible inspection context (the
@@ -1053,10 +1081,21 @@ for queue counts) or a rejection (`rejected`). A **handback** (`handback`) stays
 out of that gold table. An agent writes one, with a note, when it cannot decide.
 A person writes one from Review to send the record back for another pass, and
 that write also clears a human decision so the agent may propose again. `pending`
-names records with no decision yet. Each proposal stores `based_on_hash`: the
-items-row digest it was read from, or the digest the caller supplied. A proposal
+includes undecided records and records awaiting re-review. The server computes
+`based_on_hash` from the resolved Review policy, the item's ordered rows and
+any chosen related row, after explicit exclusions. Changed evidence makes a
+human decision `stale` on the resolved output. Review
+retains the saved answer and its note until a person confirms or replaces it.
+A standalone manual pin supplies its own coordinates for the same key.
+A proposal records current evidence and may require a matching digest. A proposal
 on a record that already has a human decision is refused until that record is
 handed back.
+
+An owner or editor can submit human decisions. A viewer needs an explicit
+Workspace membership grant of `submit_decisions`. Both Edit and Use submit changed
+rows and resets against the version the reviewer read. The server verifies the evidence
+and binds its own decision table to the existing review step. The grant cannot
+edit a graph, publish a View or start a Run.
 _Avoid_: auto-approve, agent gold row, silent overwrite
 
 ### Workbench

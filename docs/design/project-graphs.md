@@ -14,33 +14,30 @@ enforces (acyclic calls, refused delete, typed interface) live in
 `apps/web/src/features/workbench/authoring/project-graphs.ts` so it can offer only
 what the server will accept and say why when it cannot.
 
-## The canvas shows one Graph, read from the head
+## Opening a Project
 
-A Project room holds one head with every Graph in it. The canvas draws one of
-them, and that choice is a projection of the head, never a second copy:
-`useSavedGraphLifecycle` remembers which Graph is open (`openGraphId`) and
-`openGraphInProject(head, graphId)` re-projects the head onto the canvas. Switching
-fetches nothing and does not change the address.
+The main Canvas comes from the first definition in the Project head. The
+[domain decision](adr-domain-simplification.md) defines loose steps, anonymous
+graphs, and the explicit membership of named graphs on that canvas. Naming,
+moving or dissolving one leaves callable definitions and call sites intact.
 
-- Switching is refused while a Run is active or the canvas holds edits the room
-  has not confirmed yet.
-- A Graph another writer removes falls back to the Project's first Graph on the
-  next sync.
-- The Graph menu (`shell/project-bar/GraphMenu.tsx`, the `› Graph` crumb in the
-  project bar; the Graphs group of the project sheet on a phone) is a controlled
-  component. Each Graph's row carries its own Rename / Duplicate / Delete behind a
-  ⋯, so a Graph is changed without opening it. The
-  Workbench stays the only writer: add, duplicate, rename and delete are Project
-  commands (`add_graph`, `rename_graph`, `remove_graph`). A duplicate is one
-  `add_graph` whose `document` is a copy of that Graph's, the same shape a
-  Project import uses, so the copy's nodes keep their ids inside a new Graph and
-  nothing outside the document travels with them: provider key selections are
-  keyed by Graph id, so the copy's nodes pick a key the first time they run. The
-  room persists each accepted batch and reports any refusal to the person who
-  submitted it.
-- Graph names are unique in a Project, case-insensitively. A new Graph is named
-  "Graph N" for the next free N; a copy of "Main" takes the next free "Main
-  copy", "Main copy 2", …
+The breadcrumb follows focus. The Graphs panel can run the group's steps and
+filter the local canvas. Hiding or isolating a group leaves its dependencies
+available for a Run. The panel keys `steps` and `files` still read older
+preferences for Graphs and Data.
+
+## Callable definitions
+
+An explicit **New callable subgraph** asks for a name and submits one
+`add_graph`. A copy carries the source document, including its local ids.
+Provider key selections are keyed by definition id, so the copy asks for a
+key on first use. Definition names are unique in the Project ignoring case.
+
+A caller can open its callee. The breadcrumb menu can also switch directly
+to any definition, including older ones that have no callers. This projects
+another part of the same head. Switching waits for confirmed edits and the
+end of the current Run. If a peer removes the open definition, the next sync
+falls back to the first one. The menu protects the main Canvas from deletion.
 
 ## Boundary and call nodes are not registered operators
 

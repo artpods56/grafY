@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
+    AddNodeCommand,
     MoveAnnotationPosition,
     MoveAnnotationsCommand,
     MoveArtifactViewerPosition,
@@ -35,6 +36,7 @@ from grafy_core.domain.graph_documents import (
     GraphPoint,
     GraphPresentationAnnotation,
     GraphPresentationDocument,
+    GraphPresentationLink,
     GraphPresentationView,
     GraphPresentationViewCoordinatorKind,
     GraphPresentationViewPane,
@@ -50,6 +52,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewSplitLeaf,
     GraphPresentationViewSplitNode,
     GraphPresentationViewer,
+    GraphProjection,
     GraphNode,
 )
 
@@ -510,7 +513,142 @@ def test_removing_nodes_prunes_panes_and_collapses_parent_splits() -> None:
     assert root.second.kind == "leaf"
 
 
-def test_removing_a_views_last_node_or_coordinator_drops_the_view() -> None:
+def test_legacy_output_follows_a_named_card_across_producer_replacement() -> None:
+    card = GraphPresentationViewer(
+        id="artifact-viewer-places",
+        title="Verified places",
+        position=GraphPoint(x=8, y=12),
+    )
+    link = GraphPresentationLink(
+        id="artifact-viewer-edge-places",
+        source_node_id="matcher",
+        source_port_name="places",
+        target_viewer_id=card.id,
+    )
+    pane = GraphPresentationViewPane(
+        id="pane-table",
+        source=GraphPresentationViewPaneSourceOutput(node_id="matcher", port="places"),
+        mode="table",
+        sync_mode="filter",
+        visible_columns=("label", "county"),
+    )
+    view = _view(
+        "places",
+        "Place verification",
+        root=_split("results", _leaf("table"), _leaf("map"), ratio=0.36),
+        panes=(pane, _output_pane("map", "map")),
+    )
+    original = GraphDocument(
+        nodes=(_node("matcher"), _node("map")),
+        presentation=GraphPresentationDocument(
+            viewers=(card,), links=(link,), views=(view,)
+        ),
+    )
+    stored = original.model_dump_json()
+    disconnected = apply_graph_command(
+        document=GraphDocument.model_validate_json(stored),
+        command=RemoveNodesCommand(node_ids=("matcher",)),
+    )
+    expected = view.model_copy(
+        update={
+            "panes": (
+                pane.model_copy(
+                    update={
+                        "source": GraphPresentationViewPaneSourceCard(card_id=card.id)
+                    }
+                ),
+                view.panes[1],
+            )
+        }
+    )
+    assert disconnected.presentation.links == ()
+    assert disconnected.presentation.views == (expected,)
+    rebuilt = apply_graph_command(
+        document=GraphDocument.model_validate_json(disconnected.model_dump_json()),
+        command=AddNodeCommand(node=_node("new-matcher")),
+    )
+    replacement = link.model_copy(update={"source_node_id": "new-matcher"})
+    reconnected = apply_graph_command(
+        document=rebuilt,
+        command=ReplacePresentationCommand(
+            presentation=GraphPresentationDocument(
+                viewers=(card,), links=(replacement,)
+            )
+        ),
+    )
+    assert reconnected.presentation.links == (replacement,)
+    assert reconnected.presentation.views == (expected,)
+    assert original.model_dump_json() == stored
+    assert reconnected.presentation.prune_for_removed_viewers({card.id}).views[
+        0
+    ].panes == (view.panes[1],)
+
+
+@pytest.mark.parametrize("reason", ["ambiguous", "projected", "other-port", "unnamed"])
+def test_a_removed_output_is_never_rebound_by_guesswork(reason: str) -> None:
+    cards = tuple(
+        GraphPresentationViewer(
+            id=f"artifact-viewer-{index}",
+            position=GraphPoint(x=0, y=0),
+            title=" " if reason == "unnamed" else f"Result {index}",
+        )
+        for index in range(2 if reason == "ambiguous" else 1)
+    )
+    links = tuple(
+        GraphPresentationLink(
+            id=f"artifact-viewer-edge-{index}",
+            source_node_id="producer",
+            source_port_name="other" if reason == "other-port" else "out",
+            target_viewer_id=card.id,
+            projection=GraphProjection(path=("name",))
+            if reason == "projected"
+            else None,
+        )
+        for index, card in enumerate(cards)
+    )
+    presentation = GraphPresentationDocument(
+        viewers=cards,
+        links=links,
+        views=(
+            _view(
+                "results",
+                "Results",
+                root=_leaf("a"),
+                panes=(_output_pane("a", "producer"),),
+            ),
+        ),
+    )
+    assert presentation.prune_for_removed_nodes({"producer"}).views == ()
+
+
+@pytest.mark.parametrize("kind", ["sequence-review", "decision-queue"])
+def test_removing_a_coordinator_preserves_the_independent_layout(
+    kind: Literal["sequence-review", "decision-queue"],
+) -> None:
+    kept = _split("kept", _leaf("a"), _leaf("b"), axis="col", ratio=0.29)
+    view = _view(
+        "places",
+        "Places",
+        root=_split("review", _leaf("review"), kept),
+        panes=(
+            _review_pane("review")
+            if kind == "sequence-review"
+            else _queue_pane("review", "review"),
+            _output_pane("a", "source"),
+            _node_pane("b", "map"),
+        ),
+        coordinator_kind=kind,
+        coordinator_node_id="review",
+        coordinator_port="items" if kind == "sequence-review" else None,
+    )
+    presentation = GraphPresentationDocument(views=(view,))
+    updated = presentation.prune_for_removed_nodes({"review"})
+    assert GraphPresentationDocument.model_validate_json(
+        updated.model_dump_json()
+    ).views == (_view("places", "Places", root=kept, panes=view.panes[1:]),)
+
+
+def test_removing_the_last_pane_or_the_only_review_coordinator_drops_the_view() -> None:
     nodes_only = _view(
         "nodes-only",
         "Nodes only",

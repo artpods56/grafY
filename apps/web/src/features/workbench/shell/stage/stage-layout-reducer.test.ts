@@ -508,6 +508,37 @@ describe("reduceStage", () => {
     expect(pruned.state.lastView).toBeNull();
   });
 
+  it("closes a lost review slot and focuses the independent card in the same view", () => {
+    const opened = run(INITIAL_STAGE_STATE, {
+      kind: "open_pair",
+      first: { kind: "review-slot", role: "output" },
+      second: card("places"),
+      paneIds: ["slot", "table"],
+      splitId: "split",
+      viewId: "view-places",
+      coordinator: {
+        kind: "sequence-review",
+        nodeId: "ocr",
+        port: "pages",
+        itemIndex: 0,
+        compare: null,
+        history: null,
+      },
+    }).state;
+    const pruned = run(opened, {
+      kind: "prune_missing",
+      knownNodeIds: new Set<string>(),
+      knownCardIds: new Set(["places"]),
+    });
+    expect(viewOf(pruned.state)).toMatchObject({
+      id: "view-places",
+      coordinator: null,
+      activePaneId: "table",
+      root: { kind: "leaf", paneId: "table" },
+    });
+    expect(Object.keys(viewOf(pruned.state).panes)).toEqual(["table"]);
+  });
+
   it("drops a live-tool pane with its step, like a node pane", () => {
     const paired = run(INITIAL_STAGE_STATE, {
       kind: "open_pair",

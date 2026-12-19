@@ -1,18 +1,19 @@
 """Apply a keyed human decision table onto source rows.
 
 The decisions table uses fixed column ids: ``record_key``,
-``decision_status``, ``picked_candidate``, ``decision_lon``,
+``decision_status``, ``picked_candidate``, ``picked_candidate_source``, ``decision_lon``,
 ``decision_lat``, ``decision_note``, ``field_overrides``,
 ``based_on_hash``, ``decided_by``, ``decided_at``, plus the optional
 ``evidence`` and ``inspection_context`` JSON columns an agent proposal
 carries. This node reads the key, status, picked candidate, coordinates,
-note, and field overrides. Status values written by Review are
+note, field overrides, and review snapshot. Status values written by Review are
 ``approved``, ``picked``, ``manual_pin``, ``edited``, and ``rejected``;
 an agent writes ``proposed`` and ``handback``, which are never verified
 and never applied to the source row.
 """
 
-import math
+import re
+from collections.abc import Mapping
 from typing import Annotated, Literal, cast, final, override
 
 from pydantic import Field, StringConstraints, ValidationError
@@ -35,6 +36,10 @@ from grafy_core.table_contracts import (
     resolve_table_column,
 )
 
+from grafy_workbench.table.decision_snapshots import (
+    EvidencePolicy,
+    record_key,
+)
 from grafy_workbench.table.declaration import TABLES
 
 type ColumnId = Annotated[
@@ -44,6 +49,7 @@ type ColumnId = Annotated[
 DECISION_KEY_COL = "record_key"
 DECISION_STATUS_COL = "decision_status"
 DECISION_CANDIDATE_COL = "picked_candidate"
+DECISION_CANDIDATE_SOURCE_COL = "picked_candidate_source"
 DECISION_LON_COL = "decision_lon"
 DECISION_LAT_COL = "decision_lat"
 DECISION_NOTE_COL = "decision_note"
@@ -80,6 +86,18 @@ class ApplyTableDecisionsConfig(NodeConfig):
                 "candidate_groups": "Candidates",
             },
         ),
+    )
+    ignored_item_columns: list[ColumnId] = Field(
+        default_factory=list,
+        title="Ignored item columns",
+        description="Changes to these item fields do not invalidate a decision.",
+        json_schema_extra=field_ui(column_from_port="items"),
+    )
+    ignored_candidate_columns: list[ColumnId] = Field(
+        default_factory=list,
+        title="Ignored candidate columns",
+        description="Changes to these fields on the selected related candidate do not invalidate a decision.",
+        json_schema_extra=field_ui(column_from_port="candidates"),
     )
     label_column: ColumnId | None = Field(
         default=None,
@@ -184,29 +202,10 @@ class ApplyTableDecisionsOutput(NodeOutput):
         title="Verified decisions",
         description=(
             "Rows a person verified (approved, picked, manual_pin, edited), ready "
-            "as gold data. Rejected, pending and unverified agent proposals "
+            "as gold data. Stale, rejected, pending and unverified agent proposals "
             "(proposed, handback) stay out."
         ),
     )
-
-
-def _record_key(value: TableValue) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        if value.strip() == "":
-            return None
-        return value
-    if isinstance(value, bool):
-        return str(value).lower()
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            return None
-        # Review serializes integral numeric cells through JavaScript String().
-        return str(int(value)) if value.is_integer() else str(value)
-    return None
 
 
 def _optional_column(columns: list[TableColumn], reference: str | None) -> str | None:
@@ -215,62 +214,226 @@ def _optional_column(columns: list[TableColumn], reference: str | None) -> str |
     return resolve_table_column(columns, reference)
 
 
-def _index_related(
-    table: Table | None,
-    config: ApplyTableDecisionsConfig,
-    key_column: str,
-    lon_column: str | None,
-    lat_column: str | None,
-    output_columns: list[TableColumn],
-    decisions: dict[str, dict[str, TableValue]],
-) -> dict[str, tuple[int, dict[str, TableValue]]]:
-    if table is None:
-        return {}
-    columns = table.columns
-    foreign = resolve_table_column(
-        columns, config.candidate_key_column or config.key_column
-    )
-    identity = resolve_table_column(
-        columns, config.candidate_id_column or "candidate_id"
-    )
-    _optional_column(columns, config.candidate_label_column)
-    lon = _optional_column(columns, config.candidate_lon_column)
-    lat = _optional_column(columns, config.candidate_lat_column)
-    # Keep the schema stable even before a reviewer makes the first choice.
-    existing = {col.id for col in output_columns}
-    output_columns.extend(
-        col
-        for col in columns
-        if col.id != foreign
-        and col.id not in existing
-        and col.id not in _ADDED_DECISION_COLUMNS
-    )
-    # Unselectable rows can still be inspected. Materialize only actual choices.
-    index: dict[str, tuple[int, dict[str, TableValue]]] = {}
-    for i, row in enumerate(table.rows):
-        key = _record_key(row[foreign])
-        candidate_id = _record_key(row[identity])
-        if key is None or candidate_id is None:
-            continue
-        decision = decisions.get(key)
-        if (
-            decision is None
-            or decision.get(DECISION_CANDIDATE_COL) != f"related:{candidate_id.strip()}"
-        ):
-            continue
-        if key in index:
+def _ignored_columns(
+    columns: list[TableColumn], references: list[str], protected: set[str | None]
+) -> tuple[str, ...]:
+    ignored = {resolve_table_column(columns, ref) for ref in references}
+    for column in ignored:
+        if column in protected:
             raise UserFacingNodeError(
-                f"Duplicate candidate ID {candidate_id!r} for record {key!r}."
+                f"Cannot ignore protected Review column {column!r}."
             )
-        fields = dict(row)
-        if lon and lon_column:
-            fields[lon_column] = row[lon]
-        if lat and lat_column:
-            fields[lat_column] = row[lat]
-        fields.pop(key_column, None)
-        fields.pop(foreign, None)
-        index[key] = i, fields
-    return index
+    return tuple(sorted(ignored))
+
+
+def _resolve_policy(
+    config: ApplyTableDecisionsConfig, items: Table, candidates: Table | None
+) -> EvidencePolicy:
+    columns = items.columns
+    key = resolve_table_column(columns, config.key_column)
+    lon = _optional_column(columns, config.lon_column)
+    lat = _optional_column(columns, config.lat_column)
+    source = _optional_column(columns, config.candidate_source_column)
+    ignored = _ignored_columns(
+        columns, config.ignored_item_columns, {key, lon, lat, source}
+    )
+    foreign = identity = candidate_lon = candidate_lat = None
+    ignored_related: tuple[str, ...] = ()
+    if candidates is not None:
+        columns = candidates.columns
+        foreign = resolve_table_column(columns, config.candidate_key_column or key)
+        identity = resolve_table_column(
+            columns, config.candidate_id_column or "candidate_id"
+        )
+        candidate_lon = _optional_column(columns, config.candidate_lon_column)
+        candidate_lat = _optional_column(columns, config.candidate_lat_column)
+        _optional_column(columns, config.candidate_label_column)
+        # Shared columns are also overlaid even without an explicit point mapping.
+        ignored_related = _ignored_columns(
+            columns,
+            config.ignored_candidate_columns,
+            {foreign, identity, candidate_lon, candidate_lat, lon, lat},
+        )
+    return EvidencePolicy(
+        mode=config.mode,
+        key_column=key,
+        lon_column=lon,
+        lat_column=lat,
+        candidate_source_column=source,
+        candidate_key_column=foreign,
+        candidate_id_column=identity,
+        candidate_lon_column=candidate_lon,
+        candidate_lat_column=candidate_lat,
+        ignored_item_columns=ignored,
+        ignored_candidate_columns=ignored_related,
+    )
+
+
+class ReviewEvidence:
+    """Resolve the policy and index one pair of input tables once per read."""
+
+    def __init__(
+        self,
+        config: ApplyTableDecisionsConfig,
+        items: Table,
+        candidates: Table | None = None,
+    ) -> None:
+        try:
+            self.policy = _resolve_policy(config, items, candidates)
+            self.auto_column = _optional_column(
+                items.columns, config.auto_status_column
+            )
+            _optional_column(items.columns, config.label_column)
+        except TableColumnLookupError as exc:
+            raise UserFacingNodeError(str(exc)) from exc
+
+        self.key_column = self.policy.key_column
+        self.lon_column = self.policy.lon_column
+        self.lat_column = self.policy.lat_column
+        self.candidate_source_column = self.policy.candidate_source_column
+        self.item_keys: list[str] = []
+        self.group_candidate_ids: list[str] = []
+        self.related_candidate_keys: list[tuple[str | None, str | None]] = []
+        self.groups: dict[str, list[dict[str, TableValue]]] = {}
+        self.group_indices: dict[str, list[int]] = {}
+        for i, row in enumerate(items.rows):
+            key = record_key(row[self.key_column])
+            if key is None:
+                raise UserFacingNodeError(
+                    f"Input table contains a row with an empty key in column {self.key_column!r}."
+                )
+            if config.mode == "single_row" and key in self.groups:
+                raise UserFacingNodeError(
+                    f"Duplicate key {key!r} in column {self.key_column!r}. Choose a unique key or use candidate groups."
+                )
+            self.item_keys.append(key)
+            group = self.groups.setdefault(key, [])
+            if config.mode == "candidate_groups":
+                source = self.candidate_source_column
+                identity = record_key(row[source]) if source else None
+                self.group_candidate_ids.append(identity or f"row-{len(group)}")
+            group.append(row)
+            self.group_indices.setdefault(key, []).append(i)
+
+        self.candidates = candidates
+        self.related: dict[str, dict[str, int]] = {}
+        if candidates is not None:
+            self._index_candidates(candidates)
+
+    def _index_candidates(self, candidates: Table) -> None:
+        foreign = self.policy.candidate_key_column
+        identity = self.policy.candidate_id_column
+        assert foreign is not None and identity is not None
+        ambiguous: set[tuple[str, str]] = set()
+        for i, row in enumerate(candidates.rows):
+            key = record_key(row[foreign])
+            candidate_id = record_key(row[identity])
+            self.related_candidate_keys.append((key, candidate_id))
+            if key is None or key not in self.groups or candidate_id is None:
+                continue
+            if (key, candidate_id) in ambiguous:
+                continue
+            by_id = self.related.setdefault(key, {})
+            if candidate_id in by_id:
+                ambiguous.add((key, candidate_id))
+                del by_id[candidate_id]
+            else:
+                by_id[candidate_id] = i
+
+    def group_index(self, key: str, picked: str) -> int | None:
+        if self.policy.mode != "candidate_groups":
+            return None
+        selected = None
+        for i, index in enumerate(self.group_indices[key]):
+            if self.group_candidate_ids[index] == picked:
+                if selected is not None:
+                    return None
+                selected = i
+        return selected
+
+    def validate_overrides(self, overrides: Mapping[str, TableValue]) -> None:
+        for column in overrides:
+            if (
+                column in self.policy.ignored_item_columns
+                or column in self.policy.ignored_candidate_columns
+            ):
+                raise UserFacingNodeError(
+                    f"Cannot ignore overridden Review column {column!r}."
+                )
+
+    def snapshot(self, key: str, related_id: str | None = None) -> str:
+        if key not in self.groups:
+            raise UserFacingNodeError(f"No Review item for key {key!r}.")
+        candidate = None
+        if related_id is not None:
+            index = self.related.get(key, {}).get(related_id)
+            if self.candidates is None or index is None:
+                raise UserFacingNodeError(
+                    f"Missing or ambiguous candidate for key {key!r}."
+                )
+            candidate = self.candidates.rows[index]
+        return self.policy.snapshot(self.groups[key], candidate)
+
+
+def _coordinate(value: TableValue, limit: int) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return -limit <= value <= limit
+
+
+def decision_needs_review(
+    decision: Mapping[str, TableValue], key: str, evidence: ReviewEvidence
+) -> bool:
+    """Compare the evidence before applying any saved pick or override."""
+    status = _decision_status(decision)
+    if status in UNVERIFIED_PROPOSAL_STATUSES:
+        return False
+    if key not in evidence.groups:
+        return True
+    picked = decision.get(DECISION_CANDIDATE_COL)
+    source = decision.get(DECISION_CANDIDATE_SOURCE_COL)
+    overrides = decision.get(DECISION_PATCH_COL)
+    if isinstance(overrides, dict):
+        evidence.validate_overrides(overrides)
+    if status == "manual_pin":
+        if (
+            not evidence.lon_column
+            or not evidence.lat_column
+            or evidence.lon_column == evidence.lat_column
+            or evidence.key_column in (evidence.lon_column, evidence.lat_column)
+            or not _coordinate(decision.get(DECISION_LON_COL), 180)
+            or not _coordinate(decision.get(DECISION_LAT_COL), 90)
+        ):
+            return True
+        if picked is None and source is None and not overrides:
+            return False
+    related_id = None
+    if picked is None:
+        if source is not None or status == "picked":
+            return True
+    elif not isinstance(picked, str):
+        return True
+    elif source == "related":
+        if picked not in evidence.related.get(key, {}):
+            return True
+        related_id = picked
+    elif source != "group" or evidence.group_index(key, picked) is None:
+        return True
+    return decision[DECISION_BASED_ON_COL] != evidence.snapshot(key, related_id)
+
+
+def _related_fields(
+    row: dict[str, TableValue], policy: EvidencePolicy
+) -> dict[str, TableValue]:
+    fields = dict(row)
+    if policy.candidate_lon_column and policy.lon_column:
+        fields[policy.lon_column] = row[policy.candidate_lon_column]
+    if policy.candidate_lat_column and policy.lat_column:
+        fields[policy.lat_column] = row[policy.candidate_lat_column]
+    fields.pop(policy.key_column, None)
+    if policy.candidate_key_column:
+        fields.pop(policy.candidate_key_column, None)
+    return fields
 
 
 def _index_decisions(
@@ -279,77 +442,39 @@ def _index_decisions(
     """Decision rows by key, plus the 0-based source row index of each key."""
     if decisions is None:
         return {}, {}
+    required = {DECISION_KEY_COL, DECISION_STATUS_COL, DECISION_BASED_ON_COL}
+    missing = required.difference(column.id for column in decisions.columns)
+    if missing:
+        raise UserFacingNodeError(
+            f"Missing required decision columns: {', '.join(sorted(missing))}."
+        )
     by_key: dict[str, dict[str, TableValue]] = {}
     row_indices: dict[str, int] = {}
     for row_index, row in enumerate(decisions.rows):
-        key = _record_key(row.get(DECISION_KEY_COL))
+        key = record_key(row[DECISION_KEY_COL])
         if key is None:
-            continue
+            raise UserFacingNodeError(
+                f"Empty record_key in decision row {row_index + 1}."
+            )
         if key in by_key:
             raise UserFacingNodeError(
                 f"Duplicate decision for key {key!r}. Remove one in Review."
+            )
+        saved = row[DECISION_BASED_ON_COL]
+        if not isinstance(saved, str) or not re.fullmatch(r"[a-f0-9]{64}", saved):
+            raise UserFacingNodeError(
+                f"Decision for key {key!r} requires a valid based_on_hash."
             )
         by_key[key] = dict(row)
         row_indices[key] = row_index
     return by_key, row_indices
 
 
-def _group_rows(
-    rows: list[dict[str, TableValue]], key_column: str
-) -> tuple[dict[str, list[dict[str, TableValue]]], dict[str, list[int]]]:
-    """Group rows by key, plus the 0-based source row indices of each group."""
-    groups: dict[str, list[dict[str, TableValue]]] = {}
-    group_indices: dict[str, list[int]] = {}
-    for row_index, row in enumerate(rows):
-        key = _record_key(row.get(key_column))
-        if key is None:
-            raise UserFacingNodeError(
-                f"Input table contains a row with an empty key in column {key_column!r}."
-            )
-        group = groups.get(key)
-        if group is None:
-            group = []
-            groups[key] = group
-            group_indices[key] = []
-        group.append(dict(row))
-        group_indices[key].append(row_index)
-    return groups, group_indices
-
-
-def _same_candidate(value: TableValue, picked: TableValue) -> bool:
-    if value == picked:
-        return True
-    if value is None or picked is None:
-        return False
-    if isinstance(value, list | dict) or isinstance(picked, list | dict):
-        return False
-    return str(value) == str(picked)
-
-
-def _select_base(
-    group_rows: list[dict[str, TableValue]],
-    decision: dict[str, TableValue] | None,
-    *,
-    mode: Literal["single_row", "candidate_groups"],
-    candidate_column: str | None,
-) -> dict[str, TableValue]:
-    base = group_rows[0]
-    if decision is None or mode != "candidate_groups" or candidate_column is None:
-        return base
-    picked = decision.get(DECISION_CANDIDATE_COL)
-    if picked is None:
-        return base
-    for candidate in group_rows:
-        if _same_candidate(candidate.get(candidate_column), picked):
-            return candidate
-    return base
-
-
-def _decision_status(decision: dict[str, TableValue]) -> str:
+def _decision_status(decision: Mapping[str, TableValue]) -> str:
     raw = decision.get(DECISION_STATUS_COL)
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
-    return "edited"
+    raise UserFacingNodeError("A decision requires a non-empty decision_status.")
 
 
 def _undecided_status(
@@ -414,12 +539,12 @@ def _apply_decision_to_row(
     return row
 
 
-def _unverified_proposal_row(
+def _unverified_row(
     base_row: dict[str, TableValue],
     decision: dict[str, TableValue],
     status: str,
 ) -> dict[str, TableValue]:
-    """A ``proposed`` or ``handback`` row onto the untouched source row.
+    """A stale decision or proposal leaves the source row untouched.
 
     An agent proposal is not a human decision, so its picked candidate,
     coordinates and field overrides never land on the row: only the status
@@ -549,6 +674,8 @@ class ApplyTableDecisionsNode(
     Rows with no decision are marked pending, and a group uses its first row.
     When that row's auto-status column equals the configured auto-resolved
     value, the row keeps that status and the source column is left unchanged.
+    A changed snapshot makes a saved decision stale. Keep its note and the
+    original decision input for re-review without applying old corrections.
     Verified decisions are the rows whose status is in
     ``VERIFIED_DECISION_STATUSES``; pending, rejected and the unverified agent
     proposals (``proposed``, ``handback``) stay out of the gold table, and a
@@ -565,29 +692,20 @@ class ApplyTableDecisionsNode(
         /,
     ) -> ApplyTableDecisionsOutput:
         decisions_by_key, decision_indices = _index_decisions(inputs.decisions)
-        columns = inputs.items.columns
-        try:
-            key_column = resolve_table_column(columns, config.key_column)
-            lon_column = _optional_column(columns, config.lon_column)
-            lat_column = _optional_column(columns, config.lat_column)
-            candidate_column = _optional_column(columns, config.candidate_source_column)
-            output_columns = list(columns)
-            related = _index_related(
-                inputs.candidates,
-                config,
-                key_column,
-                lon_column,
-                lat_column,
-                output_columns,
-                decisions_by_key,
+        evidence = ReviewEvidence(config, inputs.items, inputs.candidates)
+        lon_column = evidence.lon_column
+        lat_column = evidence.lat_column
+        group_indices = evidence.group_indices
+        output_columns = list(inputs.items.columns)
+        if inputs.candidates is not None:
+            existing = {col.id for col in output_columns}
+            output_columns.extend(
+                col
+                for col in inputs.candidates.columns
+                if col.id != evidence.policy.candidate_key_column
+                and col.id not in existing
+                and col.id not in _ADDED_DECISION_COLUMNS
             )
-            auto_column = _optional_column(columns, config.auto_status_column)
-            # The label is for the review queue. Resolve it so a bad name fails here.
-            _optional_column(columns, config.label_column)
-        except TableColumnLookupError as exc:
-            raise UserFacingNodeError(str(exc)) from exc
-
-        groups, group_indices = _group_rows(inputs.items.rows, key_column)
         resolved_rows: list[dict[str, TableValue]] = []
         verified_rows: list[dict[str, TableValue]] = []
         resolved_item_pairs: list[tuple[int, int]] = []
@@ -599,20 +717,17 @@ class ApplyTableDecisionsNode(
         extra_types: dict[str, TableValueType] = {}
         source_ids = {column.id for column in output_columns}
 
-        for key, group_rows in groups.items():
+        for key, group_rows in evidence.groups.items():
             decision = decisions_by_key.get(key)
             dec_idx = decision_indices.get(key)
             status = _decision_status(decision) if decision is not None else ""
-            unverified = status in UNVERIFIED_PROPOSAL_STATUSES
-            base = _select_base(
-                group_rows,
-                None if unverified else decision,
-                mode=config.mode,
-                candidate_column=candidate_column,
-            )
+            if decision is not None and decision_needs_review(decision, key, evidence):
+                status = "stale"
+            unverified = status == "stale" or status in UNVERIFIED_PROPOSAL_STATUSES
+            base = group_rows[0]
             if decision is None:
                 status = _undecided_status(
-                    base, auto_column, config.auto_resolved_value
+                    base, evidence.auto_column, config.auto_resolved_value
                 )
                 row_out = dict(base)
                 row_out[DECISION_STATUS_COL] = status
@@ -625,20 +740,20 @@ class ApplyTableDecisionsNode(
 
             picked = decision.get(DECISION_CANDIDATE_COL)
             related_idx = None
-            if (
-                not unverified
-                and isinstance(picked, str)
-                and picked.startswith("related:")
-            ):
-                selection = related.get(key)
-                if selection is None:
-                    raise UserFacingNodeError(
-                        f"The selected candidate for record {key!r} is missing. Reconnect its table or reset the choice in Review."
+            if not unverified and isinstance(picked, str):
+                if decision.get(DECISION_CANDIDATE_SOURCE_COL) == "related":
+                    assert inputs.candidates is not None
+                    related_idx = evidence.related[key][picked]
+                    fields = _related_fields(
+                        inputs.candidates.rows[related_idx], evidence.policy
                     )
-                related_idx, fields = selection
-                base = {**base, **fields}
+                    base = {**base, **fields}
+                else:
+                    selected = evidence.group_index(key, picked)
+                    assert selected is not None
+                    base = group_rows[selected]
             if unverified:
-                row_out = _unverified_proposal_row(base, decision, status)
+                row_out = _unverified_row(base, decision, status)
             else:
                 row_out = _apply_decision_to_row(
                     base, decision, status, lon_column, lat_column

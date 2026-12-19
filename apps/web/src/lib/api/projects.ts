@@ -28,6 +28,9 @@ import type {
   StartRunRequest,
   SubmitProjectCommandRequest,
   SubmitProjectCommandResponse,
+  ReviewDecisionsResponse,
+  SubmitReviewDecisionsRequest,
+  SubmitReviewDecisionsResponse,
   SavedGraph,
   UserProjectState,
 } from "./contract";
@@ -423,6 +426,41 @@ export function cancelRun(
       projectId,
       `/runs/${encodeURIComponent(runId)}/cancel`,
     ),
+  );
+}
+
+export function listReviewDecisions(
+  workspaceId: string,
+  projectId: string,
+  graphId: string,
+  nodeId: string,
+) {
+  return request<ReviewDecisionsResponse>(
+    "GET",
+    projectPath(
+      workspaceId,
+      projectId,
+      `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
+    ),
+  );
+}
+
+/** A reviewer submits changes to one review queue without authoring the Project. */
+export function submitReviewDecisions(
+  workspaceId: string,
+  projectId: string,
+  graphId: string,
+  nodeId: string,
+  body: SubmitReviewDecisionsRequest,
+) {
+  return request<SubmitReviewDecisionsResponse>(
+    "POST",
+    projectPath(
+      workspaceId,
+      projectId,
+      `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
+    ),
+    { body },
   );
 }
 

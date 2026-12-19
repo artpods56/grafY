@@ -12,10 +12,10 @@ one.
 """
 
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from .models import ClientModel
 from .transport import HttpTransport
@@ -117,7 +117,28 @@ class ReviewQueueCounts(ReviewModel):
     total: int
 
 
-class ReviewDecisionRecord(ReviewModel):
+EvidenceHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class ReviewCandidatePick(ReviewModel):
+    picked_candidate: str | None = Field(default=None, min_length=1, max_length=255)
+    picked_candidate_source: Literal["group", "related"] | None = None
+
+    @model_validator(mode="after")
+    def check_pick(self) -> Self:
+        if (self.picked_candidate is None) != (self.picked_candidate_source is None):
+            raise ValueError("A candidate ID and its source must be specified together")
+        return self
+
+
+class ReviewEvidenceHashes(ReviewModel):
+    """Use item for an item or group pick, related[candidate_id] for a related pick."""
+
+    item: EvidenceHash
+    related: dict[str, EvidenceHash]
+
+
+class ReviewDecisionRecord(ReviewCandidatePick):
     """One record's decision, keyed by ``record_key`` within the node's artifact.
 
     Fields carry only what the status uses: a ``picked`` decision sets
@@ -127,12 +148,12 @@ class ReviewDecisionRecord(ReviewModel):
 
     record_key: str
     decision_status: ReviewDecisionStatus
-    picked_candidate: str | None = None
     decision_lon: float | None = None
     decision_lat: float | None = None
     decision_note: str | None = None
     field_overrides: dict[str, Any] = {}
-    based_on_hash: str = ""
+    based_on_hash: EvidenceHash
+    needs_review: bool = False
     decided_by: str | None = None
     decided_at: str = ""
     evidence: ProposalEvidence | None = None
@@ -146,24 +167,31 @@ class ReviewDecisionsResponse(ReviewModel):
     graph_id: str
     node_id: str
     decisions_artifact_id: UUID | None
+    items_artifact_id: UUID | None
+    candidates_artifact_id: UUID | None
+    # Row-aligned strings preserve identifiers beyond a browser's numeric precision.
+    item_keys: tuple[str, ...]
+    group_candidate_ids: tuple[str, ...]
+    related_candidate_keys: tuple[tuple[str | None, str | None], ...]
+    evidence_hashes: dict[str, ReviewEvidenceHashes]
     counts: ReviewQueueCounts
     decisions: tuple[ReviewDecisionRecord, ...]
 
 
-class ReviewProposalItem(ReviewModel):
+class ReviewProposalItem(ReviewCandidatePick):
     """One agent proposal for one record, with its evidence and context.
 
     ``based_on_hash`` records the source rows used for later change detection.
-    Omit it to let the server compute the current row hash.
+    Use the item or selected related hash from the queue to reject changed
+    evidence. Omit it to capture the current evidence.
     """
 
     record_key: str
-    picked_candidate: str | None = None
     lon: float | None = None
     lat: float | None = None
     note: str | None = None
     field_overrides: dict[str, Any] = {}
-    based_on_hash: str | None = None
+    based_on_hash: EvidenceHash | None = None
     evidence: ProposalEvidence | None = None
     inspection_context: InspectionContext | None = None
 
@@ -260,14 +288,20 @@ class ReviewsClient:
         request = ProposeReviewDecisionsRequest(
             proposals=tuple(proposals), session_id=session_id
         )
+        body = request.model_dump(mode="json", exclude_none=True)
+        for proposal, row in zip(request.proposals, body["proposals"], strict=True):
+            # Session panes require explicit nulls for inactive fields.
+            if proposal.inspection_context is not None:
+                row["inspection_context"] = proposal.inspection_context.model_dump(
+                    mode="json"
+                )
         payload = await self._transport.request_json(
             operation="propose review decisions",
             method="POST",
             path=_reviews_path(
                 workspace_id, project_id, graph_id, node_id, "/proposals"
             ),
-            # Session snapshots require explicit nulls for inactive pane fields.
-            json_payload=request.model_dump(mode="json"),
+            json_payload=body,
         )
         return ProposeReviewDecisionsResponse.model_validate(payload)
 
@@ -307,6 +341,7 @@ __all__ = [
     "ReviewDecisionRecord",
     "ReviewDecisionStatus",
     "ReviewDecisionsResponse",
+    "ReviewEvidenceHashes",
     "ReviewHandbackResponse",
     "ReviewModel",
     "ReviewProposalItem",

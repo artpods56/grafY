@@ -15,6 +15,7 @@ from grafy_core.domain.collaboration import (
     ProjectCommand,
     RenameGraphCommand,
     ReplaceDocumentCommand,
+    ReplacePresentationCommand,
 )
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
@@ -78,6 +79,18 @@ def _mapping(payload: object) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise TypeError(f"Expected a JSON object, got {type(payload).__name__}")
     return cast(dict[str, object], payload)
+
+
+def _command_payload(command: ProjectCommand) -> dict[str, object]:
+    # An omitted list preserves saved Views. Sending the default [] deletes them.
+    if isinstance(command, InGraphCommand) and isinstance(
+        command.command, ReplacePresentationCommand
+    ):
+        if "views" not in command.command.presentation.model_fields_set:
+            return command.model_dump(
+                mode="json", exclude={"command": {"presentation": {"views"}}}
+            )
+    return command.model_dump(mode="json")
 
 
 class WorkspaceClient:
@@ -248,7 +261,7 @@ class ProjectClient:
                 "command_id": str(command_id or uuid4()),
                 "room_epoch": str(head.room_epoch),
                 "observed_sequence": head.collaboration_sequence,
-                "commands": [command.model_dump(mode="json") for command in commands],
+                "commands": [_command_payload(command) for command in commands],
             },
         )
         return SubmittedCommands.model_validate(payload)

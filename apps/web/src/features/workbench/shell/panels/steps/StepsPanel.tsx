@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronRight, CircleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, Frame, Server } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { TextInput } from "@/components/ui/field";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -24,10 +25,17 @@ import type { PanelContext } from "../panel-module";
 import { PanelMessage } from "../PanelMessage";
 import { usePanelSheet } from "../panel-sheet";
 
+import { GraphDialogs, GraphHeading } from "./GraphHeading";
+import {
+  graphOutline,
+  graphPanelReducer,
+  graphSelection,
+} from "./graph-outline";
 import { StepRow } from "./StepRow";
 import {
   filterRows,
   type AttentionItem,
+  type StepRowModel,
   type StepsFilter,
 } from "./steps-model";
 
@@ -93,6 +101,24 @@ const s = stylex.create({
     gap: 0,
     paddingInlineStart: tokens.space2,
   },
+  tools: {
+    display: "grid",
+    gap: tokens.space1,
+    padding: tokens.space2,
+  },
+  graph: {
+    minWidth: 0,
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+  },
+  engine: {
+    justifyContent: "flex-start",
+    color: tokens.colorMuted,
+  },
+  engineTitle: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
   empty: {
     display: "grid",
     justifyItems: "start",
@@ -149,13 +175,17 @@ function moveFocus(list: HTMLElement | null, delta: number): boolean {
 }
 
 /**
- * The Steps panel (§7.5): a live DAG flow spine in topological order,
+ * The Graphs panel: one live DAG spine per group in topological order,
  * Needs attention above it, collapsible step outputs hanging off the spine,
  * and a quiet status footer linked to Runs.
  */
 export function StepsPanel(panel: PanelContext) {
   const steps = panel.steps;
   const sheet = usePanelSheet();
+  const [{ query, dialog }, dispatch] = React.useReducer(graphPanelReducer, {
+    query: "",
+    dialog: null,
+  });
   const [filter, setFilter] = React.useState<StepsFilter>("all");
   const [toggledOutputs, setToggledOutputs] = React.useState<
     ReadonlySet<string>
@@ -168,17 +198,22 @@ export function StepsPanel(panel: PanelContext) {
   } | null>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
 
-  if (panel.projectId === null || !steps) {
+  if (!steps || (panel.projectId === null && !steps.graphs)) {
     return <PanelMessage>{t("steps.draft")}</PanelMessage>;
   }
-  const { model } = steps;
+  const { model, graphs } = steps;
+  const selection = graphSelection(
+    graphs?.groups ?? [],
+    graphs?.selectedIds ?? [],
+  );
 
   const show = (nodeId: string) => {
     sheet.lowerToHalf();
     steps.onShowStep(nodeId);
   };
 
-  if (model.rows.length === 0) {
+  const canNameSelection = steps.canEdit && selection.canName;
+  if (model.rows.length === 0 && !graphs?.groups.length && !canNameSelection) {
     return (
       <div {...stylex.props(s.empty)}>
         <PanelMessage>{t("steps.empty")}</PanelMessage>
@@ -206,7 +241,18 @@ export function StepsPanel(panel: PanelContext) {
     );
   }
 
-  const rows = filterRows(model.rows, filter);
+  const sections = graphs
+    ? graphOutline(graphs.groups, model, filter, query)
+    : null;
+  const matches =
+    sections && query.trim()
+      ? new Set(
+          sections.flatMap((section) => section.rows.map((row) => row.id)),
+        )
+      : null;
+  const attention = matches
+    ? model.attention.filter((item) => matches.has(item.nodeId))
+    : model.attention;
   const hasFilterable =
     model.attention.length > 0 ||
     model.counts.outOfDate > 0 ||
@@ -233,6 +279,63 @@ export function StepsPanel(panel: PanelContext) {
       ...words,
     });
   };
+
+  const renderRows = (rows: readonly StepRowModel[]) =>
+    rows.map((row, index) => {
+      const outputsExpanded = toggledOutputs.has(row.id)
+        ? !defaultExpanded
+        : defaultExpanded;
+      return (
+        <StepRow
+          key={row.id}
+          row={row}
+          spine={filter === "all" ? row.spine : EMPTY_SPINE_LANE}
+          outputsExpanded={outputsExpanded}
+          onToggleOutputs={() => toggleOutputs(row.id)}
+          isLast={index === rows.length - 1}
+          panel={panel}
+          steps={steps}
+          onShow={() => show(row.id)}
+        />
+      );
+    });
+
+  const groups =
+    graphs && sections
+      ? sections.map(({ graph, rows, engines }) => (
+          <div
+            key={graph.id}
+            data-graph-group={graph.id}
+            role="group"
+            aria-label={graph.title}
+            {...stylex.props(s.graph)}
+          >
+            <GraphHeading
+              graph={graph}
+              controls={graphs}
+              selection={selection}
+              canEdit={steps.canEdit}
+              canStart={steps.canStart}
+              openDialog={dispatch}
+            />
+            {engines.map((engine) => (
+              <Button
+                key={engine.id}
+                size="sm"
+                variant="ghost"
+                data-step-row={engine.id}
+                title={engine.title}
+                xstyle={[s.engine, phoneTouch.on]}
+                onClick={() => show(engine.id)}
+              >
+                <Server size={13} aria-hidden="true" />
+                <span {...stylex.props(s.engineTitle)}>{engine.title}</span>
+              </Button>
+            ))}
+            {renderRows(rows)}
+          </div>
+        ))
+      : renderRows(filterRows(model.rows, filter));
 
   return (
     <div {...stylex.props(s.root)}>
@@ -267,11 +370,41 @@ export function StepsPanel(panel: PanelContext) {
         )}
       </PanelHeader>
 
+      {graphs ? (
+        <div {...stylex.props(s.tools)}>
+          <TextInput
+            type="search"
+            aria-label={t("steps.graph.search")}
+            placeholder={t("steps.graph.search")}
+            xstyle={phoneTouch.on}
+            value={query}
+            onChange={(event) =>
+              dispatch({ kind: "search", query: event.currentTarget.value })
+            }
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === "Escape")
+                dispatch({ kind: "search", query: "" });
+            }}
+          />
+          {canNameSelection ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              xstyle={phoneTouch.on}
+              onClick={() => dispatch({ kind: "selection" })}
+            >
+              <Frame size={14} aria-hidden="true" />
+              {t("steps.graph.nameSelection")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <div {...stylex.props(s.body)}>
-        {model.attention.length > 0 && filter !== "outOfDate" ? (
+        {attention.length > 0 && filter !== "outOfDate" ? (
           <div {...stylex.props(s.attentionWrap)}>
             <h3 {...stylex.props(s.group)}>{t("steps.attention")}</h3>
-            {model.attention.map((item) => (
+            {attention.map((item) => (
               <div
                 key={item.key}
                 data-attention-row={item.nodeId}
@@ -351,7 +484,7 @@ export function StepsPanel(panel: PanelContext) {
         <div
           ref={listRef}
           role="group"
-          aria-label={t("steps.list")}
+          aria-label={graphs ? t("steps.graph.list") : t("steps.list")}
           {...stylex.props(s.railList)}
           onKeyDown={(event) => {
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -359,27 +492,10 @@ export function StepsPanel(panel: PanelContext) {
               event.preventDefault();
           }}
         >
-          {rows.length === 0 ? (
+          {groups.length === 0 ? (
             <PanelMessage>{t("steps.filter.none")}</PanelMessage>
           ) : (
-            rows.map((row, index) => {
-              const outputsExpanded = toggledOutputs.has(row.id)
-                ? !defaultExpanded
-                : defaultExpanded;
-              return (
-                <StepRow
-                  key={row.id}
-                  row={row}
-                  spine={filter === "all" ? row.spine : EMPTY_SPINE_LANE}
-                  outputsExpanded={outputsExpanded}
-                  onToggleOutputs={() => toggleOutputs(row.id)}
-                  isLast={index === rows.length - 1}
-                  panel={panel}
-                  steps={steps}
-                  onShow={() => show(row.id)}
-                />
-              );
-            })
+            groups
           )}
         </div>
       </div>
@@ -429,6 +545,14 @@ export function StepsPanel(panel: PanelContext) {
         }
       />
 
+      {graphs && steps.canEdit ? (
+        <GraphDialogs
+          controls={graphs}
+          dialog={dialog}
+          canNameSelection={canNameSelection}
+          onClose={() => dispatch({ kind: "close" })}
+        />
+      ) : null}
       <ConfirmDialog
         open={removing !== null}
         title={removing?.title ?? ""}

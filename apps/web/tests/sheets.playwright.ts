@@ -91,7 +91,7 @@ test("a swipe on the sheet's handle snaps it, a swipe on the canvas pans", async
   page,
 }) => {
   const tabs = page.getByRole("navigation", { name: "Project tabs" });
-  await tabs.getByRole("button", { name: "Steps" }).tap();
+  await tabs.getByRole("button", { name: "Graphs" }).tap();
   const sheet = page.locator("[data-spike-snap]");
   await expect(sheet).toHaveAttribute("data-spike-snap", "0.5");
 
@@ -104,7 +104,7 @@ test("a swipe on the sheet's handle snaps it, a swipe on the canvas pans", async
   await page.mouse.up();
   await expect(sheet).toHaveAttribute("data-spike-snap", "1");
 
-  await tabs.getByRole("button", { name: "Steps" }).tap();
+  await tabs.getByRole("button", { name: "Graphs" }).tap();
   await expect(sheet).toHaveCount(0);
 });
 
@@ -131,7 +131,7 @@ test("a sheet closes contextual discovery before it opens", async ({
   await expect(discovery).toBeVisible();
 
   const tabs = page.getByRole("navigation", { name: "Project tabs" });
-  await tabs.getByRole("button", { name: "Files" }).tap();
+  await tabs.getByRole("button", { name: "Data" }).tap();
   await expect(discovery).toHaveCount(0);
   await expect(page.locator("[data-spike-snap]")).toBeVisible();
 });

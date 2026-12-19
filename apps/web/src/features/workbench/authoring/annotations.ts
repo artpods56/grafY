@@ -44,6 +44,8 @@ export interface SerializedAnnotation {
   /** A section's name. */
   title: string;
   color: AnnotationColor;
+  /** Omitted on legacy sections. An empty list is an explicitly empty graph. */
+  member_ids?: readonly string[] | null;
 }
 
 export interface AnnotationNodeData {
@@ -52,6 +54,7 @@ export interface AnnotationNodeData {
   text: string;
   title: string;
   color: AnnotationColor;
+  memberIds?: readonly string[];
 }
 
 export interface AnnotationNode {
@@ -139,6 +142,9 @@ export function annotationsFromPresentation(
         text: annotation.kind === "text" ? (annotation.text ?? "") : "",
         title: annotation.kind === "section" ? (annotation.title ?? "") : "",
         color: normalizeAnnotationColor(annotation.color),
+        ...(annotation.kind === "section" && annotation.member_ids != null
+          ? { memberIds: [...annotation.member_ids] }
+          : {}),
       },
     });
   }
@@ -162,6 +168,9 @@ export function serializeAnnotations(
       text,
       title,
       color: normalizeAnnotationColor(node.data.color),
+      ...(node.data.kind === "section" && node.data.memberIds !== undefined
+        ? { member_ids: [...node.data.memberIds] }
+        : {}),
     };
   });
 }
@@ -179,6 +188,7 @@ export function createAnnotationNode(
     selected: true,
     data: {
       kind,
+      ...(kind === "section" ? { memberIds: [] } : {}),
       layout: { ...DEFAULT_ANNOTATION_LAYOUT[kind] },
       // Born empty, and opened for typing: a note is written where it lands.
       text: "",

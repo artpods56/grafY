@@ -33,15 +33,17 @@ import {
   type ConnectedInputPortMap,
   type ScalarSchemaField,
   type SchemaField,
+  type StringListSchemaField,
 } from "../../config-ui/config-schema";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
 import {
   SchemaArrayPickerField,
-  SchemaRepeatablePickerField,
+  PortMultiPickerField,
 } from "../../config-ui/SchemaFieldPicker";
 import {
+  needsReviewSample,
   suggestDecisionColumnPatch,
   type PortTableSource,
   type TableColumnFetchScope,
@@ -631,7 +633,7 @@ function PortColumnSettingRow({
   scope,
   onChange,
 }: {
-  field: ScalarSchemaField;
+  field: ScalarSchemaField | StringListSchemaField;
   value: unknown;
   disabled: boolean;
   aside: React.ReactNode;
@@ -642,6 +644,23 @@ function PortColumnSettingRow({
   const columnFromPort = field.columnFromPort!;
   const state = usePortTableColumns(source, scope);
   const title = fieldDisplayTitle(field);
+  if (field.type === "string-list") {
+    return (
+      <div data-config-field={field.name}>
+        <PortMultiPickerField
+          size="md"
+          title={title}
+          label={title}
+          labelAside={aside}
+          description={field.description ?? undefined}
+          value={value}
+          readOnly={disabled}
+          state={state}
+          onChange={onChange}
+        />
+      </div>
+    );
+  }
   return (
     <div data-config-field={field.name}>
       <ColumnPickerField
@@ -737,7 +756,7 @@ function PortSchemaRepeatableSettingRow({
   const title = fieldDisplayTitle(field);
   return (
     <div data-config-field={field.name}>
-      <SchemaRepeatablePickerField
+      <PortMultiPickerField
         size="md"
         title={title}
         label={title}
@@ -767,12 +786,17 @@ function DecisionAutoFillButton({
   config: Readonly<Record<string, unknown>>;
   onApply: (patch: Record<string, string>) => void;
 }) {
-  const state = usePortTableColumns(source, scope);
+  const state = usePortTableColumns(source, scope, needsReviewSample(config));
   const patch = React.useMemo(() => {
     if (state.status !== "ready") return null;
-    const next = suggestDecisionColumnPatch(state.columns, config);
+    const next = suggestDecisionColumnPatch(
+      state.columns,
+      config,
+      state.sampleRows,
+      source?.kind === "edge" ? source.review : undefined,
+    );
     return Object.keys(next).length > 0 ? next : null;
-  }, [state, config]);
+  }, [state, config, source]);
   if (!patch) return null;
   return (
     <Button
@@ -816,7 +840,7 @@ function SettingRow({
   const marker = { "data-config-field": field.name };
 
   if (
-    field.type === "string" &&
+    (field.type === "string" || field.type === "string-list") &&
     field.columnFromPort !== undefined &&
     !field.enumValues?.length
   ) {

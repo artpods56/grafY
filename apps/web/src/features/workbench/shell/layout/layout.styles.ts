@@ -112,6 +112,15 @@ export const layoutStyles = stylex.create({
     transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
     backgroundColor: tokens.colorBg,
   },
+  reviewInUse: {
+    position: "relative",
+    isolation: "isolate",
+    flexGrow: 1,
+    minHeight: 0,
+    minWidth: 0,
+    overflow: "hidden",
+    backgroundColor: tokens.colorBg,
+  },
   /* The skeleton frame shown while the Workbench loads. */
   skeletonBar: {
     position: "absolute",

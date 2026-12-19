@@ -1828,7 +1828,7 @@ describe("CellAnnotationCard", () => {
     );
     expect(html).toContain('data-selected="true"');
     expect(html).toContain('data-cell-resize-grip="se"');
-    expect(html).toContain("Untitled section");
+    expect(html).toContain("Untitled graph");
   });
 
   it("leaves an unnamed section blank until it is selected", () => {
@@ -1839,7 +1839,7 @@ describe("CellAnnotationCard", () => {
         selected={false}
       />,
     );
-    expect(html).not.toContain("Untitled section");
+    expect(html).not.toContain("Untitled graph");
   });
 
   for (const color of ANNOTATION_COLORS) {
@@ -1943,6 +1943,7 @@ describe("CellAnnotationCard", () => {
       />,
     );
     expect(section).toContain('data-annotation-editor="title"');
+    expect(section).toContain('aria-label="Graph name"');
     expect(section).toContain("<input");
   });
 

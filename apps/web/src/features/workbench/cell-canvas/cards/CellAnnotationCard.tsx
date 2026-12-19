@@ -124,7 +124,7 @@ export interface CellAnnotationCardProps extends CellCardBaseProps {
   onSetInlineEditingCardId?: (cardId: string | null) => void;
 }
 
-const PLACEHOLDER = { note: "Write a note", section: "Untitled section" };
+const PLACEHOLDER = { note: "Write a note", section: "Untitled graph" };
 
 function stopEditorEvent(event: React.SyntheticEvent): void {
   event.stopPropagation();
@@ -198,7 +198,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
       <input
         ref={editorRef}
         data-annotation-editor="title"
-        aria-label="Section name"
+        aria-label="Graph name"
         defaultValue={surface.title}
         maxLength={200}
         placeholder={PLACEHOLDER.section}

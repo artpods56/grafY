@@ -646,7 +646,7 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
 async def test_configure_rejects_stale_head_and_undeclared_slot(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
-    database, service, registry = node_secret_setup
+    database, service, _ = node_secret_setup
     project_id = await _secret_project(database)
 
     with pytest.raises(CollaborationHeadConflictError):
@@ -783,7 +783,7 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                 "llm",
                 "api_key",
                 SharedCredentialBindingRequest(
-                    mode="credential",
+                    mode=SharedCredentialBindingMode.CREDENTIAL,
                     credential_id=credential_id,
                     expected_head_sequence=0,
                 ),
@@ -943,3 +943,11 @@ async def test_deployment_default_requires_binding(
         await current.resolve_secret(**args)
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await current.cache_revision(**args)
+
+
+# Fixtures shared with the instance publication suite.
+create_credential = _create_credential
+encryption_key = _encryption_key
+secret_document = _secret_document
+secret_project = _secret_project
+secret_service = _secret_service

@@ -401,7 +401,12 @@ def _assembled_ocr_output(
         markdown=MarkdownValue(markdown="\n\n".join(markdown_pages)),
         blocks=Table(
             columns=[
-                TableColumn(id=name, title=name, value_type=value_type)
+                TableColumn(
+                    id=name,
+                    title=name,
+                    value_type=value_type,
+                    identity_hint="ordinal" if name == "index" else None,
+                )
                 for name, value_type in _BLOCK_COLUMNS
             ],
             rows=rows,

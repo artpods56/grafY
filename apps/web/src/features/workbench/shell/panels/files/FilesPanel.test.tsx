@@ -107,8 +107,10 @@ describe("FilesPanel", () => {
       <FilesPanel {...context(filesContext(modelInput({})))} />,
     );
     expect(html).toMatch(
-      /role="tab" aria-selected="true"[^>]*>In this project<span[^>]*>15</,
+      /role="tab" aria-selected="true"[^>]*>Project<span[^>]*>15</,
     );
+    expect(html).toContain(">Library<");
+    expect(html).toContain(">Sources<");
     expect(html).toContain("In use");
     expect(html).toContain("Parish 1843");
     expect(html).toContain("14 pages");
@@ -162,7 +164,7 @@ describe("FilesPanel", () => {
   it("is the Library alone without the shell's inputs", () => {
     const html = renderToStaticMarkup(<FilesPanel {...context(undefined)} />);
     expect(html).toContain("data-library-panel");
-    expect(html).not.toContain("In this project");
+    expect(html).not.toContain('aria-label="Data scope"');
   });
 
   it("offers Add files and the Library when the Project has none", () => {
@@ -173,8 +175,83 @@ describe("FilesPanel", () => {
     const html = renderToStaticMarkup(
       <FilesPanel {...context(filesContext(empty))} />,
     );
-    expect(html).toContain("No files in this project yet.");
+    expect(html).toContain("Add scans, PDFs or spreadsheets");
     expect(html).toContain("Choose from Library");
+    const readOnly = renderToStaticMarkup(
+      <FilesPanel {...context({ ...filesContext(empty), canEdit: false })} />,
+    );
+    expect(readOnly).toContain("This project has no data yet.");
+    expect(readOnly).not.toContain("Add scans");
+  });
+
+  it("shows sources beside only named outputs and reserves naming for editors", () => {
+    const input = modelInput({});
+    const files = filesContext({
+      ...input,
+      graphs: input.graphs.map((graph) => ({
+        ...graph,
+        outputCards: [
+          {
+            cardId: "reading",
+            nodeId: "read",
+            portTitle: "Transcription",
+            title: "Parish index",
+          },
+          {
+            cardId: "raw",
+            nodeId: "read",
+            portTitle: "Intermediate text",
+            title: null,
+          },
+        ],
+      })),
+    });
+    const renderData = (canEdit: boolean) =>
+      renderToStaticMarkup(
+        <FilesPanel {...context({ ...files, canEdit, onNameResult: noop })} />,
+      );
+    const editor = renderData(true);
+    expect(editor).toContain(">Results<");
+    expect(editor).toContain(">Sources<");
+    expect(editor).toContain("16 items");
+    expect(editor).toContain("Name result…");
+    expect(editor).toContain("Actions for Parish index");
+    expect(editor).not.toContain("Intermediate text");
+    const reader = renderData(false);
+    expect(reader).toContain("Show Parish index on canvas");
+    expect(reader).not.toContain("Name result…");
+    expect(reader).not.toContain("Actions for Parish index");
+  });
+
+  it("can name the first output before the project has any source files", () => {
+    const files = filesContext({
+      ...modelInput({}),
+      graphs: [
+        {
+          id: "main",
+          name: "Main",
+          stepTitles: { match: "Match places" },
+          cards: [],
+          origins: [],
+          states: {},
+          outputCards: [
+            {
+              cardId: "match-output",
+              nodeId: "match",
+              portTitle: "Places",
+              title: null,
+            },
+          ],
+        },
+      ],
+    });
+    const html = renderToStaticMarkup(
+      <FilesPanel {...context({ ...files, onNameResult: noop })} />,
+    );
+    expect(html).toContain("Name result…");
+    expect(html).not.toContain("Match places");
+    expect(html).not.toContain("Show project data");
+    expect(files.model.count).toBe(0);
   });
 });
 

@@ -18,6 +18,7 @@ import {
   type ViewSessionPane,
 } from "../../artifacts/presentation/view-session-context";
 import { StageObservation } from "../presence/view-session-context";
+import { useStageMode } from "./stage-mode";
 
 import {
   IDLE_PANE_DRAG,
@@ -635,9 +636,11 @@ export function SplitTreeRenderer({
   onResizeSplit,
   onRestoreSplit,
   highlightedPaneId = null,
-  onMovePane,
+  onMovePane: movePane,
   renderPane,
 }: SplitTreeRendererProps) {
+  const allowLayout = useStageMode() === "edit";
+  const onMovePane = allowLayout ? movePane : undefined;
   const areaRef = React.useRef<HTMLDivElement>(null);
   const [drag, setDrag] = React.useState<DragState | null>(null);
   const [paneDrag, setPaneDrag] = React.useState<PaneDragState>(IDLE_PANE_DRAG);
@@ -647,7 +650,9 @@ export function SplitTreeRenderer({
   const leafIds = React.useMemo(() => listLeafPaneIds(view.root), [view.root]);
   const paneCount = leafIds.length;
   const maximized =
-    view.maximizedPaneId !== null && leafIds.includes(view.maximizedPaneId)
+    allowLayout &&
+    view.maximizedPaneId !== null &&
+    leafIds.includes(view.maximizedPaneId)
       ? view.maximizedPaneId
       : null;
   const collapse = React.useMemo(
@@ -1022,7 +1027,8 @@ export function SplitTreeRenderer({
     setDrag(null);
   };
 
-  const showDividers = !compact && maximized === null && draggedPaneId === null;
+  const showDividers =
+    allowLayout && !compact && maximized === null && draggedPaneId === null;
 
   return (
     <div
@@ -1118,8 +1124,8 @@ export function SplitTreeRenderer({
                   isActive,
                   isMaximized: paneId === maximized,
                   paneCount,
-                  canSplit: paneCount < MAX_STAGE_PANES,
-                  canClose: paneCount > 1,
+                  canSplit: allowLayout && paneCount < MAX_STAGE_PANES,
+                  canClose: allowLayout && paneCount > 1,
                   onHeaderDragStart: paneDragEnabled
                     ? (event) => beginPaneDrag(event, paneId)
                     : undefined,

@@ -4745,7 +4745,7 @@
       },
       "GraphPresentationAnnotation": {
         "additionalProperties": false,
-        "description": "Non-executable canvas decoration used to document a graph (Miro-like).",
+        "description": "A canvas note or a named graph's frame, stored as a section.",
         "properties": {
           "color": {
             "default": "#475569",
@@ -4769,6 +4769,22 @@
           },
           "layout": {
             "$ref": "#/components/schemas/GraphAnnotationLayout"
+          },
+          "member_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Ids"
           },
           "position": {
             "$ref": "#/components/schemas/GraphPoint"
@@ -8086,6 +8102,16 @@
               }
             ]
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableReviewHints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "service_contracts": {
             "items": {
               "$ref": "#/components/schemas/ServiceContractKeyResponse"
@@ -9666,12 +9692,110 @@
         "title": "ResolvedLineageTargetResponse",
         "type": "object"
       },
+      "ReviewDecisionChange": {
+        "additionalProperties": false,
+        "description": "Only fields owned by the reviewer. Provenance stays on the server.",
+        "properties": {
+          "based_on_hash": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Based On Hash",
+            "type": "string"
+          },
+          "decision_lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Lat"
+          },
+          "decision_lon": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Lon"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "decision_status": {
+            "$ref": "#/components/schemas/DecisionStatus"
+          },
+          "field_overrides": {
+            "additionalProperties": true,
+            "title": "Field Overrides",
+            "type": "object"
+          },
+          "picked_candidate": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate"
+          },
+          "picked_candidate_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "group",
+                  "related"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate Source"
+          },
+          "record_key": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Record Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "decision_status",
+          "based_on_hash"
+        ],
+        "title": "ReviewDecisionChange",
+        "type": "object"
+      },
       "ReviewDecisionRecord": {
         "additionalProperties": false,
         "description": "One row of the wired ``decisions`` table, as the API reads it back.",
         "properties": {
           "based_on_hash": {
-            "default": "",
+            "pattern": "^[a-f0-9]{64}$",
             "title": "Based On Hash",
             "type": "string"
           },
@@ -9752,9 +9876,16 @@
               }
             ]
           },
+          "needs_review": {
+            "default": false,
+            "title": "Needs Review",
+            "type": "boolean"
+          },
           "picked_candidate": {
             "anyOf": [
               {
+                "maxLength": 255,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -9763,6 +9894,21 @@
             ],
             "title": "Picked Candidate"
           },
+          "picked_candidate_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "group",
+                  "related"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate Source"
+          },
           "record_key": {
             "title": "Record Key",
             "type": "string"
@@ -9770,7 +9916,8 @@
         },
         "required": [
           "record_key",
-          "decision_status"
+          "decision_status",
+          "based_on_hash"
         ],
         "title": "ReviewDecisionRecord",
         "type": "object"
@@ -9778,6 +9925,18 @@
       "ReviewDecisionsResponse": {
         "additionalProperties": false,
         "properties": {
+          "candidates_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidates Artifact Id"
+          },
           "counts": {
             "$ref": "#/components/schemas/ReviewQueueCountsResponse"
           },
@@ -9800,9 +9959,42 @@
             ],
             "title": "Decisions Artifact Id"
           },
+          "evidence_hashes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviewEvidenceHashes"
+            },
+            "title": "Evidence Hashes",
+            "type": "object"
+          },
           "graph_id": {
             "title": "Graph Id",
             "type": "string"
+          },
+          "group_candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Candidate Ids",
+            "type": "array"
+          },
+          "item_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Item Keys",
+            "type": "array"
+          },
+          "items_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items Artifact Id"
           },
           "node_id": {
             "title": "Node Id",
@@ -9812,9 +10004,46 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "related_candidate_keys": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Related Candidate Keys",
+            "type": "array"
           }
         },
         "required": [
+          "item_keys",
+          "group_candidate_ids",
+          "related_candidate_keys",
+          "items_artifact_id",
+          "candidates_artifact_id",
+          "evidence_hashes",
           "project_id",
           "graph_id",
           "node_id",
@@ -9823,6 +10052,31 @@
           "decisions"
         ],
         "title": "ReviewDecisionsResponse",
+        "type": "object"
+      },
+      "ReviewEvidenceHashes": {
+        "additionalProperties": false,
+        "description": "Use item for an item or group pick, related[candidate_id] for a related pick.",
+        "properties": {
+          "item": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Item",
+            "type": "string"
+          },
+          "related": {
+            "additionalProperties": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "title": "Related",
+            "type": "object"
+          }
+        },
+        "required": [
+          "item",
+          "related"
+        ],
+        "title": "ReviewEvidenceHashes",
         "type": "object"
       },
       "ReviewHandbackRequest": {
@@ -9879,7 +10133,7 @@
           "based_on_hash": {
             "anyOf": [
               {
-                "maxLength": 128,
+                "pattern": "^[a-f0-9]{64}$",
                 "type": "string"
               },
               {
@@ -9955,6 +10209,7 @@
             "anyOf": [
               {
                 "maxLength": 255,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -9962,6 +10217,21 @@
               }
             ],
             "title": "Picked Candidate"
+          },
+          "picked_candidate_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "group",
+                  "related"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate Source"
           },
           "record_key": {
             "maxLength": 255,
@@ -10932,6 +11202,84 @@
         "title": "SubmitProjectCommandResponse",
         "type": "object"
       },
+      "SubmitReviewDecisionsRequest": {
+        "additionalProperties": false,
+        "description": "A delta against the exact table that the reviewer read.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "expected_decisions_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Decisions Artifact Id"
+          },
+          "reset_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reset Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_decisions_artifact_id",
+          "changes",
+          "reset_keys"
+        ],
+        "title": "SubmitReviewDecisionsRequest",
+        "type": "object"
+      },
+      "SubmitReviewDecisionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "collaboration_sequence": {
+            "title": "Collaboration Sequence",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionRecord"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "decisions_artifact_id": {
+            "format": "uuid",
+            "title": "Decisions Artifact Id",
+            "type": "string"
+          },
+          "room_epoch": {
+            "format": "uuid",
+            "title": "Room Epoch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collaboration_sequence",
+          "room_epoch",
+          "decisions_artifact_id",
+          "content_hash",
+          "decisions"
+        ],
+        "title": "SubmitReviewDecisionsResponse",
+        "type": "object"
+      },
       "TableCellPreviewResponse": {
         "properties": {
           "display": {
@@ -11028,6 +11376,16 @@
             "title": "Id",
             "type": "string"
           },
+          "identity_hint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableIdentityHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -11062,6 +11420,15 @@
         ],
         "title": "TableExactMatchGroup",
         "type": "object"
+      },
+      "TableIdentityHint": {
+        "enum": [
+          "natural_key",
+          "content_hash",
+          "ordinal",
+          "run_metadata"
+        ],
+        "type": "string"
       },
       "TablePageResponse": {
         "properties": {
@@ -11265,6 +11632,69 @@
           }
         },
         "title": "TableQueryRequest",
+        "type": "object"
+      },
+      "TableReviewHints": {
+        "description": "Defaults for authoring a Review from this output. No execution semantics.",
+        "properties": {
+          "candidate_id_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id Column"
+          },
+          "candidate_key_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Key Column"
+          },
+          "candidate_port": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Port"
+          },
+          "ignored_candidate_columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Candidate Columns",
+            "type": "array"
+          },
+          "ignored_item_columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Item Columns",
+            "type": "array"
+          },
+          "key_column": {
+            "title": "Key Column",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_column"
+        ],
+        "title": "TableReviewHints",
         "type": "object"
       },
       "TableRowTextArtifact": {
@@ -12665,6 +13095,7 @@
           "publish_presence",
           "create_project",
           "edit_project",
+          "submit_decisions",
           "checkpoint_project",
           "start_run",
           "cancel_run",
@@ -12909,6 +13340,10 @@
             "title": "Authorization Version",
             "type": "integer"
           },
+          "can_submit_decisions": {
+            "title": "Can Submit Decisions",
+            "type": "boolean"
+          },
           "revoked_at": {
             "anyOf": [
               {
@@ -12931,6 +13366,7 @@
         "required": [
           "user",
           "role",
+          "can_submit_decisions",
           "authorization_version",
           "revoked_at"
         ],
@@ -12940,6 +13376,18 @@
       "WorkspaceMemberRoleRequest": {
         "additionalProperties": false,
         "properties": {
+          "can_submit_decisions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Grant or revoke decision submission for a viewer. Changing roles clears the prior grant. Editors and owners can submit by role.",
+            "title": "Can Submit Decisions"
+          },
           "role": {
             "$ref": "#/components/schemas/WorkspaceRole"
           }
@@ -21804,7 +22252,7 @@
     },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions": {
       "get": {
-        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` (``verified`` matches approved, picked,\nmanual_pin and edited) and ``record_key``.",
+        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` and ``record_key``. A human decision with\nchanged evidence keeps its saved status and sets ``needs_review``. While its\nitem exists it matches pending, never verified or rejected. Omit the\nstatus filter to inspect a decision whose item has disappeared.\nFor the returned input artifact IDs, evidence_hashes maps each live key\nto its item hash and a hash per unique related candidate ID.",
         "operationId": "list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get",
         "parameters": [
           {
@@ -21911,6 +22359,94 @@
           }
         ],
         "summary": "List Review Decisions",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Merge a reviewer's edits with the decisions they read, or return 409.",
+        "operationId": "submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitReviewDecisionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitReviewDecisionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Review Decisions",
         "tags": [
           "projects"
         ]

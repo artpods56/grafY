@@ -1863,12 +1863,20 @@ export interface paths {
          *
          *     ``counts`` always describes the full queue (the wired ``items`` table when
          *     it is materialized, else the decisions rows); ``decisions`` holds the
-         *     recorded rows matching ``status`` (``verified`` matches approved, picked,
-         *     manual_pin and edited) and ``record_key``.
+         *     recorded rows matching ``status`` and ``record_key``. A human decision with
+         *     changed evidence keeps its saved status and sets ``needs_review``. While its
+         *     item exists it matches pending, never verified or rejected. Omit the
+         *     status filter to inspect a decision whose item has disappeared.
+         *     For the returned input artifact IDs, evidence_hashes maps each live key
+         *     to its item hash and a hash per unique related candidate ID.
          */
         readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get"];
         readonly put?: never;
-        readonly post?: never;
+        /**
+         * Submit Review Decisions
+         * @description Merge a reviewer's edits with the decisions they read, or return 409.
+         */
+        readonly post: operations["submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -4133,7 +4141,7 @@ export interface components {
         };
         /**
          * GraphPresentationAnnotation
-         * @description Non-executable canvas decoration used to document a graph (Miro-like).
+         * @description A canvas note or a named graph's frame, stored as a section.
          */
         readonly GraphPresentationAnnotation: {
             /**
@@ -4149,6 +4157,8 @@ export interface components {
              */
             readonly kind: "text" | "section";
             readonly layout: components["schemas"]["GraphAnnotationLayout"];
+            /** Member Ids */
+            readonly member_ids?: readonly string[] | null;
             readonly position: components["schemas"]["GraphPoint"];
             /**
              * Text
@@ -5278,6 +5288,7 @@ export interface components {
             /** Requires Input */
             readonly requires_input?: string | null;
             readonly requires_service_feature?: components["schemas"]["RequiresServiceFeatureResponse"] | null;
+            readonly review?: components["schemas"]["TableReviewHints"] | null;
             /** Service Contracts */
             readonly service_contracts?: readonly components["schemas"]["ServiceContractKeyResponse"][];
             /** Service Features */
@@ -5954,14 +5965,36 @@ export interface components {
             };
         };
         /**
+         * ReviewDecisionChange
+         * @description Only fields owned by the reviewer. Provenance stays on the server.
+         */
+        readonly ReviewDecisionChange: {
+            /** Based On Hash */
+            readonly based_on_hash: string;
+            /** Decision Lat */
+            readonly decision_lat?: number | null;
+            /** Decision Lon */
+            readonly decision_lon?: number | null;
+            /** Decision Note */
+            readonly decision_note?: string | null;
+            readonly decision_status: components["schemas"]["DecisionStatus"];
+            /** Field Overrides */
+            readonly field_overrides?: {
+                readonly [key: string]: unknown;
+            };
+            /** Picked Candidate */
+            readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
+            /** Record Key */
+            readonly record_key: string;
+        };
+        /**
          * ReviewDecisionRecord
          * @description One row of the wired ``decisions`` table, as the API reads it back.
          */
         readonly ReviewDecisionRecord: {
-            /**
-             * Based On Hash
-             * @default
-             */
+            /** Based On Hash */
             readonly based_on_hash: string;
             /**
              * Decided At
@@ -5983,20 +6016,39 @@ export interface components {
                 readonly [key: string]: unknown;
             };
             readonly inspection_context?: components["schemas"]["InspectionContext"] | null;
+            /**
+             * Needs Review
+             * @default false
+             */
+            readonly needs_review: boolean;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
         /** ReviewDecisionsResponse */
         readonly ReviewDecisionsResponse: {
+            /** Candidates Artifact Id */
+            readonly candidates_artifact_id: string | null;
             readonly counts: components["schemas"]["ReviewQueueCountsResponse"];
             /** Decisions */
             readonly decisions: readonly components["schemas"]["ReviewDecisionRecord"][];
             /** Decisions Artifact Id */
             readonly decisions_artifact_id: string | null;
+            /** Evidence Hashes */
+            readonly evidence_hashes: {
+                readonly [key: string]: components["schemas"]["ReviewEvidenceHashes"];
+            };
             /** Graph Id */
             readonly graph_id: string;
+            /** Group Candidate Ids */
+            readonly group_candidate_ids: readonly string[];
+            /** Item Keys */
+            readonly item_keys: readonly string[];
+            /** Items Artifact Id */
+            readonly items_artifact_id: string | null;
             /** Node Id */
             readonly node_id: string;
             /**
@@ -6004,6 +6056,23 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /** Related Candidate Keys */
+            readonly related_candidate_keys: readonly (readonly [
+                string | null,
+                string | null
+            ])[];
+        };
+        /**
+         * ReviewEvidenceHashes
+         * @description Use item for an item or group pick, related[candidate_id] for a related pick.
+         */
+        readonly ReviewEvidenceHashes: {
+            /** Item */
+            readonly item: string;
+            /** Related */
+            readonly related: {
+                readonly [key: string]: string;
+            };
         };
         /**
          * ReviewHandbackRequest
@@ -6044,6 +6113,8 @@ export interface components {
             readonly note?: string | null;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
@@ -6419,6 +6490,37 @@ export interface components {
             readonly head: components["schemas"]["ProjectHeadResponse"];
             readonly receipt: components["schemas"]["ProjectCommandReceiptResponse"];
         };
+        /**
+         * SubmitReviewDecisionsRequest
+         * @description A delta against the exact table that the reviewer read.
+         */
+        readonly SubmitReviewDecisionsRequest: {
+            /** Changes */
+            readonly changes: readonly components["schemas"]["ReviewDecisionChange"][];
+            /** Expected Decisions Artifact Id */
+            readonly expected_decisions_artifact_id: string | null;
+            /** Reset Keys */
+            readonly reset_keys: readonly string[];
+        };
+        /** SubmitReviewDecisionsResponse */
+        readonly SubmitReviewDecisionsResponse: {
+            /** Collaboration Sequence */
+            readonly collaboration_sequence: number;
+            /** Content Hash */
+            readonly content_hash: string;
+            /** Decisions */
+            readonly decisions: readonly components["schemas"]["ReviewDecisionRecord"][];
+            /**
+             * Decisions Artifact Id
+             * Format: uuid
+             */
+            readonly decisions_artifact_id: string;
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
+        };
         /** TableCellPreviewResponse */
         readonly TableCellPreviewResponse: {
             /** Display */
@@ -6447,6 +6549,7 @@ export interface components {
         readonly TableColumnResponse: {
             /** Id */
             readonly id: string;
+            readonly identity_hint?: components["schemas"]["TableIdentityHint"] | null;
             /** Title */
             readonly title: string;
             readonly value_type: components["schemas"]["TableValueType"];
@@ -6456,6 +6559,8 @@ export interface components {
             /** Rows */
             readonly rows: readonly components["schemas"]["ArtifactExactMatchRow"][];
         };
+        /** @enum {string} */
+        readonly TableIdentityHint: "natural_key" | "content_hash" | "ordinal" | "run_metadata";
         /** TablePageResponse */
         readonly TablePageResponse: {
             /** Column Limit */
@@ -6525,6 +6630,30 @@ export interface components {
             readonly offset: number;
             /** Value Filters */
             readonly value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
+        };
+        /**
+         * TableReviewHints
+         * @description Defaults for authoring a Review from this output. No execution semantics.
+         */
+        readonly TableReviewHints: {
+            /** Candidate Id Column */
+            readonly candidate_id_column?: string | null;
+            /** Candidate Key Column */
+            readonly candidate_key_column?: string | null;
+            /** Candidate Port */
+            readonly candidate_port?: string | null;
+            /**
+             * Ignored Candidate Columns
+             * @default []
+             */
+            readonly ignored_candidate_columns: readonly string[];
+            /**
+             * Ignored Item Columns
+             * @default []
+             */
+            readonly ignored_item_columns: readonly string[];
+            /** Key Column */
+            readonly key_column: string;
         };
         /** TableRowTextArtifact */
         readonly TableRowTextArtifact: {
@@ -7006,7 +7135,7 @@ export interface components {
          * WorkspaceCapability
          * @enum {string}
          */
-        readonly WorkspaceCapability: "view_project" | "view_artifacts" | "view_runs" | "join_project_room" | "publish_presence" | "create_project" | "edit_project" | "checkpoint_project" | "start_run" | "cancel_run" | "manage_secrets" | "delete_project" | "manage_packs" | "manage_members" | "rename_workspace";
+        readonly WorkspaceCapability: "view_project" | "view_artifacts" | "view_runs" | "join_project_room" | "publish_presence" | "create_project" | "edit_project" | "submit_decisions" | "checkpoint_project" | "start_run" | "cancel_run" | "manage_secrets" | "delete_project" | "manage_packs" | "manage_members" | "rename_workspace";
         /** WorkspaceCreateRequest */
         readonly WorkspaceCreateRequest: {
             /** Name */
@@ -7105,6 +7234,8 @@ export interface components {
         readonly WorkspaceMemberResponse: {
             /** Authorization Version */
             readonly authorization_version: number;
+            /** Can Submit Decisions */
+            readonly can_submit_decisions: boolean;
             /** Revoked At */
             readonly revoked_at: string | null;
             readonly role: components["schemas"]["WorkspaceRole"];
@@ -7112,6 +7243,11 @@ export interface components {
         };
         /** WorkspaceMemberRoleRequest */
         readonly WorkspaceMemberRoleRequest: {
+            /**
+             * Can Submit Decisions
+             * @description Grant or revoke decision submission for a viewer. Changing roles clears the prior grant. Editors and owners can submit by role.
+             */
+            readonly can_submit_decisions?: boolean | null;
             readonly role: components["schemas"]["WorkspaceRole"];
         };
         /** WorkspaceResponse */
@@ -12163,6 +12299,44 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["ReviewDecisionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["SubmitReviewDecisionsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SubmitReviewDecisionsResponse"];
                 };
             };
             /** @description Validation Error */

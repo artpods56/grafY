@@ -363,6 +363,32 @@ describe("discovery node placement", () => {
 });
 
 describe("cell document adapter", () => {
+  it("builds a named graph around the real dimensions of an agent and a note", () => {
+    const saved = savedDocument();
+    const annotations = presentation.annotations.map((entry) =>
+      entry.kind === "section"
+        ? { ...entry, title: "OCR review", member_ids: ["agent", "note"] }
+        : entry,
+    );
+    const { graph, surfaceById } = cellGraphFromAuthoredDocument(
+      authoredGraphDocument(saved),
+      registry,
+      { presentation: { ...presentation, annotations } },
+    );
+    expect(surfaceById.frame).toMatchObject({
+      title: "OCR review",
+      memberIds: ["agent", "note"],
+    });
+    expect(graph.cards.find((card) => card.id === "frame")).toMatchObject({
+      col: -8,
+      row: -4,
+      widthCells: 22,
+      heightCells: 18,
+      resizable: false,
+    });
+    expect(annotations[1]?.position).toEqual({ x: 201, y: 147 });
+  });
+
   it("rounds world positions to whole cells and returns positive zero near the origin", () => {
     expect(snapPixelsToCell(13)).toBe(1);
     expect(snapPixelsToCell(12)).toBe(0);
@@ -591,7 +617,7 @@ describe("cell document adapter", () => {
       layer: "under-cards",
     });
     expect(frame).toMatchObject({
-      title: "Section",
+      title: "Graph",
       subtitle: "section",
       widthCells: 10,
       heightCells: 10,

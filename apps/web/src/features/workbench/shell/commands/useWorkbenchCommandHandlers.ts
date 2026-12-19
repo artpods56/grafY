@@ -42,6 +42,7 @@ type SelectionModel = ReturnType<typeof useSelectionModel>;
 type RunFlowModel = ReturnType<typeof useRunFlow>;
 
 export interface UseWorkbenchCommandHandlersInput {
+  readonly keyboard?: boolean;
   readonly projectId: string | null;
   readonly registry: NodeRegistry | undefined;
   readonly nodes: readonly WorkflowNode[];
@@ -374,6 +375,7 @@ export function useWorkbenchCommandHandlers(
   );
 
   const commands = useWorkbenchCommands({
+    keyboard: input.keyboard,
     context: {
       cardCount: cellScene?.graph.cards.length ?? 0,
       authoring: localAuthoringEnabled,

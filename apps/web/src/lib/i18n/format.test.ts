@@ -46,7 +46,7 @@ describe("t", () => {
   });
 
   it("returns a message with no placeholder as written", () => {
-    expect(t("panel.files")).toBe("Files");
+    expect(t("panel.files")).toBe("Data");
   });
 
   it("shows a missing placeholder instead of 'undefined'", () => {

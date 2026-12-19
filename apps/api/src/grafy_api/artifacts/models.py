@@ -37,7 +37,7 @@ from grafy_core.spatial_contracts import (
     GeoFeatureCollectionMetadata,
 )
 from grafy_core.spatial_contracts import MAX_RASTER_MOSAIC_SOURCES
-from grafy_core.table_contracts import TablePage, TableValueType
+from grafy_core.table_contracts import TableIdentityHint, TablePage, TableValueType
 
 from grafy_api.v1.models import ApiResponse
 
@@ -97,6 +97,7 @@ class TableColumnResponse(ApiResponse):
     id: str
     title: str
     value_type: TableValueType
+    identity_hint: TableIdentityHint | None = None
 
 
 class TableSchemaResponse(ApiResponse):
@@ -181,6 +182,7 @@ class TablePageResponse(ApiResponse):
                     id=column.id,
                     title=column.title,
                     value_type=column.value_type,
+                    identity_hint=column.identity_hint,
                 )
                 for column in visible_columns
             ],

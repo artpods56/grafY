@@ -66,8 +66,24 @@ const BANNED_WORDS: readonly { word: string; pattern: RegExp }[] = [
  * exception has to argue for itself here.
  */
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  // In Review the agent proposes records, receives handbacks and records its View.
+  "review.queue.noProposals": ["agent"],
+  "review.queue.noHandbacks": ["agent"],
+  "review.queue.proposal": ["agent"],
+  "review.queue.handBackAgent": ["agent"],
+  "review.queue.handBackTitle": ["agent"],
+  "review.queue.guidance": ["agent"],
+  "review.queue.fixHint": ["agent"],
+  "review.queue.inspect": ["agent"],
+  "review.queue.theirHandback": ["agent"],
   // Operators only: the Help menu shows it to operators, never to members.
   "help.canvasLab": ["canvas lab"],
+  // Project Data distinguishes sources from results a person named on the canvas.
+  "files.section.sources": ["source"],
+  "files.section.results": ["result"],
+  "files.result.name": ["result"],
+  "files.result.clear": ["result"],
+  "files.result.field": ["result"],
   // "Source" is a role in Review (the page an output was read from).
   "review.source": ["source"],
   "review.noSource": ["source"],

@@ -754,6 +754,7 @@ class IdentityService:
         workspace_id: UUID,
         user_id: UUID,
         role: WorkspaceRole,
+        can_submit_decisions: bool | None = None,
     ) -> WorkspaceMemberResult:
         role = WorkspaceRole(role)
         async with self._uow_factory() as uow:
@@ -784,7 +785,7 @@ class IdentityService:
                 target=membership,
                 replacement_role=role,
             )
-            membership.change_role(role)
+            membership.change_role(role, can_submit_decisions=can_submit_decisions)
             await self._revoke_workspace_pats_exceeding_capabilities(
                 uow,
                 actor=actor,

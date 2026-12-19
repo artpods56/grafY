@@ -8,7 +8,11 @@
 
 import type { PaneSyncMode } from "../../artifacts/artifact-interactions";
 import { MAX_VISIBLE_COLUMN_COUNT } from "../../artifacts/artifact-renderers/table/constants";
-import type { SavedPresentationView } from "../../artifacts/saved-views";
+import {
+  bindViewResults,
+  type ResultCardForOutput,
+  type SavedPresentationView,
+} from "../../artifacts/saved-views";
 import { createUuid } from "../../authoring/uuid";
 import { clampRatio, listLeafPaneIds } from "./stage-layout-reducer";
 import { samePaneSource, type PaneSourceOption } from "./pane-source-options";
@@ -54,6 +58,7 @@ export interface StageViewToPresentationOptions {
   /** Keep this id (an update of an existing view). Must start with `view-`. */
   readonly id?: string;
   readonly syncModes?: Readonly<Record<string, PaneSyncMode>>;
+  readonly cardForOutput?: ResultCardForOutput;
   readonly createId?: () => string;
 }
 
@@ -84,13 +89,16 @@ export function stageViewToPresentation(
       visible_columns: savedVisibleColumns(pane),
     });
   }
-  return {
-    id: savedViewId(view, options),
-    title: trimmed,
-    root: savedTree(root),
-    panes,
-    ...savedCoordinator(view.coordinator),
-  };
+  return bindViewResults(
+    {
+      id: savedViewId(view, options),
+      title: trimmed,
+      root: savedTree(root),
+      panes,
+      ...savedCoordinator(view.coordinator),
+    },
+    options?.cardForOutput,
+  );
 }
 
 /** The Stage view a saved view opens, and the sync mode each pane had. */
@@ -142,13 +150,18 @@ export function savedViewHasUnsavedChanges(
   saved: SavedPresentationView,
   current: StageView,
   currentSyncModes?: Readonly<Record<string, PaneSyncMode>>,
+  cardForOutput?: ResultCardForOutput,
 ): boolean {
   const serialized = stageViewToPresentation(current, saved.title, {
     id: saved.id,
     syncModes: currentSyncModes,
+    cardForOutput,
   });
   if (serialized === null) return true;
-  return canonicalView(serialized) !== canonicalView(saved);
+  return (
+    canonicalView(serialized) !==
+    canonicalView(bindViewResults(saved, cardForOutput))
+  );
 }
 
 /**

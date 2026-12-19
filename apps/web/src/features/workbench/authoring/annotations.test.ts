@@ -48,6 +48,7 @@ describe("canvas annotations", () => {
         text: "",
         title: "Page ingestion",
         color: DEFAULT_ANNOTATION_COLOR,
+        member_ids: [],
       },
     ]);
 
@@ -71,6 +72,34 @@ describe("canvas annotations", () => {
         color: DEFAULT_ANNOTATION_COLOR,
       },
     });
+  });
+
+  it("distinguishes legacy sections from explicitly empty and populated graphs", () => {
+    const frame = {
+      id: "annotation-old",
+      kind: "section" as const,
+      layout: { width: 640, height: 400 },
+      position: { x: 0, y: 0 },
+      text: "",
+      title: "Page ingestion",
+      color: DEFAULT_ANNOTATION_COLOR,
+    };
+    const annotations = [
+      frame,
+      { ...frame, id: "annotation-empty", member_ids: [] },
+      {
+        ...frame,
+        id: "annotation-full",
+        member_ids: ["ocr", "annotation-note"],
+      },
+    ];
+    const hydrated = annotationsFromPresentation({ annotations });
+    expect(hydrated.map((node) => node.data.memberIds)).toEqual([
+      undefined,
+      [],
+      ["ocr", "annotation-note"],
+    ]);
+    expect(serializeAnnotations(hydrated)).toStrictEqual(annotations);
   });
 
   it("keeps words only on the kind that carries them", () => {

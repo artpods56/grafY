@@ -28,6 +28,9 @@ import { noticeKey, noticeToast } from "../notices/notice-model";
 import type { ProjectBarProps } from "../project-bar/ProjectBar";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import { VersionHistoryDialog } from "../project-bar/VersionHistoryDialog";
+import type { ProjectViewNavigation } from "../project-views";
+import type { StageChromeStore } from "../stage/stage-chrome-store";
+import { useStageChromeSelector } from "../stage/useStageChromeStore";
 import { RunLaunchDialogs } from "../run/RunLaunchDialogs";
 import type { useRunLaunch } from "../run/useRunLaunch";
 import type { RunPreflight } from "../run/run-preflight";
@@ -50,7 +53,8 @@ type CanvasController = ReturnType<typeof useCanvasController>;
 
 const NO_FOLDERS: readonly LibraryFolder[] = [];
 
-export interface WorkbenchDialogsProps {
+export interface WorkbenchDialogsProps extends ProjectViewNavigation {
+  readonly stageChrome: StageChromeStore;
   readonly workspaceId: string;
   readonly workspaceName: string;
   readonly workspaceCapabilities: readonly WorkspaceCapability[];
@@ -151,6 +155,10 @@ export interface WorkbenchDialogsProps {
  * rendered as siblings of the canvas region inside `WorkbenchLayout`.
  */
 export function WorkbenchDialogs({
+  stageChrome,
+  projectViews,
+  onOpenProjectView,
+  onCopyUseLink,
   workspaceId,
   workspaceName,
   workspaceCapabilities,
@@ -225,6 +233,21 @@ export function WorkbenchDialogs({
   updateEdge,
   addWorkflowEdge,
 }: WorkbenchDialogsProps) {
+  const activeViewDirty = useStageChromeSelector(
+    stageChrome,
+    (state) => compact && projectSheetOpen && state.activeViewDirty,
+  );
+  const activeSavedViewId = useStageChromeSelector(stageChrome, (state) =>
+    compact && projectSheetOpen ? state.activeSavedViewId : null,
+  );
+  const canUpdateView = useStageChromeSelector(
+    stageChrome,
+    (state) =>
+      compact &&
+      projectSheetOpen &&
+      state.activeViewDirty &&
+      state.canEditViews,
+  );
   return (
     <>
       {compact ? (
@@ -241,6 +264,15 @@ export function WorkbenchDialogs({
             commands={commands}
           />
           <ProjectSheet
+            projectViews={projectViews}
+            activeViewDirty={activeViewDirty}
+            activeSavedViewId={activeSavedViewId}
+            onUpdateActiveView={
+              canUpdateView ? stageChrome.actions.updateActiveView : null
+            }
+            onResetActiveView={stageChrome.actions.resetActiveView}
+            onOpenProjectView={onOpenProjectView}
+            onCopyUseLink={onCopyUseLink}
             open={projectSheetOpen}
             onOpenChange={onProjectSheetOpenChange}
             projectName={projectName}

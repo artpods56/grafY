@@ -10,6 +10,7 @@ import {
   useInstanceOutputs,
   type StoredOutput,
 } from "../artifacts/use-graph-outputs";
+import { loadReviewSample } from "./review-sample";
 import type {
   PortTableColumnState,
   PortTableSource,
@@ -71,6 +72,7 @@ function readableScope(
 export function usePortTableColumns(
   source: PortTableSource | undefined,
   scope: TableColumnFetchScope | null,
+  sampleForReview = false,
 ): PortTableColumnState {
   const scopeForInstances = readableScope(scope);
   const producer =
@@ -110,6 +112,14 @@ export function usePortTableColumns(
     TableArtifactSchemaKey | null
   >(schemaKey, loadTableSchema, { revalidateOnFocus: false });
 
+  const sample = useSWR(
+    sampleForReview && data && scope && artifactId
+      ? (["review-key-sample", scope.workspaceId, artifactId, data] as const)
+      : null,
+    ([, workspaceId, id, schema]) => loadReviewSample(workspaceId, id, schema),
+    { revalidateOnFocus: false },
+  );
+
   if (!source || source.kind === "unconnected") {
     return { status: "unconnected", portLabel: source?.portLabel ?? "table" };
   }
@@ -130,7 +140,13 @@ export function usePortTableColumns(
       sourceLabel,
     };
   }
-  if (data) return { status: "ready", columns: data.columns, sourceLabel };
+  if (data && !sample.isLoading)
+    return {
+      status: "ready",
+      columns: data.columns,
+      sourceLabel,
+      sampleRows: sample.data,
+    };
   if (!artifactId) {
     if (instances.error) {
       return {

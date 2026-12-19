@@ -41,13 +41,42 @@ record.
   human decision, so the agent may propose again. Until then a proposal on
   `approved`, `picked`, `manual_pin`, `edited` or `rejected` is a 409 and the
   decisions artifact is unchanged.
-- `pending` names records with no decision yet. It is not a stored status.
+- `pending` includes undecided records and those awaiting re-review. The
+  stored human answer stays in the source artifact. The API reports
+  `needs_review` and excludes it from the verified filter. A key that disappears
+  remains available as an orphan until explicitly removed.
 
-A proposal may carry `based_on_hash`. When the caller omits it and the review
-node has an items table, the service stores the digest of the matching items
-rows. The stored hash is what Review compares later to flag new source data. It
-does not by itself reject the batch. The refusal on a fresher human decision is
-the 409 above.
+## Record identity and evidence
+
+Review resolves the configured key against the items schema. A single-row
+queue requires unique keys. A grouped queue preserves row order within each
+key. Record Lineage is available for inspection across the steps of one Run.
+It never reassigns an orphan. See [ADR 0033](../adr/0033-table-identity-and-review-evidence.md).
+
+The queue returns the input artifact IDs and `evidence_hashes` for current
+keys. Read `item_keys` and, in group mode, `group_candidate_ids` in item row
+order. Each `related_candidate_keys` pair gives the record key and candidate
+ID in candidate row order. These strings preserve numeric IDs beyond browser
+precision. Use `item` for an item or a group choice and `related[id]` for a
+related choice.
+
+The server hashes the resolved key, mode, join, candidate and coordinate
+mappings, sorted exclusion sets, ordered item rows and the selected related
+row. Column references resolve separately on each table. Exclusions default
+to empty and cannot hide identifiers, configured coordinates or a corrected
+field. Presentation settings such as the label mapping are outside the policy.
+
+Every stored decision requires a valid `based_on_hash`. A mismatch emits
+`stale` with untouched source values and the saved note before any choice,
+correction or rejection takes effect. An independent manual pin supplies its
+own point while both coordinate columns remain valid. Approve accepts the
+current source. Keep decision reapplies the earlier corrections. Editing a
+note alone never renews evidence.
+
+A proposal may supply its observed hash as a precondition. A mismatch returns
+409. Without that precondition the server captures current evidence. Each
+retry reads the configuration and inputs again against the new Project head.
+Even a stale human decision blocks proposals until handback.
 
 ## Evidence and reproducible inspection context
 
@@ -68,6 +97,16 @@ decision itself, and they ride the same durable artifact as the decision, so
 provenance cannot drift away from the claim it supports.
 
 ## Surfaces
+
+Both Edit and Use submit human changes to `POST …/reviews/{node_id}/decisions`.
+It requires `view_project`, `view_artifacts` and `submit_decisions` in the
+Workspace. The client supplies the expected decisions artifact id, changed
+keys with their answers, and keys to reset. Author, time and evidence stay
+under server control. A note alone preserves the original review basis.
+The server checks the current input and candidate, preserves unedited rows,
+then verifies the room epoch and sequence before binding the new table at
+the existing review step's decisions port. A conflict leaves drafts available
+for review. General project commands still require `edit_project`.
 
 `grafy_client.reviews` mirrors the view-session client: models are
 `extra="forbid"`, frozen and reject infinity or NaN — a `NaN` coordinate or

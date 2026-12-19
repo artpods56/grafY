@@ -17,6 +17,9 @@ export interface SelectedCall {
 
 export interface UseGraphMenuOptions {
   readonly graphs: readonly GraphDefinition[];
+  readonly activeName?: string | null;
+  readonly showGraphs?: () => void;
+  readonly showAll?: () => void;
   readonly openGraphId: string | null;
   /** Graphs can be added, renamed, duplicated and deleted now. */
   readonly canEdit: boolean;
@@ -45,7 +48,10 @@ export interface GraphMenuModel {
   readonly setOpen: (open: boolean) => void;
   readonly graphs: readonly GraphDefinition[];
   readonly openGraph: GraphDefinition | null;
-  /** The trigger's accessible name, "Graph: Main". */
+  readonly breadcrumb?: string;
+  readonly showGraphs?: () => void;
+  readonly showAll?: () => void;
+  /** The trigger names the active region of the canvas. */
   readonly triggerLabel: string;
   readonly canEdit: boolean;
   readonly canSwitch: boolean;
@@ -80,6 +86,9 @@ export interface GraphMenuModel {
  */
 export function useGraphMenu({
   graphs,
+  activeName,
+  showAll,
+  showGraphs,
   openGraphId,
   canEdit,
   canSwitch,
@@ -97,6 +106,9 @@ export function useGraphMenu({
   const [dialog, setDialog] = React.useState<GraphMenuDialog | null>(null);
   const openGraph = graphs.find((graph) => graph.id === openGraphId) ?? null;
   const name = openGraph?.name ?? t("graph.main");
+  const breadcrumb =
+    activeName ??
+    (openGraph === null || openGraph === graphs[0] ? t("graph.canvas") : name);
 
   const backTo = callTrail.at(-1);
   const trailText =
@@ -113,7 +125,7 @@ export function useGraphMenu({
 
   const requestDelete = (graphId?: string) => {
     const target = graphFor(graphId);
-    if (!target || !canEdit) return;
+    if (!target || target === graphs[0] || !canEdit) return;
     const callers = graphDeleteCallers(graphs, target.id);
     if (callers.length > 0) {
       setDialog({
@@ -133,7 +145,10 @@ export function useGraphMenu({
     setOpen,
     graphs,
     openGraph,
-    triggerLabel: t("graph.trigger", { name }),
+    breadcrumb,
+    showGraphs,
+    showAll,
+    triggerLabel: t("graph.trigger", { name: breadcrumb }),
     canEdit,
     canSwitch,
     blockedReason: canSwitch ? null : t("graph.switch.blocked"),
@@ -148,7 +163,7 @@ export function useGraphMenu({
       openGraphById(graphId);
     },
     add: () => {
-      if (canEdit) addGraph();
+      if (canEdit && canSwitch && graphs.length) addGraph();
     },
     duplicate: (graphId) => {
       const target = graphFor(graphId);
@@ -170,12 +185,17 @@ export function useGraphMenu({
     },
     closeDialog: () => setDialog(null),
     confirmRename: (nextName) => {
-      if (dialog?.kind !== "rename") return;
+      if (!canEdit || dialog?.kind !== "rename") return;
       setDialog(null);
       renameGraph(dialog.graphId, nextName);
     },
     confirmDelete: () => {
-      if (dialog?.kind !== "delete") return;
+      if (
+        !canEdit ||
+        dialog?.kind !== "delete" ||
+        dialog.graphId === graphs[0]?.id
+      )
+        return;
       setDialog(null);
       removeGraph(dialog.graphId);
     },

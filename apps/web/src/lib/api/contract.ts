@@ -47,6 +47,7 @@ export type ArtifactExportFormat = Schemas["ArtifactExportFormatResponse"];
 export type TablePage = Schemas["TablePageResponse"];
 export type TableCell = Schemas["TableCellResponse"];
 export type TableSchema = Schemas["TableSchemaResponse"];
+export type TableIdentityHint = TableSchema["columns"][number]["identity_hint"];
 export type TableTextArtifacts = Schemas["TableTextArtifactsResponse"];
 export type GeoBounds = Schemas["GeoBounds"];
 export type GeoRenderFillStyle = Schemas["GeoFillStyle"];
@@ -90,6 +91,11 @@ export type GraphPresentationDocument = Schemas["GraphPresentationDocument"];
 
 /** A Graph inside a Project document: its own id, name and document. */
 export type GraphDefinition = Schemas["GraphDefinition-Output"];
+export type ReviewDecisionsResponse = Schemas["ReviewDecisionsResponse"];
+export type SubmitReviewDecisionsRequest =
+  Schemas["SubmitReviewDecisionsRequest"];
+export type SubmitReviewDecisionsResponse =
+  Schemas["SubmitReviewDecisionsResponse"];
 
 /**
  * The authoring view of one Graph inside a Project. The revision is the

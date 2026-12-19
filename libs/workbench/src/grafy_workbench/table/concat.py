@@ -9,7 +9,13 @@ from grafy_core.config_ui import field_ui, when_field_eq
 from grafy_core.lineage import PortIdentityLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.table_contracts import (
+    Table,
+    TableColumn,
+    TableIdentityHint,
+    TableValue,
+    TableValueType,
+)
 
 from grafy_workbench.table.declaration import TABLES
 
@@ -78,6 +84,7 @@ class ConcatTablesNode(Node[ConcatTablesConfig, ConcatTablesInput, ConcatTablesO
         column_order: list[str] = []
         titles: dict[str, str] = {}
         types: dict[str, TableValueType] = {}
+        hints: dict[str, TableIdentityHint | None] = {}
 
         for table in inputs.tables:
             for column in table.columns:
@@ -85,7 +92,10 @@ class ConcatTablesNode(Node[ConcatTablesConfig, ConcatTablesInput, ConcatTablesO
                     column_order.append(column.id)
                     titles[column.id] = column.title
                     types[column.id] = column.value_type
+                    hints[column.id] = column.identity_hint
                 else:
+                    if hints[column.id] != column.identity_hint:
+                        hints[column.id] = None
                     types[column.id] = _unify_value_types(
                         types[column.id], column.value_type
                     )
@@ -102,11 +112,17 @@ class ConcatTablesNode(Node[ConcatTablesConfig, ConcatTablesInput, ConcatTablesO
                 TableColumn(
                     id=config.source_index_column,
                     title="Source",
+                    identity_hint="ordinal",
                     value_type=TableValueType.INTEGER,
                 )
             )
         out_columns.extend(
-            TableColumn(id=col_id, title=titles[col_id], value_type=types[col_id])
+            TableColumn(
+                id=col_id,
+                title=titles[col_id],
+                value_type=types[col_id],
+                identity_hint=hints[col_id],
+            )
             for col_id in column_order
         )
 
@@ -144,7 +160,5 @@ class ConcatTablesNode(Node[ConcatTablesConfig, ConcatTablesInput, ConcatTablesO
                     row[col_id] = raw_row.get(col_id)
                 out_rows.append(row)
 
-        context.record_lineage(
-            "table", output_kind="row", mappings=lineage_mappings
-        )
+        context.record_lineage("table", output_kind="row", mappings=lineage_mappings)
         return ConcatTablesOutput(table=Table(columns=out_columns, rows=out_rows))

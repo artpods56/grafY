@@ -11,6 +11,7 @@ import {
   type PaneSourceOption,
 } from "./PaneSourcePicker";
 import { StageHost, type StageHostProps } from "./StageHost";
+import { StageModeContext } from "./stage-mode";
 import type { PaneSource, StageView } from "./stage-types";
 import { StageObservation } from "../presence/view-session-context";
 import type { ViewSnapshot } from "../presence/view-follow";
@@ -94,6 +95,118 @@ function pressEscape(target: EventTarget = document.body) {
 }
 
 describe("StageHost", () => {
+  const dataPair: StageView = {
+    ...pair,
+    panes: {
+      ...single.panes,
+      b: { id: "b", source: { kind: "output", nodeId: "n", port: "text" } },
+    },
+  };
+
+  it("locks split, drag, maximize and Escape in Use even for an editable View", () => {
+    const renderPane = vi.fn<StageHostProps["renderPane"]>((pane) => (
+      <p>{pane.id}</p>
+    ));
+    const props = hostProps({
+      view: { ...dataPair, maximizedPaneId: "a" },
+      onToggleMaximize: vi.fn(),
+      onMovePane: vi.fn(),
+      renderPane,
+    });
+    const host = mount(
+      <StageModeContext.Provider value="use">
+        <StageHost {...props} />
+      </StageModeContext.Provider>,
+    );
+    expect(host.querySelector("[data-stage-mode=use]")).not.toBeNull();
+    expect(host.querySelector('[role="separator"]')).toBeNull();
+    expect(host.querySelector("[data-stage-collapsed-pane]")).toBeNull();
+    expect(host.querySelectorAll("[data-stage-pane-id]")).toHaveLength(2);
+    for (const [, meta] of renderPane.mock.calls) {
+      expect(meta.canClose).toBe(false);
+      expect(meta.canSplit).toBe(false);
+      expect(meta.onHeaderDragStart).toBeUndefined();
+    }
+    pressEscape();
+    expect(props.onCloseStage).not.toHaveBeenCalled();
+    expect(props.onToggleMaximize).not.toHaveBeenCalled();
+    expect(props.onResizeSplit).not.toHaveBeenCalled();
+    expect(props.onMovePane).not.toHaveBeenCalled();
+  });
+
+  it("lets a phone reader switch panes without another toolbar or a route to the canvas", () => {
+    const props = hostProps({
+      compact: true,
+      view: dataPair,
+      paneLabel: (pane) => (pane.id === "a" ? "Map" : "Transcript"),
+      barActions: <button type="button">Split</button>,
+    });
+    const host = mount(
+      <StageModeContext.Provider value="use">
+        <StageHost {...props} />
+      </StageModeContext.Provider>,
+    );
+    expect(host.querySelector("[data-stage-bar]")).toBeNull();
+    expect(host.textContent).not.toContain("Split");
+    const switcher = host.querySelector("[data-stage-switcher]");
+    const pane = [
+      ...(switcher?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []),
+    ].find((button) => button.textContent === "Transcript");
+    expect(pane).toBeDefined();
+    React.act(() => pane?.click());
+    expect(props.onActivatePane).toHaveBeenCalledWith("b");
+    expect(props.onCloseStage).not.toHaveBeenCalled();
+  });
+
+  it("omits author-only siblings before rendering, without changing the saved layout", () => {
+    const view = { ...pair, activePaneId: "b" };
+    const renderPane = vi.fn<StageHostProps["renderPane"]>((pane) => (
+      <p>{pane.id}</p>
+    ));
+    const host = staticHost(
+      <StageModeContext.Provider value="use">
+        <StageHost {...hostProps({ view, renderPane })} />
+      </StageModeContext.Provider>,
+    );
+    expect(renderPane).toHaveBeenCalledOnce();
+    expect(
+      host
+        .querySelector('[data-stage-pane-id="a"]')
+        ?.getAttribute("data-stage-pane-active"),
+    ).toBe("true");
+    expect(host.querySelector('[data-stage-pane-id="b"]')).toBeNull();
+    expect(view.activePaneId).toBe("b");
+    expect(view.root.kind).toBe("split");
+    expect(Object.keys(view.panes)).toEqual(["a", "b"]);
+  });
+
+  it("never mounts live queries, a chooser or data flow from a shared link", () => {
+    const sources: PaneSource[] = [
+      { kind: "live-tool", nodeId: "lookup" },
+      { kind: "chooser" },
+      { kind: "flow" },
+      { kind: "node", nodeId: "lookup" },
+    ];
+    for (const source of sources) {
+      const renderPane = vi.fn();
+      const host = staticHost(
+        <StageModeContext.Provider value="use">
+          <StageHost
+            {...hostProps({
+              view: { ...single, panes: { a: { id: "a", source } } },
+              renderPane,
+            })}
+          />
+        </StageModeContext.Provider>,
+      );
+      expect(renderPane).not.toHaveBeenCalled();
+      expect(host.querySelector('[role="status"]')?.textContent).toContain(
+        "No data",
+      );
+      expect(host.querySelector("button")).toBeNull();
+    }
+  });
+
   it("draws no quiet bar on desktop; the project bar's switch owns closing", () => {
     const host = staticHost(<StageHost {...hostProps()} />);
     const section = host.querySelector("section");

@@ -7,10 +7,10 @@ from the realtime View sessions so a Review UI can reopen the exact
 View/panes/selection/filters/viewports/candidates the proposal was made in.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from grafy_api.realtime.view_sessions import ViewSessionPane
 
@@ -78,17 +78,31 @@ class InspectionContext(ReviewModel):
     panes: tuple[ViewSessionPane, ...] = Field(default=(), max_length=8)
 
 
-class ReviewDecisionRecord(ReviewModel):
+EvidenceHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class ReviewCandidatePick(ReviewModel):
+    picked_candidate: str | None = Field(default=None, min_length=1, max_length=255)
+    picked_candidate_source: Literal["group", "related"] | None = None
+
+    @model_validator(mode="after")
+    def check_pick(self) -> Self:
+        if (self.picked_candidate is None) != (self.picked_candidate_source is None):
+            raise ValueError("A candidate ID and its source must be specified together")
+        return self
+
+
+class ReviewDecisionRecord(ReviewCandidatePick):
     """One row of the wired ``decisions`` table, as the API reads it back."""
 
     record_key: str
     decision_status: DecisionStatus
-    picked_candidate: str | None = None
     decision_lon: float | None = None
     decision_lat: float | None = None
     decision_note: str | None = None
     field_overrides: dict[str, Any] = Field(default_factory=dict)
-    based_on_hash: str = ""
+    based_on_hash: EvidenceHash
+    needs_review: bool = False
     decided_by: str | None = None
     decided_at: str = ""
     evidence: ProposalEvidence | None = None
@@ -104,7 +118,21 @@ class ReviewQueueCountsResponse(ReviewModel):
     total: int
 
 
+class ReviewEvidenceHashes(ReviewModel):
+    """Use item for an item or group pick, related[candidate_id] for a related pick."""
+
+    item: EvidenceHash
+    related: dict[str, EvidenceHash]
+
+
 class ReviewDecisionsResponse(ReviewModel):
+    # Row-aligned strings preserve identifiers beyond a browser's numeric precision.
+    item_keys: tuple[str, ...]
+    group_candidate_ids: tuple[str, ...]
+    related_candidate_keys: tuple[tuple[str | None, str | None], ...]
+    items_artifact_id: UUID | None
+    candidates_artifact_id: UUID | None
+    evidence_hashes: dict[str, ReviewEvidenceHashes]
     project_id: UUID
     graph_id: str
     node_id: str
@@ -113,14 +141,41 @@ class ReviewDecisionsResponse(ReviewModel):
     decisions: tuple[ReviewDecisionRecord, ...]
 
 
-class ReviewProposalItem(ReviewModel):
+class ReviewDecisionChange(ReviewCandidatePick):
+    """Only fields owned by the reviewer. Provenance stays on the server."""
+
     record_key: str = Field(min_length=1, max_length=255)
-    picked_candidate: str | None = Field(default=None, max_length=255)
+    decision_status: DecisionStatus
+    decision_lon: float | None = Field(default=None, strict=True, ge=-180, le=180)
+    decision_lat: float | None = Field(default=None, strict=True, ge=-90, le=90)
+    decision_note: str | None = Field(default=None, max_length=4000)
+    field_overrides: dict[str, Any] = Field(default_factory=dict)
+    based_on_hash: EvidenceHash
+
+
+class SubmitReviewDecisionsRequest(ReviewModel):
+    """A delta against the exact table that the reviewer read."""
+
+    expected_decisions_artifact_id: UUID | None
+    changes: tuple[ReviewDecisionChange, ...]
+    reset_keys: tuple[str, ...]
+
+
+class SubmitReviewDecisionsResponse(ReviewModel):
+    collaboration_sequence: int
+    room_epoch: UUID
+    decisions_artifact_id: UUID
+    content_hash: str
+    decisions: tuple[ReviewDecisionRecord, ...]
+
+
+class ReviewProposalItem(ReviewCandidatePick):
+    record_key: str = Field(min_length=1, max_length=255)
     lon: float | None = Field(default=None, ge=-180, le=180)
     lat: float | None = Field(default=None, ge=-90, le=90)
     note: str | None = Field(default=None, max_length=4000)
     field_overrides: dict[str, Any] = Field(default_factory=dict)
-    based_on_hash: str | None = Field(default=None, max_length=128)
+    based_on_hash: EvidenceHash | None = None
     evidence: ProposalEvidence | None = None
     inspection_context: InspectionContext | None = None
 
@@ -159,11 +214,15 @@ __all__ = [
     "ProposalEvidence",
     "ProposeReviewDecisionsRequest",
     "ProposeReviewDecisionsResponse",
+    "ReviewDecisionChange",
     "ReviewDecisionRecord",
     "ReviewDecisionsResponse",
+    "ReviewEvidenceHashes",
     "ReviewHandbackRequest",
     "ReviewHandbackResponse",
     "ReviewModel",
     "ReviewProposalItem",
     "ReviewQueueCountsResponse",
+    "SubmitReviewDecisionsRequest",
+    "SubmitReviewDecisionsResponse",
 ]

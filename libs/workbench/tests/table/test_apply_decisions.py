@@ -29,6 +29,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
     ApplyTableDecisionsOutput,
+    ReviewEvidence,
 )
 
 
@@ -67,6 +68,7 @@ def _decisions(
         _column(DECISION_KEY_COL, "Record key", TableValueType.TEXT),
         _column(DECISION_STATUS_COL, "Status", TableValueType.TEXT),
         _column(DECISION_CANDIDATE_COL, "Candidate", TableValueType.TEXT),
+        _column("picked_candidate_source", "Source", TableValueType.TEXT),
         _column(DECISION_LON_COL, "Longitude", TableValueType.NUMBER),
         _column(DECISION_LAT_COL, "Latitude", TableValueType.NUMBER),
         _column(DECISION_NOTE_COL, "Note", TableValueType.TEXT),
@@ -97,12 +99,33 @@ def _config(**overrides: object) -> ApplyTableDecisionsConfig:
 async def _apply(
     items: Table,
     decisions: Table | None,
+    candidates: Table | None = None,
+    /,
     **overrides: object,
 ) -> ApplyTableDecisionsOutput:
+    config = _config(**overrides)
+    # By default, fixtures confirm the current inputs. Tests for changes
+    # supply their own snapshot from the original run.
+    if decisions and decisions.rows and "based_on_hash" not in decisions.rows[0]:
+        evidence = ReviewEvidence(config, items, candidates)
+        decisions = decisions.model_copy(deep=True)
+        decisions.columns.append(_column("based_on_hash", "Hash", TableValueType.TEXT))
+        for row in decisions.rows:
+            key = row["record_key"]
+            assert isinstance(key, str)
+            chosen = (
+                row.get("picked_candidate")
+                if row.get("picked_candidate_source") == "related"
+                else None
+            )
+            assert chosen is None or isinstance(chosen, str)
+            row["based_on_hash"] = evidence.snapshot(key, chosen)
     return await ApplyTableDecisionsNode().run(
         NodeExecutionContext(workspace_id=uuid4()),
-        _config(**overrides),
-        ApplyTableDecisionsInput(items=items, decisions=decisions),
+        config,
+        ApplyTableDecisionsInput(
+            items=items, decisions=decisions, candidates=candidates
+        ),
     )
 
 
@@ -272,6 +295,7 @@ async def test_candidate_group_picks_the_named_source_then_moves_the_pin() -> No
                 DECISION_KEY_COL: "a",
                 DECISION_STATUS_COL: "picked",
                 DECISION_CANDIDATE_COL: "geonames",
+                "picked_candidate_source": "group",
                 DECISION_LON_COL: 9.0,
                 DECISION_LAT_COL: 8.0,
                 DECISION_NOTE_COL: "use geonames",
@@ -299,7 +323,7 @@ async def test_candidate_group_picks_the_named_source_then_moves_the_pin() -> No
     assert list(_by_key(result.decisions)) == ["a"]
 
 
-async def test_unmatched_candidate_falls_back_to_the_first_row() -> None:
+async def test_unmatched_candidate_cannot_apply_a_correction() -> None:
     items = _items(
         [
             {
@@ -324,6 +348,7 @@ async def test_unmatched_candidate_falls_back_to_the_first_row() -> None:
                 DECISION_KEY_COL: "a",
                 DECISION_STATUS_COL: "picked",
                 DECISION_CANDIDATE_COL: "wikidata",
+                "picked_candidate_source": "group",
                 DECISION_LON_COL: 9.0,
                 DECISION_LAT_COL: 8.0,
             }
@@ -341,8 +366,9 @@ async def test_unmatched_candidate_falls_back_to_the_first_row() -> None:
 
     row = result.resolved.rows[0]
     assert row["name"] == "First"
-    assert row["longitude"] == 9.0
-    assert row["latitude"] == 8.0
+    assert row["longitude"] == 1.0
+    assert row["latitude"] == 2.0
+    assert row["decision_status"] == "stale"
 
 
 @pytest.mark.parametrize("drop_rejected", [False, True])
@@ -388,7 +414,10 @@ async def test_rejected_rows_leave_the_gold_table(drop_rejected: bool) -> None:
 
 @pytest.mark.parametrize(
     "decisions",
-    [None, Table(columns=[], rows=[])],
+    [
+        None,
+        _decisions([], extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)]),
+    ],
 )
 async def test_missing_decisions_mark_every_row_pending(
     decisions: Table | None,
@@ -411,7 +440,7 @@ async def test_missing_decisions_mark_every_row_pending(
     assert [row["name"] for row in result.resolved.rows] == ["Alpha", "Beta"]
 
 
-async def test_duplicate_item_keys_keep_the_first_row() -> None:
+async def test_duplicate_item_keys_require_groups() -> None:
     items = _items(
         [
             {"seat_id": "b", "name": "First b", "longitude": 1.0, "latitude": 1.0},
@@ -420,7 +449,9 @@ async def test_duplicate_item_keys_keep_the_first_row() -> None:
         ]
     )
 
-    result = await _apply(items, None)
+    with pytest.raises(UserFacingNodeError, match="Duplicate key 'b'"):
+        await _apply(items, None)
+    result = await _apply(items, None, mode="candidate_groups")
 
     assert [(row["seat_id"], row["name"]) for row in result.resolved.rows] == [
         ("b", "First b"),
@@ -651,59 +682,35 @@ async def test_related_table_matches_within_key_and_preserves_manual_edits() -> 
         [
             {
                 DECISION_KEY_COL: "b",
-                DECISION_CANDIDATE_COL: "related:7",
+                DECISION_STATUS_COL: "edited",
+                DECISION_CANDIDATE_COL: "7",
+                "picked_candidate_source": "related",
                 DECISION_PATCH_COL: {"name": "Edited"},
                 DECISION_LON_COL: 31,
             },
-            {DECISION_KEY_COL: "a", DECISION_CANDIDATE_COL: "7", DECISION_LAT_COL: 50},
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "edited",
+                DECISION_LAT_COL: 50,
+            },
         ]
     )
-    result = await ApplyTableDecisionsNode().run(
-        NodeExecutionContext(workspace_id=uuid4()),
-        _config(
-            candidate_key_column="parent",
-            candidate_id_column="id",
-            candidate_lon_column="x",
-            candidate_lat_column="y",
-            lon_column="longitude",
-            lat_column="latitude",
-        ),
-        ApplyTableDecisionsInput(items=items, candidates=candidates, decisions=choices),
+    result = await _apply(
+        items,
+        choices,
+        candidates,
+        candidate_key_column="parent",
+        candidate_id_column="id",
+        candidate_lon_column="x",
+        candidate_lat_column="y",
+        lon_column="longitude",
+        lat_column="latitude",
     )
     a, b = result.resolved.rows
     assert a["name"] == "A" and a["detail"] is None and a["latitude"] == 50
     assert b["name"] == "Edited" and b["seat_id"] == "b" and b["detail"] == "b"
     assert (b["longitude"], b["latitude"]) == (31, 51)
     assert "parent" not in b
-
-
-@pytest.mark.parametrize(
-    ("ids", "message"),
-    [
-        (["gone", "gone"], "Duplicate candidate"),
-        (["x"], "missing"),
-        ([None], "missing"),
-    ],
-)
-async def test_invalid_related_choice_cannot_silently_verify_another_row(
-    ids: list[str | None], message: str
-) -> None:
-    candidates = Table(
-        columns=[TableColumn(id=k, title=k) for k in ("seat_id", "candidate_id")],
-        rows=[{"seat_id": "a", "candidate_id": identity} for identity in ids],
-    )
-    with pytest.raises(UserFacingNodeError, match=message):
-        await ApplyTableDecisionsNode().run(
-            NodeExecutionContext(workspace_id=uuid4()),
-            _config(),
-            ApplyTableDecisionsInput(
-                items=_items([{"seat_id": "a"}]),
-                candidates=candidates,
-                decisions=_decisions(
-                    [{DECISION_KEY_COL: "a", DECISION_CANDIDATE_COL: "related:gone"}]
-                ),
-            ),
-        )
 
 
 # --- unverified agent proposals (proposed / handback) -------------------------
@@ -733,6 +740,7 @@ async def test_unverified_proposals_never_enter_gold_and_never_mutate_source(
                 DECISION_KEY_COL: "a",
                 DECISION_STATUS_COL: status,
                 DECISION_CANDIDATE_COL: "geonames",
+                "picked_candidate_source": "group",
                 DECISION_LON_COL: 11.0,
                 DECISION_LAT_COL: 12.0,
                 DECISION_NOTE_COL: "agent thinks so",
@@ -802,6 +810,7 @@ async def test_unverified_candidate_group_proposal_does_not_switch_base_row(
                 DECISION_KEY_COL: "a",
                 DECISION_STATUS_COL: status,
                 DECISION_CANDIDATE_COL: "geonames",
+                "picked_candidate_source": "group",
                 DECISION_LON_COL: 9.0,
                 DECISION_LAT_COL: 8.0,
             }
@@ -829,20 +838,24 @@ async def test_unverified_candidate_group_proposal_does_not_switch_base_row(
 async def test_unverified_related_choice_is_not_applied_and_not_an_error() -> None:
     items = _items([{"seat_id": "a", "name": "A", "longitude": 1.0, "latitude": 2.0}])
     candidates = Table(
-        columns=[TableColumn(id=k, title=k) for k in ("seat_id", "candidate_id", "name")],
+        columns=[
+            TableColumn(id=k, title=k) for k in ("seat_id", "candidate_id", "name")
+        ],
         rows=[{"seat_id": "a", "candidate_id": "c1", "name": "Candidate A"}],
     )
-    # The picked related candidate is missing from the table: a verified row
-    # would fail loudly, a proposal just stays unapplied.
+    # An unverified proposal stays unapplied even when its candidate is gone.
     decisions = _decisions(
         [
             {
                 DECISION_KEY_COL: "a",
                 DECISION_STATUS_COL: "proposed",
-                DECISION_CANDIDATE_COL: "related:gone",
+                DECISION_CANDIDATE_COL: "gone",
+                "picked_candidate_source": "related",
+                "based_on_hash": "0" * 64,
                 DECISION_PATCH_COL: {"name": "From candidate"},
             }
-        ]
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
     )
 
     result = await ApplyTableDecisionsNode().run(
@@ -926,7 +939,7 @@ async def test_mixed_queue_gold_holds_only_verified_rows() -> None:
 
 
 @pytest.mark.parametrize(
-    "status", [*sorted(VERIFIED_DECISION_STATUSES), "rejected", "pending"]
+    "status", [*sorted(VERIFIED_DECISION_STATUSES - {"picked"}), "rejected", "pending"]
 )
 async def test_promoted_and_human_statuses_apply_exactly_as_before(
     status: str,
@@ -1018,3 +1031,330 @@ async def test_promoted_proposal_applies_cleanly_after_handback() -> None:
             assert row["name"] == name
             assert row["longitude"] == lon
             assert result.decisions.rows == []
+
+
+@pytest.mark.parametrize("blank", [None, ""])
+async def test_blank_review_snapshot_cannot_verify_a_new_row(blank: str | None) -> None:
+    items = _items([{"seat_id": "a", "name": "Now"}])
+    saved = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "approved",
+                "based_on_hash": blank,
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    with pytest.raises(UserFacingNodeError, match="based_on_hash"):
+        await _apply(items, saved)
+
+
+@pytest.mark.parametrize(
+    "status", ["approved", "rejected", "picked", "edited", "manual_pin"]
+)
+async def test_stale_group_keeps_note_without_applying_a_pick_patch_or_rejection(
+    status: str,
+) -> None:
+    items = _items(
+        [
+            {"seat_id": "a", "source": "ocr", "name": "Now"},
+            {"seat_id": "a", "source": "geo", "name": "Other"},
+        ]
+    )
+    saved = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: status,
+                DECISION_CANDIDATE_COL: "geo",
+                "picked_candidate_source": "group",
+                DECISION_LON_COL: 32,
+                DECISION_LAT_COL: 54,
+                DECISION_PATCH_COL: {"name": "Previous"},
+                DECISION_NOTE_COL: "Saved",
+                "based_on_hash": "0" * 64,
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    output = await _apply(
+        items,
+        saved,
+        mode="candidate_groups",
+        candidate_source_column="source",
+        lon_column="longitude",
+        lat_column="latitude",
+        drop_rejected=True,
+    )
+    assert output.decisions.rows == []
+    assert output.resolved.rows == [
+        {**items.rows[0], DECISION_STATUS_COL: "stale", DECISION_NOTE_COL: "Saved"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "change", ["none", "replaced", "missing", "ambiguous", "ordinal", "coordinate"]
+)
+async def test_review_of_related_candidate_covers_the_selected_row(change: str) -> None:
+    items = _items([{"seat_id": "a", "name": "First"}])
+    candidate: dict[str, TableValue] = {
+        "seat_id": "a",
+        "candidate_id": "related:7",
+        "name": "Picked",
+        "match_id": 1,
+        "longitude": 5.0,
+    }
+    config = _config(
+        ignored_candidate_columns=["match_id"],
+        lon_column="longitude",
+        lat_column="latitude",
+    )
+    columns = [TableColumn(id=k, title=k) for k in candidate]
+    original = ReviewEvidence(config, items, Table(columns=columns, rows=[candidate]))
+    saved = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "picked",
+                DECISION_CANDIDATE_COL: "related:7",
+                "picked_candidate_source": "related",
+                "based_on_hash": original.snapshot("a", "related:7"),
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    rows = [candidate]
+    if change == "ordinal":
+        rows = [{**candidate, "match_id": 2}]
+    if change == "coordinate":
+        rows = [{**candidate, "longitude": 6.0}]
+    if change == "replaced":
+        rows = [{**candidate, "name": "New"}]
+    if change == "missing":
+        rows = []
+    if change == "ambiguous":
+        rows = [candidate, candidate]
+    candidates = Table(columns=columns, rows=rows)
+    output = await ApplyTableDecisionsNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        config,
+        ApplyTableDecisionsInput(items=items, candidates=candidates, decisions=saved),
+    )
+    [row] = output.resolved.rows
+    if change in {"none", "ordinal"}:
+        assert row["name"] == "Picked"
+        assert output.decisions.rows == [row]
+    else:
+        assert row["name"] == "First"
+        assert row[DECISION_STATUS_COL] == "stale"
+        assert output.decisions.rows == []
+
+
+def test_snapshot_canonicalizes_column_references_but_preserves_group_order() -> None:
+    items = _items(
+        [
+            {"seat_id": "a", "source": "ocr", "name": "First", "latitude": 1},
+            {"seat_id": "a", "source": "geo", "name": "Second", "latitude": 2},
+        ]
+    )
+    ids = _config(mode="candidate_groups", ignored_item_columns=["source", "name"])
+    titles = _config(
+        mode="candidate_groups",
+        key_column="Seat",
+        ignored_item_columns=["Name", "Source", "Name"],
+    )
+    initial = ReviewEvidence(ids, items).snapshot("a")
+    assert ReviewEvidence(titles, items).snapshot("a") == initial
+    items.rows.reverse()
+    assert ReviewEvidence(ids, items).snapshot("a") != initial
+
+
+@pytest.mark.parametrize("change", ["mapping", "exclusions", "mode"])
+async def test_changed_evidence_policy_stales_unchanged_rows(change: str) -> None:
+    items = _items([{"seat_id": "a", "name": "First", "longitude": 3, "latitude": 3}])
+    config = _config(lon_column="longitude", lat_column="latitude")
+    saved = _decisions(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "approved",
+                "based_on_hash": ReviewEvidence(config, items).snapshot("a"),
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    if change == "mapping":
+        config = _config(lon_column="latitude", lat_column="longitude")
+    elif change == "exclusions":
+        config = config.model_copy(update={"ignored_item_columns": ["source"]})
+    else:
+        config = config.model_copy(update={"mode": "candidate_groups"})
+    result = await _apply(items, saved, **config.model_dump())
+    assert result.resolved.rows[0]["decision_status"] == "stale"
+    assert result.decisions.rows == []
+
+
+@pytest.mark.parametrize("column", ["Seat", "source", "Longitude", "latitude"])
+def test_cannot_ignore_item_key_group_source_or_point(column: str) -> None:
+    items = _items([{"seat_id": "a"}])
+    config = _config(
+        candidate_source_column="Source",
+        lon_column="longitude",
+        lat_column="Latitude",
+        ignored_item_columns=[column],
+    )
+    with pytest.raises(UserFacingNodeError, match="protected"):
+        ReviewEvidence(config, items)
+
+
+@pytest.mark.parametrize("column", ["Seat", "source", "Longitude", "latitude"])
+def test_cannot_ignore_related_join_identity_or_point(column: str) -> None:
+    items = _items([{"seat_id": "a"}])
+    candidates = _items([{"seat_id": "a", "source": "c1"}])
+    config = _config(
+        candidate_key_column="Seat",
+        candidate_id_column="Source",
+        candidate_lon_column="longitude",
+        candidate_lat_column="Latitude",
+        ignored_candidate_columns=[column],
+    )
+    with pytest.raises(UserFacingNodeError, match="protected"):
+        ReviewEvidence(config, items, candidates)
+
+
+@pytest.mark.parametrize("port", ["item", "candidate"])
+async def test_cannot_ignore_overridden_columns(port: str) -> None:
+    items = _items([{"seat_id": "a"}])
+    choices = _decisions(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "edited",
+                "field_overrides": {"name": "Jane"},
+            }
+        ]
+    )
+    with pytest.raises(UserFacingNodeError, match="overridden"):
+        await _apply(
+            items,
+            choices,
+            items,
+            candidate_id_column="source",
+            **{f"ignored_{port}_columns": ["Name"]},
+        )
+
+
+@pytest.mark.parametrize("source", ["group", "related"])
+async def test_identical_prefixed_ids_select_the_requested_source(source: str) -> None:
+    identity = "related:" + "a" * 247
+    items = _items(
+        [
+            {"seat_id": "a", "source": "first", "name": "Original"},
+            {"seat_id": "a", "source": identity, "name": "group"},
+        ]
+    )
+    candidates = _items([{"seat_id": "a", "source": identity, "name": "related"}])
+    saved = _decisions(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "picked",
+                "picked_candidate": identity,
+                "picked_candidate_source": source,
+            }
+        ]
+    )
+    result = await _apply(
+        items,
+        saved,
+        candidates,
+        mode="candidate_groups",
+        candidate_source_column="source",
+        candidate_id_column="source",
+    )
+    assert result.decisions.rows[0]["name"] == source
+
+
+@pytest.mark.parametrize("lat", [None, "longitude", "seat_id"])
+async def test_manual_pin_requires_distinct_editable_point_columns(
+    lat: str | None,
+) -> None:
+    items = _items([{"seat_id": "a"}])
+    saved = _decisions(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "manual_pin",
+                "decision_lon": 1,
+                "decision_lat": 2,
+            }
+        ]
+    )
+    result = await _apply(items, saved, lon_column="longitude", lat_column=lat)
+    assert result.resolved.rows[0]["decision_status"] == "stale"
+    assert result.decisions.rows == []
+
+
+async def test_decision_without_snapshot_column_is_invalid() -> None:
+    with pytest.raises(UserFacingNodeError, match="based_on_hash"):
+        await ApplyTableDecisionsNode().run(
+            NodeExecutionContext(workspace_id=uuid4()),
+            _config(),
+            ApplyTableDecisionsInput(
+                items=_items([{"seat_id": "a"}]),
+                decisions=_decisions(
+                    [{"record_key": "a", "decision_status": "approved"}]
+                ),
+            ),
+        )
+
+
+@pytest.mark.parametrize("column", ["record_key", "decision_status", "based_on_hash"])
+async def test_even_an_empty_decision_table_requires_the_contract(column: str) -> None:
+    schema = _decisions(
+        [], extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)]
+    )
+    incomplete = Table(columns=[c for c in schema.columns if c.id != column], rows=[])
+    with pytest.raises(UserFacingNodeError, match=column):
+        await _apply(_items([{"seat_id": "a"}]), incomplete)
+
+
+@pytest.mark.parametrize("column", ["record_key", "decision_status"])
+async def test_incomplete_decision_cannot_silently_disappear_or_verify(
+    column: str,
+) -> None:
+    items = _items([{"seat_id": "a"}])
+    row: dict[str, TableValue] = {
+        "record_key": "a",
+        "decision_status": "approved",
+        "based_on_hash": ReviewEvidence(_config(), items).snapshot("a"),
+    }
+    row[column] = " "
+    decisions = _decisions(
+        [row], extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)]
+    )
+    with pytest.raises(UserFacingNodeError, match=column):
+        await _apply(items, decisions)
+
+
+def test_numeric_candidate_ids_preserve_exact_keys_on_both_ports() -> None:
+    table = Table(
+        columns=[
+            _column("key", "Key", TableValueType.NUMBER),
+            _column("id", "ID", TableValueType.INTEGER),
+        ],
+        rows=[{"key": 1e-7, "id": 9007199254740993}],
+    )
+    config = _config(
+        key_column="key",
+        mode="candidate_groups",
+        candidate_source_column="id",
+        candidate_id_column="id",
+    )
+    evidence = ReviewEvidence(config, table, table)
+    assert evidence.item_keys == ["1e-07"]
+    assert evidence.group_candidate_ids == ["9007199254740993"]
+    assert evidence.related_candidate_keys == [("1e-07", "9007199254740993")]
+    assert evidence.group_index("1e-07", "9007199254740993") == 0
+    assert evidence.snapshot("1e-07", "9007199254740993") != evidence.snapshot("1e-07")

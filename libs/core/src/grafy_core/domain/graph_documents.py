@@ -19,6 +19,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -360,16 +361,20 @@ class GraphAnnotationLayout(GraphValue):
 
 
 class GraphPresentationAnnotation(GraphValue):
-    """Non-executable canvas decoration used to document a graph (Miro-like)."""
+    """A canvas note or a named graph's frame, stored as a section."""
 
     id: GraphIdentifier
     kind: AnnotationKind
     position: GraphPoint
     layout: GraphAnnotationLayout
     text: str = Field(default="", max_length=8_000)
-    # A Section's name. Presentation only: nothing executes or authorizes by it.
     title: str = Field(default="", max_length=200)
     color: AnnotationColor = DEFAULT_ANNOTATION_COLOR
+    # Omission preserves old documents byte-for-byte. An explicit empty list
+    # is a graph without members and must never capture nearby cards.
+    member_ids: tuple[GraphIdentifier, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @field_validator("id")
     @classmethod
@@ -398,7 +403,23 @@ class GraphPresentationAnnotation(GraphValue):
                 f"Presentation annotation {self.id} of kind {self.kind!r} "
                 "must not carry a title"
             )
+        if self.kind != "section" and self.member_ids is not None:
+            raise ValueError("Only a section may have graph members")
         return self
+
+
+def _prune_graph_members(
+    annotations: tuple[GraphPresentationAnnotation, ...], removed_ids: set[str]
+) -> tuple[GraphPresentationAnnotation, ...]:
+    updated: list[GraphPresentationAnnotation] = []
+    for annotation in annotations:
+        members = annotation.member_ids
+        if not members or removed_ids.isdisjoint(members):
+            updated.append(annotation)
+            continue
+        kept = tuple(member for member in members if member not in removed_ids)
+        updated.append(annotation.model_copy(update={"member_ids": kept}))
+    return tuple(updated)
 
 
 class GraphPresentationLink(GraphValue):
@@ -774,28 +795,66 @@ def _prune_map_targets(
     )
 
 
+def _named_result_cards(
+    viewers: tuple[GraphPresentationViewer, ...],
+    links: tuple[GraphPresentationLink, ...],
+) -> dict[tuple[str, str], str | None]:
+    """Only a uniquely named card showing the entire output can stand in for it."""
+    named = {
+        viewer.id for viewer in viewers if viewer.title and viewer.artifact_ref is None
+    }
+    cards: dict[tuple[str, str], str | None] = {}
+    for link in links:
+        if link.target_viewer_id not in named or link.projection is not None:
+            continue
+        key = (link.source_node_id, link.source_port_name)
+        cards[key] = None if key in cards else link.target_viewer_id
+    return cards
+
+
 def _prune_views(
     views: tuple[GraphPresentationView, ...],
     *,
     removed_node_ids: set[str],
     removed_viewer_ids: set[str],
     removed_graph_id: str | None = None,
+    viewers: tuple[GraphPresentationViewer, ...] = (),
+    links: tuple[GraphPresentationLink, ...] = (),
 ) -> tuple[GraphPresentationView, ...]:
-    """The views that survive a removal, with dropped panes collapsed away.
-
-    A view loses its coordinator wholesale when that node goes, loses each pane
-    whose node or card goes, and goes itself once no pane survives.
-    """
+    """Keep independent panes and bind legacy outputs before their links vanish."""
+    cards = _named_result_cards(viewers, links)
     pruned: list[GraphPresentationView] = []
     for view in views:
-        if (
+        lost_coordinator = (
             view.coordinator_node_id is not None
             and view.coordinator_node_id in removed_node_ids
-        ):
-            continue
+        )
+        if lost_coordinator:
+            view = view.model_copy(
+                update={
+                    "coordinator_kind": "none",
+                    "coordinator_node_id": None,
+                    "coordinator_port": None,
+                }
+            )
         dropped_pane_ids: set[str] = set()
+        rebound: dict[str, GraphPresentationViewPane] = {}
         for pane in view.panes:
             source = pane.source
+            if source.kind == "review-slot" and lost_coordinator:
+                dropped_pane_ids.add(pane.id)
+                continue
+            if source.kind == "output" and source.node_id in removed_node_ids:
+                card_id = cards.get((source.node_id, source.port))
+                if card_id is not None and card_id not in removed_viewer_ids:
+                    rebound[pane.id] = pane.model_copy(
+                        update={
+                            "source": GraphPresentationViewPaneSourceCard(
+                                card_id=card_id
+                            )
+                        }
+                    )
+                    continue
             if source.kind == "card":
                 if source.card_id in removed_viewer_ids:
                     dropped_pane_ids.add(pane.id)
@@ -807,12 +866,12 @@ def _prune_views(
             node_id = _pane_source_node_id(source)
             if node_id is not None and node_id in removed_node_ids:
                 dropped_pane_ids.add(pane.id)
-        if not dropped_pane_ids:
+        if not dropped_pane_ids and not rebound:
             pruned.append(view)
             continue
         new_root = _prune_split_node(view.root, dropped_pane_ids)
         surviving_panes = tuple(
-            _prune_map_targets(pane, dropped_pane_ids)
+            _prune_map_targets(rebound.get(pane.id, pane), dropped_pane_ids)
             for pane in view.panes
             if pane.id not in dropped_pane_ids
         )
@@ -884,6 +943,15 @@ class GraphPresentationDocument(GraphValue):
         annotation_ids = [annotation.id for annotation in self.annotations]
         if len(annotation_ids) != len(set(annotation_ids)):
             raise ValueError("Presentation annotation ids must be unique")
+        frames = {a.id for a in self.annotations if a.kind == "section"}
+        assigned: set[str] = set()
+        for annotation in self.annotations:
+            for member in annotation.member_ids or ():
+                if member in frames:
+                    raise ValueError("A named graph cannot contain a graph frame")
+                if member in assigned:
+                    raise ValueError(f"Card {member} already has a graph membership")
+                assigned.add(member)
 
         view_ids = [view.id for view in self.views]
         if len(view_ids) != len(set(view_ids)):
@@ -923,11 +991,13 @@ class GraphPresentationDocument(GraphValue):
                 if link.source_node_id not in removed_node_ids
             ),
             bindings=self.bindings,
-            annotations=self.annotations,
+            annotations=_prune_graph_members(self.annotations, removed_node_ids),
             views=_prune_views(
                 self.views,
                 removed_node_ids=removed_node_ids,
                 removed_viewer_ids=set(),
+                viewers=self.viewers,
+                links=self.links,
             ),
         )
 
@@ -952,7 +1022,7 @@ class GraphPresentationDocument(GraphValue):
                 if binding.source_viewer_id not in removed_viewer_ids
                 and binding.target_viewer_id not in removed_viewer_ids
             ),
-            annotations=self.annotations,
+            annotations=_prune_graph_members(self.annotations, removed_viewer_ids),
             views=_prune_views(
                 self.views,
                 removed_node_ids=set(),
@@ -1120,6 +1190,34 @@ class GraphDocument(GraphValue):
     edges: tuple[GraphEdge, ...] = ()
     origins: tuple[GraphOrigin, ...] = ()
     presentation: GraphPresentationDocument = Field(default_factory=empty_presentation)
+
+    @field_validator("presentation")
+    @classmethod
+    def prune_missing_members(
+        cls, presentation: GraphPresentationDocument, info: ValidationInfo
+    ) -> GraphPresentationDocument:
+        # A presentation edit may cross a node, note, card or agent removal.
+        # Do not let a stale reference reattach to a later card with the same id.
+        missing = {
+            member
+            for annotation in presentation.annotations
+            for member in annotation.member_ids or ()
+        }
+        if not missing:
+            return presentation
+        nodes = cast(tuple[GraphNode, ...], info.data.get("nodes", ()))
+        agents = cast(tuple[GraphAgent, ...], info.data.get("agents", ()))
+        missing.difference_update(node.id for node in nodes)
+        missing.difference_update(agent.id for agent in agents)
+        missing.difference_update(viewer.id for viewer in presentation.viewers)
+        missing.difference_update(a.id for a in presentation.annotations)
+        if not missing:
+            return presentation
+        return presentation.model_copy(
+            update={
+                "annotations": _prune_graph_members(presentation.annotations, missing)
+            }
+        )
 
     @model_validator(mode="after")
     def validate_structure(self) -> Self:

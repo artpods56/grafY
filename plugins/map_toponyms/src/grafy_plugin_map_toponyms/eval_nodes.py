@@ -484,7 +484,12 @@ class EvalTiffRegionsOutput(NodeOutput):
 
 def _columns(schema: dict[str, TableValueType]) -> list[TableColumn]:
     return [
-        TableColumn(id=k, title=k.replace("_", " ").capitalize(), value_type=v)
+        TableColumn(
+            id=k,
+            title=k.replace("_", " ").capitalize(),
+            value_type=v,
+            identity_hint="ordinal" if k in {"pred_index", "gold_index"} else None,
+        )
         for k, v in schema.items()
     ]
 

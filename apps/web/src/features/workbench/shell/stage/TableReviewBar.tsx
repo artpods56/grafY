@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
@@ -46,6 +47,7 @@ import type {
   SharedEditConflict,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { ReviewLine } from "../review/ReviewLine";
+import { useStageMode } from "./stage-mode";
 import type {
   DecisionQueueCandidate,
   DecisionQueueCounts,
@@ -71,34 +73,50 @@ export function decisionQueueFilters(
   current: DecisionQueueFilter,
 ): readonly FilterEntry[] {
   const entries: FilterEntry[] = [
-    { value: "pending", label: "Pending", count: counts.pending },
+    {
+      value: "pending",
+      label: t("review.queue.pending"),
+      count: counts.pending,
+    },
   ];
   if (counts.proposed > 0 || current === "proposed") {
     entries.push({
       value: "proposed",
-      label: "Proposed",
+      label: t("review.queue.proposed"),
       count: counts.proposed,
     });
   }
   if (counts.handback > 0 || current === "handback") {
     entries.push({
       value: "handback",
-      label: "Handed back",
+      label: t("review.queue.handback"),
       count: counts.handback,
     });
   }
   entries.push(
-    { value: "verified", label: "Verified", count: counts.verified },
-    { value: "rejected", label: "Rejected", count: counts.rejected },
+    {
+      value: "verified",
+      label: t("review.queue.verified"),
+      count: counts.verified,
+    },
+    {
+      value: "rejected",
+      label: t("review.queue.rejected"),
+      count: counts.rejected,
+    },
   );
   if (counts.newData > 0 || current === "new_data") {
     entries.push({
       value: "new_data",
-      label: "New data",
+      label: t("review.queue.newData"),
       count: counts.newData,
     });
   }
-  entries.push({ value: "all", label: "All", count: counts.all });
+  entries.push({
+    value: "all",
+    label: t("review.queue.all"),
+    count: counts.all,
+  });
   return entries;
 }
 
@@ -133,20 +151,10 @@ export interface ReviewProgress {
   readonly parts: readonly { part: ReviewProgressPart; count: number }[];
 }
 
-/**
- * How much of the table has been decided, for the meter. A row with new data is
- * still verified or rejected in `counts`, so the meter draws it apart, out of
- * the verified rows first: it waits for a second look and is not decided.
- */
+/** New data is a subset of pending, drawn separately in the progress bar. */
 export function reviewProgress(counts: DecisionQueueCounts): ReviewProgress {
-  const newFromVerified = Math.min(counts.newData, counts.verified);
-  const newFromRejected = Math.min(
-    counts.newData - newFromVerified,
-    counts.rejected,
-  );
-  const verified = counts.verified - newFromVerified;
-  const rejected = counts.rejected - newFromRejected;
-  const newData = newFromVerified + newFromRejected;
+  const { verified, rejected, newData } = counts;
+  const pending = counts.pending - newData;
   const parts: { part: ReviewProgressPart; count: number }[] = [];
   if (verified > 0) parts.push({ part: "verified", count: verified });
   if (rejected > 0) parts.push({ part: "rejected", count: rejected });
@@ -157,8 +165,7 @@ export function reviewProgress(counts: DecisionQueueCounts): ReviewProgress {
   if (counts.handback > 0)
     parts.push({ part: "handback", count: counts.handback });
   if (newData > 0) parts.push({ part: "new_data", count: newData });
-  if (counts.pending > 0)
-    parts.push({ part: "pending", count: counts.pending });
+  if (pending > 0) parts.push({ part: "pending", count: pending });
   return { decided: verified + rejected, total: counts.all, parts };
 }
 
@@ -600,6 +607,7 @@ export interface TableReviewBarProps {
   readonly canEdit: boolean;
   readonly dirtyCount: number;
   readonly saving: boolean;
+  readonly saveBlocked?: boolean;
   readonly canAutoUpdateDownstream?: boolean;
   readonly onSave: () => void;
   /** Approve and Reject move on to the next row; the tooltips say so. */
@@ -616,14 +624,22 @@ export interface TableReviewBarProps {
   readonly onReopenInspection?: (context: InspectionContext) => void;
 }
 
-const PART_NOUN: Record<ReviewProgressPart, string> = {
-  verified: "verified",
-  rejected: "rejected",
-  proposed: "proposed",
-  handback: "handed back",
-  new_data: "new data",
-  pending: "pending",
-};
+const PART_COUNT = {
+  verified: "review.queue.countVerified",
+  rejected: "review.queue.countRejected",
+  proposed: "review.queue.countProposed",
+  handback: "review.queue.countHandback",
+  new_data: "review.queue.countNew",
+  pending: "review.queue.countPending",
+} as const;
+
+const EVIDENCE_LABEL = {
+  source_region: "review.queue.kindRegion",
+  candidate: "review.queue.kindCandidate",
+  table_row: "review.queue.kindRow",
+  artifact: "review.queue.kindArtifact",
+  external: "review.queue.kindExternal",
+} as const;
 
 interface ReviewProgressMenuProps {
   readonly folded: boolean;
@@ -657,7 +673,9 @@ function ReviewProgressMenu({
   const label = reviewComplete ? (
     <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
       <Check size={12} aria-hidden="true" {...stylex.props(s.doneMark)} />
-      <span {...stylex.props(s.meterComplete)}>Complete</span>
+      <span {...stylex.props(s.meterComplete)}>
+        {t("review.queue.complete")}
+      </span>
     </span>
   ) : filtered && active ? (
     <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
@@ -671,10 +689,16 @@ function ReviewProgressMenu({
   );
 
   const summary = reviewComplete
-    ? "Review complete"
+    ? t("review.queue.reviewComplete")
     : filtered && active
-      ? `Showing ${active.label.toLocaleLowerCase()} rows (${active.count})`
-      : `${progress.decided} of ${progress.total} decided`;
+      ? t("review.queue.showing", {
+          filter: active.label.toLocaleLowerCase(),
+          count: active.count,
+        })
+      : t("review.queue.decided", {
+          count: progress.decided,
+          total: progress.total,
+        });
 
   const breakdown = (
     <>
@@ -709,18 +733,24 @@ function ReviewProgressMenu({
         return (
           <span key={part} {...stylex.props(s.breakdownRow)}>
             <span {...stylex.props(s.swatch, s[part])} />
-            {`${count} ${PART_NOUN[part]}`}
+            {t(PART_COUNT[part], { count })}
           </span>
         );
       })}
-      <span {...stylex.props(s.breakdownHint)}>Click to filter rows</span>
+      <span {...stylex.props(s.breakdownHint)}>
+        {t("review.queue.clickFilter")}
+      </span>
     </>
   );
 
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <Tooltip
-        label={reviewComplete ? "Review complete" : "Review progress"}
+        label={
+          reviewComplete
+            ? t("review.queue.reviewComplete")
+            : t("review.queue.progress")
+        }
         detail={breakdown}
         side="bottom"
         disabled={open}
@@ -730,7 +760,7 @@ function ReviewProgressMenu({
             <Button
               variant={filtered ? "soft" : "ghost"}
               size="xs"
-              aria-label={`Filter rows: ${summary}`}
+              aria-label={t("review.queue.filterSummary", { summary: summary })}
               data-decision-filter-menu=""
               data-active-filter={filter}
               xstyle={[s.meterButton, folded && s.meterButtonFolded]}
@@ -764,7 +794,7 @@ function ReviewProgressMenu({
           )}
         </MenuTrigger>
       </Tooltip>
-      <MenuContent align="start" aria-label="Filter rows">
+      <MenuContent align="start" aria-label={t("review.queue.filter")}>
         <MenuRadioGroup
           value={filter}
           onValueChange={(value) =>
@@ -833,8 +863,8 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
       <Search size={12} aria-hidden="true" {...stylex.props(s.searchIcon)} />
       <TextInput
         ref={inputRef}
-        aria-label="Filter review rows"
-        placeholder="Filter rows…"
+        aria-label={t("review.queue.filterReview")}
+        placeholder={t("review.queue.filterHint")}
         size="dense"
         value={query}
         xstyle={s.searchInput}
@@ -853,7 +883,11 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
       />
       {query ? (
         <span {...stylex.props(s.searchClear)}>
-          <IconButton label="Clear row filter" size="xs" onClick={clear}>
+          <IconButton
+            label={t("review.queue.clearFilter")}
+            size="xs"
+            onClick={clear}
+          >
             <X size={12} aria-hidden="true" />
           </IconButton>
         </span>
@@ -870,8 +904,8 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
             <IconButton
               label={
                 filtering
-                  ? `Filter rows by name: ${query}`
-                  : "Filter rows by name"
+                  ? t("review.queue.filterQuery", { query: query })
+                  : t("review.queue.filterByName")
               }
               size="xs"
               variant={filtering ? "soft" : "ghost"}
@@ -905,7 +939,7 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
     return (
       <IconButton
         ref={toggleRef}
-        label="Filter rows by name"
+        label={t("review.queue.filterByName")}
         size="xs"
         tooltip="kit"
         data-decision-search-toggle=""
@@ -928,24 +962,39 @@ function EvidenceSourceLine({
 }: {
   readonly source: ProposalEvidenceSource;
 }) {
+  const useMode = useStageMode() === "use";
   const meta: string[] = [];
-  if (source.page != null) meta.push(`p. ${source.page}`);
-  if (source.region) {
+  if (source.page != null)
+    meta.push(t("review.queue.page", { page: source.page }));
+  if (!useMode && source.region) {
     meta.push(
-      `region ${source.region.x}, ${source.region.y} ${source.region.width}×${source.region.height}`,
+      t("review.queue.region", {
+        x: source.region.x,
+        y: source.region.y,
+        width: source.region.width,
+        height: source.region.height,
+      }),
     );
   }
-  if (source.candidate_id) meta.push(`candidate ${source.candidate_id}`);
-  if (source.row_index != null) meta.push(`row ${source.row_index}`);
-  if (source.artifact_id) meta.push(source.artifact_id);
+  if (!useMode && source.candidate_id)
+    meta.push(t("review.queue.candidate", { id: source.candidate_id }));
+  if (!useMode && source.row_index != null)
+    meta.push(t("review.queue.row", { index: source.row_index }));
+  if (!useMode && source.artifact_id) meta.push(source.artifact_id);
   if (source.url) meta.push(source.url);
   return (
     <li {...stylex.props(s.evidenceSource)}>
       <span>
-        <span {...stylex.props(s.evidenceSourceKind)}>
-          {source.kind.replace(/_/g, " ")}
-        </span>
-        {` — ${source.label}`}
+        {useMode ? (
+          source.label
+        ) : (
+          <>
+            <span {...stylex.props(s.evidenceSourceKind)}>
+              {t(EVIDENCE_LABEL[source.kind])}
+            </span>
+            {` — ${source.label}`}
+          </>
+        )}
       </span>
       {meta.length > 0 ? (
         <span {...stylex.props(s.evidenceSourceMeta)}>
@@ -982,7 +1031,9 @@ function ProposalEvidenceControl({
 }: ProposalEvidenceControlProps) {
   const confidence =
     evidence?.confidence != null
-      ? `${Math.round(evidence.confidence * 100)}% confidence`
+      ? t("review.queue.confidence", {
+          percent: Math.round(evidence.confidence * 100),
+        })
       : null;
   return (
     <Popover.Root>
@@ -990,7 +1041,11 @@ function ProposalEvidenceControl({
         render={
           folded ? (
             <IconButton
-              label={status === "handback" ? "Handed back" : "Agent proposal"}
+              label={
+                status === "handback"
+                  ? t("review.queue.handback")
+                  : t("review.queue.proposal")
+              }
               size="xs"
               data-proposal-evidence=""
             />
@@ -1003,8 +1058,8 @@ function ProposalEvidenceControl({
         {folded
           ? null
           : status === "handback"
-            ? "Handed back"
-            : "Agent proposal"}
+            ? t("review.queue.handback")
+            : t("review.queue.proposal")}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -1015,7 +1070,9 @@ function ProposalEvidenceControl({
         >
           <Popover.Popup {...stylex.props(overlay.popup, s.popoverPopup)}>
             <p {...stylex.props(s.popoverTitle)}>
-              {status === "handback" ? "Handed back" : "Agent proposal"}
+              {status === "handback"
+                ? t("review.queue.handback")
+                : t("review.queue.proposal")}
             </p>
             <span
               data-proposal-status=""
@@ -1024,7 +1081,9 @@ function ProposalEvidenceControl({
                 status === "handback" && s.evidenceBadgeHandback,
               )}
             >
-              {status === "handback" ? "Handed back" : "Agent proposal"}
+              {status === "handback"
+                ? t("review.queue.handback")
+                : t("review.queue.proposal")}
               {confidence ? (
                 <span {...stylex.props(s.evidenceConfidence)}>
                   {confidence}
@@ -1095,7 +1154,7 @@ function HandBackControl({
         render={
           folded ? (
             <IconButton
-              label="Hand back to agent"
+              label={t("review.queue.handBackAgent")}
               size="xs"
               disabled={disabled}
               data-decision-handback=""
@@ -1111,7 +1170,7 @@ function HandBackControl({
         }
       >
         <CornerUpLeft size={13} aria-hidden="true" />
-        {folded ? null : "Hand back"}
+        {folded ? null : t("review.queue.handBack")}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -1121,10 +1180,13 @@ function HandBackControl({
           {...stylex.props(s.popoverPositioner)}
         >
           <Popover.Popup {...stylex.props(overlay.popup, s.handbackForm)}>
-            <p {...stylex.props(s.popoverTitle)}>Hand back to the agent</p>
+            <p {...stylex.props(s.popoverTitle)}>
+              {t("review.queue.handBackTitle")}
+            </p>
             <TextArea
-              aria-label="Hand-back guidance for the agent"
-              placeholder="What should the agent re-check or fix?…"
+              aria-label={t("review.queue.guidance")}
+              maxLength={4000}
+              placeholder={t("review.queue.fixHint")}
               rows={3}
               value={note}
               onChange={(event) => setNote(event.target.value)}
@@ -1143,7 +1205,7 @@ function HandBackControl({
               data-decision-handback-submit=""
               onClick={submit}
             >
-              Hand back
+              {t("review.queue.handBack")}
             </Button>
           </Popover.Popup>
         </Popover.Positioner>
@@ -1166,6 +1228,7 @@ export function TableReviewBar({
   canEdit,
   dirtyCount,
   saving,
+  saveBlocked = false,
   canAutoUpdateDownstream = false,
   onSave,
   autoAdvance = true,
@@ -1179,6 +1242,8 @@ export function TableReviewBar({
   onReopenInspection,
 }: TableReviewBarProps) {
   const placement = usePaneSubHeaderPlacement();
+  const useMode = useStageMode() === "use";
+  const readOnly = useMode && !canEdit;
   // Up in the pane header the bar shares one 36px row with the title and the
   // pane's tools: Note, Reset and Candidates are icons.
   const folded = placement === "header";
@@ -1188,10 +1253,10 @@ export function TableReviewBar({
   // disabled Save beside a project bar that says everything is saved.
   const showSave = canEdit && (dirtyCount > 0 || saving);
   const saveLabel = saving
-    ? "Saving…"
+    ? t("review.queue.saving")
     : canAutoUpdateDownstream
-      ? "Save & update"
-      : "Save";
+      ? t("review.queue.saveUpdate")
+      : t("review.queue.save");
   // Nothing is left to decide: the per-row tools give way, and the meter says so.
   const reviewComplete = isReviewComplete(counts, filter, searchQuery);
   const activeNote = activeItem?.decision?.note ?? "";
@@ -1209,20 +1274,23 @@ export function TableReviewBar({
     activeItem !== null &&
     (proposalStatus !== null ||
       proposalEvidence !== null ||
-      inspectionContext !== null);
+      (!useMode && inspectionContext !== null));
   const showCandidates =
     activeItem !== null &&
     activeItem.mode === "candidate_groups" &&
     activeItem.candidates.length > 0;
-  const pickedCandidateId = activeDecision?.pickedCandidate ?? null;
+  const pickedCandidateId =
+    activeItem?.hasNewData || activeDecision?.pickedCandidateSource !== "group"
+      ? null
+      : (activeDecision?.pickedCandidate ?? null);
   const canRevert =
     canEdit && activeItem !== null && activeItem.decision !== null;
   // One word for both, so it never reads as dropping every unsaved decision;
   // the tooltip says which of the two it does to this row.
   const revertLabel = activeItem?.isDirty
-    ? "Reset: undo unsaved edits on this row"
-    : "Reset: set this row back to pending";
-  const showDecisions = !reviewComplete;
+    ? t("review.queue.undoDraft")
+    : t("review.queue.resetPending");
+  const showDecisions = !reviewComplete && !readOnly;
   // Something of the row loop is drawn left of Save, so a rule parts them.
   const showRowLoop =
     showCandidates || hasActiveItem || canRevert || showDecisions;
@@ -1230,7 +1298,7 @@ export function TableReviewBar({
   return (
     <div
       role="toolbar"
-      aria-label="Review decisions"
+      aria-label={t("review.queue.reviewDecisions")}
       data-table-review-bar=""
       data-placement={placement}
       {...stylex.props(
@@ -1261,9 +1329,11 @@ export function TableReviewBar({
             {...stylex.props(s.visuallyHidden)}
           >
             {[
-              "Review complete",
-              `${counts.verified} verified`,
-              counts.rejected > 0 ? `${counts.rejected} rejected` : null,
+              t("review.queue.reviewComplete"),
+              t("review.queue.countVerified", { count: counts.verified }),
+              counts.rejected > 0
+                ? t("review.queue.countRejected", { count: counts.rejected })
+                : null,
             ]
               .filter(Boolean)
               .join(", ")}
@@ -1279,7 +1349,7 @@ export function TableReviewBar({
         {total === 0 ? null : (
           <span {...stylex.props(s.pager)}>
             <IconButton
-              label="Previous record"
+              label={t("review.queue.prev")}
               size="xs"
               tooltip="kit"
               shortcut="K"
@@ -1296,7 +1366,7 @@ export function TableReviewBar({
               {`${position} / ${total}`}
             </span>
             <IconButton
-              label="Next record"
+              label={t("review.queue.next")}
               size="xs"
               tooltip="kit"
               shortcut="J"
@@ -1310,6 +1380,9 @@ export function TableReviewBar({
       </div>
 
       <div {...stylex.props(s.actions, folded && s.actionsFolded)}>
+        {readOnly ? (
+          <span data-review-read-only="">{t("review.queue.readOnly")}</span>
+        ) : null}
         {showEvidence && activeItem ? (
           <ProposalEvidenceControl
             folded={folded}
@@ -1322,7 +1395,7 @@ export function TableReviewBar({
         {inspectionContext && onReopenInspection ? (
           folded ? (
             <IconButton
-              label="Inspect agent view"
+              label={t("review.queue.inspect")}
               size="xs"
               tooltip="kit"
               data-reopen-inspection=""
@@ -1338,7 +1411,7 @@ export function TableReviewBar({
               onClick={() => onReopenInspection(inspectionContext)}
             >
               <Eye size={13} aria-hidden="true" />
-              Inspect agent view
+              {t("review.queue.inspect")}
             </Button>
           )
         ) : null}
@@ -1352,10 +1425,12 @@ export function TableReviewBar({
                   size="xs"
                   aria-label={
                     folded
-                      ? `Candidates (${activeItem.candidates.length})`
+                      ? t("review.queue.candidateCount", {
+                          count: activeItem.candidates.length,
+                        })
                       : undefined
                   }
-                  title={folded ? "Candidates" : undefined}
+                  title={folded ? t("review.queue.candidates") : undefined}
                   data-decision-candidates=""
                 />
               }
@@ -1363,7 +1438,9 @@ export function TableReviewBar({
               <Layers size={13} aria-hidden="true" />
               {folded
                 ? activeItem.candidates.length
-                : `Candidates (${activeItem.candidates.length})`}
+                : t("review.queue.candidateCount", {
+                    count: activeItem.candidates.length,
+                  })}
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Positioner
@@ -1374,7 +1451,9 @@ export function TableReviewBar({
               >
                 <Popover.Popup {...stylex.props(overlay.popup, s.popoverPopup)}>
                   <p {...stylex.props(s.popoverTitle)}>
-                    Candidates for {activeItem.title}
+                    {t("review.queue.candidatesFor", {
+                      record: activeItem.title,
+                    })}
                   </p>
                   <div {...stylex.props(s.candidateList)}>
                     {activeItem.candidates.map((candidate) => {
@@ -1402,7 +1481,11 @@ export function TableReviewBar({
                               <span>{`${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`}</span>
                             ) : null}
                             {candidate.distanceKm !== null ? (
-                              <span>{`${candidate.distanceKm.toFixed(1)} km`}</span>
+                              <span>
+                                {t("review.queue.distance", {
+                                  km: candidate.distanceKm.toFixed(1),
+                                })}
+                              </span>
                             ) : null}
                           </span>
                         </button>
@@ -1415,13 +1498,17 @@ export function TableReviewBar({
           </Popover.Root>
         ) : null}
 
-        {hasActiveItem ? (
+        {hasActiveItem && (!readOnly || activeNote) ? (
           <Popover.Root>
             <Popover.Trigger
               render={
                 folded ? (
                   <IconButton
-                    label={activeNote ? "Note (has text)" : "Note"}
+                    label={
+                      activeNote
+                        ? t("review.queue.noteText")
+                        : t("review.queue.note")
+                    }
                     size="xs"
                     data-decision-note-trigger=""
                   />
@@ -1443,9 +1530,12 @@ export function TableReviewBar({
               ) : (
                 <>
                   <MessageSquare size={13} aria-hidden="true" />
-                  Note
+                  {t("review.queue.note")}
                   {activeNote ? (
-                    <span aria-label="Has note" {...stylex.props(s.noteDot)} />
+                    <span
+                      aria-label={t("review.queue.hasNote")}
+                      {...stylex.props(s.noteDot)}
+                    />
                   ) : null}
                 </>
               )}
@@ -1459,11 +1549,12 @@ export function TableReviewBar({
               >
                 <Popover.Popup {...stylex.props(overlay.popup, s.popoverPopup)}>
                   <p {...stylex.props(s.popoverTitle)}>
-                    Note for {activeItem.title}
+                    {t("review.queue.noteFor", { record: activeItem.title })}
                   </p>
                   <TextArea
-                    aria-label="Decision note"
-                    placeholder="Add a note for this row…"
+                    aria-label={t("review.queue.decisionNote")}
+                    maxLength={4000}
+                    placeholder={t("review.queue.addNote")}
                     readOnly={!canEdit}
                     rows={3}
                     value={activeNote}
@@ -1496,7 +1587,7 @@ export function TableReviewBar({
                 onClick={activeItem?.isDirty ? onDiscardDraft : onRevert}
               >
                 <Undo2 size={13} aria-hidden="true" />
-                Reset
+                {t("review.queue.reset")}
               </Button>
             </Tooltip>
           )
@@ -1513,20 +1604,26 @@ export function TableReviewBar({
         {showDecisions ? (
           <>
             <Tooltip
-              label={autoAdvance ? "Reject row and move to next" : "Reject row"}
+              label={
+                autoAdvance
+                  ? t("review.queue.rejectNext")
+                  : t("review.queue.rejectRow")
+              }
               shortcut="R"
             >
               <Button
                 variant="ghost"
                 size="xs"
                 xstyle={[s.reject, phoneTouch.rail]}
-                disabled={!canEdit || !hasActiveItem}
+                disabled={
+                  !canEdit || !hasActiveItem || activeItem?.missingCandidate
+                }
                 aria-keyshortcuts="R"
                 data-decision-reject=""
                 onClick={onReject}
               >
                 <X size={13} aria-hidden="true" />
-                Reject
+                {t("review.queue.reject")}
               </Button>
             </Tooltip>
 
@@ -1534,25 +1631,29 @@ export function TableReviewBar({
               label={
                 proposalStatus === "proposed"
                   ? autoAdvance
-                    ? "Accept proposed decision and move to next"
-                    : "Accept proposed decision"
+                    ? t("review.queue.acceptNext")
+                    : t("review.queue.acceptProposed")
                   : autoAdvance
-                    ? "Approve row and move to next"
-                    : "Approve row"
+                    ? t("review.queue.approveNext")
+                    : t("review.queue.approveRow")
               }
-              shortcut="X"
+              shortcut={useMode ? "A" : "X"}
             >
               <Button
                 variant="primary"
                 size="xs"
                 xstyle={phoneTouch.rail}
-                disabled={!canEdit || !hasActiveItem}
-                aria-keyshortcuts="X"
+                disabled={
+                  !canEdit || !hasActiveItem || activeItem?.missingCandidate
+                }
+                aria-keyshortcuts={useMode ? "A X" : "X"}
                 data-decision-approve=""
                 onClick={onApprove}
               >
                 <Check size={13} aria-hidden="true" />
-                {proposalStatus === "proposed" ? "Accept" : "Approve"}
+                {proposalStatus === "proposed"
+                  ? t("review.queue.accept")
+                  : t("review.queue.approve")}
               </Button>
             </Tooltip>
           </>
@@ -1570,8 +1671,8 @@ export function TableReviewBar({
           <Tooltip
             label={
               canAutoUpdateDownstream
-                ? "Save decisions and refresh downstream views"
-                : "Save decisions"
+                ? t("review.queue.saveRefresh")
+                : t("review.queue.saveDecisions")
             }
             shortcut="⌘S"
           >
@@ -1579,10 +1680,13 @@ export function TableReviewBar({
               variant={reviewComplete ? "primary" : "secondary"}
               size="xs"
               xstyle={[s.save, phoneTouch.rail]}
-              disabled={saving}
+              disabled={saving || saveBlocked}
               aria-label={
                 dirtyCount > 0
-                  ? `${saveLabel} ${dirtyCount} unsaved ${dirtyCount === 1 ? "decision" : "decisions"}`
+                  ? t("review.queue.unsaved", {
+                      label: saveLabel,
+                      count: dirtyCount,
+                    })
                   : saveLabel
               }
               aria-keyshortcuts="Meta+S Control+S"
@@ -1649,14 +1753,16 @@ export function MissingKeyColumnPrompt({
 
   return (
     <div data-decision-unconfigured="" {...stylex.props(s.keyPrompt)}>
-      <h2 {...stylex.props(s.keyPromptTitle)}>Choose a row identifier</h2>
+      <h2 {...stylex.props(s.keyPromptTitle)}>
+        {t("review.queue.chooseIdentifier")}
+      </h2>
       <p {...stylex.props(s.keyPromptBody)}>
-        Which column identifies each row if you re-run earlier steps?
+        {t("review.queue.identifyQuestion")}
       </p>
       {canEdit && onPickKeyColumn && options.length > 0 ? (
         <div {...stylex.props(s.keyPromptControls)}>
           <Select
-            aria-label="Row identifier column"
+            aria-label={t("review.queue.identifierColumn")}
             size="sm"
             value={chosen}
             options={options}
@@ -1672,13 +1778,13 @@ export function MissingKeyColumnPrompt({
               if (chosen) onPickKeyColumn(chosen);
             }}
           >
-            Start reviewing
+            {t("review.queue.start")}
           </Button>
         </div>
       ) : null}
       {onOpenNodeSettings ? (
         <Button variant="secondary" size="xs" onClick={onOpenNodeSettings}>
-          Open step settings
+          {t("review.queue.settings")}
         </Button>
       ) : null}
     </div>
@@ -1690,19 +1796,19 @@ export function MissingKeyColumnPrompt({
 function theirDecision(status: DecisionStatus, key: string): string {
   switch (status) {
     case "approved":
-      return `approved ${key}`;
+      return t("review.queue.theirApproval", { key: key });
     case "picked":
-      return `picked a candidate for ${key}`;
+      return t("review.queue.theirPick", { key: key });
     case "manual_pin":
-      return `pinned ${key} by hand`;
+      return t("review.queue.theirPin", { key: key });
     case "edited":
-      return `edited ${key}`;
+      return t("review.queue.theirEdit", { key: key });
     case "rejected":
-      return `rejected ${key}`;
+      return t("review.queue.theirRejection", { key: key });
     case "proposed":
-      return `proposed a decision for ${key}`;
+      return t("review.queue.theirProposal", { key: key });
     case "handback":
-      return `handed ${key} back to the agent`;
+      return t("review.queue.theirHandback", { key: key });
   }
 }
 
@@ -1733,46 +1839,61 @@ export function DecisionQueueBanners({
   onKeepDecisionForNewData,
   onRevertDecision,
 }: DecisionQueueBannersProps) {
+  const useMode = useStageMode() === "use";
+  const readOnly = useMode && !canEdit;
   const lines: React.ReactNode[] = [];
-  if (saveError) {
+  if (saveError && !conflict) {
     lines.push(
       <ReviewLine
         key="save"
         kind="decisionSaveError"
         tone="danger"
         role="alert"
-        text={`Decisions were not saved. ${saveError}`}
-        actions={[
-          {
-            label: saving ? "Retrying…" : "Retry",
-            onClick: onRetrySave,
-            primary: true,
-            disabled: saving || !canEdit,
-          },
-        ]}
+        text={t("review.queue.saveFailed", { error: saveError })}
+        actions={
+          readOnly
+            ? []
+            : [
+                {
+                  label: saving
+                    ? t("review.queue.retrying")
+                    : t("review.queue.retry"),
+                  onClick: onRetrySave,
+                  primary: true,
+                  disabled: saving || !canEdit,
+                },
+              ]
+        }
       />,
     );
   }
   if (conflict) {
-    const who = conflict.theirs.decidedBy ?? "A teammate";
+    const who = conflict.theirs.decidedBy ?? t("review.queue.teammate");
     lines.push(
       <ReviewLine
         key="conflict"
         kind="decisionConflict"
         tone="warning"
         role="alert"
-        text={`${who} ${theirDecision(conflict.theirs.status, conflict.key)} while you were editing it.`}
-        actions={[
-          {
-            label: "Keep mine",
-            onClick: () => onResolveConflict("keep_mine"),
-            primary: true,
-          },
-          {
-            label: "Use theirs",
-            onClick: () => onResolveConflict("use_theirs"),
-          },
-        ]}
+        text={t("review.queue.conflict", {
+          who: who,
+          action: theirDecision(conflict.theirs.status, conflict.key),
+        })}
+        actions={
+          readOnly
+            ? []
+            : [
+                {
+                  label: t("review.queue.keepMine"),
+                  onClick: () => onResolveConflict("keep_mine"),
+                  primary: true,
+                },
+                {
+                  label: t("review.queue.useTheirs"),
+                  onClick: () => onResolveConflict("use_theirs"),
+                },
+              ]
+        }
       />,
     );
   }
@@ -1782,20 +1903,24 @@ export function DecisionQueueBanners({
         key="newData"
         kind="decisionNewData"
         tone="warning"
-        text="The source row changed after this decision was made."
-        actions={[
-          {
-            label: "Keep decision",
-            onClick: onKeepDecisionForNewData,
-            primary: true,
-            disabled: !canEdit,
-          },
-          {
-            label: "Review again",
-            onClick: onRevertDecision,
-            disabled: !canEdit,
-          },
-        ]}
+        text={t("review.queue.changed")}
+        actions={
+          readOnly
+            ? []
+            : [
+                {
+                  label: t("review.queue.keep"),
+                  onClick: onKeepDecisionForNewData,
+                  primary: true,
+                  disabled: !canEdit,
+                },
+                {
+                  label: t("review.queue.again"),
+                  onClick: onRevertDecision,
+                  disabled: !canEdit,
+                },
+              ]
+        }
       />,
     );
   }
@@ -1808,12 +1933,12 @@ export function DecisionQueueBanners({
         tone="info"
         text={
           count === 1
-            ? `1 decision names a record that is no longer in the input (${orphanKeys[0]}).`
-            : `${count} decisions name records that are no longer in the input.`
+            ? t("review.queue.oneOrphan", { key: orphanKeys[0]! })
+            : t("review.queue.manyOrphans", { count: count })
         }
         actions={[
           {
-            label: "Remove orphans",
+            label: t("review.queue.removeOrphans"),
             onClick: onPruneOrphans,
             disabled: !canEdit,
           },

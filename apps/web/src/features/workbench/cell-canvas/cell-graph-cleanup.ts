@@ -70,6 +70,7 @@ import {
   type CellCardKind,
   type CellCardModel,
 } from "./cell-model";
+import { FRAME_PADDING_CELLS } from "./section-frames";
 
 /** What the cleanup knows about one card's live value, keyed by its producer. */
 type ViewerOutputValue = {
@@ -402,8 +403,6 @@ const COMPANION_MIN_GAP_PX = -CELL_SIZE;
 const COMPANION_MAX_GAP_PX = 150;
 /** A note stays glued to the card it was pinned to within this reach. */
 const NOTE_ATTACH_PX = 300;
-/** A frame closes on its cards with two cells of air on every side. */
-const FRAME_PADDING_CELLS = 2;
 
 /** Past four cells a port nudge reads as a card that fell out of its row. */
 const PORT_ALIGN_TOLERANCE = 4;
@@ -1358,6 +1357,9 @@ function placeAnnotations(
 
   for (const annotation of annotations) {
     const frame = annotation.data.kind !== "text";
+    // The scene derives a named graph's frame from the moved members.
+    // An empty graph keeps its authored position even if another card crosses it.
+    if (frame && annotation.data.memberIds !== undefined) continue;
     const enclosed = cards.filter((card) => {
       const centreX = card.origX + card.origWidthPx / 2;
       const centreY = card.origY + card.origHeightPx / 2;

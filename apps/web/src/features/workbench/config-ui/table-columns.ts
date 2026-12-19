@@ -1,4 +1,9 @@
-import type { NodeSpec, SavedGraphOrigin } from "@/lib/api";
+import type {
+  NodeSpec,
+  Port,
+  SavedGraphOrigin,
+  TableIdentityHint,
+} from "@/lib/api";
 
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { schemaFields, type SchemaField } from "./config-schema";
@@ -14,6 +19,24 @@ export interface PortTableColumn {
   readonly id: string;
   readonly title: string;
   readonly value_type: string;
+  readonly identity_hint?: TableIdentityHint;
+}
+
+export type ReviewHints = Port["review"];
+export type ReviewSample = readonly Readonly<Record<string, unknown>>[];
+
+export function outputReviewHints(
+  outputs: NodeSpec["outputs"] | undefined,
+  name: string | null,
+): ReviewHints {
+  const hints = outputs?.find((output) => output.name === name)?.review;
+  if (
+    hints?.candidate_port &&
+    !outputs?.some((port) => port.name === hints.candidate_port)
+  ) {
+    return { ...hints, candidate_port: null };
+  }
+  return hints;
 }
 
 /** What feeds one input port: an edge, a Library drop, or nothing yet. */
@@ -28,6 +51,7 @@ export type PortTableSource =
       readonly kind: "edge";
       readonly producerNodeId: string;
       readonly producerPort: string;
+      readonly review?: ReviewHints;
       /** The producer's stored output; null when it has never run. */
       readonly producerResultFingerprint: string | null;
       readonly sourceLabel: string;
@@ -41,6 +65,7 @@ export type PortTableColumnState =
   | {
       readonly status: "ready";
       readonly columns: readonly PortTableColumn[];
+      readonly sampleRows?: ReviewSample;
       readonly sourceLabel: string;
     }
   | {
@@ -62,7 +87,11 @@ export interface TableColumnFetchScope {
 export interface PortTableSourcesInput {
   readonly nodeId: string;
   readonly spec: Pick<NodeSpec, "config_schema" | "inputs">;
-  readonly nodes: readonly { readonly id: string; readonly title: string }[];
+  readonly nodes: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly outputs?: NodeSpec["outputs"];
+  }[];
   readonly edges: readonly {
     readonly source: string;
     readonly sourcePort: string;
@@ -110,15 +139,15 @@ function edgeSource(
   edge: PortTableSourcesInput["edges"][number],
   input: PortTableSourcesInput,
 ): PortTableSource {
-  const producerTitle = input.nodes.find(
-    (node) => node.id === edge.source,
-  )?.title;
+  const producer = input.nodes.find((node) => node.id === edge.source);
+  const review = outputReviewHints(producer?.outputs, edge.sourcePort);
   return {
     kind: "edge",
     producerNodeId: edge.source,
     producerPort: edge.sourcePort,
     producerResultFingerprint: input.fingerprintsByNodeId[edge.source] ?? null,
-    sourceLabel: producerTitle?.trim() || edge.source,
+    sourceLabel: producer?.title?.trim() || edge.source,
+    ...(review ? { review } : {}),
   };
 }
 
@@ -238,6 +267,7 @@ const LABEL_COLUMN_NAMES = [
   "title",
   "seat",
   "seat_name",
+  "seat_raw",
   "place",
   "place_name",
   "toponym",
@@ -253,7 +283,14 @@ const LONGITUDE_NAMES = [
 const EXACT_LONGITUDE_NAMES = ["lon", "longitude"];
 const LATITUDE_NAMES = ["lat", "latitude", "y", "coord_lat", "decided_lat"];
 const EXACT_LATITUDE_NAMES = ["lat", "latitude"];
-const NUMERIC_VALUE_TYPES = new Set(["number", "integer", "decimal"]);
+const NUMERIC_VALUE_TYPES = new Set([
+  "number",
+  "integer",
+  "decimal",
+  "float",
+  "int",
+  "double",
+]);
 
 /** `Seat Id` and `seat_id` name the same column to a person and to the config. */
 function normalizedName(value: string): string {
@@ -289,20 +326,62 @@ function isUnsetColumn(value: unknown): boolean {
   );
 }
 
-function pickKeyColumn(
+export function needsReviewSample(
+  config: Readonly<Record<string, unknown>> = {},
+): boolean {
+  return config.mode !== "candidate_groups" && isUnsetColumn(config.key_column);
+}
+
+const WKT_GEOMETRY_RE =
+  /^\s*(SRID=\d+;\s*)?(POINT|MULTIPOINT|LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\b/i;
+
+function hasUniqueKeys(columnId: string, rows: ReviewSample): boolean {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const value = row[columnId];
+    if (value == null || typeof value === "object") return false;
+    const key = String(value);
+    if (!key.trim() || WKT_GEOMETRY_RE.test(key) || seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+/** Port bindings identify the subject when a row also holds another entity's ID. */
+export function findSafeKeyColumn(
   columns: readonly PortTableColumn[],
-  taken: ReadonlySet<string>,
-): PortTableColumn | undefined {
-  const free = columns.filter((column) => !taken.has(column.id));
-  return (
-    free.find((column) => columnNameIsAny(column, KEY_COLUMN_NAMES)) ??
-    free.find((column) =>
+  rows?: ReviewSample,
+  review?: ReviewHints,
+): string | null {
+  const available = columns.filter((column) => {
+    if (
+      column.identity_hint === "ordinal" ||
+      column.identity_hint === "run_metadata"
+    )
+      return false;
+    if (
+      isCoordinateColumn(column) &&
+      (columnNameIsAny(column, LONGITUDE_NAMES) ||
+        columnNameIsAny(column, LATITUDE_NAMES))
+    )
+      return false;
+    const name = normalizedName(column.id);
+    if (name === "wkt" || name.endsWith("_wkt") || name === "geometry")
+      return false;
+    return !rows || hasUniqueKeys(column.id, rows);
+  });
+  const selected =
+    available.find((column) => column.id === review?.key_column) ??
+    available.find((column) => column.identity_hint === "natural_key") ??
+    available.find((column) => column.identity_hint === "content_hash") ??
+    available.find((column) => columnNameIsAny(column, KEY_COLUMN_NAMES)) ??
+    available.find((column) =>
       [column.id, column.title].some((name) =>
-        normalizedName(name).endsWith("_id"),
+        /_(id|key)$/.test(normalizedName(name)),
       ),
     ) ??
-    free[0]
-  );
+    available[0];
+  return selected?.id ?? null;
 }
 
 function pickCoordinateColumn(
@@ -328,7 +407,10 @@ function pickLabelColumn(
   taken: ReadonlySet<string>,
 ): PortTableColumn | undefined {
   const texts = columns.filter(
-    (column) => isTextColumn(column) && !taken.has(column.id),
+    (column) =>
+      isTextColumn(column) &&
+      !taken.has(column.id) &&
+      !columnNameIsAny(column, KEY_COLUMN_NAMES),
   );
   return (
     texts.find((column) => columnNameIsAny(column, LABEL_COLUMN_NAMES)) ??
@@ -345,7 +427,9 @@ function pickLabelColumn(
  */
 export function suggestDecisionColumnPatch(
   columns: readonly PortTableColumn[],
-  currentConfig: Readonly<Record<string, unknown>>,
+  currentConfig: Readonly<Record<string, unknown>> = {},
+  sampleRows?: ReviewSample,
+  review?: ReviewHints,
 ): Record<string, string> {
   const patch: Record<string, string> = {};
   const named = new Set<string>();
@@ -364,7 +448,17 @@ export function suggestDecisionColumnPatch(
     patch[field] = column.id;
     used.add(column.id);
   };
-  fill("key_column", pickKeyColumn(columns, used));
+  if (isUnsetColumn(currentConfig.key_column)) {
+    const key = findSafeKeyColumn(
+      columns.filter((column) => !named.has(column.id)),
+      currentConfig.mode === "candidate_groups" ? undefined : sampleRows,
+      review,
+    );
+    if (key) {
+      patch.key_column = key;
+      used.add(key);
+    }
+  }
   fill(
     "lon_column",
     pickCoordinateColumn(

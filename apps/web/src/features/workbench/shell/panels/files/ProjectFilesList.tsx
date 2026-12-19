@@ -9,7 +9,9 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ColumnHeader } from "../flow/ColumnHeader";
+import type { FilesPanelContext } from "../panel-module";
 import { FileRow } from "./FileRow";
+import { ProjectResults } from "./ProjectResults";
 import {
   sectionIsEmpty,
   type FileEntry,
@@ -111,30 +113,28 @@ export interface ProjectFilesListProps {
     cardId: string | null,
   ) => void;
   readonly onRename: (item: PlacedLibraryItem) => void;
+  readonly onNameResult?: FilesPanelContext["onNameResult"];
 }
 
-/** Distinct file count inside one graph section (same unit as the tab count). */
-function sectionFileCount(section: FilesSection): number {
+/** Count distinct sources and named results, as in the Project tab. */
+function sectionCount(section: FilesSection): number {
   const ids = new Set<string>();
   for (const entry of [...section.lists, ...section.files, ...section.unused]) {
     for (const id of entry.artifactIds) ids.add(id);
   }
-  return ids.size;
+  return ids.size + section.results.length;
 }
 
-/**
- * Files › In this project (§9.1): the open Graph's lists, single files and
- * unconnected canvas files; other Graphs sit below as clearly indented
- * collapsible sections.
- */
+/** Other definitions keep their data in collapsible sections below the canvas. */
 export function ProjectFilesList(props: ProjectFilesListProps) {
   const { sections } = props;
   const listRef = React.useRef<HTMLDivElement>(null);
   const [openGraphs, setOpenGraphs] = React.useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const canName = Boolean(props.canEdit && props.onNameResult);
   const visibleSections = sections.filter(
-    (section) => !sectionIsEmpty(section),
+    (section) => !sectionIsEmpty(section, canName),
   );
   const multiGraph = visibleSections.length > 1;
   return (
@@ -149,7 +149,6 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
           event.preventDefault();
       }}
     >
-      <ColumnHeader left={t("files.col.file")} right={t("files.col.size")} />
       {visibleSections.map((section) => {
         if (section.open) {
           return (
@@ -188,7 +187,7 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
               />
               <span>{section.graphName}</span>
               <span {...stylex.props(s.graphCount)}>
-                {sectionFileCount(section)}
+                {sectionCount(section)}
               </span>
             </button>
             {expanded ? (
@@ -212,6 +211,7 @@ function SectionRows({
   onPlace,
   onUseInStep,
   onRename,
+  onNameResult,
 }: ProjectFilesListProps & { readonly section: FilesSection }) {
   const row = (entry: FileEntry) => (
     <FileRow
@@ -243,6 +243,17 @@ function SectionRows({
   const hasUnused = section.unused.length > 0;
   return (
     <>
+      <ProjectResults
+        section={section}
+        onShowUse={onShowUse}
+        onNameResult={canEdit && section.open ? onNameResult : undefined}
+      />
+      {hasUsed || hasUnused ? (
+        <ColumnHeader
+          left={t("files.section.sources")}
+          right={t("files.col.size")}
+        />
+      ) : null}
       {hasUsed && hasUnused ? (
         <h3 {...stylex.props(s.group)}>{t("files.section.used")}</h3>
       ) : null}

@@ -49,7 +49,9 @@ async def propose_review_decisions(
     URLs) and the inspection context (your view session's panes) so the human can
     reproduce what you saw. Proposals stay status proposed until a person
     verifies them. Human decisions block new proposals until handed back.
-    Omit based_on_hash to capture the current source rows for drift detection.
+    Pair a picked_candidate ID with picked_candidate_source (group or related).
+    Pass based_on_hash from the queue's evidence_hashes for the item or selected
+    related ID to reject changed evidence. Omit it to capture current evidence.
     With session_id, proposals without their own inspection_context use the
     session's current panes."""
     async with grafy() as (client, workspace_id):

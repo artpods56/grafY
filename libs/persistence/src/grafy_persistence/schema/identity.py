@@ -23,6 +23,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy import Uuid as SaUuid
@@ -216,6 +217,7 @@ workspace_memberships = Table(
         primary_key=True,
     ),
     Column("role", WorkspaceRoleType(), nullable=False),
+    Column("can_submit_decisions", Boolean, nullable=False, server_default=false()),
     Column("authorization_version", BigInteger, nullable=False, default=1),
     Column("revoked_at", UTCDateTime(), nullable=True),
     Column("created_at", UTCDateTime(), nullable=False),

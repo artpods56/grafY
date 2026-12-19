@@ -12,10 +12,13 @@
  * whose effective decision queue matches the active queue.
  */
 
+import { useMemo } from "react";
+
 import { t } from "@/lib/i18n";
 
 import type { PaneSyncMode } from "../../artifacts/artifact-interactions";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import { namedResultCards } from "../../artifacts/saved-views";
 import { createUuid } from "../../authoring/uuid";
 import type { PaneSourceOption } from "./pane-source-options";
 import { decisionQueueNodeIdOf } from "./stage-entry-model";
@@ -61,6 +64,7 @@ export type SavedViewLeaveIntent =
 export interface UseSavedViewsInput {
   readonly stageView: StageView | null;
   readonly savedViews: readonly SavedPresentationView[];
+  readonly artifactViewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">;
   /** Each pane's live sync mode, saved along with a view. */
   readonly paneModes: Readonly<Record<string, PaneSyncMode>>;
   readonly stageOptions: readonly PaneSourceOption[];
@@ -114,6 +118,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   const {
     stageView,
     savedViews,
+    artifactViewers,
     paneModes,
     stageOptions,
     canEditProject,
@@ -127,6 +132,11 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     createId = createUuid,
   } = input;
   const { openSavedView, dismissStage, openSingle } = session;
+  const { nodes, edges } = artifactViewers;
+  const cardForOutput = useMemo(
+    () => namedResultCards({ nodes, edges }),
+    [nodes, edges],
+  );
 
   const activeSavedView =
     stageView && isSavedViewId(stageView.id)
@@ -135,7 +145,12 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
   const activeViewDirty =
     activeSavedView !== null &&
     stageView !== null &&
-    savedViewHasUnsavedChanges(activeSavedView, stageView, paneModes);
+    savedViewHasUnsavedChanges(
+      activeSavedView,
+      stageView,
+      paneModes,
+      cardForOutput,
+    );
   const canEditViews = canEditProject && localAuthoringEnabled;
   const savedViewTitles = savedViews.map((view) => view.title);
   const suggestedSaveTitle = stageView
@@ -172,10 +187,12 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     }
   };
   const saveNewView = (title: string) => {
-    if (!stageView || savedViews.length >= MAX_SAVED_VIEWS) return;
+    if (!canEditViews || !stageView || savedViews.length >= MAX_SAVED_VIEWS)
+      return;
     const saved = stageViewToPresentation(stageView, title, {
       id: `${SAVED_VIEW_ID_PREFIX}${createId()}`,
       syncModes: paneModes,
+      cardForOutput,
     });
     if (!saved) return;
     const committed = commitArtifactViewers((current) => ({
@@ -185,16 +202,27 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     if (committed) openSavedView(saved);
   };
   const updateActiveView = () => {
-    if (!activeSavedView || !stageView) return;
+    if (!canEditViews || !activeSavedView || !stageView) return;
     const next = stageViewToPresentation(stageView, activeSavedView.title, {
       id: activeSavedView.id,
       syncModes: paneModes,
+      cardForOutput,
     });
     if (!next) return;
-    commitArtifactViewers((current) => ({
+    const committed = commitArtifactViewers((current) => ({
       ...current,
       views: current.views.map((view) => (view.id === next.id ? next : view)),
     }));
+    // Keep an updated output pane following its new card in this session too.
+    if (
+      committed &&
+      next.panes.some(
+        (pane) =>
+          pane.source.kind === "card" &&
+          stageView.panes[pane.id]?.source.kind === "output",
+      )
+    )
+      openSavedView(next);
   };
   const resetActiveView = () => {
     if (!activeSavedView) return;
@@ -209,6 +237,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     openSavedView(activeSavedView);
   };
   const renameView = (viewId: string, title: string) => {
+    if (!canEditViews) return;
     const trimmed = title.trim().slice(0, SAVED_VIEW_TITLE_MAX_LENGTH).trim();
     if (!trimmed) return;
     commitArtifactViewers((current) => ({
@@ -219,6 +248,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     }));
   };
   const duplicateViewNow = (viewId: string) => {
+    if (!canEditViews) return;
     const source = savedViews.find((view) => view.id === viewId);
     if (!source || savedViews.length >= MAX_SAVED_VIEWS) return;
     const copy: SavedPresentationView = {
@@ -239,6 +269,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     }
   };
   const duplicateView = (viewId: string) => {
+    if (!canEditViews) return;
     const source = savedViews.find((view) => view.id === viewId);
     if (!source || savedViews.length >= MAX_SAVED_VIEWS) return;
     if (requestLeave) {
@@ -252,6 +283,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     duplicateViewNow(viewId);
   };
   const deleteViewNow = (viewId: string) => {
+    if (!canEditViews) return;
     const committed = commitArtifactViewers((current) => ({
       ...current,
       views: current.views.filter((view) => view.id !== viewId),
@@ -261,6 +293,7 @@ export function useSavedViews(input: UseSavedViewsInput): SavedViewsController {
     if (committed && activeSavedView?.id === viewId) dismissStage();
   };
   const deleteView = (viewId: string) => {
+    if (!canEditViews) return;
     if (requestLeave) {
       requestLeave({
         kind: "deleteSavedView",

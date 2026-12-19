@@ -16,6 +16,7 @@ import {
   createWorkspaceInvitation,
   removeWorkspaceMember,
   resolveWorkspaceInvitationCandidate,
+  setViewerReviewAccess,
   type WorkspaceInvitationCandidate,
   type WorkspaceMember,
   type WorkspaceRole,
@@ -34,13 +35,27 @@ const MONO =
 const roles: readonly WorkspaceRole[] = ["viewer", "editor", "owner"];
 const roleDescriptions: Record<WorkspaceRole, string> = {
   viewer: "Can view graphs, artifacts, history, and shared activity.",
-  editor: "Can also create, edit, and run graphs.",
+  editor: "Can also submit review decisions and create, edit, and run graphs.",
   owner: "Has full access, including member and workspace administration.",
 };
 
 type MemberAction =
   | { kind: "role"; member: WorkspaceMember; role: WorkspaceRole }
+  | { kind: "review"; member: WorkspaceMember }
   | { kind: "remove"; member: WorkspaceMember };
+
+function describeMemberAction(action: MemberAction) {
+  switch (action.kind) {
+    case "remove":
+      return "They will immediately lose workspace access and active collaboration sessions will close.";
+    case "review":
+      return action.member.can_submit_decisions
+        ? "They will keep view access and lose the ability to submit decisions in this workspace. Saved decisions will stay in place."
+        : "They will be able to submit decisions in all projects in this workspace. They will remain a viewer and cannot edit or run graphs.";
+    case "role":
+      return `Change their role from ${action.member.role} to ${action.role}. ${roleDescriptions[action.role]}${action.role === "viewer" ? " Review access will be off." : ""}`;
+  }
+}
 
 const s = stylex.create({
   /**
@@ -130,6 +145,10 @@ const s = stylex.create({
     fontFamily: MONO,
     fontSize: tokens.fontSizeXs,
     textOverflow: "ellipsis",
+  },
+  reviewAction: {
+    justifySelf: "start",
+    marginTop: "3px",
   },
   /** The role select's grid placement from the 860px breakpoint down. */
   memberRowSelect: {
@@ -342,16 +361,22 @@ export function WorkspaceMembersSection() {
   const confirmMemberAction = async () => {
     if (!memberAction) return;
     const { member } = memberAction;
-    const succeeded =
-      memberAction.kind === "remove"
-        ? await runMemberMutation(member.user.id, () =>
-            removeWorkspaceMember(workspace.id, member.user.id),
-          )
-        : await runMemberMutation(member.user.id, () =>
-            changeWorkspaceMemberRole(workspace.id, member.user.id, {
-              role: memberAction.role,
-            }),
+    const succeeded = await runMemberMutation(member.user.id, () => {
+      switch (memberAction.kind) {
+        case "remove":
+          return removeWorkspaceMember(workspace.id, member.user.id);
+        case "review":
+          return setViewerReviewAccess(
+            workspace.id,
+            member.user.id,
+            !member.can_submit_decisions,
           );
+        case "role":
+          return changeWorkspaceMemberRole(workspace.id, member.user.id, {
+            role: memberAction.role,
+          });
+      }
+    });
     if (succeeded) setMemberAction(null);
   };
 
@@ -517,6 +542,23 @@ export function WorkspaceMembersSection() {
                 <span {...stylex.props(s.memberRowDetail)}>
                   {member.user.email ?? "No email available"}
                 </span>
+                {member.role === "viewer" &&
+                !member.revoked_at &&
+                member.user.active ? (
+                  <Button
+                    type="button"
+                    variant="soft"
+                    size="xs"
+                    xstyle={[phoneTouch.on, s.reviewAction]}
+                    aria-label={`${member.can_submit_decisions ? "Revoke" : "Grant"} review access for ${memberName(member)}`}
+                    disabled={busyKey !== null}
+                    onClick={() => setMemberAction({ kind: "review", member })}
+                  >
+                    {member.can_submit_decisions
+                      ? "Revoke review access"
+                      : "Grant review access"}
+                  </Button>
+                ) : null}
               </div>
               <Select
                 aria-label={`Role for ${memberName(member)}`}
@@ -557,11 +599,7 @@ export function WorkspaceMembersSection() {
           aria-label="Confirm member change"
         >
           <strong>Confirm change for {memberName(memberAction.member)}</strong>
-          <p>
-            {memberAction.kind === "remove"
-              ? "They will immediately lose workspace access and active collaboration sessions will close."
-              : `Change their role from ${memberAction.member.role} to ${memberAction.role}. ${roleDescriptions[memberAction.role]}`}
-          </p>
+          <p>{describeMemberAction(memberAction)}</p>
           <div {...stylex.props(s.invitationActions)}>
             <Button
               variant="secondary"

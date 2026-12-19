@@ -47,13 +47,14 @@ from grafy_core.table_contracts import (
     Table,
     TableColumn,
     TableColumnLookupError,
+    TableIdentityHint,
     TableValue,
     TableValueType,
     resolve_table_column,
 )
 
 import grafy_workbench.schema.nodes as _schema_nodes
-import grafy_workbench.table.plugin as _table_plugin
+import grafy_workbench.table.declaration as _table_declaration
 import grafy_workbench.text.nodes as _text_nodes
 from grafy_workbench.extract.declaration import EXTRACT
 from grafy_workbench.schema.values import JsonSchemaText, canonical_schema_text
@@ -65,7 +66,7 @@ from grafy_workbench.table.structured_projection import (
     project_rows,
 )
 
-_ = (_schema_nodes.__name__, _table_plugin.__name__, _text_nodes.__name__)
+_ = (_schema_nodes.__name__, _table_declaration.__name__, _text_nodes.__name__)
 
 _DEFAULT_SCHEMA_NAME: Final = "structured_extraction"
 _SCHEMA_NAME_PATTERN: Final = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -764,12 +765,14 @@ def _output_plan(
             "_source_row_index",
             "Source row",
             TableValueType.INTEGER,
+            "ordinal",
             taken,
         )
         item_column = _reserved_column(
             "_item_index",
             "Item index",
             TableValueType.INTEGER,
+            "ordinal",
             taken,
         )
         reserved.extend((source_column, item_column))
@@ -783,12 +786,14 @@ def _output_plan(
             "_extract_status",
             "Extract status",
             TableValueType.TEXT,
+            "run_metadata",
             taken,
         )
         error_column = _reserved_column(
             "_extract_error",
             "Extract error",
             TableValueType.TEXT,
+            "run_metadata",
             taken,
         )
         status_columns.extend((status_column, error_column))
@@ -799,6 +804,7 @@ def _output_plan(
             "_extract_status",
             "Extract status",
             TableValueType.TEXT,
+            "run_metadata",
             taken,
         )
         status_columns.append(status_column)
@@ -809,13 +815,7 @@ def _output_plan(
         renamed = _fresh_id(column.id, taken)
         taken.add(renamed)
         kept_pairs.append((column.id, renamed))
-        kept_columns.append(
-            TableColumn(
-                id=renamed,
-                title=column.title,
-                value_type=column.value_type,
-            )
-        )
+        kept_columns.append(column.model_copy(update={"id": renamed}))
     schema_columns = [
         TableColumn(id=column.id, title=column.id, value_type=column.value_type)
         for column in projected
@@ -842,11 +842,14 @@ def _reserved_column(
     preferred: str,
     title: str,
     value_type: TableValueType,
+    identity_hint: TableIdentityHint,
     taken: set[str],
 ) -> TableColumn:
     column_id = _fresh_id(preferred, taken)
     taken.add(column_id)
-    return TableColumn(id=column_id, title=title, value_type=value_type)
+    return TableColumn(
+        id=column_id, title=title, value_type=value_type, identity_hint=identity_hint
+    )
 
 
 def _sha256(text: str) -> str:

@@ -65,7 +65,9 @@ def _column(column_id: str, title: str, value_type: TableValueType) -> TableColu
 
 
 _PLACE_COLUMNS: Final = (
-    _column("id", "ID", TableValueType.TEXT),
+    TableColumn(
+        id="id", title="ID", value_type=TableValueType.TEXT, identity_hint="natural_key"
+    ),
     _column("label", "Place", TableValueType.TEXT),
     _column("lon", "Longitude", TableValueType.NUMBER),
     _column("lat", "Latitude", TableValueType.NUMBER),

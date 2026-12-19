@@ -15,6 +15,7 @@ import {
 import { t } from "@/lib/i18n";
 
 import { RenameDialog } from "../dialogs/RenameDialog";
+import type { ProjectViewEntry, ProjectViewNavigation } from "../project-views";
 import {
   MAX_SAVED_VIEWS,
   SAVED_VIEW_TITLE_MAX_LENGTH,
@@ -25,8 +26,14 @@ import { viewBarStyles as s } from "./project-bar.styles";
 
 /** Saved views shown as tabs; the rest wait behind More. */
 const INLINE_VIEW_TABS = 4;
+type Tab = Omit<ProjectViewEntry, "graphId"> & {
+  readonly graphId: string | null;
+};
 
-export interface ViewBarProps {
+export interface ViewBarProps extends ProjectViewNavigation {
+  readonly openGraphId: string | null;
+  readonly switchBlocked: string | null;
+  readonly openInUse: boolean;
   readonly savedViews: readonly SavedPresentationView[];
   /** Active saved view id when Stage is showing a saved view, else null. */
   readonly activeSavedViewId: string | null;
@@ -59,13 +66,15 @@ type ViewDialog =
     };
 
 /**
- * The project bar's views: `Canvas | View` while the Graph has no saved view,
- * then Canvas and the Graph's saved views as tabs. The active saved view
+ * The project bar's views: `Canvas | View` while the Project has no saved view,
+ * then Canvas and the Project's saved views as tabs. The active saved view
  * carries its own actions; a layout the person changed shows a dot until it is
  * saved back or reset.
  */
 export function ViewBar(props: ViewBarProps) {
   const {
+    projectViews,
+    openGraphId,
     savedViews,
     activeSavedViewId,
     stageOpen,
@@ -77,6 +86,43 @@ export function ViewBar(props: ViewBarProps) {
   const canAdd = canEdit && savedViews.length < MAX_SAVED_VIEWS;
   const canSave = stageOpen && canAdd && canSaveCurrent;
   const openSave = () => setDialog({ kind: "save" });
+  // An unsaved Project has no definition id. Its tabs remain local until saved.
+  const views: readonly Tab[] = projectViews.length
+    ? projectViews
+    : savedViews.map((view) => ({
+        graphId: openGraphId,
+        graphName: "",
+        viewId: view.id,
+        title: view.title,
+      }));
+  const isActive = (view: Tab) =>
+    stageOpen &&
+    view.graphId === openGraphId &&
+    view.viewId === activeSavedViewId;
+  const dirtyReason = activeViewDirty ? t("mode.views.saveBeforeSwitch") : null;
+  const blocked = (view: Tab) =>
+    dirtyReason ?? (view.graphId !== openGraphId ? props.switchBlocked : null);
+  const label = (view: Tab) =>
+    view.graphName &&
+    views.some(
+      (other) => other.graphId !== view.graphId && other.title === view.title,
+    )
+      ? `${view.title} · ${view.graphName}`
+      : view.title;
+  const select = (view: Tab) => {
+    if (blocked(view)) return;
+    if (
+      view.graphId === null ||
+      (view.graphId === openGraphId && !props.openInUse)
+    ) {
+      props.onSelectSavedView(view.viewId);
+      return;
+    }
+    props.onOpenProjectView(
+      { graphId: view.graphId, viewId: view.viewId },
+      props.openInUse ? "use" : "edit",
+    );
+  };
 
   const dialogs = (
     <>
@@ -110,7 +156,7 @@ export function ViewBar(props: ViewBarProps) {
     </>
   );
 
-  if (savedViews.length === 0) {
+  if (views.length === 0) {
     return (
       <span {...stylex.props(s.row)}>
         <ModeSwitch
@@ -136,13 +182,11 @@ export function ViewBar(props: ViewBarProps) {
 
   // An active view past the inline tabs takes the last inline place, so its
   // actions stay in reach.
-  const hiddenActive = savedViews
-    .slice(INLINE_VIEW_TABS)
-    .find((view) => view.id === activeSavedViewId);
+  const hiddenActive = views.slice(INLINE_VIEW_TABS).find(isActive);
   const inline = hiddenActive
-    ? [...savedViews.slice(0, INLINE_VIEW_TABS - 1), hiddenActive]
-    : savedViews.slice(0, INLINE_VIEW_TABS);
-  const overflow = savedViews.filter((view) => !inline.includes(view));
+    ? [...views.slice(0, INLINE_VIEW_TABS - 1), hiddenActive]
+    : views.slice(0, INLINE_VIEW_TABS);
+  const overflow = views.filter((view) => !inline.includes(view));
 
   return (
     <div
@@ -155,24 +199,35 @@ export function ViewBar(props: ViewBarProps) {
         type="button"
         aria-pressed={!stageOpen}
         data-view-canvas=""
+        disabled={activeViewDirty}
+        title={dirtyReason ?? undefined}
         onClick={props.onSelectCanvas}
         {...stylex.props(s.tab, !stageOpen && s.on)}
       >
         {t("mode.canvas")}
       </button>
       {inline.map((view) => {
-        const active = stageOpen && view.id === activeSavedViewId;
+        const active = isActive(view);
+        const target =
+          active && openGraphId !== null
+            ? { graphId: openGraphId, viewId: view.viewId }
+            : null;
         return (
-          <span key={view.id} {...stylex.props(s.segment, active && s.on)}>
+          <span
+            key={JSON.stringify([view.graphId, view.viewId])}
+            {...stylex.props(s.segment, active && s.on)}
+          >
             <button
               type="button"
               aria-pressed={active}
-              data-view-tab={view.id}
-              title={view.title}
-              onClick={() => props.onSelectSavedView(view.id)}
+              data-view-tab={view.viewId}
+              data-view-graph={view.graphId}
+              disabled={blocked(view) !== null}
+              title={blocked(view) ?? label(view)}
+              onClick={() => select(view)}
               {...stylex.props(s.tab, s.tabInSegment)}
             >
-              <span {...stylex.props(s.truncate)}>{view.title}</span>
+              <span {...stylex.props(s.truncate)}>{label(view)}</span>
               {active && activeViewDirty ? (
                 <span
                   role="img"
@@ -187,12 +242,17 @@ export function ViewBar(props: ViewBarProps) {
               <Menu>
                 <MenuTrigger
                   aria-label={t("mode.views.actions", { title: view.title })}
-                  data-view-actions={view.id}
+                  data-view-actions={view.viewId}
                   {...stylex.props(s.caret)}
                 >
                   <ChevronDown size={12} aria-hidden="true" />
                 </MenuTrigger>
                 <MenuContent align="end">
+                  {target ? (
+                    <MenuItem onClick={() => props.onCopyUseLink(target)}>
+                      {t("mode.views.copyUseLink")}
+                    </MenuItem>
+                  ) : null}
                   {activeViewDirty && canEdit ? (
                     <MenuItem onClick={props.onUpdateActiveView}>
                       {t("mode.views.update")}
@@ -209,7 +269,7 @@ export function ViewBar(props: ViewBarProps) {
                       onClick={() =>
                         setDialog({
                           kind: "rename",
-                          viewId: view.id,
+                          viewId: view.viewId,
                           title: view.title,
                         })
                       }
@@ -218,14 +278,16 @@ export function ViewBar(props: ViewBarProps) {
                     </MenuItem>
                   ) : null}
                   {canAdd ? (
-                    <MenuItem onClick={() => props.onDuplicateView(view.id)}>
+                    <MenuItem
+                      onClick={() => props.onDuplicateView(view.viewId)}
+                    >
                       {t("mode.views.duplicate")}
                     </MenuItem>
                   ) : null}
                   {canEdit ? (
                     <MenuItem
                       danger
-                      onClick={() => props.onDeleteView(view.id)}
+                      onClick={() => props.onDeleteView(view.viewId)}
                     >
                       {t("mode.views.delete")}
                     </MenuItem>
@@ -245,15 +307,35 @@ export function ViewBar(props: ViewBarProps) {
           <MenuContent align="end">
             {overflow.map((view) => (
               <MenuItem
-                key={view.id}
-                data-view-tab={view.id}
-                onClick={() => props.onSelectSavedView(view.id)}
+                key={JSON.stringify([view.graphId, view.viewId])}
+                data-view-tab={view.viewId}
+                data-view-graph={view.graphId}
+                disabled={blocked(view) !== null}
+                title={blocked(view) ?? undefined}
+                onClick={() => select(view)}
               >
-                {view.title}
+                {label(view)}
               </MenuItem>
             ))}
           </MenuContent>
         </Menu>
+      ) : null}
+      {stageOpen && activeSavedViewId && openGraphId && !props.openInUse ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          data-view-use=""
+          disabled={activeViewDirty}
+          title={dirtyReason ?? undefined}
+          onClick={() =>
+            props.onOpenProjectView(
+              { graphId: openGraphId, viewId: activeSavedViewId },
+              "use",
+            )
+          }
+        >
+          {t("mode.views.use")}
+        </Button>
       ) : null}
       {stageOpen && activeSavedViewId === null ? (
         <button

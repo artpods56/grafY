@@ -26,11 +26,14 @@ import {
   selectStageOpen,
 } from "./stage/stage-chrome-store";
 import {
-  useInitialStageOpen,
+  useStageSeed,
   useStageChromeSelector,
   useStageChromeStore,
 } from "./stage/useStageChromeStore";
 import { StageSessionOwner } from "./stage/StageSessionOwner";
+import { StageModeContext } from "./stage/stage-mode";
+import { UseViewFrame } from "./stage/UseViewFrame";
+import type { ProjectViewMode, ProjectViewTarget } from "./project-views";
 import {
   WorkbenchActivityBar,
   WorkbenchBottomBar,
@@ -41,10 +44,13 @@ import {
 import type { PanelView } from "./panels/panel-views";
 import { CanvasWorkspace } from "./canvas-host/CanvasWorkspace";
 import { useCanvasController } from "./canvas-host/useCanvasController";
+import { useCanvasGraphs } from "./canvas-host/useCanvasGraphs";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { canPickFolders } from "./dialogs/dropped-files";
 import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { WorkbenchDialogs } from "./dialogs/WorkbenchDialogs";
+import { RenameDialog } from "./dialogs/RenameDialog";
+import { createUuid } from "../authoring/uuid";
 import { useCanvasShellUi } from "./session/useCanvasShellUi";
 import { useSelectionModel } from "./session/useSelectionModel";
 import { useWorkbenchSession } from "./session/useWorkbenchSession";
@@ -153,15 +159,14 @@ export function Workbench(props: WorkbenchProps) {
 
 /**
  * Narrow routing boundary above `React.memo(WorkbenchBody)` that reads the
- * initial Stage URL once on mount (`useInitialStageOpen`), so subsequent
- * `?item=` / `?pane=` / `?review=` search-parameter churn during Stage
- * navigation never re-renders `WorkbenchBody`.
+ * initial Stage URL and passes only the project view destination. Paging
+ * within a view still leaves the memoized Workbench untouched.
  */
 function WorkbenchStageSeed(
   props: WorkbenchProps & { devTools: boolean; operator: boolean },
 ) {
-  const initialStageOpen = useInitialStageOpen();
-  return <WorkbenchBody {...props} initialStageOpen={initialStageOpen} />;
+  const seed = useStageSeed();
+  return <WorkbenchBody {...props} {...seed} />;
 }
 
 const WorkbenchBody = React.memo(function WorkbenchBody({
@@ -171,10 +176,16 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   devTools,
   operator,
   initialStageOpen,
+  requestedViewId,
+  requestedGraphId,
+  useMode,
 }: WorkbenchProps & {
   devTools: boolean;
   operator: boolean;
   initialStageOpen: boolean;
+  requestedViewId: string | null;
+  requestedGraphId: string | null;
+  useMode: boolean;
 }) {
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
@@ -191,6 +202,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     workspaceId,
     workspaceSlug,
     projectId,
+    useMode,
   });
   const {
     registry,
@@ -238,6 +250,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   } = session;
   const {
     canEditProject,
+    canSubmitDecisions,
     canManageSecrets,
     canStartRun,
     canCancelRun,
@@ -308,7 +321,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     guardLeave,
     resolveLeave,
   } = sync;
-  const canSubmitRoomCommands = projectRoom.canSubmitCommands;
+  const canSubmitRoomCommands = !useMode && projectRoom.canSubmitCommands;
   const submitRoomBatch = projectRoom.submitCommands;
   const savedProjectName = projectRoom.head?.name ?? "";
   const {
@@ -399,8 +412,22 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
     null,
   );
+  const savedViews = artifactViewers.views;
+  const canSwitchGraph = !running && !isDirty;
   // Declared after the refit above so a shared camera lands after it, not under it.
-  const { copyViewLink } = useSharedViewLink({
+  const {
+    copyViewLink,
+    projectViews,
+    viewStatus,
+    viewTarget,
+    projectViewHref,
+    copyUseLink,
+  } = useSharedViewLink({
+    requestedViewId,
+    requestedGraphId,
+    useMode,
+    savedViews,
+    canSwitchGraph,
     canvas: cellCanvasHandle,
     projectId,
     projectHead: projectRoom.head,
@@ -411,6 +438,12 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     onManualCopy: setManualCopyHref,
     notify: showToast,
   });
+  const openProjectView = React.useCallback(
+    (target: ProjectViewTarget, mode: ProjectViewMode) => {
+      navigateAway(projectViewHref(target, mode));
+    },
+    [navigateAway, projectViewHref],
+  );
 
   const selection = useSelectionModel({
     registry,
@@ -586,10 +619,28 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     () => new Set(artifactViewers.nodes.map((card) => card.id)),
     [artifactViewers.nodes],
   );
-  const savedViews = artifactViewers.views;
+  const {
+    controls: graphs,
+    title: activeName,
+    visibleGraph,
+    reveal,
+    showAll,
+  } = useCanvasGraphs({
+    definitionId: openGraphId,
+    document: authoredDocument,
+    edges,
+    presentation: artifactViewers,
+    selection: canvasSelection,
+    selectedIds: selectedNodeIds,
+    scene: cellScene?.graph,
+    commit: commitArtifactViewers,
+    fit: fitCanvasView,
+    canEdit: canEditProject && localAuthoringEnabled,
+    canRun: canRunSavedGraph && !running && Boolean(registry),
+    runSteps: (ids) => runWorkflow("selected", ids),
+  });
 
   // The project bar (§4 F1–F3).
-  const canSwitchGraph = !running && !isDirty;
   const openGraphDirect = React.useCallback(
     (graphId: string): boolean => {
       if (
@@ -603,7 +654,37 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     },
     [canSwitchGraph, openProjectGraph, projectRoom.head],
   );
+  const [creatingSubgraph, setCreatingSubgraph] = React.useState(false);
+  const pendingDefinition = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (
+      pendingDefinition.current &&
+      openGraphDirect(pendingDefinition.current)
+    ) {
+      pendingDefinition.current = null;
+    }
+  }, [openGraphDirect]);
+  // Only an explicit callable definition needs its own document.
+  const createSubgraph = (name: string) => {
+    if (!canSubmitRoomCommands || !canSwitchGraph || !openGraphId) return;
+    const id = createUuid();
+    pendingDefinition.current = id;
+    void projectRoom
+      .submitCommands([{ kind: "add_graph", graph_id: id, name }])
+      .then(() => {
+        refreshSavedGraphs();
+      })
+      .catch((error: unknown) => {
+        if (pendingDefinition.current === id) pendingDefinition.current = null;
+        setRunError(
+          error instanceof Error ? error.message : t("graph.createFailed"),
+        );
+      });
+  };
   const graphMenu = useGraphMenu({
+    activeName: stageOpen ? null : activeName,
+    showGraphs: stageOpen ? undefined : () => panel.openView("steps"),
+    showAll: stageOpen ? undefined : showAll,
     graphs: projectRoom.head?.document.graphs ?? [],
     openGraphId,
     canEdit: canSubmitRoomCommands && !running,
@@ -821,6 +902,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
   const folderInputRef = React.useRef<HTMLInputElement | null>(null);
   const cardProps = canvas.canvasProps;
+  const visibleCanvasProps = React.useMemo(
+    () =>
+      cardProps && visibleGraph && visibleGraph !== cardProps.graph
+        ? { ...cardProps, graph: visibleGraph }
+        : cardProps,
+    [cardProps, visibleGraph],
+  );
   const closeFloating = () => {
     setLibraryOpen(false);
     setLabPanelOpen(false);
@@ -922,26 +1010,30 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       ),
     [nodes],
   );
+  const revealAndFit = React.useCallback(
+    (id: string) => {
+      reveal(id);
+      requestAnimationFrame(() =>
+        fitCanvasView({
+          nodes: [{ id }],
+          padding: 0.3,
+          maxZoom: 1.2,
+          glide: true,
+        }),
+      );
+    },
+    [fitCanvasView, reveal],
+  );
   const showStep = React.useCallback(
     (nodeId: string) => {
       canvasSelection.selectOnly({ nodeIds: [nodeId] });
-      fitCanvasView({
-        nodes: [{ id: nodeId }],
-        padding: 0.3,
-        maxZoom: 1.2,
-        glide: true,
-      });
+      revealAndFit(nodeId);
     },
-    [canvasSelection, fitCanvasView],
+    [canvasSelection, revealAndFit],
   );
   const showCard = (cardId: string) => {
     canvasSelection.selectOnly({ viewerIds: [cardId] });
-    fitCanvasView({
-      nodes: [{ id: cardId }],
-      padding: 0.3,
-      maxZoom: 1.2,
-      glide: true,
-    });
+    revealAndFit(cardId);
   };
   const pickEngineFor = (nodeId: string, portName?: string) => {
     let port = portName;
@@ -1042,6 +1134,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     openNodes: nodes,
     openOrigins: authoredDocument.origins,
     openCards: artifactViewers.nodes,
+    openLinks: artifactViewers.edges,
+    onNameResult: cardProps?.onArtifactRename,
     instanceStates: nodeInstanceStates,
     statesLoaded:
       projectRoom.status === "ready" ||
@@ -1080,6 +1174,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const { session: authSession, logout } = useAuthSession();
   const { commands, holding, onlyHeldCardId, heldCardName } =
     useWorkbenchCommandHandlers({
+      keyboard: !useMode,
       projectId,
       registry,
       nodes,
@@ -1228,7 +1323,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             ? () => settingsRoute.open("packs")
             : undefined,
         },
-        steps: stepsPanel,
+        steps: { ...stepsPanel, graphs },
         runs: {
           revision: projectRoom.runsRevision,
           live: projectRoom.status === "ready",
@@ -1296,7 +1391,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       projectHasNoGraph={projectHasNoGraph}
       canSubmitRoomCommands={canSubmitRoomCommands}
       onAddProjectGraph={addProjectGraph}
-      canvasProps={canvas.canvasProps}
+      canvasProps={visibleCanvasProps}
       handTool={handTool}
       selectionLinks={selectionLinks.context}
       discovery={canvas.discovery}
@@ -1460,9 +1555,123 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [settingsRoute],
   );
 
+  const stageHost = (
+    <StageModeContext.Provider value={useMode ? "use" : "edit"}>
+      <StageSessionOwner
+        store={stageChrome}
+        requestedViewGraphId={viewTarget?.graphId ?? null}
+        canSubmitDecisions={
+          canSubmitDecisions &&
+          projectRoom.capabilities.includes("submit_decisions")
+        }
+        viewStatus={viewStatus}
+        workspaceId={workspaceId}
+        projectId={projectId}
+        projectName={projectName}
+        graphTitleName={graphTitleName}
+        openGraphId={openGraphId}
+        documentLoaded={documentLoaded}
+        compact={compact}
+        projectRoom={projectRoom}
+        submitRoomBatch={submitRoomBatch}
+        refreshSavedGraphs={refreshSavedGraphs}
+        knownNodeIds={knownNodeIds}
+        knownCardIds={knownCardIds}
+        savedViews={savedViews}
+        nodes={nodes}
+        edges={edges}
+        authoredDocument={authoredDocument}
+        artifactViewers={artifactViewers}
+        commitArtifactViewers={commitArtifactViewers}
+        applyAuthoringCommands={applyAuthoringCommands}
+        commitAuthoringCommands={commitAuthoringCommands}
+        registry={registry}
+        nodeInstanceStates={nodeInstanceStates}
+        runStates={runStates}
+        savedStale={savedStale}
+        recordSavedFreshness={savedFreshness.recordSaved}
+        surfaces={cellScene?.surfaceById}
+        selectionInteractionForCard={selectionLinks.context.interactionFor}
+        camera={cellCanvasHandle}
+        canvasSectionRef={canvasSectionRef}
+        presenceCards={presenceCards}
+        switchGraphFromPresence={switchGraphFromPresence}
+        selectCanvasNodes={selectCanvasNodes}
+        clearCanvasSelection={clearCanvasSelection}
+        newStepBeside={canvas.newStepBeside}
+        replaceArtifactCardRef={canvas.replaceArtifactCardRef}
+        reviewOutputs={reviewOutputs}
+        isReviewable={isReviewable}
+        isDecisionStep={isDecisionStep}
+        canEditProject={canEditProject}
+        canSubmitRoomCommands={canSubmitRoomCommands}
+        localAuthoringEnabled={localAuthoringEnabled}
+        canStartRun={canStartRun}
+        canRunSavedGraph={canRunSavedGraph}
+        running={running}
+        currentUserId={authSession.user_id ?? null}
+        credentials={credentials}
+        nodeSecretStatuses={nodeSecretStatuses}
+        itemsOf={itemsOf}
+        updateConfig={updateConfig}
+        updateConfigPatch={updateConfigPatch}
+        pickEngineFor={pickEngineForStage}
+        runWorkflow={runWorkflow}
+        runOutOfDate={runOutOfDate}
+        cancelCurrentRun={cancelCurrentRun}
+        setRunError={setRunError}
+        showStep={showStep}
+        showToast={showToast}
+        toastManager={toastManager}
+        openGraphDirect={openGraphDirect}
+        openProjectGraph={openProjectGraph}
+        addProjectGraph={() => setCreatingSubgraph(true)}
+        duplicateProjectGraph={duplicateProjectGraph}
+        removeProjectGraph={removeProjectGraph}
+        openCall={openCall}
+        backFromCall={backFromCall}
+        navigateGuarded={navigateGuarded}
+        revealCrossGraphFileUse={revealCrossGraphFileUse}
+        openCredentialSettings={openCredentialSettings}
+      />
+    </StageModeContext.Provider>
+  );
+
+  if (useMode) {
+    const status =
+      !projectId || registryError
+        ? "missing"
+        : viewStatus === "ready" && !documentLoaded
+          ? "pending"
+          : viewStatus;
+    return (
+      <UseViewFrame
+        projectName={projectName}
+        title={viewTarget?.title}
+        status={status}
+        disconnected={
+          projectRoom.status === "reconnecting" ||
+          projectRoom.status === "unsynchronized" ||
+          projectRoom.status === "stopped"
+        }
+        onRetry={projectRoom.retry}
+        onEdit={
+          projectRoom.capabilities.includes("edit_project") && viewTarget
+            ? () => openProjectView(viewTarget, "edit")
+            : undefined
+        }
+      >
+        {stageHost}
+      </UseViewFrame>
+    );
+  }
+
   const projectBar = (
     <WorkbenchProjectBar
       stageChrome={stageChrome}
+      projectViews={projectViews}
+      onOpenProjectView={openProjectView}
+      onCopyUseLink={copyUseLink}
       projectId={projectId}
       openGraphId={openGraphId}
       homeHref={workspaceProjectsPath(workspaceSlug)}
@@ -1517,80 +1726,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       bottomBar={bottomBar}
       panel={panelHost}
       canvas={canvasRegion}
-      stageHost={
-        <StageSessionOwner
-          store={stageChrome}
-          workspaceId={workspaceId}
-          projectId={projectId}
-          projectName={projectName}
-          graphTitleName={graphTitleName}
-          openGraphId={openGraphId}
-          documentLoaded={documentLoaded}
-          compact={compact}
-          projectRoom={projectRoom}
-          submitRoomBatch={submitRoomBatch}
-          refreshSavedGraphs={refreshSavedGraphs}
-          knownNodeIds={knownNodeIds}
-          knownCardIds={knownCardIds}
-          savedViews={savedViews}
-          nodes={nodes}
-          edges={edges}
-          authoredDocument={authoredDocument}
-          artifactViewers={artifactViewers}
-          commitArtifactViewers={commitArtifactViewers}
-          applyAuthoringCommands={applyAuthoringCommands}
-          commitAuthoringCommands={commitAuthoringCommands}
-          registry={registry}
-          nodeInstanceStates={nodeInstanceStates}
-          runStates={runStates}
-          savedStale={savedStale}
-          recordSavedFreshness={savedFreshness.recordSaved}
-          surfaces={cellScene?.surfaceById}
-          selectionInteractionForCard={selectionLinks.context.interactionFor}
-          camera={cellCanvasHandle}
-          canvasSectionRef={canvasSectionRef}
-          presenceCards={presenceCards}
-          switchGraphFromPresence={switchGraphFromPresence}
-          selectCanvasNodes={selectCanvasNodes}
-          clearCanvasSelection={clearCanvasSelection}
-          newStepBeside={canvas.newStepBeside}
-          replaceArtifactCardRef={canvas.replaceArtifactCardRef}
-          reviewOutputs={reviewOutputs}
-          isReviewable={isReviewable}
-          isDecisionStep={isDecisionStep}
-          canEditProject={canEditProject}
-          canSubmitRoomCommands={canSubmitRoomCommands}
-          localAuthoringEnabled={localAuthoringEnabled}
-          canStartRun={canStartRun}
-          canRunSavedGraph={canRunSavedGraph}
-          running={running}
-          currentUserId={authSession.user_id ?? null}
-          actorName={sessionDisplayName(authSession)}
-          credentials={credentials}
-          nodeSecretStatuses={nodeSecretStatuses}
-          itemsOf={itemsOf}
-          updateConfig={updateConfig}
-          updateConfigPatch={updateConfigPatch}
-          pickEngineFor={pickEngineForStage}
-          runWorkflow={runWorkflow}
-          runOutOfDate={runOutOfDate}
-          cancelCurrentRun={cancelCurrentRun}
-          setRunError={setRunError}
-          showStep={showStep}
-          showToast={showToast}
-          toastManager={toastManager}
-          openGraphDirect={openGraphDirect}
-          openProjectGraph={openProjectGraph}
-          addProjectGraph={addProjectGraph}
-          duplicateProjectGraph={duplicateProjectGraph}
-          removeProjectGraph={removeProjectGraph}
-          openCall={openCall}
-          backFromCall={backFromCall}
-          navigateGuarded={navigateGuarded}
-          revealCrossGraphFileUse={revealCrossGraphFileUse}
-          openCredentialSettings={openCredentialSettings}
-        />
-      }
+      stageHost={stageHost}
     >
       <span
         role="status"
@@ -1601,6 +1737,15 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         {executionAnnouncement}
       </span>
 
+      <RenameDialog
+        open={creatingSubgraph}
+        title={t("graph.addTitle")}
+        label={t("graph.name.label")}
+        initialName=""
+        submitLabel={t("graph.create")}
+        onOpenChange={setCreatingSubgraph}
+        onRename={createSubgraph}
+      />
       {canvasLabEnabled && labPanelOpen && (
         <CanvasLabPanel
           close={() => setLabPanelOpen(false)}
@@ -1624,6 +1769,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       />
 
       <WorkbenchDialogs
+        stageChrome={stageChrome}
+        projectViews={projectViews}
+        onOpenProjectView={openProjectView}
+        onCopyUseLink={copyUseLink}
         workspaceId={workspaceId}
         workspaceName={workspaceCrumbLabel(workspace)}
         workspaceCapabilities={workspace.capabilities}

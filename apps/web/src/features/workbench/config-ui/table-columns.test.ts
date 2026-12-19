@@ -548,7 +548,6 @@ describe("suggestDecisionColumnPatch", () => {
       { id: "latitude", title: "Latitude", value_type: "decimal" },
     ];
     expect(suggestDecisionColumnPatch(both, {})).toEqual({
-      key_column: "lng",
       lon_column: "lon",
       lat_column: "latitude",
     });
@@ -576,12 +575,11 @@ describe("suggestDecisionColumnPatch", () => {
     });
   });
 
-  it("still answers a coordinate when the key fell back to that column", () => {
+  it("never suggests a coordinate as the key", () => {
     const oneColumn: PortTableColumn[] = [
       { id: "lon", title: "Lon", value_type: "number" },
     ];
     expect(suggestDecisionColumnPatch(oneColumn, {})).toEqual({
-      key_column: "lon",
       lon_column: "lon",
     });
   });

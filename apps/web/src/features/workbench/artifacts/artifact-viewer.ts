@@ -140,7 +140,11 @@ export function presentationFromArtifactViewers(
     })),
     annotations: serializeAnnotations(state.annotations),
     views: [
-      ...pruneSavedViews(state.views, { card: (id) => !cardIds.has(id) }),
+      ...pruneSavedViews(
+        state.views,
+        { card: (id) => !cardIds.has(id) },
+        state,
+      ),
     ],
   };
 }
@@ -260,9 +264,13 @@ export function artifactViewersFromPresentation(
 
   // A view whose card pane names a card this presentation dropped would be
   // refused on the next save, so it is pruned the way the room prunes it.
-  const views = pruneSavedViews(presentation?.views ?? [], {
-    card: (id) => !nodeIds.has(id),
-  });
+  const views = pruneSavedViews(
+    presentation?.views ?? [],
+    {
+      card: (id) => !nodeIds.has(id),
+    },
+    { nodes, edges },
+  );
 
   return { nodes, edges, bindings, annotations, views };
 }

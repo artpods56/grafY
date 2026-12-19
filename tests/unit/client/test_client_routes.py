@@ -18,10 +18,12 @@ from grafy_client import (
     GrafyClient,
     GrafyClientError,
     InlineToolArgument,
+    InspectionContext,
     PanePatch,
     ProjectHead,
     ProposalEvidence,
     ReviewProposalItem,
+    SessionPane,
     ToolCallArgument,
 )
 
@@ -211,6 +213,7 @@ def _review_record_payload(
         "record_key": record_key,
         "decision_status": status,
         "picked_candidate": "c2",
+        "picked_candidate_source": "related",
         "decision_lon": None,
         "decision_lat": None,
         "decision_note": "north bank",
@@ -269,6 +272,14 @@ def _decisions_payload(record_key: str = "site-1") -> dict[str, Any]:
         "graph_id": "main",
         "node_id": "lookup",
         "decisions_artifact_id": str(ARTIFACT_ID),
+        "items_artifact_id": str(ARTIFACT_ID),
+        "candidates_artifact_id": str(ROOM_EPOCH),
+        "item_keys": [record_key],
+        "group_candidate_ids": [],
+        "related_candidate_keys": [[record_key, "c2"]],
+        "evidence_hashes": {
+            record_key: {"item": "b" * 64, "related": {"c2": "a" * 64}}
+        },
         "counts": REVIEW_COUNTS,
         "decisions": [_review_record_payload(record_key=record_key)],
     }
@@ -1008,6 +1019,9 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         response_json=_decisions_payload(),
         assert_result=lambda r: (
             assert_eq(r.decisions_artifact_id, ARTIFACT_ID),
+            assert_eq(r.item_keys, ("site-1",)),
+            assert_eq(r.evidence_hashes["site-1"].related["c2"], "a" * 64),
+            assert_eq(r.decisions[0].picked_candidate_source, "related"),
             assert_eq(r.counts.total, 7),
             assert_eq(r.counts.proposed, 1),
             assert_eq(r.decisions[0].decision_status, "proposed"),
@@ -1029,6 +1043,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
                 ReviewProposalItem(
                     record_key="site-1",
                     picked_candidate="c2",
+                    picked_candidate_source="related",
                     note="north bank",
                     based_on_hash="a" * 64,
                     evidence=ProposalEvidence(
@@ -1053,6 +1068,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
                 {
                     "record_key": "site-1",
                     "picked_candidate": "c2",
+                    "picked_candidate_source": "related",
                     "note": "north bank",
                     "field_overrides": {},
                     "based_on_hash": "a" * 64,
@@ -1125,10 +1141,13 @@ async def test_handback_sends_a_slash_key_in_the_body() -> None:
         )
 
     path, body = seen[0]
-    assert path == (
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-        "/graphs/main/reviews/lookup/decisions/handback"
-    ).encode()
+    assert (
+        path
+        == (
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+            "/graphs/main/reviews/lookup/decisions/handback"
+        ).encode()
+    )
     assert b"Site A / plan 3" in body
     assert result.decision.record_key == "Site A / plan 3"
 
@@ -1169,6 +1188,56 @@ async def test_client_route_contracts(case: RouteCase) -> None:
 
     if case.assert_result is not None:
         case.assert_result(result)
+
+
+@pytest.mark.asyncio
+async def test_review_proposal_keeps_explicit_nulls_in_a_view_session() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        first, second = body["proposals"]
+        assert "inspection_context" not in first
+        assert first["field_overrides"] == {"name": None}
+        assert second["inspection_context"]["panes"] == [
+            {
+                "pane_id": "p1",
+                "filters": [],
+                "selection": None,
+                "viewport": None,
+                "candidates": None,
+            }
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "decisions_artifact_id": str(ARTIFACT_ID),
+                "content_hash": "c" * 64,
+                "proposed_keys": ["a", "b"],
+                "counts": REVIEW_COUNTS,
+            },
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("local-test"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        await client.reviews.propose(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "lookup",
+            [
+                ReviewProposalItem(record_key="a", field_overrides={"name": None}),
+                ReviewProposalItem(
+                    record_key="b",
+                    inspection_context=InspectionContext(
+                        graph_id="main",
+                        view_id="v1",
+                        panes=(SessionPane(pane_id="p1"),),
+                    ),
+                ),
+            ],
+        )
 
 
 @pytest.mark.asyncio

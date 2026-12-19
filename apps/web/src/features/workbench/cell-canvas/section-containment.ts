@@ -2,21 +2,9 @@ import type { CellCardSurfaceData } from "./cell-contracts";
 import type { CellCardModel, CellRect } from "./cell-model";
 
 /**
- * Sections hold cards.
- *
- * A Section is presentation only: no run, permission or port depends on it.
- * Which cards it holds is read from geometry, so the document carries no
- * membership list. The rule that keeps the geometry honest: a card is **wholly
- * inside** a section or **wholly outside** it. A card belongs to a section when
- * its centre is inside the section; a section grows to take in a card whose
- * centre is inside but whose body hangs over the edge, and a card whose centre
- * is outside is moved clear of the edge instead.
- *
- * Notes are not held to the rule. They may overlap a
- * section's border (a note labelling a region's edge is normal), and they still
- * travel with the section whose area holds their centre.
- *
- * Pure: cells in, cells out.
+ * A named graph only carries its explicit members. Old sections used the
+ * centre of a card to decide membership. Resolve those once on opening an
+ * old document. Geometry-based fitting is reserved for unconverted sections.
  */
 
 type Surfaces = Readonly<Record<string, CellCardSurfaceData>>;
@@ -37,9 +25,20 @@ export function isSectionCard(cardId: string, surfaces: Surfaces): boolean {
   return surface?.kind === "annotation" && surface.variant === "section";
 }
 
-/** Whether the rule applies to this card: everything but plain annotations. */
+export function isLegacySection(cardId: string, surfaces: Surfaces): boolean {
+  const surface = surfaces[cardId];
+  return (
+    surface?.kind === "annotation" &&
+    surface.variant === "section" &&
+    surface.memberIds === undefined
+  );
+}
+
+/** The old fitting rule only applies to foreground cards and older frames. */
 function isEnclosed(cardId: string, surfaces: Surfaces): boolean {
-  return !isAnnotationCard(cardId, surfaces) || isSectionCard(cardId, surfaces);
+  return (
+    !isAnnotationCard(cardId, surfaces) || isLegacySection(cardId, surfaces)
+  );
 }
 
 function centreInside(inner: CellRect, outer: CellRect): boolean {
@@ -67,6 +66,51 @@ function area(rect: CellRect): number {
   return rect.widthCells * rect.heightCells;
 }
 
+/**
+ * Freeze old geometry without modifying the source document. Explicit lists
+ * reserve their cards first. A card inside several old frames goes to the
+ * smallest one, with a locale-independent id tie break for equal rectangles.
+ * Notes can belong to a graph. Other frames can never be members.
+ */
+export function resolveSectionMembership(
+  cards: readonly Placed[],
+  surfaces: Surfaces,
+): ReadonlyMap<string, readonly string[]> {
+  const members = new Map<string, string[]>();
+  const available = new Set<string>();
+  const legacy: Placed[] = [];
+  for (const card of cards) {
+    if (!isSectionCard(card.id, surfaces)) available.add(card.id);
+  }
+  for (const card of cards) {
+    const surface = surfaces[card.id];
+    if (surface?.kind !== "annotation" || surface.variant !== "section")
+      continue;
+    if (surface.memberIds === undefined) {
+      legacy.push(card);
+      continue;
+    }
+    const ids: string[] = [];
+    for (const id of surface.memberIds) {
+      if (available.delete(id)) ids.push(id);
+    }
+    members.set(card.id, ids);
+  }
+  legacy.sort(
+    (a, b) => area(a) - area(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  for (const frame of legacy) {
+    const ids: string[] = [];
+    for (const card of cards) {
+      if (!available.has(card.id) || !centreInside(card, frame)) continue;
+      available.delete(card.id);
+      ids.push(card.id);
+    }
+    members.set(frame.id, ids);
+  }
+  return members;
+}
+
 function sameRect(a: CellRect, b: CellRect): boolean {
   return (
     a.col === b.col &&
@@ -92,6 +136,7 @@ function rectOf(card: Placed): CellRect {
 function canHold(section: Placed, other: Placed, surfaces: Surfaces): boolean {
   if (other.id === section.id) return false;
   if (!isSectionCard(other.id, surfaces)) return true;
+  if (!isLegacySection(other.id, surfaces)) return false;
   const sectionArea = area(rectOf(section));
   const otherArea = area(rectOf(other));
   return (
@@ -101,14 +146,23 @@ function canHold(section: Placed, other: Placed, surfaces: Surfaces): boolean {
 }
 
 /**
- * Every card a section carries when it moves: those whose centre is inside it,
- * and, through a nested section, what that one carries.
+ * A named graph carries only surviving members present on this canvas.
+ * Unconverted sections retain their original nested drag behaviour.
  */
 export function sectionMemberIds(
   sectionId: string,
   cards: readonly Placed[],
   surfaces: Surfaces,
 ): ReadonlySet<string> {
+  if (!isSectionCard(sectionId, surfaces)) return new Set();
+  // A legacy frame in a mixed document cannot capture an explicit member.
+  if (
+    cards.some(
+      ({ id }) => isSectionCard(id, surfaces) && !isLegacySection(id, surfaces),
+    )
+  ) {
+    return new Set(resolveSectionMembership(cards, surfaces).get(sectionId));
+  }
   const byId = new Map(cards.map((card) => [card.id, card]));
   const members = new Set<string>();
   const queue = [sectionId];
@@ -170,7 +224,7 @@ export function growSectionsToFit(
   cards: readonly Placed[],
   surfaces: Surfaces,
 ): ReadonlyMap<string, CellRect> {
-  const sections = cards.filter((card) => isSectionCard(card.id, surfaces));
+  const sections = cards.filter((card) => isLegacySection(card.id, surfaces));
   if (!sections.length) return new Map();
   const current = new Map(sections.map((card) => [card.id, rectOf(card)]));
   const held = cards.filter((card) => isEnclosed(card.id, surfaces));
@@ -209,6 +263,7 @@ export function sectionMinimumSize(
   cards: readonly Placed[],
   surfaces: Surfaces,
 ): { readonly widthCells: number; readonly heightCells: number } | null {
+  if (!isLegacySection(section.id, surfaces)) return null;
   const sectionRect = rectOf(section);
   let right = Number.NEGATIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;

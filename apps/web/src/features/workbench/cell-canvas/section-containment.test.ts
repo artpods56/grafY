@@ -4,6 +4,7 @@ import type { AnnotationVariant, CellCardSurfaceData } from "./cell-contracts";
 import {
   clearOfSectionEdges,
   growSectionsToFit,
+  resolveSectionMembership,
   sectionMemberIds,
   sectionMinimumSize,
   withSectionMembers,
@@ -27,10 +28,14 @@ function place(
   return { id, col, row, widthCells, heightCells };
 }
 
-function annotation(variant: AnnotationVariant): CellCardSurfaceData {
+function annotation(
+  variant: AnnotationVariant,
+  memberIds?: readonly string[],
+): CellCardSurfaceData {
   return {
     kind: "annotation",
     variant,
+    memberIds,
     color: "slate",
     title: "",
     bodyText: "",
@@ -47,6 +52,49 @@ const surfaces = {
   node: NODE,
   other: NODE,
 };
+
+describe("reading old sections as named graphs", () => {
+  it("reserves explicit members, honours empty lists and assigns a card at most once", () => {
+    const cards = [
+      place("section", 0, 0, 40, 30),
+      place("inner", 2, 2, 20, 12),
+      place("empty", 2, 2, 15, 10),
+      place("named", 60, 0, 10, 10),
+      place("node", 4, 4, 6, 4),
+      place("note", 4, 8, 8, 2),
+      place("other", 24, 8, 4, 4),
+      // Exactly on the border was outside in the old centre rule.
+      place("edge", 38, 8, 4, 4),
+    ];
+    const mixed = {
+      ...surfaces,
+      empty: annotation("section", []),
+      named: annotation("section", ["node", "missing", "section", "node"]),
+    };
+    const members = resolveSectionMembership(cards, mixed);
+    expect(members.get("section")).toEqual(["other"]);
+    expect(members.get("inner")).toEqual(["note"]);
+    expect(members.get("named")).toEqual(["node"]);
+    expect(members.get("empty")).toEqual([]);
+    expect(members.size).toBe(4);
+    expect([...sectionMemberIds("named", cards, mixed)]).toEqual(["node"]);
+    expect([...sectionMemberIds("empty", cards, mixed)]).toEqual([]);
+    expect([...sectionMemberIds("inner", cards, mixed)]).toEqual(["note"]);
+  });
+
+  it("breaks ties by id independently of document order", () => {
+    const cards = [
+      place("section", 0, 0, 12, 12),
+      place("inner", 2, 2, 12, 12),
+      place("node", 4, 4, 6, 4),
+    ];
+    for (const order of [cards, [...cards].reverse()]) {
+      const members = resolveSectionMembership(order, surfaces);
+      expect(members.get("inner")).toEqual(["node"]);
+      expect(members.get("section")).toEqual([]);
+    }
+  });
+});
 
 describe("section membership", () => {
   it("holds the cards whose centre is inside, and a note too", () => {
@@ -99,6 +147,15 @@ describe("section membership", () => {
 });
 
 describe("growing a section around a card", () => {
+  it("never grows or establishes a resize floor from geometry for explicit membership", () => {
+    const cards = [place("section", 0, 0, 20, 12), place("node", 14, 3, 8, 4)];
+    for (const ids of [[], ["node"]]) {
+      const named = { ...surfaces, section: annotation("section", ids) };
+      expect(growSectionsToFit(cards, named).size).toBe(0);
+      expect(sectionMinimumSize(cards[0]!, cards, named)).toBeNull();
+    }
+  });
+
   it("takes in a card whose centre is inside but whose body hangs over the edge", () => {
     // Centre of the card is at col 18, inside a section that ends at col 20.
     const cards = [place("section", 0, 0, 20, 12), place("node", 14, 3, 8, 4)];

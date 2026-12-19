@@ -388,9 +388,12 @@ export function schemaFieldDenseRows(
       // Its title, then two inline-labelled values a row.
       return 1 + Math.max(1, Math.ceil(field.items.length / 2));
     case "string-list":
-      // Chosen from the connected answer format, this is one labelled picker
+      // Chosen from the connected table or answer format, this is one labelled picker
       // row — the add-list frame is not drawn, so its rows are not counted.
-      if (field.schemaFieldFromPort !== undefined) {
+      if (
+        field.schemaFieldFromPort !== undefined ||
+        field.columnFromPort !== undefined
+      ) {
         return LABELLED_CONTROL_ROWS;
       }
       // Its title, one row an item, and the "Add item" row.

@@ -743,18 +743,20 @@ function pruneMissing(
 ): StageState {
   const view = state.view;
   if (!view) return state;
+  const coordinator =
+    view.coordinator && knownNodeIds.has(view.coordinator.nodeId)
+      ? view.coordinator
+      : null;
   const dropped = new Set<string>();
   for (const [paneId, pane] of Object.entries(view.panes)) {
     if (
+      (pane.source.kind === "review-slot" &&
+        coordinator !== view.coordinator) ||
       !isSourceValid(pane.source, knownNodeIds, knownCardIds, projectGraphs)
     ) {
       dropped.add(paneId);
     }
   }
-  const coordinator =
-    view.coordinator && knownNodeIds.has(view.coordinator.nodeId)
-      ? view.coordinator
-      : null;
   if (dropped.size === 0 && coordinator === view.coordinator) return state;
   const root = removeLeaves(view.root, dropped);
   if (root === null) return closeForgetting(state, exec);

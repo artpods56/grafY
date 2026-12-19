@@ -581,7 +581,7 @@ const ANNOTATION_VARIANT: Readonly<
 
 const ANNOTATION_TITLE: Readonly<Record<AnnotationVariant, string>> = {
   note: "Note",
-  section: "Section",
+  section: "Graph",
 };
 
 /** Notes and sections: the author's layer, drawn under every card. */
@@ -636,6 +636,9 @@ export function buildAnnotationCardsAndSurfaces(
       variant,
       color: annotationColor(annotation.color),
       title,
+      ...(variant === "section" && annotation.member_ids != null
+        ? { memberIds: annotation.member_ids }
+        : {}),
       bodyText: variant === "note" ? (annotation.text ?? "") : "",
       layer: "under-cards",
     });

@@ -126,10 +126,10 @@ describe("PanelHost", () => {
     }
   });
 
-  it("docks Files with the Library body and no view title", async () => {
+  it("docks Data with the Library body and no view title", async () => {
     await renderPanel(state());
 
-    expect(docked()?.getAttribute("aria-label")).toBe("Files");
+    expect(docked()?.getAttribute("aria-label")).toBe("Data");
     expect(docked()?.querySelector("h2")).toBeNull();
     expect(document.querySelector('[role="radiogroup"]')).toBeNull();
     expect(
@@ -137,10 +137,10 @@ describe("PanelHost", () => {
     ).not.toBeNull();
   });
 
-  it("hosts the Steps panel without a Steps title", async () => {
+  it("hosts the Graphs panel without a Graphs title", async () => {
     await renderPanel(state({ view: "steps" }));
 
-    expect(docked()?.getAttribute("aria-label")).toBe("Steps");
+    expect(docked()?.getAttribute("aria-label")).toBe("Graphs");
     expect(docked()?.querySelector("h2")).toBeNull();
     // Without the Workbench's steps context it reads as the draft.
     expect(docked()?.textContent).toContain(
@@ -171,7 +171,7 @@ describe("PanelHost", () => {
     expect(sheet?.getAttribute("data-canvas-fit-clearance")).toBe("true");
     expect(sheet?.getAttribute("data-panel-view")).toBe("steps");
     const title = sheet?.querySelector("h2");
-    expect(title?.textContent).toBe("Steps");
+    expect(title?.textContent).toBe("Graphs");
     expect(title?.className).toBe("titleHidden");
     expect(
       sheet?.querySelector(

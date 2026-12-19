@@ -16,7 +16,7 @@
 import * as React from "react";
 
 import {
-  getArtifactTablePage,
+  getInstanceResult,
   getArtifactTableSchema,
   type ArtifactRef,
   type NodeRegistry,
@@ -24,6 +24,7 @@ import {
   type SavedGraphNode,
 } from "@/lib/api";
 
+import { loadReviewSample } from "../../config-ui/review-sample";
 import type { GraphCommand } from "../../authoring/graph-document";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { createUuid } from "../../authoring/uuid";
@@ -37,6 +38,7 @@ import {
   resolveSuggestedDecisionConfig,
   resolveTableReviewAnchor,
   sameTableReviewScope,
+  tableReviewHints,
 } from "./start-table-review-model";
 import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "./stage-sources";
 import type { PaneSource } from "./stage-types";
@@ -80,6 +82,23 @@ export interface StartTableReviewController {
     source: PaneSource,
     artifact: ArtifactRef,
   ) => void;
+}
+
+async function loadCandidateSchema(
+  workspaceId: string,
+  projectId: string,
+  graphId: string,
+  nodeId: string,
+  port: string,
+) {
+  const result = await getInstanceResult(workspaceId, projectId, {
+    graph_id: graphId,
+    node_id: nodeId,
+    call_path: [],
+  });
+  const candidate = result.outputs?.[port];
+  if (!candidate || !("artifact_id" in candidate)) return null;
+  return getArtifactTableSchema(workspaceId, candidate.artifact_id);
 }
 
 export function useStartTableReview(
@@ -131,27 +150,31 @@ export function useStartTableReview(
               atStart.workspaceId,
               artifact.artifact_id,
             );
-            const samplePage = await getArtifactTablePage(
-              atStart.workspaceId,
-              artifact.artifact_id,
-              0,
-              200,
-              schema.columns.map((column) => column.id),
-              128,
-            ).catch(() => null);
-            const sampleRows = samplePage
-              ? samplePage.rows.map((row) =>
-                  Object.fromEntries(
-                    Object.entries(row).map(([colId, cell]) => [
-                      colId,
-                      cell.display,
-                    ]),
-                  ),
-                )
-              : undefined;
+            const review = tableReviewHints(atStart.nodes, anchor);
+            const [sampleRows, candidates] = await Promise.all([
+              loadReviewSample(
+                atStart.workspaceId,
+                artifact.artifact_id,
+                schema,
+              ),
+              review?.candidate_port &&
+              anchor.itemsSourceNodeId &&
+              atStart.projectId &&
+              atStart.openGraphId
+                ? loadCandidateSchema(
+                    atStart.workspaceId,
+                    atStart.projectId,
+                    atStart.openGraphId,
+                    anchor.itemsSourceNodeId,
+                    review.candidate_port,
+                  ).catch(() => null)
+                : null,
+            ]);
             suggestedConfig = resolveSuggestedDecisionConfig(
               schema.columns,
               sampleRows,
+              review,
+              candidates?.columns,
             );
           } catch {
             // Schema lookup is best-effort; the inline key prompt lets the user pick a column.
@@ -186,7 +209,6 @@ export function useStartTableReview(
               ? { artifact_types: live.registry.artifact_types }
               : null,
             openMapPaneInStage: live.openMapPaneInStage,
-            keyColumn: suggestedConfig.key_column,
             createId: live.createId,
           });
           live.applyAuthoringCommands(plan.commands);

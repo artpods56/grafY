@@ -108,7 +108,8 @@ export function ProjectBar({
 }: ProjectBarProps) {
   const [renaming, setRenaming] = React.useState(false);
   if (compact) {
-    const graphName = graphMenu?.openGraph?.name ?? t("graph.main");
+    const graphName =
+      graphMenu?.breadcrumb ?? graphMenu?.openGraph?.name ?? t("graph.canvas");
     return (
       <header
         aria-label={t("project.bar")}

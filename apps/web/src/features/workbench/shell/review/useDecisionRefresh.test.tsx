@@ -132,15 +132,12 @@ describe("useDecisionRefresh", () => {
       hook.result.current.onCommitConfirmed({
         projectId: "p1",
         nodeId: "n1",
-        artifactId: "art-new",
+        graphId: "g1",
         targets: ["leaf-1"],
-        commit: {
-          kind: "confirmed",
-          graphId: "g1",
-          commandId: "cmd-1",
-          roomEpoch: "epoch-1",
-          sequence: 5,
-          headSequence: 5,
+        receipt: {
+          decisions_artifact_id: "art-new",
+          room_epoch: "epoch-1",
+          collaboration_sequence: 5,
         },
       });
     });
@@ -182,15 +179,12 @@ describe("useDecisionRefresh", () => {
       hook.result.current.onCommitConfirmed({
         projectId: "p1",
         nodeId: "n1",
-        artifactId: "art-new",
+        graphId: "g1",
         targets: ["leaf-1"],
-        commit: {
-          kind: "confirmed",
-          graphId: "g1",
-          commandId: "cmd-1",
-          roomEpoch: "epoch-1",
-          sequence: 5,
-          headSequence: 5,
+        receipt: {
+          decisions_artifact_id: "art-new",
+          room_epoch: "epoch-1",
+          collaboration_sequence: 5,
         },
       });
     });
@@ -226,15 +220,12 @@ describe("useDecisionRefresh", () => {
       hook.result.current.onCommitConfirmed({
         projectId: "p1",
         nodeId: "n1",
-        artifactId: "art-new",
+        graphId: "g1",
         targets: ["leaf-1"],
-        commit: {
-          kind: "confirmed",
-          graphId: "g1",
-          commandId: "cmd-1",
-          roomEpoch: "epoch-1",
-          sequence: 5,
-          headSequence: 5,
+        receipt: {
+          decisions_artifact_id: "art-new",
+          room_epoch: "epoch-1",
+          collaboration_sequence: 5,
         },
       });
       await hook.rerender({
@@ -278,15 +269,12 @@ describe("useDecisionRefresh", () => {
       hook.result.current.onCommitConfirmed({
         projectId: "p1",
         nodeId: "n1",
-        artifactId: "art-1",
+        graphId: "g1",
         targets: ["leaf-1"],
-        commit: {
-          kind: "confirmed",
-          graphId: "g1",
-          commandId: "cmd-1",
-          roomEpoch: "epoch-1",
-          sequence: 5,
-          headSequence: 5,
+        receipt: {
+          decisions_artifact_id: "art-1",
+          room_epoch: "epoch-1",
+          collaboration_sequence: 5,
         },
       });
     });
@@ -305,15 +293,12 @@ describe("useDecisionRefresh", () => {
       hook.result.current.onCommitConfirmed({
         projectId: "p1",
         nodeId: "n1",
-        artifactId: "art-2",
+        graphId: "g1",
         targets: ["leaf-1"],
-        commit: {
-          kind: "confirmed",
-          graphId: "g1",
-          commandId: "cmd-2",
-          roomEpoch: "epoch-1",
-          sequence: 6,
-          headSequence: 6,
+        receipt: {
+          decisions_artifact_id: "art-2",
+          room_epoch: "epoch-1",
+          collaboration_sequence: 6,
         },
       });
     });

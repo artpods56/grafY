@@ -98,6 +98,10 @@ import {
 import { StageFlowPane, type StageFlowPaneContext } from "./StageFlowPane";
 import type { StageFlowGraphData } from "./stage-flow-model";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
+import { StageUnavailable } from "./StageBoundary";
+import { UseTableChrome } from "./UseTableChrome";
+import { useStageMode } from "./stage-mode";
+import { canDisplayInUse } from "./stage-use-view";
 import {
   DECISION_DECISIONS_PORT,
   findDecisionNodeForTableSource,
@@ -507,10 +511,21 @@ export function useStagePaneActions(): StagePaneActions {
 function useStagePaneData(): StagePaneData {
   const state = useStagePaneState();
   const actions = useStagePaneActions();
-  return React.useMemo<StagePaneData>(
-    () => ({ ...state, ...actions }),
-    [state, actions],
-  );
+  const mode = useStageMode();
+  return React.useMemo<StagePaneData>(() => {
+    if (mode === "edit") return { ...state, ...actions };
+    return {
+      ...state,
+      ...actions,
+      canEdit: false,
+      canStartRun: false,
+      onAdoptPaneArtifact: undefined,
+      onReplaceCardArtifact: undefined,
+      // The table reads its saved column list only while controlled. Keep
+      // that list authoritative without changing the authored layout.
+      onSetPaneColumns: () => undefined,
+    };
+  }, [mode, state, actions]);
 }
 
 export interface StagePaneHostProps {
@@ -599,6 +614,7 @@ export function stagePaneTitle(
     "nodes" | "viewers" | "viewerEdges" | "projectGraphs"
   > &
     Partial<Pick<StagePaneData, "registry">>,
+  mode: "edit" | "use" = "edit",
 ): string {
   const source = pane.source;
   switch (source.kind) {
@@ -617,6 +633,7 @@ export function stagePaneTitle(
         (item) => item.name === portName,
       );
       if (port?.title?.trim()) return port.title;
+      if (mode === "use") return "Data";
       if (node) return node.data.spec.title;
       return "Card";
     }
@@ -626,10 +643,11 @@ export function stagePaneTitle(
         (item) => item.name === source.port,
       );
       const portTitle = port?.title?.trim() || source.port;
+      if (mode === "use") return port?.title?.trim() || "Data";
       return node ? `${node.data.spec.title} · ${portTitle}` : portTitle;
     }
     case "artifact":
-      return source.title?.trim() || "Artifact";
+      return source.title?.trim() || (mode === "use" ? "Data" : "Artifact");
     case "node": {
       const node = data.nodes.find((item) => item.id === source.nodeId);
       return node?.data.spec.title ?? "Step";
@@ -737,29 +755,35 @@ function Presented({
 }) {
   const entry = defaultPresentationRegistry.resolve({ artifact, previewKind });
   const Renderer = entry.PaneRenderer;
+  const Chrome =
+    previewKind === "table" || artifact.artifact_type === "table.data"
+      ? UseTableChrome
+      : React.Fragment;
   const presentationRunsLiveTools =
     isTiffPreview(previewKind) || liveTools === undefined;
   return (
     <>
-      <Renderer
-        workspaceId={workspaceId}
-        artifact={artifact}
-        previewKind={previewKind ?? "file"}
-        title={title}
-        mode={mode}
-        interaction={interaction}
-        canEdit={canEdit}
-        editing={editing}
-        active={active}
-        mapEditOverlay={mapEditOverlay}
-        liveTools={liveTools}
-        onEditingChange={onEditingChange}
-        onSaveArtifact={onSaveArtifact}
-        editScope={editScope}
-        onReplaceArtifact={onReplaceArtifact}
-        visibleColumns={visibleColumns}
-        onVisibleColumnsChange={onVisibleColumnsChange}
-      />
+      <Chrome>
+        <Renderer
+          workspaceId={workspaceId}
+          artifact={artifact}
+          previewKind={previewKind ?? "file"}
+          title={title}
+          mode={mode}
+          interaction={interaction}
+          canEdit={canEdit}
+          editing={editing}
+          active={active}
+          mapEditOverlay={mapEditOverlay}
+          liveTools={liveTools}
+          onEditingChange={onEditingChange}
+          onSaveArtifact={onSaveArtifact}
+          editScope={editScope}
+          onReplaceArtifact={onReplaceArtifact}
+          visibleColumns={visibleColumns}
+          onVisibleColumnsChange={onVisibleColumnsChange}
+        />
+      </Chrome>
       {/* A TIFF decides for itself what a call's output means. Every other
           presentation gets the one thing that is always true of an output: it can
           be opened in a pane beside this one. */}
@@ -938,6 +962,7 @@ function CardBody({
   readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
+  const useMode = useStageMode() === "use";
   const { onSetPaneColumns, onReplaceCardArtifact } = data;
   const onVisibleColumnsChange = React.useMemo(
     () =>
@@ -974,7 +999,11 @@ function CardBody({
     [cardId],
   );
   if (!viewer)
-    return <PaneNotice>This card is no longer on the canvas.</PaneNotice>;
+    return useMode ? (
+      <StageUnavailable />
+    ) : (
+      <PaneNotice>This card is no longer on the canvas.</PaneNotice>
+    );
   // A card that follows a step's output keeps no ref of its own; like the
   // canvas, the pane reads the value the producer's run answers with.
   const value = artifactCardConnectionValue(
@@ -984,7 +1013,15 @@ function CardBody({
   );
   const refs = cardArtifactRefs(value);
   const artifact = refs[0] ?? null;
-  if (!artifact) return <PaneNotice>This card is empty.</PaneNotice>;
+  if (!artifact)
+    return useMode ? (
+      <StageUnavailable />
+    ) : (
+      <PaneNotice>
+        Data is temporarily unavailable. Choose a different source or reconnect
+        this card.
+      </PaneNotice>
+    );
   const previewKind = previewKindOfType(
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
     data.artifactTypes,
@@ -1012,8 +1049,10 @@ function CardBody({
     !("item_refs" in value);
   return (
     <>
-      {producer ? <NodeRunChrome nodeId={producer.id} name={title} /> : null}
-      {isTable ? (
+      {!useMode && producer ? (
+        <NodeRunChrome nodeId={producer.id} name={title} />
+      ) : null}
+      {!useMode && isTable ? (
         <TableReviewChrome source={source} artifact={artifact} />
       ) : null}
       <Presented
@@ -1027,7 +1066,7 @@ function CardBody({
         active={active}
         mapEditOverlay={mapEditOverlay}
         liveTools={liveTools}
-        editScope={editScope}
+        editScope={useMode ? undefined : editScope}
         onReplaceArtifact={
           data.canEdit && ownsArtifact ? onReplaceArtifact : undefined
         }
@@ -1277,6 +1316,7 @@ function OutputBody({
   readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
+  const useMode = useStageMode() === "use";
   const { onSetPaneColumns } = data;
   const onVisibleColumnsChange = React.useMemo(
     () =>
@@ -1355,8 +1395,8 @@ function OutputBody({
 
   return (
     <>
-      <NodeRunChrome nodeId={nodeId} name={portTitle} />
-      {isTable && artifact ? (
+      {useMode ? null : <NodeRunChrome nodeId={nodeId} name={portTitle} />}
+      {!useMode && isTable && artifact ? (
         <TableReviewChrome source={source} artifact={artifact} />
       ) : null}
       {artifact ? (
@@ -1373,6 +1413,8 @@ function OutputBody({
           visibleColumns={visibleColumns}
           onVisibleColumnsChange={onVisibleColumnsChange}
         />
+      ) : useMode && !loading ? (
+        <StageUnavailable />
       ) : (
         <PaneNotice>
           {failure ??
@@ -1451,6 +1493,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       nodes: data.nodes.map((item) => ({
         id: item.id,
         title: item.data.spec.title,
+        outputs: item.data.spec.outputs,
       })),
       edges: data.edges.map((edge) => ({
         source: edge.source,
@@ -1723,7 +1766,7 @@ function PaneBody({
  */
 export const StagePaneHost = React.memo(function StagePaneHost({
   pane,
-  meta,
+  meta: renderMeta,
   options,
   openSources,
   mapEditOverlay,
@@ -1739,6 +1782,23 @@ export const StagePaneHost = React.memo(function StagePaneHost({
   // before the provider is needed, and stand alone in a test. State only — the
   // flow context is read by the flow tile's slot alone.
   const state = React.useContext(StagePaneStateContext);
+  const useMode = useStageMode() === "use";
+  if (
+    useMode &&
+    (!canDisplayInUse(pane.source) ||
+      (pane.source.kind === "decision-queue" && !renderDecisionQueueSlot) ||
+      (pane.source.kind === "review-slot" && !renderReviewSlot))
+  )
+    return <StageUnavailable />;
+  const meta = useMode
+    ? {
+        ...renderMeta,
+        onHeaderDragStart: undefined,
+        canSplit: false,
+        canClose: false,
+        isMaximized: false,
+      }
+    : renderMeta;
   // A split asks what to open beside this pane rather than guessing.
   const split = (axis: SplitAxis) =>
     onSplit(pane.id, axis, {
@@ -1756,18 +1816,20 @@ export const StagePaneHost = React.memo(function StagePaneHost({
   const splitDisabledReason = splitDisabled
     ? t("stage.splitLimit", { max: MAX_STAGE_PANES })
     : undefined;
-  const windowControls: PaneWindowControlActions = {
-    maximized: meta.isMaximized,
-    onSplitRight: isChooser ? undefined : () => split("row"),
-    onSplitDown: isChooser ? undefined : () => split("col"),
-    splitDisabled,
-    splitDisabledReason,
-    // A lone pane already fills the Stage, so maximizing it would change
-    // nothing; the control is only offered once there is a pane to collapse.
-    onToggleMaximize:
-      meta.paneCount > 1 ? () => onToggleMaximize(pane.id) : undefined,
-    onClose: () => onClosePane(pane.id),
-  };
+  const windowControls: PaneWindowControlActions = useMode
+    ? {}
+    : {
+        maximized: meta.isMaximized,
+        onSplitRight: isChooser ? undefined : () => split("row"),
+        onSplitDown: isChooser ? undefined : () => split("col"),
+        splitDisabled,
+        splitDisabledReason,
+        // A lone pane already fills the Stage, so maximizing it would change
+        // nothing; the control is only offered once there is a pane to collapse.
+        onToggleMaximize:
+          meta.paneCount > 1 ? () => onToggleMaximize(pane.id) : undefined,
+        onClose: () => onClosePane(pane.id),
+      };
   if (pane.source.kind === "review-slot") {
     const slotTitle = pane.source.role === "output" ? "Output" : "Source";
     return (
@@ -2101,11 +2163,13 @@ function StageDataPaneHost({
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
 }) {
   const data = useStagePaneData();
-  const title = stagePaneTitle(pane, data);
+  const mode = useStageMode();
+  const useMode = mode === "use";
+  const title = stagePaneTitle(pane, data, mode);
   const { onSplitBeside } = data;
   // Linking only means something once another pane is open to link to.
   const sync =
-    meta.paneCount > 1
+    !useMode && meta.paneCount > 1
       ? (data.paneSyncFor?.(pane.id, pane.source) ?? null)
       : null;
   // The Graph this pane may run a step of. It is one object per pane because the
@@ -2150,17 +2214,21 @@ function StageDataPaneHost({
       active={meta.isActive && meta.paneCount > 1}
       onHeaderDragStart={meta.onHeaderDragStart}
       headerLeading={
-        <PaneSourcePicker
-          trigger={
-            <Button variant="ghost" size="xs" aria-label={title}>
-              <span {...stylex.props(s.title)}>{title}</span>
-              <ChevronDown size={12} aria-hidden="true" />
-            </Button>
-          }
-          options={options}
-          currentSource={pane.source}
-          onSelect={(source) => onSetSource(pane.id, source)}
-        />
+        useMode ? (
+          <span {...stylex.props(s.title)}>{title}</span>
+        ) : (
+          <PaneSourcePicker
+            trigger={
+              <Button variant="ghost" size="xs" aria-label={title}>
+                <span {...stylex.props(s.title)}>{title}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </Button>
+            }
+            options={options}
+            currentSource={pane.source}
+            onSelect={(source) => onSetSource(pane.id, source)}
+          />
+        )
       }
       headerActions={
         sync ? (
@@ -2180,15 +2248,20 @@ function StageDataPaneHost({
           the pane can still be closed or pointed at another source. */}
       <ErrorBoundary
         boundary="pane"
-        resetKeys={[pane.id, paneSourceKey(pane.source), pane.mode]}
+        resetKeys={[pane.id, paneSourceKey(pane.source), pane.mode, useMode]}
+        fallback={
+          useMode
+            ? ({ reset }) => <StageUnavailable reset={reset} />
+            : undefined
+        }
       >
         <PaneBody
           pane={pane}
           title={title}
           active={meta.isActive}
           mapEditOverlay={mapEditOverlay}
-          liveTools={liveTools}
-          liveToolPane={liveToolPane}
+          liveTools={useMode ? undefined : liveTools}
+          liveToolPane={useMode ? undefined : liveToolPane}
         />
       </ErrorBoundary>
     </PaneShell>

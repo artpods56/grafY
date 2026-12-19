@@ -539,7 +539,7 @@ describe("saved views in the presentation", () => {
     ).toEqual([]);
   });
 
-  it("drops a view whose coordinator step is gone, and keeps the array when nothing changes", () => {
+  it("keeps independent panes when their coordinator goes, without changing untouched arrays", () => {
     const queue: SavedPresentationView = {
       ...VIEW,
       coordinator_kind: "decision-queue",
@@ -549,9 +549,113 @@ describe("saved views in the presentation", () => {
     expect(pruneSavedViews(views, { node: (id) => id === "other" })).toBe(
       views,
     );
-    expect(pruneSavedViews(views, { node: (id) => id === "apply" })).toEqual(
-      [],
+    expect(pruneSavedViews(views, { node: (id) => id === "apply" })).toEqual([
+      VIEW,
+    ]);
+    const review: SavedPresentationView = {
+      ...queue,
+      coordinator_kind: "sequence-review",
+      coordinator_port: "items",
+      panes: [
+        VIEW.panes[0]!,
+        { id: "pb", source: { kind: "review-slot", role: "output" } },
+      ],
+    };
+    expect(pruneSavedViews([review], { node: (id) => id === "apply" })).toEqual(
+      [
+        {
+          ...VIEW,
+          panes: [VIEW.panes[0]],
+          root: { kind: "leaf", pane_id: "pa" },
+        },
+      ],
     );
+  });
+
+  it("loads an old output view through its named card and preserves it when rewired", () => {
+    const target = {
+      id: "card-2",
+      title: "Verified places",
+      position: { x: 10, y: 20 },
+    };
+    const link = {
+      id: "feed",
+      source_node_id: "step",
+      source_port_name: "out",
+      target_viewer_id: target.id,
+    };
+    const input = {
+      viewers: [CARD, target],
+      links: [link],
+      annotations: [],
+      bindings: [],
+      views: [VIEW],
+    };
+    const state = artifactViewersFromPresentation(input);
+    const expected = [
+      {
+        ...VIEW,
+        panes: [
+          VIEW.panes[0],
+          { id: "pb", source: { kind: "card", card_id: target.id } },
+        ],
+      },
+    ];
+    expect(input.views[0]?.panes[1]?.source.kind).toBe("output");
+    expect(state.views).toEqual(expected);
+    const detached = withoutViewerEdgesFromNodes({ ...state, views: [VIEW] }, [
+      "step",
+    ]);
+    expect(detached.edges).toEqual([]);
+    expect(detached.views).toEqual(expected);
+    const reconnected = artifactViewersFromPresentation({
+      ...presentationFromArtifactViewers(detached),
+      links: [{ ...link, source_node_id: "new-step" }],
+    });
+    expect(reconnected.views).toEqual(expected);
+    expect(reconnected.edges[0]?.source).toBe("new-step");
+    expect(withoutViewer(reconnected, target.id).views[0]?.panes).toEqual([
+      VIEW.panes[0],
+    ]);
+  });
+
+  it("never guesses a card from an ambiguous, projected, unnamed or unrelated link", () => {
+    const target = {
+      id: "card-2",
+      title: "Places",
+      position: { x: 10, y: 20 },
+    };
+    const other = { ...target, id: "card-3", title: "Other result" };
+    const link = {
+      id: "feed",
+      source_node_id: "step",
+      source_port_name: "out",
+      target_viewer_id: target.id,
+    };
+    for (const candidate of [
+      {
+        viewers: [target, other],
+        links: [link, { ...link, id: "also", target_viewer_id: other.id }],
+      },
+      {
+        viewers: [target],
+        links: [{ ...link, projection: { path: ["name"] } }],
+      },
+      { viewers: [{ ...target, title: "  " }], links: [link] },
+      { viewers: [target], links: [{ ...link, source_port_name: "other" }] },
+    ]) {
+      const state = artifactViewersFromPresentation({
+        ...candidate,
+        viewers: [CARD, ...candidate.viewers],
+        annotations: [],
+        bindings: [],
+        views: [VIEW],
+      });
+      expect(state.views).toEqual([VIEW]);
+      expect(
+        withoutViewerEdgesFromNodes(state, ["step"]).views[0]?.panes,
+      ).toEqual([VIEW.panes[0]]);
+    }
   });
 
   it("never saves a view pane for a card the presentation no longer has", () => {

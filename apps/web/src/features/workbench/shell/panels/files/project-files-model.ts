@@ -2,9 +2,8 @@ import type { InstanceStateName } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
 /**
- * Files › In this project (§9.1, §9.2), pure: the Project's files across every
- * Graph, grouped (lists, single files, then the ones on the canvas that no
- * step reads), each with one processed chip per step that reads it directly.
+ * Data › Project combines sources across the document with live output cards
+ * the author deliberately named. Other outputs stay with their steps.
  * Item-level "read" states are never inferred from progress: maps run with
  * concurrency, so only the step's own state and its failure detail count.
  */
@@ -35,6 +34,14 @@ export interface FilesCard {
   readonly isList: boolean;
 }
 
+/** Only cards with a live link to a step output can be named as results. */
+export interface OutputCard {
+  readonly cardId: string;
+  readonly nodeId: string;
+  readonly portTitle: string;
+  readonly title: string | null;
+}
+
 export interface FilesGraphInput {
   readonly id: string;
   readonly name: string;
@@ -42,6 +49,7 @@ export interface FilesGraphInput {
   readonly stepTitles: Readonly<Record<string, string>>;
   readonly origins: readonly FilesOrigin[];
   readonly cards: readonly FilesCard[];
+  readonly outputCards?: readonly OutputCard[];
   /** The steps' states by id; null while they load. */
   readonly states: Readonly<Record<string, FilesStepState>> | null;
   /** A working mapped step's items (the open Graph only). */
@@ -57,7 +65,8 @@ export interface FilesLibraryFacts {
   readonly byteSize: number | null;
 }
 
-export type FilesFilter = "all" | "notProcessed" | "failed" | "notUsed";
+export type FilesFilter =
+  "all" | "sources" | "results" | "notProcessed" | "failed" | "notUsed";
 
 export interface ProjectFilesInput {
   readonly graphs: readonly FilesGraphInput[];
@@ -115,10 +124,23 @@ export interface FilesSection {
   readonly graphName: string;
   /** The Graph on the canvas now. */
   readonly open: boolean;
+  readonly results: readonly ProjectResult[];
+  /** Choices for an explicit naming action, never counted as project data. */
+  readonly nameable: readonly ResultChoice[];
   readonly lists: readonly FileEntry[];
   readonly files: readonly FileEntry[];
   /** On the canvas, not used yet. */
   readonly unused: readonly FileEntry[];
+}
+
+export interface ResultChoice {
+  readonly cardId: string;
+  readonly origin: string;
+}
+
+export interface ProjectResult extends ResultChoice {
+  readonly name: string;
+  readonly producer: FileChip;
 }
 
 /** Where one artifact is used: a card, or a step's input with no card. */
@@ -131,7 +153,7 @@ export interface FileUse {
 export interface ProjectFilesModel {
   /** The open Graph first, then the others in Project order. */
   readonly sections: readonly FilesSection[];
-  /** Distinct files used in this Project ("In this project (14)"). */
+  /** Distinct source artifacts plus named live output cards. */
   readonly count: number;
   readonly usedArtifactIds: ReadonlySet<string>;
   /** Every place each artifact is used, the open Graph's first. */
@@ -331,7 +353,10 @@ function sortChips(chips: FileChip[]): FileChip[] {
 function matchesFilter(entry: FileEntry, filter: FilesFilter): boolean {
   switch (filter) {
     case "all":
+    case "sources":
       return true;
+    case "results":
+      return false;
     case "notProcessed":
       return entry.chips.some((chip) => chip.state === "notProcessed");
     case "failed":
@@ -400,7 +425,51 @@ function graphEntries(
   return entries;
 }
 
-/** The Files › In this project model (§9.1). */
+function projectResults(
+  graph: FilesGraphInput,
+  open: boolean,
+  filter: FilesFilter,
+  query: string,
+) {
+  const results: ProjectResult[] = [];
+  const nameable: ResultChoice[] = [];
+  const labels = new Map<string, number>();
+  let count = 0;
+  for (const card of graph.outputCards ?? []) {
+    const name = card.title?.trim();
+    if (name) count += 1;
+    const step = graph.stepTitles[card.nodeId] ?? t("runs.what.unknown");
+    const label = t("files.result.origin", { step, port: card.portTitle });
+    const index = (labels.get(label) ?? 0) + 1;
+    labels.set(label, index);
+    const origin =
+      index === 1 ? label : t("files.result.numbered", { label, index });
+    const cardId = card.cardId;
+    if (!name) {
+      if (open && !query && (filter === "all" || filter === "results")) {
+        nameable.push({ cardId, origin });
+      }
+      continue;
+    }
+    if (filter === "sources" || filter === "notUsed") continue;
+    if (
+      query &&
+      !name.toLocaleLowerCase().includes(query) &&
+      !origin.toLocaleLowerCase().includes(query)
+    )
+      continue;
+    const producer = fileChip(graph, card.nodeId);
+    if (
+      (filter === "failed" || filter === "notProcessed") &&
+      producer.state !== filter
+    )
+      continue;
+    results.push({ cardId, origin, name, producer });
+  }
+  return { results, nameable, count };
+}
+
+/** Project data is derived without loading the intermediate output payloads. */
 export function projectFilesModel(input: ProjectFilesInput): ProjectFilesModel {
   const filter = input.filter ?? "all";
   const query = (input.query ?? "").trim().toLocaleLowerCase();
@@ -411,7 +480,16 @@ export function projectFilesModel(input: ProjectFilesInput): ProjectFilesModel {
   const used = new Set<string>();
   const uses = new Map<string, FileUse[]>();
   const sections: FilesSection[] = [];
+  let resultCount = 0;
   for (const graph of ordered) {
+    const open = graph.id === input.openGraphId;
+    const { results, nameable, count } = projectResults(
+      graph,
+      open,
+      filter,
+      query,
+    );
+    resultCount += count;
     const entries = graphEntries(input, graph);
     for (const entry of entries) {
       for (const id of entry.artifactIds) {
@@ -433,7 +511,9 @@ export function projectFilesModel(input: ProjectFilesInput): ProjectFilesModel {
     sections.push({
       graphId: graph.id,
       graphName: graph.name,
-      open: graph.id === input.openGraphId,
+      open,
+      results,
+      nameable,
       lists: shown.filter(
         (entry) => entry.kind === "list" && entry.chips.length > 0,
       ),
@@ -443,12 +523,22 @@ export function projectFilesModel(input: ProjectFilesInput): ProjectFilesModel {
       unused: shown.filter((entry) => entry.chips.length === 0),
     });
   }
-  return { sections, count: used.size, usedArtifactIds: used, uses };
+  return {
+    sections,
+    count: used.size + resultCount,
+    usedArtifactIds: used,
+    uses,
+  };
 }
 
 /** Whether a section has any row to show. */
-export function sectionIsEmpty(section: FilesSection): boolean {
+export function sectionIsEmpty(
+  section: FilesSection,
+  canName = false,
+): boolean {
   return (
+    section.results.length === 0 &&
+    (!canName || section.nameable.length === 0) &&
     section.lists.length === 0 &&
     section.files.length === 0 &&
     section.unused.length === 0

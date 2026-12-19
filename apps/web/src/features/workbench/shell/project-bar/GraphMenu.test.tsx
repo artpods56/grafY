@@ -121,15 +121,32 @@ function hasItem(text: string): boolean {
 describe("GraphMenu", () => {
   it("names the open Graph on its trigger and lists every Graph as a radio", () => {
     mount();
-    expect(document.querySelector('[aria-label="Graph: Main"]')).not.toBeNull();
+    expect(
+      document.querySelector('[aria-label="Graph: Canvas"]'),
+    ).not.toBeNull();
     const radios = Array.from(
       document.querySelectorAll('[role="menuitemradio"]'),
     );
     expect(radios.map((radio) => radio.textContent)).toEqual([
-      "Main",
+      "Canvas",
       "Clean pages",
     ]);
     expect(radios[0]?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("keeps the active canvas graph in the breadcrumb and the main canvas available", () => {
+    const showGraphs = vi.fn();
+    mount({ activeName: "Map index", showGraphs });
+    expect(
+      document.querySelector('[aria-label="Graph: Map index"]')?.textContent,
+    ).toBe("Map index");
+    click(item("Show graphs on canvas"));
+    expect(showGraphs).toHaveBeenCalledOnce();
+    cleanup();
+    mount();
+    openRowActions("Main");
+    expect(hasItem("Delete graph…")).toBe(false);
+    expect(hasItem("Copy to callable subgraph")).toBe(true);
   });
 
   it("switches to another Graph", () => {
@@ -149,19 +166,25 @@ describe("GraphMenu", () => {
 
   it("adds, duplicates a row's Graph, and disables every Graph action without edit rights", () => {
     const fns = mount();
-    click(item("Add graph"));
+    click(item("New callable subgraph…"));
     expect(fns.addGraph).toHaveBeenCalledTimes(1);
     cleanup();
     const again = mount();
     openRowActions("Clean pages");
-    click(item("Duplicate graph"));
+    click(item("Copy to callable subgraph"));
     expect(again.duplicateGraph).toHaveBeenCalledWith("clean");
     expect(again.openGraph).not.toHaveBeenCalled();
     cleanup();
     mount({ canEdit: false });
-    expect(item("Add graph").getAttribute("aria-disabled")).toBe("true");
-    openRowActions("Main");
-    for (const label of ["Rename graph…", "Duplicate graph", "Delete graph…"]) {
+    expect(item("New callable subgraph…").getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    openRowActions("Clean pages");
+    for (const label of [
+      "Rename graph…",
+      "Copy to callable subgraph",
+      "Delete graph…",
+    ]) {
       expect(item(label).getAttribute("aria-disabled")).toBe("true");
     }
   });
