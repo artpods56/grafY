@@ -108,6 +108,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
+    ReviewEvidence,
 )
 from grafy_workbench.table.plugin import TABLES
 
@@ -356,18 +357,32 @@ async def test_apply_decisions_records_both_output_ports_and_dropped_rows() -> N
             {"record_key": "r3", "name": "C"},
         ],
     )
+    config = ApplyTableDecisionsConfig(key_column="record_key", drop_rejected=True)
+    evidence = ReviewEvidence(config, items)
     decisions = Table(
-        columns=[_col(DECISION_KEY_COL), _col(DECISION_STATUS_COL)],
+        columns=[
+            _col(DECISION_KEY_COL),
+            _col(DECISION_STATUS_COL),
+            _col("based_on_hash"),
+        ],
         rows=[
-            {DECISION_KEY_COL: "r1", DECISION_STATUS_COL: "approved"},
-            {DECISION_KEY_COL: "r2", DECISION_STATUS_COL: "rejected"},
+            {
+                DECISION_KEY_COL: "r1",
+                DECISION_STATUS_COL: "approved",
+                "based_on_hash": evidence.snapshot("r1"),
+            },
+            {
+                DECISION_KEY_COL: "r2",
+                DECISION_STATUS_COL: "rejected",
+                "based_on_hash": evidence.snapshot("r2"),
+            },
         ],
     )
 
     context = _ctx()
     result = await ApplyTableDecisionsNode().run(
         context,
-        ApplyTableDecisionsConfig(key_column="record_key", drop_rejected=True),
+        config,
         ApplyTableDecisionsInput(items=items, decisions=decisions),
     )
 
@@ -646,18 +661,6 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
         ),
         "seed-register",
     )
-    decisions = await harness.seed(
-        TABLE_DATA.key,
-        Table(
-            columns=[_col(DECISION_KEY_COL), _col(DECISION_STATUS_COL)],
-            rows=[
-                {DECISION_KEY_COL: "r1", DECISION_STATUS_COL: "approved"},
-                {DECISION_KEY_COL: "r2", DECISION_STATUS_COL: "rejected"},
-            ],
-        ),
-        "seed-decisions",
-    )
-
     match = await harness.run(
         MatchPlacesNode(),
         "match",
@@ -666,8 +669,40 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
     )
     matched_ref = _ref(match, "matched")
     alternatives_ref = _ref(match, "alternatives")
+    matched = await harness.values.resolve(matched_ref, WORKSPACE_ID)
+    assert isinstance(matched, Table)
+    evidence = ReviewEvidence(
+        ApplyTableDecisionsConfig(key_column="record_key"), matched
+    )
+    decisions = await harness.seed(
+        TABLE_DATA.key,
+        Table(
+            columns=[
+                _col(DECISION_KEY_COL),
+                _col(DECISION_STATUS_COL),
+                _col("based_on_hash"),
+            ],
+            rows=[
+                {
+                    DECISION_KEY_COL: "r1",
+                    DECISION_STATUS_COL: "approved",
+                    "based_on_hash": evidence.snapshot("r1"),
+                },
+                {
+                    DECISION_KEY_COL: "r2",
+                    DECISION_STATUS_COL: "rejected",
+                    "based_on_hash": evidence.snapshot("r2"),
+                },
+            ],
+        ),
+        "seed-decisions",
+    )
+
     alternatives = await harness.values.resolve(alternatives_ref, WORKSPACE_ID)
     assert isinstance(alternatives, Table)
+    choices = ReviewEvidence(
+        ApplyTableDecisionsConfig(key_column="reference_id"), matched, alternatives
+    )
     second = alternatives.rows[1]
     assert second["candidate_rank"] == 2
     choice = await harness.seed(
@@ -677,12 +712,18 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
                 _col(DECISION_KEY_COL),
                 _col(DECISION_STATUS_COL),
                 _col("picked_candidate"),
+                _col("picked_candidate_source"),
+                _col("based_on_hash"),
             ],
             rows=[
                 {
                     DECISION_KEY_COL: second["reference_id"],
                     DECISION_STATUS_COL: "picked",
-                    "picked_candidate": f"related:{second['candidate_id']}",
+                    "picked_candidate": second["candidate_id"],
+                    "picked_candidate_source": "related",
+                    "based_on_hash": choices.snapshot(
+                        str(second["reference_id"]), str(second["candidate_id"])
+                    ),
                 }
             ],
         ),

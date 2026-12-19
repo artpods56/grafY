@@ -12,11 +12,11 @@ from grafy_plugin_map_toponyms.place_matching import (
     MatchPlacesNode,
     MatchPlacesOutput,
 )
-from grafy_workbench.table.decision_snapshots import decision_snapshot_hash
 from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
+    ReviewEvidence,
 )
 
 
@@ -26,8 +26,8 @@ def _table(rows: list[dict[str, TableValue]]) -> Table:
 
 async def _match(change: str) -> MatchPlacesOutput:
     references: list[dict[str, TableValue]] = [
-        {"seat_name": "Маслаки", "label": "alpha"},
-        {"seat_name": "Корма", "label": "beta"},
+        {"seat_id": "a", "seat_name": "Маслаки", "label": "alpha"},
+        {"seat_id": "b", "seat_name": "Корма", "label": "beta"},
     ]
     candidates: list[dict[str, TableValue]] = [
         {"name": "Маслаки", "longitude": 30.25, "latitude": 54.1},
@@ -43,18 +43,34 @@ async def _match(change: str) -> MatchPlacesOutput:
         candidates[0]["name"] = "Маслакии"
     return await MatchPlacesNode().run(
         NodeExecutionContext(workspace_id=uuid4()),
-        MatchPlacesConfig(),
+        MatchPlacesConfig(reference_key_column="seat_id"),
         MatchPlacesInput(reference=_table(references), candidates=_table(candidates)),
     )
 
 
 async def test_user_defined_match_ids_stay_in_the_review_snapshot() -> None:
+    # This producer happens to use all the same IDs, including an integer
+    # business identifier. The schema alone cannot opt out of evidence.
     row = (await _match("none")).matched.rows[0]
-    original = {**row, "match_id": "gazetteer-17"}
-    changed = {**row, "match_id": "gazetteer-18"}
-    assert decision_snapshot_hash([original], "reference_id") != decision_snapshot_hash(
-        [changed], "reference_id"
+    original = _table([{**row, "match_id": 1}])
+    changed = _table([{**row, "match_id": 2}])
+    config = ApplyTableDecisionsConfig(key_column="reference_id")
+    saved = _table(
+        [
+            {
+                "record_key": "a",
+                "decision_status": "approved",
+                "based_on_hash": ReviewEvidence(config, original).snapshot("a"),
+            }
+        ]
     )
+    output = await ApplyTableDecisionsNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        config,
+        ApplyTableDecisionsInput(items=changed, decisions=saved),
+    )
+    assert output.resolved.rows[0]["decision_status"] == "stale"
+    assert output.decisions.rows == []
 
 
 @pytest.mark.parametrize(
@@ -63,7 +79,7 @@ async def test_user_defined_match_ids_stay_in_the_review_snapshot() -> None:
         ("none", "approved", 30.25),
         ("order", "approved", 30.25),
         ("longitude", "stale", 32.75),
-        ("label", "pending", 30.25),
+        ("label", "stale", 30.25),
         ("ocr", "stale", 30.25),
         ("manual pin", "manual_pin", 30.4),
     ],
@@ -71,7 +87,16 @@ async def test_user_defined_match_ids_stay_in_the_review_snapshot() -> None:
 async def test_review_survives_only_unchanged_evidence_or_an_independent_pin(
     change: str, expected_status: str, longitude: float
 ) -> None:
-    original = (await _match("none")).matched.rows[0]
+    first = await _match("none")
+    original = first.matched.rows[0]
+    config = ApplyTableDecisionsConfig(
+        key_column="reference_id",
+        lon_column="longitude",
+        lat_column="latitude",
+        ignored_item_columns=["match_id"],
+        ignored_candidate_columns=["match_id"],
+    )
+    evidence = ReviewEvidence(config, first.matched, first.alternatives)
     manual = change == "manual pin"
     saved = _table(
         [
@@ -80,7 +105,7 @@ async def test_review_survives_only_unchanged_evidence_or_an_independent_pin(
                 "decision_status": "manual_pin" if manual else "approved",
                 "decision_lon": 30.4 if manual else None,
                 "decision_lat": 54.0 if manual else None,
-                "based_on_hash": decision_snapshot_hash([original], "reference_id"),
+                "based_on_hash": evidence.snapshot("a"),
                 "decision_note": "Checked against sheet 336",
             }
         ]
@@ -89,9 +114,7 @@ async def test_review_survives_only_unchanged_evidence_or_an_independent_pin(
     fresh = await _match(change)
     result = await ApplyTableDecisionsNode().run(
         NodeExecutionContext(workspace_id=uuid4()),
-        ApplyTableDecisionsConfig(
-            key_column="reference_id", lon_column="longitude", lat_column="latitude"
-        ),
+        config,
         ApplyTableDecisionsInput(
             items=fresh.matched, candidates=fresh.alternatives, decisions=saved
         ),
@@ -106,11 +129,8 @@ async def test_review_survives_only_unchanged_evidence_or_an_independent_pin(
     assert row["longitude"] == longitude
     assert row["latitude"] == (54.0 if manual else 54.1)
     assert rows["Корма"]["decision_status"] == "pending"
-    if change == "label":
-        assert row["reference_id"] != original["reference_id"]
-        assert row["decision_note"] is None
-    else:
-        assert row["decision_note"] == "Checked against sheet 336"
+    assert row["reference_id"] == original["reference_id"] == "a"
+    assert row["decision_note"] == "Checked against sheet 336"
     if change == "ocr":
         assert row["ocr_name"] == "Маслакии"
     assert result.decisions.rows == (

@@ -1867,6 +1867,8 @@ export interface paths {
          *     changed evidence keeps its saved status and sets ``needs_review``. While its
          *     item exists it matches pending, never verified or rejected. Omit the
          *     status filter to inspect a decision whose item has disappeared.
+         *     For the returned input artifact IDs, evidence_hashes maps each live key
+         *     to its item hash and a hash per unique related candidate ID.
          */
         readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get"];
         readonly put?: never;
@@ -5982,6 +5984,8 @@ export interface components {
             };
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
@@ -5990,10 +5994,7 @@ export interface components {
          * @description One row of the wired ``decisions`` table, as the API reads it back.
          */
         readonly ReviewDecisionRecord: {
-            /**
-             * Based On Hash
-             * @default
-             */
+            /** Based On Hash */
             readonly based_on_hash: string;
             /**
              * Decided At
@@ -6022,18 +6023,30 @@ export interface components {
             readonly needs_review: boolean;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
         /** ReviewDecisionsResponse */
         readonly ReviewDecisionsResponse: {
+            /** Candidates Artifact Id */
+            readonly candidates_artifact_id: string | null;
             readonly counts: components["schemas"]["ReviewQueueCountsResponse"];
             /** Decisions */
             readonly decisions: readonly components["schemas"]["ReviewDecisionRecord"][];
             /** Decisions Artifact Id */
             readonly decisions_artifact_id: string | null;
+            /** Evidence Hashes */
+            readonly evidence_hashes: {
+                readonly [key: string]: components["schemas"]["ReviewEvidenceHashes"];
+            };
             /** Graph Id */
             readonly graph_id: string;
+            /** Item Keys */
+            readonly item_keys: readonly (string | null)[];
+            /** Items Artifact Id */
+            readonly items_artifact_id: string | null;
             /** Node Id */
             readonly node_id: string;
             /**
@@ -6041,6 +6054,18 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+        };
+        /**
+         * ReviewEvidenceHashes
+         * @description Use item for an item or group pick, related[candidate_id] for a related pick.
+         */
+        readonly ReviewEvidenceHashes: {
+            /** Item */
+            readonly item: string;
+            /** Related */
+            readonly related: {
+                readonly [key: string]: string;
+            };
         };
         /**
          * ReviewHandbackRequest
@@ -6081,6 +6106,8 @@ export interface components {
             readonly note?: string | null;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
@@ -6470,6 +6497,8 @@ export interface components {
         };
         /** SubmitReviewDecisionsResponse */
         readonly SubmitReviewDecisionsResponse: {
+            /** Collaboration Sequence */
+            readonly collaboration_sequence: number;
             /** Content Hash */
             readonly content_hash: string;
             /** Decisions */
@@ -6479,6 +6508,11 @@ export interface components {
              * Format: uuid
              */
             readonly decisions_artifact_id: string;
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
         };
         /** TableCellPreviewResponse */
         readonly TableCellPreviewResponse: {

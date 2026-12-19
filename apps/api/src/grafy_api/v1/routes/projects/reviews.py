@@ -188,6 +188,8 @@ async def list_review_decisions(
     changed evidence keeps its saved status and sets ``needs_review``. While its
     item exists it matches pending, never verified or rejected. Omit the
     status filter to inspect a decision whose item has disappeared.
+    For the returned input artifact IDs, evidence_hashes maps each live key
+    to its item hash and a hash per unique related candidate ID.
     """
 
     del artifacts_access
@@ -317,6 +319,7 @@ async def handback_review_decision(
     artifacts_access: ArtifactsAccess,
     edit_access: EditAccess,
     collaboration: CollaborationDependency,
+    runs: RunServiceDependency,
     service: ReviewServiceDependency,
     uow_factory: IdentityUnitOfWorkFactoryDependency,
 ) -> ReviewHandbackResponse:
@@ -333,6 +336,7 @@ async def handback_review_decision(
     try:
         written = await service.handback(
             collaboration=collaboration,
+            runs=runs,
             workspace_id=access.workspace_id,
             project_id=project_id,
             actor=access.actor,

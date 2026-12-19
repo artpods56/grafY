@@ -312,13 +312,14 @@ class CollaborationService:
         observed_sequence: int,
         observed_room_epoch: UUID,
         commands: Sequence[ProjectCommand],
+        require_exact_sequence: bool = False,
     ) -> CommandSubmission:
         """Accept one ordered batch against the head, or reject the whole of it.
 
         The batch is signed over its commands, the sequence the client read and the
         room epoch it read. A repeat of that promise replays the receipt; a different
-        promise under the same id is refused. A batch whose first command the head has
-        already moved past is refused as a head conflict, so the client reloads.
+        promise under the same id is refused. Callers deriving a command from
+        other graph state can require the exact head they observed.
         """
 
         if not commands:
@@ -416,7 +417,7 @@ class CollaborationService:
                     expected_sequence=observed_sequence,
                 )
             if head.collaboration_sequence > observed_sequence and (
-                command_requires_exact_sequence(batch)
+                require_exact_sequence or command_requires_exact_sequence(batch)
             ):
                 raise await self._head_moved(
                     uow,

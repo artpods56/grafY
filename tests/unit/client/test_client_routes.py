@@ -213,6 +213,7 @@ def _review_record_payload(
         "record_key": record_key,
         "decision_status": status,
         "picked_candidate": "c2",
+        "picked_candidate_source": "related",
         "decision_lon": None,
         "decision_lat": None,
         "decision_note": "north bank",
@@ -271,6 +272,12 @@ def _decisions_payload(record_key: str = "site-1") -> dict[str, Any]:
         "graph_id": "main",
         "node_id": "lookup",
         "decisions_artifact_id": str(ARTIFACT_ID),
+        "items_artifact_id": str(ARTIFACT_ID),
+        "candidates_artifact_id": str(ROOM_EPOCH),
+        "item_keys": [record_key],
+        "evidence_hashes": {
+            record_key: {"item": "b" * 64, "related": {"c2": "a" * 64}}
+        },
         "counts": REVIEW_COUNTS,
         "decisions": [_review_record_payload(record_key=record_key)],
     }
@@ -1010,6 +1017,9 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         response_json=_decisions_payload(),
         assert_result=lambda r: (
             assert_eq(r.decisions_artifact_id, ARTIFACT_ID),
+            assert_eq(r.item_keys, ("site-1",)),
+            assert_eq(r.evidence_hashes["site-1"].related["c2"], "a" * 64),
+            assert_eq(r.decisions[0].picked_candidate_source, "related"),
             assert_eq(r.counts.total, 7),
             assert_eq(r.counts.proposed, 1),
             assert_eq(r.decisions[0].decision_status, "proposed"),
@@ -1031,6 +1041,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
                 ReviewProposalItem(
                     record_key="site-1",
                     picked_candidate="c2",
+                    picked_candidate_source="related",
                     note="north bank",
                     based_on_hash="a" * 64,
                     evidence=ProposalEvidence(
@@ -1055,6 +1066,7 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
                 {
                     "record_key": "site-1",
                     "picked_candidate": "c2",
+                    "picked_candidate_source": "related",
                     "note": "north bank",
                     "field_overrides": {},
                     "based_on_hash": "a" * 64,

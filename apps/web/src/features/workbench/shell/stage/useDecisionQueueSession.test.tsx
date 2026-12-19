@@ -246,6 +246,8 @@ describe("useDecisionQueueSession", () => {
     return {
       decisions_artifact_id: id,
       content_hash: "server-content",
+      collaboration_sequence: 1,
+      room_epoch: "epoch",
       decisions: Object.values(records).map((record) => ({
         record_key: record.key,
         decision_status: record.status,

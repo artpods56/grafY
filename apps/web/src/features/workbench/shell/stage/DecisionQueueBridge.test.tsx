@@ -499,6 +499,8 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     api.submitReviewDecisions.mockResolvedValueOnce({
       decisions_artifact_id: "accepted",
       content_hash: "server",
+      collaboration_sequence: 1,
+      room_epoch: "epoch",
       decisions: [
         {
           record_key: "a",

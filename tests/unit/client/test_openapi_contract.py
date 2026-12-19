@@ -28,7 +28,9 @@ from grafy_client import (
     GeoFeatureMatch,
     GeoRender,
     ImageInfo,
+    ReviewDecisionRecord,
     ReviewDecisionsResponse,
+    ReviewEvidenceHashes,
     ReviewHandbackResponse,
     ReviewProposalItem,
     SourceInfo,
@@ -645,6 +647,8 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (TableCellValue, "TableCellResponse", frozenset()),
         (ImageInfo, "ImageInfoResponse", frozenset({"bounds_wgs84"})),
         (ViewSession, "ViewSessionResponse", frozenset()),
+        (ReviewDecisionRecord, "ReviewDecisionRecord", frozenset()),
+        (ReviewEvidenceHashes, "ReviewEvidenceHashes", frozenset()),
         (ReviewDecisionsResponse, "ReviewDecisionsResponse", frozenset()),
         (ReviewProposalItem, "ReviewProposalItem", frozenset()),
         (

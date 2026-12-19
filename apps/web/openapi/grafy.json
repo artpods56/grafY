@@ -9697,7 +9697,7 @@
         "description": "Only fields owned by the reviewer. Provenance stays on the server.",
         "properties": {
           "based_on_hash": {
-            "maxLength": 128,
+            "pattern": "^[a-f0-9]{64}$",
             "title": "Based On Hash",
             "type": "string"
           },
@@ -9760,6 +9760,21 @@
             ],
             "title": "Picked Candidate"
           },
+          "picked_candidate_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "group",
+                  "related"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate Source"
+          },
           "record_key": {
             "maxLength": 255,
             "minLength": 1,
@@ -9780,7 +9795,7 @@
         "description": "One row of the wired ``decisions`` table, as the API reads it back.",
         "properties": {
           "based_on_hash": {
-            "default": "",
+            "pattern": "^[a-f0-9]{64}$",
             "title": "Based On Hash",
             "type": "string"
           },
@@ -9869,6 +9884,8 @@
           "picked_candidate": {
             "anyOf": [
               {
+                "maxLength": 255,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -9877,6 +9894,21 @@
             ],
             "title": "Picked Candidate"
           },
+          "picked_candidate_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "group",
+                  "related"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate Source"
+          },
           "record_key": {
             "title": "Record Key",
             "type": "string"
@@ -9884,7 +9916,8 @@
         },
         "required": [
           "record_key",
-          "decision_status"
+          "decision_status",
+          "based_on_hash"
         ],
         "title": "ReviewDecisionRecord",
         "type": "object"
@@ -9892,6 +9925,18 @@
       "ReviewDecisionsResponse": {
         "additionalProperties": false,
         "properties": {
+          "candidates_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidates Artifact Id"
+          },
           "counts": {
             "$ref": "#/components/schemas/ReviewQueueCountsResponse"
           },
@@ -9914,9 +9959,42 @@
             ],
             "title": "Decisions Artifact Id"
           },
+          "evidence_hashes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviewEvidenceHashes"
+            },
+            "title": "Evidence Hashes",
+            "type": "object"
+          },
           "graph_id": {
             "title": "Graph Id",
             "type": "string"
+          },
+          "item_keys": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Item Keys",
+            "type": "array"
+          },
+          "items_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items Artifact Id"
           },
           "node_id": {
             "title": "Node Id",
@@ -9929,6 +10007,10 @@
           }
         },
         "required": [
+          "item_keys",
+          "items_artifact_id",
+          "candidates_artifact_id",
+          "evidence_hashes",
           "project_id",
           "graph_id",
           "node_id",
@@ -9937,6 +10019,31 @@
           "decisions"
         ],
         "title": "ReviewDecisionsResponse",
+        "type": "object"
+      },
+      "ReviewEvidenceHashes": {
+        "additionalProperties": false,
+        "description": "Use item for an item or group pick, related[candidate_id] for a related pick.",
+        "properties": {
+          "item": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Item",
+            "type": "string"
+          },
+          "related": {
+            "additionalProperties": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "title": "Related",
+            "type": "object"
+          }
+        },
+        "required": [
+          "item",
+          "related"
+        ],
+        "title": "ReviewEvidenceHashes",
         "type": "object"
       },
       "ReviewHandbackRequest": {
@@ -9993,7 +10100,7 @@
           "based_on_hash": {
             "anyOf": [
               {
-                "maxLength": 128,
+                "pattern": "^[a-f0-9]{64}$",
                 "type": "string"
               },
               {
@@ -10069,6 +10176,7 @@
             "anyOf": [
               {
                 "maxLength": 255,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -10076,6 +10184,21 @@
               }
             ],
             "title": "Picked Candidate"
+          },
+          "picked_candidate_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "group",
+                  "related"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate Source"
           },
           "record_key": {
             "maxLength": 255,
@@ -11088,6 +11211,10 @@
       "SubmitReviewDecisionsResponse": {
         "additionalProperties": false,
         "properties": {
+          "collaboration_sequence": {
+            "title": "Collaboration Sequence",
+            "type": "integer"
+          },
           "content_hash": {
             "title": "Content Hash",
             "type": "string"
@@ -11103,9 +11230,16 @@
             "format": "uuid",
             "title": "Decisions Artifact Id",
             "type": "string"
+          },
+          "room_epoch": {
+            "format": "uuid",
+            "title": "Room Epoch",
+            "type": "string"
           }
         },
         "required": [
+          "collaboration_sequence",
+          "room_epoch",
           "decisions_artifact_id",
           "content_hash",
           "decisions"
@@ -22085,7 +22219,7 @@
     },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions": {
       "get": {
-        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` and ``record_key``. A human decision with\nchanged evidence keeps its saved status and sets ``needs_review``. While its\nitem exists it matches pending, never verified or rejected. Omit the\nstatus filter to inspect a decision whose item has disappeared.",
+        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` and ``record_key``. A human decision with\nchanged evidence keeps its saved status and sets ``needs_review``. While its\nitem exists it matches pending, never verified or rejected. Omit the\nstatus filter to inspect a decision whose item has disappeared.\nFor the returned input artifact IDs, evidence_hashes maps each live key\nto its item hash and a hash per unique related candidate ID.",
         "operationId": "list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get",
         "parameters": [
           {

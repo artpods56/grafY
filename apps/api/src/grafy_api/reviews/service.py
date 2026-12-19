@@ -8,9 +8,7 @@ Three rules hold here:
 
 * **The decisions table is an immutable artifact chain.** Every write appends a
   new ``table.data@1`` artifact (derived from the previous one) and points the
-  node's ``decisions`` input origin at it, exactly the command shape
-  ``buildDecisionOriginCommands`` produces on the web client. Nothing mutates a
-  stored artifact in place.
+  node's ``decisions`` input origin at it. Nothing mutates a stored artifact.
 * **Human authority is absolute.** A record key that already carries a human
   decision (``approved``, ``picked``, ``manual_pin``, ``edited``,
   ``rejected``) refuses a proposal with a conflict until it is handed back.
@@ -31,10 +29,10 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, Protocol, cast
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from grafy_core.artifacts import ArtifactRef, JsonObject
 from grafy_core.application.collaboration import CollaborationService, CommandSubmission
@@ -57,7 +55,11 @@ from grafy_core.domain.graph_documents import (
     GraphOrigin,
     GraphPresentationView,
 )
-from grafy_core.domain.identity import ActorContext, WorkspaceAccess, WorkspaceCapability
+from grafy_core.domain.identity import (
+    ActorContext,
+    WorkspaceAccess,
+    WorkspaceCapability,
+)
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 from grafy_core.kernel.results import StoredResult
@@ -67,19 +69,15 @@ from grafy_core.runtime.table_storage import load_table_artifact
 from grafy_core.table_contracts import (
     TABLE_DATA,
     Table,
-    TableColumnLookupError,
     TableValue,
     TableValueType,
-    resolve_table_column,
 )
-from grafy_workbench.table.decision_snapshots import (
-    compute_row_snapshot_hash,
-    decision_snapshot_hash,
-)
+from grafy_workbench.table.decision_snapshots import record_key as item_record_key
 from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     decision_needs_review,
-    selected_candidate_indices,
+    ReviewEvidence,
+    DECISION_CANDIDATE_SOURCE_COL,
     DECISION_AT_COL,
     DECISION_BASED_ON_COL,
     DECISION_BY_COL,
@@ -98,9 +96,8 @@ from grafy_api.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.realtime.view_sessions import SessionMissing, ViewInspection
 from grafy_api.reviews.models import (
-    DECISION_STATUSES,
+    ReviewEvidenceHashes,
     InspectionContext,
-    ProposalEvidence,
     ProposeReviewDecisionsRequest,
     ProposeReviewDecisionsResponse,
     ReviewDecisionChange,
@@ -124,7 +121,6 @@ HUMAN_DECISION_STATUSES = frozenset(
 )
 #: Statuses that count as verified in the queue and in the gold table.
 VERIFIED_DECISION_STATUSES = frozenset({"approved", "picked", "manual_pin", "edited"})
-_DECISION_STATUS_SET = frozenset(DECISION_STATUSES)
 
 #: Bounded retry on a moved head or a lost origin race, like the MCP view writes.
 _WRITE_ATTEMPTS = 4
@@ -133,12 +129,11 @@ _WRITE_ATTEMPTS = 4
 #: re-reading the head turns them into the other command shape and a retry.
 _RETRYABLE_COMMAND_CODES = frozenset({"field_conflict", "duplicate_origin"})
 
-#: The twelve columns of a wired decisions table; the first ten match the web
-#: client's fixed columns, evidence and inspection context are the agent's.
 DECISIONS_TABLE_COLUMNS: tuple[tuple[str, str, TableValueType], ...] = (
     (DECISION_KEY_COL, "Record key", TableValueType.TEXT),
     (DECISION_STATUS_COL, "Decision status", TableValueType.TEXT),
     (DECISION_CANDIDATE_COL, "Picked candidate", TableValueType.TEXT),
+    (DECISION_CANDIDATE_SOURCE_COL, "Picked candidate source", TableValueType.TEXT),
     (DECISION_LON_COL, "Decision longitude", TableValueType.NUMBER),
     (DECISION_LAT_COL, "Decision latitude", TableValueType.NUMBER),
     (DECISION_NOTE_COL, "Decision note", TableValueType.TEXT),
@@ -243,29 +238,6 @@ def _canonicalize(value: Any) -> Any:
     return None
 
 
-def _record_key(value: TableValue) -> str | None:
-    """The same key normalization ``table.apply_decisions@1`` applies."""
-    if value is None:
-        return None
-    if isinstance(value, str):
-        if value.strip() == "":
-            return None
-        return value
-    if isinstance(value, bool):
-        return str(value).lower()
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            return None
-        return str(int(value)) if value.is_integer() else str(value)
-    return None
-
-
-def _text_or_none(value: TableValue) -> str | None:
-    return value if isinstance(value, str) else None
-
-
 def _number_or_none(value: TableValue) -> float | None:
     if isinstance(value, bool):
         return None
@@ -278,62 +250,6 @@ def _number_or_none(value: TableValue) -> float | None:
             return None
         return parsed if math.isfinite(parsed) else None
     return None
-
-
-def _overrides_from(value: TableValue) -> dict[str, Any]:
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return {}
-    if not isinstance(value, dict):
-        return {}
-    typed = cast("dict[str, Any]", value)
-    return {key: item for key, item in typed.items()}
-
-
-_ModelT = TypeVar("_ModelT", bound=BaseModel)
-
-
-def _model_or_none(model: type[_ModelT], value: TableValue) -> _ModelT | None:
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return None
-    if not isinstance(value, dict):
-        return None
-    try:
-        return model.model_validate(value)
-    except ValidationError:
-        return None
-
-
-def _record_from_row(row: Mapping[str, TableValue]) -> ReviewDecisionRecord | None:
-    key = _text_or_none(row.get(DECISION_KEY_COL))
-    if key is None:
-        return None
-    status = _text_or_none(row.get(DECISION_STATUS_COL))
-    if status is None or status not in _DECISION_STATUS_SET:
-        return None
-    evidence = _model_or_none(ProposalEvidence, row.get(DECISION_EVIDENCE_COL))
-    context = _model_or_none(InspectionContext, row.get(DECISION_CONTEXT_COL))
-    based_on = _text_or_none(row.get(DECISION_BASED_ON_COL))
-    decided_at = _text_or_none(row.get(DECISION_AT_COL))
-    return ReviewDecisionRecord(
-        record_key=key,
-        decision_status=status,
-        picked_candidate=_text_or_none(row.get(DECISION_CANDIDATE_COL)),
-        decision_lon=_number_or_none(row.get(DECISION_LON_COL)),
-        decision_lat=_number_or_none(row.get(DECISION_LAT_COL)),
-        decision_note=_text_or_none(row.get(DECISION_NOTE_COL)),
-        field_overrides=_overrides_from(row.get(DECISION_PATCH_COL)),
-        based_on_hash=based_on if based_on is not None else "",
-        decided_by=_text_or_none(row.get(DECISION_BY_COL)),
-        decided_at=decided_at if decided_at is not None else "",
-        evidence=evidence,
-        inspection_context=context,
-    )
 
 
 def _decisions_origin(graph: GraphDefinition, node_id: str) -> GraphOrigin | None:
@@ -373,14 +289,14 @@ def _records_for_merge(table: Table) -> dict[str, ReviewDecisionRecord]:
 
     columns = {column.id for column in table.columns}
     fixed = {column for column, _, _ in DECISIONS_TABLE_COLUMNS}
-    if not {DECISION_KEY_COL, DECISION_STATUS_COL} <= columns <= fixed:
+    if (
+        not {DECISION_KEY_COL, DECISION_STATUS_COL, DECISION_BASED_ON_COL}
+        <= columns
+        <= fixed
+    ):
         raise ReviewConflictError(
             "The existing decisions table has an unsupported schema"
         )
-    if table.rows and DECISION_BASED_ON_COL not in columns:
-        # Hand-authored tables without a snapshot column have different
-        # legacy semantics. Adding blank hashes would invalidate every row.
-        raise ReviewConflictError("The existing table has no review snapshots")
     records: dict[str, ReviewDecisionRecord] = {}
     for row in table.rows:
         values = dict(row)
@@ -393,9 +309,8 @@ def _records_for_merge(table: Table) -> dict[str, ReviewDecisionRecord]:
                 cell = row.get(column)
                 if isinstance(cell, str):
                     values[column] = json.loads(cell)
-            for column in (DECISION_AT_COL, DECISION_BASED_ON_COL):
-                if values.get(column) is None:
-                    values[column] = ""
+            if values.get(DECISION_AT_COL) is None:
+                values[DECISION_AT_COL] = ""
             if values.get(DECISION_PATCH_COL) is None:
                 values[DECISION_PATCH_COL] = {}
             record = ReviewDecisionRecord.model_validate(values)
@@ -409,15 +324,40 @@ def _records_for_merge(table: Table) -> dict[str, ReviewDecisionRecord]:
     return records
 
 
-def _decision_rows(
-    items: Table, key_column: str, keys: set[str]
-) -> dict[str, list[dict[str, TableValue]]]:
-    groups: dict[str, list[dict[str, TableValue]]] = {}
-    for row in items.rows:
-        key = _record_key(row.get(key_column))
-        if key is not None and key in keys:
-            groups.setdefault(key, []).append(row)
-    return groups
+@dataclass(frozen=True)
+class _ReviewInputs:
+    items_id: UUID | None
+    candidates_id: UUID | None
+    items: Table | None
+    evidence: ReviewEvidence | None
+
+    def require_evidence(self) -> ReviewEvidence:
+        if self.evidence is None:
+            raise ReviewConflictError("Cannot read the current review inputs")
+        return self.evidence
+
+
+def _current_hash(
+    evidence: ReviewEvidence, change: ReviewDecisionChange | ReviewProposalItem
+) -> str:
+    key = change.record_key
+    if key not in evidence.groups:
+        raise ReviewInvalidError("Every decision must refer to a current item")
+    try:
+        evidence.validate_overrides(change.field_overrides)
+    except UserFacingNodeError as exc:
+        raise ReviewInvalidError(str(exc)) from exc
+    picked = change.picked_candidate
+    if change.picked_candidate_source == "related":
+        try:
+            return evidence.snapshot(key, picked)
+        except UserFacingNodeError as exc:
+            raise ReviewConflictError(
+                "The chosen candidate is missing or ambiguous"
+            ) from exc
+    if picked is not None and evidence.group_index(key, picked) is None:
+        raise ReviewInvalidError("The chosen candidate is not unique in this item")
+    return evidence.snapshot(key)
 
 
 def _note_only(previous: ReviewDecisionRecord, change: ReviewDecisionChange) -> bool:
@@ -426,7 +366,7 @@ def _note_only(previous: ReviewDecisionRecord, change: ReviewDecisionChange) -> 
     if previous.decision_note == change.decision_note:
         return False
     # Compare canonical JSON so Python's True == 1 cannot hide a cell edit.
-    fields = set(ReviewDecisionChange.model_fields) - {"decision_note"}
+    fields = set(ReviewDecisionChange.model_fields) - {"decision_note", "based_on_hash"}
     return json.dumps(_canonicalize(previous.model_dump(include=fields))) == json.dumps(
         _canonicalize(change.model_dump(include=fields))
     )
@@ -435,28 +375,15 @@ def _note_only(previous: ReviewDecisionRecord, change: ReviewDecisionChange) -> 
 def _validate_human_changes(
     changes: list[ReviewDecisionChange],
     items: Table,
-    key_column: str,
-    groups: dict[str, list[dict[str, TableValue]]],
-    node: GraphNode,
+    evidence: ReviewEvidence,
 ) -> None:
-    if not changes:
-        return
-
-    def resolve(column: str | None) -> str | None:
-        return resolve_table_column(items.columns, column) if column else None
-
-    try:
-        config = ApplyTableDecisionsConfig.model_validate(node.config_dict())
-        source = resolve(config.candidate_source_column)
-        lon = resolve(config.lon_column)
-        lat = resolve(config.lat_column)
-    except (ValidationError, TableColumnLookupError) as exc:
-        raise ReviewConflictError("The review columns have changed") from exc
+    lon = evidence.lon_column
+    lat = evidence.lat_column
     reserved = {column for column, _, _ in DECISIONS_TABLE_COLUMNS}
     editable = {
         column.id: column
         for column in items.columns
-        if column.id != key_column and column.id not in reserved
+        if column.id != evidence.key_column and column.id not in reserved
     }
     for change in changes:
         status = change.decision_status
@@ -481,18 +408,10 @@ def _validate_human_changes(
         picked = change.picked_candidate
         if status == "picked" and not picked:
             raise ReviewInvalidError("A picked decision requires a candidate")
-        if picked is not None and not picked.startswith("related:"):
-            rows = groups[change.record_key]
-            choices = [
-                (_record_key(row.get(source)) if source else None) or f"row-{i}"
-                for i, row in enumerate(rows)
-            ]
-            if (config.mode != "candidate_groups" and len(rows) < 2) or choices.count(
-                picked
-            ) != 1:
-                raise ReviewInvalidError(
-                    "The chosen candidate is not unique in this item"
-                )
+        if _current_hash(evidence, change) != change.based_on_hash:
+            raise ReviewConflictError(
+                "The source changed. Review the current item and retry."
+            )
         overrides = change.field_overrides
         if not overrides.keys() <= editable.keys():
             raise ReviewInvalidError("Only editable item columns may be corrected")
@@ -584,25 +503,33 @@ class ReviewService:
         del head
         origin = _decisions_origin(graph, node_id)
         artifact_id, records = await self._load_decisions(workspace_id, origin)
-        items = await self._input_table(
+        inputs = await self._review_inputs(
             runs=runs,
             workspace_id=workspace_id,
             project_id=project_id,
             graph=graph,
             node=node,
         )
-        key_column = self._items_key_column(items, node)
-        records = await self._mark_stale(
-            records,
-            items,
-            key_column,
-            runs=runs,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph=graph,
-            node=node,
-        )
-        queue_statuses = _queue_statuses(records, items, key_column)
+        evidence = inputs.evidence
+        records = _mark_stale(records, evidence)
+        queue_statuses = _queue_statuses(records, evidence)
+        hashes: dict[str, ReviewEvidenceHashes] = {}
+        item_keys: tuple[str | None, ...] = ()
+        if evidence is not None and inputs.items is not None:
+            item_keys = tuple(
+                item_record_key(row.get(evidence.key_column))
+                for row in inputs.items.rows
+            )
+            for key in evidence.groups:
+                if record_key is not None and key != record_key:
+                    continue
+                hashes[key] = ReviewEvidenceHashes(
+                    item=evidence.snapshot(key),
+                    related={
+                        candidate: evidence.snapshot(key, candidate)
+                        for candidate in evidence.related.get(key, {})
+                    },
+                )
         counts = self._counts(queue_statuses)
         decisions: list[ReviewDecisionRecord] = []
         for key, record in records.items():
@@ -616,6 +543,10 @@ class ReviewService:
             if status is None or _matches_status_filter(queue_status, status):
                 decisions.append(record)
         return ReviewDecisionsResponse(
+            items_artifact_id=inputs.items_id,
+            candidates_artifact_id=inputs.candidates_id,
+            evidence_hashes=hashes,
+            item_keys=item_keys,
             project_id=project_id,
             graph_id=graph_id,
             node_id=node_id,
@@ -666,30 +597,19 @@ class ReviewService:
                 "The decisions changed. Read the current table and retry."
             )
 
-        async def read_port(port: str) -> Table:
-            table = await self._input_table(
-                runs=runs,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph=graph,
-                node=node,
-                port=port,
-            )
-            if table is None:
-                raise ReviewConflictError(f"Cannot read the current {port} table")
-            return table
-
-        # A missing or unreadable prior artifact must never become an empty table.
-        records = (
-            _records_for_merge(await read_port(DECISIONS_PORT)) if prior_id else {}
+        _, records = await self._load_decisions(
+            workspace_id, _decisions_origin(graph, node_id)
         )
-        items = await read_port(ITEMS_PORT)
-        key_column = self._items_key_column(items, node)
-        if key_column is None:
-            raise ReviewConflictError("The current items table has no review key")
-        groups = _decision_rows(items, key_column, set(keys))
-        if len(groups) != len(keys):
-            raise ReviewInvalidError("Every decision must refer to a current item")
+        inputs = await self._review_inputs(
+            runs=runs,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph=graph,
+            node=node,
+        )
+        evidence = inputs.require_evidence()
+        if inputs.items is None:
+            raise ReviewConflictError("Cannot read the current items table")
         for key in request.reset_keys:
             if records.pop(key, None) is None:
                 raise ReviewInvalidError("Only a saved decision can be reset")
@@ -699,8 +619,6 @@ class ReviewService:
         for change in request.changes:
             previous = records.get(change.record_key)
             if previous is not None and _note_only(previous, change):
-                # The note is about the original evidence, including a blank
-                # legacy snapshot or a related row that no longer exists.
                 record = previous.model_copy(
                     update={
                         "decision_note": change.decision_note,
@@ -721,41 +639,8 @@ class ReviewService:
                 )
             records[change.record_key] = record
 
-        _validate_human_changes(confirmations, items, key_column, groups, node)
-        related = await self._selected_related_rows(
-            records,
-            runs=runs,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph=graph,
-            node=node,
-        )
-        for change in confirmations:
-            key = change.record_key
-            candidate = related.get(key)
-            if (change.picked_candidate or "").startswith(
-                "related:"
-            ) and candidate is None:
-                raise ReviewConflictError(
-                    "The chosen candidate is missing or ambiguous"
-                )
-            expected = decision_snapshot_hash(groups[key], key_column, candidate)
-            if expected != change.based_on_hash:
-                raise ReviewConflictError(
-                    "The source changed. Review the current item and retry."
-                )
-
-        presented = await self._mark_stale(
-            records,
-            items,
-            key_column,
-            runs=runs,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph=graph,
-            node=node,
-            related=related,
-        )
+        _validate_human_changes(confirmations, inputs.items, evidence)
+        presented = _mark_stale(records, evidence)
         artifact = await self._write_decisions_table(
             workspace_id=workspace_id,
             actor=actor,
@@ -786,6 +671,8 @@ class ReviewService:
             raise ReviewNotFoundError("Project not found") from exc
         return AcceptedReviewWrite(
             response=SubmitReviewDecisionsResponse(
+                collaboration_sequence=submission.head.collaboration_sequence,
+                room_epoch=submission.head.room_epoch,
                 decisions_artifact_id=artifact.id,
                 content_hash=artifact.sha256 or "",
                 decisions=tuple(presented[key] for key in sorted(presented)),
@@ -816,33 +703,6 @@ class ReviewService:
                 )
             seen.add(item.record_key)
 
-        head, graph, node = await self._review_node(
-            collaboration,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            actor=actor,
-            graph_id=graph_id,
-            node_id=node_id,
-        )
-        captured = await self._capture_inspection(
-            hub=hub,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            actor=actor,
-            graph=graph,
-            graph_id=graph_id,
-            session_id=request.session_id,
-        )
-        del head
-        items = await self._input_table(
-            runs=runs,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph=graph,
-            node=node,
-        )
-        key_column = self._items_key_column(items, node)
-
         last_error: ReviewConflictError | None = None
         for attempt in range(_WRITE_ATTEMPTS):
             head, graph, node = await self._review_node(
@@ -853,17 +713,38 @@ class ReviewService:
                 graph_id=graph_id,
                 node_id=node_id,
             )
+            _writable_decisions_id(graph, node)
             origin = _decisions_origin(graph, node_id)
-            prior_artifact_id, records = await self._load_decisions(workspace_id, origin)
+            prior_artifact_id, records = await self._load_decisions(
+                workspace_id, origin
+            )
             _guard_human_decisions(records, request.proposals)
+            inputs = await self._review_inputs(
+                runs=runs,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph=graph,
+                node=node,
+            )
+            evidence = inputs.require_evidence()
+            captured = await self._capture_inspection(
+                hub=hub,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                actor=actor,
+                graph=graph,
+                graph_id=graph_id,
+                session_id=request.session_id,
+            )
             merged = self._merged_proposals(
                 records,
                 request.proposals,
-                items=items,
-                key_column=key_column,
+                evidence=evidence,
                 captured=captured,
                 decided_by=decided_by,
             )
+            presented = _mark_stale(merged, evidence)
+            counts = self._counts(_queue_statuses(presented, evidence))
             artifact = await self._write_decisions_table(
                 workspace_id=workspace_id,
                 actor=actor,
@@ -881,6 +762,7 @@ class ReviewService:
                     observed_sequence=head.collaboration_sequence,
                     observed_room_epoch=head.room_epoch,
                     commands=[command],
+                    require_exact_sequence=True,
                 )
             except CollaborationHeadConflictError as exc:
                 last_error = ReviewConflictError(
@@ -900,17 +782,6 @@ class ReviewService:
                 if attempt + 1 >= _WRITE_ATTEMPTS:
                     raise last_error from exc
                 continue
-            presented = await self._mark_stale(
-                merged,
-                items,
-                key_column,
-                runs=runs,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph=graph,
-                node=node,
-            )
-            counts = self._counts(_queue_statuses(presented, items, key_column))
             return AcceptedReviewWrite(
                 response=ProposeReviewDecisionsResponse(
                     decisions_artifact_id=artifact.id,
@@ -926,6 +797,7 @@ class ReviewService:
     async def handback(
         self,
         *,
+        runs: RunResults,
         collaboration: CollaborationService,
         workspace_id: UUID,
         project_id: UUID,
@@ -946,24 +818,36 @@ class ReviewService:
                 graph_id=graph_id,
                 node_id=node_id,
             )
-            del node
+            _writable_decisions_id(graph, node)
             origin = _decisions_origin(graph, node_id)
-            prior_artifact_id, records = await self._load_decisions(workspace_id, origin)
+            prior_artifact_id, records = await self._load_decisions(
+                workspace_id, origin
+            )
             existing = records.get(record_key)
             now = datetime.now(UTC).isoformat()
-            transitioned = ReviewDecisionRecord(
-                record_key=record_key,
-                decision_status="handback",
-                picked_candidate=existing.picked_candidate if existing else None,
-                decision_lon=existing.decision_lon if existing else None,
-                decision_lat=existing.decision_lat if existing else None,
-                decision_note=note,
-                field_overrides=dict(existing.field_overrides) if existing else {},
-                based_on_hash=existing.based_on_hash if existing else "",
-                decided_by=decided_by,
-                decided_at=now,
-                evidence=existing.evidence if existing else None,
-                inspection_context=existing.inspection_context if existing else None,
+            if existing is None:
+                inputs = await self._review_inputs(
+                    runs=runs,
+                    workspace_id=workspace_id,
+                    project_id=project_id,
+                    graph=graph,
+                    node=node,
+                )
+                evidence = inputs.require_evidence()
+                if record_key not in evidence.groups:
+                    raise ReviewInvalidError("Unknown record key")
+                existing = ReviewDecisionRecord(
+                    record_key=record_key,
+                    decision_status="handback",
+                    based_on_hash=evidence.snapshot(record_key),
+                )
+            transitioned = existing.model_copy(
+                update={
+                    "decision_status": "handback",
+                    "decision_note": note,
+                    "decided_by": decided_by,
+                    "decided_at": now,
+                }
             )
             merged = {**records, record_key: transitioned}
             artifact = await self._write_decisions_table(
@@ -983,6 +867,7 @@ class ReviewService:
                     observed_sequence=head.collaboration_sequence,
                     observed_room_epoch=head.room_epoch,
                     commands=[command],
+                    require_exact_sequence=True,
                 )
             except CollaborationHeadConflictError as exc:
                 last_error = ReviewConflictError(
@@ -1068,10 +953,12 @@ class ReviewService:
         except SessionMissing as exc:
             raise ReviewNotFoundError("View session not found") from exc
         view = _view_of(graph, inspection.state.view_id)
-        if inspection.state.graph_id != graph_id or view is None or view != inspection.view:
-            raise ReviewConflictError(
-                "View changed or was removed. Open a new session"
-            )
+        if (
+            inspection.state.graph_id != graph_id
+            or view is None
+            or view != inspection.view
+        ):
+            raise ReviewConflictError("View changed or was removed. Open a new session")
         return InspectionContext(
             graph_id=graph_id,
             view_id=inspection.state.view_id,
@@ -1087,26 +974,26 @@ class ReviewService:
         workspace_id: UUID,
         origin: GraphOrigin | None,
     ) -> tuple[UUID | None, dict[str, ReviewDecisionRecord]]:
-        if origin is None or not isinstance(origin.value, ArtifactRef):
+        if origin is None:
             return None, {}
+        if (
+            not isinstance(origin.value, ArtifactRef)
+            or origin.value.key() != TABLE_DATA.key
+        ):
+            raise ReviewConflictError("Invalid decisions input")
         artifact_id = origin.value.artifact_id
-        if origin.value.artifact_type != TABLE_DATA.key.id:
-            return artifact_id, {}
         artifact = await self._tables.get(workspace_id, artifact_id)
         if artifact is None:
-            return artifact_id, {}
+            raise ReviewConflictError("Missing decisions artifact")
         try:
             table = await load_table_artifact(artifact, self._storage)
-        except Exception:
-            return artifact_id, {}
-        records: dict[str, ReviewDecisionRecord] = {}
-        for row in table.rows:
-            record = _record_from_row(row)
-            if record is not None:
-                records[record.record_key] = record
-        return artifact_id, records
+        except Exception as exc:
+            raise ReviewConflictError(
+                "Cannot read the current decisions table"
+            ) from exc
+        return artifact_id, _records_for_merge(table)
 
-    async def _input_table(
+    async def _review_inputs(
         self,
         *,
         runs: RunResults,
@@ -1114,38 +1001,68 @@ class ReviewService:
         project_id: UUID,
         graph: GraphDefinition,
         node: GraphNode,
-        port: str = ITEMS_PORT,
-    ) -> Table | None:
-        artifact_id: UUID | None = None
-        origin = _input_origin(graph, node.id, port)
-        if origin is not None and isinstance(origin.value, ArtifactRef):
-            artifact_id = origin.value.artifact_id
-        else:
-            edge = _input_edge(graph, node.id, port)
-            if edge is not None:
-                artifact_id = await self._upstream_output_artifact(
-                    runs,
-                    workspace_id=workspace_id,
-                    project_id=project_id,
-                    graph_id=graph.id,
-                    from_node=edge.from_node,
-                    from_port=edge.from_port,
-                )
-        if artifact_id is None:
-            return None
-        artifact = await self._tables.get(workspace_id, artifact_id)
-        if (
-            artifact is None
-            or artifact.artifact_type != TABLE_DATA.key.id
-            or artifact.schema_version != TABLE_DATA.key.schema_version
-        ):
-            return None
-        try:
-            return await load_table_artifact(artifact, self._storage)
-        except Exception:
-            return None
+    ) -> _ReviewInputs:
+        # Paired ports on one producer must come from the same materialization,
+        # even if a rerun finishes while the first artifact is being loaded.
+        results: dict[str, StoredResult | None] = {}
 
-    async def _upstream_output_artifact(
+        async def read(port: str) -> tuple[UUID | None, Table | None]:
+            origin = _input_origin(graph, node.id, port)
+            edge = _input_edge(graph, node.id, port)
+            if origin is not None:
+                value = origin.value
+            elif edge is not None:
+                if edge.from_node not in results:
+                    results[edge.from_node] = await self._upstream_result(
+                        runs,
+                        workspace_id=workspace_id,
+                        project_id=project_id,
+                        graph_id=graph.id,
+                        from_node=edge.from_node,
+                    )
+                result = results[edge.from_node]
+                value = (
+                    result.outputs.get(edge.from_port) if result is not None else None
+                )
+            else:
+                return None, None
+            if not isinstance(value, ArtifactRef) or value.key() != TABLE_DATA.key:
+                return None, None
+            artifact = await self._tables.get(workspace_id, value.artifact_id)
+            if (
+                artifact is None
+                or artifact.artifact_type != TABLE_DATA.key.id
+                or artifact.schema_version != TABLE_DATA.key.schema_version
+            ):
+                raise ReviewConflictError(f"Missing {port} artifact")
+            try:
+                return value.artifact_id, await load_table_artifact(
+                    artifact, self._storage
+                )
+            except Exception as exc:
+                raise ReviewConflictError(
+                    f"Cannot read the current {port} table"
+                ) from exc
+
+        items_id, items = await read(ITEMS_PORT)
+        candidates_id, candidates = await read("candidates")
+        if items is None:
+            return _ReviewInputs(items_id, candidates_id, None, None)
+        if candidates is None and (
+            _input_origin(graph, node.id, "candidates") is not None
+            or _input_edge(graph, node.id, "candidates") is not None
+        ):
+            raise ReviewConflictError("Cannot read the current candidates table")
+        try:
+            config = ApplyTableDecisionsConfig.model_validate(node.config_dict())
+            evidence = ReviewEvidence(config, items, candidates)
+        except ValidationError as exc:
+            raise ReviewConflictError("Invalid Review configuration") from exc
+        except UserFacingNodeError as exc:
+            raise ReviewConflictError(str(exc)) from exc
+        return _ReviewInputs(items_id, candidates_id, items, evidence)
+
+    async def _upstream_result(
         self,
         runs: RunResults,
         *,
@@ -1153,8 +1070,7 @@ class ReviewService:
         project_id: UUID,
         graph_id: str,
         from_node: str,
-        from_port: str,
-    ) -> UUID | None:
+    ) -> StoredResult | None:
         snapshots = await runs.instance_states(
             workspace_id=workspace_id, project_id=project_id, graph_id=graph_id
         )
@@ -1171,58 +1087,28 @@ class ReviewService:
         _, result = await runs.instance_result(
             workspace_id=workspace_id, project_id=project_id, key=key
         )
-        if result is None:
-            return None
-        value = result.outputs.get(from_port)
-        if isinstance(value, ArtifactRef):
-            return value.artifact_id
-        return None
-
-    def _items_key_column(self, items: Table | None, node: GraphNode) -> str | None:
-        if items is None:
-            return None
-        reference = node.config_dict().get("key_column")
-        if not isinstance(reference, str):
-            return None
-        try:
-            return resolve_table_column(items.columns, reference)
-        except TableColumnLookupError:
-            return None
-
-    def _row_hash(
-        self, items: Table, key_column: str, record_key: str
-    ) -> str:
-        rows = [
-            row
-            for row in items.rows
-            if _record_key(row.get(key_column)) == record_key
-        ]
-        return decision_snapshot_hash(rows, key_column)
+        return result
 
     def _merged_proposals(
         self,
         records: dict[str, ReviewDecisionRecord],
         proposals: tuple[ReviewProposalItem, ...],
         *,
-        items: Table | None,
-        key_column: str | None,
+        evidence: ReviewEvidence,
         captured: InspectionContext | None,
         decided_by: str | None,
     ) -> dict[str, ReviewDecisionRecord]:
         merged = dict(records)
         now = datetime.now(UTC).isoformat()
         for item in proposals:
-            based_on = item.based_on_hash
-            if based_on is None:
-                based_on = (
-                    self._row_hash(items, key_column, item.record_key)
-                    if items is not None and key_column is not None
-                    else ""
-                )
+            based_on = _current_hash(evidence, item)
+            if item.based_on_hash is not None and item.based_on_hash != based_on:
+                raise ReviewConflictError("The proposed evidence has changed")
             merged[item.record_key] = ReviewDecisionRecord(
                 record_key=item.record_key,
                 decision_status="proposed",
                 picked_candidate=item.picked_candidate,
+                picked_candidate_source=item.picked_candidate_source,
                 decision_lon=item.lon,
                 decision_lat=item.lat,
                 decision_note=item.note,
@@ -1258,6 +1144,7 @@ class ReviewService:
                     DECISION_KEY_COL: record.record_key,
                     DECISION_STATUS_COL: record.decision_status,
                     DECISION_CANDIDATE_COL: record.picked_candidate,
+                    DECISION_CANDIDATE_SOURCE_COL: record.picked_candidate_source,
                     DECISION_LON_COL: record.decision_lon,
                     DECISION_LAT_COL: record.decision_lat,
                     DECISION_NOTE_COL: record.decision_note,
@@ -1293,95 +1180,6 @@ class ReviewService:
         )
         return artifact
 
-    async def _selected_related_rows(
-        self,
-        records: Mapping[str, ReviewDecisionRecord],
-        *,
-        runs: RunResults,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph: GraphDefinition,
-        node: GraphNode,
-    ) -> dict[str, dict[str, TableValue]]:
-        picks = {
-            key: record.model_dump()
-            for key, record in records.items()
-            if (record.picked_candidate or "").startswith("related:")
-        }
-        if not picks:
-            return {}
-        candidates = await self._input_table(
-            runs=runs,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph=graph,
-            node=node,
-            port="candidates",
-        )
-        if candidates is None:
-            return {}
-        config = node.config_dict()
-        try:
-            foreign = resolve_table_column(
-                candidates.columns,
-                str(config.get("candidate_key_column") or config.get("key_column")),
-            )
-            identity = resolve_table_column(
-                candidates.columns,
-                str(config.get("candidate_id_column") or "candidate_id"),
-            )
-            indices = selected_candidate_indices(candidates, foreign, identity, picks)
-            return {key: candidates.rows[i] for key, i in indices.items()}
-        except (TableColumnLookupError, UserFacingNodeError):
-            # An unresolvable candidate cannot confirm a saved pick.
-            return {}
-
-    async def _mark_stale(
-        self,
-        records: dict[str, ReviewDecisionRecord],
-        items: Table | None,
-        key_column: str | None,
-        *,
-        runs: RunResults,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph: GraphDefinition,
-        node: GraphNode,
-        related: dict[str, dict[str, TableValue]] | None = None,
-    ) -> dict[str, ReviewDecisionRecord]:
-        """Project the current state without changing the saved decision artifact."""
-        if items is None or key_column is None or not records:
-            return records
-        groups = _decision_rows(items, key_column, set(records))
-        config = node.config_dict()
-        point_configured = bool(config.get("lon_column") and config.get("lat_column"))
-        saved = {
-            key: record.model_dump()
-            for key, record in records.items()
-            if record.decision_status in HUMAN_DECISION_STATUSES
-        }
-        if related is None:
-            related = await self._selected_related_rows(
-                records,
-                runs=runs,
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph=graph,
-                node=node,
-            )
-        result = dict(records)
-        for key, decision in saved.items():
-            rows = groups.get(key)
-            if not rows or decision_needs_review(
-                decision,
-                rows,
-                key_column,
-                point_configured=point_configured,
-                related=related.get(key),
-            ):
-                result[key] = records[key].model_copy(update={"needs_review": True})
-        return result
-
     def _counts(self, statuses: Mapping[str, str]) -> ReviewQueueCountsResponse:
         pending = proposed = handback = verified = rejected = 0
         for status in statuses.values():
@@ -1405,20 +1203,36 @@ class ReviewService:
         )
 
 
+def _mark_stale(
+    records: dict[str, ReviewDecisionRecord],
+    evidence: ReviewEvidence | None,
+) -> dict[str, ReviewDecisionRecord]:
+    """Project the current state without changing the saved decision artifact."""
+    if evidence is None:
+        return records
+    result = dict(records)
+    for key, record in records.items():
+        if record.decision_status not in HUMAN_DECISION_STATUSES:
+            continue
+        try:
+            if key not in evidence.groups or decision_needs_review(
+                record.model_dump(), key, evidence
+            ):
+                result[key] = record.model_copy(update={"needs_review": True})
+        except UserFacingNodeError as exc:
+            raise ReviewConflictError(str(exc)) from exc
+    return result
+
+
 def _queue_statuses(
     records: Mapping[str, ReviewDecisionRecord],
-    items: Table | None,
-    key_column: str | None,
+    evidence: ReviewEvidence | None,
 ) -> dict[str, str]:
     """Current queue status by live item key, or by saved row without items."""
-    if items is None or key_column is None:
-        # Fallback: the decisions table itself is the whole queue.
+    if evidence is None:
         return {key: record.decision_status for key, record in records.items()}
     statuses: dict[str, str] = {}
-    for row in items.rows:
-        key = _record_key(row.get(key_column))
-        if key is None or key in statuses:
-            continue
+    for key in evidence.groups:
         record = records.get(key)
         if record is None or record.needs_review:
             statuses[key] = "pending"
@@ -1452,7 +1266,7 @@ def _origin_command(
     origin: GraphOrigin | None,
     ref: ArtifactRef,
 ) -> InGraphCommand:
-    """The ``buildDecisionOriginCommands`` shape: update in place, else add cardless."""
+    """Bind the new decisions table, retaining the existing origin ID."""
     if origin is not None:
         updated = origin.model_copy(update={"value": ref, "source_card_ids": None})
         return InGraphCommand(
@@ -1489,6 +1303,5 @@ __all__ = [
     "ReviewService",
     "RunResults",
     "ViewInspectionHub",
-    "compute_row_snapshot_hash",
     "view_version",
 ]
