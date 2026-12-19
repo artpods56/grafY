@@ -43,7 +43,8 @@ def test_schema_plugin_declares_json_schema_text_and_builder_contract() -> None:
     assert SCHEMAS.slug == "schema"
     assert SCHEMAS.title == "Schema"
     assert [artifact.key for artifact in SCHEMAS.artifact_types] == [
-        ArtifactTypeKey("json.schema", 1)
+        ArtifactTypeKey("json.schema", 1),
+        ArtifactTypeKey("json.data", 1),
     ]
     assert [registration.key for registration in SCHEMAS.nodes] == [
         ("schema.builder", 1)

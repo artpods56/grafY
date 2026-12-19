@@ -9,6 +9,9 @@
 .notarius-artifacts
 .deployment
 .playwright-cli
+apps/api/tests
+libs/*/tests
+plugins/*/tests
 **/__pycache__
 **/*.pyc
 **/*.egg-info

@@ -3,7 +3,7 @@
 The double below stands where the persistence adapters stand: it holds the sealed rows in
 a dictionary and honours the same transaction shape, so these assertions are about the
 owner's rules — who may set a key, what comes back, what a stale seal does — and not about
-SQL. The SQL itself is covered in ``tests/unit/persistence/test_agent_key_persistence.py``.
+SQL. The SQL itself is covered in ``libs/persistence/tests/unit/test_agent_key_persistence.py``.
 """
 
 from copy import deepcopy

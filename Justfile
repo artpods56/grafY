@@ -96,7 +96,7 @@ test-storage-gateway:
 
 # Run Python and web linters.
 lint:
-    uv run ruff check apps/api/src libs/client/src libs/crypto/src libs/core/src libs/persistence/src libs/shared/src libs/testkit/src libs/storage/src plugins/*/src infra/db/migrations scripts tests
+    uv run ruff check apps/api/src apps/api/tests libs/*/src libs/*/tests plugins/*/src plugins/*/tests infra/db/migrations infra/tests scripts tests conftest.py
     bun run --cwd apps/web --bun lint
 
 # Format the web app with Prettier. See apps/web/.prettierrc.

@@ -13,7 +13,7 @@ repos:
       - id: ruff-check
         name: Ruff lint
         entry: uv run ruff check
-        files: ^(apps/api/src|libs/(client|core|persistence|shared|storage|testkit)/src|plugins/[^/]+/src|infra/db/migrations|scripts|tests)/.*\.py$
+        files: ^((apps/api|libs/[^/]+|plugins/[^/]+)/(src|tests)/.*|infra/(db/migrations|tests)/.*|scripts/.*|tests/.*|conftest)\.py$
         language: system
         types: [python]
 

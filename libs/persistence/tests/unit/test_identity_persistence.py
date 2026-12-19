@@ -1,0 +1,261 @@
+import json
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from grafy_core.domain.identity import (
+    AuthSession,
+    OidcIdentity,
+    OidcLoginTransaction,
+    PersonalAccessToken,
+    User,
+    Workspace,
+    WorkspaceCapability,
+    WorkspaceKind,
+    WorkspaceMembership,
+    WorkspaceRole,
+)
+from grafy_core.domain.security_audit import (
+    SecurityAuditActorKind,
+    SecurityAuditEvent,
+    SecurityAuditOutcome,
+)
+from grafy_persistence.database import Database, create_database
+from grafy_persistence.orm import metadata
+from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from sqlalchemy import text
+
+
+@pytest.fixture
+async def database(tmp_path: Path) -> AsyncIterator[Database]:
+    created = create_database(f"sqlite+aiosqlite:///{tmp_path / 'identity.sqlite3'}")
+    async with created.engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    try:
+        yield created
+    finally:
+        await created.dispose()
+
+
+@pytest.mark.asyncio
+async def test_identity_records_round_trip_without_plain_credential_material(
+    database: Database,
+) -> None:
+    now = datetime(2026, 8, 7, 8, 0, tzinfo=UTC)
+    user = User(
+        id=UUID(int=101),
+        email="owner@example.test",
+        display_name="Owner",
+        created_at=now,
+        updated_at=now,
+    )
+    identity = OidcIdentity(
+        id=UUID(int=102),
+        user_id=user.id,
+        issuer="https://issuer.example.test",
+        subject="subject-101",
+        created_at=now,
+        updated_at=now,
+    )
+    workspace = Workspace(
+        id=UUID(int=103),
+        slug="team",
+        name="Team",
+        kind=WorkspaceKind.SHARED,
+        created_at=now,
+        updated_at=now,
+    )
+    membership = WorkspaceMembership(
+        workspace_id=workspace.id,
+        user_id=user.id,
+        role=WorkspaceRole.OWNER,
+        created_at=now,
+        updated_at=now,
+    )
+    transaction = OidcLoginTransaction(
+        id=UUID(int=104),
+        state_digest=b"state-digest",
+        nonce_digest=b"nonce-digest",
+        encrypted_pkce_verifier=b"encrypted-verifier",
+        pkce_key_version=2,
+        return_path="/workspaces/team",
+        expires_at=now + timedelta(minutes=5),
+        created_at=now,
+    )
+    session = AuthSession(
+        id=UUID(int=106),
+        user_id=user.id,
+        secret_digest=b"session-digest",
+        csrf_digest=b"csrf-digest",
+        expires_at=now + timedelta(hours=1),
+        created_at=now,
+    )
+    token = PersonalAccessToken(
+        id=UUID(int=107),
+        user_id=user.id,
+        workspace_id=workspace.id,
+        public_prefix="nrt_test_107",
+        secret_digest=b"pat-digest",
+        label="automation",
+        scopes=(WorkspaceCapability.VIEW_PROJECT,),
+        expires_at=now + timedelta(days=1),
+        created_at=now,
+    )
+    audit = SecurityAuditEvent(
+        id=UUID(int=108),
+        occurred_at=now,
+        actor_kind=SecurityAuditActorKind.AUTHENTICATED,
+        user_id=user.id,
+        credential_reference=str(session.id),
+        workspace_id=workspace.id,
+        resource_type="workspace",
+        resource_id=str(workspace.id),
+        operation="workspace.read",
+        outcome=SecurityAuditOutcome.SUCCESS,
+    )
+
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        await uow.identity.add_user(user)
+        await uow.identity.add_oidc_identity(identity)
+        await uow.identity.add_workspace(workspace)
+        await uow.identity.add_membership(membership)
+        await uow.identity.add_login_transaction(transaction)
+        await uow.identity.add_auth_session(session)
+        await uow.identity.add_personal_access_token(token)
+        await uow.security_audit.add(audit)
+        await uow.commit()
+
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        loaded_identity = await uow.identity.get_oidc_identity(
+            issuer=identity.issuer,
+            subject=identity.subject,
+        )
+        loaded_membership = await uow.identity.get_membership(
+            workspace_id=workspace.id,
+            user_id=user.id,
+        )
+        loaded_session = await uow.identity.get_auth_session(session.id)
+        loaded_token = await uow.identity.get_personal_access_token_by_digest(
+            token.secret_digest
+        )
+        loaded_audit = (
+            await uow.security_audit.list_for_workspace(
+                workspace.id,
+                limit=10,
+            )
+        )[0]
+
+    assert loaded_identity == identity
+    assert loaded_membership is not None
+    assert loaded_membership.role is WorkspaceRole.OWNER
+    assert loaded_session is not None
+    assert loaded_session.secret_digest == session.secret_digest
+    assert loaded_token is not None
+    assert loaded_token.scopes == (WorkspaceCapability.VIEW_PROJECT,)
+    assert loaded_audit.actor_kind is SecurityAuditActorKind.AUTHENTICATED
+    assert loaded_audit.user_id == user.id
+
+    async with database.engine.connect() as connection:
+        stored = (
+            (
+                await connection.execute(
+                    text(
+                        "SELECT state_digest, nonce_digest, encrypted_pkce_verifier "
+                        "FROM oidc_login_transactions WHERE id = :id"
+                    ),
+                    {"id": transaction.id.hex},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        assert stored["state_digest"] == transaction.state_digest
+        assert stored["nonce_digest"] == transaction.nonce_digest
+        assert stored["encrypted_pkce_verifier"] == transaction.encrypted_pkce_verifier
+
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        stored_transaction = await uow.identity.get_login_transaction(transaction.id)
+        stored_session = await uow.identity.get_auth_session(session.id)
+        stored_token = await uow.identity.get_personal_access_token_by_digest(
+            token.secret_digest
+        )
+        assert stored_transaction is not None
+        assert stored_session is not None
+        assert stored_token is not None
+        stored_transaction.consume(consumed_at=now)
+        stored_session.expires_at = now - timedelta(seconds=1)
+        stored_token.expires_at = now - timedelta(seconds=1)
+        await uow.commit()
+
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        assert await uow.identity.delete_expired_login_transactions(now) == 1
+        assert await uow.identity.delete_expired_sessions(now) == 1
+        assert await uow.identity.delete_expired_personal_access_tokens(now) == 1
+        await uow.commit()
+
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        assert await uow.identity.get_login_transaction(transaction.id) is None
+        assert await uow.identity.get_auth_session(session.id) is None
+        assert (
+            await uow.identity.get_personal_access_token_by_digest(token.secret_digest)
+            is None
+        )
+
+
+@pytest.mark.asyncio
+async def test_stored_token_rejects_scopes_that_are_not_capabilities(
+    database: Database,
+) -> None:
+    """A stored scope this build cannot name is corrupt data, not a silent no-op.
+
+    `PersonalAccessToken` validates every scope when a token is minted, and no
+    row is kept for a capability the domain no longer has, so loading one fails
+    rather than quietly granting a narrower token than its holder was issued.
+    """
+
+    now = datetime(2026, 8, 7, 8, 0, tzinfo=UTC)
+    user = User(id=UUID(int=201), created_at=now, updated_at=now)
+    workspace = Workspace(
+        id=UUID(int=202),
+        slug="unknown-scopes",
+        name="Unknown scopes",
+        kind=WorkspaceKind.SHARED,
+        created_at=now,
+        updated_at=now,
+    )
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        await uow.identity.add_user(user)
+        await uow.identity.add_workspace(workspace)
+        await uow.commit()
+
+    token_id = UUID(int=203)
+    async with database.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO personal_access_tokens "
+                "(id, user_id, workspace_id, public_prefix, secret_digest, label, "
+                "scopes, expires_at, created_at) VALUES "
+                "(:id, :user_id, :workspace_id, 'nrt_unknown', :digest, "
+                "'unknown scope automation', :scopes, :expires_at, :created_at)"
+            ),
+            {
+                "id": token_id.hex,
+                "user_id": user.id.hex,
+                "workspace_id": workspace.id.hex,
+                "digest": b"unknown-scope-digest",
+                "scopes": json.dumps(
+                    [
+                        "view_project",
+                        "not_a_capability",
+                    ]
+                ),
+                "expires_at": now + timedelta(days=1),
+                "created_at": now,
+            },
+        )
+
+    with pytest.raises(ValueError, match="Stored workspace capability is unknown"):
+        async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+            await uow.identity.get_personal_access_token_by_prefix("nrt_unknown")

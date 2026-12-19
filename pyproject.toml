@@ -109,6 +109,9 @@ include = [
     "plugins/gis/*",
     "apps/api/*",
     "tests/*",
+    "scripts/tests/*",
+    "infra/tests/*",
+    "conftest.py",
 ]
 exclude = [
     "**/.venv",
