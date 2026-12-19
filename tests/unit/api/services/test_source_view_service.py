@@ -13,7 +13,8 @@ import pytest
 from PIL import Image, ImageChops
 
 from grafy_api.artifacts import source_views
-from grafy_api.artifacts.images import ArtifactImageService, ImageProxyError
+from grafy_api.artifacts.images import ArtifactImageService
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.artifacts.models import SourceRegionResponse
 from grafy_api.artifacts.source_views import (
     MAX_REGION_PIXELS,

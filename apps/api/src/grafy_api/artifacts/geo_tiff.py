@@ -9,7 +9,8 @@ from grafy_core.spatial_bounds import GeoBounds
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.artifacts.errors import GeoRasterUnavailableError
-from grafy_api.artifacts.images import TiffSource, TilerPort, stored_tiff_source
+from grafy_api.ports.tiler import TiffSource, TilerPort
+from grafy_api.artifacts.images import stored_tiff_source
 
 TIFF_ARTIFACT_TYPE = "file.tiff"
 _INFO_CACHE_ENTRIES: Final = 512

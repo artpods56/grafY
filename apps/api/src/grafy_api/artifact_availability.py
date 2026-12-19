@@ -8,7 +8,7 @@ from uuid import UUID
 from grafy_core.artifacts import ArtifactObject, ArtifactRef, ArtifactRefSequence
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_api.services.errors import WorkbenchOperationError
+from grafy_api.shared.artifact_errors import WorkbenchOperationError
 
 
 class ArtifactReferenceError(WorkbenchOperationError):

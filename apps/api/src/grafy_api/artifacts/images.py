@@ -1,11 +1,9 @@
 import asyncio
-import hashlib
 from io import BytesIO
-import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, Self, cast
+from typing import Any, cast
 from uuid import UUID
 
 from PIL import Image
@@ -28,9 +26,8 @@ from grafy_core.raster_transforms import (
 )
 from grafy_core.raster_masks import RasterMaskCompiler
 from grafy_shared.config.tiler import TilerConfig
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import ValidationError
 
-from grafy_api.artifacts.models import ImageInfoResponse
 from grafy_api.artifacts.raster_masks import (
     CompiledPixelMaskEntry,
     RasterMaskCache,
@@ -40,21 +37,19 @@ from grafy_api.artifacts.raster_masks import (
     shifted_affine,
     solid_fill_jpeg,
 )
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
+    ImageProxyError,
+    TileExtension,
+    TiffSource,
+    TilerPort,
+    TilerWindow,
+    WindowPlacement,
+)
 
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 _TILER_WINDOW_MAX_PIXELS = 1_000_000
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-
-TileExtension = Literal["png", "jpg"]
-
-
-class ImageProxyError(Exception):
-    def __init__(
-        self, status: int, detail: str, retry_after: str | None = None
-    ) -> None:
-        super().__init__(detail)
-        self.status = status
-        self.retry_after = retry_after
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,38 +61,6 @@ class ImageRead:
 
 
 @dataclass(frozen=True, slots=True)
-class TiffSource:
-    """One page of one stored TIFF the caller is already allowed to read."""
-
-    bucket: str
-    key: str
-    sha256: str
-    byte_size: int
-    page: int
-
-    def get_etag(
-        self,
-        *,
-        operation: str,
-        edge: int | None,
-        tiler_renderer_version: str,
-        digest_override: str | None = None,
-    ) -> str:
-        fingerprint = json.dumps(
-            [
-                digest_override if digest_override is not None else self.sha256,
-                self.byte_size,
-                self.page,
-                operation,
-                edge,
-                tiler_renderer_version,
-            ],
-            separators=(",", ":"),
-        )
-        return '"' + hashlib.sha256(fingerprint.encode()).hexdigest() + '"'
-
-
-@dataclass(frozen=True, slots=True)
 class _ResolvedTiffTarget:
     """Resolved physical TIFF source plus any deferred virtual-raster steps."""
 
@@ -106,76 +69,6 @@ class _ResolvedTiffTarget:
     steps: tuple[RasterTransformStep, ...] = ()
     masks: tuple[RasterMask, ...] = ()
     page_masks: tuple[RasterMask, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class TilerImage:
-    body: bytes
-    content_type: str
-
-
-class WindowCoordinates(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
-
-    col: int = Field(ge=0)
-    row: int = Field(ge=0)
-    width: int = Field(gt=0)
-    height: int = Field(gt=0)
-
-
-class WindowPlacement(WindowCoordinates):
-    """Source window and optional crop-local pixel-corner to CRS affine."""
-
-    model_config = ConfigDict(allow_inf_nan=False)
-
-    affine: tuple[float, float, float, float, float, float] | None
-    crs: str | None = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def _check_georeference(self) -> Self:
-        if (self.affine is None) != (self.crs is None):
-            raise ValueError("affine and CRS must be present together")
-        return self
-
-
-@dataclass(frozen=True, slots=True)
-class TilerWindow:
-    body: bytes  # image/png
-    placement: WindowPlacement
-
-
-class TilerPort(Protocol):
-    """Renders stored TIFFs. Failures are raised as ImageProxyError."""
-
-    async def info(self, source: TiffSource) -> ImageInfoResponse: ...
-
-    async def tile(
-        self, source: TiffSource, *, z: int, x: int, y: int, extension: TileExtension
-    ) -> TilerImage: ...
-
-    async def geo_tile(
-        self, source: TiffSource, *, z: int, x: int, y: int, extension: TileExtension
-    ) -> TilerImage: ...
-
-    async def geo_mosaic_tile(
-        self,
-        sources: Sequence[TiffSource],
-        *,
-        z: int,
-        x: int,
-        y: int,
-        extension: TileExtension,
-    ) -> TilerImage:
-        """Composite overlapping sources, given bottom to top, into one tile."""
-        ...
-
-    async def thumbnail(self, source: TiffSource, *, edge: int) -> TilerImage: ...
-
-    async def read_window(
-        self, source: TiffSource, *, col: int, row: int, width: int, height: int
-    ) -> TilerWindow: ...
-
-    async def close(self) -> None: ...
 
 
 def _media_type(artifact: ArtifactObject) -> str:

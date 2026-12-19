@@ -8,11 +8,11 @@ from uuid import UUID
 import pytest
 
 from grafy_api.artifact_availability import ArtifactAvailability
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
 from grafy_api.artifacts.models import GeoRasterStyle
-from grafy_api.artifacts.wms import WmsTileClient
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore

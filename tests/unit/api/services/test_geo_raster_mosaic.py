@@ -16,7 +16,8 @@ from grafy_api.artifact_availability import ArtifactAvailability
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiff import bounds_intersect_tile, fit_min_zoom
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
-from grafy_api.artifacts.images import (
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
     ImageProxyError,
     TiffSource,
     TileExtension,
@@ -24,9 +25,8 @@ from grafy_api.artifacts.images import (
     TilerPort,
     TilerWindow,
 )
-from grafy_api.artifacts.models import ImageInfoResponse
-from grafy_api.artifacts.wms import WmsTileClient
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.adapters.wms import WmsTileClient
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 
 WS = UUID(int=7)
 OTHER_WS = UUID(int=8)

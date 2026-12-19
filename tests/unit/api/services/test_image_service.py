@@ -1,19 +1,20 @@
+from collections.abc import Sequence
 from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import HttpUrl, SecretStr
 
-from grafy_api.artifacts.images import (
-    ArtifactImageService,
+from grafy_api.artifacts.images import ArtifactImageService, ImageRead
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
     ImageProxyError,
-    ImageRead,
     TiffSource,
     TileExtension,
     TilerImage,
     TilerPort,
+    TilerWindow,
 )
-from grafy_api.artifacts.models import ImageInfoResponse
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_shared.config.tiler import TilerConfig
@@ -56,6 +57,27 @@ class FakeTiler(TilerPort):
     async def thumbnail(self, source: TiffSource, *, edge: int) -> TilerImage:
         self.calls.append(("thumbnail", source, edge))
         return TilerImage(b"thumb", "image/png")
+
+    async def geo_tile(
+        self, source: TiffSource, *, z: int, x: int, y: int, extension: TileExtension
+    ) -> TilerImage:
+        raise AssertionError("Unexpected geographic tile request")
+
+    async def geo_mosaic_tile(
+        self,
+        sources: Sequence[TiffSource],
+        *,
+        z: int,
+        x: int,
+        y: int,
+        extension: TileExtension,
+    ) -> TilerImage:
+        raise AssertionError("Unexpected mosaic request")
+
+    async def read_window(
+        self, source: TiffSource, *, col: int, row: int, width: int, height: int
+    ) -> TilerWindow:
+        raise AssertionError("Unexpected window request")
 
     async def close(self) -> None:
         self.closed = True

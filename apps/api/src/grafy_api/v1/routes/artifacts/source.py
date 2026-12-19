@@ -12,7 +12,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-from grafy_api.artifacts.images import IMAGE_CACHE_CONTROL, ImageProxyError
+from grafy_api.artifacts.images import IMAGE_CACHE_CONTROL
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.artifacts.models import SourceInfoResponse, SourceRegionResponse
 from grafy_api.artifacts.source_views import (
     MAX_OUTPUT_EDGE,

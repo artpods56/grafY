@@ -5,7 +5,8 @@ from uuid import UUID, uuid4
 import pytest
 from PIL import Image
 
-from grafy_api.artifacts.images import ImageProxyError, ImageRead
+from grafy_api.ports.tiler import ImageProxyError
+from grafy_api.artifacts.images import ImageRead
 from grafy_api.artifacts.models import PdfInfoResponse
 from grafy_api.artifacts.pdfs import MAX_SOURCE_BYTES, ArtifactPdfService
 from grafy_core.artifacts import ArtifactObject
@@ -60,7 +61,9 @@ async def make_harness(
         bucket="bucket" if stored else None,
         object_key="workspace/doc.pdf" if stored else None,
         sha256="a" * 64 if stored else None,
-        byte_size=byte_size if byte_size is not None else (len(content) if stored else None),
+        byte_size=byte_size
+        if byte_size is not None
+        else (len(content) if stored else None),
     )
     async with uow:
         await uow.artifacts.add(artifact)
@@ -72,9 +75,7 @@ async def make_harness(
 
 async def test_info_reports_the_page_count() -> None:
     harness = await make_harness()
-    result = await harness.service.info(
-        WS, harness.artifact.id, if_none_match=None
-    )
+    result = await harness.service.info(WS, harness.artifact.id, if_none_match=None)
     assert isinstance(result, ImageRead)
     assert result.content_type == "application/json"
     info = PdfInfoResponse.model_validate_json(result.body)
@@ -121,9 +122,7 @@ async def test_missing_artifact_is_404() -> None:
 async def test_non_pdf_artifact_is_415() -> None:
     harness = await make_harness(content_type="image/png")
     with pytest.raises(ImageProxyError) as exc_info:
-        await harness.service.page(
-            WS, harness.artifact.id, page=0, if_none_match=None
-        )
+        await harness.service.page(WS, harness.artifact.id, page=0, if_none_match=None)
     assert exc_info.value.status == 415
 
 
@@ -137,9 +136,7 @@ async def test_artifact_without_stored_source_is_422() -> None:
 async def test_oversized_artifact_is_413() -> None:
     harness = await make_harness(byte_size=MAX_SOURCE_BYTES + 1)
     with pytest.raises(ImageProxyError) as exc_info:
-        await harness.service.page(
-            WS, harness.artifact.id, page=0, if_none_match=None
-        )
+        await harness.service.page(WS, harness.artifact.id, page=0, if_none_match=None)
     assert exc_info.value.status == 413
     assert harness.storage.load_calls == 0
 
@@ -147,9 +144,7 @@ async def test_oversized_artifact_is_413() -> None:
 async def test_missing_page_is_404() -> None:
     harness = await make_harness()
     with pytest.raises(ImageProxyError) as exc_info:
-        await harness.service.page(
-            WS, harness.artifact.id, page=2, if_none_match=None
-        )
+        await harness.service.page(WS, harness.artifact.id, page=2, if_none_match=None)
     assert exc_info.value.status == 404
 
 
@@ -159,9 +154,7 @@ async def test_unreadable_pdf_is_422() -> None:
         await harness.service.info(WS, harness.artifact.id, if_none_match=None)
     assert exc_info.value.status == 422
     with pytest.raises(ImageProxyError) as exc_info:
-        await harness.service.page(
-            WS, harness.artifact.id, page=0, if_none_match=None
-        )
+        await harness.service.page(WS, harness.artifact.id, page=0, if_none_match=None)
     assert exc_info.value.status == 422
 
 

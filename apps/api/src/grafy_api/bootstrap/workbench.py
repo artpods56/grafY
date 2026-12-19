@@ -35,14 +35,14 @@ from grafy_api.artifacts.images import ArtifactImageService
 from grafy_api.artifacts.pdfs import ArtifactPdfService
 from grafy_api.artifacts.source_views import ArtifactSourceViewService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
-from grafy_api.artifacts.tiler_client import HttpTiler
+from grafy_api.adapters.tiler import HttpTiler
 from grafy_shared.config.tiler import TilerConfig
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
 from grafy_api.artifacts.raster_masks import RasterMaskCache
 from grafy_api.artifacts.lineage import ArtifactLineageService
 from grafy_api.artifacts.tables import ArtifactTableService
-from grafy_api.artifacts.wms import WmsTileClient
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.library.folders import LibraryFoldersService
 from grafy_api.library.service import LibraryService
 from grafy_api.renders.service import HeadlessRenderService

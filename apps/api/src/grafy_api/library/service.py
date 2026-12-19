@@ -20,7 +20,7 @@ from grafy_api.artifacts.models import (
     ArtifactSummaryResponse,
 )
 from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.services.errors import WorkbenchOperationError
+from grafy_api.shared.artifact_errors import WorkbenchOperationError
 from grafy_api.library.items import LibraryItem
 from grafy_api.library.models import LibraryItemResponse, LibraryProvenanceResponse
 

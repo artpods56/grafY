@@ -42,7 +42,7 @@ from grafy_api.artifacts.models import (
     GeoMapDocumentPayload,
     GeoMapLayerPayload,
 )
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 
 MAX_CLOSED_ARTIFACTS = 512
 """How many artifacts one lineage query may load from the Workspace."""
@@ -186,9 +186,9 @@ class ArtifactLineageService:
             budget = MAX_CLOSED_ARTIFACTS - len(loaded)
             if budget <= 0:
                 break
-            batch = [artifact_id for artifact_id in frontier if artifact_id not in requested][
-                :budget
-            ]
+            batch = [
+                artifact_id for artifact_id in frontier if artifact_id not in requested
+            ][:budget]
             requested.update(batch)
             if not batch:
                 break
@@ -235,9 +235,7 @@ class ArtifactLineageService:
         nodes: dict[UUID, LineageArtifactNode] = {}
         for closed in loaded.values():
             artifact = closed.artifact
-            parent_edges = tuple(
-                extract_artifact_provenance_parents(artifact.metadata)
-            )
+            parent_edges = tuple(extract_artifact_provenance_parents(artifact.metadata))
             if closed.container_layer_ids:
                 parent_edges = (
                     *parent_edges,
@@ -265,9 +263,7 @@ class ArtifactLineageService:
             map_layer_sources = _layer_sources(artifact.id, layer.source)
         elif artifact.artifact_type == GEO_MAP_DOCUMENT_ARTIFACT_TYPE:
             document = self._map_document_payload(artifact)
-            container_layer_ids = tuple(
-                ref.artifact_id for ref in document.layers
-            )
+            container_layer_ids = tuple(ref.artifact_id for ref in document.layers)
         return _ClosedArtifact(
             artifact=artifact,
             lineage_descriptor=descriptor,
@@ -293,8 +289,7 @@ class ArtifactLineageService:
                     UUID(source_id)
         except ValueError as exc:
             raise ArtifactContentUnavailableError(
-                f"Artifact {artifact.id} carries an invalid record-lineage "
-                "descriptor"
+                f"Artifact {artifact.id} carries an invalid record-lineage descriptor"
             ) from exc
         return descriptor
 
@@ -343,10 +338,10 @@ def _parent_ids(closed: _ClosedArtifact) -> list[UUID]:
     ]
     descriptor = closed.lineage_descriptor
     if descriptor is not None:
-        parent_ids.extend(UUID(source_id) for source_id in descriptor.source_artifact_ids)
-    parent_ids.extend(
-        source_id for _layer_id, source_id in closed.map_layer_sources
-    )
+        parent_ids.extend(
+            UUID(source_id) for source_id in descriptor.source_artifact_ids
+        )
+    parent_ids.extend(source_id for _layer_id, source_id in closed.map_layer_sources)
     parent_ids.extend(closed.container_layer_ids)
     return list(dict.fromkeys(parent_ids))
 

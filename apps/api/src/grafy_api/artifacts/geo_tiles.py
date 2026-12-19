@@ -32,7 +32,7 @@ from grafy_core.spatial_storage import load_feature_collection
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.artifact_availability import ArtifactAvailability
-from grafy_api.services.errors import (
+from grafy_api.shared.artifact_errors import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
 )
@@ -59,11 +59,7 @@ from grafy_api.artifacts.geo_tiff import (
     require_raster_tiler,
     tiff_title,
 )
-from grafy_api.artifacts.images import (
-    ImageProxyError,
-    TiffSource,
-    TilerPort,
-)
+from grafy_api.ports.tiler import ImageProxyError, TiffSource, TilerPort
 from grafy_api.artifacts.raster_masks import (
     RasterMaskCache,
     apply_alpha_mask_to_image,
@@ -75,7 +71,7 @@ from grafy_api.artifacts.models import (
     GeoMapLayerPayload,
     GeoRasterTileJsonResponse,
 )
-from grafy_api.artifacts.wms import GeoTileRead, WmsTileClient
+from grafy_api.ports.wms import GeoTileRead, WmsPort
 
 
 # The browser parses and draws a feature collection whole, so the map only
@@ -173,7 +169,7 @@ class ArtifactGeoTileService:
         storage: FileStoragePort,
         *,
         availability: ArtifactAvailability,
-        wms: WmsTileClient,
+        wms: WmsPort,
         tiler: TilerPort | None = None,
         tiler_config: TilerConfig | None = None,
         raster_transforms: Mapping[tuple[str, int], RasterTransform[Any]] | None = None,

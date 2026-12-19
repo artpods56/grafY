@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from grafy_api.services.errors import WorkbenchOperationError
+from grafy_api.shared.artifact_errors import WorkbenchOperationError
 
 
 class GeoRasterUnavailableError(WorkbenchOperationError):

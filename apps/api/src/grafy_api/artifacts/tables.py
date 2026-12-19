@@ -11,7 +11,7 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.table_storage import load_table_artifact, load_table_page
 from grafy_core.table_contracts import TABLE_DATA, TablePage, TableValue
 
-from grafy_api.services.errors import (
+from grafy_api.shared.artifact_errors import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
 )

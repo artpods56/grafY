@@ -17,8 +17,9 @@ from pydantic import BaseModel, HttpUrl, SecretStr
 from grafy_api.artifact_availability import ArtifactAvailability
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
-from grafy_api.artifacts.images import (
-    ArtifactImageService,
+from grafy_api.artifacts.images import ArtifactImageService
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
     ImageProxyError,
     TiffSource,
     TileExtension,
@@ -27,11 +28,11 @@ from grafy_api.artifacts.images import (
     TilerWindow,
     WindowPlacement,
 )
-from grafy_api.artifacts.models import ImageInfoResponse, SourceRegionResponse
+from grafy_api.artifacts.models import SourceRegionResponse
 from grafy_api.artifacts.raster_masks import RasterMaskCache, apply_alpha_mask_to_image
 from grafy_api.artifacts.source_views import ArtifactSourceViewService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
-from grafy_api.artifacts.wms import WmsTileClient
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.renders.service import content_kind_of
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.declared_values import note_declaration

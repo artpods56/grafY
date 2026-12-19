@@ -4,9 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response, status
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.services.errors import WorkbenchOperationError
+from grafy_api.shared.artifact_errors import WorkbenchOperationError
 from grafy_api.v1.routes.auth.dependencies import (
-    require_workspace_capability,
     require_workspace_capability_dependency,
 )
 
@@ -31,6 +30,10 @@ folders_router = APIRouter(
     prefix="/workspaces/{workspace_id}/library/folders",
     tags=["library folders"],
 )
+ViewArtifacts = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
+]
 EditProject = Annotated[
     WorkspaceAccess,
     require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
@@ -43,7 +46,7 @@ EditProject = Annotated[
 @router.get("/artifacts", response_model=LibraryListResponse)
 async def list_library_artifacts(
     service: LibraryDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    access: ViewArtifacts,
 ) -> LibraryListResponse:
     return LibraryListResponse(items=await service.list_items(access.workspace_id))
 
@@ -52,7 +55,7 @@ async def list_library_artifacts(
 async def save_library_artifact_from_instance(
     body: SaveInstanceArtifactRequest,
     service: LibraryDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> LibraryItemResponse:
     try:
         return await service.save_from_instance(
@@ -75,7 +78,7 @@ async def save_library_artifact_from_instance(
 async def save_library_artifact_from_upload(
     body: SaveUploadedArtifactRequest,
     service: LibraryDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> LibraryItemResponse:
     return await service.save_uploaded(
         workspace_id=access.workspace_id,
@@ -120,7 +123,7 @@ async def rename_library_artifact(
 async def delete_library_artifact(
     artifact_id: UUID,
     service: LibraryDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> Response:
     """Delete one Library artifact. Saved work that still uses it is refused."""
     await service.delete_artifact(
@@ -138,7 +141,7 @@ async def delete_library_artifact(
 async def move_library_artifacts(
     body: MoveLibraryArtifactsRequest,
     service: LibraryFoldersDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> Response:
     """File artifacts in one folder, or unfile them when ``folder_id`` is null."""
     await service.place_artifacts(
@@ -152,7 +155,7 @@ async def move_library_artifacts(
 @folders_router.get("", response_model=LibraryFolderListResponse)
 async def list_library_folders(
     service: LibraryFoldersDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    access: ViewArtifacts,
 ) -> LibraryFolderListResponse:
     return LibraryFolderListResponse(
         folders=await service.list_folders(access.workspace_id),
@@ -167,7 +170,7 @@ async def list_library_folders(
 async def create_library_folder(
     body: CreateLibraryFolderRequest,
     service: LibraryFoldersDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> LibraryFolderResponse:
     return await service.create_folder(
         workspace_id=access.workspace_id,
@@ -181,7 +184,7 @@ async def rename_library_folder(
     folder_id: UUID,
     body: RenameLibraryFolderRequest,
     service: LibraryFoldersDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> LibraryFolderResponse:
     return await service.rename_folder(
         workspace_id=access.workspace_id,
@@ -198,7 +201,7 @@ async def rename_library_folder(
 async def delete_library_folder(
     folder_id: UUID,
     service: LibraryFoldersDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> Response:
     """Delete one folder. A folder that still holds anything is refused."""
     await service.delete_folder(
@@ -213,7 +216,7 @@ async def move_library_folder(
     folder_id: UUID,
     body: MoveLibraryFolderRequest,
     service: LibraryFoldersDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> LibraryFolderResponse:
     return await service.move_folder(
         workspace_id=access.workspace_id,

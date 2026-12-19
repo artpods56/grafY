@@ -37,7 +37,7 @@ from grafy_api.agents.turns import AgentService
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.credentials import CredentialService
 from grafy_api.feedback import FeedbackService
-from grafy_api.feedback_github import GitHubFeedbackIssueTracker
+from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
 from grafy_api.field_options import NodeFieldOptionsService
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.realtime.agent_events import ProjectAgentEvents

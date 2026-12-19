@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.artifacts.models import GeoRasterStyle
 from grafy_core.artifacts import ArtifactObject

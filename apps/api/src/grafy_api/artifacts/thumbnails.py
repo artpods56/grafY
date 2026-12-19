@@ -32,10 +32,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from grafy_api.artifacts.images import (
     ArtifactImageService,
-    ImageProxyError,
     ImageRead,
     matches_current_etag,
 )
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.artifacts.pdfs import PDF_MEDIA_TYPE, pdf_source, render_page_image
 
 # Bump when the output changes for the same source. It is part of every ETag

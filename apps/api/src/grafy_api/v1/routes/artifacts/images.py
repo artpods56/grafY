@@ -1,5 +1,5 @@
 from collections.abc import Awaitable
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query
@@ -7,10 +7,12 @@ from fastapi.responses import Response
 
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.artifacts.images import IMAGE_CACHE_CONTROL, ImageProxyError, ImageRead
-from grafy_api.artifacts.models import ImageInfoResponse
+from grafy_api.artifacts.images import IMAGE_CACHE_CONTROL, ImageRead
+from grafy_api.ports.tiler import ImageInfoResponse, ImageProxyError
 from grafy_api.v1.routes.artifacts.dependencies import ArtifactImageDependency
-from grafy_api.v1.routes.auth.dependencies import require_workspace_capability
+from grafy_api.v1.routes.auth.dependencies import (
+    require_workspace_capability_dependency,
+)
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/artifacts/{artifact_id}/image",
@@ -31,7 +33,7 @@ router = APIRouter(
 )
 ViewArtifacts = Annotated[
     WorkspaceAccess,
-    get_args(require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS))[1],
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
 ]
 Page = Annotated[int, Query(ge=0, le=1023)]
 Conditional = Annotated[str | None, Header(alias="If-None-Match")]

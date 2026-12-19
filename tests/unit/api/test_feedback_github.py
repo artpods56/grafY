@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from grafy_api.feedback_github import GitHubFeedbackIssueTracker
+from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
 from grafy_core.domain.feedback import (
     FeedbackIssueTrackerError,
     FeedbackIssueTrackerPublicError,

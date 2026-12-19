@@ -24,8 +24,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from grafy_core.artifact_collections import JSON_COLLECTIONS_STORAGE_FORMAT, JsonCollection, save_json_collections
-from grafy_core.artifacts import ArtifactObject, ArtifactRef, ArtifactTypeKey, JsonObject
+from grafy_core.artifact_collections import (
+    JSON_COLLECTIONS_STORAGE_FORMAT,
+    JsonCollection,
+    save_json_collections,
+)
+from grafy_core.artifacts import (
+    ArtifactObject,
+    ArtifactRef,
+    ArtifactTypeKey,
+    JsonObject,
+)
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.errors import CapabilityDeniedError, NotFoundError
@@ -76,8 +85,8 @@ from grafy_api.artifacts.models import ArtifactValueFilter
 from grafy_api.artifacts.source_views import ArtifactSourceViewService
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
-from grafy_api.artifacts.tiler_client import HttpTiler
-from grafy_api.artifacts.wms import WmsTileClient
+from grafy_api.adapters.tiler import HttpTiler
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.http_errors import register_http_error_handlers
 from grafy_api.realtime.view_sessions import (
     SessionMissing,
@@ -149,9 +158,7 @@ def _node(
         operator_id="value.integer",
         operator_version=1,
         position=GraphPoint(x=x, y=y),
-        layout=GraphNodeLayout(
-            width=width, body_height=body, appendix_height=appendix
-        ),
+        layout=GraphNodeLayout(width=width, body_height=body, appendix_height=appendix),
         input_plugs=tuple(
             GraphInputPlug(id=f"{node_id}-plug-{port}", port=port) for port in plugs
         ),
@@ -356,7 +363,11 @@ async def _add_artifact(uow: InMemoryUnitOfWork, artifact: ArtifactObject) -> No
 
 
 def _inline_artifact(
-    artifact_id: UUID, artifact_type: str, payload: JsonObject, *, content_type: str = "application/json"
+    artifact_id: UUID,
+    artifact_type: str,
+    payload: JsonObject,
+    *,
+    content_type: str = "application/json",
 ) -> ArtifactObject:
     return ArtifactObject(
         workspace_id=WORKSPACE_ID,
@@ -418,7 +429,10 @@ async def _seed_geo(
     *,
     count: int = 3,
 ) -> ArtifactObject:
-    features = [_feature(2.0 + 0.1 * index, 48.0 + 0.1 * index, f"p{index}") for index in range(count)]
+    features = [
+        _feature(2.0 + 0.1 * index, 48.0 + 0.1 * index, f"p{index}")
+        for index in range(count)
+    ]
     bounds = (2.0, 48.0, 2.0 + 0.1 * max(0, count - 1), 48.0 + 0.1 * max(0, count - 1))
     stored = await save_json_collections(
         storage,
@@ -697,7 +711,9 @@ def test_split_tree_arbitrary_ratio_and_clamping() -> None:
         first=_leaf("a"),
         second=_leaf("b"),
     )
-    rects = layout.layout_split_tree(root, RenderRect(x=10, y=20, width=1000, height=400))
+    rects = layout.layout_split_tree(
+        root, RenderRect(x=10, y=20, width=1000, height=400)
+    )
     assert rects["a"] == RenderRect(x=10, y=20, width=300, height=400)
     assert rects["b"] == RenderRect(x=314, y=20, width=696, height=400)
     # model_construct bypasses the model's own [0.2, 0.8] validation so the
@@ -869,7 +885,9 @@ async def test_table_pane_render_with_filters_and_selection(tmp_path: Path) -> N
                         ViewSessionItem(kind="row", index=3),
                     ),
                 ),
-                filters=(ArtifactValueFilter(column="name", op="contains", value="city"),),
+                filters=(
+                    ArtifactValueFilter(column="name", op="contains", value="city"),
+                ),
             ),
         ),
     )
@@ -1058,7 +1076,9 @@ async def test_image_pane_render_full_and_viewport_crop(tmp_path: Path) -> None:
     assert _non_uniform(image)
 
 
-async def test_image_pane_oversized_region_falls_back_to_overview(tmp_path: Path) -> None:
+async def test_image_pane_oversized_region_falls_back_to_overview(
+    tmp_path: Path,
+) -> None:
     harness = _make_service(tmp_path)
     await _seed_image(harness.uow, harness.storage, width=2000, height=1000)
     view = _view_of(harness.document, "view-img")
@@ -1090,7 +1110,9 @@ async def test_image_pane_oversized_region_falls_back_to_overview(tmp_path: Path
     assert _non_uniform(_decode(render.png))
 
 
-async def test_live_tool_pane_shows_candidates_and_never_invokes(tmp_path: Path) -> None:
+async def test_live_tool_pane_shows_candidates_and_never_invokes(
+    tmp_path: Path,
+) -> None:
     harness = _make_service(tmp_path)
     view = _view_of(harness.document, "view-main")
     pane = _pane_of(view, "tool-pane")
@@ -1102,7 +1124,9 @@ async def test_live_tool_pane_shows_candidates_and_never_invokes(tmp_path: Path)
                 candidates=ViewSessionResult(
                     status="pending",
                     rows=(
-                        ViewSessionCandidate(id="c1", label="Alpha", lon=None, lat=None),
+                        ViewSessionCandidate(
+                            id="c1", label="Alpha", lon=None, lat=None
+                        ),
                         ViewSessionCandidate(id="c2", label="Beta", lon=1.0, lat=2.0),
                     ),
                 ),
@@ -1226,7 +1250,9 @@ async def test_view_composite_layout_active_pane_and_metadata(tmp_path: Path) ->
     assert meta.session_id == inspection.state.session_id
     assert meta.session_revision == inspection.state.revision
     assert meta.active_pane_id == "map-pane"
-    area = RenderRect(x=0, y=draw.VIEW_BAR_HEIGHT, width=width, height=height - draw.VIEW_BAR_HEIGHT)
+    area = RenderRect(
+        x=0, y=draw.VIEW_BAR_HEIGHT, width=width, height=height - draw.VIEW_BAR_HEIGHT
+    )
     expected_rects = layout.layout_split_tree(view.root, area)
     assert {p.pane_id: p.rect for p in meta.panes} == expected_rects
     active = {p.pane_id for p in meta.panes if p.active}
@@ -1281,7 +1307,9 @@ async def test_render_timeout_raises_504(tmp_path: Path) -> None:
 
 
 class _FakeIdentity:
-    def __init__(self, capabilities: frozenset[WorkspaceCapability] | None = None) -> None:
+    def __init__(
+        self, capabilities: frozenset[WorkspaceCapability] | None = None
+    ) -> None:
         self._capabilities = capabilities
 
     async def authorize(
@@ -1303,7 +1331,9 @@ class _FakeIdentity:
             actor=actor,
             workspace_id=workspace_id,
             membership=WorkspaceMembership(
-                workspace_id=workspace_id, user_id=actor.user_id, role=WorkspaceRole.OWNER
+                workspace_id=workspace_id,
+                user_id=actor.user_id,
+                role=WorkspaceRole.OWNER,
             ),
         )
 
@@ -1316,7 +1346,11 @@ class _FakeCollaboration:
         self, *, actor: ActorContext, workspace_id: UUID, project_id: UUID
     ) -> ProjectHead:
         del actor
-        if workspace_id != WORKSPACE_ID or project_id != PROJECT_ID or self._head is None:
+        if (
+            workspace_id != WORKSPACE_ID
+            or project_id != PROJECT_ID
+            or self._head is None
+        ):
             raise NotFoundError("project", str(project_id))
         return self._head
 
@@ -1347,18 +1381,20 @@ def _browser_actor() -> ActorContext:
     return ActorContext(user_id=USER_ID, credential_reference="test-session")
 
 
-def _pat_principal(capabilities: frozenset[WorkspaceCapability]) -> WorkspacePatPrincipal:
+def _pat_principal(
+    capabilities: frozenset[WorkspaceCapability],
+) -> WorkspacePatPrincipal:
     return WorkspacePatPrincipal(
-        actor=ActorContext(
-            user_id=USER_ID, credential_reference=f"pat:{TOKEN_ID}"
-        ),
+        actor=ActorContext(user_id=USER_ID, credential_reference=f"pat:{TOKEN_ID}"),
         workspace_id=WORKSPACE_ID,
         capabilities=capabilities,
         token_id=TOKEN_ID,
     )
 
 
-ALL_CAPS = frozenset({WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS})
+ALL_CAPS = frozenset(
+    {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}
+)
 
 
 def _route_client(
@@ -1387,7 +1423,9 @@ def _route_client(
     return TestClient(app)
 
 
-def _canvas_url(workspace_id: UUID = WORKSPACE_ID, project_id: UUID = PROJECT_ID) -> str:
+def _canvas_url(
+    workspace_id: UUID = WORKSPACE_ID, project_id: UUID = PROJECT_ID
+) -> str:
     return (
         f"/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{GRAPH_ID}/render"
     )
@@ -1463,12 +1501,8 @@ def test_route_authorization_and_tenancy_errors(tmp_path: Path) -> None:
     assert pat_client.get(_canvas_url()).status_code == 403
     # Cross-workspace and unknown ids -> 404, never a hint.
     client = _route_client(tmp_path, harness)
-    assert (
-        client.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID)).status_code == 404
-    )
-    assert (
-        client.get(_canvas_url(project_id=uuid4())).status_code == 404
-    )
+    assert client.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID)).status_code == 404
+    assert client.get(_canvas_url(project_id=uuid4())).status_code == 404
     unknown_graph = (
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/nope/render"
     )
@@ -1491,7 +1525,11 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     client = _route_client(tmp_path, harness, hub=hub)
     response = client.get(
         _view_url(),
-        params={"width": 320, "height": 256, "session_id": str(inspection.state.session_id)},
+        params={
+            "width": 320,
+            "height": 256,
+            "session_id": str(inspection.state.session_id),
+        },
     )
     assert response.status_code == 200, response.text
     meta = ViewRenderMeta.model_validate_json(response.headers[RENDER_HEADER])
@@ -1502,7 +1540,11 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
 
     pane_response = client.get(
         _pane_url("view-main", "table-pane"),
-        params={"width": 320, "height": 256, "session_id": str(inspection.state.session_id)},
+        params={
+            "width": 320,
+            "height": 256,
+            "session_id": str(inspection.state.session_id),
+        },
     )
     assert pane_response.status_code == 200
     pane_meta = PaneRenderMeta.model_validate_json(pane_response.headers[RENDER_HEADER])
@@ -1528,8 +1570,7 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     session_id = inspection.state.session_id
     # Unknown session -> 404.
     assert (
-        client.get(_view_url(), params={"session_id": str(uuid4())}).status_code
-        == 404
+        client.get(_view_url(), params={"session_id": str(uuid4())}).status_code == 404
     )
     # Browser (no credential) may follow its own workspace session here.
     assert (
@@ -1553,7 +1594,9 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
         == 404
     )
     # The owning PAT reads it.
-    owner_client = _route_client(tmp_path, harness, hub=hub, actor=_pat_principal(ALL_CAPS))
+    owner_client = _route_client(
+        tmp_path, harness, hub=hub, actor=_pat_principal(ALL_CAPS)
+    )
     assert (
         owner_client.get(
             _view_url(), params={"session_id": str(session_id)}
@@ -1591,7 +1634,9 @@ def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
             draw.GeoLayerSpec(
                 title="points",
                 features=(
-                    draw.GeoFeatureSpec(index=0, kind="point", points=((2.0, 48.0),), rings=()),
+                    draw.GeoFeatureSpec(
+                        index=0, kind="point", points=((2.0, 48.0),), rings=()
+                    ),
                     draw.GeoFeatureSpec(
                         index=1,
                         kind="polygon",
@@ -1602,7 +1647,9 @@ def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
                 bounds=(2.0, 48.0, 2.2, 48.2),
             ),
         ),
-        raster=(draw.RasterSpec(png=_png_bytes(60, 40), bounds=(2.0, 48.0, 2.2, 48.2)),),
+        raster=(
+            draw.RasterSpec(png=_png_bytes(60, 40), bounds=(2.0, 48.0, 2.2, 48.2)),
+        ),
         viewport=None,
         selected_indices=frozenset({0}),
         candidates=(draw.CandidateSpec(label="c", lon=2.15, lat=48.15, score=None),),

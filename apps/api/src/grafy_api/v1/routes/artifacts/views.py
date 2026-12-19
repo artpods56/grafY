@@ -1,4 +1,4 @@
-from typing import Annotated, get_args
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query
@@ -30,7 +30,7 @@ from grafy_api.artifacts.models import (
     TableSchemaResponse,
     WorkbenchErrorResponse,
 )
-from grafy_api.services.errors import (
+from grafy_api.shared.artifact_errors import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
 )
@@ -41,7 +41,8 @@ from grafy_api.artifacts.errors import (
     GeoRasterUnavailableError,
     GeoRenderArtifactNotFoundError,
 )
-from grafy_api.artifacts.images import ImageProxyError, matches_current_etag
+from grafy_api.ports.tiler import ImageProxyError
+from grafy_api.artifacts.images import matches_current_etag
 from .dependencies import (
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
@@ -52,7 +53,9 @@ from .dependencies import (
 )
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.v1.routes.auth.dependencies import require_workspace_capability
+from grafy_api.v1.routes.auth.dependencies import (
+    require_workspace_capability_dependency,
+)
 
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
@@ -60,12 +63,12 @@ router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
 
 ViewArtifacts = Annotated[
     WorkspaceAccess,
-    get_args(require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS))[1],
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
 ]
 
 EditProject = Annotated[
     WorkspaceAccess,
-    get_args(require_workspace_capability(WorkspaceCapability.EDIT_PROJECT))[1],
+    require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
 ]
 
 

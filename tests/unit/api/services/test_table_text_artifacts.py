@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from grafy_api.services.errors import WorkbenchOperationError
+from grafy_api.shared.artifact_errors import WorkbenchOperationError
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.storage import FileStoragePort

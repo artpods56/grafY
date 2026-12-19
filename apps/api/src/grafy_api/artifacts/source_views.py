@@ -41,13 +41,9 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from grafy_api.artifacts.images import (
-    ArtifactImageService,
-    ImageProxyError,
-    WindowPlacement,
-)
+from grafy_api.artifacts.images import ArtifactImageService
+from grafy_api.ports.tiler import ImageInfoResponse, ImageProxyError, WindowPlacement
 from grafy_api.artifacts.models import (
-    ImageInfoResponse,
     SourceInfoResponse,
     SourceKind,
     SourcePlacementResponse,

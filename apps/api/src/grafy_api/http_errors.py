@@ -34,7 +34,7 @@ from grafy_api.credentials import (
 from grafy_api.node_secrets import NodeSecretDeclarationError
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
 from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 from grafy_api.uploads import UploadTooLargeError
 from grafy_api.auth import AuthService
 from grafy_core.domain.errors import (

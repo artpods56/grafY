@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from grafy_api.auth import AuthService, IssuedSession
-from grafy_api.feedback_github import GitHubFeedbackIssueTracker
+from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
 from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import User, WorkspaceRole

@@ -47,8 +47,8 @@ from grafy_api.artifacts.models import (
     ArtifactExactMatchRow,
     GeoFeatureQueryRequest,
 )
-from grafy_api.artifacts.tiler_client import HttpTiler
-from grafy_api.artifacts.wms import WmsTileClient
+from grafy_api.adapters.tiler import HttpTiler
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_geo_service,
     artifact_geo_tile_service,

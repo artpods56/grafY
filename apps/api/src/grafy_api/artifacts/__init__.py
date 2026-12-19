@@ -6,7 +6,6 @@ from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
 from grafy_api.artifacts.lineage import ArtifactLineageService
 from grafy_api.artifacts.tables import ArtifactTableService, TableQueryPage
-from grafy_api.artifacts.wms import GeoTileRead, WmsTileClient
 
 __all__ = [
     "ArtifactContentRead",
@@ -16,7 +15,5 @@ __all__ = [
     "ArtifactLineageService",
     "ArtifactResponseTooLargeError",
     "ArtifactTableService",
-    "GeoTileRead",
     "TableQueryPage",
-    "WmsTileClient",
 ]

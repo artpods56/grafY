@@ -10,17 +10,17 @@ from pydantic import Field, ValidationError
 from grafy_crypto.grants import MAX_PAGE, Grant, GrantSource, MosaicGrant
 from grafy_shared.config.tiler import TilerConfig
 
-from grafy_api.artifacts.images import (
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
     ImageProxyError,
-    TiffSource,
     TileExtension,
+    TiffSource,
     TilerImage,
     TilerPort,
     TilerWindow,
     WindowCoordinates,
     WindowPlacement,
 )
-from grafy_api.artifacts.models import ImageInfoResponse
 
 IMAGE_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 # Keep batch OCR window reads well below the tiler's default queue depth (32)

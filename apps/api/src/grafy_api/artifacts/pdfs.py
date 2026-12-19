@@ -21,11 +21,8 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 
-from grafy_api.artifacts.images import (
-    ImageProxyError,
-    ImageRead,
-    matches_current_etag,
-)
+from grafy_api.ports.tiler import ImageProxyError
+from grafy_api.artifacts.images import ImageRead, matches_current_etag
 
 # Bump when the raster output changes for the same source. It is part of every
 # ETag, so cached pages stop matching after a rendering change.
@@ -176,9 +173,7 @@ class ArtifactPdfService:
             raise ImageProxyError(422, f"PDF is unreadable: {exc}") from exc
         return ImageRead(body, "image/png", etag)
 
-    async def _artifact(
-        self, workspace_id: UUID, artifact_id: UUID
-    ) -> ArtifactObject:
+    async def _artifact(self, workspace_id: UUID, artifact_id: UUID) -> ArtifactObject:
         async with self._uow as uow:
             artifact = await uow.artifacts.get(workspace_id, artifact_id)
         if artifact is None:

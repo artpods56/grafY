@@ -1,5 +1,4 @@
 import ssl
-from dataclasses import dataclass
 
 import httpx
 import truststore
@@ -12,19 +11,12 @@ from grafy_core.egress import (
     validated_public_destination,
 )
 
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 
-from grafy_api.artifacts.models import GeoWmsSourcePayload
+from grafy_api.ports.wms import GeoTileRead, WmsSource
 
 
 WMS_RESPONSE_BYTE_BUDGET = 5 * 1_024 * 1_024
-
-
-@dataclass(frozen=True, slots=True)
-class GeoTileRead:
-    content: bytes
-    content_type: str
-    etag: str | None
 
 
 class WmsTileClient:
@@ -58,7 +50,7 @@ class WmsTileClient:
 
     async def fetch_tile(
         self,
-        source: GeoWmsSourcePayload,
+        source: WmsSource,
         *,
         z: int,
         x: int,
@@ -157,7 +149,6 @@ class WmsTileClient:
 
 
 __all__ = [
-    "GeoTileRead",
     "WMS_RESPONSE_BYTE_BUDGET",
     "WmsTileClient",
 ]

@@ -7,7 +7,8 @@ import pytest
 from PIL import Image
 
 from grafy_api.artifacts import thumbnails
-from grafy_api.artifacts.images import ArtifactImageService, ImageProxyError, ImageRead
+from grafy_api.artifacts.images import ArtifactImageService, ImageRead
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.artifacts.thumbnails import (
     MAX_SOURCE_BYTES,
     ArtifactThumbnailService,

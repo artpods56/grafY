@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.services.errors import ArtifactContentUnavailableError
+from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 from grafy_core.artifact_collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
     JsonCollection,
@@ -150,4 +150,7 @@ async def test_complete_feature_reads_preserve_integrity_and_reader_validation(
         if isinstance(result, bytes):
             assert result == expected
         else:
+            from pydantic import BaseModel
+
+            assert isinstance(result, BaseModel)
             assert result.model_dump(mode="json") == json.loads(expected)

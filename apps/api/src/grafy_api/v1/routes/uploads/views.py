@@ -1,12 +1,13 @@
+from typing import Annotated
 import asyncio
 from datetime import UTC, datetime
 from tempfile import SpooledTemporaryFile
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from grafy_core.domain.identity import WorkspaceCapability
+from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.services.errors import WorkbenchOperationError
+from grafy_api.shared.artifact_errors import WorkbenchOperationError
 from grafy_api.uploads import (
     FileFormatMismatchError,
     UploadExpiredError,
@@ -14,7 +15,9 @@ from grafy_api.uploads import (
     UploadTooLargeError,
     UploadTransportUnsupportedError,
 )
-from grafy_api.v1.routes.auth.dependencies import require_workspace_capability
+from grafy_api.v1.routes.auth.dependencies import (
+    require_workspace_capability_dependency,
+)
 
 from .dependencies import UploadConfigDependency, UploadDependency
 from .models import (
@@ -25,6 +28,11 @@ from .models import (
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
+
+EditProject = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
+]
 
 _STREAM_BUFFER_BYTES = 8 * 1024 * 1024
 
@@ -38,7 +46,7 @@ async def create_upload(
     workspace_id: UUID,
     request: CreateUploadRequest,
     service: UploadDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> UploadTargetResponse:
     try:
         if request.byte_size > service.max_upload_bytes:
@@ -71,7 +79,7 @@ async def receive_upload_content(
     request: Request,
     service: UploadDependency,
     upload_limits: UploadConfigDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> Response:
     del access
     started_at = datetime.now(UTC)
@@ -158,7 +166,7 @@ async def complete_upload(
     workspace_id: UUID,
     upload_id: UUID,
     service: UploadDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProject,
 ) -> ImageUploadItemResponse:
     del access
     try:

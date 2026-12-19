@@ -33,8 +33,8 @@ from grafy_api.artifacts.geo_tiff import (
     require_raster_tiler,
     tiff_title,
 )
-from grafy_api.artifacts.images import ImageProxyError, TilerPort
-from grafy_api.services.errors import (
+from grafy_api.ports.tiler import ImageProxyError, TilerPort
+from grafy_api.shared.artifact_errors import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
 )

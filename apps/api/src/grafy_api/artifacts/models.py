@@ -39,7 +39,7 @@ from grafy_core.spatial_contracts import (
 from grafy_core.spatial_contracts import MAX_RASTER_MOSAIC_SOURCES
 from grafy_core.table_contracts import TableIdentityHint, TablePage, TableValueType
 
-from grafy_api.v1.models import ApiResponse
+from grafy_api.shared.http_models import ApiResponse
 
 
 # Render-descriptor shapes, named after the stored source they describe.
@@ -758,19 +758,6 @@ __all__ = [
     "TableSchemaResponse",
     "WorkbenchErrorResponse",
 ]
-
-
-class ImageInfoResponse(BaseModel):
-    width: int = Field(gt=0)
-    height: int = Field(gt=0)
-    page_count: int = Field(ge=1, le=1024)
-    has_alpha: bool
-    tile_size: Literal[256, 512]
-    min_level: int = Field(ge=0)
-    max_level: int = Field(ge=0, le=31)
-    tile_format: Literal["jpg", "png"]
-    georeferenced: bool = False
-    bounds_wgs84: GeoBounds | None = None
 
 
 class PdfInfoResponse(BaseModel):

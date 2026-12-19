@@ -12,13 +12,13 @@ from uuid import UUID
 
 from PIL import Image
 
-from grafy_api.artifacts.images import (
+from grafy_api.ports.tiler import (
+    ImageInfoResponse,
     ImageProxyError,
-    ImageRead,
     TilerWindow,
     WindowPlacement,
 )
-from grafy_api.artifacts.models import ImageInfoResponse
+from grafy_api.artifacts.images import ImageRead
 from grafy_core.domain.identity import WorkspaceAccess
 
 GEO_AFFINE = (2.0, 0.0, 500000.0, 0.0, -2.0, 6000000.0)

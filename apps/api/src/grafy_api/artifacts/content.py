@@ -13,7 +13,7 @@ from grafy_core.runtime.table_storage import iter_table_csv, load_table_artifact
 from grafy_core.spatial_storage import load_feature_collection
 from grafy_core.table_contracts import TABLE_DATA
 
-from grafy_api.services.errors import (
+from grafy_api.shared.artifact_errors import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
 )

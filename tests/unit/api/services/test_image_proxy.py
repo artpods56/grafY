@@ -12,8 +12,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import HttpUrl, SecretStr, ValidationError
 
-from grafy_api.artifacts.images import ArtifactImageService, ImageProxyError
-from grafy_api.artifacts.tiler_client import IMAGE_RESPONSE_MAX_BYTES, HttpTiler
+from grafy_api.artifacts.images import ArtifactImageService
+from grafy_api.ports.tiler import ImageProxyError
+from grafy_api.adapters.tiler import IMAGE_RESPONSE_MAX_BYTES, HttpTiler
 from grafy_api.v1.routes.artifacts.dependencies import artifact_image_service
 from grafy_api.v1.routes.artifacts.images import router
 from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
@@ -576,7 +577,7 @@ async def test_a_transient_window_failure_is_retried_once(
     proxy: Harness, fault: str
 ) -> None:
     import httpx
-    from grafy_api.artifacts.images import TiffSource
+    from grafy_api.ports.tiler import TiffSource
 
     calls = 0
 
@@ -616,7 +617,7 @@ async def test_a_transient_window_failure_is_retried_once(
 
 async def test_a_closed_tiler_is_not_called_a_timeout(proxy: Harness) -> None:
     import httpx
-    from grafy_api.artifacts.images import ImageProxyError, TiffSource
+    from grafy_api.ports.tiler import ImageProxyError, TiffSource
 
     async def refused(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)
@@ -641,7 +642,7 @@ async def test_a_closed_tiler_is_not_called_a_timeout(proxy: Harness) -> None:
 
 async def test_whole_request_deadline_releases_stalled_upstream(proxy: Harness) -> None:
     import asyncio
-    from grafy_api.artifacts.images import ImageProxyError, TiffSource
+    from grafy_api.ports.tiler import ImageProxyError, TiffSource
 
     entered = asyncio.Event()
     never_finishes = asyncio.Event()
@@ -726,7 +727,7 @@ async def test_a_run_page_carries_the_georeference_of_its_origin_pixel(
 async def test_mosaic_tile_posts_one_signed_grant_for_every_source(
     proxy: Harness,
 ) -> None:
-    from grafy_api.artifacts.images import TiffSource
+    from grafy_api.ports.tiler import TiffSource
 
     def upstream(request: httpx.Request) -> httpx.Response:
         proxy.requests.append(request)
@@ -781,7 +782,7 @@ async def test_mosaic_tile_posts_one_signed_grant_for_every_source(
 
 
 async def test_mosaic_tile_checks_the_renderer_version(proxy: Harness) -> None:
-    from grafy_api.artifacts.images import TiffSource
+    from grafy_api.ports.tiler import TiffSource
 
     tiler = HttpTiler(
         proxy.config,
@@ -872,7 +873,7 @@ async def test_open_run_tiff_page_exposes_overview_thumbnail_reader(
 
 
 async def test_http_tiler_bounds_concurrent_window_reads(proxy: Harness) -> None:
-    from grafy_api.artifacts.images import TiffSource
+    from grafy_api.ports.tiler import TiffSource
 
     active = 0
     peak = 0

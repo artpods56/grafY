@@ -16,7 +16,8 @@ import pytest
 
 from grafy_api.agents.turns import AgentTurnConflictError
 from grafy_api.app_state import AppIdentity
-from grafy_api.artifacts.images import ImageProxyError, ImageRead
+from grafy_api.ports.tiler import ImageProxyError
+from grafy_api.artifacts.images import ImageRead
 from grafy_api.auth.abuse import BrowserAbuseKeys
 from grafy_api.auth.http import OIDC_TRANSACTION_COOKIE, clear_transaction_cookie
 from grafy_api.credentials import CredentialVerificationFailedError

@@ -36,7 +36,7 @@ from grafy_api.catalog_packs import (
     CatalogPolicy,
     CatalogTask,
 )
-from grafy_api.v1.models import (
+from grafy_api.shared.http_models import (
     ApiResponse,
     ArtifactTypeKeyResponse,
     ArtifactTypeVariableIdentifier,
