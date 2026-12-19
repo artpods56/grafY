@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from grafy_api.realtime.view_sessions import ViewSessionPane
+from grafy_api.features.view_sessions.contracts import ViewSessionPane
 
 type DecisionStatus = Literal[
     "approved", "picked", "manual_pin", "edited", "rejected", "proposed", "handback"

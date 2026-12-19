@@ -18,17 +18,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from starlette.websockets import WebSocketState
-
-from grafy_api.realtime import hub as hub_module
-from grafy_api.realtime.hub import (
-    AgentActivity,
-    ProjectRoomHub,
-    ProjectRoomSession,
-    agent_session_id,
-)
-from grafy_api.realtime.protocol import ActorPresentation
-from grafy_api.realtime.view_sessions import (
+from grafy_api.features.view_sessions.contracts import (
     InvalidInspection,
     SessionConflict,
     SessionMissing,
@@ -40,6 +30,15 @@ from grafy_api.realtime.view_sessions import (
     ViewSessionResult,
     ViewSessionSelection,
 )
+from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
+from grafy_api.realtime import hub as hub_module
+from grafy_api.realtime.hub import (
+    AgentActivity,
+    ProjectRoomHub,
+    ProjectRoomSession,
+    agent_session_id,
+)
+from grafy_api.realtime.protocol import ActorPresentation
 from grafy_core.domain.graph_documents import (
     GraphPresentationView,
     GraphPresentationViewPane,
@@ -47,6 +46,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewPaneSourceLiveTool,
     GraphPresentationViewSplitLeaf,
 )
+from starlette.websockets import WebSocketState
 
 WORKSPACE_ID = UUID(int=7)
 OWNER_ID = UUID(int=11)
@@ -86,7 +86,7 @@ def _view(source: Any = None) -> GraphPresentationView:
 
 
 def _open(inspection: ViewInspection | None = None) -> ViewInspection:
-    return inspection or ViewInspection.open(
+    return inspection or open_inspection(
         _view(), ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
     )
 
@@ -147,8 +147,9 @@ def _agents(participants: Any) -> list[Any]:
 # --- isolation ---------------------------------------------------------------
 
 
-def test_two_sessions_of_one_token_share_nothing_and_another_token_sees_neither(
-) -> None:
+def test_two_sessions_of_one_token_share_nothing_and_another_token_sees_neither() -> (
+    None
+):
     async def exercise() -> None:
         hub = ProjectRoomHub()
         project_id = uuid4()
@@ -159,7 +160,7 @@ def test_two_sessions_of_one_token_share_nothing_and_another_token_sees_neither(
         await _publish(hub, project_id, second)
 
         # The owner reads both; each patch touches only its own session.
-        await _publish(hub, project_id, first.update(_select(1)))
+        await _publish(hub, project_id, update_inspection(first, _select(1)))
         mine = await hub.view_inspection(
             WORKSPACE_ID,
             project_id,
@@ -219,7 +220,7 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
         project_id = uuid4()
         inspection = _open()
         await _publish(hub, project_id, inspection)
-        moved = inspection.update(_select(1))
+        moved = update_inspection(inspection, _select(1))
         await _publish(hub, project_id, moved)
         # The same update again is based on a revision that is no longer current.
         with pytest.raises(SessionConflict):
@@ -239,7 +240,8 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
 def test_candidates_are_refused_on_a_pane_that_is_not_a_live_tool() -> None:
     inspection = _open()
     with pytest.raises(InvalidInspection, match="live tool"):
-        _ = inspection.update(
+        _ = update_inspection(
+            inspection,
             ViewSessionPatchRequest(
                 expected_revision=1,
                 panes=(
@@ -248,16 +250,17 @@ def test_candidates_are_refused_on_a_pane_that_is_not_a_live_tool() -> None:
                         candidates=ViewSessionResult(status="ready", rows=()),
                     ),
                 ),
-            )
+            ),
         )
 
 
 def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> None:
-    inspection = ViewInspection.open(
+    inspection = open_inspection(
         _view(GraphPresentationViewPaneSourceLiveTool(node_id="n")),
         ViewSessionCreateRequest(graph_id="flow", view_id="view-1"),
     )
-    with_candidates = inspection.update(
+    with_candidates = update_inspection(
+        inspection,
         ViewSessionPatchRequest(
             expected_revision=1,
             panes=(
@@ -266,16 +269,16 @@ def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> 
                     candidates=ViewSessionResult(status="ready", rows=()),
                 ),
             ),
-        )
+        ),
     )
     assert with_candidates.state.panes[0].candidates is not None
     assert with_candidates.state.panes[0].candidates.revision == 2
-    cleared = with_candidates.update(_select(2))
+    cleared = update_inspection(with_candidates, _select(2))
     assert cleared.state.panes[0].candidates is None
     assert cleared.state.panes[0].selection is not None
     # A stale update is a conflict, not a silent merge.
     with pytest.raises(SessionConflict):
-        _ = with_candidates.update(_select(1))
+        _ = update_inspection(with_candidates, _select(1))
 
 
 # --- lifecycle: close, revocation, expiry --------------------------------------
@@ -428,7 +431,7 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
         assert agents == {first.state.session_id, second.state.session_id}
 
         # Publishing the first session moves its pointer to the new revision.
-        await _publish(hub, project_id, first.update(_select(1)))
+        await _publish(hub, project_id, update_inspection(first, _select(1)))
         participants = await hub.participants_for(
             workspace_id=WORKSPACE_ID, project_id=project_id
         )

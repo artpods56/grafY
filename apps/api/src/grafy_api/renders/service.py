@@ -63,7 +63,7 @@ from grafy_api.features.artifacts.thumbnails.service import (
     ArtifactThumbnailService,
     THUMBNAIL_EDGES,
 )
-from grafy_api.realtime.view_sessions import (
+from grafy_api.features.view_sessions.contracts import (
     ViewInspection,
     ViewSessionImageViewport,
     ViewSessionMapViewport,

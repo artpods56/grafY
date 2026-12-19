@@ -19,7 +19,6 @@ from uuid import UUID
 
 import httpx2
 import pytest
-
 from grafy_api.shared.settings import Settings
 
 from tests.integration.runs.support import (

@@ -12,7 +12,7 @@ from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_api.shared.app_state import get_resources
 from grafy_api.realtime.hub import AgentActivity, ProjectRoomHub
 from grafy_api.realtime.publish import actor_presentation_for
-from grafy_api.realtime.view_sessions import (
+from grafy_api.features.view_sessions.contracts import (
     InvalidInspection,
     SessionConflict,
     SessionMissing,
@@ -21,12 +21,15 @@ from grafy_api.realtime.view_sessions import (
     ViewSessionPatchRequest,
     ViewSessionResponse,
 )
-from grafy_api.features.artifacts.dependencies import ArtifactContentDependency
+from grafy_api.features.view_sessions.dependencies import (
+    ArtifactContentDependency,
+    CollaborationDependency,
+)
+from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
 from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
 )
-from grafy_api.v1.routes.projects.dependencies import CollaborationDependency
 
 
 router = APIRouter(
@@ -142,7 +145,7 @@ async def open_view_session(
     if view is None:
         raise HTTPException(404, "View not found")
     try:
-        inspection = ViewInspection.open(view, request)
+        inspection = open_inspection(view, request)
     except InvalidInspection as exc:
         raise HTTPException(422, str(exc)) from exc
     return await _publish(hub, access, project_id, inspection, uow_factory)
@@ -175,7 +178,7 @@ async def update_view_session(
     _ = _owner(access)
     current = await _current(hub, access, project_id, session_id, collaboration)
     try:
-        inspection = current.update(request)
+        inspection = update_inspection(current, request)
     except InvalidInspection as exc:
         raise HTTPException(422, str(exc)) from exc
     except SessionConflict as exc:

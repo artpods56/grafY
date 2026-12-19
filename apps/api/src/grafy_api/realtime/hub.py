@@ -14,12 +14,11 @@ from grafy_shared.config import RealtimeConfig
 from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from grafy_api.realtime.view_sessions import (
+from grafy_api.features.view_sessions.contracts import (
     SESSION_TTL_SECONDS,
-    SessionConflict,
-    SessionMissing,
     ViewInspection,
 )
+from grafy_api.realtime.view_sessions import ViewSessionStore, inspection_focus
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     InstanceKeyEntry,
@@ -290,6 +289,12 @@ class ProjectRoomHub:
         self._agent_focus_seconds = agent_focus_seconds
         self._agent_presence_seconds = agent_presence_seconds
         self._lock = asyncio.Lock()
+        self._view_sessions = ViewSessionStore(
+            entries=self._agents,
+            lock=self._lock,
+            sweep=self._sweep_agents,
+            remove=self._remove_agent,
+        )
         self._presence_ttl_seconds = presence_ttl_seconds
         self._presence_min_interval = (
             0.0
@@ -560,14 +565,9 @@ class ProjectRoomHub:
             if inspection is not None:
                 lifetime = SESSION_TTL_SECONDS
                 session_id = inspection.state.session_id
-                if inspection.state.revision > 1:
-                    # A call may have been running while the owner moved on or
-                    # revoked its token. Never resurrect an expired session.
-                    current = self._lookup_inspection(
-                        key, session_id, credential_reference
-                    )
-                    if current.state.revision + 1 != inspection.state.revision:
-                        raise SessionConflict("Session changed while updating")
+                self._view_sessions.check_revision_locked(
+                    key, credential_reference, inspection
+                )
                 self._remove_agent(key, canvas_id)
             agents = self._agents.setdefault(key, {})
             previous = agents.get(session_id)
@@ -593,7 +593,7 @@ class ProjectRoomHub:
                 expires_in_seconds=lifetime,
                 actor=actor,
                 graph_id=activity.graph_id,
-                view_session=None if inspection is None else inspection.state.focus(),
+                view_session=inspection_focus(inspection),
                 presence_sequence=sequence,
                 selected_node_ids=activity.node_ids,
                 selected_edge_ids=activity.edge_ids,
@@ -613,22 +613,6 @@ class ProjectRoomHub:
             self._offer_room(key, PresenceUpdateMessage(participant=participant))
         return participant
 
-    def _lookup_inspection(
-        self,
-        key: _RoomKey,
-        session_id: UUID,
-        credential_reference: str | None,
-    ) -> ViewInspection:
-        entry = self._agents.get(key, {}).get(session_id)
-        if entry is None or entry.inspection is None:
-            raise SessionMissing
-        if (
-            credential_reference is not None
-            and entry.credential_reference != credential_reference
-        ):
-            raise SessionMissing
-        return entry.inspection
-
     async def view_inspection(
         self,
         workspace_id: UUID,
@@ -638,10 +622,9 @@ class ProjectRoomHub:
         credential_reference: str | None,
     ) -> ViewInspection:
         """A project browser may follow. A PAT can only read its own session."""
-        key = (workspace_id, project_id)
-        async with self._lock:
-            self._sweep_agents(key, time.monotonic())
-            return self._lookup_inspection(key, session_id, credential_reference)
+        return await self._view_sessions.read(
+            (workspace_id, project_id), session_id, credential_reference
+        )
 
     async def close_view_inspection(
         self,
@@ -651,11 +634,9 @@ class ProjectRoomHub:
         *,
         credential_reference: str,
     ) -> None:
-        key = (workspace_id, project_id)
-        async with self._lock:
-            self._sweep_agents(key, time.monotonic())
-            _ = self._lookup_inspection(key, session_id, credential_reference)
-            self._remove_agent(key, session_id)
+        await self._view_sessions.close(
+            (workspace_id, project_id), session_id, credential_reference
+        )
 
     async def drop_agent_presence(
         self,

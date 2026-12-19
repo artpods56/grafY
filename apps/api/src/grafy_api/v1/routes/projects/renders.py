@@ -31,7 +31,7 @@ from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.realtime.view_sessions import SessionMissing, ViewInspection
+from grafy_api.features.view_sessions.contracts import SessionMissing, ViewInspection
 from grafy_api.renders.models import (
     RENDER_HEADER,
     DEFAULT_CANVAS_HEIGHT,

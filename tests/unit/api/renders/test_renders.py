@@ -22,8 +22,55 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from PIL import Image
-
+from grafy_api.adapters.tiler import HttpTiler
+from grafy_api.adapters.wms import WmsTileClient
+from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.features.artifacts.availability import ArtifactAvailability
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.contracts import ArtifactValueFilter
+from grafy_api.features.artifacts.geo.service import ArtifactGeoService
+from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
+from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
+from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
+from grafy_api.features.view_sessions.contracts import (
+    SessionMissing,
+    ViewInspection,
+    ViewSessionCandidate,
+    ViewSessionCreateRequest,
+    ViewSessionImageViewport,
+    ViewSessionItem,
+    ViewSessionMapViewport,
+    ViewSessionPanePatch,
+    ViewSessionPatchRequest,
+    ViewSessionResult,
+    ViewSessionSelection,
+)
+from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
+from grafy_api.renders import draw, layout
+from grafy_api.renders.models import (
+    MAX_GEO_FEATURES_DRAWN,
+    MAX_RENDER_PIXELS,
+    MAX_TABLE_ROWS_DRAWN,
+    RENDER_HEADER,
+    CanvasRenderMeta,
+    PaneRenderMeta,
+    RenderError,
+    RenderRect,
+    ViewRenderMeta,
+    WorldBoundsResponse,
+)
+from grafy_api.renders.service import HeadlessRenderService
+from grafy_api.runs.ports import InstanceStateSnapshot
+from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
+from grafy_api.v1.routes.projects.dependencies import (
+    collaboration_service,
+    project_room_hub,
+    render_service,
+)
+from grafy_api.v1.routes.projects.renders import router as renders_router
+from grafy_api.v1.routes.runs.dependencies import run_service
 from grafy_core.artifact_collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
     JsonCollection,
@@ -50,6 +97,8 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationDocument,
     GraphPresentationLink,
     GraphPresentationView,
+    GraphPresentationViewer,
+    GraphPresentationViewerLayout,
     GraphPresentationViewPane,
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewPaneSourceFlow,
@@ -57,8 +106,6 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewPaneSourceOutput,
     GraphPresentationViewSplitBranch,
     GraphPresentationViewSplitLeaf,
-    GraphPresentationViewer,
-    GraphPresentationViewerLayout,
 )
 from grafy_core.domain.identity import (
     ActorContext,
@@ -74,57 +121,9 @@ from grafy_core.kernel.results import StoredResult
 from grafy_core.kernel.state import InstanceState
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_storage import LocalFileObjectStore
-
-from grafy_api.features.artifacts.availability import ArtifactAvailability
-from grafy_api.features.artifacts.content import ArtifactContentService
-from grafy_api.features.artifacts.geo.service import ArtifactGeoService
-from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
-from grafy_api.features.artifacts.images.service import ArtifactImageService
-from grafy_api.features.artifacts.contracts import ArtifactValueFilter
-from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
-from grafy_api.features.artifacts.tables.service import ArtifactTableService
-from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
-from grafy_api.adapters.tiler import HttpTiler
-from grafy_api.adapters.wms import WmsTileClient
-from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.realtime.view_sessions import (
-    SessionMissing,
-    ViewInspection,
-    ViewSessionCandidate,
-    ViewSessionCreateRequest,
-    ViewSessionImageViewport,
-    ViewSessionItem,
-    ViewSessionMapViewport,
-    ViewSessionPanePatch,
-    ViewSessionPatchRequest,
-    ViewSessionResult,
-    ViewSessionSelection,
-)
-from grafy_api.renders import draw, layout
-from grafy_api.renders.models import (
-    RENDER_HEADER,
-    MAX_GEO_FEATURES_DRAWN,
-    MAX_RENDER_PIXELS,
-    MAX_TABLE_ROWS_DRAWN,
-    CanvasRenderMeta,
-    PaneRenderMeta,
-    RenderError,
-    RenderRect,
-    ViewRenderMeta,
-    WorldBoundsResponse,
-)
-from grafy_api.renders.service import HeadlessRenderService
-from grafy_api.runs.ports import InstanceStateSnapshot
-from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
-from grafy_api.v1.routes.projects.dependencies import (
-    collaboration_service,
-    project_room_hub,
-    render_service,
-)
-from grafy_api.v1.routes.projects.renders import router as renders_router
-from grafy_api.v1.routes.runs.dependencies import run_service
 from grafy_shared.config.tiler import TilerConfig
+from grafy_storage import LocalFileObjectStore
+from PIL import Image
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000a1")
 OTHER_WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000a2")
@@ -658,7 +657,7 @@ def _inspection(
     active_pane_id: str | None = None,
     patches: tuple[ViewSessionPanePatch, ...] = (),
 ) -> ViewInspection:
-    inspection = ViewInspection.open(
+    inspection = open_inspection(
         view,
         ViewSessionCreateRequest(
             graph_id=GRAPH_ID, view_id=view.id, active_pane_id=active_pane_id
@@ -666,11 +665,12 @@ def _inspection(
     )
     revision = inspection.state.revision
     for patch in patches:
-        inspection = inspection.update(
+        inspection = update_inspection(
+            inspection,
             ViewSessionPatchRequest(
                 expected_revision=revision,
                 panes=(patch,),
-            )
+            ),
         )
         revision = inspection.state.revision
     return inspection
@@ -1561,7 +1561,7 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     hub.inspections[inspection.state.session_id] = (f"pat:{TOKEN_ID}", inspection)
     # A different view object under the same id: the saved View changed.
     changed_view = view.model_copy(update={"title": "Renamed"})
-    changed = ViewInspection.open(
+    changed = open_inspection(
         changed_view, ViewSessionCreateRequest(graph_id=GRAPH_ID, view_id=view.id)
     )
     hub.inspections[changed.state.session_id] = (None, changed)
