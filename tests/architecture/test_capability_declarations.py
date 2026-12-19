@@ -22,7 +22,9 @@ What the model covers, and what it admits it cannot see:
 
 * A service requirement is a `WorkspaceCapability` member named at a call that performs a
   check (`authorize`, `_authorize`, `authorize_workspace`, `require`, `grants`) inside a
-  method of an application service under `libs/core/src/grafy_core/application`.
+  method of an application service under `libs/core/src/grafy_core/application`
+  or in a reachable API feature function. A feature can enforce a role itself
+  without calling a Core service.
 * Routes are read from the app factory, bootstrap registration, health probes, every module
   under the legacy `grafy_api/v1/routes`, and under `grafy_api/features` every
   `router.py`, every module of a `router`, `routers` or `routes` package, and any module
@@ -95,11 +97,22 @@ ROUTE_DECORATORS = frozenset(
 ROUTE_REGISTRATIONS = frozenset({"add_api_route", "add_api_websocket_route"})
 CAPABILITY_DEPENDENCY = "require_workspace_capability"
 BROWSER_ACTOR_DEPENDENCIES = frozenset({"browser_actor", "websocket_browser_actor"})
-# The edges that were wrong before W11 plus the room's, named so a resolver that quietly
-# stops matching anything fails here rather than passing vacuously. Every route with
-# one of these names must resolve, so a feature-slice copy that loses its edge during
-# the migration fails even while the legacy route still resolves.
+# Every route with one of these names must resolve. A new handler or dependency
+# shape must not silently break the link to the underlying authorization.
 ANCHOR_EDGES = {
+    "list_review_decisions": {"CollaborationService.get_head"},
+    "submit_review_decisions": {
+        "CollaborationService.get_head",
+        "CollaborationService.submit_review_decisions",
+    },
+    "propose_review_decisions": {
+        "CollaborationService.get_head",
+        "CollaborationService.submit_commands",
+    },
+    "handback_review_decision": {
+        "CollaborationService.get_head",
+        "CollaborationService.submit_commands",
+    },
     "render_canvas": {"CollaborationService.get_head"},
     "render_view": {"CollaborationService.get_head"},
     "render_pane": {"CollaborationService.get_head"},
@@ -107,6 +120,17 @@ ANCHOR_EDGES = {
     "create_project": {"CollaborationService.create_project"},
     "restore_project_checkpoint": {"CollaborationService.restore_checkpoint"},
     "join_project_room": {"CollaborationService.get_head"},
+}
+ANCHOR_FEATURE_CHECKS = {
+    "set_agent_key": {"EDIT_PROJECT"},
+    "clear_agent_key": {"EDIT_PROJECT"},
+    "send_agent_turn": {"START_RUN"},
+    "cancel_agent_turn": {"START_RUN"},
+    "get_active_agent_turn": {"VIEW_PROJECT"},
+    "source_info": {"VIEW_ARTIFACTS"},
+    "source_view": {"VIEW_ARTIFACTS"},
+    "source_region": {"VIEW_ARTIFACTS"},
+    "set_pack_subscription": {"MANAGE_PACKS"},
 }
 MAX_ALIAS_DEPTH = 12
 
@@ -181,6 +205,9 @@ class Report:
     unclassified: list[str] = field(default_factory=list[str])
     blind_spots: list[str] = field(default_factory=list[str])
     edges: dict[str, list[set[str]]] = field(default_factory=dict[str, list[set[str]]])
+    feature_checks: dict[str, list[set[str]]] = field(
+        default_factory=dict[str, list[set[str]]]
+    )
 
 
 def _top_level(statements: Iterable[ast.stmt]) -> Iterator[ast.stmt]:
@@ -573,23 +600,26 @@ def _self_assignments(
 ) -> dict[str, Type]:
     types: dict[str, Type] = {}
     for node in ast.walk(initializer):
-        if isinstance(node, ast.AnnAssign):
-            target = node.target
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        found: Type | None = None
+        # A facade can construct a handler directly on self, e.g.
+        # self._submit = SubmitDecisions(reader, writer).
+        if isinstance(node.value, ast.Call):
+            owner = index.resolve(module, node.value.func)
+            if owner is not None and owner.kind == "class":
+                found = owner
+        if found is None and isinstance(node, ast.AnnAssign):
+            found = index.type_of(module, node.annotation)
+        if found is None and isinstance(node.value, ast.Name):
+            found = parameters.get(node.value.id)
+        if found is None:
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
             if _is_self_attribute(target):
                 assert isinstance(target, ast.Attribute)
-                found = index.type_of(module, node.annotation)
-                if found is None and isinstance(node.value, ast.Name):
-                    found = parameters.get(node.value.id)
-                if found is not None:
-                    types[target.attr] = found
-        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
-            found = parameters.get(node.value.id)
-            if found is None:
-                continue
-            for target in node.targets:
-                if _is_self_attribute(target):
-                    assert isinstance(target, ast.Attribute)
-                    types[target.attr] = found
+                types[target.attr] = found
     return types
 
 
@@ -650,11 +680,12 @@ def _class_method(owner: Symbol, name: str) -> FunctionNode | None:
 
 
 class _Reach:
-    """Service calls a route reaches through API code."""
+    """Core calls and feature role checks reachable from a route."""
 
     def __init__(self, index: SourceIndex, route: Route) -> None:
         self.index = index
         self.calls: set[str] = set()
+        self.feature_checks: set[str] = set()
         self._pending = [
             _Visit(route.module, route.function, None, frozenset(), frozenset())
         ]
@@ -669,6 +700,10 @@ class _Reach:
         if key in self._visited:
             return
         self._visited.add(key)
+        if _is_under(visit.module, self.index.api_root / FEATURES):
+            # A role check imposes a requirement. Only a route dependency
+            # can establish the corresponding token scope.
+            self.feature_checks.update(_checked_capabilities(visit.function))
         local = self.index.parameter_types(visit.module, visit.function)
         local |= dict(visit.bound)
         attributes = dict(visit.attributes)
@@ -1056,7 +1091,10 @@ def _analyse(api_root: Path, application_root: Path) -> Report:
         calls = reach.calls
         wanted = {call: requirements[call] for call in calls if requirements.get(call)}
         report.edges.setdefault(route.function.name, []).append(set(wanted))
-        if not wanted:
+        report.feature_checks.setdefault(route.function.name, []).append(
+            reach.feature_checks
+        )
+        if not wanted and not reach.feature_checks:
             continue
         admission = _admission(index, routers, route)
         declared = admission.capabilities
@@ -1070,6 +1108,7 @@ def _analyse(api_root: Path, application_root: Path) -> Report:
         if not admission.admits_token:
             continue
         required = {capability for caps in wanted.values() for capability in caps}
+        required.update(reach.feature_checks)
         if not required <= declared:
             report.mismatches.append(
                 f"{route.label} calls a service that authorizes "
@@ -1080,10 +1119,12 @@ def _analyse(api_root: Path, application_root: Path) -> Report:
     return report
 
 
-def _anchor_failures(report: Report, anchors: dict[str, set[str]]) -> list[str]:
+def _anchor_failures(
+    observed: dict[str, list[set[str]]], anchors: dict[str, set[str]]
+) -> list[str]:
     failures: list[str] = []
     for route_name, expected in anchors.items():
-        resolved = report.edges.get(route_name, [])
+        resolved = observed.get(route_name, [])
         if not resolved:
             failures.append(f"no route named {route_name} was read")
         for edges in resolved:
@@ -1102,7 +1143,8 @@ def test_service_authorizations_are_declared_by_the_routes_above_them() -> None:
     assert report.blind_spots == []
     assert report.unclassified == []
     assert report.mismatches == []
-    assert _anchor_failures(report, ANCHOR_EDGES) == []
+    assert _anchor_failures(report.edges, ANCHOR_EDGES) == []
+    assert _anchor_failures(report.feature_checks, ANCHOR_FEATURE_CHECKS) == []
 
 
 def test_multi_workspace_authorizations_stay_limited_to_the_reviewed_sites() -> None:
@@ -1456,6 +1498,95 @@ def test_local_constructor_binds_an_unannotated_service(tmp_path: Path) -> None:
     assert any("through_local_handler" in error for error in report.mismatches)
 
 
+def test_facade_constructs_handlers_that_receive_a_core_service(tmp_path: Path) -> None:
+    report = _report(
+        tmp_path,
+        {
+            "api/grafy_api/features/projects/router.py": """
+                from fastapi import APIRouter, Depends
+                from typing import Annotated
+                from grafy_api.auth import require_workspace_capability
+                from grafy_api.deps import ProjectDependency
+                from .service import Facade
+
+                router = APIRouter()
+
+                @router.post("/restore")
+                async def restore(
+                    facade: Annotated[Facade, Depends(Facade)],
+                    projects: ProjectDependency,
+                    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+                ):
+                    return await facade.restore(projects=projects, access=access)
+            """,
+            "api/grafy_api/features/projects/service.py": """
+                from .handlers import Read, Restore
+
+                class Facade:
+                    def __init__(self):
+                        self._read: object = Read()
+                        self._restore = Restore()
+
+                    async def restore(self, *, projects, access):
+                        await self._read.run(projects, access)
+                        return await self._restore.run(projects, access)
+            """,
+            "api/grafy_api/features/projects/handlers.py": """
+                class Read:
+                    async def run(self, projects, access):
+                        return await projects.read(access)
+
+                class Restore:
+                    async def run(self, projects, access):
+                        return await projects.restore(access, 1)
+            """,
+        },
+    )
+    assert report.edges["restore"] == [
+        {"ProjectService.read", "ProjectService.restore"}
+    ]
+    assert len(report.mismatches) == 1
+    assert "CHECKPOINT_PROJECT" in report.mismatches[0]
+
+
+def test_feature_role_checks_require_pat_scope_even_without_core_calls(
+    tmp_path: Path,
+) -> None:
+    report = _report(
+        tmp_path,
+        {
+            "api/grafy_api/features/agents/router.py": """
+                from fastapi import APIRouter
+                from grafy_api.auth import require_workspace_capability
+                from .keys import change_key
+
+                router = APIRouter()
+                Read = require_workspace_capability(WorkspaceCapability.VIEW_PROJECT)
+                Edit = require_workspace_capability(WorkspaceCapability.EDIT_PROJECT)
+
+                @router.put("/key")
+                async def set_key(access: Read):
+                    await change_key(access)
+
+                @router.delete("/key")
+                async def clear_key(access: Edit):
+                    await change_key(access)
+            """,
+            "api/grafy_api/features/agents/keys.py": """
+                async def change_key(access):
+                    access.require(WorkspaceCapability.EDIT_PROJECT)
+            """,
+        },
+    )
+    assert report.edges["set_key"] == [set()]
+    assert report.feature_checks["set_key"] == [{"EDIT_PROJECT"}]
+    assert report.feature_checks["clear_key"] == [{"EDIT_PROJECT"}]
+    assert report.unclassified == []
+    assert len(report.mismatches) == 1
+    assert "set_key" in report.mismatches[0]
+    assert "EDIT_PROJECT" in report.mismatches[0]
+
+
 def test_unrelated_metadata_cannot_satisfy_a_pat_scope(tmp_path: Path) -> None:
     router = LEGACY_ROUTE.replace(
         "projects.read(access)", "projects.restore(access, 1)"
@@ -1641,8 +1772,13 @@ def test_routes_included_from_a_feature_router_are_scanned(tmp_path: Path) -> No
 def test_an_anchor_that_stops_resolving_is_reported(tmp_path: Path) -> None:
     report = _report(tmp_path, {})
 
-    assert _anchor_failures(report, {"legacy_read": {"ProjectService.read"}}) == []
-    assert _anchor_failures(report, {"legacy_read": {"ProjectService.restore"}}) != []
-    assert _anchor_failures(report, {"missing_route": set()}) == [
+    assert (
+        _anchor_failures(report.edges, {"legacy_read": {"ProjectService.read"}}) == []
+    )
+    assert (
+        _anchor_failures(report.edges, {"legacy_read": {"ProjectService.restore"}})
+        != []
+    )
+    assert _anchor_failures(report.edges, {"missing_route": set()}) == [
         "no route named missing_route was read"
     ]
