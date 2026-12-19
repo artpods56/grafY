@@ -1,0 +1,98 @@
+"""Single-pane render workflow."""
+
+from uuid import UUID
+
+from grafy_core.domain.graph_documents import (
+    GraphDocument,
+    GraphPresentationView,
+    GraphPresentationViewPane,
+)
+from grafy_core.domain.identity import WorkspaceAccess
+
+from grafy_api.features.view_sessions.contracts import ViewInspection
+
+from . import draw
+from .budget import RenderBudget, RenderSlot
+from .models import HeadlessRender, PaneRenderMeta, RenderRect
+from .resolution import InstanceResultReader, RenderResolution
+
+
+class RenderPane:
+    """Resolve the document and draw a PNG under the shared render budget."""
+
+    def __init__(
+        self,
+        *,
+        resolution: RenderResolution,
+        budget: RenderBudget,
+    ) -> None:
+        self._resolution = resolution
+        self._budget = budget
+
+    async def render(
+        self,
+        *,
+        access: WorkspaceAccess,
+        project_id: UUID,
+        graph_id: str,
+        document: GraphDocument,
+        view: GraphPresentationView,
+        pane: GraphPresentationViewPane,
+        width: int,
+        height: int,
+        inspection: ViewInspection | None = None,
+        instance_results: InstanceResultReader | None = None,
+    ) -> HeadlessRender:
+        self._budget.check_pixels(width, height)
+
+        async def work(slot: RenderSlot) -> HeadlessRender:
+            resolved = await self._resolution.resolve_pane(
+                access,
+                project_id=project_id,
+                graph_id=graph_id,
+                document=document,
+                view=view,
+                pane=pane,
+                inspection=inspection,
+                instance_results=instance_results,
+            )
+            frame = draw.PaneFrame(
+                pane_id=pane.id,
+                title=resolved.title,
+                content_kind=resolved.content_kind,
+                active=True,
+                rect=RenderRect(x=0, y=0, width=width, height=height),
+                body=resolved.body,
+            )
+            png = await slot.draw(_draw_pane_png, frame)
+            meta = PaneRenderMeta(
+                project_id=project_id,
+                graph_id=graph_id,
+                view_id=view.id,
+                view_title=view.title,
+                pane_id=pane.id,
+                title=resolved.title,
+                source_kind=resolved.source_kind,
+                content_kind=resolved.content_kind,
+                width=width,
+                height=height,
+                session_id=None if inspection is None else inspection.state.session_id,
+                session_revision=None
+                if inspection is None
+                else inspection.state.revision,
+                selected_count=resolved.selected_count,
+                filter_count=resolved.filter_count,
+                candidate_count=resolved.candidate_count,
+                truncated=resolved.truncated,
+                summary=resolved.summary,
+            )
+            return HeadlessRender(png=png, meta=meta)
+
+        return await self._budget.guarded(work)
+
+
+def _draw_pane_png(frame: draw.PaneFrame) -> bytes:
+    return draw.encode_png(draw.draw_pane(frame))
+
+
+__all__ = ["RenderPane"]

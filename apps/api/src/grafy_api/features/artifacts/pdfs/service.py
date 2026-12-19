@@ -21,7 +21,8 @@ from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from PIL import Image
 
-from grafy_api.features.artifacts.images.service import ImageRead, matches_current_etag
+from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.images.service import matches_current_etag
 from grafy_api.ports.tiler import ImageProxyError
 
 # Bump when the raster output changes for the same source. It is part of every

@@ -1,26 +1,15 @@
-"""Orchestration of headless renders: resolve, guard, draw off the event loop.
+"""Artifact and session resolution shared by all headless render handlers.
 
-The service owns the strict resource limits of issue #503: every render runs
-under a process-wide semaphore of ``MAX_CONCURRENT_RENDERS`` slots (acquired
-with a short wait, else a busy 503) and ``asyncio.wait_for`` with
-``RENDER_TIMEOUT_SECONDS`` (else a 504), while the CPU-bound Pillow work runs
-through ``asyncio.to_thread`` so the loop stays responsive.
-
-Artifact resolution follows the Workbench: a ``card`` pane reads the viewer's
-saved artifact reference; an ``output`` pane reads the latest instance result
-for ``(node_id, port)`` through the run service's instance persistence. A
-``live-tool`` pane only ever draws what the session already holds — rendering
-never invokes a live tool.
-
-The renders package imports no FastAPI and no ``v1.routes``; the route layer
-translates :class:`RenderError` into HTTP answers.
+The resolution layer is transport-free. Card metadata is fetched in one batch per
+render, while output panes retain their latest-instance-result lookup and all
+existing missing-artifact fallbacks. Artifact dependencies are structural
+protocols; the composition root supplies their implementations.
 """
 
-import asyncio
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol, TypeVar, cast
+from typing import Protocol, cast
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
@@ -36,33 +25,21 @@ from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
 from grafy_core.raster_transforms import is_virtual_raster_artifact
 
-from grafy_api.features.artifacts.content import ArtifactContentService
-from grafy_api.features.artifacts.geo.service import ArtifactGeoService
-from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
-from grafy_api.features.artifacts.images.service import ImageRead
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.features.artifacts.geo.contracts import (
     GeoJsonRenderSourceResponse,
     GeoRenderResponse,
 )
+from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.artifacts.source.contracts import (
-    SourceInfoResponse,
-    SourceRegionResponse,
-)
-from grafy_api.features.artifacts.source.service import (
     MAX_OUTPUT_EDGE,
     MAX_REGION_PIXELS,
-    ArtifactSourceViewService,
+    SourceInfoResponse,
+    SourceRegionResponse,
     SourceView,
 )
-from grafy_api.features.artifacts.tables.service import (
-    ArtifactTableService,
-    TableQueryPage,
-)
-from grafy_api.features.artifacts.thumbnails.service import (
-    ArtifactThumbnailService,
-    THUMBNAIL_EDGES,
-)
+from grafy_api.features.artifacts.tables.contracts import TableQueryPage
+from grafy_api.features.artifacts.thumbnails.contracts import THUMBNAIL_EDGES
 from grafy_api.features.view_sessions.contracts import (
     ViewInspection,
     ViewSessionImageViewport,
@@ -70,30 +47,18 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionPane,
     ViewSessionSelection,
 )
-from grafy_api.renders import draw, layout
-from grafy_api.renders.models import (
-    MAX_CONCURRENT_RENDERS,
-    MAX_FOCUS_NODE_IDS,
-    MAX_GEO_FEATURES_DRAWN,
-    MAX_RENDER_PIXELS,
-    MAX_TABLE_ROWS_DRAWN,
-    RENDER_TIMEOUT_SECONDS,
-    RETRY_AFTER_SECONDS,
-    CanvasRenderMeta,
-    HeadlessRender,
-    PaneRenderMeta,
-    RenderError,
-    RenderRect,
-    RenderedPaneSummary,
-    ViewRenderMeta,
-    WorldBoundsResponse,
-)
 from grafy_api.runs.ports import InstanceStateSnapshot
 
-T = TypeVar("T")
-
-#: How long a render waits for a free slot before answering busy (503).
-ACQUIRE_TIMEOUT_SECONDS = 0.5
+from . import draw, layout
+from .contracts import (
+    ArtifactContentService,
+    ArtifactGeoService,
+    ArtifactGeoTileService,
+    ArtifactSourceViewService,
+    ArtifactTableService,
+    ArtifactThumbnailService,
+)
+from .models import MAX_GEO_FEATURES_DRAWN, MAX_TABLE_ROWS_DRAWN, WorldBoundsResponse
 
 _GEO_ARTIFACT_TYPES = frozenset(
     {"geo.feature_collection", "geo.map_layer", "geo.map_document"}
@@ -101,7 +66,7 @@ _GEO_ARTIFACT_TYPES = frozenset(
 _TABLE_ARTIFACT_TYPE = "table.data"
 
 
-class _InstanceResultReader(Protocol):
+class InstanceResultReader(Protocol):
     """The one Run-service call a render needs: an instance's latest result."""
 
     async def instance_result(
@@ -219,8 +184,8 @@ def _geometry_features(index: int, geometry: object) -> list[draw.GeoFeatureSpec
     return [draw.GeoFeatureSpec(index=index, kind="other", points=(), rings=())]
 
 
-class HeadlessRenderService:
-    """Renders canvas, View and pane pictures under strict resource limits."""
+class RenderResolution:
+    """Resolve canvas cards and View panes without owning HTTP or render slots."""
 
     def __init__(
         self,
@@ -231,10 +196,6 @@ class HeadlessRenderService:
         geo_tiles: ArtifactGeoTileService,
         source_views: ArtifactSourceViewService,
         thumbnails: ArtifactThumbnailService,
-        concurrent_renders: int = MAX_CONCURRENT_RENDERS,
-        acquire_timeout: float = ACQUIRE_TIMEOUT_SECONDS,
-        timeout: float = RENDER_TIMEOUT_SECONDS,
-        slots: asyncio.Semaphore | None = None,
     ) -> None:
         self._content = content
         self._tables = tables
@@ -242,83 +203,8 @@ class HeadlessRenderService:
         self._geo_tiles = geo_tiles
         self._source_views = source_views
         self._thumbnails = thumbnails
-        self._slots = (
-            slots if slots is not None else asyncio.Semaphore(concurrent_renders)
-        )
-        self._acquire_timeout = acquire_timeout
-        self._timeout = timeout
 
-    async def _guarded(self, work: Callable[[], Awaitable[T]]) -> T:
-        """One render slot plus the render deadline around ``work``."""
-        try:
-            await asyncio.wait_for(self._slots.acquire(), timeout=self._acquire_timeout)
-        except TimeoutError as exc:
-            raise RenderError(
-                503, "Render busy; retry later", retry_after=RETRY_AFTER_SECONDS
-            ) from exc
-        try:
-            return await asyncio.wait_for(work(), timeout=self._timeout)
-        except TimeoutError as exc:
-            raise RenderError(504, "Render timed out") from exc
-        finally:
-            self._slots.release()
-
-    @staticmethod
-    def _check_pixels(width: int, height: int) -> None:
-        if width * height > MAX_RENDER_PIXELS:
-            raise RenderError(413, "Render pixel budget exceeded")
-
-    # --- canvas ---------------------------------------------------------------
-
-    async def render_canvas(
-        self,
-        *,
-        access: WorkspaceAccess,
-        project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        width: int,
-        height: int,
-        node_ids: Sequence[str] | None = None,
-    ) -> HeadlessRender:
-        self._check_pixels(width, height)
-        if node_ids is not None and len(node_ids) > MAX_FOCUS_NODE_IDS:
-            raise RenderError(
-                422, f"At most {MAX_FOCUS_NODE_IDS} node ids may be focused"
-            )
-
-        async def work() -> HeadlessRender:
-            focus = None if node_ids is None else list(dict.fromkeys(node_ids))
-            if focus is not None:
-                known = {node.id for node in document.nodes}
-                unknown = [node_id for node_id in focus if node_id not in known]
-                if unknown:
-                    raise RenderError(
-                        404, f"No node {unknown[0]!r} in graph {graph_id!r}"
-                    )
-            world_bounds = layout.canvas_world_bounds(document, focus)
-            spec = await self._canvas_spec(
-                access, document, focus=focus, world_bounds=world_bounds
-            )
-            png = await asyncio.to_thread(_draw_canvas_png, spec, width, height)
-            meta = CanvasRenderMeta(
-                project_id=project_id,
-                graph_id=graph_id,
-                width=width,
-                height=height,
-                world_bounds=world_bounds,
-                node_count=len(spec.nodes),
-                card_count=len(spec.cards),
-                edge_count=len(spec.edges),
-                annotation_count=len(spec.annotations),
-                visible_node_ids=tuple(node.id for node in spec.nodes),
-                visible_card_ids=tuple(card.id for card in spec.cards),
-            )
-            return HeadlessRender(png=png, meta=meta)
-
-        return await self._guarded(work)
-
-    async def _canvas_spec(
+    async def canvas_spec(
         self,
         access: WorkspaceAccess,
         document: GraphDocument,
@@ -364,19 +250,28 @@ class HeadlessRenderService:
                 for link in document.presentation.links
             )
         }
+        visible_viewers = [
+            viewer
+            for viewer in document.presentation.viewers
+            if viewer.id in visible_cards
+        ]
+        artifact_ids: list[UUID] = []
+        for viewer in visible_viewers:
+            ref = _first_ref(viewer.artifact_ref)
+            if ref is not None:
+                artifact_ids.append(ref.artifact_id)
+        artifacts = await self._get_many(access.workspace_id, artifact_ids)
+
         cards: list[draw.CanvasCardSpec] = []
-        for viewer in document.presentation.viewers:
-            if viewer.id not in visible_cards:
-                continue
+        for viewer in visible_viewers:
             rect = layout.card_world_rect(viewer)
             artifact_type: str | None = None
             thumbnail: bytes | None = None
             ref = _first_ref(viewer.artifact_ref)
-            if ref is not None:
-                artifact = await self._content.get(access.workspace_id, ref.artifact_id)
-                if artifact is not None:
-                    artifact_type = artifact.artifact_type
-                    thumbnail = await self._thumbnail(access.workspace_id, artifact)
+            artifact = artifacts.get(ref.artifact_id) if ref is not None else None
+            if artifact is not None:
+                artifact_type = artifact.artifact_type
+                thumbnail = await self._thumbnail(access.workspace_id, artifact)
             cards.append(
                 draw.CanvasCardSpec(
                     id=viewer.id,
@@ -440,6 +335,41 @@ class HeadlessRenderService:
             annotations=tuple(annotations),
         )
 
+    async def _get_many(
+        self,
+        workspace_id: UUID,
+        artifact_ids: Collection[UUID],
+    ) -> dict[UUID, ArtifactObject]:
+        unique_ids = tuple(dict.fromkeys(artifact_ids))
+        if not unique_ids:
+            return {}
+        return await self._content.get_many(workspace_id, unique_ids)
+
+    async def card_artifacts_for_panes(
+        self,
+        access: WorkspaceAccess,
+        document: GraphDocument,
+        panes: Sequence[GraphPresentationViewPane],
+    ) -> dict[UUID, ArtifactObject]:
+        """Fetch every referenced card artifact once, preserving missing ids."""
+        artifact_ids: list[UUID] = []
+        for pane in panes:
+            source = pane.source
+            if source.kind != "card":
+                continue
+            viewer = next(
+                (
+                    item
+                    for item in document.presentation.viewers
+                    if item.id == source.card_id
+                ),
+                None,
+            )
+            ref = _first_ref(viewer.artifact_ref) if viewer is not None else None
+            if ref is not None:
+                artifact_ids.append(ref.artifact_id)
+        return await self._get_many(access.workspace_id, artifact_ids)
+
     async def _thumbnail(
         self, workspace_id: UUID, artifact: ArtifactObject
     ) -> bytes | None:
@@ -461,176 +391,7 @@ class HeadlessRenderService:
         except Exception:
             return None
 
-    # --- views and panes --------------------------------------------------------
-
-    async def render_view(
-        self,
-        *,
-        access: WorkspaceAccess,
-        project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
-        width: int,
-        height: int,
-        inspection: ViewInspection | None = None,
-        instance_results: _InstanceResultReader | None = None,
-    ) -> HeadlessRender:
-        self._check_pixels(width, height)
-
-        async def work() -> HeadlessRender:
-            area = RenderRect(
-                x=0,
-                y=draw.VIEW_BAR_HEIGHT,
-                width=width,
-                height=height - draw.VIEW_BAR_HEIGHT,
-            )
-            rects = layout.layout_split_tree(view.root, area)
-            frames: list[draw.PaneFrame] = []
-            summaries: list[RenderedPaneSummary] = []
-            for pane in view.panes:
-                rect = rects.get(pane.id)
-                if rect is None:
-                    continue
-                resolved = await self._resolve_pane(
-                    access,
-                    project_id=project_id,
-                    graph_id=graph_id,
-                    document=document,
-                    view=view,
-                    pane=pane,
-                    inspection=inspection,
-                    instance_results=instance_results,
-                )
-                active = (
-                    inspection is not None
-                    and inspection.state.active_pane_id == pane.id
-                )
-                frames.append(
-                    draw.PaneFrame(
-                        pane_id=pane.id,
-                        title=resolved.title,
-                        content_kind=resolved.content_kind,
-                        active=active,
-                        rect=rect,
-                        body=resolved.body,
-                    )
-                )
-                summaries.append(
-                    RenderedPaneSummary(
-                        pane_id=pane.id,
-                        title=resolved.title,
-                        source_kind=resolved.source_kind,
-                        content_kind=resolved.content_kind,
-                        rect=rect,
-                        active=active,
-                        selected_count=resolved.selected_count,
-                        filter_count=resolved.filter_count,
-                        candidate_count=resolved.candidate_count,
-                        summary=resolved.summary,
-                    )
-                )
-            spec = draw.ViewCompositeSpec(
-                view_title=view.title,
-                session_revision=None
-                if inspection is None
-                else inspection.state.revision,
-                width=width,
-                height=height,
-                area=area,
-                root=view.root,
-                frames=tuple(frames),
-            )
-            png = await asyncio.to_thread(_draw_view_png, spec)
-            meta = ViewRenderMeta(
-                project_id=project_id,
-                graph_id=graph_id,
-                view_id=view.id,
-                view_title=view.title,
-                width=width,
-                height=height,
-                session_id=None if inspection is None else inspection.state.session_id,
-                session_revision=None
-                if inspection is None
-                else inspection.state.revision,
-                active_pane_id=None
-                if inspection is None
-                else inspection.state.active_pane_id,
-                panes=tuple(summaries),
-                truncated=any(
-                    isinstance(frame.body, (draw.GeoPaneSpec, draw.TablePaneSpec))
-                    and frame.body.truncated
-                    for frame in frames
-                ),
-            )
-            return HeadlessRender(png=png, meta=meta)
-
-        return await self._guarded(work)
-
-    async def render_pane(
-        self,
-        *,
-        access: WorkspaceAccess,
-        project_id: UUID,
-        graph_id: str,
-        document: GraphDocument,
-        view: GraphPresentationView,
-        pane: GraphPresentationViewPane,
-        width: int,
-        height: int,
-        inspection: ViewInspection | None = None,
-        instance_results: _InstanceResultReader | None = None,
-    ) -> HeadlessRender:
-        self._check_pixels(width, height)
-
-        async def work() -> HeadlessRender:
-            resolved = await self._resolve_pane(
-                access,
-                project_id=project_id,
-                graph_id=graph_id,
-                document=document,
-                view=view,
-                pane=pane,
-                inspection=inspection,
-                instance_results=instance_results,
-            )
-            frame = draw.PaneFrame(
-                pane_id=pane.id,
-                title=resolved.title,
-                content_kind=resolved.content_kind,
-                active=True,
-                rect=RenderRect(x=0, y=0, width=width, height=height),
-                body=resolved.body,
-            )
-            png = await asyncio.to_thread(_draw_pane_png, frame)
-            meta = PaneRenderMeta(
-                project_id=project_id,
-                graph_id=graph_id,
-                view_id=view.id,
-                view_title=view.title,
-                pane_id=pane.id,
-                title=resolved.title,
-                source_kind=resolved.source_kind,
-                content_kind=resolved.content_kind,
-                width=width,
-                height=height,
-                session_id=None if inspection is None else inspection.state.session_id,
-                session_revision=None
-                if inspection is None
-                else inspection.state.revision,
-                selected_count=resolved.selected_count,
-                filter_count=resolved.filter_count,
-                candidate_count=resolved.candidate_count,
-                truncated=resolved.truncated,
-                summary=resolved.summary,
-            )
-            return HeadlessRender(png=png, meta=meta)
-
-        return await self._guarded(work)
-
-    # --- pane resolution ---------------------------------------------------------
-
-    async def _resolve_pane(
+    async def resolve_pane(
         self,
         access: WorkspaceAccess,
         *,
@@ -640,7 +401,8 @@ class HeadlessRenderService:
         view: GraphPresentationView,
         pane: GraphPresentationViewPane,
         inspection: ViewInspection | None,
-        instance_results: _InstanceResultReader | None,
+        instance_results: InstanceResultReader | None,
+        card_artifacts: Mapping[UUID, ArtifactObject] | None = None,
     ) -> "_ResolvedPane":
         source = pane.source
         session_pane = _session_pane(inspection, pane.id)
@@ -683,6 +445,10 @@ class HeadlessRenderService:
                 else "idle",
             )
 
+        if card_artifacts is None:
+            card_artifacts = await self.card_artifacts_for_panes(
+                access, document, (pane,)
+            )
         artifact, title = await self._pane_artifact_and_title(
             access,
             project_id=project_id,
@@ -690,6 +456,7 @@ class HeadlessRenderService:
             document=document,
             pane=pane,
             instance_results=instance_results,
+            card_artifacts=card_artifacts,
         )
         content_kind = content_kind_of(artifact)
         if artifact is None and source.kind in {
@@ -741,7 +508,8 @@ class HeadlessRenderService:
         graph_id: str,
         document: GraphDocument,
         pane: GraphPresentationViewPane,
-        instance_results: _InstanceResultReader | None,
+        instance_results: InstanceResultReader | None,
+        card_artifacts: Mapping[UUID, ArtifactObject],
     ) -> tuple[ArtifactObject | None, str]:
         source = pane.source
         if source.kind == "card":
@@ -754,11 +522,7 @@ class HeadlessRenderService:
                 None,
             )
             ref = _first_ref(viewer.artifact_ref) if viewer is not None else None
-            artifact = (
-                await self._content.get(access.workspace_id, ref.artifact_id)
-                if ref is not None
-                else None
-            )
+            artifact = card_artifacts.get(ref.artifact_id) if ref is not None else None
             title = (
                 viewer.title
                 if viewer is not None and viewer.title
@@ -1198,20 +962,11 @@ def _parse_geojson_features(payload: bytes) -> list[draw.GeoFeatureSpec]:
     return specs
 
 
-def _draw_canvas_png(spec: draw.CanvasSpec, width: int, height: int) -> bytes:
-    return draw.encode_png(draw.draw_canvas(spec, width, height))
-
-
-def _draw_view_png(spec: draw.ViewCompositeSpec) -> bytes:
-    return draw.encode_png(draw.draw_view(spec))
-
-
-def _draw_pane_png(frame: draw.PaneFrame) -> bytes:
-    return draw.encode_png(draw.draw_pane(frame))
-
+# Original private name retained for the public service facade signature.
+_InstanceResultReader = InstanceResultReader
 
 __all__ = [
-    "ACQUIRE_TIMEOUT_SECONDS",
-    "HeadlessRenderService",
+    "InstanceResultReader",
+    "RenderResolution",
     "content_kind_of",
 ]

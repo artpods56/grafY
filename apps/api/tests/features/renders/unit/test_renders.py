@@ -11,6 +11,7 @@ and the deadline is zero, so no test sleeps.
 
 import asyncio
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -34,6 +35,29 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
+from grafy_api.features.renders import draw, layout
+from grafy_api.features.renders.budget import RenderBudget, RenderSlot
+from grafy_api.features.renders.dependencies import (
+    collaboration_service,
+    project_room_hub,
+    render_service,
+    run_service,
+)
+from grafy_api.features.renders.models import (
+    MAX_GEO_FEATURES_DRAWN,
+    MAX_RENDER_PIXELS,
+    MAX_TABLE_ROWS_DRAWN,
+    RENDER_HEADER,
+    CanvasRenderMeta,
+    PaneRenderMeta,
+    RenderError,
+    RenderRect,
+    ViewRenderMeta,
+    WorldBoundsResponse,
+)
+from grafy_api.features.renders.resolution import RenderResolution
+from grafy_api.features.renders.router import router as renders_router
+from grafy_api.features.renders.service import HeadlessRenderService
 from grafy_api.features.view_sessions.contracts import (
     SessionMissing,
     ViewInspection,
@@ -48,29 +72,8 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionSelection,
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
-from grafy_api.renders import draw, layout
-from grafy_api.renders.models import (
-    MAX_GEO_FEATURES_DRAWN,
-    MAX_RENDER_PIXELS,
-    MAX_TABLE_ROWS_DRAWN,
-    RENDER_HEADER,
-    CanvasRenderMeta,
-    PaneRenderMeta,
-    RenderError,
-    RenderRect,
-    ViewRenderMeta,
-    WorldBoundsResponse,
-)
-from grafy_api.renders.service import HeadlessRenderService
 from grafy_api.runs.ports import InstanceStateSnapshot
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
-from grafy_api.v1.routes.projects.dependencies import (
-    collaboration_service,
-    project_room_hub,
-    render_service,
-)
-from grafy_api.v1.routes.projects.renders import router as renders_router
-from grafy_api.v1.routes.runs.dependencies import run_service
 from grafy_core.artifact_collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
     JsonCollection,
@@ -1660,3 +1663,280 @@ def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
     image = draw.draw_geo_pane(spec, 320, 256, draw.load_fonts())
     assert image.size == (320, 256)
     assert _non_uniform(image.convert("RGB"))
+
+
+def _track_content_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[tuple[UUID, ...]], list[tuple[UUID, UUID]]]:
+    many_calls: list[tuple[UUID, ...]] = []
+    get_calls: list[tuple[UUID, UUID]] = []
+    original_many = ArtifactContentService.get_many
+    original_get = ArtifactContentService.get
+
+    async def tracked_many(
+        self: ArtifactContentService,
+        workspace_id: UUID,
+        artifact_ids: Collection[UUID],
+    ) -> dict[UUID, ArtifactObject]:
+        ids = tuple(artifact_ids)
+        many_calls.append(ids)
+        return await original_many(self, workspace_id, ids)
+
+    async def tracked_get(
+        self: ArtifactContentService,
+        workspace_id: UUID,
+        artifact_id: UUID,
+    ) -> ArtifactObject | None:
+        get_calls.append((workspace_id, artifact_id))
+        return await original_get(self, workspace_id, artifact_id)
+
+    monkeypatch.setattr(ArtifactContentService, "get_many", tracked_many)
+    monkeypatch.setattr(ArtifactContentService, "get", tracked_get)
+    return many_calls, get_calls
+
+
+async def test_canvas_batches_and_deduplicates_card_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many_calls, get_calls = _track_content_calls(monkeypatch)
+    harness = _make_service(tmp_path)
+    document = _document()
+    presentation = document.presentation.model_copy(
+        update={
+            "viewers": (
+                *document.presentation.viewers,
+                _viewer(
+                    "artifact-viewer-duplicate-table",
+                    1800.0,
+                    500.0,
+                    ref=_table_ref(),
+                ),
+            )
+        }
+    )
+    document = document.model_copy(update={"presentation": presentation})
+
+    render = await harness.service.render_canvas(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=document,
+        width=320,
+        height=256,
+    )
+
+    assert many_calls == [(TABLE_ID, GEO_ID, IMAGE_ID)]
+    assert get_calls == []
+    assert isinstance(render.meta, CanvasRenderMeta)
+    assert render.meta.card_count == 5
+
+
+async def test_view_batches_cards_once_and_preserves_missing_panes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many_calls, get_calls = _track_content_calls(monkeypatch)
+    harness = _make_service(tmp_path)
+    view = _view_of(harness.document, "view-main")
+
+    render = await harness.service.render_view(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=harness.document,
+        view=view,
+        width=320,
+        height=256,
+    )
+
+    assert many_calls == [(TABLE_ID, GEO_ID)]
+    assert get_calls == []
+    assert isinstance(render.meta, ViewRenderMeta)
+    assert len(render.meta.panes) == 3
+    assert {pane.pane_id: pane.content_kind for pane in render.meta.panes} == {
+        "table-pane": "missing",
+        "tool-pane": "live-tool",
+        "map-pane": "missing",
+    }
+
+
+async def test_view_does_not_fetch_or_render_orphaned_panes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many_calls, get_calls = _track_content_calls(monkeypatch)
+    harness = _make_service(tmp_path)
+    view = _view_of(harness.document, "view-main")
+    orphan = GraphPresentationViewPane(
+        id="orphan-pane",
+        source=GraphPresentationViewPaneSourceCard(
+            kind="card",
+            card_id="artifact-viewer-card3",
+        ),
+    )
+    view = view.model_copy(update={"panes": (*view.panes, orphan)})
+
+    render = await harness.service.render_view(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=harness.document,
+        view=view,
+        width=320,
+        height=256,
+    )
+
+    assert many_calls == [(TABLE_ID, GEO_ID)]
+    assert get_calls == []
+    assert isinstance(render.meta, ViewRenderMeta)
+    assert "orphan-pane" not in {pane.pane_id for pane in render.meta.panes}
+
+
+async def test_single_missing_card_uses_batch_and_keeps_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many_calls, get_calls = _track_content_calls(monkeypatch)
+    harness = _make_service(tmp_path)
+    view = _view_of(harness.document, "view-main")
+
+    render = await harness.service.render_pane(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=harness.document,
+        view=view,
+        pane=_pane_of(view, "table-pane"),
+        width=320,
+        height=256,
+    )
+
+    assert many_calls == [(TABLE_ID,)]
+    assert get_calls == []
+    assert isinstance(render.meta, PaneRenderMeta)
+    assert render.meta.title == "Card"
+    assert render.meta.content_kind == "missing"
+    assert render.meta.summary == "missing"
+
+
+async def test_output_pane_keeps_instance_then_single_get_behavior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many_calls, get_calls = _track_content_calls(monkeypatch)
+    harness = _make_service(tmp_path)
+    await _seed_table(harness.uow, rows=5)
+    view = _view_of(harness.document, "view-out")
+
+    render = await harness.service.render_pane(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=harness.document,
+        view=view,
+        pane=_pane_of(view, "out-pane"),
+        width=320,
+        height=256,
+        instance_results=_FakeRuns({"a": _table_result()}),
+    )
+
+    assert many_calls == []
+    assert get_calls == [(WORKSPACE_ID, TABLE_ID)]
+    assert isinstance(render.meta, PaneRenderMeta)
+    assert render.meta.title == "a · out"
+    assert render.meta.content_kind == "table"
+
+
+async def test_cancellation_propagates_and_releases_shared_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slots = asyncio.Semaphore(1)
+    harness = _make_service(tmp_path, slots=slots)
+    started = asyncio.Event()
+    blocked = asyncio.Event()
+
+    async def blocking_canvas_spec(*args: object, **kwargs: object) -> None:
+        started.set()
+        await blocked.wait()
+
+    monkeypatch.setattr(
+        RenderResolution,
+        "canvas_spec",
+        blocking_canvas_spec,
+    )
+    task = asyncio.create_task(
+        harness.service.render_canvas(
+            access=_access(),
+            project_id=PROJECT_ID,
+            graph_id=GRAPH_ID,
+            document=harness.document,
+            width=320,
+            height=256,
+        )
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not slots.locked()
+
+
+async def test_budget_cancellation_never_becomes_render_error() -> None:
+    slots = asyncio.Semaphore(1)
+    budget = RenderBudget(slots=slots)
+    started = asyncio.Event()
+    blocked = asyncio.Event()
+
+    async def work(slot: RenderSlot) -> None:
+        started.set()
+        await blocked.wait()
+
+    task = asyncio.create_task(budget.guarded(work))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not slots.locked()
+
+
+def test_openapi_operation_ids_are_unchanged() -> None:
+    app = FastAPI()
+    app.include_router(renders_router, prefix="/v1")
+    schema = app.openapi()
+    graph = "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}"
+    expected = {
+        graph
+        + "/render": "render_canvas_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__render_get",
+        graph
+        + "/views/{view_id}/render": "render_view_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__render_get",
+        graph
+        + "/views/{view_id}/panes/{pane_id}/render": "render_pane_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__panes__pane_id__render_get",
+    }
+    for path, operation_id in expected.items():
+        assert schema["paths"][path]["get"]["operationId"] == operation_id
+
+
+async def test_cancelled_draw_holds_its_slot_until_the_worker_finishes() -> None:
+    from threading import Event
+
+    started = asyncio.Event()
+    finish = Event()
+    loop = asyncio.get_running_loop()
+    slots = asyncio.Semaphore(1)
+    budget = RenderBudget(slots=slots)
+
+    def draw_png() -> bytes:
+        _ = loop.call_soon_threadsafe(started.set)
+        _ = finish.wait()
+        return b"render"
+
+    async def work(slot: RenderSlot) -> bytes:
+        return await slot.draw(draw_png)
+
+    task = asyncio.create_task(budget.guarded(work))
+    try:
+        await started.wait()
+        _ = task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            _ = await task
+        assert slots.locked()
+    finally:
+        finish.set()
+    async with slots:
+        assert slots.locked()

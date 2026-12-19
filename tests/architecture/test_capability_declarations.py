@@ -100,6 +100,9 @@ BROWSER_ACTOR_DEPENDENCIES = frozenset({"browser_actor", "websocket_browser_acto
 # one of these names must resolve, so a feature-slice copy that loses its edge during
 # the migration fails even while the legacy route still resolves.
 ANCHOR_EDGES = {
+    "render_canvas": {"CollaborationService.get_head"},
+    "render_view": {"CollaborationService.get_head"},
+    "render_pane": {"CollaborationService.get_head"},
     "checkpoint_project": {"CollaborationService.checkpoint"},
     "create_project": {"CollaborationService.create_project"},
     "restore_project_checkpoint": {"CollaborationService.restore_checkpoint"},

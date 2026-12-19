@@ -1,4 +1,5 @@
-from typing import Literal
+from dataclasses import dataclass
+from typing import Final, Literal
 from uuid import UUID
 
 from grafy_core.spatial_contracts import GeoBounds
@@ -69,3 +70,21 @@ class SourceViewResponse(BaseModel):
     georeferenced: bool = False
     bounds_wgs84: GeoBounds | None = None
     placement: SourcePlacementResponse | None = None
+
+
+# The tiler's native window limit (apps/tiler window.py WINDOW_MAX_PIXELS).
+MAX_REGION_PIXELS: Final = 1_000_000
+
+
+MIN_OUTPUT_EDGE: Final = 64
+
+
+MAX_OUTPUT_EDGE: Final = 1024
+
+
+@dataclass(frozen=True, slots=True)
+class SourceView:
+    """A PNG and the description of what it shows."""
+
+    png: bytes
+    meta: SourceViewResponse

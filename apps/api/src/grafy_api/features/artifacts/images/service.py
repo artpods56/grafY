@@ -37,6 +37,7 @@ from grafy_api.features.artifacts.geo.raster_masks import (
     shifted_affine,
     solid_fill_jpeg,
 )
+from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.ports.tiler import (
     ImageInfoResponse,
     ImageProxyError,
@@ -50,14 +51,6 @@ from grafy_api.ports.tiler import (
 IMAGE_CACHE_CONTROL = "private, max-age=300"
 _TILER_WINDOW_MAX_PIXELS = 1_000_000
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-
-
-@dataclass(frozen=True, slots=True)
-class ImageRead:
-    body: bytes
-    content_type: str
-    etag: str
-    not_modified: bool = False
 
 
 @dataclass(frozen=True, slots=True)

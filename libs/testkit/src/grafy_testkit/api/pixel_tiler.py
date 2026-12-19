@@ -18,7 +18,7 @@ from grafy_api.ports.tiler import (
     TilerWindow,
     WindowPlacement,
 )
-from grafy_api.features.artifacts.images.service import ImageRead
+from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_core.domain.identity import WorkspaceAccess
 
 GEO_AFFINE = (2.0, 0.0, 500000.0, 0.0, -2.0, 6000000.0)

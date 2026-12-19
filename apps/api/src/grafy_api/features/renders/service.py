@@ -1,0 +1,151 @@
+"""Canvas, View and pane handlers share a resource budget and artifact access."""
+
+import asyncio
+from collections.abc import Sequence
+from uuid import UUID
+
+from grafy_core.domain.graph_documents import (
+    GraphDocument,
+    GraphPresentationView,
+    GraphPresentationViewPane,
+)
+from grafy_core.domain.identity import WorkspaceAccess
+
+from grafy_api.features.view_sessions.contracts import ViewInspection
+
+from .budget import ACQUIRE_TIMEOUT_SECONDS, RenderBudget
+from .contracts import (
+    ArtifactContentService,
+    ArtifactGeoService,
+    ArtifactGeoTileService,
+    ArtifactSourceViewService,
+    ArtifactTableService,
+    ArtifactThumbnailService,
+)
+from .models import (
+    MAX_CONCURRENT_RENDERS,
+    RENDER_TIMEOUT_SECONDS,
+    HeadlessRender,
+)
+from .render_canvas import RenderCanvas
+from .render_pane import RenderPane
+from .render_view import RenderView
+from .resolution import InstanceResultReader, RenderResolution
+
+
+class HeadlessRenderService:
+    """Renders canvas, View and pane pictures under one shared resource budget."""
+
+    def __init__(
+        self,
+        *,
+        content: ArtifactContentService,
+        tables: ArtifactTableService,
+        geo: ArtifactGeoService,
+        geo_tiles: ArtifactGeoTileService,
+        source_views: ArtifactSourceViewService,
+        thumbnails: ArtifactThumbnailService,
+        concurrent_renders: int = MAX_CONCURRENT_RENDERS,
+        acquire_timeout: float = ACQUIRE_TIMEOUT_SECONDS,
+        timeout: float = RENDER_TIMEOUT_SECONDS,
+        slots: asyncio.Semaphore | None = None,
+    ) -> None:
+        self._budget = RenderBudget(
+            concurrent_renders=concurrent_renders,
+            acquire_timeout=acquire_timeout,
+            timeout=timeout,
+            slots=slots,
+        )
+        self._resolution = RenderResolution(
+            content=content,
+            tables=tables,
+            geo=geo,
+            geo_tiles=geo_tiles,
+            source_views=source_views,
+            thumbnails=thumbnails,
+        )
+        self._canvas = RenderCanvas(
+            resolution=self._resolution,
+            budget=self._budget,
+        )
+        self._view = RenderView(
+            resolution=self._resolution,
+            budget=self._budget,
+        )
+        self._pane = RenderPane(
+            resolution=self._resolution,
+            budget=self._budget,
+        )
+
+    async def render_canvas(
+        self,
+        *,
+        access: WorkspaceAccess,
+        project_id: UUID,
+        graph_id: str,
+        document: GraphDocument,
+        width: int,
+        height: int,
+        node_ids: Sequence[str] | None = None,
+    ) -> HeadlessRender:
+        return await self._canvas.render(
+            access=access,
+            project_id=project_id,
+            graph_id=graph_id,
+            document=document,
+            width=width,
+            height=height,
+            node_ids=node_ids,
+        )
+
+    async def render_view(
+        self,
+        *,
+        access: WorkspaceAccess,
+        project_id: UUID,
+        graph_id: str,
+        document: GraphDocument,
+        view: GraphPresentationView,
+        width: int,
+        height: int,
+        inspection: ViewInspection | None = None,
+        instance_results: InstanceResultReader | None = None,
+    ) -> HeadlessRender:
+        return await self._view.render(
+            access=access,
+            project_id=project_id,
+            graph_id=graph_id,
+            document=document,
+            view=view,
+            width=width,
+            height=height,
+            inspection=inspection,
+            instance_results=instance_results,
+        )
+
+    async def render_pane(
+        self,
+        *,
+        access: WorkspaceAccess,
+        project_id: UUID,
+        graph_id: str,
+        document: GraphDocument,
+        view: GraphPresentationView,
+        pane: GraphPresentationViewPane,
+        width: int,
+        height: int,
+        inspection: ViewInspection | None = None,
+        instance_results: InstanceResultReader | None = None,
+    ) -> HeadlessRender:
+        return await self._pane.render(
+            access=access,
+            project_id=project_id,
+            graph_id=graph_id,
+            document=document,
+            view=view,
+            pane=pane,
+            width=width,
+            height=height,
+            inspection=inspection,
+            instance_results=instance_results,
+        )

@@ -16,12 +16,10 @@ from grafy_api.features.artifacts.dependencies import ArtifactSourceViewDependen
 from grafy_api.features.artifacts.http import Page, ViewArtifacts
 from grafy_api.features.artifacts.images.service import IMAGE_CACHE_CONTROL
 from grafy_api.features.artifacts.source.contracts import (
-    SourceInfoResponse,
-    SourceRegionResponse,
-)
-from grafy_api.features.artifacts.source.service import (
     MAX_OUTPUT_EDGE,
     MIN_OUTPUT_EDGE,
+    SourceInfoResponse,
+    SourceRegionResponse,
     SourceView,
 )
 from grafy_api.ports.tiler import ImageProxyError

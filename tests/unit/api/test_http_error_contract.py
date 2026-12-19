@@ -9,28 +9,26 @@ from collections.abc import Iterator
 from typing import Any, cast
 from uuid import UUID
 
+import pytest
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.testclient import TestClient
-from httpx2 import Response as ClientResponse
-import pytest
-
 from grafy_api.agents.turns import AgentTurnConflictError
-from grafy_api.shared.app_state import AppIdentity
-from grafy_api.ports.tiler import ImageProxyError
-from grafy_api.features.artifacts.images.service import ImageRead
-from grafy_api.features.auth.contracts import BrowserAbuseKeys
-from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE
+from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.features.artifacts.http import image_response
+from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, BrowserAbuseKeys
 from grafy_api.features.auth.http import clear_transaction_cookie
 from grafy_api.features.credentials.errors import CredentialVerificationFailedError
-from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.runs.ports import RunRejectedError
 from grafy_api.features.uploads.errors import UploadTooLargeError
-from grafy_api.features.artifacts.http import image_response
+from grafy_api.ports.tiler import ImageProxyError
+from grafy_api.runs.ports import RunRejectedError
+from grafy_api.shared.app_state import AppIdentity
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,
 )
 from grafy_core.ports.agent_turns import AgentTurnBusyError
+from httpx2 import Response as ClientResponse
 
 _CONVERSATION_ID = UUID("00000000-0000-4000-8000-0000000000c1")
 _RUNNING_TURN_ID = UUID("00000000-0000-4000-8000-0000000000a1")

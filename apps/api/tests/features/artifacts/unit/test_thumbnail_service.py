@@ -4,19 +4,19 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from PIL import Image
-
+from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.thumbnails import service as thumbnails
-from grafy_api.features.artifacts.images.service import ArtifactImageService, ImageRead
-from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.features.artifacts.thumbnails.service import (
     MAX_SOURCE_BYTES,
     ArtifactThumbnailService,
     ThumbnailCache,
 )
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from PIL import Image
 
 WS = UUID(int=1)
 

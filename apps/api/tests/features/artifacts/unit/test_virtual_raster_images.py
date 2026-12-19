@@ -2,22 +2,28 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from io import BytesIO
-import json
 from math import isclose
 from typing import Any, cast
 from uuid import UUID
 
 import pytest
-from PIL import Image, ImageChops, ImageDraw
-from pydantic import BaseModel, HttpUrl, SecretStr
-
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.availability import ArtifactAvailability
+from grafy_api.features.artifacts.geo.raster_masks import (
+    RasterMaskCache,
+    apply_alpha_mask_to_image,
+)
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
 from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.features.artifacts.source.contracts import SourceRegionResponse
+from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
+from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
+from grafy_api.features.renders.resolution import content_kind_of
 from grafy_api.ports.tiler import (
     ImageInfoResponse,
     ImageProxyError,
@@ -28,15 +34,6 @@ from grafy_api.ports.tiler import (
     TilerWindow,
     WindowPlacement,
 )
-from grafy_api.features.artifacts.source.contracts import SourceRegionResponse
-from grafy_api.features.artifacts.geo.raster_masks import (
-    RasterMaskCache,
-    apply_alpha_mask_to_image,
-)
-from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
-from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
-from grafy_api.adapters.wms import WmsTileClient
-from grafy_api.renders.service import content_kind_of
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.declared_values import note_declaration
 from grafy_core.documents import TiffFile
@@ -79,17 +76,19 @@ from grafy_plugin_map_toponyms.tiff_scan import (
     _is_fully_transparent,  # pyright: ignore[reportPrivateUsage]
 )
 from grafy_shared.config.tiler import TilerConfig
+from PIL import Image, ImageChops, ImageDraw
+from pydantic import BaseModel, HttpUrl, SecretStr
 
 # See plugins/image/tests/test_preprocess.py: the image plugin's node body
 # needs VirtualRaster noted before import.
 note_declaration(VirtualRaster, VIRTUAL_RASTER.key)
 
+from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER  # noqa: E402
 from grafy_plugin_image.transforms import (  # noqa: E402
     IMAGE_TRANSFORMS_BY_KEY,
     GrayscaleConfig,
     NormalizeBackgroundConfig,
 )
-from grafy_plugin_gis.mask import SHAPELY_RASTER_MASK_COMPILER  # noqa: E402
 
 WS = UUID(int=1)
 USER = UUID(int=9)

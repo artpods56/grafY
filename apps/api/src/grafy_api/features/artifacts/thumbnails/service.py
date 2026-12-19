@@ -30,9 +30,9 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.artifacts.images.service import (
     ArtifactImageService,
-    ImageRead,
     matches_current_etag,
 )
 from grafy_api.features.artifacts.pdfs.service import (
@@ -46,7 +46,6 @@ from grafy_api.ports.tiler import ImageProxyError
 # and cache key, so earlier thumbnails stop matching after a rendering change.
 THUMBNAIL_RENDERER_VERSION: Final = "1"
 
-THUMBNAIL_EDGES: Final = (128, 256, 512, 1024)
 
 THUMBNAIL_MEDIA_TYPE: Final = "image/webp"
 WEBP_QUALITY: Final = 80
@@ -285,7 +284,6 @@ __all__ = [
     "ArtifactThumbnailService",
     "MAX_SOURCE_PIXELS",
     "RASTER_MEDIA_TYPES",
-    "THUMBNAIL_EDGES",
     "THUMBNAIL_MEDIA_TYPE",
     "THUMBNAIL_RENDERER_VERSION",
     "ThumbnailCache",

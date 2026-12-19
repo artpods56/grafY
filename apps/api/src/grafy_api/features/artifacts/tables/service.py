@@ -1,5 +1,4 @@
 import json
-from dataclasses import dataclass
 from hashlib import sha256
 from uuid import UUID, uuid5
 
@@ -15,7 +14,10 @@ from grafy_api.features.artifacts.contracts import (
     ArtifactValueFilter,
     interaction_values_equal,
 )
-from grafy_api.features.artifacts.tables.contracts import TableExactMatchGroup
+from grafy_api.features.artifacts.tables.contracts import (
+    TableExactMatchGroup,
+    TableQueryPage,
+)
 from grafy_api.shared.failures import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
@@ -23,13 +25,6 @@ from grafy_api.shared.failures import (
 
 TABLE_INTERACTION_ROW_LIMIT = 250_000
 _TABLE_CELL_ARTIFACT_NAMESPACE = UUID("3f0c1d7e-9a64-4b52-8c1e-7d2a6e5f4b10")
-
-
-@dataclass(frozen=True, slots=True)
-class TableQueryPage:
-    page: TablePage
-    row_indices: list[int]
-    highlighted_row_indices: list[int]
 
 
 def _table_row_matches_group(
@@ -325,5 +320,4 @@ class ArtifactTableService:
 __all__ = [
     "ArtifactTableService",
     "TABLE_INTERACTION_ROW_LIMIT",
-    "TableQueryPage",
 ]

@@ -17,13 +17,12 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Literal
 
+from grafy_core.domain.graph_documents import GraphPresentationViewSplitNode
 from PIL import Image, ImageDraw, ImageFont
 from PIL.Image import Image as PILImage
 
-from grafy_core.domain.graph_documents import GraphPresentationViewSplitNode
-
-from grafy_api.renders.layout import layout_split_tree
-from grafy_api.renders.models import RenderRect, WorldBoundsResponse
+from .layout import layout_split_tree
+from .models import RenderRect, WorldBoundsResponse
 
 # --- theme -------------------------------------------------------------------
 
@@ -105,7 +104,9 @@ def _decode_png(data: bytes) -> PILImage | None:
         return None
 
 
-def _clip_text(draw: ImageDraw.ImageDraw, text: str, font: Font, max_width: float) -> str:
+def _clip_text(
+    draw: ImageDraw.ImageDraw, text: str, font: Font, max_width: float
+) -> str:
     if draw.textlength(text, font=font) <= max_width:
         return text
     ellipsis = "…"
@@ -222,7 +223,13 @@ def _world_transform(
     return scale, offset_x, offset_y
 
 
-def _bezier(p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float], steps: int = 24) -> list[tuple[float, float]]:
+def _bezier(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    p3: tuple[float, float],
+    steps: int = 24,
+) -> list[tuple[float, float]]:
     points: list[tuple[float, float]] = []
     for index in range(steps + 1):
         t = index / steps
@@ -233,7 +240,9 @@ def _bezier(p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, f
     return points
 
 
-def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None = None) -> PILImage:
+def draw_canvas(
+    spec: CanvasSpec, width: int, height: int, fonts: Fonts | None = None
+) -> PILImage:
     """The whole canvas (or the focused subset) as one image."""
     fonts = fonts or load_fonts()
     image = Image.new("RGB", (width, height), BG)
@@ -249,8 +258,14 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
         for gy in range(step // 2, height, step):
             draw.point((gx, gy), fill=DIVIDER)
 
-    node_rects = {node.id: (node.x, node.y, node.x + node.width, node.y + node.height) for node in spec.nodes}
-    card_rects = {card.id: (card.x, card.y, card.x + card.width, card.y + card.height) for card in spec.cards}
+    node_rects = {
+        node.id: (node.x, node.y, node.x + node.width, node.y + node.height)
+        for node in spec.nodes
+    }
+    card_rects = {
+        card.id: (card.x, card.y, card.x + card.width, card.y + card.height)
+        for card in spec.cards
+    }
 
     # Sections and notes first, so nodes and cards sit on top.
     for annotation in spec.annotations:
@@ -268,14 +283,30 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
                 width=1,
             )
             if annotation.title:
-                label = _clip_text(draw, annotation.title, fonts.header, max(0.0, box[2] - box[0] - 12))
-                draw.text((box[0] + 6, box[1] + 4), label, font=fonts.header, fill=annotation.color)
+                label = _clip_text(
+                    draw, annotation.title, fonts.header, max(0.0, box[2] - box[0] - 12)
+                )
+                draw.text(
+                    (box[0] + 6, box[1] + 4),
+                    label,
+                    font=fonts.header,
+                    fill=annotation.color,
+                )
         else:
             _rounded(draw, box, "#FFFEF5", outline=annotation.color, width=1, radius=4)
             if annotation.text:
-                lines = _wrap_text(draw, annotation.text, fonts.small, max(1.0, box[2] - box[0] - 10))
-                for line_index, line in enumerate(lines[: max(1, (box[3] - box[1] - 8) // 13)]):
-                    draw.text((box[0] + 5, box[1] + 4 + line_index * 13), line, font=fonts.small, fill=TEXT)
+                lines = _wrap_text(
+                    draw, annotation.text, fonts.small, max(1.0, box[2] - box[0] - 10)
+                )
+                for line_index, line in enumerate(
+                    lines[: max(1, (box[3] - box[1] - 8) // 13)]
+                ):
+                    draw.text(
+                        (box[0] + 5, box[1] + 4 + line_index * 13),
+                        line,
+                        font=fonts.small,
+                        fill=TEXT,
+                    )
 
     # Edges between nodes: a horizontal bezier from source right edge to target
     # left edge, in world space projected to the screen.
@@ -293,11 +324,28 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
             draw.line(points, fill=color, width=2)
         else:
             for index in range(0, len(points) - 1, 2):
-                draw.line([points[index], points[min(index + 1, len(points) - 1)]], fill=color, width=1)
+                draw.line(
+                    [points[index], points[min(index + 1, len(points) - 1)]],
+                    fill=color,
+                    width=1,
+                )
         if edge.from_port:
-            draw.text((p0[0] + 4, p0[1] - 14), _clip_text(draw, edge.from_port, fonts.small, 90), font=fonts.small, fill=SUBTLE)
+            draw.text(
+                (p0[0] + 4, p0[1] - 14),
+                _clip_text(draw, edge.from_port, fonts.small, 90),
+                font=fonts.small,
+                fill=SUBTLE,
+            )
         if edge.to_port:
-            draw.text((p3[0] - 4 - draw.textlength(edge.to_port, font=fonts.small), p3[1] - 14), _clip_text(draw, edge.to_port, fonts.small, 90), font=fonts.small, fill=SUBTLE)
+            draw.text(
+                (
+                    p3[0] - 4 - draw.textlength(edge.to_port, font=fonts.small),
+                    p3[1] - 14,
+                ),
+                _clip_text(draw, edge.to_port, fonts.small, 90),
+                font=fonts.small,
+                fill=SUBTLE,
+            )
 
     # Presentation links: node to card, thinner.
     for link in spec.links:
@@ -308,7 +356,11 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
         p0 = to_screen((source[2], (source[1] + source[3]) / 2))
         p3 = to_screen((target[0], (target[1] + target[3]) / 2))
         reach = max(16.0, abs(p3[0] - p0[0]) / 2)
-        draw.line(_bezier(p0, (p0[0] + reach, p0[1]), (p3[0] - reach, p3[1]), p3), fill="#7C3AED", width=1)
+        draw.line(
+            _bezier(p0, (p0[0] + reach, p0[1]), (p3[0] - reach, p3[1]), p3),
+            fill="#7C3AED",
+            width=1,
+        )
 
     # Artifact cards.
     for card in spec.cards:
@@ -323,15 +375,29 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
         if box[2] - box[0] <= 12 or box[3] - box[1] <= 32:
             continue
         header_h = 22
-        draw.rounded_rectangle((box[0], box[1], box[2], box[1] + header_h), radius=8, fill="#F1F5F9")
-        draw.rectangle((box[0], box[1] + header_h - 8, box[2], box[1] + header_h), fill="#F1F5F9")
-        title = _clip_text(draw, card.title or card.id, fonts.small, max(1.0, box[2] - box[0] - 12))
+        draw.rounded_rectangle(
+            (box[0], box[1], box[2], box[1] + header_h), radius=8, fill="#F1F5F9"
+        )
+        draw.rectangle(
+            (box[0], box[1] + header_h - 8, box[2], box[1] + header_h), fill="#F1F5F9"
+        )
+        title = _clip_text(
+            draw, card.title or card.id, fonts.small, max(1.0, box[2] - box[0] - 12)
+        )
         draw.text((box[0] + 6, box[1] + 5), title, font=fonts.small, fill=TEXT)
         if card.artifact_type:
             badge = _clip_text(draw, card.artifact_type, fonts.small, 90)
             badge_w = draw.textlength(badge, font=fonts.small) + 8
-            _rounded(draw, (box[2] - badge_w - 4, box[1] + 3, box[2] - 4, box[1] + 17), ACCENT_SOFT, outline=None, radius=4)
-            draw.text((box[2] - badge_w, box[1] + 5), badge, font=fonts.small, fill=ACCENT)
+            _rounded(
+                draw,
+                (box[2] - badge_w - 4, box[1] + 3, box[2] - 4, box[1] + 17),
+                ACCENT_SOFT,
+                outline=None,
+                radius=4,
+            )
+            draw.text(
+                (box[2] - badge_w, box[1] + 5), badge, font=fonts.small, fill=ACCENT
+            )
         body_box = (box[0] + 6, box[1] + header_h + 4, box[2] - 6, box[3] - 6)
         if card.thumbnail is not None:
             thumb = _decode_png(card.thumbnail)
@@ -341,11 +407,27 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
                 fit = min(bw / thumb.width, bh / thumb.height)
                 tw, th = max(1, int(thumb.width * fit)), max(1, int(thumb.height * fit))
                 resized = thumb.resize((tw, th), Image.Resampling.LANCZOS)
-                image.paste(resized, (body_box[0] + (bw - tw) // 2, body_box[1] + (bh - th) // 2))
-                draw.rectangle((body_box[0] + (bw - tw) // 2, body_box[1] + (bh - th) // 2, body_box[0] + (bw - tw) // 2 + tw, body_box[1] + (bh - th) // 2 + th), outline=BORDER)
+                image.paste(
+                    resized,
+                    (body_box[0] + (bw - tw) // 2, body_box[1] + (bh - th) // 2),
+                )
+                draw.rectangle(
+                    (
+                        body_box[0] + (bw - tw) // 2,
+                        body_box[1] + (bh - th) // 2,
+                        body_box[0] + (bw - tw) // 2 + tw,
+                        body_box[1] + (bh - th) // 2 + th,
+                    ),
+                    outline=BORDER,
+                )
         else:
             draw.rectangle(body_box, fill="#F8FAFC", outline=DIVIDER)
-            draw.text((body_box[0] + 6, body_box[1] + 6), "artifact preview", font=fonts.small, fill=SUBTLE)
+            draw.text(
+                (body_box[0] + 6, body_box[1] + 6),
+                "artifact preview",
+                font=fonts.small,
+                fill=SUBTLE,
+            )
 
     # Nodes on top of everything else.
     for node in spec.nodes:
@@ -356,24 +438,64 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
             int((node.y + node.height) * scale + offset_y),
         )
         outline = ACCENT if node.focused else BORDER
-        _rounded(draw, box, SURFACE, outline=outline, width=2 if node.focused else 1, radius=8)
+        _rounded(
+            draw,
+            box,
+            SURFACE,
+            outline=outline,
+            width=2 if node.focused else 1,
+            radius=8,
+        )
         header_h = 26
-        draw.rounded_rectangle((box[0], box[1], box[2], box[1] + header_h), radius=8, fill="#E2E8F0")
-        draw.rectangle((box[0], box[1] + header_h - 8, box[2], box[1] + header_h), fill="#E2E8F0")
+        draw.rounded_rectangle(
+            (box[0], box[1], box[2], box[1] + header_h), radius=8, fill="#E2E8F0"
+        )
+        draw.rectangle(
+            (box[0], box[1] + header_h - 8, box[2], box[1] + header_h), fill="#E2E8F0"
+        )
         title = _clip_text(draw, node.id, fonts.header, max(1.0, box[2] - box[0] - 12))
         draw.text((box[0] + 6, box[1] + 6), title, font=fonts.header, fill=TEXT)
         operator = f"{node.operator_id}@{node.operator_version}"
-        draw.text((box[0] + 6, box[1] + header_h + 4), _clip_text(draw, operator, fonts.small, max(1.0, box[2] - box[0] - 12)), font=fonts.small, fill=SUBTLE)
+        draw.text(
+            (box[0] + 6, box[1] + header_h + 4),
+            _clip_text(draw, operator, fonts.small, max(1.0, box[2] - box[0] - 12)),
+            font=fonts.small,
+            fill=SUBTLE,
+        )
         port_top = box[1] + header_h + 20
         for index, port in enumerate(node.input_ports[:8]):
             cy = port_top + index * 16
-            draw.ellipse((box[0] + 4, cy - 4, box[0] + 12, cy + 4), fill=SURFACE, outline=ACCENT, width=1)
-            draw.text((box[0] + 16, cy - 6), _clip_text(draw, port, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)), font=fonts.small, fill=SUBTLE)
+            draw.ellipse(
+                (box[0] + 4, cy - 4, box[0] + 12, cy + 4),
+                fill=SURFACE,
+                outline=ACCENT,
+                width=1,
+            )
+            draw.text(
+                (box[0] + 16, cy - 6),
+                _clip_text(
+                    draw, port, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
+                ),
+                font=fonts.small,
+                fill=SUBTLE,
+            )
         for index, port in enumerate(node.output_ports[:8]):
             cy = port_top + index * 16
-            draw.ellipse((box[2] - 12, cy - 4, box[2] - 4, cy + 4), fill=ACCENT, outline=ACCENT, width=1)
-            label = _clip_text(draw, port, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20))
-            draw.text((box[2] - 16 - draw.textlength(label, font=fonts.small), cy - 6), label, font=fonts.small, fill=SUBTLE)
+            draw.ellipse(
+                (box[2] - 12, cy - 4, box[2] - 4, cy + 4),
+                fill=ACCENT,
+                outline=ACCENT,
+                width=1,
+            )
+            label = _clip_text(
+                draw, port, fonts.small, max(1.0, (box[2] - box[0]) / 2 - 20)
+            )
+            draw.text(
+                (box[2] - 16 - draw.textlength(label, font=fonts.small), cy - 6),
+                label,
+                font=fonts.small,
+                fill=SUBTLE,
+            )
     return image
 
 
@@ -489,7 +611,9 @@ class FallbackPaneSpec:
     notice: str
 
 
-type PaneBody = TablePaneSpec | GeoPaneSpec | ImagePaneSpec | LiveToolPaneSpec | FallbackPaneSpec
+type PaneBody = (
+    TablePaneSpec | GeoPaneSpec | ImagePaneSpec | LiveToolPaneSpec | FallbackPaneSpec
+)
 
 
 def format_table_value(value: object) -> str:
@@ -502,7 +626,9 @@ def format_table_value(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)[:120]
 
 
-def draw_table_pane(spec: TablePaneSpec, width: int, height: int, fonts: Fonts) -> PILImage:
+def draw_table_pane(
+    spec: TablePaneSpec, width: int, height: int, fonts: Fonts
+) -> PILImage:
     image = Image.new("RGB", (width, height), SURFACE)
     draw = ImageDraw.Draw(image)
     header_h = 26
@@ -519,7 +645,12 @@ def draw_table_pane(spec: TablePaneSpec, width: int, height: int, fonts: Fonts) 
     col_w = max(40, (width - row_number_w) // max(1, len(spec.column_titles)))
     for index, title in enumerate(spec.column_titles):
         x = row_number_w + index * col_w + 6
-        draw.text((x, 7), _clip_text(draw, title, fonts.small, col_w - 10), font=fonts.small, fill=TEXT)
+        draw.text(
+            (x, 7),
+            _clip_text(draw, title, fonts.small, col_w - 10),
+            font=fonts.small,
+            fill=TEXT,
+        )
 
     # Filter badge strip.
     if spec.filter_badges:
@@ -528,7 +659,13 @@ def draw_table_pane(spec: TablePaneSpec, width: int, height: int, fonts: Fonts) 
         for badge in spec.filter_badges:
             text = _clip_text(draw, badge, fonts.small, 220)
             w = draw.textlength(text, font=fonts.small) + 12
-            _rounded(draw, (x, y, x + w, y + badge_h - 4), ACCENT_SOFT, outline=None, radius=8)
+            _rounded(
+                draw,
+                (x, y, x + w, y + badge_h - 4),
+                ACCENT_SOFT,
+                outline=None,
+                radius=8,
+            )
             draw.text((x + 6, y + 3), text, font=fonts.small, fill=ACCENT)
             x += w + 6
 
@@ -543,11 +680,18 @@ def draw_table_pane(spec: TablePaneSpec, width: int, height: int, fonts: Fonts) 
         if selected:
             draw.rectangle((0, y, 3, y + row_h), fill=ACCENT)
         if spec.focus_index is not None and cell.row_index == spec.focus_index:
-            draw.rectangle((4, y + 3, row_number_w - 6, y + row_h - 3), outline=ACCENT, width=1)
+            draw.rectangle(
+                (4, y + 3, row_number_w - 6, y + row_h - 3), outline=ACCENT, width=1
+            )
         draw.text((8, y + 5), str(cell.row_index), font=fonts.small, fill=SUBTLE)
         for index, value in enumerate(cell.values):
             x = row_number_w + index * col_w + 6
-            draw.text((x, y + 5), _clip_text(draw, value, fonts.small, col_w - 10), font=fonts.small, fill=TEXT)
+            draw.text(
+                (x, y + 5),
+                _clip_text(draw, value, fonts.small, col_w - 10),
+                font=fonts.small,
+                fill=TEXT,
+            )
     draw.line((0, height - footer_h, width, height - footer_h), fill=DIVIDER, width=1)
     shown = min(len(spec.cells), max_rows)
     footer = f"{shown} of {spec.total_rows} rows"
@@ -583,7 +727,7 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
     scale = 1.0
     bearing = 0.0
     if spec.viewport is not None:
-        world_size = 256.0 * (2.0 ** spec.viewport.zoom)
+        world_size = 256.0 * (2.0**spec.viewport.zoom)
         center_world = _mercator(
             spec.viewport.center_lon, spec.viewport.center_lat, world_size
         )
@@ -625,7 +769,12 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
         if picture is None:
             continue
         west, south, east, north = raster.bounds
-        corners = [project(west, north), project(east, north), project(east, south), project(west, south)]
+        corners = [
+            project(west, north),
+            project(east, north),
+            project(east, south),
+            project(west, south),
+        ]
         min_x = min(c[0] for c in corners)
         max_x = max(c[0] for c in corners)
         min_y = min(c[1] for c in corners)
@@ -644,10 +793,19 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
             if feature.kind == "point" and feature.points:
                 px, py = project(*feature.points[0])
                 radius = 6 if selected else 4
-                draw.ellipse((px - radius, py - radius, px + radius, py + radius), fill="#F59E0B" if selected else ACCENT, outline=SURFACE, width=1)
+                draw.ellipse(
+                    (px - radius, py - radius, px + radius, py + radius),
+                    fill="#F59E0B" if selected else ACCENT,
+                    outline=SURFACE,
+                    width=1,
+                )
             elif feature.kind == "line" and len(feature.points) >= 2:
                 points = [project(lon, lat) for lon, lat in feature.points]
-                draw.line(points, fill="#F59E0B" if selected else ACCENT, width=3 if selected else 2)
+                draw.line(
+                    points,
+                    fill="#F59E0B" if selected else ACCENT,
+                    width=3 if selected else 2,
+                )
             elif feature.kind == "polygon" and feature.rings:
                 for ring in feature.rings:
                     if len(ring) < 3:
@@ -666,7 +824,12 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
             continue
         px, py = project(candidate.lon, candidate.lat)
         radius = 9
-        draw.ellipse((px - radius, py - radius, px + radius, py + radius), fill=TEXT, outline=SURFACE, width=2)
+        draw.ellipse(
+            (px - radius, py - radius, px + radius, py + radius),
+            fill=TEXT,
+            outline=SURFACE,
+            width=2,
+        )
         label = str(number)
         lw = draw.textlength(label, font=fonts.body)
         draw.text((px - lw / 2, py - 6), label, font=fonts.body, fill=SURFACE)
@@ -677,11 +840,18 @@ def draw_geo_pane(spec: GeoPaneSpec, width: int, height: int, fonts: Fonts) -> P
     if spec.truncated:
         footer += " — truncated"
     footer = f"{footer}   {spec.bounds_text}"
-    draw.text((8, body_h + 5), _clip_text(draw, footer, fonts.small, width - 16), font=fonts.small, fill=SUBTLE)
+    draw.text(
+        (8, body_h + 5),
+        _clip_text(draw, footer, fonts.small, width - 16),
+        font=fonts.small,
+        fill=SUBTLE,
+    )
     return image
 
 
-def draw_image_pane(spec: ImagePaneSpec, width: int, height: int, fonts: Fonts) -> PILImage:
+def draw_image_pane(
+    spec: ImagePaneSpec, width: int, height: int, fonts: Fonts
+) -> PILImage:
     image = Image.new("RGB", (width, height), "#F1F5F9")
     draw = ImageDraw.Draw(image)
     footer_h = 22
@@ -697,15 +867,26 @@ def draw_image_pane(spec: ImagePaneSpec, width: int, height: int, fonts: Fonts) 
         image.paste(resized, (ox, oy))
         draw.rectangle((ox, oy, ox + tw, oy + th), outline=BORDER, width=1)
     else:
-        draw.rectangle((body[0] + 8, body[1] + 8, body[2] - 8, body[3] - 8), fill=SURFACE, outline=DIVIDER)
-        draw.text((body[0] + 16, body[1] + 16), "No preview available", font=fonts.body, fill=SUBTLE)
+        draw.rectangle(
+            (body[0] + 8, body[1] + 8, body[2] - 8, body[3] - 8),
+            fill=SURFACE,
+            outline=DIVIDER,
+        )
+        draw.text(
+            (body[0] + 16, body[1] + 16),
+            "No preview available",
+            font=fonts.body,
+            fill=SUBTLE,
+        )
     # Highlighted region chips for selected region items.
     x = width - 8
     for label in reversed(spec.region_labels[:6]):
         text = _clip_text(draw, label, fonts.small, 140)
         w = draw.textlength(text, font=fonts.small) + 14
         x -= w
-        _rounded(draw, (x, 6, x + w, 22), ACCENT_SOFT, outline=ACCENT, width=1, radius=6)
+        _rounded(
+            draw, (x, 6, x + w, 22), ACCENT_SOFT, outline=ACCENT, width=1, radius=6
+        )
         draw.text((x + 7, 9), text, font=fonts.small, fill=ACCENT)
         x -= 6
     draw.rectangle((0, height - footer_h, width, height), fill=SURFACE)
@@ -713,37 +894,64 @@ def draw_image_pane(spec: ImagePaneSpec, width: int, height: int, fonts: Fonts) 
     footer = f"page {spec.page + 1} of {spec.page_count}   {spec.source_width}×{spec.source_height} px"
     if spec.summary:
         footer = f"{spec.summary}   {footer}"
-    draw.text((8, height - footer_h + 5), _clip_text(draw, footer, fonts.small, width - 16), font=fonts.small, fill=SUBTLE)
+    draw.text(
+        (8, height - footer_h + 5),
+        _clip_text(draw, footer, fonts.small, width - 16),
+        font=fonts.small,
+        fill=SUBTLE,
+    )
     return image
 
 
 _STATUS_COLORS: dict[str, str] = {"pending": WARN, "ready": GOOD, "failed": BAD}
 
 
-def draw_live_tool_pane(spec: LiveToolPaneSpec, width: int, height: int, fonts: Fonts) -> PILImage:
+def draw_live_tool_pane(
+    spec: LiveToolPaneSpec, width: int, height: int, fonts: Fonts
+) -> PILImage:
     """A live-tool pane. It only ever draws what a session already holds."""
     image = Image.new("RGB", (width, height), SURFACE)
     draw = ImageDraw.Draw(image)
-    draw.text((12, 12), _clip_text(draw, spec.tool_title, fonts.header, width - 24), font=fonts.header, fill=TEXT)
+    draw.text(
+        (12, 12),
+        _clip_text(draw, spec.tool_title, fonts.header, width - 24),
+        font=fonts.header,
+        fill=TEXT,
+    )
     status = spec.status or "idle"
     color = _STATUS_COLORS.get(status, SUBTLE)
     draw.text((12, 34), f"status: {status}", font=fonts.small, fill=color)
     y = 56
     if not spec.candidates and status == "idle":
-        draw.text((12, y), "Run the bound live tool to see its candidates here.", font=fonts.body, fill=SUBTLE)
+        draw.text(
+            (12, y),
+            "Run the bound live tool to see its candidates here.",
+            font=fonts.body,
+            fill=SUBTLE,
+        )
     for number, candidate in enumerate(spec.candidates[:24], start=1):
         if y > height - 24:
             draw.text((12, y), "…", font=fonts.small, fill=SUBTLE)
             break
         draw.ellipse((12, y, 26, y + 14), fill=TEXT)
         label = str(number)
-        draw.text((19 - draw.textlength(label, font=fonts.small) / 2, y + 2), label, font=fonts.small, fill=SURFACE)
+        draw.text(
+            (19 - draw.textlength(label, font=fonts.small) / 2, y + 2),
+            label,
+            font=fonts.small,
+            fill=SURFACE,
+        )
         text = candidate.label
         if candidate.score is not None:
             text = f"{text}  ({candidate.score:.3f})"
         if candidate.lon is not None and candidate.lat is not None:
             text = f"{text}  {candidate.lon:.5f}, {candidate.lat:.5f}"
-        draw.text((34, y + 2), _clip_text(draw, text, fonts.body, width - 46), font=fonts.body, fill=TEXT)
+        draw.text(
+            (34, y + 2),
+            _clip_text(draw, text, fonts.body, width - 46),
+            font=fonts.body,
+            fill=TEXT,
+        )
         y += 20
     if spec.status == "failed" and spec.error:
         lines = _wrap_text(draw, spec.error, fonts.small, width - 24)[:3]
@@ -752,22 +960,41 @@ def draw_live_tool_pane(spec: LiveToolPaneSpec, width: int, height: int, fonts: 
     return image
 
 
-def draw_fallback_pane(spec: FallbackPaneSpec, width: int, height: int, fonts: Fonts) -> PILImage:
+def draw_fallback_pane(
+    spec: FallbackPaneSpec, width: int, height: int, fonts: Fonts
+) -> PILImage:
     image = Image.new("RGB", (width, height), SURFACE)
     draw = ImageDraw.Draw(image)
     card = (16, 16, width - 16, height - 16)
     _rounded(draw, card, BG, outline=BORDER, width=1, radius=8)
-    draw.text((28, 28), _clip_text(draw, spec.title, fonts.header, width - 56), font=fonts.header, fill=TEXT)
+    draw.text(
+        (28, 28),
+        _clip_text(draw, spec.title, fonts.header, width - 56),
+        font=fonts.header,
+        fill=TEXT,
+    )
     y = 52
     for line in spec.lines[: max(1, (height - 100) // 16)]:
-        draw.text((28, y), _clip_text(draw, line, fonts.body, width - 56), font=fonts.body, fill=SUBTLE)
+        draw.text(
+            (28, y),
+            _clip_text(draw, line, fonts.body, width - 56),
+            font=fonts.body,
+            fill=SUBTLE,
+        )
         y += 16
     if spec.notice:
-        draw.text((28, height - 36), _clip_text(draw, spec.notice, fonts.small, width - 56), font=fonts.small, fill=WARN)
+        draw.text(
+            (28, height - 36),
+            _clip_text(draw, spec.notice, fonts.small, width - 56),
+            font=fonts.small,
+            fill=WARN,
+        )
     return image
 
 
-def draw_pane_body(body: PaneBody, width: int, height: int, fonts: Fonts | None = None) -> PILImage:
+def draw_pane_body(
+    body: PaneBody, width: int, height: int, fonts: Fonts | None = None
+) -> PILImage:
     fonts = fonts or load_fonts()
     if isinstance(body, TablePaneSpec):
         return draw_table_pane(body, width, height, fonts)
@@ -800,21 +1027,36 @@ def draw_pane(frame: PaneFrame, fonts: Fonts | None = None) -> PILImage:
     image = Image.new("RGB", (max(1, rect.width), max(1, rect.height)), SURFACE)
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, rect.width, _PANE_HEADER_HEIGHT), fill="#F1F5F9")
-    draw.line((0, _PANE_HEADER_HEIGHT, rect.width, _PANE_HEADER_HEIGHT), fill=DIVIDER, width=1)
+    draw.line(
+        (0, _PANE_HEADER_HEIGHT, rect.width, _PANE_HEADER_HEIGHT), fill=DIVIDER, width=1
+    )
     title = _clip_text(draw, frame.title, fonts.header, max(1.0, rect.width * 0.6))
     draw.text((8, 8), title, font=fonts.header, fill=TEXT)
     if frame.content_kind:
         badge = _clip_text(draw, frame.content_kind, fonts.small, 110)
         badge_w = draw.textlength(badge, font=fonts.small) + 10
-        _rounded(draw, (rect.width - badge_w - 6, 7, rect.width - 6, 23), ACCENT_SOFT, outline=None, radius=6)
+        _rounded(
+            draw,
+            (rect.width - badge_w - 6, 7, rect.width - 6, 23),
+            ACCENT_SOFT,
+            outline=None,
+            radius=6,
+        )
         draw.text((rect.width - badge_w - 1, 9), badge, font=fonts.small, fill=ACCENT)
-    body_image = draw_pane_body(frame.body, max(1, rect.width), max(1, rect.height - _PANE_HEADER_HEIGHT), fonts)
+    body_image = draw_pane_body(
+        frame.body, max(1, rect.width), max(1, rect.height - _PANE_HEADER_HEIGHT), fonts
+    )
     image.paste(body_image, (0, _PANE_HEADER_HEIGHT))
     draw.rectangle((0, 0, rect.width - 1, rect.height - 1), outline=DIVIDER, width=1)
     if frame.active:
         # Same inset accent outline as the web's flow-highlighted pane cell.
         draw.rectangle(
-            (_ACTIVE_BORDER - 1, _ACTIVE_BORDER - 1, rect.width - _ACTIVE_BORDER, rect.height - _ACTIVE_BORDER),
+            (
+                _ACTIVE_BORDER - 1,
+                _ACTIVE_BORDER - 1,
+                rect.width - _ACTIVE_BORDER,
+                rect.height - _ACTIVE_BORDER,
+            ),
             outline=ACCENT,
             width=_ACTIVE_BORDER,
         )
@@ -839,11 +1081,22 @@ def draw_view(spec: ViewCompositeSpec, fonts: Fonts | None = None) -> PILImage:
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, spec.width, VIEW_BAR_HEIGHT), fill=SURFACE)
     draw.line((0, VIEW_BAR_HEIGHT, spec.width, VIEW_BAR_HEIGHT), fill=DIVIDER, width=1)
-    draw.text((12, 14), _clip_text(draw, spec.view_title, fonts.title, spec.width // 2), font=fonts.title, fill=TEXT)
+    draw.text(
+        (12, 14),
+        _clip_text(draw, spec.view_title, fonts.title, spec.width // 2),
+        font=fonts.title,
+        fill=TEXT,
+    )
     if spec.session_revision is not None:
         badge = f"session rev {spec.session_revision}"
         w = draw.textlength(badge, font=fonts.small) + 12
-        _rounded(draw, (spec.width - w - 10, 12, spec.width - 10, 32), ACCENT_SOFT, outline=None, radius=8)
+        _rounded(
+            draw,
+            (spec.width - w - 10, 12, spec.width - 10, 32),
+            ACCENT_SOFT,
+            outline=None,
+            radius=8,
+        )
         draw.text((spec.width - w - 4, 16), badge, font=fonts.small, fill=ACCENT)
     rects = layout_split_tree(spec.root, spec.area)
     frames = {frame.pane_id: frame for frame in spec.frames}

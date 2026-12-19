@@ -5,7 +5,8 @@ from fastapi import Header, HTTPException, Query
 from fastapi.responses import Response
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.features.artifacts.images.service import IMAGE_CACHE_CONTROL, ImageRead
+from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.images.service import IMAGE_CACHE_CONTROL
 from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,

@@ -2,8 +2,6 @@ import json
 from pathlib import Path
 from typing import cast
 
-from pydantic import BaseModel
-
 from grafy_client import (
     ActiveAgentTurn,
     AgentConversation,
@@ -11,7 +9,7 @@ from grafy_client import (
     AgentConversationEvents,
     AgentModel,
     AgentTurn,
-    ProposeReviewDecisionsResponse,
+    CanvasRenderMeta,
     CatalogConversion,
     CatalogConversionKey,
     CatalogNode,
@@ -19,31 +17,19 @@ from grafy_client import (
     CatalogPort,
     CommandReceipt,
     CredentialVerification,
-    CanvasRenderMeta,
-    PaneRenderMeta,
-    RenderedPaneSummary,
-    RenderRect,
-    ViewRenderMeta,
-    WorldBounds,
     GeoFeatureMatch,
     GeoRender,
     ImageInfo,
-    ReviewDecisionRecord,
-    ReviewDecisionsResponse,
-    ReviewEvidenceHashes,
-    ReviewHandbackResponse,
-    ReviewProposalItem,
-    SourceInfo,
-    ViewSession,
-    InstanceKey,
     InstanceHistory,
     InstanceHistoryEntry,
+    InstanceKey,
     InstanceResult,
     InstanceState,
     LibraryFolder,
     NodeCatalog,
     NodeSecretDetail,
     NodeSecretResolution,
+    PaneRenderMeta,
     Project,
     ProjectCheckpoint,
     ProjectCheckpointSummary,
@@ -52,8 +38,17 @@ from grafy_client import (
     ProjectNodeSecrets,
     ProjectOrganization,
     ProjectSummary,
+    ProposeReviewDecisionsResponse,
+    RenderedPaneSummary,
+    RenderRect,
+    ReviewDecisionRecord,
+    ReviewDecisionsResponse,
+    ReviewEvidenceHashes,
+    ReviewHandbackResponse,
+    ReviewProposalItem,
     Run,
     RunStarter,
+    SourceInfo,
     TableCell,
     TableCellValue,
     TableColumn,
@@ -62,8 +57,12 @@ from grafy_client import (
     UploadItem,
     UploadTarget,
     UserProjectState,
+    ViewRenderMeta,
+    ViewSession,
     Workspace,
+    WorldBounds,
 )
+from pydantic import BaseModel
 
 
 def _resolve_schema_ref(
@@ -697,11 +696,11 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
 
 
 def test_client_decodes_the_catalogs_ocr_feature_contracts() -> None:
-    from grafy_api.features.catalog.snapshot import CatalogSnapshot
-    from grafy_api.features.catalog.packs import CatalogPolicy
-    from grafy_shared.config.catalog import CatalogOverrides
     from grafy_api.bootstrap.families import build_application_registry
+    from grafy_api.features.catalog.packs import CatalogPolicy
     from grafy_api.features.catalog.schemas import NodeRegistryResponse
+    from grafy_api.features.catalog.snapshot import CatalogSnapshot
+    from grafy_shared.config.catalog import CatalogOverrides
 
     registry = build_application_registry()
     snapshot = CatalogSnapshot.from_registry(registry)
@@ -789,7 +788,7 @@ def test_render_header_models_match_the_api_models() -> None:
     """
     from importlib import import_module
 
-    renders_models = import_module("grafy_api.renders.models")
+    renders_models = import_module("grafy_api.features.renders.models")
     client_models: tuple[type[BaseModel], ...] = (
         CanvasRenderMeta,
         ViewRenderMeta,

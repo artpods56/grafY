@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
@@ -94,6 +94,14 @@ class ArtifactContentService:
         if spec is not None:
             formats.extend(spec.export_formats)
         return formats
+
+    async def get_many(
+        self, workspace_id: UUID, artifact_ids: Collection[UUID]
+    ) -> dict[UUID, ArtifactObject]:
+        if not artifact_ids:
+            return {}
+        async with self._uow as uow:
+            return await uow.artifacts.get_many(workspace_id, artifact_ids)
 
     async def get(
         self,

@@ -17,15 +17,15 @@ from typing import Self, override
 from uuid import UUID
 
 import pytest
-
 from grafy_api.agents.tool_arguments import ContentAddressedArguments
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
-from grafy_api.features.artifacts.mutations import ArtifactMutations
+from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.contracts import ReleasedObject
 from grafy_api.features.artifacts.geo.raster_masks import (
     RasterMaskCache,
     load_mask_layers,
 )
+from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeSpec, JsonObject
@@ -541,3 +541,19 @@ async def test_prepared_inline_content_is_independent_of_the_callers_payload(
         await uow.commit()
     assert artifact.inline_payload == {"value": "original"}
     assert artifact.sha256 == encode_inline_payload({"value": "original"}).sha256
+
+
+async def test_batch_metadata_deduplicates_and_scopes_to_workspace(
+    units: GuardedUnitOfWork, storage: SaveHookStorage
+) -> None:
+    own = text_artifact()
+    other = stored_object("foreign", workspace_id=WORKSPACE_TWO)
+    await commit_artifact(units, own)
+    await commit_artifact(units, other)
+    content = ArtifactContentService(units, storage)
+    assert await content.get_many(WORKSPACE_ONE, []) == {}
+    batch = await content.get_many(
+        WORKSPACE_ONE, [own.id, other.id, own.id, UUID(int=0)]
+    )
+    assert set(batch) == {own.id}
+    assert batch[own.id].ref() == own.ref()

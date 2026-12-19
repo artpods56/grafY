@@ -21,11 +21,11 @@ from grafy_core.domain.graph_documents import (
     GRAPH_PRESENTATION_VIEW_MIN_RATIO,
     GraphDocument,
     GraphNode,
-    GraphPresentationViewSplitNode,
     GraphPresentationViewer,
+    GraphPresentationViewSplitNode,
 )
 
-from grafy_api.renders.models import RenderRect, WorldBoundsResponse
+from .models import RenderRect, WorldBoundsResponse
 
 #: Bounds of an empty canvas, matching the Workbench's initial viewport.
 EMPTY_WORLD_BOUNDS = (0.0, 0.0, 800.0, 500.0)
@@ -47,7 +47,9 @@ DEFAULT_CARD_APPENDIX_HEIGHT = 150.0
 def _clamp_ratio(ratio: float) -> float:
     if ratio != ratio:  # NaN
         return 0.5
-    return min(GRAPH_PRESENTATION_VIEW_MAX_RATIO, max(GRAPH_PRESENTATION_VIEW_MIN_RATIO, ratio))
+    return min(
+        GRAPH_PRESENTATION_VIEW_MAX_RATIO, max(GRAPH_PRESENTATION_VIEW_MIN_RATIO, ratio)
+    )
 
 
 def _split_size(size: int, ratio: float, gap: int) -> tuple[int, int]:
@@ -112,7 +114,11 @@ def layout_split_tree(
 def node_world_rect(node: GraphNode) -> tuple[float, float, float, float]:
     """``(min_x, min_y, max_x, max_y)`` of one canvas node, layout included."""
     layout = node.layout
-    width = layout.width if layout is not None and layout.width is not None else DEFAULT_NODE_WIDTH
+    width = (
+        layout.width
+        if layout is not None and layout.width is not None
+        else DEFAULT_NODE_WIDTH
+    )
     body = (
         layout.body_height
         if layout is not None and layout.body_height is not None
@@ -131,10 +137,16 @@ def node_world_rect(node: GraphNode) -> tuple[float, float, float, float]:
     )
 
 
-def card_world_rect(viewer: GraphPresentationViewer) -> tuple[float, float, float, float]:
+def card_world_rect(
+    viewer: GraphPresentationViewer,
+) -> tuple[float, float, float, float]:
     """``(min_x, min_y, max_x, max_y)`` of one canvas artifact card."""
     layout = viewer.layout
-    width = layout.width if layout is not None and layout.width is not None else DEFAULT_CARD_WIDTH
+    width = (
+        layout.width
+        if layout is not None and layout.width is not None
+        else DEFAULT_CARD_WIDTH
+    )
     body = (
         layout.body_height
         if layout is not None and layout.body_height is not None

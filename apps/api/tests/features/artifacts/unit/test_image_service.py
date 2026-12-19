@@ -3,9 +3,8 @@ from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import HttpUrl, SecretStr
-
-from grafy_api.features.artifacts.images.service import ArtifactImageService, ImageRead
+from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.ports.tiler import (
     ImageInfoResponse,
     ImageProxyError,
@@ -18,6 +17,7 @@ from grafy_api.ports.tiler import (
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_shared.config.tiler import TilerConfig
+from pydantic import HttpUrl, SecretStr
 
 WS = UUID(int=1)
 SOURCE = TiffSource(

@@ -1,35 +1,35 @@
 from fastapi import FastAPI
 from starlette.routing import Route
 
-from grafy_api.features.health import HealthResponse, health, readiness
-from grafy_api.mcp import MCP_PATH, McpEndpoint
 from grafy_api.features.admin.router import router as admin_router
-from grafy_api.v1.routes.agents.views import router as agents_router
-from grafy_api.features.artifacts.router import router as artifacts_router
 from grafy_api.features.artifacts.images.router import router as images_router
 from grafy_api.features.artifacts.pdfs.router import router as pdfs_router
+from grafy_api.features.artifacts.router import router as artifacts_router
 from grafy_api.features.artifacts.source.router import router as source_router
 from grafy_api.features.artifacts.thumbnails.router import router as thumbnails_router
 from grafy_api.features.auth.router import router as auth_router
 from grafy_api.features.catalog.router import router as catalog_router
+from grafy_api.features.collaboration.router import router as collaboration_router
 from grafy_api.features.credentials.router import router as credentials_router
 from grafy_api.features.feedback.router import admin_router as feedback_admin_router
 from grafy_api.features.feedback.router import router as feedback_router
+from grafy_api.features.health import HealthResponse, health, readiness
 from grafy_api.features.library.router import folders_router as library_folders_router
 from grafy_api.features.library.router import router as library_router
 from grafy_api.features.node_fields.router import router as node_fields_router
 from grafy_api.features.node_secrets.router import router as node_secrets_router
-from grafy_api.v1.routes.projects.renders import router as renders_router
-from grafy_api.features.reviews.router import router as reviews_router
-from grafy_api.features.view_sessions.router import router as view_sessions_router
 from grafy_api.features.projects.router import browser_router as project_browser_router
 from grafy_api.features.projects.router import folder_router as project_folders_router
 from grafy_api.features.projects.router import router as projects_router
-from grafy_api.features.collaboration.router import router as collaboration_router
-from grafy_api.v1.routes.runs.views import router as runs_router
+from grafy_api.features.renders.router import router as renders_router
+from grafy_api.features.reviews.router import router as reviews_router
 from grafy_api.features.uploads.router import router as uploads_router
+from grafy_api.features.view_sessions.router import router as view_sessions_router
 from grafy_api.features.workspaces.router import me_router
 from grafy_api.features.workspaces.router import router as workspaces_router
+from grafy_api.mcp import MCP_PATH, McpEndpoint
+from grafy_api.v1.routes.agents.views import router as agents_router
+from grafy_api.v1.routes.runs.views import router as runs_router
 
 
 def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:

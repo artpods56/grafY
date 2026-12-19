@@ -2,7 +2,7 @@
 
 Stage 5 of issue #503. Every route answers ``image/png`` with a
 ``X-Grafy-Render`` header holding the JSON metadata of what the pixels show —
-the same pattern as ``v1/routes/artifacts/source.py``'s source-view header.
+the same pattern as the artifact source-view header.
 Both ``VIEW_PROJECT`` and ``VIEW_ARTIFACTS`` are required, because a render
 reads the Project's document and its artifacts; a token scoped narrower is
 refused at the capability intersection, and a Project of another Workspace is
@@ -20,7 +20,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
-
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.errors import MissingProjectHeadError, NotFoundError
 from grafy_core.domain.graph_documents import (
@@ -30,10 +29,17 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 
-from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.features.view_sessions.contracts import SessionMissing, ViewInspection
-from grafy_api.renders.models import (
-    RENDER_HEADER,
+from grafy_api.shared.auth_dependencies import require_workspace_capability_dependency
+
+from .dependencies import (
+    CollaborationDependency,
+    ProjectRoomHubDependency,
+    ProjectRoomHubReader,
+    RenderServiceDependency,
+    RunServiceDependency,
+)
+from .models import (
     DEFAULT_CANVAS_HEIGHT,
     DEFAULT_CANVAS_WIDTH,
     DEFAULT_PANE_HEIGHT,
@@ -43,16 +49,10 @@ from grafy_api.renders.models import (
     MAX_FOCUS_NODE_IDS,
     MAX_RENDER_EDGE,
     MIN_RENDER_EDGE,
+    RENDER_HEADER,
     HeadlessRender,
     RenderError,
 )
-from grafy_api.shared.auth_dependencies import require_workspace_capability_dependency
-from grafy_api.v1.routes.projects.dependencies import (
-    CollaborationDependency,
-    ProjectRoomHubDependency,
-    RenderServiceDependency,
-)
-from grafy_api.v1.routes.runs.dependencies import RunServiceDependency
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}",
@@ -160,7 +160,7 @@ def _owner_reference(access: WorkspaceAccess) -> str | None:
 
 
 async def _inspection(
-    hub: ProjectRoomHub,
+    hub: ProjectRoomHubReader,
     access: WorkspaceAccess,
     project_id: UUID,
     session_id: UUID,

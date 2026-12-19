@@ -3,18 +3,17 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from PIL import Image
-
-from grafy_api.ports.tiler import ImageProxyError
-from grafy_api.features.artifacts.images.service import ImageRead
+from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.artifacts.pdfs.contracts import PdfInfoResponse
 from grafy_api.features.artifacts.pdfs.service import (
     MAX_SOURCE_BYTES,
     ArtifactPdfService,
 )
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from PIL import Image
 
 WS = UUID(int=1)
 

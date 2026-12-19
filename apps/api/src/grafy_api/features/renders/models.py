@@ -4,7 +4,8 @@ The metadata of what a PNG shows travels in the ``X-Grafy-Render`` response
 header as JSON (``model_dump_json(ensure_ascii=True)``), the same pattern as the
 ``X-Grafy-Source-View`` header. The models are frozen and forbid extra fields,
 so a client can rely on exactly these names; ``grafy_client.renders`` parses them
-back into its own mirror models.
+back into its own mirror models. Their API home is
+``grafy_api.features.renders.models``.
 """
 
 from dataclasses import dataclass

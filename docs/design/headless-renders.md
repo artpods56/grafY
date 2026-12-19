@@ -43,7 +43,7 @@ by their literal `kind`: `CanvasRenderMeta` (world bounds, counts, visible ids),
 `ViewRenderMeta` (panes, session, active pane) and `PaneRenderMeta` (content,
 counts, one-line `summary`). `truncated: true` means the draw left something out
 by a limit below; the limits never produce a partial claim of completeness.
-`grafy_api.renders.models` and `grafy_client.renders` are kept equal by hand, the
+`grafy_api.features.renders.models` and `grafy_client.renders` are kept equal by hand, the
 way `SourceViewResponse` and `SourceViewMeta` are.
 
 ## Bounds

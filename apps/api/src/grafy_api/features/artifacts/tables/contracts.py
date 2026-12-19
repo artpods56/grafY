@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from grafy_core.artifacts import ArtifactRef
@@ -219,3 +220,10 @@ class TableCellResponse(ApiResponse):
             value=response_value,
             encoding=encoding,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class TableQueryPage:
+    page: TablePage
+    row_indices: list[int]
+    highlighted_row_indices: list[int]

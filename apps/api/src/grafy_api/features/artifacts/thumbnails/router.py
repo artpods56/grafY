@@ -11,7 +11,7 @@ from grafy_api.features.artifacts.http import (
     ViewArtifacts,
     image_response,
 )
-from grafy_api.features.artifacts.thumbnails.service import THUMBNAIL_EDGES
+from grafy_api.features.artifacts.thumbnails.contracts import THUMBNAIL_EDGES
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/artifacts/{artifact_id}",

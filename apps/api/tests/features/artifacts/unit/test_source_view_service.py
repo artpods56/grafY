@@ -10,17 +10,15 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from PIL import Image, ImageChops
-
-from grafy_api.features.artifacts.source import service as source_views
 from grafy_api.features.artifacts.images.service import ArtifactImageService
-from grafy_api.ports.tiler import ImageProxyError
-from grafy_api.features.artifacts.source.contracts import SourceRegionResponse
-from grafy_api.features.artifacts.source.service import (
+from grafy_api.features.artifacts.source import service as source_views
+from grafy_api.features.artifacts.source.contracts import (
     MAX_REGION_PIXELS,
-    ArtifactSourceViewService,
+    SourceRegionResponse,
     SourceView,
 )
+from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.identity import (
     ActorContext,
@@ -32,6 +30,7 @@ from grafy_core.domain.identity import (
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
+from PIL import Image, ImageChops
 
 WS = UUID(int=1)
 OTHER_WS = UUID(int=2)

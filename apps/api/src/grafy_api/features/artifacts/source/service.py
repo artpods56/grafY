@@ -52,38 +52,30 @@ from grafy_api.features.artifacts.pdfs.service import (
     render_page_image,
 )
 from grafy_api.features.artifacts.source.contracts import (
+    MAX_OUTPUT_EDGE,
+    MAX_REGION_PIXELS,
+    MIN_OUTPUT_EDGE,
     SourceInfoResponse,
     SourceKind,
     SourcePlacementResponse,
     SourceRegionResponse,
+    SourceView,
     SourceViewResponse,
 )
+from grafy_api.features.artifacts.thumbnails.contracts import THUMBNAIL_EDGES
 from grafy_api.features.artifacts.thumbnails.service import (
     MAX_SOURCE_PIXELS,
     RASTER_MEDIA_TYPES,
-    THUMBNAIL_EDGES,
     WIDE_INTEGER_MODES,
     raster_source,
 )
 from grafy_api.ports.tiler import ImageInfoResponse, ImageProxyError, WindowPlacement
 
-# The tiler's native window limit (apps/tiler window.py WINDOW_MAX_PIXELS).
-MAX_REGION_PIXELS: Final = 1_000_000
-MIN_OUTPUT_EDGE: Final = 64
-MAX_OUTPUT_EDGE: Final = 1024
 DEFAULT_CONCURRENT_VIEWS: Final = 2
 
 _EXIF_ORIENTATION: Final = 0x0112
 _TRANSPOSED_ORIENTATIONS: Final = frozenset({5, 6, 7, 8})
 _PNG_MODES: Final = frozenset({"L", "LA", "RGB", "RGBA"})
-
-
-@dataclass(frozen=True, slots=True)
-class SourceView:
-    """A PNG and the description of what it shows."""
-
-    png: bytes
-    meta: SourceViewResponse
 
 
 @dataclass(frozen=True, slots=True)
@@ -517,9 +509,5 @@ def _render_pdf(
 __all__ = [
     "ArtifactSourceViewService",
     "DEFAULT_CONCURRENT_VIEWS",
-    "MAX_OUTPUT_EDGE",
-    "MAX_REGION_PIXELS",
-    "MIN_OUTPUT_EDGE",
-    "SourceView",
     "check_output_edge",
 ]
