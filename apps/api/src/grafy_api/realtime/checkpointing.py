@@ -11,7 +11,8 @@ from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_shared.config import RealtimeConfig
 
-from grafy_api.realtime.hub import SENDER_STOP_TIMEOUT_SECONDS, ProjectRoomHub
+from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.realtime.sender import SENDER_STOP_TIMEOUT_SECONDS
 
 logger = logging.getLogger(__name__)
 

@@ -47,14 +47,14 @@ from grafy_core.domain.collaboration import (
 )
 from grafy_core.domain.identity import ActorContext
 
-from grafy_api.realtime.hub import AgentActivity, ProjectRoomHub
+from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.realtime.presence import AgentActivity
 from grafy_api.realtime.protocol import (
     PRESENCE_ID_MAX_LENGTH,
     PRESENCE_MAX_ACTIVITY_TARGET_IDS,
     ActorPresentation,
     PresenceActivityKind,
 )
-
 
 logger = logging.getLogger(__name__)
 

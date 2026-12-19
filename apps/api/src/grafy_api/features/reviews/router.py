@@ -26,7 +26,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from grafy_core.domain.collaboration import CommandReceiptOutcome
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.realtime.hub import AgentActivity
+from grafy_api.realtime.presence import AgentActivity
 from grafy_api.realtime.protocol import PresenceActivityKind
 from grafy_api.realtime.publish import (
     actor_presentation_for,

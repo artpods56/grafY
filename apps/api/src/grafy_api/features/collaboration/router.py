@@ -52,11 +52,7 @@ from grafy_api.features.collaboration.dependencies import (
 )
 from grafy_api.features.projects.contracts import ProjectHeadResponse
 from grafy_api.features.runs.contracts import RunAccess, RunRejectedError
-from grafy_api.realtime.hub import (
-    CLOSE_PROTOCOL_ERROR,
-    ProjectRoomHub,
-    ProjectRoomSession,
-)
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     CLIENT_ROOM_MESSAGE_ADAPTER,
     ActiveRunSummary,
@@ -68,6 +64,7 @@ from grafy_api.realtime.protocol import (
 )
 from grafy_api.realtime.publish import actor_presentation_for
 from grafy_api.realtime.run_events import instance_state_entry, run_summary
+from grafy_api.realtime.sessions import CLOSE_PROTOCOL_ERROR, ProjectRoomSession
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_dependencies import browser_actor, require_browser_origin
 

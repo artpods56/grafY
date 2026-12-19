@@ -14,17 +14,15 @@ from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
-from starlette.websockets import WebSocketState
-
 from grafy_api.realtime.agent_presence import agent_activity_of
-from grafy_api.realtime.hub import (
+from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.realtime.presence import (
     MAX_AGENT_PRESENCE_PER_PROJECT,
     AgentActivity,
-    ProjectRoomHub,
-    ProjectRoomSession,
     agent_session_id,
 )
 from grafy_api.realtime.protocol import ActorPresentation, PresenceActivityKind
+from grafy_api.realtime.sessions import ProjectRoomSession
 from grafy_core.domain.collaboration import (
     AddEdgeCommand,
     InGraphCommand,
@@ -36,6 +34,7 @@ from grafy_core.domain.collaboration import (
     UpdateNodeConfigurationCommand,
 )
 from grafy_core.domain.graph_documents import GraphEdge
+from starlette.websockets import WebSocketState
 
 WORKSPACE_ID = UUID(int=7)
 OWNER_ID = UUID(int=11)

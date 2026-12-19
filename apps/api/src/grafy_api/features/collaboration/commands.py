@@ -16,10 +16,7 @@ from grafy_core.domain.identity import (
 
 from grafy_api.features.runs.contracts import RunAccess
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
-from grafy_api.realtime.hub import (
-    ProjectRoomHub,
-    ProjectRoomSession,
-)
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     ProjectCommandReceiptMessage,
     ProjectCommandRejectedMessage,
@@ -27,6 +24,7 @@ from grafy_api.realtime.protocol import (
     command_receipt_outcome,
 )
 from grafy_api.realtime.publish import broadcast_committed_batch
+from grafy_api.realtime.sessions import ProjectRoomSession
 
 logger = logging.getLogger(__name__)
 

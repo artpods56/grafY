@@ -25,12 +25,7 @@ import pytest
 from grafy_api.features.agents.events import AgentConversationNotice, AgentTextPartial
 from grafy_api.features.agents.publishing import NullAgentTurnPublisher
 from grafy_api.realtime.agent_events import ProjectAgentEvents
-from grafy_api.realtime.hub import (
-    OUTBOUND_QUEUE_MAXSIZE,
-    PRESENCE_DROP_QUEUE_WATERMARK,
-    ProjectRoomHub,
-    ProjectRoomSession,
-)
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     AgentDeltaMessage,
@@ -38,6 +33,8 @@ from grafy_api.realtime.protocol import (
     AgentTurnFinishedMessage,
     AgentTurnStartedMessage,
 )
+from grafy_api.realtime.sender import PRESENCE_DROP_QUEUE_WATERMARK
+from grafy_api.realtime.sessions import OUTBOUND_QUEUE_MAXSIZE, ProjectRoomSession
 from grafy_core.domain.agent_conversations import (
     AgentConversationTurnOutcome,
     AssistantMessagePayload,

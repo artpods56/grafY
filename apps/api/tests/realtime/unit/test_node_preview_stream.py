@@ -5,13 +5,12 @@ import json
 from uuid import uuid4
 
 import pytest
+from grafy_api.realtime.preview_stream import NodePreviewHub, ProjectNodePreview
 from grafy_core.node_context import (
     MAX_NODE_PREVIEW_BYTES,
     NodeExecutionContext,
 )
 from grafy_core.nodes import bind_active_node, emit_node_preview
-
-from grafy_api.realtime.preview_stream import NodePreviewHub, ProjectNodePreview
 
 
 def _parse_sse_chunk(chunk: str) -> tuple[str, dict[str, object]]:
@@ -107,22 +106,28 @@ async def test_lru_eviction_caps_buffered_nodes() -> None:
         )
         == []
     )
-    assert len(
-        hub.snapshot(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph_id="root",
-            node_id="n2",
+    assert (
+        len(
+            hub.snapshot(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph_id="root",
+                node_id="n2",
+            )
         )
-    ) == 1
-    assert len(
-        hub.snapshot(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            graph_id="root",
-            node_id="n3",
+        == 1
+    )
+    assert (
+        len(
+            hub.snapshot(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph_id="root",
+                node_id="n3",
+            )
         )
-    ) == 1
+        == 1
+    )
 
 
 @pytest.mark.asyncio

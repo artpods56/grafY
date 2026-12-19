@@ -13,15 +13,15 @@ from grafy_core.domain.identity import (
     WorkspaceCapability,
 )
 
-from grafy_api.realtime.hub import (
-    CLOSE_ACCESS_REVOKED,
-    CLOSE_PERMISSIONS_CHANGED,
-    ProjectRoomHub,
-    ProjectRoomSession,
-)
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     PresenceUpdateSubmitMessage,
     RoomHeartbeatMessage,
+)
+from grafy_api.realtime.sessions import (
+    CLOSE_ACCESS_REVOKED,
+    CLOSE_PERMISSIONS_CHANGED,
+    ProjectRoomSession,
 )
 
 

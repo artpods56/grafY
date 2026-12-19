@@ -10,20 +10,20 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel
-from starlette.websockets import WebSocketState
-
-from grafy_api.realtime.hub import ProjectRoomHub, ProjectRoomSession
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     InstanceKeyEntry,
+    InstancesChangedMessage,
     InstanceStateEntry,
     InstanceStateName,
-    InstancesChangedMessage,
     NodeProgressMessage,
     RoomReadyMessage,
     RunFinishedMessage,
 )
+from grafy_api.realtime.sessions import ProjectRoomSession
+from pydantic import BaseModel
+from starlette.websockets import WebSocketState
 
 _FRAMES_PER_INSTANCE = 20
 _INSTANCES_PER_PROJECT = 128

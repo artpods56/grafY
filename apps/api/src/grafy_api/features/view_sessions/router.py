@@ -4,14 +4,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-
 from grafy_core.domain.errors import MissingProjectHeadError, NotFoundError
 from grafy_core.domain.graph_documents import GraphPresentationView
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.shared.app_state import get_resources
-from grafy_api.realtime.hub import AgentActivity, ProjectRoomHub
-from grafy_api.realtime.publish import actor_presentation_for
 from grafy_api.features.view_sessions.contracts import (
     InvalidInspection,
     SessionConflict,
@@ -26,11 +22,14 @@ from grafy_api.features.view_sessions.dependencies import (
     CollaborationDependency,
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
+from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.realtime.presence import AgentActivity
+from grafy_api.realtime.publish import actor_presentation_for
+from grafy_api.shared.app_state import get_resources
 from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
 )
-
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/projects/{project_id}/view-sessions",

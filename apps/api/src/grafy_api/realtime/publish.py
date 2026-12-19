@@ -6,21 +6,16 @@ from typing import Protocol
 from uuid import UUID
 
 from grafy_core.domain.collaboration import (
-    ProjectHead,
     ProjectCommand,
     ProjectCommandReceipt,
+    ProjectHead,
 )
 from grafy_core.domain.identity import PAT_CREDENTIAL_PREFIX, ActorContext
 from grafy_core.ports.identity import IdentityRepositoryPort
 from grafy_core.ports.transactions import TransactionPort
 
 from grafy_api.features.projects.contracts import ProjectHeadResponse
-from grafy_api.realtime.hub import (
-    CLOSE_ACCESS_REVOKED,
-    CLOSE_PROJECT_DELETED,
-    CLOSE_PERMISSIONS_CHANGED,
-    ProjectRoomHub,
-)
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     ProjectCommandAcceptedMessage,
@@ -28,8 +23,12 @@ from grafy_api.realtime.protocol import (
     RoomRehydrateMessage,
     actor_display_color,
 )
+from grafy_api.realtime.sessions import (
+    CLOSE_ACCESS_REVOKED,
+    CLOSE_PERMISSIONS_CHANGED,
+    CLOSE_PROJECT_DELETED,
+)
 from grafy_api.shared.display_names import bounded_display_name
-
 
 logger = logging.getLogger(__name__)
 

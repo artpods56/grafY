@@ -28,19 +28,19 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from grafy_api.realtime import hub as hub_module
-from grafy_api.realtime.hub import (
-    CLOSE_SLOW_CONSUMER,
-    OUTBOUND_QUEUE_MAXSIZE,
-    ProjectRoomHub,
-    ProjectRoomSession,
-)
+from grafy_api.realtime import sender as sender_module
+from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     PresencePoint,
     PresenceUpdateSubmitMessage,
     RoomHeartbeatMessage,
     RoomReadyMessage,
+)
+from grafy_api.realtime.sessions import (
+    CLOSE_SLOW_CONSUMER,
+    OUTBOUND_QUEUE_MAXSIZE,
+    ProjectRoomSession,
 )
 from grafy_api.shared.settings import Settings
 from grafy_core.application.collaboration import CheckpointOutcome, CollaborationService
@@ -972,12 +972,7 @@ def test_an_accepted_batch_reaches_a_participant_that_did_not_send_it(
 
 def _registered_room_sessions(harness: RoomHarness) -> list[ProjectRoomSession]:
     hub = harness.resources.project_room_hub
-    rooms = hub._rooms.values()  # pyright: ignore[reportPrivateUsage]
-    return [
-        member.session
-        for room in rooms
-        for member in room.values()  # noqa: SLF001 - the claim is about the registry
-    ]
+    return hub._sessions.registered()  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_room_cancelled_while_it_was_working_still_leaves(
@@ -1511,7 +1506,7 @@ def test_hub_shutdown_does_not_wait_forever_on_a_sender_that_ignores_cancellatio
     """
 
     async def exercise() -> None:
-        monkeypatch.setattr(hub_module, "SENDER_STOP_TIMEOUT_SECONDS", 0.05)
+        monkeypatch.setattr(sender_module, "SENDER_STOP_TIMEOUT_SECONDS", 0.05)
         hub = ProjectRoomHub()
         writing = asyncio.Event()
         let_go = asyncio.Event()
@@ -1556,7 +1551,7 @@ def test_hub_shutdown_does_not_wait_forever_on_a_sender_that_ignores_cancellatio
 
                 return record
 
-        monkeypatch.setattr(hub_module, "logger", Recorder())
+        monkeypatch.setattr(sender_module, "logger", Recorder())
         try:
             await asyncio.wait_for(hub.shutdown(), timeout=2)
 

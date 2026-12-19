@@ -31,14 +31,11 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionSelection,
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
-from grafy_api.realtime import hub as hub_module
-from grafy_api.realtime.hub import (
-    AgentActivity,
-    ProjectRoomHub,
-    ProjectRoomSession,
-    agent_session_id,
-)
+from grafy_api.realtime import presence as presence_module
+from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.realtime.presence import AgentActivity, agent_session_id
 from grafy_api.realtime.protocol import ActorPresentation
+from grafy_api.realtime.sessions import ProjectRoomSession
 from grafy_core.domain.graph_documents import (
     GraphPresentationView,
     GraphPresentationViewPane,
@@ -365,7 +362,7 @@ def test_an_expired_session_is_swept_out_on_the_next_read_without_anyone_acting(
     async def exercise() -> None:
         # A zero TTL makes the deadline the moment of the open, so the sweep every
         # read runs is already past it: no timer wait, no sleep.
-        monkeypatch.setattr(hub_module, "SESSION_TTL_SECONDS", 0.0)
+        monkeypatch.setattr(presence_module, "SESSION_TTL_SECONDS", 0.0)
         hub = ProjectRoomHub()
         project_id = uuid4()
         watcher = _browser(project_id, actor_id=UUID(int=12))
