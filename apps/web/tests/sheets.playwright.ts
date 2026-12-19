@@ -58,7 +58,9 @@ test("a long press on a card opens the action sheet with 48px rows", async ({
   const sheet = page.getByRole("dialog", { name: "Canvas menu" });
   await expect(sheet).toBeVisible();
   const rows = sheet.locator("button:not([aria-label])");
-  await expect(rows.first()).toBeVisible();
+  // A translated sheet can report fractional bounds while it slides in.
+  // Wait for the first target to be stable before measuring all the rows.
+  await rows.first().tap({ trial: true });
   for (const row of await rows.all()) {
     const box = await row.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);

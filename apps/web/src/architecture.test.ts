@@ -323,7 +323,10 @@ describe("module architecture", () => {
     expect(directImports(path.join(SRC_ROOT, "lib/api/contract.ts"))).toContain(
       generated,
     );
-    const offenders = allSourceFiles(SRC_ROOT)
+    const offenders = [
+      ...allSourceFiles(SRC_ROOT),
+      ...allSourceFiles(path.resolve(SRC_ROOT, "../tests")),
+    ]
       .filter((file) => relative(file) !== "lib/api/contract.ts")
       .filter((file) => directImports(file).includes(generated))
       .map(relative);

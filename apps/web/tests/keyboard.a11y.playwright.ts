@@ -26,7 +26,7 @@ test("open a Project, add a step, and close its dialogs with Esc", async ({
 
   // Enter opens the Project.
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(new RegExp(`/projects/${project.id}$`));
+  await expect(page).toHaveURL((url) => url.pathname === project.path);
   await expect(page.getByRole("button", { name: "Zoom in" })).toBeVisible();
 
   // The step picker opens from the canvas actions and returns focus on Esc.

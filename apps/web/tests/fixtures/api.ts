@@ -1,8 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-import type { components } from "../../src/lib/api/generated/grafy";
-
-type Schemas = components["schemas"];
+import type { Project, Workspace } from "../../src/lib/api/contract";
 
 /** POSTs to the API as the signed-in browser session, with its CSRF token. */
 async function post(page: Page, path: string, data: unknown): Promise<unknown> {
@@ -23,12 +21,10 @@ async function post(page: Page, path: string, data: unknown): Promise<unknown> {
 }
 
 /** The signed-in user's first Workspace. */
-export async function firstWorkspace(
-  page: Page,
-): Promise<Schemas["WorkspaceResponse"]> {
+export async function firstWorkspace(page: Page): Promise<Workspace> {
   const response = await page.request.get("/api/v1/workspaces");
   expect(response.ok()).toBeTruthy();
-  const workspaces: Schemas["WorkspaceResponse"][] = await response.json();
+  const workspaces: Workspace[] = await response.json();
   const workspace = workspaces[0];
   if (!workspace) throw new Error("No Workspace after login");
   return workspace;
@@ -45,7 +41,7 @@ export async function createProject(
   const workspace = await firstWorkspace(page);
   const project = (await post(page, `/workspaces/${workspace.id}/projects`, {
     name,
-  })) as Schemas["ProjectResponse"];
+  })) as Project;
   const projectsPath = `/workspaces/${workspace.slug}/projects`;
   return {
     id: project.id,

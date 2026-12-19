@@ -2,9 +2,14 @@ import { test, expect, type Page, type APIResponse } from "@playwright/test";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { components } from "../src/lib/api/generated/grafy";
-
-type Schemas = components["schemas"];
+import type {
+  Project,
+  ProjectHead,
+  UploadResponse,
+  UploadTarget,
+} from "../src/lib/api/contract";
+import { firstWorkspace } from "./fixtures/api";
+import { signIn } from "./fixtures/session";
 
 async function post(
   page: Page,
@@ -35,19 +40,14 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
     );
   const evidence = resolve("../../artifacts/e2e-tiff");
   await mkdir(evidence, { recursive: true });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Continue with SSO" }).click();
+  await signIn(page);
   await page.getByRole("button", { name: "Account menu" }).click();
   const account = page.getByRole("menu", { name: "Account menu" });
   await expect(account).toContainText("dev@grafy.local");
   await account.press("Escape");
-  const response = await page.request.get("/api/v1/workspaces");
-  expect(response.ok()).toBeTruthy();
-  const workspaces: Schemas["WorkspaceResponse"][] = await response.json();
-  const workspace = workspaces[0];
-  if (!workspace) throw new Error("No Workspace after login");
+  const workspace = await firstWorkspace(page);
   const base = `/workspaces/${workspace.id}`;
-  const project: Schemas["ProjectResponse"] = await (
+  const project: Project = await (
     await post(page, `${base}/projects`, { name: "TIFF archive demonstration" })
   ).json();
   const projectPath = `${base}/projects/${project.id}`;
@@ -59,7 +59,7 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
     "register-alpha.tif",
   ]) {
     const bytes = await readFile(resolve(fixtures, filename));
-    const target: Schemas["UploadTargetResponse"] = await (
+    const target: UploadTarget = await (
       await post(page, `${base}/uploads`, {
         filename,
         byte_size: bytes.length,
@@ -83,7 +83,7 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
       },
     );
     expect(upload.ok()).toBeTruthy();
-    const item: Schemas["ImageUploadItemResponse"] = await (
+    const item: UploadResponse = await (
       await post(page, `${base}/uploads/${target.upload_id}/complete`, {})
     ).json();
     if (!item.artifact_id) throw new Error(`No artifact for ${filename}`);
@@ -94,7 +94,7 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
     artifacts.push({ id: item.artifact_id, filename });
   }
   const headResponse = await page.request.get(`/api/v1${projectPath}/head`);
-  const head: Schemas["ProjectHeadResponse"] = await headResponse.json();
+  const head: ProjectHead = await headResponse.json();
   await post(page, `${projectPath}/commands`, {
     command_id: randomUUID(),
     room_epoch: head.room_epoch,
@@ -126,7 +126,7 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
       },
     ],
   });
-  const latest: Schemas["ProjectHeadResponse"] = await (
+  const latest: ProjectHead = await (
     await page.request.get(`/api/v1${projectPath}/head`)
   ).json();
   await post(page, `${projectPath}/checkpoints`, {
