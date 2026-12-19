@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from graphlib import TopologicalSorter
 from importlib.util import resolve_name
@@ -72,7 +73,9 @@ def _imported_modules(
                 # "from owner import contracts" imports the child, while
                 # "from owner.contracts import Command" imports its parent module.
                 modules.append(
-                    candidate if known is None or candidate in known else module
+                    candidate
+                    if known is None or candidate in known or module == "grafy_api"
+                    else module
                 )
     return modules
 
@@ -452,21 +455,18 @@ def test_run_runtime_does_not_import_http_or_route_modules(api_edges: Edges) -> 
     assert not [
         (source, target)
         for source, target in api_edges
-        if _under(source, "grafy_api.runs", "grafy_api.features.runs")
+        if _under(source, "grafy_api.features.runs")
         and not _transport(source)
-        and _under(
-            target, "grafy_api.v1.routes", "grafy_api.plugins", "fastapi", "starlette"
-        )
+        and _under(target, "grafy_api.plugins", "fastapi", "starlette")
     ]
 
 
 def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> None:
-    # Keep the application boundary in force throughout the move. Bootstrap
-    # collects routers but its service factories must not depend on them.
+    # Bootstrap collects routers but its service factories must not depend on them.
     offenders: Edges = []
     for source, target in api_edges:
         if _under(
-            source, "grafy_api.v1", "grafy_api.main", "grafy_api.bootstrap.routers"
+            source, "grafy_api.main", "grafy_api.bootstrap.routers"
         ) or _transport(source):
             continue
         if (
@@ -475,14 +475,12 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
             and target.endswith(".http_errors")
         ):
             continue
-        if _under(target, "grafy_api.v1.routes") or _transport(target):
+        if _transport(target):
             offenders.append((source, target))
         if _under(target, "grafy_api.shared.app_state") and not _under(
             source,
-            "grafy_api.bootstrap.application",
             "grafy_api.shared",
             "grafy_api.bootstrap",
-            "grafy_api.mcp",
             "grafy_api.adapters.mcp",
         ):
             offenders.append((source, target))
@@ -564,7 +562,9 @@ MCP_ADAPTER_FORBIDDEN_IMPORTS = (
 )
 
 
-def test_mcp_uses_rest_only(api_edges: Edges) -> None:
+def test_mcp_uses_rest_only(
+    api_edges: Edges, workspace_modules: dict[str, Path]
+) -> None:
     """MCP tools call the REST routes in process; they never call a service (ADR 0023).
 
     The route is where role ∩ PAT scope ∩ capability is computed, where a Project is
@@ -577,25 +577,37 @@ def test_mcp_uses_rest_only(api_edges: Edges) -> None:
     mcp_edges = [
         (source, target)
         for source, target in api_edges
-        if _under(source, "grafy_api.mcp", "grafy_api.adapters.mcp")
+        if _under(source, "grafy_api.adapters.mcp")
     ]
     assert any(_under(target, "grafy_client") for _, target in mcp_edges)
-    assert not [
-        (source, target)
-        for source, target in mcp_edges
-        if _under(target, *MCP_ADAPTER_FORBIDDEN_IMPORTS)
-        or (
-            _under(target, "grafy_api")
-            and not _under(
-                target,
-                "grafy_api.mcp",
-                "grafy_api.adapters.mcp",
-                "grafy_api.shared.app_state",
-                "grafy_api.shared.auth_dependencies",
-                "grafy_api.features.auth.contracts",
+    # Only the admission gate may read the session cookie name and resolve
+    # identity. Importing the whole state module would expose all app services.
+    gate = "grafy_api.adapters.mcp.http"
+    admission = {
+        "grafy_api.shared.app_state": "get_identity",
+        "grafy_api.features.auth.contracts": "SESSION_COOKIE",
+    }
+    for node in ast.walk(ast.parse(workspace_modules[gate].read_text())):
+        if isinstance(node, ast.Import):
+            assert all(alias.name not in admission for alias in node.names)
+        if isinstance(node, ast.ImportFrom):
+            package = gate.rpartition(".")[0]
+            module = resolve_name("." * node.level + (node.module or ""), package)
+            if module in admission:
+                assert {alias.name for alias in node.names} == {admission[module]}
+            assert not any(
+                f"{module}.{alias.name}" in admission for alias in node.names
             )
-        )
-    ]
+    offenders: Edges = []
+    for source, target in mcp_edges:
+        if _under(target, *MCP_ADAPTER_FORBIDDEN_IMPORTS):
+            offenders.append((source, target))
+        if not _under(target, "grafy_api") or _under(target, "grafy_api.adapters.mcp"):
+            continue
+        if source == gate and target in admission:
+            continue
+        offenders.append((source, target))
+    assert offenders == []
 
 
 type Edges = list[tuple[str, str]]
@@ -740,7 +752,6 @@ def test_workflows_are_transport_free(api_edges: Edges) -> None:
         "grafy_api.shared.auth_dependencies",
         "grafy_api.shared.http_errors",
         "grafy_api.shared.project_scope",
-        "grafy_api.v1",
     )
     assert not [
         (source, target)
@@ -751,25 +762,26 @@ def test_workflows_are_transport_free(api_edges: Edges) -> None:
 
 
 def test_only_bootstrap_constructs_adapters(api_edges: Edges) -> None:
-    assert not [
-        (source, target)
-        for source, target in api_edges
+    offenders: Edges = []
+    for source, target in api_edges:
+        if _under(source, "grafy_api.bootstrap"):
+            continue
+        if _under(target, "grafy_persistence", "grafy_storage", "sqlalchemy"):
+            offenders.append((source, target))
+        if _under(target, "grafy_api.adapters") and not _under(
+            source, "grafy_api.adapters"
+        ):
+            offenders.append((source, target))
         if _under(
             source,
             FEATURES,
             "grafy_api.shared",
             "grafy_api.ports",
             "grafy_api.realtime",
-        )
-        and _under(
-            target,
             "grafy_api.adapters",
-            "grafy_api.bootstrap",
-            "grafy_persistence",
-            "grafy_storage",
-            "sqlalchemy",
-        )
-    ]
+        ) and _under(target, "grafy_api.bootstrap"):
+            offenders.append((source, target))
+    assert offenders == []
 
 
 def test_http_errors_imports_no_feature_implementations(api_edges: Edges) -> None:
@@ -789,10 +801,8 @@ def test_shared_and_adapters_do_not_depend_on_feature_implementations(
         (source, target)
         for source, target in api_edges
         if _under(source, "grafy_api.shared", "grafy_api.adapters")
-        and (
-            (_feature(target) and not _public(target))
-            or _under(target, "grafy_api.bootstrap")
-        )
+        and _feature(target)
+        and not _public(target)
     ]
 
 
@@ -808,12 +818,16 @@ def test_realtime_depends_only_on_feature_contracts(api_edges: Edges) -> None:
 
 def test_feature_import_graph_is_acyclic(api_edges: Edges) -> None:
     graph = TopologicalSorter[str]()
+    modules = TopologicalSorter[str]()
     for source, target in api_edges:
         owner = _feature(source)
         other = _feature(target)
-        if owner and other and owner != other:
-            graph.add(owner, other)
+        if owner and other:
+            modules.add(source, target)
+            if owner != other:
+                graph.add(owner, other)
     graph.prepare()
+    modules.prepare()
 
 
 def test_feature_depth(workspace_modules: dict[str, Path]) -> None:
@@ -840,4 +854,81 @@ def test_lightweight_testkit_helpers_do_not_pull_in_api(workspace_edges: Edges) 
         if _under(source, "grafy_testkit")
         and not _under(source, "grafy_testkit.api")
         and _under(target, "grafy_api", "grafy_testkit.api", "fastapi", "starlette")
+    ]
+
+
+def _package_name(requirement: str) -> str:
+    """Map the workspace's PEP 508 distribution names to Python package names."""
+    name = re.match(r"[a-zA-Z0-9._-]+", requirement.strip())
+    assert name is not None, requirement
+    return re.sub(r"[-_.]+", "_", name.group().lower())
+
+
+def test_package_imports_are_declared(
+    workspace_modules: dict[str, Path], workspace_edges: Edges
+) -> None:
+    """Root dependencies cannot substitute for a direct workspace dependency."""
+    workspace = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"][
+        "workspace"
+    ]
+    declarations: dict[str, set[str]] = {}
+    for member in cast(list[str], workspace["members"]):
+        project = tomllib.loads((REPO_ROOT / member / "pyproject.toml").read_text())[
+            "project"
+        ]
+        package = _package_name(project["name"])
+        declarations[package] = {_package_name(dep) for dep in project["dependencies"]}
+    assert {module.partition(".")[0] for module in workspace_modules} == set(
+        declarations
+    )
+    missing: set[tuple[str, str]] = set()
+    for source, target in workspace_edges:
+        owner = source.partition(".")[0]
+        dependency = target.partition(".")[0]
+        if (
+            dependency.startswith("grafy_")
+            and dependency != owner
+            and dependency not in declarations[owner]
+        ):
+            missing.add((owner, dependency))
+    assert not sorted(missing)
+
+
+def test_family_implementation_identity_is_isolated(
+    workspace_modules: dict[str, Path], workspace_edges: Edges
+) -> None:
+    """No family module can drag the registry or deployment identity into its own digest."""
+    identity = "grafy_workbench.implementation_identity"
+    assert identity in workspace_modules
+    assert "grafy_core.kernel.implementation_identity" not in workspace_modules
+    # Every intermediate helper in a family is itself checked, including the
+    # package initializers. This also covers plugin imports of Workbench helpers.
+    assert not [
+        (source, target)
+        for source, target in workspace_edges
+        if (source.startswith("grafy_plugin_") or _under(source, "grafy_workbench"))
+        and _under(target, identity, "grafy_workbench.catalog")
+    ]
+
+
+def test_no_legacy_api_paths(
+    workspace_modules: dict[str, Path], workspace_edges: Edges
+) -> None:
+    packages = {"adapters", "bootstrap", "features", "ports", "realtime", "shared"}
+    entrypoints = {"main", "openapi", "register_stored_artifact"}
+    api_root = REPO_ROOT / "apps/api/src/grafy_api"
+    # Check paths as well as import targets so that an unused compatibility
+    # shim or a stale import hidden inside a function is caught immediately.
+    assert {path.stem for path in api_root.glob("*.py")} == entrypoints | {"__init__"}
+    assert {
+        path.relative_to(api_root).parts[0] for path in api_root.glob("*/**/*.py")
+    } == packages
+    assert "grafy_api.features.runs.router" in workspace_modules
+    assert "grafy_api.features.agents.router" in workspace_modules
+    assert "grafy_api.adapters.mcp.http" in workspace_modules
+    assert not [
+        (source, target)
+        for source, target in workspace_edges
+        if target.startswith("grafy_api.")
+        and target.split(".")[1] not in packages | entrypoints
     ]

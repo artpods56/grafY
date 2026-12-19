@@ -32,7 +32,7 @@ model of its own is ``edit_project``. Opening and forking a thread take ``start_
 thread exists to be sent to, and a person who may not send should not be able to grow a
 Project's history. The declaration matters more than the re-check: below the route a Personal
 Access Token's scope is gone, so a route that declared less would let a narrow token do what
-only its wider scope permits (`tests/unit/architecture/test_capability_declarations.py`).
+only its wider scope permits (`tests/architecture/test_capability_declarations.py`).
 
 **No secret goes back out.** A key is submitted as a `SecretStr`, spent on the seal, and named
 by nothing this surface returns, publishes or logs — the same rule the turn runtime holds itself

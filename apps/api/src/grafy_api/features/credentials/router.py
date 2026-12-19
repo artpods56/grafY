@@ -29,7 +29,7 @@ from .schemas import (
 )
 
 # Keep the established logger name so moving the module does not change log routing.
-logger = logging.getLogger("grafy_api.v1.routes.credentials.views")
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["credentials"])
 _SHARED = "/workspaces/{workspace_id}/credentials"
 _VERIFICATION_FAILURE: dict[int | str, dict[str, object]] = {

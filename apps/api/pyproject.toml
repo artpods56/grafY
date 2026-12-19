@@ -16,6 +16,14 @@ dependencies = [
     "grafy-core",
     "grafy-crypto",
     "grafy-persistence",
+    "grafy-plugin-gis",
+    "grafy-plugin-image",
+    "grafy-plugin-litellm-ocr",
+    "grafy-plugin-llm",
+    "grafy-plugin-map-toponyms",
+    "grafy-plugin-mistral",
+    "grafy-plugin-reducto",
+    "grafy-plugin-table",
     "grafy-workbench",
     "grafy-storage",
     "grafy-shared",
@@ -33,6 +41,14 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+grafy-plugin-gis = { workspace = true }
+grafy-plugin-image = { workspace = true }
+grafy-plugin-litellm-ocr = { workspace = true }
+grafy-plugin-llm = { workspace = true }
+grafy-plugin-map-toponyms = { workspace = true }
+grafy-plugin-mistral = { workspace = true }
+grafy-plugin-reducto = { workspace = true }
+grafy-plugin-table = { workspace = true }
 grafy-client = { workspace = true }
 grafy-core = { workspace = true }
 grafy-crypto = { workspace = true }

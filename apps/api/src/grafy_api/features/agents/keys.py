@@ -14,7 +14,7 @@ everyone who can send to that Agent then uses them. Two consequences shape this 
 the caller's Workspace access (role ∩ PAT scope ∩ capability) and hands it down, and this
 owner re-checks `edit_project` on it. The route must declare the same capability, because
 a service re-check consults the role only and a scoped token would otherwise slip under
-it — the rule `tests/unit/architecture/test_capability_declarations.py` enforces for the
+it — the rule `tests/architecture/test_capability_declarations.py` enforces for the
 core application services applies here too.
 
 The seal binds the row to where the Agent sits. A ciphertext copied beside another

@@ -9,6 +9,11 @@ from grafy_api.features.auth import schemas as auth_models
 @pytest.mark.parametrize(
     "module",
     [
+        "grafy_api.v1",
+        "grafy_api.services",
+        "grafy_api.runs",
+        "grafy_api.agents",
+        "grafy_api.mcp",
         "grafy_api.v1.routes.saved_graphs",
         "grafy_api.v1.routes.executions",
         "grafy_api.v1.routes.modules",
@@ -17,7 +22,13 @@ from grafy_api.features.auth import schemas as auth_models
     ],
 )
 def test_retired_modules_are_removed(module: str) -> None:
-    assert importlib.util.find_spec(module) is None
+    try:
+        spec = importlib.util.find_spec(module)
+    except ModuleNotFoundError as exc:
+        # A missing parent makes the entire retired namespace unavailable.
+        assert exc.name and module.startswith(exc.name + ".")
+    else:
+        assert spec is None
 
 
 @pytest.mark.parametrize(

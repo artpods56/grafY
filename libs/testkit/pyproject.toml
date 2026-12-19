@@ -11,6 +11,7 @@ dependencies = [
     "grafy-api",
     "grafy-core",
     "grafy-persistence",
+    "grafy-shared",
     "grafy-plugin-image",
     "grafy-plugin-table",
     "grafy-workbench",
@@ -24,6 +25,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+grafy-shared = { workspace = true }
 grafy-api = { workspace = true }
 grafy-core = { workspace = true }
 grafy-persistence = { workspace = true }

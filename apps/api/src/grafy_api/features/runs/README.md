@@ -1,29 +1,13 @@
 # Runs ownership
 
-This package owns Runs inside the API application (ADR 0020). HTTP endpoints and
-their models stay in `v1/routes/runs`; room fan-out stays in `realtime/run_events.py`.
-It replaces the former `grafy_api.execution` package, whose manager, activity markers,
-cutover fences, saved-graph history, materializations and Module execution are gone.
+The HTTP router, schemas, queries and workflows live together in this feature
+(ADR 0020). Room fan-out lives in `realtime/run_events.py`. Other features
+depend on the public types in `contracts.py`.
 
-| Module | Responsibility |
-| --- | --- |
-| `service.py` | `RunService`: start, cancel, list, instance state, restart recovery. One kernel scheduler per `(Workspace, Project)`. |
-| `facts.py` | `FingerprintFacts` for one document: implementation digests, cache policy, secret revisions. |
-| `state.py` | `InstanceStateTracker`: last published instance states, diffed into room deltas. |
-| `node_runner.py` | The kernel `ComputationRunner`: executes one node instance from stored upstream results. |
-| `node_execution.py`, `edge_values.py`, `contract.py` | ONCE/MAP semantics, edge projection and conversion, node contract resolution. |
-| `persistence.py` | `PersistentResultStore` (Workspace-bound `ResultStore`) and the repository-backed document source. |
-| `ports.py`, `errors.py` | Seams the service depends on and its errors. |
-
-```mermaid
-flowchart LR
-    Routes[v1/routes/runs] --> Service[RunService]
-    Service --> Kernel[Kernel: expand, fingerprint, plan, scheduler]
-    Kernel --> Runner[Node computation runner]
-    Runner --> Store[(Result store)]
-    Runner --> Runtime[Core NodeRuntime in-process]
-    Service --> Events[Room events]
-```
+Each `(Workspace, Project)` has one scheduler and result store. The registry,
+admission barrier, watcher tasks and publication queue belong to `_engine/`.
+The watcher owns both the initial write and the terminal outcome. Cancellation
+waits for admission and reads the durable outcome even on a cache hit.
 
 ## How a Run goes
 
@@ -37,7 +21,7 @@ flowchart LR
    the result under the fingerprint the computation started with and moves the
    instance pointers. An edit during a Run therefore leaves the instance stale rather
    than corrupting it.
-4. Cancelling a Run withdraws its demand; a computation is cancelled only when no
+4. Cancelling a Run withdraws its demand. A computation is cancelled only when no
    other active Run still needs it.
 5. When the Run's computations are terminal the Run row is finished and the room
    hears `run.finished`. Instance-state deltas are published after every scheduler

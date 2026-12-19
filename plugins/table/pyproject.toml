@@ -8,6 +8,7 @@ version = "0.1.0"
 requires-python = "==3.14.*"
 dependencies = [
     "grafy-core==0.1.0",
+    "grafy-workbench",
     "pydantic",
     "openpyxl>=3.1.5",
 ]
@@ -30,4 +31,5 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.uv.sources]
+grafy-workbench = { workspace = true }
 grafy-core = { workspace = true }

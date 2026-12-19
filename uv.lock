@@ -576,6 +576,14 @@ dependencies = [
     { name = "grafy-core" },
     { name = "grafy-crypto" },
     { name = "grafy-persistence" },
+    { name = "grafy-plugin-gis" },
+    { name = "grafy-plugin-image" },
+    { name = "grafy-plugin-litellm-ocr" },
+    { name = "grafy-plugin-llm" },
+    { name = "grafy-plugin-map-toponyms" },
+    { name = "grafy-plugin-mistral" },
+    { name = "grafy-plugin-reducto" },
+    { name = "grafy-plugin-table" },
     { name = "grafy-shared" },
     { name = "grafy-storage" },
     { name = "grafy-workbench" },
@@ -603,6 +611,14 @@ requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
     { name = "grafy-crypto", editable = "libs/crypto" },
     { name = "grafy-persistence", editable = "libs/persistence" },
+    { name = "grafy-plugin-gis", editable = "plugins/gis" },
+    { name = "grafy-plugin-image", editable = "plugins/image" },
+    { name = "grafy-plugin-litellm-ocr", editable = "plugins/litellm_ocr" },
+    { name = "grafy-plugin-llm", editable = "plugins/llm" },
+    { name = "grafy-plugin-map-toponyms", editable = "plugins/map_toponyms" },
+    { name = "grafy-plugin-mistral", editable = "plugins/mistral" },
+    { name = "grafy-plugin-reducto", editable = "plugins/reducto" },
+    { name = "grafy-plugin-table", editable = "plugins/table" },
     { name = "grafy-shared", editable = "libs/shared" },
     { name = "grafy-storage", editable = "libs/storage" },
     { name = "grafy-workbench", editable = "libs/workbench" },
@@ -889,6 +905,7 @@ version = "0.1.0"
 source = { editable = "plugins/table" }
 dependencies = [
     { name = "grafy-core" },
+    { name = "grafy-workbench" },
     { name = "openpyxl" },
     { name = "pydantic" },
 ]
@@ -901,6 +918,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
+    { name = "grafy-workbench", editable = "libs/workbench" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pydantic" },
 ]
@@ -951,6 +969,7 @@ dependencies = [
     { name = "grafy-persistence" },
     { name = "grafy-plugin-image" },
     { name = "grafy-plugin-table" },
+    { name = "grafy-shared" },
     { name = "grafy-workbench" },
     { name = "httpx2" },
     { name = "pillow" },
@@ -969,6 +988,7 @@ requires-dist = [
     { name = "grafy-persistence", editable = "libs/persistence" },
     { name = "grafy-plugin-image", editable = "plugins/image" },
     { name = "grafy-plugin-table", editable = "plugins/table" },
+    { name = "grafy-shared", editable = "libs/shared" },
     { name = "grafy-workbench", editable = "libs/workbench" },
     { name = "httpx2" },
     { name = "pillow" },
