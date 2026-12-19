@@ -39,7 +39,7 @@ from grafy_api.artifacts.authoring import (
     InvalidArtifactPayloadError,
 )
 from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.member_names import member_display_names
+from grafy_api.shared.display_names import member_display_names
 
 from grafy_api.runs.ports import RunRejectedError, ToolCallFailedError
 from grafy_api.v1.routes.artifacts.dependencies import (

@@ -53,7 +53,7 @@ from grafy_api.ports.agent_model import AgentTurnModel
 from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.agents.dependencies import agent_turn_service
 from grafy_api.auth import AuthService, IssuedSession
-from grafy_api.v1.routes.workspaces.models import (
+from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenScope,
 )

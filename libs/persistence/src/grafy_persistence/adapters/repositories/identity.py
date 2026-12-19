@@ -141,6 +141,30 @@ class SqlIdentityRepository(IdentityRepositoryPort):
         return list(result)
 
     @override
+    async def list_active_workspaces(
+        self,
+        user_id: UUID,
+    ) -> list[tuple[Workspace, WorkspaceMembership]]:
+        memberships = schema.workspace_memberships
+        workspaces = schema.workspaces
+        statement = (
+            select(Workspace, WorkspaceMembership)
+            .select_from(
+                memberships.join(
+                    workspaces,
+                    memberships.c.workspace_id == workspaces.c.id,
+                )
+            )
+            .where(
+                memberships.c.user_id == user_id,
+                memberships.c.revoked_at.is_(None),
+            )
+            .order_by(memberships.c.workspace_id.asc())
+        )
+        result = await self._session.execute(statement)
+        return [(workspace, membership) for workspace, membership in result.all()]
+
+    @override
     async def add_membership(self, membership: WorkspaceMembership) -> None:
         await self._session.flush()
         self._session.add(membership)
@@ -162,6 +186,34 @@ class SqlIdentityRepository(IdentityRepositoryPort):
             .order_by(schema.workspace_memberships.c.user_id.asc())
         )
         return list(result)
+
+    @override
+    async def list_members_with_users(
+        self,
+        workspace_id: UUID,
+        *,
+        active_only: bool = False,
+        user_ids: frozenset[UUID] | None = None,
+    ) -> list[tuple[User, WorkspaceMembership]]:
+        users = schema.users
+        memberships = schema.workspace_memberships
+        statement = (
+            select(User, WorkspaceMembership)
+            .select_from(
+                users.join(
+                    memberships,
+                    users.c.id == memberships.c.user_id,
+                )
+            )
+            .where(memberships.c.workspace_id == workspace_id)
+            .order_by(memberships.c.user_id.asc())
+        )
+        if active_only:
+            statement = statement.where(memberships.c.revoked_at.is_(None))
+        if user_ids is not None:
+            statement = statement.where(memberships.c.user_id.in_(user_ids))
+        result = await self._session.execute(statement)
+        return [(user, membership) for user, membership in result.all()]
 
     @override
     async def count_active_owners(self, workspace_id: UUID) -> int:

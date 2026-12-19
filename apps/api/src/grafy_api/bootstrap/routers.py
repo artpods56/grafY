@@ -28,8 +28,8 @@ from grafy_api.v1.routes.projects.views import router as projects_router
 from grafy_api.v1.routes.collaboration.views import router as collaboration_router
 from grafy_api.v1.routes.runs.views import router as runs_router
 from grafy_api.v1.routes.uploads.views import router as uploads_router
-from grafy_api.v1.routes.workspaces.views import me_router
-from grafy_api.v1.routes.workspaces.views import router as workspaces_router
+from grafy_api.features.workspaces.router import me_router
+from grafy_api.features.workspaces.router import router as workspaces_router
 
 
 def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:

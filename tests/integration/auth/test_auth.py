@@ -14,7 +14,7 @@ from grafy_api.auth.abuse import (
     BROWSER_ABUSE_COOKIE,
     make_browser_abuse_cookie,
 )
-from grafy_api.v1.routes.workspaces.models import (
+from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreatedResponse,
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenScope,

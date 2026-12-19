@@ -28,7 +28,7 @@ from grafy_core.domain.collaboration import CommandReceiptOutcome
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.shared.app_state import get_resources
-from grafy_api.member_names import member_display_names
+from grafy_api.shared.display_names import member_display_names
 from grafy_api.realtime.hub import AgentActivity
 from grafy_api.realtime.protocol import PresenceActivityKind
 from grafy_api.realtime.publish import (

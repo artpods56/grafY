@@ -58,7 +58,7 @@ from grafy_core.application.output_checks import OutputCheckWrite
 from grafy_core.ports.output_checks import OutputPortRef
 
 from grafy_api.shared.app_state import get_resources
-from grafy_api.member_names import member_display_names
+from grafy_api.shared.display_names import member_display_names
 from grafy_api.project_contracts import (
     AssignProjectFolderRequest,
     CheckpointProjectRequest,

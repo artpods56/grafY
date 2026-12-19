@@ -47,7 +47,7 @@ from grafy_api.project_contracts import (
     SubmitProjectCommandRequest,
 )
 from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.workspaces.models import (
+from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenScope,
 )

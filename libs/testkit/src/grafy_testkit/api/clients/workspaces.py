@@ -6,7 +6,7 @@ from uuid import UUID
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from grafy_api.v1.routes.workspaces.models import (
+from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenCreatedResponse,
     WorkspaceCreateRequest,

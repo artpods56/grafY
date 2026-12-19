@@ -1,4 +1,4 @@
-"""Who started each Run, named on the server (see ``grafy_api.member_names``)."""
+"""Who started each Run, named on the server (see ``grafy_api.shared.display_names``)."""
 
 from collections.abc import Callable, Iterable
 from uuid import UUID
@@ -6,7 +6,7 @@ from uuid import UUID
 from grafy_core.domain.runs import Run
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
-from grafy_api.member_names import member_display_names
+from grafy_api.shared.display_names import member_display_names
 from grafy_api.v1.routes.runs.models import RunResponse, RunStarterResponse
 
 

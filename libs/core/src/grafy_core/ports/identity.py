@@ -59,6 +59,10 @@ class IdentityRepositoryPort(Protocol):
         self, user_id: UUID
     ) -> list[WorkspaceMembership]: ...
 
+    async def list_active_workspaces(
+        self, user_id: UUID
+    ) -> list[tuple[Workspace, WorkspaceMembership]]: ...
+
     async def add_membership(self, membership: WorkspaceMembership) -> None: ...
 
     async def get_membership(
@@ -71,6 +75,14 @@ class IdentityRepositoryPort(Protocol):
     async def list_memberships(
         self, workspace_id: UUID
     ) -> list[WorkspaceMembership]: ...
+
+    async def list_members_with_users(
+        self,
+        workspace_id: UUID,
+        *,
+        active_only: bool = False,
+        user_ids: frozenset[UUID] | None = None,
+    ) -> list[tuple[User, WorkspaceMembership]]: ...
 
     async def count_active_owners(self, workspace_id: UUID) -> int: ...
 

@@ -648,7 +648,7 @@ def test_a_heartbeat_revalidates_membership_when_invalidation_was_lost(
         return None
 
     monkeypatch.setattr(
-        "grafy_api.v1.routes.workspaces.views.close_user_rooms_for_permission_change",
+        "grafy_api.features.workspaces.router.close_user_rooms_for_permission_change",
         _skip_room_close,
     )
     harness = heartbeat_harness

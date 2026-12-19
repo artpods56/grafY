@@ -73,6 +73,22 @@ class _Directory:
     users: dict[UUID, User]
     members: set[UUID]
 
+    async def list_members_with_users(
+        self,
+        workspace_id: UUID,
+        *,
+        active_only: bool = False,
+        user_ids: frozenset[UUID] | None = None,
+    ) -> list[tuple[User, WorkspaceMembership]]:
+        memberships = await self.list_memberships(workspace_id)
+        return [
+            (self.users[m.user_id], m)
+            for m in sorted(memberships, key=lambda member: member.user_id)
+            if m.user_id in self.users
+            and (not active_only or m.is_active)
+            and (user_ids is None or m.user_id in user_ids)
+        ]
+
     async def list_memberships(self, workspace_id: UUID) -> list[WorkspaceMembership]:
         return [
             WorkspaceMembership(

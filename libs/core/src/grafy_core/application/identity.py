@@ -169,19 +169,7 @@ class IdentityService:
     ) -> list[tuple[Workspace, WorkspaceMembership]]:
         async with self._uow_factory() as uow:
             await self._require_active_user(uow, actor.user_id)
-            memberships = await uow.identity.list_memberships_for_user(
-                actor.user_id
-            )
-            workspaces: list[tuple[Workspace, WorkspaceMembership]] = []
-            for membership in memberships:
-                if not membership.is_active:
-                    continue
-                workspace = await uow.identity.get_workspace(
-                    membership.workspace_id
-                )
-                if workspace is not None:
-                    workspaces.append((workspace, membership))
-            return workspaces
+            return await uow.identity.list_active_workspaces(actor.user_id)
 
     async def list_members(
         self,
@@ -195,14 +183,7 @@ class IdentityService:
                 actor=actor,
                 workspace_id=workspace_id,
             )
-            members: list[tuple[User, WorkspaceMembership]] = []
-            for membership in await uow.identity.list_memberships(
-                workspace_id
-            ):
-                user = await uow.identity.get_user(membership.user_id)
-                if user is not None:
-                    members.append((user, membership))
-            return members
+            return await uow.identity.list_members_with_users(workspace_id)
 
     async def resolve_workspace_invitation_candidate(
         self,
@@ -250,9 +231,7 @@ class IdentityService:
                 workspace_id=workspace_id,
                 email=email,
             )
-            invitations = await uow.identity.list_workspace_invitations(
-                workspace_id
-            )
+            invitations = await uow.identity.list_workspace_invitations(workspace_id)
             if any(
                 invitation.invitee_user_id == invitee.id
                 and invitation.status is WorkspaceInvitationStatus.PENDING
@@ -299,9 +278,7 @@ class IdentityService:
                 actor=actor,
                 workspace_id=workspace_id,
             )
-            invitations = await uow.identity.list_workspace_invitations(
-                workspace_id
-            )
+            invitations = await uow.identity.list_workspace_invitations(workspace_id)
             expired = await self._expire_due_invitations(
                 uow,
                 invitations,
@@ -313,9 +290,7 @@ class IdentityService:
             for invitation in invitations:
                 if invitation.status is not WorkspaceInvitationStatus.PENDING:
                     continue
-                invitee = await uow.identity.get_user(
-                    invitation.invitee_user_id
-                )
+                invitee = await uow.identity.get_user(invitation.invitee_user_id)
                 if invitee is not None:
                     rows.append((invitation, invitee))
             return rows
@@ -328,10 +303,8 @@ class IdentityService:
         now = _utc_now()
         async with self._uow_factory() as uow:
             await self._require_active_user(uow, actor.user_id)
-            invitations = (
-                await uow.identity.list_workspace_invitations_for_user(
-                    actor.user_id
-                )
+            invitations = await uow.identity.list_workspace_invitations_for_user(
+                actor.user_id
             )
             expired = await self._expire_due_invitations(
                 uow,
@@ -344,12 +317,8 @@ class IdentityService:
             for invitation in invitations:
                 if invitation.status is not WorkspaceInvitationStatus.PENDING:
                     continue
-                workspace = await uow.identity.get_workspace(
-                    invitation.workspace_id
-                )
-                inviter = await uow.identity.get_user(
-                    invitation.invited_by_user_id
-                )
+                workspace = await uow.identity.get_workspace(invitation.workspace_id)
+                inviter = await uow.identity.get_user(invitation.invited_by_user_id)
                 if workspace is not None and inviter is not None:
                     rows.append((invitation, workspace, inviter))
             return rows
@@ -363,15 +332,11 @@ class IdentityService:
         now = _utc_now()
         async with self._uow_factory() as uow:
             await self._require_active_user(uow, actor.user_id)
-            invitation = await uow.identity.get_workspace_invitation(
-                invitation_id
-            )
+            invitation = await uow.identity.get_workspace_invitation(invitation_id)
             if invitation is None or invitation.invitee_user_id != actor.user_id:
                 raise NotFoundError("Workspace invitation", str(invitation_id))
-            workspace = (
-                await uow.identity.lock_workspace_for_membership_mutation(
-                    invitation.workspace_id
-                )
+            workspace = await uow.identity.lock_workspace_for_membership_mutation(
+                invitation.workspace_id
             )
             if workspace is None:
                 raise NotFoundError("Workspace", str(invitation.workspace_id))
@@ -423,9 +388,7 @@ class IdentityService:
         now = _utc_now()
         async with self._uow_factory() as uow:
             await self._require_active_user(uow, actor.user_id)
-            invitation = await uow.identity.get_workspace_invitation(
-                invitation_id
-            )
+            invitation = await uow.identity.get_workspace_invitation(invitation_id)
             if invitation is None or invitation.invitee_user_id != actor.user_id:
                 raise NotFoundError("Workspace invitation", str(invitation_id))
             await uow.identity.lock_workspace_for_membership_mutation(
@@ -465,9 +428,7 @@ class IdentityService:
                 actor=actor,
                 workspace_id=workspace_id,
             )
-            invitation = await uow.identity.get_workspace_invitation(
-                invitation_id
-            )
+            invitation = await uow.identity.get_workspace_invitation(invitation_id)
             if invitation is None or invitation.workspace_id != workspace_id:
                 raise NotFoundError("Workspace invitation", str(invitation_id))
             if invitation.expire_if_due(now=now):
@@ -628,9 +589,7 @@ class IdentityService:
                     email_verified=email_verified,
                     display_name=display_name,
                 )
-                personal_workspace = await uow.identity.get_personal_workspace(
-                    user.id
-                )
+                personal_workspace = await uow.identity.get_personal_workspace(user.id)
                 if personal_workspace is None:
                     personal_workspace = Workspace.personal(owner_user_id=user.id)
                     await self._add_workspace(uow, personal_workspace)
@@ -704,8 +663,10 @@ class IdentityService:
     ) -> Workspace:
         normalized_slug = normalize_workspace_slug(slug)
         async with self._uow_factory() as uow:
-            existing = await uow.identity.lock_workspace_by_slug_for_membership_mutation(
-                normalized_slug
+            existing = (
+                await uow.identity.lock_workspace_by_slug_for_membership_mutation(
+                    normalized_slug
+                )
             )
             if existing is not None:
                 raise IdentityInvariantError("Workspace slug is already in use")
@@ -758,10 +719,8 @@ class IdentityService:
     ) -> WorkspaceMemberResult:
         role = WorkspaceRole(role)
         async with self._uow_factory() as uow:
-            workspace = (
-                await uow.identity.lock_workspace_for_membership_mutation(
-                    workspace_id
-                )
+            workspace = await uow.identity.lock_workspace_for_membership_mutation(
+                workspace_id
             )
             if workspace is None:
                 raise NotFoundError("Workspace", str(workspace_id))
@@ -816,10 +775,8 @@ class IdentityService:
         user_id: UUID,
     ) -> WorkspaceMembership:
         async with self._uow_factory() as uow:
-            workspace = (
-                await uow.identity.lock_workspace_for_membership_mutation(
-                    workspace_id
-                )
+            workspace = await uow.identity.lock_workspace_for_membership_mutation(
+                workspace_id
             )
             if workspace is None:
                 raise NotFoundError("Workspace", str(workspace_id))
@@ -901,9 +858,7 @@ class IdentityService:
             user = await self._require_user(uow, user_id)
             user.active = False
             user.updated_at = _utc_now()
-            for session in await uow.identity.list_auth_sessions_for_user(
-                user_id
-            ):
+            for session in await uow.identity.list_auth_sessions_for_user(user_id):
                 if session.is_revoked:
                     continue
                 session.revoke()
@@ -920,9 +875,7 @@ class IdentityService:
                         resource_id=str(session.id),
                     )
                 )
-            for (
-                token
-            ) in await uow.identity.list_personal_access_tokens_for_user(
+            for token in await uow.identity.list_personal_access_tokens_for_user(
                 user_id
             ):
                 await self._revoke_personal_access_token(
