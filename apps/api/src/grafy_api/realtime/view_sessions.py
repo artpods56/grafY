@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from grafy_core.domain.graph_documents import GraphPresentationView
 
-from grafy_api.artifacts.models import ArtifactValueFilter
+from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.realtime.protocol import ViewSessionFocus
 
 SESSION_TTL_SECONDS = 300

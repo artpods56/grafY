@@ -736,7 +736,7 @@ def test_client_decodes_the_catalogs_ocr_feature_contracts() -> None:
 
 def test_source_view_header_model_matches_the_api_model() -> None:
     """The description rides in a header, so no OpenAPI component pins it."""
-    from grafy_api.artifacts.models import (
+    from grafy_api.features.artifacts.source.contracts import (
         SourcePlacementResponse,
         SourceRegionResponse,
         SourceViewResponse,

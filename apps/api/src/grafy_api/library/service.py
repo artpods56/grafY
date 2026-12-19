@@ -15,12 +15,12 @@ from grafy_core.kernel.project import ProjectDocumentError
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 
-from grafy_api.artifacts.models import (
+from grafy_api.features.artifacts.contracts import (
     ArtifactExportFormatResponse,
     ArtifactSummaryResponse,
 )
-from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.shared.artifact_errors import WorkbenchOperationError
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.shared.failures import WorkbenchOperationError
 from grafy_api.library.items import LibraryItem
 from grafy_api.library.models import LibraryItemResponse, LibraryProvenanceResponse
 

@@ -7,7 +7,7 @@ from grafy_core.domain.library import LibraryFolder
 from pydantic import Field, StringConstraints
 
 from grafy_api.shared.http_models import ApiResponse
-from grafy_api.artifacts.models import ArtifactSummaryResponse
+from grafy_api.features.artifacts.contracts import ArtifactSummaryResponse
 
 BoundedNodeId = Annotated[
     str,

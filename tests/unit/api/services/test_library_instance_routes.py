@@ -7,8 +7,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from grafy_api.artifacts.authoring import ArtifactAuthoringService
-from grafy_api.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
+from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.library.models import LibraryItemResponse
 from grafy_api.library.service import LibraryService

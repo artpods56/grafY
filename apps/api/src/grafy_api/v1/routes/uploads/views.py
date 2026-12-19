@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.shared.artifact_errors import WorkbenchOperationError
+from grafy_api.shared.failures import WorkbenchOperationError
 from grafy_api.uploads import (
     FileFormatMismatchError,
     UploadExpiredError,

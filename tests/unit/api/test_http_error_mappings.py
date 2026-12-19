@@ -26,7 +26,7 @@ from grafy_api.features.credentials.errors import (
 )
 from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
 from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
-from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
+from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
 from grafy_api.shared.failures import failure_status
 from grafy_api.uploads import UploadTooLargeError

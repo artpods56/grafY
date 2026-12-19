@@ -11,7 +11,7 @@ from grafy_core.egress import (
     validated_public_destination,
 )
 
-from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
+from grafy_api.shared.failures import ArtifactContentUnavailableError
 
 from grafy_api.ports.wms import GeoTileRead, WmsSource
 

@@ -29,7 +29,7 @@ from grafy_core.ports.storage import (
 from grafy_core.ports.uploads import UploadUnitOfWorkPort
 from grafy_storage.adapters.local import LocalFileObjectStore
 
-from grafy_api.shared.artifact_errors import WorkbenchOperationError
+from grafy_api.shared.failures import WorkbenchOperationError
 from grafy_shared.config import (
     STAGED_UPLOAD_DEFAULT_MAX_BYTES,
     STAGED_UPLOAD_HARD_MAX_BYTES,

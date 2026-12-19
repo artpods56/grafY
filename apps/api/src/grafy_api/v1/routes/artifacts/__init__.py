@@ -1,1 +1,0 @@
-"""Artifact HTTP API slice."""

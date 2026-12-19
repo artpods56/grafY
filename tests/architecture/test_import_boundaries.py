@@ -624,7 +624,11 @@ def _transport(module: str) -> bool:
 
 def _public(module: str) -> bool:
     parts = module.split(".")
-    return _feature(module) is not None and len(parts) == 4 and parts[3] in PUBLIC
+    if _feature(module) is None:
+        return False
+    if len(parts) == 4:
+        return parts[3] in PUBLIC
+    return len(parts) == 5 and not parts[3].startswith("_") and parts[4] == "contracts"
 
 
 @pytest.fixture(scope="module")

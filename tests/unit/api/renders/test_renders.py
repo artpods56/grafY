@@ -76,15 +76,15 @@ from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 
-from grafy_api.artifact_availability import ArtifactAvailability
-from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.artifacts.geo import ArtifactGeoService
-from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
-from grafy_api.artifacts.images import ArtifactImageService
-from grafy_api.artifacts.models import ArtifactValueFilter
-from grafy_api.artifacts.source_views import ArtifactSourceViewService
-from grafy_api.artifacts.tables import ArtifactTableService
-from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
+from grafy_api.features.artifacts.availability import ArtifactAvailability
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.geo.service import ArtifactGeoService
+from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
+from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.features.artifacts.contracts import ArtifactValueFilter
+from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
+from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
 from grafy_api.adapters.tiler import HttpTiler
 from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.bootstrap.errors import register_http_error_handlers

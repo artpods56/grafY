@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping
 from typing import cast
 from uuid import UUID
 
-from grafy_api.artifacts.tool_arguments import (
+from grafy_api.features.artifacts.tool_arguments import (
     ARGUMENT_ARTIFACT_NAMESPACE as ARGUMENT_ARTIFACT_NAMESPACE,
     store_tool_argument,
 )

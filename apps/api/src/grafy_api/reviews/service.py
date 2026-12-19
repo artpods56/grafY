@@ -91,8 +91,8 @@ from grafy_workbench.table.decisions import (
     DECISION_STATUS_COL,
 )
 
-from grafy_api.artifacts.authoring import ArtifactAuthoringService
-from grafy_api.artifacts.tables import ArtifactTableService
+from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.realtime.view_sessions import SessionMissing, ViewInspection
 from grafy_api.reviews.models import (
     ReviewEvidenceHashes,

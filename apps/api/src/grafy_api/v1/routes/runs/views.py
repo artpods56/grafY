@@ -34,15 +34,15 @@ from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import INSTANCE_HISTORY_LIMIT
 
-from grafy_api.artifacts.authoring import (
+from grafy_api.features.artifacts.authoring import (
     ArtifactAuthoringService,
     InvalidArtifactPayloadError,
 )
-from grafy_api.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.shared.display_names import member_display_names
 
 from grafy_api.runs.ports import RunRejectedError, ToolCallFailedError
-from grafy_api.v1.routes.artifacts.dependencies import (
+from grafy_api.features.artifacts.dependencies import (
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
 )

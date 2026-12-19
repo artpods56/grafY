@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
+from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_api.shared.http_errors import register_http_error_handler
 
 

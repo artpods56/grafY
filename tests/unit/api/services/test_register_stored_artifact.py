@@ -19,7 +19,7 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, StorageConfig
 from grafy_storage import LocalFileObjectStore
 
-from grafy_api.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.library.service import LibraryService
 from grafy_api.register_stored_artifact import (
     RegisterStoredArtifactError,

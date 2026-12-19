@@ -5,11 +5,11 @@ from grafy_api.features.health import HealthResponse, health, readiness
 from grafy_api.mcp import MCP_PATH, McpEndpoint
 from grafy_api.features.admin.router import router as admin_router
 from grafy_api.v1.routes.agents.views import router as agents_router
-from grafy_api.v1.routes.artifacts.views import router as artifacts_router
-from grafy_api.v1.routes.artifacts.images import router as images_router
-from grafy_api.v1.routes.artifacts.pdfs import router as pdfs_router
-from grafy_api.v1.routes.artifacts.source import router as source_router
-from grafy_api.v1.routes.artifacts.thumbnails import router as thumbnails_router
+from grafy_api.features.artifacts.router import router as artifacts_router
+from grafy_api.features.artifacts.images.router import router as images_router
+from grafy_api.features.artifacts.pdfs.router import router as pdfs_router
+from grafy_api.features.artifacts.source.router import router as source_router
+from grafy_api.features.artifacts.thumbnails.router import router as thumbnails_router
 from grafy_api.features.auth.router import router as auth_router
 from grafy_api.features.catalog.router import router as catalog_router
 from grafy_api.features.credentials.router import router as credentials_router

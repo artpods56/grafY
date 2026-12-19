@@ -61,7 +61,17 @@ def failure_payload(failure: Failure) -> dict[str, object]:
     }
 
 
+class WorkbenchOperationError(RuntimeError):
+    """Expected application error that a workbench route can render."""
+
+
+class ArtifactContentUnavailableError(WorkbenchOperationError):
+    """An artifact exists, but its persisted content cannot be read safely."""
+
+
 __all__ = [
+    "ArtifactContentUnavailableError",
+    "WorkbenchOperationError",
     "HTTP_CAPACITY_SPEC",
     "REQUEST_VALIDATION_SPEC",
     "failure_from_exception",

@@ -36,25 +36,33 @@ from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
 from grafy_core.raster_transforms import is_virtual_raster_artifact
 
-from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.artifacts.geo import ArtifactGeoService
-from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
-from grafy_api.artifacts.images import ImageRead
-from grafy_api.artifacts.models import (
-    ArtifactValueFilter,
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.geo.service import ArtifactGeoService
+from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
+from grafy_api.features.artifacts.images.service import ImageRead
+from grafy_api.features.artifacts.contracts import ArtifactValueFilter
+from grafy_api.features.artifacts.geo.contracts import (
     GeoJsonRenderSourceResponse,
     GeoRenderResponse,
+)
+from grafy_api.features.artifacts.source.contracts import (
     SourceInfoResponse,
     SourceRegionResponse,
 )
-from grafy_api.artifacts.source_views import (
+from grafy_api.features.artifacts.source.service import (
     MAX_OUTPUT_EDGE,
     MAX_REGION_PIXELS,
     ArtifactSourceViewService,
     SourceView,
 )
-from grafy_api.artifacts.tables import ArtifactTableService, TableQueryPage
-from grafy_api.artifacts.thumbnails import ArtifactThumbnailService, THUMBNAIL_EDGES
+from grafy_api.features.artifacts.tables.service import (
+    ArtifactTableService,
+    TableQueryPage,
+)
+from grafy_api.features.artifacts.thumbnails.service import (
+    ArtifactThumbnailService,
+    THUMBNAIL_EDGES,
+)
 from grafy_api.realtime.view_sessions import (
     ViewInspection,
     ViewSessionImageViewport,

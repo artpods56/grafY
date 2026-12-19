@@ -27,19 +27,19 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from grafy_api.artifacts.tables import ArtifactTableService
-from grafy_api.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
+from grafy_api.features.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import ProjectDocumentSource
 from grafy_api.runs.service import RunService
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.bootstrap.families import build_application_registry
-from grafy_api.v1.routes.artifacts.dependencies import (
+from grafy_api.features.artifacts.dependencies import (
     artifact_authoring_service,
     artifact_content_service,
 )
-from grafy_api.v1.routes.artifacts.views import router as artifacts_router
+from grafy_api.features.artifacts.router import router as artifacts_router
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.shared.project_scope import project_in_workspace
 from grafy_api.v1.routes.runs.dependencies import run_service
