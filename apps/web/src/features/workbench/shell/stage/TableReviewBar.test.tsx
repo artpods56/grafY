@@ -442,6 +442,7 @@ describe("TableReviewBar", () => {
               key: "G-17",
               status: "edited",
               pickedCandidate: null,
+              pickedCandidateSource: null,
               lon: null,
               lat: null,
               note: null,
@@ -476,6 +477,7 @@ describe("TableReviewBar", () => {
           key: "G-17",
           status: "approved",
           pickedCandidate: null,
+          pickedCandidateSource: null,
           lon: null,
           lat: null,
           note: "Checked the parish register",
@@ -668,7 +670,7 @@ describe("TableReviewBar", () => {
     );
     expect(container.textContent).toContain("Network offline");
     expect(container.textContent).toContain("OLD-1");
-    expect(container.textContent).toContain("source data changed");
+    expect(container.textContent).toContain("input data changed");
   });
 });
 
@@ -712,6 +714,7 @@ describe("agent proposals and handbacks in the review bar", () => {
         key: "G-17",
         status: "proposed",
         pickedCandidate: "geonames",
+        pickedCandidateSource: "group",
         lon: 30.1,
         lat: 54.2,
         note: "agent note",
@@ -856,7 +859,7 @@ describe("agent proposals and handbacks in the review bar", () => {
       "[data-proposal-sources] li",
     );
     expect(sources).toHaveLength(2);
-    expect(sources[0]?.textContent).toContain("source region");
+    expect(sources[0]?.textContent).toContain("region — Scan p. 3");
     expect(sources[0]?.textContent).toContain("Scan p. 3");
     expect(sources[0]?.textContent).toContain("p. 3");
     expect(sources[0]?.textContent).toContain("с. Городище");

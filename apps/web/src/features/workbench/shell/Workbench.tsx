@@ -1610,7 +1610,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         canRunSavedGraph={canRunSavedGraph}
         running={running}
         currentUserId={authSession.user_id ?? null}
-        actorName={sessionDisplayName(authSession)}
         credentials={credentials}
         nodeSecretStatuses={nodeSecretStatuses}
         itemsOf={itemsOf}

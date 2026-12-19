@@ -8,12 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactRef, SubmitReviewDecisionsResponse } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 
-import {
-  computeRowSnapshotHash,
-  decisionsToTablePayload,
-  type RecordDecision,
-} from "../../artifacts/presentation/shared-record-edit-reducer";
-import { decisionSnapshotHash } from "./decision-queue-model";
+import type { RecordDecision } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { relatedCandidateRows } from "./related-candidates-model";
 
 import {
@@ -28,6 +23,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
   createArtifact: vi.fn(),
+  listReviewDecisions: vi.fn(),
   submitReviewDecisions:
     vi.fn<typeof import("@/lib/api").submitReviewDecisions>(),
 }));
@@ -38,6 +34,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
     createArtifact: api.createArtifact,
+    listReviewDecisions: api.listReviewDecisions,
     submitReviewDecisions: api.submitReviewDecisions,
   };
 });
@@ -61,6 +58,7 @@ function decision(
     key,
     status: "approved",
     pickedCandidate: null,
+    pickedCandidateSource: null,
     lon: null,
     lat: null,
     note: null,
@@ -74,7 +72,9 @@ function decision(
 
 const rowA = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
 const rowB = { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 };
-const hashA = computeRowSnapshotHash([rowA]);
+const hashA = "a".repeat(64);
+const hashB = "b".repeat(64);
+const relatedHash = "c".repeat(64);
 
 const itemsPayload = {
   columns: [
@@ -86,17 +86,14 @@ const itemsPayload = {
   rows: [rowA, rowB],
 };
 
+const savedRecords = new Map<string, Record<string, RecordDecision>>();
 function publish(id: string, decisions: Record<string, RecordDecision>) {
-  const table = decisionsToTablePayload(decisions);
-  payloads.set(id, {
-    columns: table.columns.map((column) => ({ ...column })),
-    rows: table.rows.map((row) => ({ ...row })),
-  });
+  savedRecords.set(id, decisions);
 }
 
 interface HarnessProps {
   decisionsId: string | null;
-  submitDecisions?: boolean;
+  useMode?: boolean;
   canEdit?: boolean;
   candidatesId?: string;
   originId?: string;
@@ -106,17 +103,15 @@ interface HarnessProps {
 
 function SessionProbe({
   decisionsId,
-  submitDecisions,
+  useMode,
   canEdit = true,
   candidatesId,
   originId = "origin-1",
   graphId = "graph-1",
   onSaved,
   onSession,
-  commitCommands,
 }: HarnessProps & {
   onSession: (session: UseDecisionQueueSessionResult) => void;
-  commitCommands: (commands: readonly unknown[]) => Promise<void>;
 }) {
   const session = useDecisionQueueSession({
     workspaceId: "ws",
@@ -135,9 +130,7 @@ function SessionProbe({
       ? { id: originId, artifactRef: artifact(decisionsId) }
       : null,
     canEdit,
-    submitDecisions,
-    actorName: "Ada",
-    commitCommands,
+    useMode,
     onSaved,
   });
   onSession(session);
@@ -157,6 +150,7 @@ describe("useDecisionQueueSession", () => {
     container = null;
     root = null;
     payloads.clear();
+    savedRecords.clear();
     vi.clearAllMocks();
   });
 
@@ -172,24 +166,21 @@ describe("useDecisionQueueSession", () => {
         return payload;
       },
     );
-    api.createArtifact.mockImplementation(
-      async (
-        _workspace: string,
-        body: {
-          artifact_type: string;
-          schema_version: number;
-          derived_from_artifact_id?: string | null;
-        },
-      ) => ({
-        artifact_id: "art-new",
-        artifact_type: body.artifact_type,
-        schema_version: body.schema_version,
-        content_hash: "hashed",
-        created_at: "2026-12-09T00:00:00.000Z",
-        derived_from_artifact_id: body.derived_from_artifact_id ?? null,
+    api.submitReviewDecisions.mockImplementation(
+      async (_w, _p, _g, _n, body) => ({
+        room_epoch: "epoch",
+        collaboration_sequence: 123,
+        decisions_artifact_id: "dec-new",
+        content_hash: "server",
+        decisions: body.changes.map((change) => ({
+          ...change,
+          needs_review: false,
+          decided_by: "Ada",
+          decided_at: "2026-12-10",
+        })),
       }),
     );
-    const commitCommands = vi.fn(async (_commands: readonly unknown[]) => {});
+
     let latest: UseDecisionQueueSessionResult | null = null;
     const cache = new Map();
     container = document.createElement("div");
@@ -198,12 +189,27 @@ describe("useDecisionQueueSession", () => {
     const render = (props: HarnessProps) => {
       const mounted = root;
       if (!mounted) return;
+      api.listReviewDecisions.mockImplementation(async () => ({
+        items_artifact_id: "items-1",
+        candidates_artifact_id: props.candidatesId ?? null,
+        decisions_artifact_id: props.decisionsId,
+        decisions: props.decisionsId
+          ? accepted(
+              props.decisionsId,
+              savedRecords.get(props.decisionsId) ?? {},
+            ).decisions
+          : [],
+        item_keys: ["a", "b"],
+        evidence_hashes: {
+          a: { item: hashA, related: { c1: relatedHash } },
+          b: { item: hashB, related: {} },
+        },
+      }));
       React.act(() => {
         mounted.render(
           <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
             <SessionProbe
               {...props}
-              commitCommands={commitCommands}
               onSession={(session) => {
                 latest = session;
               }}
@@ -219,7 +225,6 @@ describe("useDecisionQueueSession", () => {
     );
     if (!latest) throw new Error("session did not mount");
     return {
-      commitCommands,
       render,
       session: () => {
         if (!latest) throw new Error("session is gone");
@@ -246,31 +251,42 @@ describe("useDecisionQueueSession", () => {
     return {
       decisions_artifact_id: id,
       content_hash: "server-content",
-      collaboration_sequence: 1,
       room_epoch: "epoch",
+      collaboration_sequence: 1,
       decisions: Object.values(records).map((record) => ({
         record_key: record.key,
         decision_status: record.status,
         decision_note: record.note,
         picked_candidate: record.pickedCandidate,
+        picked_candidate_source: record.pickedCandidateSource,
+        evidence: record.evidence
+          ? { ...record.evidence, sources: record.evidence.sources ?? [] }
+          : null,
+        inspection_context: record.inspectionContext,
         based_on_hash: record.basedOnHash,
         decision_lon: record.lon,
         decision_lat: record.lat,
         field_overrides: record.fieldOverrides,
         decided_at: record.decidedAt,
         decided_by: record.decidedBy,
-        needs_review: false,
+        needs_review:
+          record.basedOnHash !==
+          (record.pickedCandidateSource === "related"
+            ? relatedHash
+            : record.key === "a"
+              ? hashA
+              : hashB),
       })),
     };
   }
 
   it("submits only changed decisions, preserves server attribution and ignores older room echoes", async () => {
     const onSaved = vi.fn();
-    const base = { decisionsId: null, submitDecisions: true, onSaved };
+    const base = { decisionsId: null, useMode: true, onSaved };
     const harness = await mount(base);
     const a = decision("a", { basedOnHash: hashA, decidedBy: "Viktoria" });
     const b = decision("b", {
-      basedOnHash: computeRowSnapshotHash([rowB]),
+      basedOnHash: hashB,
       status: "rejected",
     });
     api.submitReviewDecisions
@@ -293,6 +309,7 @@ describe("useDecisionQueueSession", () => {
             record_key: "a",
             decision_status: "approved",
             picked_candidate: null,
+            picked_candidate_source: null,
             decision_lon: null,
             decision_lat: null,
             decision_note: null,
@@ -335,14 +352,14 @@ describe("useDecisionQueueSession", () => {
       rejected: 1,
     });
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(harness.commitCommands).not.toHaveBeenCalled();
+
     expect(onSaved).not.toHaveBeenCalled();
   });
 
   it("submits a reset only for the chosen record and never prunes unrelated orphans in Use", async () => {
     const orphan = decision("orphan");
     publish("old", { a: decision("a", { basedOnHash: hashA }), orphan });
-    const harness = await mount({ decisionsId: "old", submitDecisions: true });
+    const harness = await mount({ decisionsId: "old", useMode: true });
     api.submitReviewDecisions.mockResolvedValueOnce(
       accepted("after-reset", { orphan }),
     );
@@ -362,14 +379,15 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().dirtyCount).toBe(0);
   });
 
-  it.each(["", "obsolete"])(
-    "keeps a stale hash %j when only annotating a decision in Use",
-    async (basedOnHash) => {
+  it.each([true, false])(
+    "preserves stale evidence when only annotating a decision (Use = %s)",
+    async (useMode) => {
+      const basedOnHash = "d".repeat(64);
       const prior = decision("a", { basedOnHash });
       publish("old", { a: prior });
       const harness = await mount({
         decisionsId: "old",
-        submitDecisions: true,
+        useMode,
       });
       api.submitReviewDecisions.mockResolvedValueOnce(
         accepted("annotated", { a: { ...prior, note: "Sheet 9" } }),
@@ -392,51 +410,55 @@ describe("useDecisionQueueSession", () => {
     },
   );
 
-  it("retains a draft after a 409 and requires conflict resolution before resubmitting", async () => {
-    const base = { decisionsId: null, submitDecisions: true };
-    const harness = await mount(base);
-    api.submitReviewDecisions.mockRejectedValueOnce(
-      new ApiError(409, "internal details"),
-    );
-    await React.act(async () => {
-      harness.session().editField("name", "Maslaki");
-      await harness.session().saveAll();
-    });
-    expect(harness.session().saveError).toContain("Your edits are still here");
-    expect(harness.session().saveError).not.toContain("internal details");
-    expect(harness.session().dirtyCount).toBe(1);
-    publish("collaborator", {
-      a: decision("a", { basedOnHash: hashA, status: "rejected" }),
-    });
-    harness.render({ ...base, decisionsId: "collaborator" });
-    await settle(() => harness.session().conflict?.key === "a");
-    await React.act(async () => harness.session().saveAll());
-    expect(api.submitReviewDecisions).toHaveBeenCalledTimes(1);
-    const edited = decision("a", {
-      status: "edited",
-      fieldOverrides: { name: "Maslaki" },
-      basedOnHash: hashA,
-    });
-    api.submitReviewDecisions.mockResolvedValueOnce(
-      accepted("mine", { a: edited }),
-    );
-    await React.act(async () => {
-      harness.session().resolveConflict("keep_mine");
-      await harness.session().saveAll();
-    });
-    expect(api.submitReviewDecisions.mock.calls[1]?.[4]).toMatchObject({
-      expected_decisions_artifact_id: "collaborator",
-      changes: [{ field_overrides: { name: "Maslaki" } }],
-    });
-    expect(harness.session().dirtyCount).toBe(0);
-    expect(harness.session().saveError).toBeNull();
-    expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(harness.commitCommands).not.toHaveBeenCalled();
-  });
+  it.each([false, true])(
+    "retains a draft after a 409 and requires conflict resolution before resubmitting (Use = %s)",
+    async (useMode) => {
+      const base = { decisionsId: null, useMode };
+      const harness = await mount(base);
+      api.submitReviewDecisions.mockRejectedValueOnce(
+        new ApiError(409, "internal details"),
+      );
+      await React.act(async () => {
+        harness.session().editField("name", "Maslaki");
+        await harness.session().saveAll();
+      });
+      expect(harness.session().saveError).toContain(
+        "Your edits are still here",
+      );
+      expect(harness.session().saveError).not.toContain("internal details");
+      expect(harness.session().dirtyCount).toBe(1);
+      publish("collaborator", {
+        a: decision("a", { basedOnHash: hashA, status: "rejected" }),
+      });
+      harness.render({ ...base, decisionsId: "collaborator" });
+      await settle(() => harness.session().conflict?.key === "a");
+      await React.act(async () => harness.session().saveAll());
+      expect(api.submitReviewDecisions).toHaveBeenCalledTimes(1);
+      const edited = decision("a", {
+        status: "edited",
+        fieldOverrides: { name: "Maslaki" },
+        basedOnHash: hashA,
+      });
+      api.submitReviewDecisions.mockResolvedValueOnce(
+        accepted("mine", { a: edited }),
+      );
+      await React.act(async () => {
+        harness.session().resolveConflict("keep_mine");
+        await harness.session().saveAll();
+      });
+      expect(api.submitReviewDecisions.mock.calls[1]?.[4]).toMatchObject({
+        expected_decisions_artifact_id: "collaborator",
+        changes: [{ field_overrides: { name: "Maslaki" } }],
+      });
+      expect(harness.session().dirtyCount).toBe(0);
+      expect(harness.session().saveError).toBeNull();
+      expect(api.createArtifact).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps a note in progress when another reviewer resets the row during the POST", async () => {
     publish("old", { a: decision("a", { basedOnHash: hashA }) });
-    const harness = await mount({ decisionsId: "old", submitDecisions: true });
+    const harness = await mount({ decisionsId: "old", useMode: true });
     const pending = Promise.withResolvers<SubmitReviewDecisionsResponse>();
     api.submitReviewDecisions.mockReturnValueOnce(pending.promise);
     let save: Promise<void> | undefined;
@@ -446,7 +468,7 @@ describe("useDecisionQueueSession", () => {
       save = harness.session().saveAll();
     });
     publish("reset", {});
-    harness.render({ decisionsId: "reset", submitDecisions: true });
+    harness.render({ decisionsId: "reset", useMode: true });
     await settle(() => !harness.session().loading);
     await React.act(async () => {
       pending.reject(new ApiError(409, "conflict"));
@@ -460,7 +482,7 @@ describe("useDecisionQueueSession", () => {
   });
 
   it("retains edits on permission loss without falling back to project commands", async () => {
-    const harness = await mount({ decisionsId: null, submitDecisions: true });
+    const harness = await mount({ decisionsId: null, useMode: true });
     api.submitReviewDecisions.mockRejectedValueOnce(
       new ApiError(403, "permission denied"),
     );
@@ -471,13 +493,13 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().saveError).toContain("no longer have permission");
     expect(harness.session().dirtyCount).toBe(1);
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(harness.commitCommands).not.toHaveBeenCalled();
+
     await React.act(async () => harness.session().discardDraft());
     expect(harness.session().saveError).toBeNull();
   });
 
   it("cannot edit an identifier, reserved or unknown column, external pick or any record without permission", async () => {
-    const input = { decisionsId: null, submitDecisions: true };
+    const input = { decisionsId: null, useMode: true };
     const harness = await mount(input, {
       columns: [
         ...itemsPayload.columns,
@@ -517,7 +539,42 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().dirtyCount).toBe(0);
     expect(api.submitReviewDecisions).not.toHaveBeenCalled();
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(harness.commitCommands).not.toHaveBeenCalled();
+  });
+
+  it("keeps local corrections when a lookup replaces a related choice with a pin", async () => {
+    publish("old", {
+      a: decision("a", {
+        status: "picked",
+        pickedCandidate: "c1",
+        pickedCandidateSource: "related",
+        basedOnHash: relatedHash,
+      }),
+    });
+    const harness = await mount({ decisionsId: "old" });
+    await React.act(async () => {
+      harness.session().selectKey("a");
+      harness.session().editField("name", "Corrected");
+      harness.session().pickFoundCandidate({
+        id: "external",
+        label: "Other",
+        source: "live",
+        lon: 12,
+        lat: 34,
+        distanceKm: null,
+      });
+      await harness.session().saveAll();
+    });
+    expect(
+      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+    ).toMatchObject({
+      decision_status: "manual_pin",
+      picked_candidate: null,
+      picked_candidate_source: null,
+      decision_lon: 12,
+      decision_lat: 34,
+      field_overrides: { name: "Corrected" },
+      based_on_hash: hashA,
+    });
   });
 
   it("submits a unique related candidate with the chosen row in its snapshot", async () => {
@@ -533,18 +590,19 @@ describe("useDecisionQueueSession", () => {
     const harness = await mount({
       decisionsId: null,
       candidatesId: "related",
-      submitDecisions: true,
+      useMode: true,
     });
     const index = harness.session().related?.index;
     if (!index) throw new Error("Missing candidate index");
     const [candidate] = relatedCandidateRows(index, "a").rows;
     if (!candidate) throw new Error("Missing candidate");
-    const basedOnHash = decisionSnapshotHash([rowA], "seat_id", row);
+    const basedOnHash = relatedHash;
     api.submitReviewDecisions.mockResolvedValueOnce(
       accepted("picked", {
         a: decision("a", {
           status: "picked",
-          pickedCandidate: "related:c1",
+          pickedCandidate: "c1",
+          pickedCandidateSource: "related",
           basedOnHash,
         }),
       }),
@@ -558,7 +616,8 @@ describe("useDecisionQueueSession", () => {
     ).toMatchObject({
       record_key: "a",
       decision_status: "picked",
-      picked_candidate: "related:c1",
+      picked_candidate: "c1",
+      picked_candidate_source: "related",
       based_on_hash: basedOnHash,
     });
     expect(harness.session().items[0]).toMatchObject({
@@ -580,8 +639,9 @@ describe("useDecisionQueueSession", () => {
     publish("dec-1", {
       a: decision("a", {
         status: "picked",
-        pickedCandidate: "related:c1",
-        basedOnHash: decisionSnapshotHash([rowA], "seat_id", row),
+        pickedCandidate: "c1",
+        pickedCandidateSource: "related",
+        basedOnHash: relatedHash,
       }),
     });
     payloads.set("known", table);
@@ -621,11 +681,9 @@ describe("useDecisionQueueSession", () => {
       });
       const old = decision("a", {
         status: "picked",
-        pickedCandidate: "related:c1",
-        basedOnHash: decisionSnapshotHash([rowA], "seat_id", {
-          ...row,
-          name: "Original",
-        }),
+        pickedCandidate: "c1",
+        pickedCandidateSource: "related",
+        basedOnHash: "e".repeat(64),
         fieldOverrides: { name: "Previous" },
         lon: 41,
         lat: 52,
@@ -659,13 +717,12 @@ describe("useDecisionQueueSession", () => {
       expect(current()?.hasNewData).toBe(false);
       const keep = action === "keep";
       expect(current()?.decision).toMatchObject({
-        pickedCandidate: keep ? "related:c1" : null,
+        pickedCandidate: keep ? "c1" : null,
+        pickedCandidateSource: keep ? "related" : null,
         lon: keep ? 41 : action === "pin" ? 12 : null,
         lat: keep ? 52 : action === "pin" ? 34 : null,
         note: "Checked sheet 336",
-        basedOnHash: keep
-          ? decisionSnapshotHash([rowA], "seat_id", row)
-          : hashA,
+        basedOnHash: keep ? relatedHash : hashA,
       });
       expect(current()?.decision?.fieldOverrides).toEqual(
         keep ? { name: "Previous" } : action === "edit" ? { name: "New" } : {},
@@ -674,10 +731,9 @@ describe("useDecisionQueueSession", () => {
         await React.act(async () => {
           await harness.session().saveAll();
         });
-        const saved = api.createArtifact.mock.calls[0]?.[1] as {
-          payload: { rows: Record<string, unknown>[] };
-        };
-        expect(saved.payload.rows[0]).toMatchObject({
+        expect(
+          api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+        ).toMatchObject({
           decision_status: "approved",
           picked_candidate: null,
           decision_lon: null,
@@ -727,72 +783,51 @@ describe("useDecisionQueueSession", () => {
       await harness.session().saveAll();
     });
 
-    expect(api.createArtifact).toHaveBeenCalledTimes(1);
-    const body = api.createArtifact.mock.calls[0]?.[1] as {
-      artifact_type: string;
-      schema_version: number;
-      derived_from_artifact_id: string | null;
-      payload: { rows: Record<string, unknown>[] };
-    };
-    expect(body).toMatchObject({
-      artifact_type: "table.data",
-      schema_version: 1,
-      derived_from_artifact_id: "dec-1",
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toEqual({
+      expected_decisions_artifact_id: "dec-1",
+      reset_keys: [],
+      changes: [
+        expect.objectContaining({
+          record_key: "a",
+          decision_status: "manual_pin",
+          decision_lon: 21,
+          decision_lat: 22,
+          field_overrides: { name: "Alpha edited" },
+          based_on_hash: hashA,
+        }),
+      ],
     });
-    expect(body.payload.rows).toEqual([
-      expect.objectContaining({
-        record_key: "a",
-        decision_status: "manual_pin",
-        decision_lon: 21,
-        decision_lat: 22,
-        field_overrides: { name: "Alpha edited" },
-        based_on_hash: hashA,
-        decided_by: "Ada",
-      }),
-    ]);
-    expect(harness.commitCommands).toHaveBeenCalledTimes(1);
-    expect(harness.commitCommands.mock.calls[0]?.[0]).toEqual([
-      {
-        kind: "update_origin",
-        origin_id: "origin-1",
-        update: {
-          source_card_ids: null,
-          value: {
-            artifact_id: "art-new",
-            artifact_type: "table.data",
-            schema_version: 1,
-            content_hash: "hashed",
-          },
-        },
-      },
-    ]);
     expect(harness.session().saving).toBe(false);
     expect(harness.session().dirtyCount).toBe(0);
     expect(harness.session().saveError).toBeNull();
   });
 
-  it("adds a decisions origin when the port has none", async () => {
+  it("submits against a null base on first save in Edit", async () => {
     const harness = await mount({ decisionsId: null });
     await React.act(async () => {
       harness.session().selectKey("b");
       harness.session().editField("name", "Beta edited");
       await harness.session().saveAll();
     });
-    const body = api.createArtifact.mock.calls[0]?.[1] as {
-      derived_from_artifact_id: string | null;
-    };
-    expect(body.derived_from_artifact_id).toBeNull();
-    expect(harness.commitCommands.mock.calls[0]?.[0]).toMatchObject([
-      {
-        kind: "add_origin",
-        origin: {
-          to_node: "step-1",
-          to_port: "decisions",
-          source_card_ids: null,
-          value: expect.objectContaining({ artifact_id: "art-new" }),
-        },
-      },
-    ]);
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
+      expected_decisions_artifact_id: null,
+      changes: [{ record_key: "b", based_on_hash: hashB }],
+    });
+  });
+
+  it("prunes orphans through the delta endpoint in Edit", async () => {
+    publish("old", { orphan: decision("orphan") });
+    const harness = await mount({ decisionsId: "old" });
+    await React.act(async () => {
+      harness.session().pruneOrphans();
+      await harness.session().saveAll();
+    });
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toEqual({
+      expected_decisions_artifact_id: "old",
+      changes: [],
+      reset_keys: ["orphan"],
+    });
   });
 
   it("merges a remote change on another key and conflicts on the same key", async () => {
@@ -987,6 +1022,7 @@ describe("useDecisionQueueSession", () => {
         status: "proposed",
         basedOnHash: hashA,
         pickedCandidate: "geonames",
+        pickedCandidateSource: "group",
         lon: 11,
         lat: 12,
         evidence,
@@ -1019,10 +1055,11 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().dirtyCount).toBe(1);
   });
 
-  it("approving a proposal promotes it and saves the evidence and context columns", async () => {
+  it("approval leaves the proposal evidence and context on the server", async () => {
     const evidence = {
       summary: "GeoNames match for the OCR reading",
       confidence: 0.86,
+      sources: [],
     } as const;
     const context = {
       graph_id: "graph-1",
@@ -1044,6 +1081,7 @@ describe("useDecisionQueueSession", () => {
         status: "proposed",
         basedOnHash: hashA,
         pickedCandidate: "geonames",
+        pickedCandidateSource: "group",
         lon: 11,
         lat: 12,
         evidence,
@@ -1078,36 +1116,14 @@ describe("useDecisionQueueSession", () => {
     await React.act(async () => {
       await harness.session().saveAll();
     });
-    expect(api.createArtifact).toHaveBeenCalledTimes(1);
-    const body = api.createArtifact.mock.calls[0]?.[1] as {
-      payload: {
-        columns: { id: string }[];
-        rows: Record<string, unknown>[];
-      };
-    };
-    expect(body.payload.columns.map((column) => column.id)).toEqual([
-      "record_key",
-      "decision_status",
-      "picked_candidate",
-      "decision_lon",
-      "decision_lat",
-      "decision_note",
-      "field_overrides",
-      "based_on_hash",
-      "decided_by",
-      "decided_at",
-      "evidence",
-      "inspection_context",
-    ]);
-    expect(body.payload.rows).toEqual([
-      expect.objectContaining({
-        record_key: "a",
-        decision_status: "approved",
-        evidence,
-        inspection_context: context,
-        decided_by: "Ada",
-      }),
-    ]);
+    const change = api.submitReviewDecisions.mock.calls[0]?.[4].changes[0];
+    expect(change).toMatchObject({
+      record_key: "a",
+      decision_status: "approved",
+      based_on_hash: hashA,
+    });
+    expect(change).not.toHaveProperty("evidence");
+    expect(change).not.toHaveProperty("inspection_context");
   });
 
   it("hands the map every decided record but the one in hand", async () => {
@@ -1117,7 +1133,7 @@ describe("useDecisionQueueSession", () => {
         status: "rejected",
         lon: 3,
         lat: 4,
-        basedOnHash: computeRowSnapshotHash([rowB]),
+        basedOnHash: hashB,
       }),
     });
     const harness = await mount({ decisionsId: "dec-1" });
@@ -1151,189 +1167,38 @@ describe("useDecisionQueueSession", () => {
     ]);
   });
 
-  it("drops an in-flight upload when the queue unmounts or returns via A -> B -> A", async () => {
-    let resolveUpload!: (created: {
-      artifact_id: string;
-      artifact_type: string;
-      schema_version: number;
-      content_hash: string;
-      created_at: string;
-      derived_from_artifact_id: string | null;
-    }) => void;
-    const onSaved = vi.fn();
-    const harness = await mount({
-      decisionsId: null,
-      graphId: "graph-a",
-      onSaved,
-    });
-    api.createArtifact.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveUpload = resolve;
-        }),
-    );
-
-    await React.act(async () => {
-      harness.session().approve();
-    });
-    let savePromise!: Promise<void>;
-    await React.act(async () => {
-      savePromise = harness.session().saveAll();
-    });
-
-    // Bounce A -> B -> A while upload is still in flight.
-    harness.render({ decisionsId: null, graphId: "graph-b", onSaved });
-    harness.render({ decisionsId: null, graphId: "graph-a", onSaved });
-
-    await React.act(async () => {
-      resolveUpload({
-        artifact_id: "art-stale",
-        artifact_type: "table.data",
-        schema_version: 1,
-        content_hash: "h",
-        created_at: "2026-12-09T00:00:00.000Z",
-        derived_from_artifact_id: null,
+  it.each(["unmount", "switch"])(
+    "ignores a late response after %s",
+    async (action) => {
+      const onSaved = vi.fn();
+      const harness = await mount({
+        decisionsId: null,
+        graphId: "graph-a",
+        onSaved,
       });
-      await savePromise;
-    });
-    expect(harness.commitCommands).not.toHaveBeenCalled();
-    expect(onSaved).not.toHaveBeenCalled();
-
-    // Also verify unmount mid-upload never commits or calls onSaved.
-    let resolveUnmountUpload!: typeof resolveUpload;
-    api.createArtifact.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveUnmountUpload = resolve;
-        }),
-    );
-    await React.act(async () => {
-      harness.session().approve();
-    });
-    let unmountSave!: Promise<void>;
-    await React.act(async () => {
-      unmountSave = harness.session().saveAll();
-    });
-    await React.act(async () => {
-      root?.unmount();
-      root = null;
-    });
-    await React.act(async () => {
-      resolveUnmountUpload({
-        artifact_id: "art-unmounted",
-        artifact_type: "table.data",
-        schema_version: 1,
-        content_hash: "h",
-        created_at: "2026-12-09T00:00:00.000Z",
-        derived_from_artifact_id: null,
+      const pending = Promise.withResolvers<SubmitReviewDecisionsResponse>();
+      api.submitReviewDecisions.mockReturnValueOnce(pending.promise);
+      let save!: Promise<void>;
+      await React.act(async () => {
+        harness.session().approve();
+        save = harness.session().saveAll();
       });
-      await unmountSave;
-    });
-    expect(harness.commitCommands).not.toHaveBeenCalled();
-    expect(onSaved).not.toHaveBeenCalled();
-  });
-
-  it("preserves unsaved drafts when an optimistic commit is rejected and rolls back", async () => {
-    publish("dec-0", {});
-    const harness = await mount({ decisionsId: "dec-0" });
-
-    let rejectCommit!: (error: Error) => void;
-    let markCommitEntered!: () => void;
-    const commitEntered = new Promise<void>((resolve) => {
-      markCommitEntered = resolve;
-    });
-    harness.commitCommands.mockImplementationOnce(() => {
-      // Simulate optimistic origin arriving with our uploaded artifact before
-      // the server rejects and rolls back to dec-0.
-      publish("art-new", {
-        a: decision("a", { basedOnHash: hashA, lon: 10, lat: 20 }),
+      if (action === "switch") {
+        harness.render({ decisionsId: null, graphId: "graph-b", onSaved });
+        harness.render({ decisionsId: null, graphId: "graph-a", onSaved });
+      } else {
+        await React.act(async () => {
+          root?.unmount();
+          root = null;
+        });
+      }
+      await React.act(async () => {
+        pending.resolve(accepted("stale", {}));
+        await save;
       });
-      harness.render({ decisionsId: "art-new" });
-      return new Promise<void>((_resolve, reject) => {
-        rejectCommit = reject;
-        markCommitEntered();
-      });
-    });
-
-    await React.act(async () => {
-      harness.session().approve();
-    });
-    expect(harness.session().dirtyCount).toBe(1);
-
-    let savePromise!: Promise<void>;
-    await React.act(async () => {
-      savePromise = harness.session().saveAll();
-      await commitEntered;
-    });
-
-    // Wait for SWR to settle art-new (if it ever tried to hydrate, it would
-    // have polluted committed state before rollback).
-    await settle(() => true);
-
-    // Server rejects and reconciliation rolls the origin back to dec-0.
-    await React.act(async () => {
-      rejectCommit(new Error("conflict"));
-      harness.render({ decisionsId: "dec-0" });
-      await savePromise;
-    });
-
-    expect(harness.session().dirtyCount).toBe(1);
-    expect(harness.session().conflict).toBeNull();
-    expect(harness.session().saveError).toBe("conflict");
-  });
-
-  it("aborts before commitCommands when a collaborator updates the decisions origin during upload", async () => {
-    publish("dec-0", {});
-    const harness = await mount({ decisionsId: "dec-0" });
-    let resolveUpload!: (created: {
-      artifact_id: string;
-      artifact_type: string;
-      schema_version: number;
-      content_hash: string;
-      created_at: string;
-      derived_from_artifact_id: string | null;
-    }) => void;
-    api.createArtifact.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveUpload = resolve;
-        }),
-    );
-
-    await React.act(async () => {
-      harness.session().approve();
-    });
-    let savePromise!: Promise<void>;
-    await React.act(async () => {
-      savePromise = harness.session().saveAll();
-    });
-
-    // Peer saves dec-peer while our table is still uploading.
-    publish("dec-peer", {
-      b: decision("b", {
-        basedOnHash: computeRowSnapshotHash([rowB]),
-        lon: 30,
-        lat: 40,
-      }),
-    });
-    harness.render({ decisionsId: "dec-peer" });
-
-    await React.act(async () => {
-      resolveUpload({
-        artifact_id: "art-stale-base",
-        artifact_type: "table.data",
-        schema_version: 1,
-        content_hash: "h",
-        created_at: "2026-12-09T00:00:00.000Z",
-        derived_from_artifact_id: "dec-0",
-      });
-      await savePromise;
-    });
-
-    expect(harness.commitCommands).not.toHaveBeenCalled();
-    expect(harness.session().dirtyCount).toBe(1);
-    expect(harness.session().saveError).toContain("collaborator");
-  });
+      expect(onSaved).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("autoSelectQueueKey", () => {

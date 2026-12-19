@@ -674,6 +674,7 @@ export function buildOperatorCardsAndSurfaces(
   const columnNodes = document.nodes.map((node) => ({
     id: node.id,
     title: specsByNode.get(node.id)?.title || node.operator_id,
+    outputs: specsByNode.get(node.id)?.outputs,
   }));
   const columnEdges = document.edges.map((edge) => ({
     source: edge.from_node,

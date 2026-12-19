@@ -5,9 +5,8 @@
  * rows per item, tied to it by a foreign key (`candidate_key_column`, the
  * items' own `key_column` when unset) and told apart by an id unique within
  * the item (`candidate_id_column`, `candidate_id` when unset). A person
- * chooses one, and the decision keeps it as `picked_candidate` written
- * `related:<id>`, so a pick from this table is never confused with one from a
- * lookup or an older Review, and a pick whose row has gone is seen as stale.
+ * chooses one, and the decision keeps the unmodified id separately from
+ * its "related" source.
  *
  * A picked candidate's cells stand in for the item's own cells under the same
  * column id, except the item's key and the candidate's foreign key; its
@@ -29,8 +28,12 @@ import {
   type TablePayloadColumn,
 } from "./decision-queue-model";
 
-/** `picked_candidate` of a choice made from the related-candidates table. */
-export const RELATED_PICK_PREFIX = "related:";
+import type { RecordDecision } from "../../artifacts/presentation/shared-record-edit-reducer";
+
+type CandidatePick = Pick<
+  RecordDecision,
+  "pickedCandidateSource" | "pickedCandidate"
+>;
 
 /** The id column a matcher writes, used when the step names none. */
 export const DEFAULT_CANDIDATE_ID_COLUMN = "candidate_id";
@@ -92,10 +95,13 @@ function text(value: unknown): string | null {
  */
 export function parseRelatedCandidatesConfig(
   rawConfig: Readonly<Record<string, unknown>> | null | undefined,
+  itemKeyId?: string | null,
 ): RelatedCandidatesConfig | null {
   if (!rawConfig) return null;
   const keyColumn =
-    text(rawConfig.candidate_key_column) ?? text(rawConfig.key_column);
+    text(rawConfig.candidate_key_column) ??
+    itemKeyId ??
+    text(rawConfig.key_column);
   if (!keyColumn) return null;
   return {
     keyColumn,
@@ -163,7 +169,7 @@ export function relatedCandidateRows(
 ): ParsedPlaceCandidates {
   const rows = itemKey === null ? [] : (index.byKey.get(itemKey) ?? []);
   const { columns } = index;
-  return parseTablePlaceCandidates(
+  const parsed = parseTablePlaceCandidates(
     { columns: index.table.columns, rows },
     {
       overrides: {
@@ -174,19 +180,24 @@ export function relatedCandidateRows(
       },
     },
   );
+  const id = columns.idColumn;
+  if (!id) return parsed;
+  // Display labels may be trimmed. Candidate identifiers are exact cell values.
+  return {
+    ...parsed,
+    rows: parsed.rows.map((row) => ({
+      ...row,
+      id: cellText(rows[row.index - 1]?.[id]) ?? row.id,
+    })),
+  };
 }
 
-/** `picked_candidate` for a candidate id from this table. */
-export function relatedPickId(candidateId: string): string {
-  return `${RELATED_PICK_PREFIX}${candidateId}`;
-}
-
-/** The candidate id a related pick names, or `null` for any other pick. */
 export function relatedPickCandidateId(
-  pickedCandidate: string | null | undefined,
+  pick: CandidatePick | null | undefined,
 ): string | null {
-  if (!pickedCandidate?.startsWith(RELATED_PICK_PREFIX)) return null;
-  return pickedCandidate.slice(RELATED_PICK_PREFIX.length);
+  return pick?.pickedCandidateSource === "related"
+    ? pick.pickedCandidate
+    : null;
 }
 
 /**
@@ -212,7 +223,7 @@ export function reflectedColumnIds(
 export function pickedRelatedRow(
   index: RelatedCandidatesIndex,
   itemKey: string,
-  pickedCandidate: string | null | undefined,
+  pickedCandidate: CandidatePick | null | undefined,
 ): Record<string, unknown> | null {
   const candidateId = relatedPickCandidateId(pickedCandidate);
   if (candidateId === null) return null;
@@ -220,7 +231,7 @@ export function pickedRelatedRow(
   if (idColumn === null) return null;
   let found: Record<string, unknown> | null = null;
   for (const row of index.byKey.get(itemKey) ?? []) {
-    if (cellText(row[idColumn])?.trim() !== candidateId) continue;
+    if (cellText(row[idColumn]) !== candidateId) continue;
     // Two rows under one id are no answer: the pick cannot say which.
     if (found) return null;
     found = row;
@@ -241,7 +252,7 @@ export function choosableRelatedIndices(
   const rows = itemKey === null ? [] : (index.byKey.get(itemKey) ?? []);
   if (idColumn === null) return new Set();
   const counts = new Map<string, number>();
-  const ids = rows.map((row) => cellText(row[idColumn])?.trim() ?? null);
+  const ids = rows.map((row) => cellText(row[idColumn]) ?? null);
   for (const id of ids) {
     if (id !== null && id !== "") counts.set(id, (counts.get(id) ?? 0) + 1);
   }
@@ -334,7 +345,7 @@ export function reflectedValues(
 export function isStaleRelatedPick(
   index: RelatedCandidatesIndex,
   itemKey: string,
-  pickedCandidate: string | null | undefined,
+  pickedCandidate: CandidatePick | null | undefined,
 ): boolean {
   if (relatedPickCandidateId(pickedCandidate) === null) return false;
   return pickedRelatedRow(index, itemKey, pickedCandidate) === null;

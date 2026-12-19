@@ -37,9 +37,7 @@ const s = stylex.create({
 export function StageUnavailable({ reset }: { readonly reset?: () => void }) {
   return (
     <div role={reset ? "alert" : "status"} {...stylex.props(s.unavailable)}>
-      {reset
-        ? "This view could not be displayed."
-        : "No data is available in this view yet."}
+      {reset ? t("review.queue.unavailable") : t("review.queue.empty")}
       {reset ? (
         <Button size="sm" variant="secondary" onClick={reset}>
           {t("app.error.tryAgain")}

@@ -15,28 +15,26 @@ it("posts only the fields of changed reviews and sends a reset as a body key", a
     .fn<typeof globalThis.fetch>()
     .mockResolvedValue(Response.json(saved));
   vi.stubGlobal("fetch", fetch);
-  const body = reviewSubmission(
-    {
-      kind: "persist_decisions_table",
-      derivedFromArtifactId: "previous",
-      decisions: {
-        "place/1": {
-          key: "place/1",
-          status: "manual_pin",
-          pickedCandidate: null,
-          lon: 30,
-          lat: 54,
-          note: "Sheet 9",
-          fieldOverrides: { name: "Maslaki" },
-          basedOnHash: "source",
-          decidedBy: "old author",
-          decidedAt: "old timestamp",
-          evidence: { summary: "previous proposal" },
-        },
+  const body = reviewSubmission({
+    kind: "submit_decisions",
+    baseArtifactId: "previous",
+    resetKeys: ["reset/2"],
+    changes: [
+      {
+        dirty: true,
+        key: "place/1",
+        status: "manual_pin",
+        pickedCandidate: null,
+        pickedCandidateSource: null,
+        lon: 30,
+        lat: 54,
+        note: "Sheet 9",
+        fieldOverrides: { name: "Maslaki" },
+        basedOnHash: "source",
+        evidence: { summary: "previous proposal" },
       },
-    },
-    new Set(["place/1", "reset/2"]),
-  );
+    ],
+  });
   await expect(
     submitReviewDecisions("a/b", "project", "c/d", "e/f", body),
   ).resolves.toEqual(saved);
@@ -53,6 +51,7 @@ it("posts only the fields of changed reviews and sends a reset as a body key", a
         record_key: "place/1",
         decision_status: "manual_pin",
         picked_candidate: null,
+        picked_candidate_source: null,
         decision_lon: 30,
         decision_lat: 54,
         decision_note: "Sheet 9",

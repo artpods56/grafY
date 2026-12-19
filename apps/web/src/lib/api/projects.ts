@@ -28,6 +28,7 @@ import type {
   StartRunRequest,
   SubmitProjectCommandRequest,
   SubmitProjectCommandResponse,
+  ReviewDecisionsResponse,
   SubmitReviewDecisionsRequest,
   SubmitReviewDecisionsResponse,
   SavedGraph,
@@ -424,6 +425,22 @@ export function cancelRun(
       workspaceId,
       projectId,
       `/runs/${encodeURIComponent(runId)}/cancel`,
+    ),
+  );
+}
+
+export function listReviewDecisions(
+  workspaceId: string,
+  projectId: string,
+  graphId: string,
+  nodeId: string,
+) {
+  return request<ReviewDecisionsResponse>(
+    "GET",
+    projectPath(
+      workspaceId,
+      projectId,
+      `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
     ),
   );
 }

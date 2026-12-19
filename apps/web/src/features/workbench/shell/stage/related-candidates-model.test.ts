@@ -14,7 +14,6 @@ import {
   relatedCandidateRows,
   relatedCandidatesPhase,
   relatedPickCandidateId,
-  relatedPickId,
 } from "./related-candidates-model";
 
 const column = (id: string, value_type = "text") => ({
@@ -88,6 +87,14 @@ describe("parseRelatedCandidatesConfig", () => {
       lonColumn: null,
       latColumn: null,
     });
+  });
+
+  it("defaults the foreign key to the resolved item ID when the item uses a title", () => {
+    const config = parseRelatedCandidatesConfig(
+      { key_column: "Seat" },
+      "reference_id",
+    );
+    expect(config?.keyColumn).toBe("reference_id");
   });
 
   it("takes every candidate setting the step names", () => {
@@ -179,23 +186,50 @@ describe("choosableRelatedIndices", () => {
 describe("related picks", () => {
   const index = indexRelatedCandidates(CANDIDATES, MATCHER_CONFIG);
 
-  it("namespaces a pick so it reads back only as a related one", () => {
-    expect(relatedPickId("c2")).toBe("related:c2");
-    expect(relatedPickCandidateId("related:c2")).toBe("c2");
-    expect(relatedPickCandidateId("geonames:1")).toBeNull();
+  const related = (pickedCandidate: string) => ({
+    pickedCandidate,
+    pickedCandidateSource: "related" as const,
+  });
+  const group = (pickedCandidate: string) => ({
+    pickedCandidate,
+    pickedCandidateSource: "group" as const,
+  });
+  it("distinguishes candidate sources even for IDs starting with related:", () => {
+    expect(relatedPickCandidateId(related("related:atlas"))).toBe(
+      "related:atlas",
+    );
+    expect(relatedPickCandidateId(group("related:atlas"))).toBeNull();
     expect(relatedPickCandidateId(null)).toBeNull();
   });
 
+  it("preserves significant whitespace in otherwise identical raw IDs", () => {
+    const exact = indexRelatedCandidates(
+      {
+        columns: MATCHER_COLUMNS,
+        rows: [candidate("r", " c1 ", 1), candidate("r", "c1", 2)],
+      },
+      MATCHER_CONFIG,
+    );
+    expect(relatedCandidateRows(exact, "r").rows.map((row) => row.id)).toEqual([
+      " c1 ",
+      "c1",
+    ]);
+    expect(choosableRelatedIndices(exact, "r").size).toBe(2);
+    expect(pickedRelatedRow(exact, "r", related(" c1 "))?.candidate_rank).toBe(
+      1,
+    );
+  });
+
   it("finds the picked row, and calls a gone or ambiguous pick stale", () => {
-    expect(pickedRelatedRow(index, "r1", "related:c2")).toMatchObject({
+    expect(pickedRelatedRow(index, "r1", related("c2"))).toMatchObject({
       candidate_id: "c2",
     });
-    expect(pickedRelatedRow(index, "r1", "c2")).toBeNull();
-    expect(isStaleRelatedPick(index, "r1", "related:c2")).toBe(false);
-    expect(isStaleRelatedPick(index, "r1", "related:c9")).toBe(true);
-    expect(isStaleRelatedPick(index, "2", "related:dup")).toBe(true);
+    expect(pickedRelatedRow(index, "r1", group("c2"))).toBeNull();
+    expect(isStaleRelatedPick(index, "r1", related("c2"))).toBe(false);
+    expect(isStaleRelatedPick(index, "r1", related("c9"))).toBe(true);
+    expect(isStaleRelatedPick(index, "2", related("dup"))).toBe(true);
     // A lookup's pick is not this table's to judge.
-    expect(isStaleRelatedPick(index, "r1", "geonames:1")).toBe(false);
+    expect(isStaleRelatedPick(index, "r1", group("geonames:1"))).toBe(false);
   });
 
   it("stands in for shared columns but the item key and the foreign key", () => {
@@ -208,7 +242,7 @@ describe("related picks", () => {
     ];
     const ids = reflectedColumnIds(items, index, "seat_key");
     expect(ids).toEqual(["ocr_text", "longitude"]);
-    const picked = pickedRelatedRow(index, "r1", "related:c2")!;
+    const picked = pickedRelatedRow(index, "r1", related("c2"))!;
     expect(reflectedValues(picked, ids)).toEqual({
       ocr_text: "Reading c2",
       longitude: null,

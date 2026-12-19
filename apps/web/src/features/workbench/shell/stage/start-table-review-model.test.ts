@@ -11,13 +11,17 @@ import {
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import type { ArtifactViewerEdge } from "../../artifacts/artifact-viewer";
 
+import {
+  suggestDecisionColumnPatch,
+  type ReviewHints,
+} from "../../config-ui/table-columns";
 import type { TablePayloadColumn } from "./decision-queue-model";
 import {
   buildTableReviewInsertPlan,
   resolveSuggestedDecisionConfig,
   resolveTableReviewAnchor,
   sameTableReviewScope,
-  shouldIncludeRankingPort,
+  tableReviewHints,
 } from "./start-table-review-model";
 import {
   GEO_MAP_DOCUMENT_TYPE_ID,
@@ -39,6 +43,7 @@ function step(
   options: {
     readonly inputs?: readonly string[];
     readonly outputs?: Readonly<Record<string, string>>;
+    readonly hints?: Record<string, ReviewHints>;
   } = {},
 ): WorkflowNode {
   const spec = nodeSpecFixture({
@@ -47,9 +52,10 @@ function step(
     inputs: (options.inputs ?? []).map((name) =>
       port(name, "input", "table.data"),
     ),
-    outputs: Object.entries(options.outputs ?? {}).map(([name, typeId]) =>
-      port(name, "output", typeId),
-    ),
+    outputs: Object.entries(options.outputs ?? {}).map(([name, typeId]) => ({
+      ...port(name, "output", typeId),
+      review: options.hints?.[name],
+    })),
   });
   return { id, position: { x: 0, y: 0 }, data: createWorkflowNodeData(spec) };
 }
@@ -100,9 +106,18 @@ const MAP = step("mapper", "gis.from_table", {
   outputs: { map: GEO_MAP_DOCUMENT_TYPE_ID },
 });
 const SINK = step("sink", "table.widen", { inputs: ["items"] });
-const MATCH = step("match", "table.match_places", {
+const HINTS = {
+  key_column: "reference_id",
+  candidate_port: "proposals",
+  candidate_key_column: "target",
+  candidate_id_column: "choice",
+  ignored_item_columns: ["count"],
+  ignored_candidate_columns: ["metadata"],
+};
+const MATCH = step("match", "external.producer", {
+  hints: { matched: HINTS },
   inputs: ["items"],
-  outputs: { matched: "table.data", alternatives: "table.data" },
+  outputs: { matched: "table.data", proposals: "table.data" },
 });
 
 const ARTIFACT: ArtifactRef = {
@@ -238,67 +253,114 @@ describe("resolveSuggestedDecisionConfig", () => {
     expect(config).toEqual({});
   });
 
-  it("suggests reference_id as the key of a match_places output", () => {
-    const columns: readonly TablePayloadColumn[] = [
-      { id: "match_id", title: "Match", value_type: "text" },
-      { id: "match_status", title: "Status", value_type: "text" },
-      { id: "reference_id", title: "Reference", value_type: "text" },
+  it("uses the same evidence-aware identity ranking as Auto-fill", () => {
+    const columns: TablePayloadColumn[] = [
+      {
+        id: "id",
+        title: "ID",
+        value_type: "integer",
+        identity_hint: "ordinal",
+      },
+      {
+        id: "run",
+        title: "Run",
+        value_type: "text",
+        identity_hint: "run_metadata",
+      },
+      {
+        id: "fingerprint",
+        title: "Digest",
+        value_type: "text",
+        identity_hint: "content_hash",
+      },
+      {
+        id: "stable",
+        title: "Stable",
+        value_type: "text",
+        identity_hint: "natural_key",
+      },
     ];
     const rows = [
-      { match_id: "m1", match_status: "ok", reference_id: "r1" },
-      { match_id: "m2", match_status: "ok", reference_id: "r2" },
+      { id: 1, run: "x", fingerprint: "a", stable: "first" },
+      { id: 2, run: "y", fingerprint: "b", stable: "second" },
     ];
-    expect(resolveSuggestedDecisionConfig(columns, rows).key_column).toBe(
-      "reference_id",
-    );
+    for (const key of ["stable", "fingerprint", undefined]) {
+      const auto = suggestDecisionColumnPatch(columns, {}, rows);
+      const start = resolveSuggestedDecisionConfig(columns, rows);
+      expect(start.key_column).toBe(key);
+      expect(auto.key_column).toBe(key);
+      expect(start.ignored_item_columns).toEqual(["id"]);
+      columns.pop();
+    }
+  });
+
+  it("keeps joins and applies defaults and ordinals on their own ports", () => {
+    const columns: TablePayloadColumn[] = [
+      {
+        id: "choice",
+        title: "Choice",
+        value_type: "text",
+        identity_hint: "natural_key",
+      },
+      {
+        id: "reference_id",
+        title: "Reference",
+        value_type: "text",
+        identity_hint: "natural_key",
+      },
+      { id: "count", title: "Count", value_type: "integer" },
+      {
+        id: "index",
+        title: "Index",
+        value_type: "integer",
+        identity_hint: "ordinal",
+      },
+    ];
+    const candidates: TablePayloadColumn[] = [
+      {
+        id: "position",
+        title: "Position",
+        value_type: "integer",
+        identity_hint: "ordinal",
+      },
+      { id: "metadata", title: "Metadata", value_type: "text" },
+    ];
+    expect(
+      suggestDecisionColumnPatch(columns, {}, undefined, HINTS).key_column,
+    ).toBe("reference_id");
+    expect(
+      resolveSuggestedDecisionConfig(columns, undefined, HINTS, candidates),
+    ).toMatchObject({
+      key_column: "reference_id",
+      candidate_key_column: "target",
+      candidate_id_column: "choice",
+      ignored_item_columns: ["count", "index"],
+      ignored_candidate_columns: ["metadata", "position"],
+    });
   });
 });
 
-describe("shouldIncludeRankingPort", () => {
-  const producer = step("match", "table.match_places", {
-    outputs: { matched: "table.data", alternatives: "table.data" },
-  }).data.spec;
-
-  it("includes the ranking port for a matched match_places output keyed on reference_id", () => {
-    expect(shouldIncludeRankingPort(producer, "matched", "reference_id")).toBe(
-      true,
-    );
-  });
-
-  it("excludes it for any other port, key, producer or missing alternatives output", () => {
-    expect(shouldIncludeRankingPort(producer, "matches", "reference_id")).toBe(
-      false,
-    );
-    expect(shouldIncludeRankingPort(producer, "matched", "seat_id")).toBe(
-      false,
-    );
-    expect(shouldIncludeRankingPort(producer, "matched", undefined)).toBe(
-      false,
-    );
+describe("tableReviewHints", () => {
+  const anchor = {
+    anchorId: "match",
+    itemsSourceNodeId: "match",
+    itemsSourcePort: "matched",
+    sourceCardId: null,
+  };
+  it("reads only the selected output and ignores a missing companion", () => {
+    expect(tableReviewHints([MATCH], anchor)).toEqual(HINTS);
     expect(
-      shouldIncludeRankingPort(
-        step("match", "table.match_places", {
-          outputs: { matched: "table.data" },
-        }).data.spec,
-        "matched",
-        "reference_id",
-      ),
-    ).toBe(false);
-    expect(
-      shouldIncludeRankingPort(
-        step("other", "table.import", {
-          outputs: { matched: "table.data", alternatives: "table.data" },
-        }).data.spec,
-        "matched",
-        "reference_id",
-      ),
-    ).toBe(false);
-    expect(shouldIncludeRankingPort(undefined, "matched", "reference_id")).toBe(
-      false,
-    );
-    expect(shouldIncludeRankingPort(null, "matched", "reference_id")).toBe(
-      false,
-    );
+      tableReviewHints([MATCH], { ...anchor, itemsSourcePort: "other" }),
+    ).toBeUndefined();
+    const missing = step("match", "external", {
+      outputs: { matched: "table.data" },
+      hints: { matched: HINTS },
+    });
+    expect(tableReviewHints([missing], anchor)?.candidate_port).toBeNull();
+    const undeclared = step("match", "table.match_places", {
+      outputs: { matched: "table.data", alternatives: "table.data" },
+    });
+    expect(tableReviewHints([undeclared], anchor)).toBeUndefined();
   });
 });
 
@@ -344,7 +406,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
-      keyColumn: "seat_id",
     });
     expect(plan.commands.map((command) => command.kind)).toEqual([
       "add_node",
@@ -371,14 +432,14 @@ describe("buildTableReviewInsertPlan", () => {
     expect(plan.companion).toBeNull();
   });
 
-  it("feeds the candidates port from a match_places alternatives output", () => {
+  it("feeds the candidates port from the declared output", () => {
     const matchAnchor = resolveTableReviewAnchor(
       { kind: "output", nodeId: "match", port: "matched" },
       [],
     );
     if (!matchAnchor) throw new Error("expected an anchor");
     const plan = buildTableReviewInsertPlan({
-      newNode: reviewNode("decide"),
+      newNode: reviewNode("decide", { key_column: "reference_id" }),
       anchor: matchAnchor,
       artifact: ARTIFACT,
       nodes: [MATCH],
@@ -387,7 +448,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
-      keyColumn: "reference_id",
     });
     const ports = plan.commands
       .filter((command) => command.kind === "add_edge")
@@ -396,7 +456,7 @@ describe("buildTableReviewInsertPlan", () => {
     const candidates = plan.commands[2];
     expect(addEdgeCommand(candidates)).toMatchObject({
       from_node: "match",
-      from_port: "alternatives",
+      from_port: "proposals",
       to_node: "decide",
       to_port: "candidates",
     });
@@ -409,7 +469,7 @@ describe("buildTableReviewInsertPlan", () => {
     );
     if (!matchAnchor) throw new Error("expected an anchor");
     const plan = buildTableReviewInsertPlan({
-      newNode: reviewNode("decide"),
+      newNode: reviewNode("decide", { key_column: "seat_id" }),
       anchor: matchAnchor,
       artifact: ARTIFACT,
       nodes: [MATCH],
@@ -418,7 +478,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
-      keyColumn: "seat_id",
     });
     const ports = plan.commands
       .filter((command) => command.kind === "add_edge")
@@ -442,7 +501,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
-      keyColumn: undefined,
     });
     expect(plan.commands.map((command) => command.kind)).toEqual([
       "add_node",
@@ -471,7 +529,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: openMap,
-      keyColumn: undefined,
     });
     expect(plan.companion).toEqual(openMap);
   });
@@ -487,7 +544,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: { artifact_types: TYPES },
       openMapPaneInStage: null,
-      keyColumn: undefined,
     });
     expect(plan.companion).toEqual<PaneSource>({
       kind: "output",
@@ -514,7 +570,6 @@ describe("buildTableReviewInsertPlan", () => {
       viewerEdges: [],
       registry: null,
       openMapPaneInStage: null,
-      keyColumn: undefined,
       createId,
     });
     expect(plan.commands[1]).toMatchObject({

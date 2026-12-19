@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, NodeRegistry, SavedGraphNode } from "@/lib/api";
 
-import { nodeSpecFixture } from "../../test-fixtures";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { renderHook } from "../../test/renderHook";
 import type { WorkbenchToastManager } from "../notices/NoticeHost";
 import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "./stage-sources";
@@ -20,14 +21,14 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const api = vi.hoisted(() => ({
   getArtifactTableSchema: vi.fn(),
   getArtifactTablePage: vi.fn(),
+  getInstanceResult: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
-    getArtifactTableSchema: api.getArtifactTableSchema,
-    getArtifactTablePage: api.getArtifactTablePage,
+    ...api,
   };
 });
 
@@ -173,6 +174,14 @@ describe("useStartTableReview", () => {
     await flush();
 
     expect(rendered.result.current.starting).toBe(false);
+    expect(api.getArtifactTablePage).toHaveBeenCalledWith(
+      "ws",
+      "art-1",
+      0,
+      64,
+      ["seat_id", "name"],
+      255,
+    );
     // One start only: the second click was swallowed by the in-flight lock.
     expect(harness.newStepBeside).toHaveBeenCalledTimes(1);
     expect(harness.newStepBeside).toHaveBeenCalledWith(
@@ -201,6 +210,84 @@ describe("useStartTableReview", () => {
       kind: "card",
       cardId: "card-map",
     });
+  });
+
+  it("reads ordinal hints independently on the two paired outputs", async () => {
+    const harness = makeHarness();
+    const port = (name: string) =>
+      artifactPortFixture({
+        name,
+        direction: "output",
+        artifact_type: { id: "table.data", schema_version: 1 },
+      });
+    const spec = nodeSpecFixture({
+      operator_id: "external.producer",
+      outputs: [
+        {
+          ...port("table"),
+          review: {
+            key_column: "seat_id",
+            candidate_port: "proposals",
+            ignored_item_columns: [],
+            ignored_candidate_columns: [],
+          },
+        },
+        port("proposals"),
+      ],
+    });
+    const ordinal = (id: string) => ({
+      id,
+      title: id,
+      value_type: "integer",
+      identity_hint: "ordinal",
+    });
+    api.getArtifactTableSchema
+      .mockResolvedValueOnce({
+        ...SCHEMA,
+        columns: [...SCHEMA.columns, ordinal("order")],
+      })
+      .mockResolvedValueOnce({ columns: [ordinal("position")] });
+    api.getArtifactTablePage.mockResolvedValue(PAGE);
+    api.getInstanceResult.mockResolvedValue({
+      outputs: { proposals: { ...ARTIFACT, artifact_id: "candidates" } },
+    });
+    const rendered = await renderHook(
+      (props: UseStartTableReviewInput) => useStartTableReview(props),
+      harness.props({
+        nodes: [
+          {
+            id: "table",
+            position: { x: 0, y: 0 },
+            data: createWorkflowNodeData(spec),
+          },
+        ],
+      }),
+    );
+    await React.act(async () =>
+      rendered.result.current.startTableReview(OUTPUT_SOURCE, ARTIFACT),
+    );
+    expect(api.getArtifactTableSchema).toHaveBeenLastCalledWith(
+      "ws",
+      "candidates",
+    );
+    expect(harness.applyAuthoringCommands).toHaveBeenCalledWith([
+      expect.objectContaining({
+        node: expect.objectContaining({
+          config: expect.objectContaining({
+            key_column: "seat_id",
+            ignored_item_columns: ["order"],
+            ignored_candidate_columns: ["position"],
+          }),
+        }),
+      }),
+      expect.objectContaining({ kind: "add_edge" }),
+      expect.objectContaining({
+        edge: expect.objectContaining({
+          from_port: "proposals",
+          to_port: "candidates",
+        }),
+      }),
+    ]);
   });
 
   it("still inserts the step when the schema lookup fails", async () => {
