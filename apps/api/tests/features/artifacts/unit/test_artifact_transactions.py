@@ -17,7 +17,7 @@ from typing import Self, override
 from uuid import UUID
 
 import pytest
-from grafy_api.agents.tool_arguments import ContentAddressedArguments
+from grafy_api.features.agents.tool_arguments import ContentAddressedArguments
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.contracts import ReleasedObject
@@ -392,7 +392,9 @@ async def test_racing_agent_arguments_are_one_artifact(
     units: GuardedUnitOfWork,
 ) -> None:
     arguments = ContentAddressedArguments(
-        registry=build_builtin_registry(), unit_of_work_factory=lambda: units
+        store_argument=store_tool_argument,
+        registry=build_builtin_registry(),
+        unit_of_work_factory=lambda: units,
     )
 
     refs = await asyncio.gather(

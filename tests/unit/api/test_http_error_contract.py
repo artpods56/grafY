@@ -12,8 +12,8 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.testclient import TestClient
-from grafy_api.agents.turns import AgentTurnConflictError
 from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.features.agents.errors import AgentTurnConflictError
 from grafy_api.features.artifacts.http import image_response
 from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, BrowserAbuseKeys

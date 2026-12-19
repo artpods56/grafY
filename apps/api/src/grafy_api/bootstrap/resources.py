@@ -19,11 +19,11 @@ if TYPE_CHECKING:
     from grafy_core.application.projects import ProjectService
     from grafy_persistence.database import Database
 
-    from grafy_api.agents.conversations import AgentConversationService
-    from grafy_api.agents.keys import AgentKeyService
-    from grafy_api.agents.models import AgentModelResolver
-    from grafy_api.agents.turns import AgentService
     from grafy_api.bootstrap.workbench import WorkbenchComponents
+    from grafy_api.features.agents.conversations import AgentConversationService
+    from grafy_api.features.agents.keys import AgentKeyService
+    from grafy_api.features.agents.model_resolution import AgentModelResolver
+    from grafy_api.features.agents.service import AgentService
     from grafy_api.features.credentials.service import CredentialService
     from grafy_api.features.feedback.service import FeedbackService
     from grafy_api.features.node_fields.service import NodeFieldOptionsService

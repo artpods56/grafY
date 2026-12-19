@@ -32,6 +32,7 @@ from grafy_core.ports.transactions import TransactionPort
 
 if TYPE_CHECKING:
     from grafy_core.ports.agent_conversations import AgentConversationRepositoryPort
+    from grafy_core.ports.agent_keys import AgentKeyRepositoryPort
     from grafy_core.ports.collaboration import CollaborationRepositoryPort
     from grafy_core.ports.projects import ProjectRepositoryPort
 
@@ -99,7 +100,10 @@ class AgentTurnUnitOfWorkPort(TransactionPort, Protocol):
 
     Admission is one transaction because a turn and its user message are one fact: a
     receipt with no message, or a message with no receipt, is a send that cannot be
-    answered idempotently.
+    answered idempotently. The Agent's own sealed key is read inside that same transaction,
+    while the conversation row is locked, which is why ``agent_keys`` is named here: a
+    resolution that opened a second unit of work would hold a second connection under the
+    lock and read the key from another snapshot than the one the turn was admitted on.
     """
 
     @property
@@ -113,6 +117,9 @@ class AgentTurnUnitOfWorkPort(TransactionPort, Protocol):
 
     @property
     def agent_turns(self) -> AgentTurnRepositoryPort: ...
+
+    @property
+    def agent_keys(self) -> "AgentKeyRepositoryPort": ...
 
 
 __all__ = [

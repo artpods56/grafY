@@ -4,18 +4,16 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from grafy_api.agents.conversations import AgentConversationForkRangeError
-from grafy_api.agents.keys import (
+from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.features.agents.conversations import AgentConversationForkRangeError
+from grafy_api.features.agents.errors import (
     AgentKeyConfigurationError,
     AgentKeyDeclarationError,
     AgentKeyValueError,
-)
-from grafy_api.agents.turns import (
     AgentTurnConflictError,
     AgentTurnRequestError,
     AgentTurnStoppingError,
 )
-from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.features.credentials.errors import (
     CredentialChangedError,
     CredentialRateLimitError,

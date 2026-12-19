@@ -27,10 +27,10 @@ than a call to the hub from inside the runtime:
 
 import logging
 
-from grafy_api.agents.publishing import (
-    AgentConversationNotice,
-    AgentTextPartial,
-)
+from grafy_core.domain.agent_conversations import AgentConversationTurnOutcome
+from grafy_core.domain.agent_turns import AgentTurn
+
+from grafy_api.features.agents.events import AgentConversationNotice, AgentTextPartial
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     AGENT_DELTA_MAX_TEXT_CHARS,
@@ -41,8 +41,6 @@ from grafy_api.realtime.protocol import (
     AgentTurnStartedMessage,
     AgentTurnSummary,
 )
-from grafy_core.domain.agent_conversations import AgentConversationTurnOutcome
-from grafy_core.domain.agent_turns import AgentTurn
 
 logger = logging.getLogger(__name__)
 

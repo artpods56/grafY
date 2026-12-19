@@ -3,6 +3,7 @@ from starlette.routing import Route
 
 from grafy_api.adapters.mcp import MCP_PATH, McpEndpoint, build_mcp_server
 from grafy_api.features.admin.router import router as admin_router
+from grafy_api.features.agents.router import router as agents_router
 from grafy_api.features.artifacts.images.router import router as images_router
 from grafy_api.features.artifacts.pdfs.router import router as pdfs_router
 from grafy_api.features.artifacts.router import router as artifacts_router
@@ -29,7 +30,6 @@ from grafy_api.features.uploads.router import router as uploads_router
 from grafy_api.features.view_sessions.router import router as view_sessions_router
 from grafy_api.features.workspaces.router import me_router
 from grafy_api.features.workspaces.router import router as workspaces_router
-from grafy_api.v1.routes.agents.views import router as agents_router
 
 
 def build_mcp_endpoint() -> McpEndpoint:

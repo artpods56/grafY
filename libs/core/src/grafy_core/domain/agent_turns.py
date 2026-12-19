@@ -18,7 +18,7 @@ survives it, and it exists because three promises cannot be kept from memory:
   reader of one turn's history can tell which model wrote the answer.
 
 The key material is deliberately absent: `model_source` and `model_name` say *which* model,
-never how to dial it. A credential belongs to the key owner (`grafy_api.agents.keys`) and
+never how to dial it. A credential belongs to the key owner (`grafy_api.features.agents.keys`) and
 to the clients a live turn holds open, and it appears in no row, event, error or log line
 this record can reach.
 

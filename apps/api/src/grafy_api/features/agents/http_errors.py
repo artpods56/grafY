@@ -1,21 +1,20 @@
 """HTTP translations owned by the agents feature."""
 
 from fastapi import FastAPI
+from grafy_core.ports.agent_turns import AgentTurnBusyError
 
-from grafy_api.agents.conversations import AgentConversationForkRangeError
-from grafy_api.agents.keys import (
+from grafy_api.ports.agent_model import AgentModelConfigurationError
+from grafy_api.shared.http_errors import register_http_error_handler
+
+from .conversations import AgentConversationForkRangeError
+from .errors import (
     AgentKeyConfigurationError,
     AgentKeyDeclarationError,
     AgentKeyValueError,
-)
-from grafy_api.ports.agent_model import AgentModelConfigurationError
-from grafy_api.agents.turns import (
     AgentTurnConflictError,
     AgentTurnRequestError,
     AgentTurnStoppingError,
 )
-from grafy_api.shared.http_errors import register_http_error_handler
-from grafy_core.ports.agent_turns import AgentTurnBusyError
 
 
 def _agent_conflict(detail: str, *, code: str, **extra: object) -> dict[str, object]:

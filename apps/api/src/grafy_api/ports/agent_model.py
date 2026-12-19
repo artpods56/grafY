@@ -8,14 +8,17 @@ and carries the egress policy beside the endpoint so dialing cannot discard that
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
-
-from pydantic import SecretStr
-from pydantic_ai.models import Model
 
 from grafy_core.domain.graph_documents import GraphAgent
 from grafy_core.egress import EgressPolicy
+from pydantic import SecretStr
+from pydantic_ai.models import Model
+
+if TYPE_CHECKING:
+    from grafy_core.ports.agent_keys import AgentKeyRepositoryPort
+    from grafy_core.ports.collaboration import CollaborationRepositoryPort
 
 AgentModelSource = Literal["deployment", "agent"]
 """Whether the endpoint and key came from the deployment or from the Agent itself."""
@@ -23,6 +26,23 @@ AgentModelSource = Literal["deployment", "agent"]
 
 class AgentModelConfigurationError(RuntimeError):
     """No model can be dialed for this Agent as it and the deployment are configured."""
+
+
+class AgentKeyReadScope(Protocol):
+    """The open unit of work a resolution reads an Agent's sealed key through.
+
+    Resolution never opens a transaction of its own. A turn resolves its model while
+    admission holds the conversation row, and a second unit of work there would be a second
+    connection waiting under that lock and a key read from another snapshot than the one
+    the turn was admitted on. So the caller lends the transaction it already has, and only
+    these two reads of it.
+    """
+
+    @property
+    def collaboration(self) -> "CollaborationRepositoryPort": ...
+
+    @property
+    def agent_keys(self) -> "AgentKeyRepositoryPort": ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,12 +80,14 @@ class AgentModelReader(Protocol):
 
     A turn resolves one Agent's model to run one turn on it. Naming just `resolve` here is
     what keeps a running conversation from being able to ask the same object what a
-    configuration surface would answer, or to reach the key owner behind it.
+    configuration surface would answer, or to reach the key owner behind it. `uow` is the
+    caller's open transaction, borrowed for the key read and never committed here.
     """
 
     async def resolve(
         self,
         *,
+        uow: AgentKeyReadScope,
         workspace_id: UUID,
         project_id: UUID,
         graph_id: str,
@@ -74,6 +96,7 @@ class AgentModelReader(Protocol):
 
 
 __all__ = [
+    "AgentKeyReadScope",
     "AgentModelConfigurationError",
     "AgentModelReader",
     "AgentModelSource",

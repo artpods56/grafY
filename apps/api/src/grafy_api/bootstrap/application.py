@@ -34,16 +34,18 @@ from grafy_workbench.implementation_identity import RegistryImplementationDigest
 from grafy_api.adapters.agent_model import resolved_agent_model_turn_model
 from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.agents.conversations import AgentConversationService
-from grafy_api.agents.keys import AgentKeyService
-from grafy_api.agents.models import AgentModelResolver
-from grafy_api.agents.project_tools import ProjectContextReader, build_toolbox_factory
-from grafy_api.agents.turns import AgentService
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.bootstrap.resources import AppResources
 from grafy_api.bootstrap.single_owner import ApiOwnerLease
 from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_api.bootstrap.workbench import ComputationLimits, build_workbench_components
+from grafy_api.features.agents.conversations import AgentConversationService
+from grafy_api.features.agents.keys import AgentKeyService
+from grafy_api.features.agents.model_resolution import AgentModelResolver
+from grafy_api.features.agents.project_context import ProjectContextReader
+from grafy_api.features.agents.project_tools import build_toolbox_factory
+from grafy_api.features.agents.service import AgentService
+from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.feedback.service import FeedbackService
@@ -320,6 +322,7 @@ async def build_app_resources(
         models=agent_models,
         publisher=ProjectAgentEvents(hub=project_room_hub),
         toolbox_factory=build_toolbox_factory(
+            store_argument=store_tool_argument,
             registry=registry,
             runs=runs,
             unit_of_work_factory=new_unit_of_work,

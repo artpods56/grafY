@@ -12,9 +12,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete
-
-from grafy_api.agents.conversations import AgentConversationService
+from grafy_api.features.agents.conversations import AgentConversationService
 from grafy_core.domain.agent_conversations import (
     AgentConversation,
     AgentConversationTurnOutcome,
@@ -30,6 +28,7 @@ from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_testkit.persistence.database import WORKSPACE_ONE, WORKSPACE_TWO
 from grafy_testkit.persistence.database import database as _base_database_fixture
+from sqlalchemy import delete
 
 base_database = _base_database_fixture
 
