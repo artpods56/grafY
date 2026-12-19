@@ -509,7 +509,12 @@ class FilterTiffJevNode(
             ),
             scores=Table(
                 columns=[
-                    TableColumn(id=key, title=title, value_type=value_type)
+                    TableColumn(
+                        id=key,
+                        title=title,
+                        value_type=value_type,
+                        identity_hint="ordinal" if key == "region_index" else None,
+                    )
                     for key, title, value_type in _SCORE_COLUMNS
                 ],
                 rows=rows,

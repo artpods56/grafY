@@ -23,10 +23,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
+from fastapi import FastAPI
 from pydantic import SecretStr
 import pytest
 
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
+from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphEdge,
@@ -34,7 +36,7 @@ from grafy_core.domain.graph_documents import (
     GraphPoint,
 )
 from grafy_core.plugins import PluginRegistry
-from grafy_workbench import BUILTIN_FAMILIES
+from grafy_workbench.catalog import BUILTIN_FAMILIES
 from grafy_persistence.database import create_database
 from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -57,11 +59,11 @@ from grafy_api.v1.routes.node_secrets.models import (
 
 from tests.integration.node_secrets.test_node_secrets import (
     SECRET_TEST_PLUGIN,
-    _create_credential,
-    _encryption_key,
-    _secret_document,
-    _secret_project,
-    _secret_service,
+    create_credential,
+    encryption_key,
+    secret_document,
+    secret_project,
+    secret_service,
 )
 from tests.integration.runs.support import Room, install_gated_run_service
 from tests.support.clients import GrafyApi
@@ -128,7 +130,7 @@ class Stage:
             "llm",
             "api_key",
             SharedCredentialBindingRequest(
-                mode="credential" if credential_id is not None else "none",
+                mode=SharedCredentialBindingMode.CREDENTIAL if credential_id is not None else "none",
                 credential_id=credential_id,
                 expected_head_sequence=0,
             ),
@@ -159,11 +161,11 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
         async with database.engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
         await seed_shared_workspace(database)
-        project_id = await _secret_project(database, document=_secret_document())
-        return project_id, await _create_credential(database, registry, PLAINTEXT)
+        project_id = await secret_project(database, document=secret_document())
+        return project_id, await create_credential(database, registry, PLAINTEXT)
 
     project_id, credential_id = asyncio.run(prepare())
-    service = _secret_service(database, registry, key=_encryption_key())
+    service = secret_service(database, registry, key=encryption_key())
     components = build_workbench_components(
         plugin_registry=registry,
         workspace=tmp_path / "announce-workbench",
@@ -185,9 +187,10 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
                 database_url=SecretStr(database_url),
             )
         ),
-        credential_encryption_key=_encryption_key(),
+        credential_encryption_key=encryption_key(),
     )
     with client_with_overrides(settings=settings, overrides=overrides) as client:
+        assert isinstance(client.app, FastAPI)
         try:
             yield Stage(
                 api=GrafyApi(client),
@@ -366,8 +369,8 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
         async with database.engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
         await seed_shared_workspace(database)
-        project_id = await _secret_project(database, document=_llm_document())
-        credential_id = await _create_credential(
+        project_id = await secret_project(database, document=_llm_document())
+        credential_id = await create_credential(
             database,
             registry,
             PLAINTEXT,
@@ -377,7 +380,7 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
         return project_id, credential_id
 
     project_id, credential_id = asyncio.run(prepare())
-    service = _secret_service(database, registry)
+    service = secret_service(database, registry)
     components = build_workbench_components(
         plugin_registry=registry,
         workspace=tmp_path / "room-workbench",
@@ -392,7 +395,7 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
                 database_url=SecretStr(database_url),
             )
         ),
-        credential_encryption_key=_encryption_key(),
+        credential_encryption_key=encryption_key(),
     )
     with client_with_overrides(
         settings=settings,
@@ -402,6 +405,7 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
             websocket_browser_actor: browser_actor_override,
         },
     ) as client:
+        assert isinstance(client.app, FastAPI)
         resources = get_resources(client.app)
         # The app serves this component graph, so build its facts from the same registry.
         resources.workbench = components
@@ -441,6 +445,7 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
         assert head.collaboration_sequence == 0
 
         configured = stage.bind(stage.credential_id)
+        assert stage.room is not None
         applied = stage.room.until("instances.changed", limit=6, timeout=5)
         assert [item["node_id"] for item in applied["changed"]] == ["extract"]
 

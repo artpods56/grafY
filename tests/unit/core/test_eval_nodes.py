@@ -51,7 +51,7 @@ from grafy_core.runtime.persistence import (
 from grafy_core.service_contracts import BoundServiceProvider, ServiceContractKey
 from grafy_core.table_contracts import Table, TableColumn, TableValueType
 from grafy_storage.adapters.local import LocalFileObjectStore
-from grafy_workbench import build_builtin_registry
+from grafy_workbench.catalog import build_builtin_registry
 from grafy_workbench.eval.metrics import aggregate_eval_results, compare_eval_summaries
 from grafy_workbench.eval.nodes import (
     AggregateEvalConfig,

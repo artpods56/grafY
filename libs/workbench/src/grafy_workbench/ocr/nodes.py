@@ -14,11 +14,11 @@ from grafy_core.nodes import (
 from grafy_core.table_contracts import Table
 from pydantic import Field
 
-import grafy_workbench.table.plugin as _table_plugin
+import grafy_workbench.table.declaration as _table_declaration
 import grafy_workbench.text.nodes as _text_nodes
 from grafy_workbench.ocr.declaration import OCR
 
-_ = (_table_plugin.__name__, _text_nodes.__name__)
+_ = (_table_declaration.__name__, _text_nodes.__name__)
 # Image regions are owned by the image plugin; note the type so this output
 # derives without importing that plugin from a builtin family.
 note_declaration(ImageRegionSet, IMAGE_REGIONS.key)

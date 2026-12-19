@@ -8102,6 +8102,16 @@
               }
             ]
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableReviewHints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "service_contracts": {
             "items": {
               "$ref": "#/components/schemas/ServiceContractKeyResponse"
@@ -11199,6 +11209,16 @@
             "title": "Id",
             "type": "string"
           },
+          "identity_hint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableIdentityHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -11233,6 +11253,15 @@
         ],
         "title": "TableExactMatchGroup",
         "type": "object"
+      },
+      "TableIdentityHint": {
+        "enum": [
+          "natural_key",
+          "content_hash",
+          "ordinal",
+          "run_metadata"
+        ],
+        "type": "string"
       },
       "TablePageResponse": {
         "properties": {
@@ -11436,6 +11465,69 @@
           }
         },
         "title": "TableQueryRequest",
+        "type": "object"
+      },
+      "TableReviewHints": {
+        "description": "Defaults for authoring a Review from this output. No execution semantics.",
+        "properties": {
+          "candidate_id_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id Column"
+          },
+          "candidate_key_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Key Column"
+          },
+          "candidate_port": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Port"
+          },
+          "ignored_candidate_columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Candidate Columns",
+            "type": "array"
+          },
+          "ignored_item_columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Item Columns",
+            "type": "array"
+          },
+          "key_column": {
+            "title": "Key Column",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_column"
+        ],
+        "title": "TableReviewHints",
         "type": "object"
       },
       "TableRowTextArtifact": {

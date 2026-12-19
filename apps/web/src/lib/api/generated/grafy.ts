@@ -5286,6 +5286,7 @@ export interface components {
             /** Requires Input */
             readonly requires_input?: string | null;
             readonly requires_service_feature?: components["schemas"]["RequiresServiceFeatureResponse"] | null;
+            readonly review?: components["schemas"]["TableReviewHints"] | null;
             /** Service Contracts */
             readonly service_contracts?: readonly components["schemas"]["ServiceContractKeyResponse"][];
             /** Service Features */
@@ -6507,6 +6508,7 @@ export interface components {
         readonly TableColumnResponse: {
             /** Id */
             readonly id: string;
+            readonly identity_hint?: components["schemas"]["TableIdentityHint"] | null;
             /** Title */
             readonly title: string;
             readonly value_type: components["schemas"]["TableValueType"];
@@ -6516,6 +6518,8 @@ export interface components {
             /** Rows */
             readonly rows: readonly components["schemas"]["ArtifactExactMatchRow"][];
         };
+        /** @enum {string} */
+        readonly TableIdentityHint: "natural_key" | "content_hash" | "ordinal" | "run_metadata";
         /** TablePageResponse */
         readonly TablePageResponse: {
             /** Column Limit */
@@ -6585,6 +6589,30 @@ export interface components {
             readonly offset: number;
             /** Value Filters */
             readonly value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
+        };
+        /**
+         * TableReviewHints
+         * @description Defaults for authoring a Review from this output. No execution semantics.
+         */
+        readonly TableReviewHints: {
+            /** Candidate Id Column */
+            readonly candidate_id_column?: string | null;
+            /** Candidate Key Column */
+            readonly candidate_key_column?: string | null;
+            /** Candidate Port */
+            readonly candidate_port?: string | null;
+            /**
+             * Ignored Candidate Columns
+             * @default []
+             */
+            readonly ignored_candidate_columns: readonly string[];
+            /**
+             * Ignored Item Columns
+             * @default []
+             */
+            readonly ignored_item_columns: readonly string[];
+            /** Key Column */
+            readonly key_column: string;
         };
         /** TableRowTextArtifact */
         readonly TableRowTextArtifact: {

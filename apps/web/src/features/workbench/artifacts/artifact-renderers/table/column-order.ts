@@ -23,6 +23,8 @@
  * id rather than carrying it along.
  */
 
+import type { TableIdentityHint } from "@/lib/api";
+
 import {
   DEFAULT_VISIBLE_COLUMN_COUNT,
   MAX_VISIBLE_COLUMN_COUNT,
@@ -36,6 +38,7 @@ export interface TableColumnMeta {
   readonly id: string;
   readonly title?: string | null;
   readonly value_type?: string;
+  readonly identity_hint?: TableIdentityHint;
 }
 
 /** Every column id of the schema exactly once, in display order. */

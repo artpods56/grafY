@@ -36,6 +36,7 @@ def test_config_input_ports_are_listed_beside_the_inputs() -> None:
             "service_features": [],
             "requires_service_feature": None,
             "requires_input": None,
+            "review": None,
             "exclusive_group": None,
             "shape": "one",
             "accepted_shapes": ["one"],

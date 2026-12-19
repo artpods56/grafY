@@ -51,12 +51,18 @@ class TableValueType(StrEnum):
     MIXED = "mixed"
 
 
+type TableIdentityHint = Literal[
+    "natural_key", "content_hash", "ordinal", "run_metadata"
+]
+
+
 class TableColumn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: StrictStr = Field(min_length=1, max_length=255)
     title: StrictStr = Field(max_length=1_024)
     value_type: TableValueType = TableValueType.UNKNOWN
+    identity_hint: TableIdentityHint | None = None
 
     @model_validator(mode="after")
     def validate_id(self) -> Self:
@@ -254,6 +260,7 @@ __all__ = [
     "TableChunk",
     "TableChunkDescriptor",
     "TableColumn",
+    "TableIdentityHint",
     "TableColumnLookupError",
     "TableManifest",
     "TablePage",

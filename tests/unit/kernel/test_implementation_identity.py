@@ -564,3 +564,32 @@ def test_real_registry_digests_across_families() -> None:
     ) != digests.implementation_digest(
         make_node("b", operator_id=other_key[0], operator_version=other_key[1])
     )
+
+
+def test_review_changes_only_invalidate_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from grafy_workbench.catalog import build_builtin_registry
+
+    modules = {
+        node.node_class.__module__
+        for node in build_builtin_registry().nodes
+        if node.node_class.__module__.startswith("grafy_workbench.")
+    }
+    review = "grafy_workbench.table.decisions"
+    assert review in modules
+    # Exercise the real package initializers and imports on a disposable copy.
+    root = tmp_path / "grafy_workbench"
+    shutil.copytree(REPO_ROOT / "libs/workbench/src/grafy_workbench", root)
+    def family_root(_: str) -> Path:
+        return root
+
+    monkeypatch.setattr(
+        "grafy_core.kernel.implementation_identity._family_root", family_root
+    )
+    before = {name: import_closure_digest(name) for name in modules}
+    with (root / "table/decisions.py").open("a") as source:
+        source.write("\n# Review changed\n")
+    assert {
+        name for name in modules if import_closure_digest(name) != before[name]
+    } == {review}

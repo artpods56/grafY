@@ -14,7 +14,7 @@ from grafy_workbench.image import IMAGES
 from grafy_workbench.ocr import OCR
 from grafy_workbench.schema import SCHEMAS
 from grafy_workbench.sequence import SEQUENCES
-from grafy_workbench.table import TABLES
+from grafy_workbench.table.plugin import TABLES
 from grafy_workbench.text import TEXT
 from grafy_workbench.value import VALUE
 

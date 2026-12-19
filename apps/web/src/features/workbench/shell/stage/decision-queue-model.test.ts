@@ -27,6 +27,7 @@ import {
   findSafeKeyColumn,
   lookupCell,
   parseDecisionQueueConfig,
+  parseTablePayload,
   resolveColumnId,
   suggestDecisionColumns,
   type DecisionQueueConfig,
@@ -97,6 +98,23 @@ function artifact(id: string): ArtifactRef {
     content_hash: null,
   };
 }
+
+describe("parseTablePayload", () => {
+  it("preserves producer identity hints when reading raw artifacts", () => {
+    const columns = [
+      "natural_key",
+      "content_hash",
+      "ordinal",
+      "run_metadata",
+    ].map((identity_hint) => ({
+      id: identity_hint,
+      title: identity_hint,
+      value_type: "text",
+      identity_hint,
+    }));
+    expect(parseTablePayload({ columns, rows: [] })?.columns).toEqual(columns);
+  });
+});
 
 describe("parseDecisionQueueConfig", () => {
   it("reads the node's snake_case fields and defaults the rest", () => {

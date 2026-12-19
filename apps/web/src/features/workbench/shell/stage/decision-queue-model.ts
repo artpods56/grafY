@@ -5,7 +5,12 @@
  * DOM, and no fetch. The session hook loads artifacts and runs the edits.
  */
 
-import type { ArtifactRef, SavedGraphEdge, SavedGraphNode } from "@/lib/api";
+import type {
+  ArtifactRef,
+  SavedGraphEdge,
+  SavedGraphNode,
+  TableIdentityHint,
+} from "@/lib/api";
 
 import { createUuid } from "../../authoring/uuid";
 import type { GraphCommand } from "../../authoring/graph-document";
@@ -47,6 +52,7 @@ export interface TablePayloadColumn {
   readonly id: string;
   readonly title: string;
   readonly value_type: string;
+  readonly identity_hint?: TableIdentityHint;
 }
 
 /** A `table.data@1` document: column metadata plus one object per row. */
@@ -265,6 +271,13 @@ export function parseTablePayload(payload: unknown): TablePayload | null {
       id: raw.id,
       title: raw.title,
       value_type: typeof raw.value_type === "string" ? raw.value_type : "text",
+      identity_hint:
+        raw.identity_hint === "natural_key" ||
+        raw.identity_hint === "content_hash" ||
+        raw.identity_hint === "ordinal" ||
+        raw.identity_hint === "run_metadata"
+          ? raw.identity_hint
+          : null,
     });
   }
   const rows: Record<string, unknown>[] = [];

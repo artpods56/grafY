@@ -17,6 +17,7 @@ from grafy_core.nodes import (
     OutputPortSpec,
     PortShape,
     ServiceContractKey,
+    TableReviewHints,
 )
 from grafy_core.plugins import NodeRegistration, NodeSecretInput
 from grafy_core.service_contracts import ServiceContract
@@ -255,6 +256,7 @@ class PortResponse(ApiResponse):
     )
     requires_service_feature: RequiresServiceFeatureResponse | None = None
     requires_input: str | None = None
+    review: TableReviewHints | None = None
     exclusive_group: str | None = None
     shape: PortShape
     accepted_shapes: list[PortShape]
@@ -434,6 +436,7 @@ class PortResponse(ApiResponse):
                 else None
             ),
             requires_input=port.requires_input,
+            review=port.review,
             shape=port.shape,
             accepted_shapes=[port.shape],
             instance_plugs=False,

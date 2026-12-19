@@ -25,7 +25,12 @@ from grafy_plugin_map_toponyms.tiff_recognition import TiffRecognizedText
 _ = _table_plugin.__name__
 
 _COLUMNS = [
-    TableColumn(id="region", title="Region", value_type=TableValueType.INTEGER),
+    TableColumn(
+        id="region",
+        title="Region",
+        identity_hint="ordinal",
+        value_type=TableValueType.INTEGER,
+    ),
     TableColumn(id="text", title="Text", value_type=TableValueType.TEXT),
     TableColumn(id="confidence", title="Confidence", value_type=TableValueType.NUMBER),
     TableColumn(id="recognizer", title="Recognizer", value_type=TableValueType.TEXT),
@@ -184,7 +189,5 @@ class GeoreferencePlacesNode(
                 item_kind="region",
                 pairs=tuple(region_pairs),
             )
-        context.record_lineage(
-            "places", output_kind="row", mappings=[lineage_mapping]
-        )
+        context.record_lineage("places", output_kind="row", mappings=[lineage_mapping])
         return GeoreferencePlacesOutput(places=Table(columns=_COLUMNS, rows=rows))

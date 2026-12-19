@@ -1,4 +1,3 @@
-from grafy_workbench.table.plugin import TABLES
-
+from grafy_workbench.table.declaration import TABLES
 
 __all__ = ["TABLES"]

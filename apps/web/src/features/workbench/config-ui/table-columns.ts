@@ -1,4 +1,4 @@
-import type { NodeSpec, SavedGraphOrigin } from "@/lib/api";
+import type { NodeSpec, SavedGraphOrigin, TableIdentityHint } from "@/lib/api";
 
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { schemaFields, type SchemaField } from "./config-schema";
@@ -14,6 +14,7 @@ export interface PortTableColumn {
   readonly id: string;
   readonly title: string;
   readonly value_type: string;
+  readonly identity_hint?: TableIdentityHint;
 }
 
 /** What feeds one input port: an edge, a Library drop, or nothing yet. */
