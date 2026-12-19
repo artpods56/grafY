@@ -24,5 +24,5 @@ the scan. Artifacts a past run produced stay in the Library and download
 normally; opening one as a map does not work, because its stored tile pyramid is
 no longer read.
 
-Run `uv run pytest tests/unit/plugins/test_gis_plugin.py` to check the GIS
+Run `uv run pytest -c pytest.ini plugins/gis/tests/unit/test_gis_plugin.py` to check the GIS
 artifact and node contracts.

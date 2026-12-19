@@ -10,7 +10,7 @@
   [ADR 0014 — command batches as validated steps](../adr/0014-apply-graph-command-batches-as-validated-steps.md),
   [ADR 0020 — Projects hold Graphs, results belong to nodes](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md),
   [authentication and workspace tenancy](authentication-and-workspace-tenancy.md),
-  [Runs ownership](../../apps/api/src/grafy_api/runs/README.md),
+  [`features/runs/README.md`](../../apps/api/src/grafy_api/features/runs/README.md),
   [product vocabulary](../../CONTEXT.md),
   [web conventions](../../apps/web/AGENTS.md)
 
@@ -37,7 +37,7 @@ What the old text still got right is rewritten in place below (transport discipl
 presence rules, backpressure, revocation, failure behavior, the single-owner
 constraint). What is gone is listed under [Gone](#gone). How a Run is scheduled,
 fingerprinted and stored is not repeated here —
-[apps/api/src/grafy_api/runs/README.md](../../apps/api/src/grafy_api/runs/README.md)
+[`features/runs/README.md`](../../apps/api/src/grafy_api/features/runs/README.md)
 owns that.
 
 ## The shape of it
@@ -81,7 +81,7 @@ those words and adds:
 - **Project head** — the latest durable draft: the whole Project document plus
   `room_epoch`, `collaboration_sequence`, `checkpoint_sequence` and
   `checkpoint_revision`
-  ([`project_contracts.py:271`](../../apps/api/src/grafy_api/project_contracts.py)).
+  ([`features/projects/contracts.py`](../../apps/api/src/grafy_api/features/projects/contracts.py)).
 - **Project room session** — one live socket, with a server-assigned
   `project_room_session_id`. It is not an actor, an auth session, or an authorization
   boundary.
@@ -98,7 +98,7 @@ them; ADR 0020 changed none of them.
 
 The socket is
 `/v1/workspaces/{workspace_id}/projects/{project_id}/room`
-([`collaboration/views.py:138`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py),
+([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py),
 built by
 [`project-room-url.ts`](../../apps/web/src/features/workbench/collaboration/project-room-url.ts)).
 There is no graph id in the address: a participant is in the Project's room, and names a
@@ -109,7 +109,7 @@ public origin; then the handshake authorizes `join_project_room` and requires
 `view_project` on the resolved Workspace; then the head is read. A Project of another
 Workspace, or one with no head, is a `404` — the same answer as one that was never
 opened — and a disabled user is a `401`
-([`views.py:139-200`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py)).
 Capability names are the ones in
 [`domain/identity.py:34`](../../libs/core/src/grafy_core/domain/identity.py):
 `view_project`, `view_artifacts`, `view_runs`, `join_project_room`, `publish_presence`,
@@ -137,10 +137,10 @@ Graph they are looking at, while every participant of the Project shares one lis
 ([`realtime/protocol.py:84-101`](../../apps/api/src/grafy_api/realtime/protocol.py)).
 
 Deleting a Project closes its room with `4010 / project_deleted`
-([`projects/views.py:283`](../../apps/api/src/grafy_api/v1/routes/projects/views.py),
+([`features/projects/router.py`](../../apps/api/src/grafy_api/features/projects/router.py),
 [`hub.py:34`](../../apps/api/src/grafy_api/realtime/hub.py)); a membership change or
 revocation closes that user's rooms
-([`workspaces/views.py:204`](../../apps/api/src/grafy_api/v1/routes/workspaces/views.py)).
+([`features/workspaces/router.py`](../../apps/api/src/grafy_api/features/workspaces/router.py)).
 
 ## Sequence: two counters on one head
 
@@ -170,9 +170,9 @@ revision:
 | Submit a batch                                                                             | `room_epoch`, `observed_sequence`                                                                       | head conflict, if the epoch differs or the head has already passed what you read | [`application/collaboration.py:360-385`](../../libs/core/src/grafy_core/application/collaboration.py)                      |
 | Submit a batch containing `in_graph(replace_document)` or `in_graph(replace_presentation)` | the **exact** current sequence                                                                          | head conflict                                                                    | [`command_requires_exact_sequence`, `domain/collaboration.py:426`](../../libs/core/src/grafy_core/domain/collaboration.py) |
 | Checkpoint                                                                                 | exact `collaboration_sequence` and epoch                                                                | head conflict; already-checkpointed heads replay their revision                  | [`application/collaboration.py:419-470`](../../libs/core/src/grafy_core/application/collaboration.py)                      |
-| Set or clear a Workspace credential binding                                                          | exact `collaboration_sequence`                                                                          | `409` before secret storage is touched                                           | [`node_secrets.py`](../../apps/api/src/grafy_api/node_secrets.py)                                                  |
+| Set or clear a Workspace credential binding                                                          | exact `collaboration_sequence`                                                                          | `409` before secret storage is touched                                           | [`features/node_secrets/service.py`](../../apps/api/src/grafy_api/features/node_secrets/service.py)                                                  |
 | Delete or copy a Project                                                                   | exact `collaboration_sequence` and epoch when supplied; without them, an uncheckpointed head is refused | head conflict / uncheckpointed                                                   | [`application/collaboration.py:624-741,742-790`](../../libs/core/src/grafy_core/application/collaboration.py)              |
-| Start a Run                                                                                | nothing                                                                                                 | — a Run is planned against the live head document as it reads it                 | [`runs/service.py:174`](../../apps/api/src/grafy_api/runs/service.py)                                                      |
+| Start a Run                                                                                | nothing                                                                                                 | — a Run is planned against the live head document as it reads it                 | [`features/runs/service.py`](../../apps/api/src/grafy_api/features/runs/service.py)                                                      |
 
 **Why the number the canvas holds is not automatically the right one.** A batch is
 accepted against the _latest_ head, not against the sequence you stamped: ordinary
@@ -216,14 +216,14 @@ needs it) are one batch.
 
 **Ordering at join is deliberate.** The route registers the session with the hub, reads
 the head, writes `room.ready` straight to the socket, and only then activates it
-([`views.py:211-236`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py)).
 Between registration and activation the hub buffers the session's outbound queue, so a
 batch committed while the head was being read arrives _after_ the head it moved past,
 never instead of it.
 
 **One writer after activation.** Every frame a session receives goes through one sender
 task fed by one bounded queue of 64
-([`hub.py:27`](../../apps/api/src/grafy_api/realtime/hub.py)). That is what keeps
+([`realtime/sessions.py`](../../apps/api/src/grafy_api/realtime/sessions.py)). That is what keeps
 fanout, private receipts and heartbeats in one FIFO, and what makes a slow consumer
 bounded: a full queue closes the session with `4009 / slow_consumer` rather than
 buffering. Presence frames are dropped at a queue depth of 48 before that point.
@@ -252,7 +252,7 @@ reconnects and rehydrates.
 `realtime.graph_room_heartbeat_seconds` (default 15s) and, before it emits
 `room.heartbeat`, re-authorizes membership: revocation closes with `4004 /
 access_revoked`, a changed authorization version closes with `4003 / permissions_changed`
-([`views.py:365-425`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/presence.py`](../../apps/api/src/grafy_api/features/collaboration/presence.py)).
 It is a timer rather than a receive timeout because the ASGI receive is an anyio
 checkpoint, and a chatty client cannot starve the revalidation. This is also the safety
 net for a lost post-commit invalidation, which is why permission changes are handled by
@@ -277,7 +277,7 @@ reconnection stops until the user asks for it.
 the fresh `room.ready` lands. There is no "resolve an unknown command" round trip any
 more: resubmitting an already-committed batch is simply a retry, and the server replies
 with the original receipt marked `idempotent_replay`
-([`views.py:519-536`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/commands.py`](../../apps/api/src/grafy_api/features/collaboration/commands.py)).
 
 **Head replacement is monotone.** A snapshot from the same epoch can replace the
 current head at an equal or newer collaboration sequence. A different epoch must
@@ -312,7 +312,7 @@ receipt ([`application/collaboration.py:340-365`](../../libs/core/src/grafy_core
 submitter additionally gets `project.command.receipt`. A replay of an already-committed
 batch is answered with the private receipt alone and owes no fanout and no instance
 republish, because it moved no document
-([`_handle_command_submit`, `views.py:466-551`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/commands.py`](../../apps/api/src/grafy_api/features/collaboration/commands.py)).
 They may arrive in either order, so the client correlates by command id and mutates the
 confirmed document only from the ordered broadcast. An accepted frame whose sequence is
 not `head + 1` in the same epoch pauses sending and asks the driver for a full head
@@ -328,9 +328,9 @@ when the Project has no such Graph; adding a Graph with an id the Project alread
 registry: a batch that names an operator this build does not register is accepted, is
 fanned out, and stays accepted. That document fails later, at Run planning and at
 instance derivation, with the stable codes `unknown_operator` and `invalid_document`
-([`runs/views.py`](../../apps/api/src/grafy_api/v1/routes/runs/views.py)), and the room
+([`features/runs/router.py`](../../apps/api/src/grafy_api/features/runs/router.py)), and the room
 that cannot derive its own instances says so by opening with an empty list
-([`views.py:554-575`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py)).
 Connection-shaped validation therefore belongs to the client that draws the edge and to
 the derivation that computes it, not to the command layer — which is also why a stored
 unsupported node survives until its registration returns or a user removes it.
@@ -364,7 +364,7 @@ started before you joined, which you cannot see any other way) and `instances` f
 Graph of the head. If instance derivation fails — the document names an operator this
 deployment does not register — the room opens with **no** instances rather than locking
 a participant out of the only room that could repair the document
-([`views.py:337-363`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+([`features/collaboration/router.py`](../../apps/api/src/grafy_api/features/collaboration/router.py)).
 
 `room.ready` also carries `node_progress`, the `node.progress` frames for instances that are still `queued` or `running`. The hub keeps that list in memory only: 20 frames for one instance and 128 instances for one project, plus, in a slot of its own, the latest count a mapped step reports for itself (`unit: "items"` with an empty `invocation_path`), so a joiner still sees "57 / 200" after its items have filled the 20 frames with their own progress. It drops an instance when `instances.changed` removes it or moves it off those states, and a snapshot drops a frame whose fingerprint no longer matches. A server that omits the field is an empty list. Nothing is written to the database.
 
@@ -372,7 +372,7 @@ a participant out of the only room that could repair the document
 source of truth: `GET …/projects/{id}/runs`, `GET …/runs/{run_id}`, `POST …/runs`,
 `POST …/runs/{run_id}/cancel`, `GET …/graphs/{graph_id}/instances`, and
 `GET …/instance-result`
-([`runs/views.py`](../../apps/api/src/grafy_api/v1/routes/runs/views.py)). The surface
+([`features/runs/router.py`](../../apps/api/src/grafy_api/features/runs/router.py)). The surface
 turns each room push into exactly one read
 ([`useRunExecution.ts:352-364`](../../apps/web/src/features/workbench/execution/useRunExecution.ts)).
 Because a listener cannot tell "the room pushed" from "the list looks the same as last
@@ -392,10 +392,10 @@ tell you why a node you never ran is stale. What replaced it is the room's three
 instance frames plus re-reads of the Run and instance REST collections; instance state
 is recomputed and diffed per Project after scheduler transitions and accepted batches,
 serialized and coalesced so a slow subscriber cannot block a computation
-([`runs/service.py`](../../apps/api/src/grafy_api/runs/service.py),
-[`runs/state.py`](../../apps/api/src/grafy_api/runs/state.py)).
+([`features/runs/service.py`](../../apps/api/src/grafy_api/features/runs/service.py),
+[`features/runs/_engine/state.py`](../../apps/api/src/grafy_api/features/runs/_engine/state.py)).
 The only streaming HTTP response in the API is artifact bytes
-([`artifacts/views.py:47`](../../apps/api/src/grafy_api/v1/routes/artifacts/views.py));
+([`features/artifacts/router.py`](../../apps/api/src/grafy_api/features/artifacts/router.py));
 nothing in the collaboration path streams events.
 
 **Instance identity.** A node instance is
@@ -425,7 +425,7 @@ fingerprints, the affected instances go stale in the next `instances.changed`, a
 computation that lands later still stores under the fingerprint it started with, so no
 participant sees a wrong value as fresh. Cancelling a Run withdraws that Run's demand
 and cancels a computation only when no other active Run needs it
-([`runs/service.py:213-250`](../../apps/api/src/grafy_api/runs/service.py)).
+([`features/runs/service.py`](../../apps/api/src/grafy_api/features/runs/service.py)).
 
 ## Agents on the room
 
@@ -447,13 +447,13 @@ and turn, and carry the relevant receipt, event or text.
 queued path, the same one a command receipt does: losing one would leave a participant
 missing a message the room said happened. `agent.delta` goes through
 `hub.publish_transient`, which uses the hub's drop-if-busy offer. The hub closes a
-session whose queue fills ([`hub.py:118-135`](../../apps/api/src/grafy_api/realtime/hub.py)),
+session whose queue fills ([`realtime/sender.py`](../../apps/api/src/grafy_api/realtime/sender.py)),
 and a model streaming quickly can fill it, so queueing deltas would take every
 participant off the Project each time someone sent an Agent a long question. A dropped
 delta costs one reader one stutter: the stored message is on the conversation route and
 the `agent.event.appended` that carries it replaces the streamed text.
 
-**The order is the contract** ([`agents/publishing.py`](../../apps/api/src/grafy_api/agents/publishing.py)):
+**The order is the contract** ([`features/agents/publishing.py`](../../apps/api/src/grafy_api/features/agents/publishing.py)):
 `turn.started`, then the question's `event.appended`, then deltas, then the answer's
 `event.appended`, then any outcome event, then `turn.finished`. Telling a stored event
 _after_ its flushed text is deliberate — a reader that saw the whole message and then a
@@ -476,7 +476,7 @@ Presence explains collaborators without becoming a second document.
   two independently expiring cursors; participant UI may group them and show a count.
 - Publishing requires `publish_presence`, checked per update at handling time. A client
   that lacks it is dropped silently — presence is best-effort and never an error path
-  ([`views.py:438-463`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
+  ([`features/collaboration/presence.py`](../../apps/api/src/grafy_api/features/collaboration/presence.py)).
 - A frame may carry: the Graph it is about, cursor position in graph coordinates,
   selected node and edge ids, an activity kind (`moving_nodes`, `editing_node`,
   `connecting`) with target ids, live node positions for a drag preview, and a
@@ -609,7 +609,7 @@ instance derivation after the binding is saved.
    guess.** A new Project's head opens at `collaboration_sequence = 0`
    ([`domain/collaboration.py:1245-1262`](../../libs/core/src/grafy_core/domain/collaboration.py))
    and the delete route declares `expected_sequence: int | None = Query(ge=0)`
-   ([`projects/views.py:258`](../../apps/api/src/grafy_api/v1/routes/projects/views.py)).
+   ([`features/projects/router.py`](../../apps/api/src/grafy_api/features/projects/router.py)).
    A zero therefore validates and then asserts a real precondition, so a client that has
    not read a listing must send **nothing** rather than a plausible-looking `0`: with no
    pair supplied, the server refuses an uncheckpointed head instead of deleting what
@@ -676,7 +676,7 @@ collaboration:
 - Secret values must never appear in a snapshot, an accepted batch, a presence frame, a
   protocol error or a captured log. The secret suite covers storage, binding, head
   gating and key rotation
-  ([`tests/integration/node_secrets/test_node_secrets.py`](../../tests/integration/node_secrets/test_node_secrets.py));
+  ([`apps/api/tests/features/node_secrets/integration/test_node_secrets.py`](../../apps/api/tests/features/node_secrets/integration/test_node_secrets.py));
   no test yet asserts the room's silence about a configured value, so treat that as
   required coverage before anything secret-shaped is added to a frame.
 
@@ -705,7 +705,7 @@ collaboration:
 - **One API owner.** In-flight scheduling, per-Project publish coalescing and presence
   are process state, so startup takes an exclusive file lock and refuses a second owner;
   `WEB_CONCURRENCY`/`UVICORN_WORKERS` other than 1 fails startup
-  ([`single_owner.py:26-58`](../../apps/api/src/grafy_api/single_owner.py)).
+  ([`bootstrap/single_owner.py`](../../apps/api/src/grafy_api/bootstrap/single_owner.py)).
   Horizontal ownership needs leases, shared publication, shared scheduling and
   connection draining — none of which is provided by adding another socket.
 - **Do not add a broker abstraction before a second owner exists.** Presence and
@@ -723,23 +723,23 @@ collaboration:
 ## What proves it
 
 Tests cross the same interfaces production uses
-([`tests/unit/architecture/test_import_boundaries.py`](../../tests/unit/architecture/test_import_boundaries.py)
+([`tests/architecture/test_import_boundaries.py`](../../tests/architecture/test_import_boundaries.py)
 keeps the route/execution/realtime seams honest):
 
-- [`tests/unit/application/test_collaboration.py`](../../tests/unit/application/test_collaboration.py)
+- [`libs/core/tests/unit/application/test_collaboration.py`](../../libs/core/tests/unit/application/test_collaboration.py)
   — batch acceptance, idempotency, checkpointing, restore, copy, delete.
-- [`tests/unit/api/test_project_auto_checkpointing.py`](../../tests/unit/api/test_project_auto_checkpointing.py)
+- [`apps/api/tests/features/collaboration/unit/test_project_auto_checkpointing.py`](../../apps/api/tests/features/collaboration/unit/test_project_auto_checkpointing.py)
   — idle debounce, immediate flushes, cancellation and shutdown.
-- [`tests/unit/api/test_project_head_transport.py`](../../tests/unit/api/test_project_head_transport.py)
+- [`apps/api/tests/features/projects/unit/test_project_head_transport.py`](../../apps/api/tests/features/projects/unit/test_project_head_transport.py)
   — head transport and command submission shapes.
-- [`tests/unit/api/test_project_node_secrets.py`](../../tests/unit/api/test_project_node_secrets.py)
+- [`apps/api/tests/features/node_secrets/unit/test_project_node_secrets.py`](../../apps/api/tests/features/node_secrets/unit/test_project_node_secrets.py)
   — secret addressing, head assertion, capability split.
-- [`tests/integration/collaboration/test_project_room.py`](../../tests/integration/collaboration/test_project_room.py)
+- [`apps/api/tests/features/collaboration/integration/test_project_room.py`](../../apps/api/tests/features/collaboration/integration/test_project_room.py)
   and
-  [`test_collaboration_acceptance.py`](../../tests/integration/collaboration/test_collaboration_acceptance.py)
+  [`apps/api/tests/features/collaboration/integration/test_collaboration_acceptance.py`](../../apps/api/tests/features/collaboration/integration/test_collaboration_acceptance.py)
   — two sessions, join ordering, presence, revocation, Run frames.
-- [`tests/unit/runs/`](../../tests/unit/runs) — Run service, instance state, results.
-- [`tests/integration/node_secrets/test_node_secrets.py`](../../tests/integration/node_secrets/test_node_secrets.py)
+- [`apps/api/tests/features/runs/unit`](../../apps/api/tests/features/runs/unit) — Run service, instance state, results.
+- [`apps/api/tests/features/node_secrets/integration/test_node_secrets.py`](../../apps/api/tests/features/node_secrets/integration/test_node_secrets.py)
   — a secret is addressed by Project and Graph, only writes are head-gated, and an
   unavailable operator leaves a secret dormant rather than dropping it.
 - [`collaboration/graph-room-session.test.ts`](../../apps/web/src/features/workbench/collaboration/graph-room-session.test.ts),

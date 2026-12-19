@@ -38,12 +38,12 @@ Single-context: `CONTEXT.md` at the repo root, ADRs in `docs/adr/`. See `docs/ag
    state.
 4. **Hand-editing generated API types.**
    `apps/web/src/lib/api/generated/grafy.ts` is regenerated from the FastAPI
-   schema by `bun --bun run generate:api` in `apps/web`; CI fails on drift via
+   schema by `bun --bun run generate:api` in `apps/web`. Check for drift with
    `bun run --cwd apps/web --bun check:api`. Change the route or model and
    regenerate, don't edit.
 5. **A second API owner.** Collaboration assumes one API process. By default
    (`require_single_api_owner: true` in `libs/shared`) the API holds an
-   exclusive workspace lock at startup (`apps/api/src/grafy_api/single_owner.py`).
+   exclusive workspace lock at startup (`apps/api/src/grafy_api/bootstrap/single_owner.py`).
    A second `just api` over the same workspace root fails by design; don't kill
    your way around it.
 
@@ -56,7 +56,7 @@ elsewhere. Walk this list and say which entries applied:
   with `bun --bun run generate:api` in `apps/web`. `check:api` fails when the
   committed file lags the schema.
 - **Builtin families vs Plugins.** A node or artifact behavior may live in
-  app-owned builtin families under `apps/api` and in one of `plugins/*` (gis,
+  app-owned builtin families under `libs/workbench` and in one of `plugins/*` (gis,
   image, llm, litellm_ocr, map_toponyms, mistral, reducto, table).
   Provider-shaped features need a decision per host, even if the decision is
   "not here".
@@ -75,6 +75,30 @@ elsewhere. Walk this list and say which entries applied:
 - **Web traps.** Frontend work follows `apps/web/AGENTS.md`; read it before
   touching `apps/web`, it holds the web-specific hazards.
 
+## Where to make a change
+
+API paths below are relative to `apps/api/src/grafy_api/`. See
+[ADR 0034](docs/adr/0034-diagonal-architecture.md) for the ownership rules.
+
+| I want to change | Open first |
+| --- | --- |
+| A route, its payload or error response | `features/<feature>/{router,schemas,http_errors}.py` and `apps/api/tests/features/<feature>/` |
+| Authentication, PAT scope or Project access | `features/auth/`, `shared/auth_dependencies.py`, `shared/project_scope.py` |
+| Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration.py` |
+| Run admission, cancellation or Agent turns | `features/runs/` or `features/agents/`, then the owner's `_engine/` |
+| Room state, backpressure or post-commit delivery | `realtime/` and `features/collaboration/` |
+| Adapters, router registration or startup | `ports/`, `adapters/`, `bootstrap/` |
+| A domain policy, SQL implementation or file store | `libs/core/`, `libs/persistence/`, `libs/storage/` |
+| Node behavior or implementation identity | `libs/workbench/` or `plugins/<family>/`, then `bootstrap/families.py` |
+| A test helper used across packages | `libs/testkit/src/grafy_testkit/`, with API fixtures under `api/` |
+
+Keep a change in its feature until a second owner needs a stable contract.
+Promote only the shared types, events or errors. Inject the implementation
+through bootstrap and keep the feature graph acyclic. Keep portable domain
+rules in Core and reusable HTTP mechanics in `shared/`. A simple read may stay
+in a router. The owner of a transaction commits, and borrowed helpers only
+stage writes. Check storage boundaries with `GuardedStorage`.
+
 ## Local development
 
 Use `just dev` to start the native stack when its ports are free. Ctrl-C stops
@@ -84,27 +108,25 @@ issues a scoped PAT after the `dev` user signs in once. See
 
 ## Verifying
 
-- Smallest proof first: `uv run pytest tests/unit/<area>/test_<thing>.py`, or
-  `bun run --cwd apps/web --bun test <file>` for the web suite. Architecture
-  changes run `tests/architecture/` locally; CI owns everything else.
+- Start with `uv run pytest -c pytest.ini apps/api/tests/features/<feature>`
+  or `uv run pytest -c pytest.ini libs/<owner>/tests`. For a web change use
+  `bun run --cwd apps/web --bun test <file>`. Run `tests/architecture/`
+  locally for architecture changes. Root `tests/e2e/` covers cross-owner flows.
 - **`apps/tiler` is a second uv project** (Python 3.13, own lock, excluded from
   the root workspace, which targets Python 3.14). Verify it with `just test-tiler`, `just lint-tiler`, and
-  `just typecheck-tiler`, which run in `apps/tiler/.venv` the way the CI `tiler`
-  job does. Root `uv run pytest` and root `basedpyright` do not reach it at all —
+  `just typecheck-tiler`, which run in `apps/tiler/.venv`.
+  Root `uv run pytest` and root `basedpyright` do not reach it at all —
   `apps/tiler` is outside the root `testpaths` and the root pyright `include` —
   so nothing else you run locally notices a broken tiler. Its `container`-marked
   tests need Docker and `GRAFY_TEST_TILER_IMAGE`.
-- Do not run repo-wide suites. `just check` and the full matrix in
-  `.github/workflows/ci.yml` belong to CI.
+- Do not run repo-wide suites. Reserve `just check` for CI.
 - Persistence tests that need PostgreSQL silently skip unless
-  `GRAFY_TEST_POSTGRES_URL` points at an empty disposable database; CI
-  supplies one as a service container. A green local run has not exercised the
-  relational path without it — say so instead of implying it did.
-- Plugin-runtime tests (`tests/integration/executions/`, e.g.
-  `test_workspace_plugin_docker.py`) need Docker.
+  `GRAFY_TEST_POSTGRES_URL` points at an empty disposable database.
+  Say explicitly when a local run omitted the PostgreSQL path.
+- Upload gateway tests need a disposable object store and the local gateway.
 - Wait on events, never sleeps. The suite drives async and collaboration flows
   with `asyncio.Event` and explicit waits (see
-  `tests/unit/core/test_callable_nodes.py`). A test that needs a timeout to
+  `libs/core/tests/unit/kernel/test_scheduler.py`). A test that needs a timeout to
   pass is wrong.
 
 ## Taste

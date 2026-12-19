@@ -4,6 +4,7 @@ This reference describes current source ownership. Product vocabulary lives in
 [CONTEXT.md](../../CONTEXT.md), and architectural decisions live in
 [docs/adr](../adr/). In particular, [ADR 0007](../adr/0007-builtin-families-are-application-code.md)
 supersedes the historical host-eligible Plugin execution model.
+[ADR 0034](../adr/0034-diagonal-architecture.md) defines feature ownership and transaction boundaries.
 
 ## Packages and dependency direction
 
@@ -13,11 +14,11 @@ supersedes the historical host-eligible Plugin execution model.
 | `libs/core/src/grafy_core` | Domain models, application workflows, ports, node runtime, artifact contracts, portable cache and storage readers. |
 | `libs/persistence/src/grafy_persistence` | SQL repositories, transaction adapters, table metadata, database setup, and baseline persistence operations. |
 | `libs/storage/src/grafy_storage` | Local and S3 object-store adapters. |
-| `libs/workbench/src/grafy_workbench` | Application-owned builtin families: image, sequence, value, text, schema, table, and file. |
-| `plugins/{gis,image,llm,mistral,reducto,table}` | Node families with their own packages and provider dependencies, installed into the API process and registered by `apps/api/src/grafy_api/services/families.py`. |
+| `libs/workbench/src/grafy_workbench` | Application-owned builtin families and implementation digests. |
+| `plugins/*` | Node families with their own packages and provider dependencies, installed into the API process and registered by `apps/api/src/grafy_api/bootstrap/families.py`. |
 | `libs/client/src/grafy_client` | Python HTTP client contracts and operations. |
 
-Core defines ports; persistence and storage implement them. Core does not import
+Core defines domain ports. Persistence and storage implement them. Core does not import
 those concrete adapters, API, FastAPI, SQLAlchemy, or published Plugin packages.
 API composition constructs the adapters. Published Plugins do not import each
 other or host application implementations.
@@ -37,33 +38,26 @@ call a port implemented by persistence without importing persistence.
 
 ## Composition and lifecycle
 
-`grafy_api.main.create_app` registers transport and configures lifespan. Lifespan
-builds the frozen application node registry through
-`grafy_api.services.families.build_application_registry`, selects storage
-through `grafy_api.storage.configured_file_storage`, constructs domain services.
+`grafy_api.main.create_app` assembles the FastAPI application. The composition
+root in `grafy_api.bootstrap` registers routes and error handlers, builds the
+family registry, selects storage, and injects adapters. `workbench.py` assembles
+the Workbench services. `resources.py` owns concrete resources. Request
+dependencies use the interfaces in `shared/app_state.py`.
 
-`services/composition.py` builds `WorkbenchComponents`, including compilation,
-execution, artifact reads, catalog, and runtime dependencies. `AppResources`
-retains that bundle rather than copying its fields. `AppIdentity` owns the
-identity and authentication services. Request dependencies retrieve these typed
-resources; domain services receive their dependencies directly.
-
-Shutdown stops the Agent turn runtime first, so its turns write their own endings,
-then closes the Project room hub, Run service,
-and artifact HTTP client in that order. The API's owner lease and database
-lifecycle remain in `main.py`. In-memory room coordination requires the configured
-single API owner; multiple workers are not an interchangeable deployment mode.
+The lifespan holds the single-owner lease across startup, MCP serving, cleanup
+and database disposal. Agent turns close while the room can still carry their
+endings. The hubs and checkpointer stop before Runs and outbound clients.
+In-memory room coordination requires a single API owner.
 
 ## HTTP, authentication, and collaboration
 
-`v1/routes/<feature>/views.py` owns request handling and HTTP error translation.
-Route-local models describe transport. Route files need not contain application
-services merely to satisfy a directory pattern.
+Each feature owns its router, schemas, dependencies and workflows. Common HTTP
+failure handling lives in `shared/http_errors.py`. Feature registrations handle
+special status codes, headers and response bodies. The adapter in
+`adapters/oidc.py` handles discovery and token validation. `features/auth` owns
+login, sessions, tokens, abuse control and audit. Login transaction consumption
+commits before token exchange so a failed exchange cannot replay the callback.
 
-`grafy_api.auth` owns OIDC discovery and token validation, login transactions,
-browser sessions, personal access tokens, abuse control, and security-audit
-writes. `v1/routes/auth` owns the login routes and the FastAPI dependencies that
-read that service. Workspace transport models belong to `v1/routes/workspaces`.
 Core identity policy and transaction-local workspace authorization live in
 `grafy_core.application.identity`.
 Graph workflows authorize through that shared policy, including ordered checks
@@ -78,15 +72,15 @@ first checkpoint and head. A Project belongs to exactly one Workspace.
 receives its dependencies instead of finding request resources. HTTP/WebSocket
 adapters remain under collaboration routes.
 
-`project_contracts.py` owns Project transport. `ProjectHeadResponse` is the one head shape: collaboration metadata (room epoch, collaboration sequence, checkpoint sequence and checkpoint revision) paired with the canonical `ProjectDocument`. The head, command and checkpoint responses and the room frames in `grafy_api.realtime.protocol` all carry it, so no client normalisation step sits between the server and the canvas. Shared layout and edge-conversion rules live beside the canonical models.
+`features/projects/contracts.py` owns the shared Project contract. `ProjectHeadResponse` is the one head shape: collaboration metadata (room epoch, collaboration sequence, checkpoint sequence and checkpoint revision) paired with the canonical `ProjectDocument`. The head, command and checkpoint responses and the room frames in `grafy_api.realtime.protocol` all carry it, so no client normalisation step sits between the server and the canvas. Shared layout and edge-conversion rules live beside the canonical models.
 
 ## MCP
 
-`grafy_api.mcp` is a FastMCP server at `/mcp` (stateless Streamable HTTP) for a
+`grafy_api.adapters.mcp` is a FastMCP server at `/mcp` (stateless Streamable HTTP) for a
 Workspace PAT only (ADR 0023). Its tools hold no application logic: each one calls the
-REST routes in process through `grafy_client` (`grafy_api.mcp.context.grafy`), so
+REST routes in process through `grafy_client` (`grafy_api.adapters.mcp.context.grafy`), so
 authorization, tenancy, command-batch validation and room publication are the routes'
-own. Tools are grouped by Workbench area under `grafy_api.mcp.tools`, each module
+own. Tools are grouped by Workbench area under `grafy_api.adapters.mcp.tools`, each module
 exporting `TOOLS`. Authoring goes through `GraphBuilder` before the batch is sent; a
 canvas edit goes through `GraphBuilder.from_document` and leaves as the fine-grained
 commands `grafy_client.graph_commands` derives, never as a document swap.
@@ -98,7 +92,7 @@ is either a builtin under `libs/workbench` or a package under `plugins/`; both a
 installed into the API environment and registered into one static
 `grafy_core.plugins.PluginRegistry`, and a node identifies by family slug plus the
 deployment build digest. There is no release pin, no installation, no selection and no
-revocation to consult: a family that is not in `services/families.py` has no nodes, no
+revocation to consult: a family that is not in `bootstrap/families.py` has no nodes, no
 artifact types and no catalog entry.
 
 The publication and isolated-hosting modules that used to sit under
@@ -107,7 +101,7 @@ standalone egress broker are removed. Nothing reads a retired shape: a stored
 document is parsed at its own schema version only, and a node whose stored `kind` is
 neither `builtin` nor `call` fails validation instead of being rewritten.
 
-`grafy_api.catalog.CatalogSnapshot` owns catalog assembly from the installed family
+`grafy_api.features.catalog.snapshot.CatalogSnapshot` owns catalog assembly from the installed family
 declarations. An entry is what this build registered,
 so it carries no release identity and no readiness decision: a family that was
 not installed has no entry at all. The upload extension table is built from the
@@ -117,9 +111,9 @@ Canonical artifact conversions remain deployment-owned in core.
 
 ## Runs
 
-`grafy_api.runs` owns Run planning, scheduling and node computation; HTTP endpoints
-and models stay under `v1/routes/runs`. See the
-[Runs ownership reference](../../apps/api/src/grafy_api/runs/README.md) and
+`grafy_api.features.runs` owns HTTP, queries, admission and cancellation.
+Its private engine keeps one runtime per Workspace and Project. See the
+[Runs ownership reference](../../apps/api/src/grafy_api/features/runs/README.md) and
 [ADR 0020](../adr/0020-projects-hold-graphs-and-results-belong-to-nodes.md).
 
 Results belong to node instances, addressed by fingerprint. The kernel in
@@ -151,24 +145,18 @@ and Run planning never read it. See
 [provider-operation cache](provider-operation-cache.md) for what a key must contain
 and what it promises across processes.
 
-## Artifacts
+## Artifacts, Library and Review
 
-`grafy_api.artifacts` owns artifact reads (content, tiles, tables, geo queries)
-and the pydantic models those reads return. HTTP routes stay under
-`v1/routes/artifacts`.
+`features/artifacts` owns artifact reads, authoring, availability and row
+mutations. Availability checks batch file presence and load fresh state for
+each operation. Cache integrity requires a separate content check. GIS reads
+use the WMS and tiler ports wired by bootstrap.
 
-## Library
-
-`grafy_api.library` owns library saves and the folder tree, and the pydantic
-models those operations return. HTTP routes stay under `v1/routes/library`.
-
-## Artifact contracts, reads, and infrastructure
-
-`grafy_api.artifact_availability` resolves exact references and batches storage
-presence checks for application workflows. Each operation loads fresh state.
-Availability is weaker than cache content-integrity validation; do not substitute
-one for the other. HTTP summaries, content responses, GIS tile/render handling,
-and the WMS client stay in `grafy_api.artifacts`.
+`features/library` owns folder placement. Deletion stages the placement and
+artifact changes in one transaction, then removes the released object after
+commit. Review prepares the new table before staging its row with the Project
+head and command receipt. Collaboration records a denial only after rollback.
+Room publication follows acceptance, with replay receipts scoped to the caller.
 
 Core owns producer-neutral stored contracts, including spatial payloads, styles,
 map references, and feature metadata. GIS public aliases reuse those contracts.
@@ -181,7 +169,7 @@ Core `spatial_storage` shares feature-page reconstruction and canonical byte/has
 validation. `stored_models` shares typed stored-model reads. Format-specific table
 and collection readers retain their own manifest/chunk semantics.
 
-`grafy_api.node_secrets` and `staged_uploads` own their application workflows.
+`features/node_secrets` and `features/uploads` own their application workflows.
 Storage adapters only implement object IO. Sensitive capabilities and secret
 resolution must remain explicit at those workflow boundaries.
 
@@ -212,18 +200,17 @@ alternative adapters.
 
 ## Enforcement and verification
 
-`tests/unit/architecture/test_import_boundaries.py` enforces package dependency
-rules and compatibility export identity. Execution and Plugin runtime scans
-resolve absolute and relative Python imports, forbid HTTP route/framework imports
-and historical host loaders, and keep Plugin hosting independent of graph
-execution. Shared application owner checks cover realtime, graph contracts,
-artifact availability, node secrets, and staged uploads. Static checks do not
-claim to sandbox arbitrary dynamic imports.
+`tests/architecture/test_import_boundaries.py` checks declared workspace
+dependencies, feature ownership, private engines and adapter construction.
+`test_capability_declarations.py` follows router dependencies and handler calls
+to authorization checks. These tests inspect static Python imports and calls.
 
-Behavior lives in `tests/unit/api`, `tests/unit/core`, `tests/unit/client`, and the
-feature suites under `tests/integration`. Frontend tests are colocated with their
-TypeScript consumers. Schema comparison, generated client consistency, and
-extracted-wheel checks protect contracts that directory checks cannot prove.
+Feature tests mirror their owner under `apps/api/tests/features`. Libraries,
+plugins, scripts and infrastructure own their tests. `tests/e2e` exercises
+cross-package scenarios. The development dependency `grafy_testkit` keeps
+the API harness separate from lightweight fakes, factories and kernel helpers.
+Check OpenAPI and generated client consistency with
+`bun run --cwd apps/web --bun check:api`.
 
 ## Agents
 
@@ -254,7 +241,7 @@ Agent removed mid-turn still records the reply it was writing.
 
 An Agent's own credential is one row of `agent_keys`, sealed with
 `GRAFY_CREDENTIAL_ENCRYPTION_KEY` under the same AES-GCM and deployment-key-id discipline
-as a node secret (`grafy_api.credential_keys`), and authenticated against the Workspace,
+as a node secret (`grafy_api.shared.credential_keys`), and authenticated against the Workspace,
 Project, Graph and Agent id it belongs to — a row copied beside another Agent does not
 open. It is write-only: the configuration surface answers `configured: true|false` and
 nothing else, and the single read path is the in-process model resolver. Unlike a node

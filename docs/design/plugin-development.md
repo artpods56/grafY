@@ -52,7 +52,7 @@ them without cross-plugin imports.
 
 The family exports one `Plugin` containing node declarations, artifact contracts,
 and the `Artifact` declarations that load and store those types. The API
-composition owns the finite registration tuple (`apps/api/src/grafy_api/services/families.py`).
+composition owns the finite registration tuple (`apps/api/src/grafy_api/bootstrap/families.py`).
 An absent family has no catalog entry or execution route. Python execution and
 its presets are retired, and there is no SQL family.
 
@@ -102,7 +102,7 @@ server layers and bucket names all fit that one shape.
 For a field that names a column of a wired `table.data@1` input port, declare
 `field_ui(column_from_port="<port>", column_types=(...))` instead of writing a
 custom options provider. The schema emits `x-grafy-column-from-port` (validated
-by `tests/unit/architecture/test_config_ui_contracts.py` against the node's
+by `tests/architecture/test_config_ui_contracts.py` against the node's
 actual `table.data@1` input ports and `TableValueType` values), and the
 Workbench populates a searchable column combobox in both Canvas and View from
 the upstream table's stored schema (`GET …/artifacts/{id}/table/schema`), storing
@@ -120,11 +120,14 @@ offers it beside the lists. The schema emits
 `repeatable` fits an array of strings. The same contract test checks that the
 port accepts `json.schema@1` and that the field's JSON type fits the kind.
 
-Adding a new plugin family touches four places:
-1. Root `pyproject.toml` (dependencies, uv workspace members/sources, pyright paths) + `uv lock`.
-2. `apps/api/src/grafy_api/services/families.py` (`APPLICATION_FAMILIES`).
-3. `tests/unit/architecture/test_import_boundaries.py` (`PUBLISHED_PLUGIN_FAMILIES`).
-4. Task assignment in `apps/api/src/grafy_api/catalog_packs.py`: a provider
+Adding a new plugin family touches four places.
+
+1. Add the workspace member, sources and type-check paths in the root
+   `pyproject.toml`. Declare the direct dependency in `apps/api/pyproject.toml`
+   and update `uv.lock` with `uv lock`.
+2. `apps/api/src/grafy_api/bootstrap/families.py` (`APPLICATION_FAMILIES`).
+3. `tests/architecture/test_import_boundaries.py` (`PUBLISHED_PLUGIN_FAMILIES`).
+4. Task assignment in `apps/api/src/grafy_api/features/catalog/packs.py`: a provider
    joins automatically when an existing Task lists its Service contract in
    `engines`; an operator goes into a Task's `operators`, or a new Task in a
    Pack. Composition fails while a listed node is in no Task.
@@ -171,4 +174,4 @@ Nothing here publishes, freezes, or isolates a family: ADR 0017 removed publicat
 Docker sandbox, the guest protocol, the egress broker, and the archived notes SDK wheel
 with its `just sdk-wheel` recipe and pinned digest. A family reaches a deployment only
 through the workspace dependency that installs its package and the static registration in
-`apps/api/src/grafy_api/services/families.py`.
+`apps/api/src/grafy_api/bootstrap/families.py`.

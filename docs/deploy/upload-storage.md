@@ -98,7 +98,7 @@ just test-storage-gateway
 
 starts the pinned MinIO behind the real gateway config
 (`infra/docker/compose.storage-gateway-test.yaml`) and runs
-`tests/integration/uploads/test_storage_gateway.py`: a signed create-only PUT
+`apps/api/tests/features/uploads/integration/test_storage_gateway.py`: a signed create-only PUT
 succeeds and cannot be replayed, a tampered path is rejected, non-`PUT`
 methods, other buckets and oversize bodies are refused.
 
