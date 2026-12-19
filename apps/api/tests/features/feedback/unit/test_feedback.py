@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import event
 
-from grafy_api.features.feedback.service import REPORTS_PER_HOUR, FeedbackService
+from grafy_api.features.feedback.service import FeedbackService
+from grafy_api.features.feedback.submission import REPORTS_PER_HOUR
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.feedback import (
     FeedbackAlreadyLinkedError,

@@ -19,7 +19,7 @@ from grafy_api.features.artifacts.dependencies import (
     artifact_geo_service,
     artifact_geo_tile_service,
 )
-from grafy_api.features.artifacts.geo import tiles as geo_tiles
+from grafy_api.features.artifacts.geo import feature_data as geo_feature_data
 from grafy_api.features.artifacts.geo.contracts import GeoFeatureQueryRequest
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
@@ -592,7 +592,7 @@ def test_features_geojson_serves_the_stored_collection(
     assert artifacts.geo_features_geojson(tiff.id).status_code == 400
 
     # A collection too large to draw whole is refused before a chunk is read.
-    monkeypatch.setattr(geo_tiles, "GEO_FEATURE_DRAW_MAX_BYTES", 10)
+    monkeypatch.setattr(geo_feature_data, "GEO_FEATURE_DRAW_MAX_BYTES", 10)
     storage.loaded_paths.clear()
     too_large = artifacts.geo_features_geojson(collection.id)
     assert too_large.status_code == 413

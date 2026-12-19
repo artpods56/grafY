@@ -23,7 +23,7 @@ from pydantic import AwareDatetime, ValidationError
 from grafy_core.domain.feedback import FeedbackStatus
 from grafy_core.domain.identity import ActorContext
 
-from grafy_api.features.feedback.service import MAX_SCREENSHOT_BYTES
+from grafy_api.features.feedback.submission import MAX_SCREENSHOT_BYTES
 from grafy_api.shared.auth_dependencies import browser_actor, operator_actor
 
 from .dependencies import FeedbackDependency

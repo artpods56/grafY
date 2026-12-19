@@ -1,0 +1,203 @@
+"""Validate aligned MAP inputs and build output sequences with source lineage."""
+
+import json
+from collections.abc import Mapping, Sequence
+from uuid import NAMESPACE_URL, uuid5
+
+from grafy_core.artifacts import (
+    ArtifactRef,
+    ArtifactRefSequence,
+    ArtifactTypeKey,
+    JsonObject,
+)
+from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.nodes import NodeExecutionContext
+from grafy_core.runtime.edge_transform import EdgeTransform
+from grafy_core.runtime.invocation import InvocationMode
+from grafy_core.runtime.persistence import PersistedNodeOutput
+
+from grafy_api.features.runs._engine.contract_types import BoundNode
+from grafy_api.features.runs.errors import NodeComputationError
+
+
+def validate_map_inputs(
+    bound: BoundNode,
+    inputs: Mapping[str, object],
+    transforms: Mapping[str, Sequence[EdgeTransform]],
+) -> tuple[dict[str, ArtifactRefSequence], int]:
+    node = bound.node
+    map_inputs = bound.invocation.map_inputs
+    contracts = bound.resolved_contracts
+
+    sequences: dict[str, ArtifactRefSequence] = {}
+    for map_input in map_inputs:
+        raw_sequence = inputs.get(map_input)
+        if not isinstance(raw_sequence, ArtifactRefSequence):
+            raise NodeComputationError(
+                f"Node {node.operator_id!r} MAP input {map_input!r} expected an "
+                f"ArtifactRefSequence, got {type(raw_sequence).__name__}"
+            )
+        if not raw_sequence.item_refs:
+            # The list this step runs once per item is empty: nothing to read
+            # yet, which the author fixes by giving it something.
+            raise NodeComputationError(
+                f"Node {node.operator_id!r} MAP input {map_input!r} must not be empty",
+                code="missing_input",
+                detail={"port": map_input},
+            )
+        input_port = contracts.input_contract.ports[map_input]
+        accepted_types = input_port.accepted_types
+        if not accepted_types:
+            raise NodeComputationError(
+                f"Node {node.operator_id!r} MAP input {map_input!r} has an "
+                "unresolved artifact type contract"
+            )
+        sequence_key = _mapped_delivered_type(
+            raw_sequence,
+            transforms.get(map_input, ()),
+        )
+        if sequence_key not in accepted_types:
+            expected = ", ".join(
+                f"{key.id}@{key.schema_version}" for key in accepted_types
+            )
+            raise NodeComputationError(
+                f"Node {node.operator_id!r} MAP input {map_input!r} expected "
+                f"{expected}, got "
+                f"{sequence_key.id}@{sequence_key.schema_version}"
+            )
+        if len(map_inputs) > 1 and not raw_sequence.ordered:
+            raise NodeComputationError(
+                f"Node {node.operator_id!r} MAP inputs cannot pair unordered "
+                f"sequence {map_input!r}"
+            )
+        sequences[map_input] = raw_sequence
+
+    first_sequence = next(iter(sequences.values()))
+    item_count = len(first_sequence.item_refs)
+    if any(len(sequence.item_refs) != item_count for sequence in sequences.values()):
+        lengths = ", ".join(
+            f"{name}={len(sequence.item_refs)}" for name, sequence in sequences.items()
+        )
+        raise NodeComputationError(
+            f"Node {node.operator_id!r} MAP inputs have different lengths: {lengths}"
+        )
+
+    return sequences, item_count
+
+
+def collect_sequences(
+    bound: BoundNode,
+    sequences: Mapping[str, ArtifactRefSequence],
+    context: NodeExecutionContext,
+    results: Sequence[PersistedNodeOutput | None],
+    item_metadata: Sequence[JsonObject],
+    metadata: JsonObject | None,
+) -> dict[str, ArtifactOutputValue]:
+    node = bound.node
+    map_inputs = bound.invocation.map_inputs
+    output_contract = bound.resolved_contracts.output_contract
+    first_sequence = next(iter(sequences.values()))
+    item_count = len(first_sequence.item_refs)
+    refs_by_output: dict[str, list[ArtifactRef]] = {
+        name: []
+        for name, port in output_contract.ports.items()
+        if port.kind != "service"
+    }
+    item_results = [result for result in results if result is not None]
+    for index, item_result in enumerate(item_results):
+        for name, output_port in output_contract.ports.items():
+            if output_port.kind == "service":
+                continue
+            value = item_result.values.get(name)
+            if value is None and not output_port.required:
+                continue
+            if not isinstance(value, ArtifactRef):
+                raise NodeComputationError(
+                    f"Node {node.operator_id!r} MAP output {name!r} at item "
+                    f"{index} expected an ArtifactRef, got "
+                    f"{type(value).__name__}"
+                )
+            refs_by_output[name].append(value)
+
+    values: dict[str, ArtifactOutputValue] = {}
+    for name, output_port in output_contract.ports.items():
+        if item_count and not output_port.required:
+            if not refs_by_output[name]:
+                continue
+            if len(refs_by_output[name]) != item_count:
+                raise NodeComputationError(
+                    f"Node {node.operator_id!r} MAP output {name!r} was only "
+                    "produced for some items; cannot preserve sequence alignment"
+                )
+        if not isinstance(output_port.produces, ArtifactTypeKey):
+            raise NodeComputationError(
+                f"Node {node.operator_id!r} MAP output {name!r} has an "
+                "unresolved artifact type contract"
+            )
+        identity: dict[str, object] = {
+            "node_id": context.node_id,
+            "call_path": list(context.call_path),
+            "output": name,
+            "items": [str(ref.artifact_id) for ref in refs_by_output[name]],
+        }
+        sequence_metadata: dict[str, object] = {
+            "invocation_mode": InvocationMode.MAP.value
+        }
+        if metadata:
+            sequence_metadata.update(metadata)
+        for recorded in item_metadata:
+            sequence_metadata.update(recorded)
+        if len(sequences) == 1:
+            identity["source"] = str(first_sequence.sequence_id)
+            sequence_metadata["map_input"] = next(iter(sequences))
+            sequence_metadata["source_sequence_id"] = str(first_sequence.sequence_id)
+            # The refs the step was mapped over, before any conversion: item
+            # k of the output came from source item k.
+            sequence_metadata["source_item_ids"] = [
+                str(ref.artifact_id) for ref in first_sequence.item_refs
+            ]
+        else:
+            source_ids = [str(sequence.sequence_id) for sequence in sequences.values()]
+            identity["sources"] = source_ids
+            sequence_metadata["map_inputs"] = list(map_inputs)
+            sequence_metadata["source_sequence_ids"] = source_ids
+        values[name] = ArtifactRefSequence(
+            sequence_id=uuid5(NAMESPACE_URL, _canonical(identity)),
+            artifact_type=output_port.produces.id,
+            schema_version=output_port.produces.schema_version,
+            item_refs=refs_by_output[name],
+            ordered=first_sequence.ordered,
+            index_key=first_sequence.index_key,
+            metadata=sequence_metadata,
+        )
+    return values
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _mapped_delivered_type(
+    sequence: ArtifactRefSequence,
+    transforms: Sequence[EdgeTransform],
+) -> ArtifactTypeKey:
+    """The type a mapped sequence delivers after its edge transform.
+
+    The sequence object keeps the source artifact type. The port was checked
+    against the type the conversion delivers.
+    """
+
+    if transforms:
+        return transforms[0].delivered
+    return ArtifactTypeKey(sequence.artifact_type, sequence.schema_version)
+
+
+def single_item_sequence(ref: ArtifactRef) -> ArtifactRefSequence:
+    """Hand one mapped item to a sequence input as a sequence of one."""
+    identity = _canonical({"item": str(ref.artifact_id)})
+    return ArtifactRefSequence(
+        sequence_id=uuid5(NAMESPACE_URL, identity),
+        artifact_type=ref.artifact_type,
+        schema_version=ref.schema_version,
+        item_refs=[ref],
+    )

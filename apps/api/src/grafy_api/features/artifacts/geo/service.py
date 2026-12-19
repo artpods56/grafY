@@ -1,11 +1,8 @@
 """Build map render descriptors for a single artifact or a set of layers."""
 
-from dataclasses import dataclass
-from typing import cast
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.egress import validated_public_destination
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_masks import RasterMaskCompiler
@@ -23,12 +20,8 @@ from grafy_api.features.artifacts.contracts import (
 )
 from grafy_api.features.artifacts.errors import GeoRenderArtifactNotFoundError
 from grafy_api.features.artifacts.geo.contracts import (
-    GeoCategorizedPointStyle,
     GeoFeatureQueryResponse,
-    GeoJsonRenderSourceResponse,
     GeoMapDocumentPayload,
-    GeoMapLayerPayload,
-    GeoPropertyFieldResponse,
     GeoRasterRenderSourceResponse,
     GeoRasterStyle,
     GeoRenderLayerResponse,
@@ -48,80 +41,15 @@ from grafy_api.shared.failures import (
 )
 
 from .queries import FeatureQueries
+from .render_layers import RenderLayerResolver, feature_render_layer
 from .sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
-    RASTER_SOURCE_TYPES,
     bounds_union,
-    collection_bounds,
-    feature_count,
     load_geo_raster_info,
-    load_mosaic_infos,
     resolve_exact_artifacts,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _ResolvedRenderLayer:
-    """One map layer's rendered layer and footprint."""
-
-    layer: GeoRenderLayerResponse
-    bounds: GeoBounds | None
-
-
-def _feature_render_layer(
-    artifact: ArtifactObject,
-    *,
-    layer_id: str,
-    title: str,
-    visible: bool,
-    opacity: float,
-    min_zoom: int,
-    max_zoom: int,
-    style: GeoVectorStyle | GeoCategorizedPointStyle,
-) -> GeoRenderLayerResponse:
-    """A stored feature collection drawn by the browser from its GeoJSON.
-
-    The descriptor names the collection; the browser fetches the stored
-    features when it draws them. Nothing is derived when the collection is
-    written.
-    """
-    # The property columns recorded when the collection was written, so a card
-    # linked to the map can offer them as selection fields.
-    invalid_fields = (
-        f"Feature collection artifact {artifact.id} has invalid "
-        "property_fields metadata"
-    )
-    stored_fields = artifact.metadata.get("property_fields", [])
-    if not isinstance(stored_fields, list):
-        raise ArtifactContentUnavailableError(invalid_fields)
-    try:
-        fields = [
-            GeoPropertyFieldResponse.model_validate(field)
-            for field in cast(list[object], stored_fields)
-        ]
-    except ValueError as exc:
-        raise ArtifactContentUnavailableError(invalid_fields) from exc
-    return GeoRenderLayerResponse(
-        id=layer_id,
-        title=title,
-        visible=visible,
-        opacity=opacity,
-        min_zoom=min_zoom,
-        max_zoom=max_zoom,
-        source=GeoJsonRenderSourceResponse(
-            artifact_id=artifact.id,
-            data_url=(
-                f"/v1/workspaces/{artifact.workspace_id}/artifacts/"
-                f"{artifact.id}/geo/features.geojson"
-            ),
-            bounds=collection_bounds(artifact),
-            feature_count=feature_count(artifact),
-            fields=fields,
-        ),
-        style=style,
-    )
 
 
 class ArtifactGeoService:
@@ -147,6 +75,13 @@ class ArtifactGeoService:
             mask_cache
             if mask_cache is not None
             else RasterMaskCache(uow, storage, raster_mask_compiler)
+        )
+        self._render_layers = RenderLayerResolver(
+            uow,
+            availability=availability,
+            tiler=tiler,
+            tiler_config=tiler_config,
+            mask_cache=self._mask_cache,
         )
 
     async def get(
@@ -218,7 +153,7 @@ class ArtifactGeoService:
         try:
             if artifact.artifact_type == GEO_FEATURE_COLLECTION_ARTIFACT_TYPE:
                 name = artifact.metadata.get("source_name")
-                feature_layer = _feature_render_layer(
+                feature_layer = feature_render_layer(
                     artifact,
                     layer_id=str(artifact.id),
                     title=name if isinstance(name, str) and name else "Features",
@@ -272,7 +207,7 @@ class ArtifactGeoService:
                     layers=[raster_layer],
                 )
             if artifact.artifact_type == GEO_MAP_LAYER_ARTIFACT_TYPE:
-                resolved = await self._resolve_render_layer(
+                resolved = await self._render_layers.resolve(
                     artifact,
                     workspace_id=workspace_id,
                 )
@@ -296,7 +231,7 @@ class ArtifactGeoService:
                 document_layers: list[GeoRenderLayerResponse] = []
                 layer_bounds: list[GeoBounds] = []
                 for layer_artifact in layer_artifacts:
-                    resolved = await self._resolve_render_layer(
+                    resolved = await self._render_layers.resolve(
                         layer_artifact,
                         workspace_id=workspace_id,
                     )
@@ -321,140 +256,4 @@ class ArtifactGeoService:
             ) from exc
         raise WorkbenchOperationError(
             f"Artifact {artifact.id} is not a supported geo artifact"
-        )
-
-    async def _resolve_render_layer(
-        self,
-        layer_artifact: ArtifactObject,
-        *,
-        workspace_id: UUID,
-    ) -> _ResolvedRenderLayer:
-        if (
-            layer_artifact.artifact_type != GEO_MAP_LAYER_ARTIFACT_TYPE
-            or layer_artifact.schema_version != 1
-        ):
-            raise ArtifactContentUnavailableError(
-                f"Artifact {layer_artifact.id} is not a geo.map_layer@1 artifact"
-            )
-        layer = GeoMapLayerPayload.model_validate(layer_artifact.inline_payload)
-        if layer.source.kind == "feature_collection":
-            source_artifact = (
-                await resolve_exact_artifacts(
-                    self._availability,
-                    [layer.source.artifact],
-                    expected_type=GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
-                    context=f"Map layer artifact {layer_artifact.id}",
-                    workspace_id=workspace_id,
-                )
-            )[0]
-            if layer.style.kind == "raster":
-                raise ValueError("Feature collection layer has non-vector style")
-            rendered = _feature_render_layer(
-                source_artifact,
-                layer_id=str(layer_artifact.id),
-                title=layer.title,
-                visible=layer.visible,
-                opacity=layer.opacity,
-                min_zoom=layer.min_zoom,
-                max_zoom=layer.max_zoom,
-                style=layer.style,
-            )
-            return _ResolvedRenderLayer(rendered, rendered.source.bounds)
-        if layer.source.kind == "raster_scan":
-            source_artifact = (
-                await resolve_exact_artifacts(
-                    self._availability,
-                    [layer.source.artifact],
-                    expected_type=RASTER_SOURCE_TYPES,
-                    context=f"Map layer artifact {layer_artifact.id}",
-                    workspace_id=workspace_id,
-                )
-            )[0]
-            if layer.style.kind != "raster":
-                raise ValueError("Raster layer has non-raster style")
-            tiler = require_raster_tiler(self._tiler, self._tiler_config)
-            resolved = await load_geo_raster_info(
-                source_artifact,
-                workspace_id=workspace_id,
-                uow=self._uow,
-                tiler=tiler,
-                mask_cache=self._mask_cache,
-            )
-            bounds = resolved.bounds
-            return _ResolvedRenderLayer(
-                GeoRenderLayerResponse(
-                    id=str(layer_artifact.id),
-                    title=layer.title,
-                    visible=layer.visible,
-                    opacity=layer.opacity,
-                    min_zoom=layer.min_zoom,
-                    max_zoom=layer.max_zoom,
-                    source=GeoRasterRenderSourceResponse(
-                        artifact_id=source_artifact.id,
-                        tilejson_url=(
-                            f"/v1/workspaces/{source_artifact.workspace_id}/artifacts/"
-                            f"{source_artifact.id}/geo/raster/tilejson.json"
-                        ),
-                        bounds=bounds,
-                    ),
-                    style=layer.style,
-                ),
-                bounds,
-            )
-        if layer.source.kind == "raster_mosaic":
-            if layer.style.kind != "raster":
-                raise ValueError("Raster mosaic layer has non-raster style")
-            tiler = require_raster_tiler(self._tiler, self._tiler_config)
-            infos = await load_mosaic_infos(
-                self._availability,
-                layer.source.artifacts,
-                tiler,
-                context=f"Map layer artifact {layer_artifact.id}",
-                workspace_id=workspace_id,
-            )
-            bounds = bounds_union([info.bounds for info in infos])
-            assert bounds is not None  # a mosaic has at least one source
-            return _ResolvedRenderLayer(
-                GeoRenderLayerResponse(
-                    id=str(layer_artifact.id),
-                    title=layer.title,
-                    visible=layer.visible,
-                    opacity=layer.opacity,
-                    min_zoom=layer.min_zoom,
-                    max_zoom=layer.max_zoom,
-                    source=GeoRasterRenderSourceResponse(
-                        artifact_id=layer_artifact.id,
-                        tilejson_url=(
-                            f"/v1/workspaces/{layer_artifact.workspace_id}/artifacts/"
-                            f"{layer_artifact.id}/geo/raster/tilejson.json"
-                        ),
-                        bounds=bounds,
-                    ),
-                    style=layer.style,
-                ),
-                bounds,
-            )
-        if layer.style.kind != "raster":
-            raise ValueError("WMS layer has non-raster style")
-        _ = validated_public_destination(layer.source.url, service_name="WMS")
-        return _ResolvedRenderLayer(
-            GeoRenderLayerResponse(
-                id=str(layer_artifact.id),
-                title=layer.title,
-                visible=layer.visible,
-                opacity=layer.opacity,
-                min_zoom=layer.min_zoom,
-                max_zoom=layer.max_zoom,
-                source=GeoRasterRenderSourceResponse(
-                    artifact_id=None,
-                    tilejson_url=(
-                        f"/v1/workspaces/{layer_artifact.workspace_id}/artifacts/"
-                        f"{layer_artifact.id}/geo/raster/tilejson.json"
-                    ),
-                    bounds=layer.source.bounds,
-                    attribution=layer.source.attribution,
-                ),
-                style=layer.style,
-            ),
-            layer.source.bounds,
         )
