@@ -62,7 +62,11 @@ async def test_idle_debounce_restarts_when_another_batch_is_accepted() -> None:
     service.checkpoint_head_if_needed.return_value = CheckpointOutcome(
         head=head, revision=2
     )
-    hub.publish_checkpointed.side_effect = lambda _: finished.set()
+
+    def checkpoint_published(_: ProjectHead) -> None:
+        finished.set()
+
+    hub.publish_checkpointed.side_effect = checkpoint_published
     timers.fire_latest()
     await finished.wait()
     await coordinator.shutdown()
@@ -226,7 +230,11 @@ async def test_failed_checkpoint_retries_without_another_edit() -> None:
         RuntimeError("database unavailable"),
         CheckpointOutcome(head=checkpointed, revision=2),
     ]
-    hub.publish_checkpointed.side_effect = lambda _: published.set()
+
+    def checkpoint_published(_: ProjectHead) -> None:
+        published.set()
+
+    hub.publish_checkpointed.side_effect = checkpoint_published
 
     def schedule(delay: float, callback: Callable[[], None]) -> asyncio.TimerHandle:
         handle = timers.schedule(delay, callback)

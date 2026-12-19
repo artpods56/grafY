@@ -51,7 +51,7 @@ What the model covers, and what it admits it cannot see:
   effective permission and demanding a second declaration would be noise.
 * Requirements reached only through service-to-service delegation are not followed, nor
   are inherited methods, arbitrary return values from factories, or service calls inside the
-  Project room's frame handlers (`v1/routes/collaboration/views.py`), which dispatch on
+  Project room's frame handlers (`features/collaboration/commands.py`), which dispatch on
   frame type from a session the room opened as a browser. All are named here so nobody
   reads the green suite as proof about them.
 """

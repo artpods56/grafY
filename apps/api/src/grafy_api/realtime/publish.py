@@ -24,6 +24,7 @@ from grafy_api.realtime.hub import (
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     ProjectCommandAcceptedMessage,
+    ProjectCommandReceiptMessage,
     RoomRehydrateMessage,
     actor_display_color,
 )
@@ -108,6 +109,30 @@ async def publish_accepted_command(
     """Fan an accepted batch out to the room, and say who the room was told made it."""
 
     presentation = await actor_presentation_for(uow_factory, actor)
+    await broadcast_committed_batch(
+        hub,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        commands=commands,
+        receipt=receipt,
+        presentation=presentation,
+        project_room_session_id=project_room_session_id,
+    )
+    return presentation
+
+
+async def broadcast_committed_batch(
+    hub: ProjectRoomHub,
+    *,
+    workspace_id: UUID,
+    project_id: UUID,
+    commands: tuple[ProjectCommand, ...],
+    receipt: ProjectCommandReceipt,
+    presentation: ActorPresentation,
+    project_room_session_id: UUID | None = None,
+    private_receipt: ProjectCommandReceiptMessage | None = None,
+) -> None:
+    """Fan out a new commit. Only the originating room session receives its receipt."""
     await hub.publish_accepted(
         workspace_id=workspace_id,
         project_id=project_id,
@@ -119,8 +144,9 @@ async def publish_accepted_command(
             project_room_session_id=project_room_session_id,
             commands=commands,
         ),
+        receipt=private_receipt,
+        receipt_session_id=project_room_session_id,
     )
-    return presentation
 
 
 async def publish_epoch_reset(

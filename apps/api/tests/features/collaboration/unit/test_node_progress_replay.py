@@ -28,7 +28,7 @@ from grafy_api.realtime.protocol import (
 _FRAMES_PER_INSTANCE = 20
 _INSTANCES_PER_PROJECT = 128
 
-FIXTURES = Path(__file__).parents[2] / "fixtures"
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 def _key(project_id: UUID, node_id: str) -> InstanceKeyEntry:

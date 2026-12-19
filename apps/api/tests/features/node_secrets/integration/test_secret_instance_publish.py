@@ -37,7 +37,7 @@ from grafy_api.features.node_secrets.schemas import (
 )
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.collaboration.views import websocket_browser_actor
+from grafy_api.features.collaboration.router import websocket_browser_actor
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.graph_documents import (

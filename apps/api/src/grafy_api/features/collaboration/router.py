@@ -29,34 +29,29 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
-from pydantic import ValidationError
-from starlette.websockets import WebSocketDisconnect
-
-from grafy_core.application.collaboration import CollaborationService
-from grafy_core.application.identity import IdentityService
-from grafy_core.domain.collaboration import CommandReceiptOutcome
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
-    CollaborationCommandRejectedError,
-    CollaborationHeadConflictError,
-    CollaborationIdempotencyMismatchError,
     MissingProjectHeadError,
     NotFoundError,
     UserDisabledError,
 )
 from grafy_core.domain.identity import (
     ActorContext,
-    WorkspaceAccess,
-    WorkspaceCapability,
 )
+from pydantic import ValidationError
+from starlette.websockets import WebSocketDisconnect
 
-from grafy_api.shared.app_state import get_identity, get_resources
-from grafy_api.shared.auth_dependencies import require_browser_origin
+from grafy_api.features.auth.contracts import SESSION_COOKIE
+from grafy_api.features.collaboration.dependencies import (
+    AuthServiceWsDependency,
+    CollaborationWsDependency,
+    IdentityServiceWsDependency,
+    IdentityUnitOfWorkFactoryWsDependency,
+    ProjectRoomHubWsDependency,
+    RunServiceWsDependency,
+)
 from grafy_api.features.projects.contracts import ProjectHeadResponse
-from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import (
-    CLOSE_ACCESS_REVOKED,
-    CLOSE_PERMISSIONS_CHANGED,
     CLOSE_PROTOCOL_ERROR,
     ProjectRoomHub,
     ProjectRoomSession,
@@ -66,35 +61,23 @@ from grafy_api.realtime.protocol import (
     ActiveRunSummary,
     CapabilitySnapshot,
     InstanceStateEntry,
-    PresenceUpdateSubmitMessage,
-    ProjectCommandAcceptedMessage,
-    ProjectCommandReceiptMessage,
     ProjectCommandRejectedMessage,
     ProjectCommandSubmitMessage,
-    RoomHeartbeatMessage,
     RoomReadyMessage,
-    command_receipt_outcome,
 )
 from grafy_api.realtime.publish import actor_presentation_for
 from grafy_api.realtime.run_events import instance_state_entry, run_summary
 from grafy_api.runs.ports import RunRejectedError
 from grafy_api.runs.service import RunService
-from grafy_api.shared.auth_dependencies import browser_actor
-from grafy_api.features.auth.contracts import SESSION_COOKIE
-from grafy_api.v1.routes.collaboration.dependencies import (
-    AuthServiceWsDependency,
-    CollaborationWsDependency,
-    IdentityServiceWsDependency,
-    IdentityUnitOfWorkFactoryWsDependency,
-    ProjectRoomHubWsDependency,
-    RunServiceWsDependency,
-)
+from grafy_api.shared.app_state import get_identity, get_resources
+from grafy_api.shared.auth_dependencies import browser_actor, require_browser_origin
+
+from .commands import bounded_detail, handle_command_submit
+from .presence import authorize_room, handle_presence_update, heartbeat_loop
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["collaboration"])
-
-REJECTION_DETAIL_MAX_LENGTH = 500
 
 
 def _http_request_from_websocket(websocket: WebSocket) -> Request:
@@ -149,7 +132,7 @@ async def join_project_room(
     _require_websocket_origin(websocket)
     auto_checkpointer = get_resources(websocket.app).auto_checkpointer
     try:
-        access = await _authorize_room(identity, actor=actor, workspace_id=workspace_id)
+        access = await authorize_room(identity, actor=actor, workspace_id=workspace_id)
         presentation = await actor_presentation_for(uow_factory, actor)
     except HTTPException:
         raise
@@ -249,8 +232,7 @@ async def join_project_room(
             # window. A timer also cannot be starved by a chatty client, so membership
             # revalidation happens on schedule however busy the socket is.
             heartbeat_task = asyncio.create_task(
-                _heartbeat_loop(
-                    websocket=websocket,
+                heartbeat_loop(
                     session=session,
                     actor=actor,
                     hub=hub,
@@ -274,7 +256,7 @@ async def join_project_room(
                             ProjectCommandRejectedMessage(
                                 command_id=command_id,
                                 error_code="invalid_command",
-                                detail=_bounded_detail(_validation_detail(exc)),
+                                detail=bounded_detail(_validation_detail(exc)),
                             ),
                         )
                         continue
@@ -285,7 +267,7 @@ async def join_project_room(
                     )
                     return
                 if isinstance(message, ProjectCommandSubmitMessage):
-                    await _handle_command_submit(
+                    await handle_command_submit(
                         session=session,
                         actor=actor,
                         collaboration=collaboration,
@@ -295,7 +277,7 @@ async def join_project_room(
                         auto_checkpointer=auto_checkpointer,
                     )
                 else:
-                    await _handle_presence_update(
+                    await handle_presence_update(
                         session=session,
                         actor=actor,
                         hub=hub,
@@ -350,23 +332,6 @@ async def _depart_room(hub: ProjectRoomHub, session: ProjectRoomSession) -> None
         )
 
 
-async def _authorize_room(
-    identity: IdentityService,
-    *,
-    actor: ActorContext,
-    workspace_id: UUID,
-) -> WorkspaceAccess:
-    """Membership for the room only: the document and the Run list come after it."""
-
-    access = await identity.authorize(
-        actor=actor,
-        workspace_id=workspace_id,
-        capability=WorkspaceCapability.JOIN_PROJECT_ROOM,
-    )
-    access.require(WorkspaceCapability.VIEW_PROJECT)
-    return access
-
-
 async def _active_runs(
     runs: RunService,
     workspace_id: UUID,
@@ -414,246 +379,6 @@ async def _instances(
     return tuple(instance_state_entry(snapshot) for snapshot in snapshots)
 
 
-async def _heartbeat_loop(
-    *,
-    websocket: WebSocket,
-    session: ProjectRoomSession,
-    actor: ActorContext,
-    hub: ProjectRoomHub,
-    identity: IdentityService,
-    interval: float,
-) -> None:
-    """Keepalive and membership revalidation for a quiet-or-busy room.
-
-    Returning here means the room is closed: the receive loop then ends on the closed
-    socket the same way it ends on any disconnect.
-    """
-
-    while True:
-        await asyncio.sleep(interval)
-        still_open = await _revalidate_and_heartbeat(
-            websocket=websocket,
-            session=session,
-            actor=actor,
-            hub=hub,
-            identity=identity,
-        )
-        if not still_open:
-            return
-
-
-async def _revalidate_and_heartbeat(
-    *,
-    websocket: WebSocket,
-    session: ProjectRoomSession,
-    actor: ActorContext,
-    hub: ProjectRoomHub,
-    identity: IdentityService,
-) -> bool:
-    """Reauthorize membership and emit ``room.heartbeat``.
-
-    Covers lost post-commit invalidation (auth tenancy design). Role or view changes
-    close with the stable protocol reasons rather than updating capabilities in place.
-    """
-
-    if session.closed:
-        return False
-    try:
-        access = await _authorize_room(
-            identity,
-            actor=actor,
-            workspace_id=session.workspace_id,
-        )
-    except (NotFoundError, CapabilityDeniedError, UserDisabledError):
-        await hub.close_session(
-            session,
-            code=CLOSE_ACCESS_REVOKED[0],
-            reason=CLOSE_ACCESS_REVOKED[1],
-        )
-        return False
-    if access.membership.authorization_version != session.authorization_version:
-        await hub.close_session(
-            session,
-            code=CLOSE_PERMISSIONS_CHANGED[0],
-            reason=CLOSE_PERMISSIONS_CHANGED[1],
-        )
-        return False
-    await hub.deliver_private(
-        session,
-        RoomHeartbeatMessage(
-            authorization_version=access.membership.authorization_version,
-        ),
-    )
-    return True
-
-
-async def _handle_presence_update(
-    *,
-    session: ProjectRoomSession,
-    actor: ActorContext,
-    hub: ProjectRoomHub,
-    identity: IdentityService,
-    message: PresenceUpdateSubmitMessage,
-) -> None:
-    try:
-        access = await identity.authorize(
-            actor=actor,
-            workspace_id=session.workspace_id,
-            capability=WorkspaceCapability.PUBLISH_PRESENCE,
-        )
-        access.require(WorkspaceCapability.PUBLISH_PRESENCE)
-    except CapabilityDeniedError:
-        # Best-effort channel: lack of publish_presence drops the update only.
-        return
-    except (NotFoundError, UserDisabledError):
-        await hub.close_session(
-            session,
-            code=CLOSE_ACCESS_REVOKED[0],
-            reason=CLOSE_ACCESS_REVOKED[1],
-        )
-        return
-    await hub.apply_presence_update(session, message)
-
-
-async def _handle_command_submit(
-    *,
-    session: ProjectRoomSession,
-    actor: ActorContext,
-    collaboration: CollaborationService,
-    runs: RunService,
-    hub: ProjectRoomHub,
-    message: ProjectCommandSubmitMessage,
-    auto_checkpointer: ProjectAutoCheckpointer,
-) -> None:
-    try:
-        head, receipt = await collaboration.submit_commands(
-            actor=actor,
-            workspace_id=session.workspace_id,
-            project_id=session.project_id,
-            command_id=message.command_id,
-            observed_sequence=message.observed_sequence,
-            observed_room_epoch=message.room_epoch,
-            commands=message.commands,
-        )
-    except CapabilityDeniedError as exc:
-        await _reject_command(session, hub, message, "forbidden", str(exc))
-        return
-    except NotFoundError as exc:
-        await _reject_command(session, hub, message, "not_found", str(exc))
-        return
-    except MissingProjectHeadError as exc:
-        await _reject_command(session, hub, message, "missing_head", str(exc))
-        return
-    except CollaborationCommandRejectedError as exc:
-        await _reject_command(
-            session,
-            hub,
-            message,
-            exc.error_code,
-            str(exc),
-        )
-        return
-    except CollaborationHeadConflictError as exc:
-        await hub.deliver_private(
-            session,
-            ProjectCommandRejectedMessage(
-                command_id=message.command_id,
-                error_code="head_conflict",
-                detail=_bounded_detail(str(exc)),
-                current_room_epoch=exc.room_epoch,
-                current_sequence=exc.actual_sequence,
-            ),
-        )
-        return
-    except CollaborationIdempotencyMismatchError as exc:
-        await _reject_command(session, hub, message, "idempotency_mismatch", str(exc))
-        return
-
-    deduplicated = receipt.outcome is CommandReceiptOutcome.IDEMPOTENT_REPLAY
-    receipt_message = ProjectCommandReceiptMessage(
-        command_id=message.command_id,
-        outcome=command_receipt_outcome(deduplicated=deduplicated),
-        accepted_room_epoch=receipt.room_epoch,
-        accepted_sequence=receipt.accepted_sequence,
-        current_room_epoch=head.room_epoch,
-        current_sequence=head.collaboration_sequence,
-        deduplicated=deduplicated,
-        requires_head_rehydration=receipt.room_epoch != head.room_epoch,
-    )
-    if deduplicated:
-        # Design: a receipt answers an idempotent retry and is never rebroadcast, and
-        # a replay moved no document, so it owes no instance publish either.
-        await hub.deliver_private(session, receipt_message)
-        return
-
-    auto_checkpointer.note_head_advanced(head)
-    accepted = ProjectCommandAcceptedMessage(
-        command_id=message.command_id,
-        room_epoch=receipt.room_epoch,
-        sequence=receipt.accepted_sequence,
-        actor=session.actor_presentation,
-        project_room_session_id=session.project_room_session_id,
-        commands=message.commands,
-    )
-    await hub.publish_accepted(
-        workspace_id=session.workspace_id,
-        project_id=session.project_id,
-        accepted=accepted,
-        receipt=receipt_message,
-        receipt_session_id=session.project_room_session_id,
-    )
-    await _document_moved(runs, session)
-
-
-async def _document_moved(runs: RunService, session: ProjectRoomSession) -> None:
-    """Re-derive instance state after an accepted batch, and say what changed.
-
-    An edit moves fingerprints, not computations: what is in flight keeps running and
-    stores its result under the fingerprint it started with, while the instances it fed
-    read as stale from here. A derivation this build cannot make — the batch named an
-    operator it does not register — is logged and left to the next Run: the batch was
-    accepted, was fanned out, and stays accepted.
-    """
-
-    try:
-        await runs.project_changed(
-            workspace_id=session.workspace_id,
-            project_id=session.project_id,
-            wait=False,
-        )
-    except Exception:
-        logger.exception(
-            "project_room_instance_publish_failed workspace_id=%s project_id=%s",
-            session.workspace_id,
-            session.project_id,
-        )
-
-
-async def _reject_command(
-    session: ProjectRoomSession,
-    hub: ProjectRoomHub,
-    message: ProjectCommandSubmitMessage,
-    error_code: str,
-    detail: str,
-) -> None:
-    """Route a command rejection through the hub's single outbound sender.
-
-    After activation the hub queue is the sole outbound interface; direct
-    ``websocket.send_json`` writes are reserved for the pre-activation ``room.ready``
-    handshake. Routing rejections through ``deliver_private`` preserves FIFO ordering,
-    queue backpressure, and slow-consumer handling.
-    """
-
-    await hub.deliver_private(
-        session,
-        ProjectCommandRejectedMessage(
-            command_id=message.command_id,
-            error_code=error_code[:64],
-            detail=_bounded_detail(detail),
-        ),
-    )
-
-
 def _unreadable_submit_command_id(raw: object) -> UUID | None:
     """The command id of a submit frame whose batch failed validation, if it has one.
 
@@ -685,12 +410,6 @@ def _validation_detail(exc: ValidationError) -> str:
         for error in errors[:3]
     )
     return f"The command batch is malformed ({locations})."
-
-
-def _bounded_detail(detail: str) -> str:
-    """A rejection detail the protocol model will accept."""
-
-    return detail[:REJECTION_DETAIL_MAX_LENGTH] or "rejected"
 
 
 __all__ = ["router", "websocket_browser_actor"]

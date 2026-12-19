@@ -1,28 +1,24 @@
-"""Project room dependencies, including WebSocket-scoped resolvers.
-
-WebSocket endpoints resolve through the same ``Depends()`` graph as HTTP routes, but
-from the ``WebSocket`` parameter rather than a ``Request``; the ``*_ws`` resolvers
-mirror their HTTP counterparts for those endpoints. The Run service the room reads
-is the one the HTTP Run routes read, resolved from
-:mod:`grafy_api.v1.routes.runs.dependencies`.
-"""
+"""Project room dependencies for the WebSocket handshake."""
 
 from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Request, WebSocket
-
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.identity import IdentityService
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
-from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.realtime.hub import ProjectRoomHub
+from grafy_api.runs.service import RunService
+from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_boundary import AuthBoundary
-from grafy_api.v1.routes.runs.dependencies import (
-    RunServiceWsDependency,
-    run_service_ws,
-)
+
+
+def run_service_ws(websocket: WebSocket) -> RunService:
+    return get_resources(websocket.app).runs
+
+
+RunServiceWsDependency = Annotated[RunService, Depends(run_service_ws)]
 
 
 def project_room_hub_ws(websocket: WebSocket) -> ProjectRoomHub:

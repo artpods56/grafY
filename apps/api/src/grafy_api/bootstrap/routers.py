@@ -25,7 +25,7 @@ from grafy_api.features.view_sessions.router import router as view_sessions_rout
 from grafy_api.features.projects.router import browser_router as project_browser_router
 from grafy_api.features.projects.router import folder_router as project_folders_router
 from grafy_api.features.projects.router import router as projects_router
-from grafy_api.v1.routes.collaboration.views import router as collaboration_router
+from grafy_api.features.collaboration.router import router as collaboration_router
 from grafy_api.v1.routes.runs.views import router as runs_router
 from grafy_api.features.uploads.router import router as uploads_router
 from grafy_api.features.workspaces.router import me_router

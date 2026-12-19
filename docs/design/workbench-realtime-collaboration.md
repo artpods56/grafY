@@ -745,7 +745,7 @@ keeps the route/execution/realtime seams honest):
 - [`collaboration/graph-room-session.test.ts`](../../apps/web/src/features/workbench/collaboration/graph-room-session.test.ts),
   [`command-outbox.ts`](../../apps/web/src/features/workbench/collaboration/command-outbox.ts)
   tests — reconnect, replay, queue caps, head replacement.
-- [`tests/fixtures/project_room_ready.v1.json`](../../tests/fixtures/project_room_ready.v1.json)
+- [`apps/api/tests/features/collaboration/fixtures/project_room_ready.v1.json`](../../apps/api/tests/features/collaboration/fixtures/project_room_ready.v1.json)
   keeps the Python and TypeScript protocol shapes compatible.
 
 ## Open questions

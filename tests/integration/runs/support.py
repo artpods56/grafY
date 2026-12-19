@@ -52,7 +52,7 @@ from grafy_api.runs.persistence import (
 from grafy_api.runs.service import RunService
 from grafy_api.shared.settings import Settings
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
-from grafy_api.v1.routes.collaboration.views import websocket_browser_actor
+from grafy_api.features.collaboration.router import websocket_browser_actor
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
