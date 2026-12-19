@@ -2656,6 +2656,7 @@ export function CellCanvas({
       >
         <CellGlassStage
           viewport={viewport}
+          viewSize={viewSize}
           look={look}
           restingPipes={resting.pipes}
           restingWells={resting.wells}

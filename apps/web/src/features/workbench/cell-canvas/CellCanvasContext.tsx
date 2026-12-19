@@ -107,8 +107,8 @@ export function useCellPipeState(pipeId: string): CellPipeInteractionState {
 }
 
 const s = stylex.create({
-  // A 1px plane at the flow origin moved like the viewport, as the glass
-  // stage's planes are: children are placed in world units inside it.
+  // A 1px world-unit plane; 2D transforms keep WebKit from allocating
+  // graph-size backing stores for sections/overlays.
   layer: {
     position: "absolute",
     top: 0,
@@ -118,7 +118,6 @@ const s = stylex.create({
     overflow: "visible",
     pointerEvents: "none",
     transformOrigin: "0 0",
-    willChange: "transform",
   },
   // The frosted sheet is z-index 2 and the card plane 4.
   underCards: { zIndex: 3 },
@@ -236,7 +235,7 @@ export function CellViewportLayer({
         layer === "under-cards" ? s.underCards : s.overCards,
       )}
       style={{
-        transform: `translate3d(${active.x}px, ${active.y}px, 0) scale(${active.zoom})`,
+        transform: `translate(${active.x}px, ${active.y}px) scale(${active.zoom})`,
       }}
     >
       {children}

@@ -1158,15 +1158,15 @@ describe("CellCanvas", () => {
       '[data-pipe-through="pipe-1"] path',
     );
     expect(through?.getAttribute("d")).toBe(path);
-    const discs = container.querySelectorAll(
-      'clipPath[id^="cell-stage-through-"] circle',
+    const restingClip = container.querySelector(
+      "clipPath#cell-stage-through-resting",
     );
-    expect(discs).toHaveLength(2);
-    expect(discs[0]?.getAttribute("cx")).toBe("328");
-    expect(discs[0]?.getAttribute("cy")).toBe("112.5");
-    expect(discs[0]?.getAttribute("r")).toBe("10");
-    expect(discs[1]?.getAttribute("cx")).toBe("472");
-    expect(discs[1]?.getAttribute("cy")).toBe("112.5");
+    expect(restingClip?.children).toHaveLength(1);
+    expect(restingClip?.firstElementChild?.tagName).toBe("path");
+    expect(restingClip?.firstElementChild?.getAttribute("d")).toBe(
+      "M318 112.5a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z " +
+        "M462 112.5a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z",
+    );
   });
 
   it("routes a flush artifact corner output into its hole instead of docking it when punched", () => {
