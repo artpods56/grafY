@@ -2,10 +2,13 @@
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Literal, Self, cast
 from uuid import UUID
 
 from grafy_core.artifacts import (
+    ArtifactObject,
+    ArtifactRef,
     ArtifactTypeKey,
     ArtifactTypeSpec,
     JsonObject,
@@ -152,3 +155,18 @@ class ReleasedObject:
 
     bucket: str
     object_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedArtifact:
+    """An authored artifact whose content is encoded, and stored when it has files.
+
+    Appending it is the last step and happens in a transaction: `append` checks
+    its references again there, because a referenced artifact can be deleted
+    after `prepare` looked.
+    """
+
+    artifact: ArtifactObject
+    created_at: datetime
+    references: tuple[ArtifactRef, ...]
+    derived_from_artifact_id: UUID | None

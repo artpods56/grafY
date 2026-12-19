@@ -25,18 +25,16 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
-from grafy_api.shared.app_state import get_identity
 from grafy_api.bootstrap.resources import get_resources
+from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.projects.schemas import (
     CreateProjectRequest,
     SubmitProjectCommandRequest,
 )
-from grafy_api.shared.auth_dependencies import workspace_actor
-from grafy_api.features.reviews.contracts import ProposalEvidence
 from grafy_api.features.reviews._engine.inspection import view_version
-from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.reviews.contracts import ProposalEvidence
+from grafy_api.shared.app_state import get_identity
+from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.domain.collaboration import (
@@ -75,18 +73,15 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.node_context import NodeExecutionContext
+from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.table_contracts import TABLE_DATA, Table
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-from grafy_workbench.table.decisions import (
-    ApplyTableDecisionsConfig,
-    ApplyTableDecisionsInput,
-    ApplyTableDecisionsNode,
-    ReviewEvidence,
-)
-
+from grafy_testkit.api.app import client_with_overrides
 from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
+from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
@@ -94,9 +89,13 @@ from grafy_testkit.identity import (
     browser_actor_override,
     create_schema,
 )
-from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
-from grafy_testkit.api.workbench import workbench_dependency_overrides
-from grafy_testkit.api.app import client_with_overrides
+from grafy_workbench.table.decisions import (
+    ApplyTableDecisionsConfig,
+    ApplyTableDecisionsInput,
+    ApplyTableDecisionsNode,
+    ReviewEvidence,
+)
+from pydantic import SecretStr
 
 OTHER_WORKSPACE = UUID(int=0x9902)
 TOKEN_ID = UUID(int=0x5150)
@@ -1669,6 +1668,9 @@ def test_submit_decisions_rechecks_head_and_target_under_lock(
             },
         )
 
+        async def unexpected_registration(uow: UnitOfWorkPort) -> ArtifactObject:
+            raise AssertionError("A rejected batch must not stage the table")
+
         async def submit(
             table: ArtifactObject = derived,
             *,
@@ -1685,6 +1687,7 @@ def test_submit_decisions_rechecks_head_and_target_under_lock(
                 observed_room_epoch=epoch,
                 observed_sequence=sequence,
                 artifact=table,
+                register_artifact=unexpected_registration,
             )
 
         with pytest.raises(CollaborationHeadConflictError):
@@ -1765,6 +1768,43 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
     assert current.json()["decisions"][0]["picked_candidate"] == "Second"
 
 
+async def _table_ids(client: TestClient) -> set[UUID]:
+    database = get_resources(_app(client)).database
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        tables = await uow.artifacts.list_by_type(WORKSPACE_ID, TABLE_DATA.key)
+        return {table.id for table in tables}
+
+
+def test_receipt_failure_rolls_back_table_and_head_before_publication(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from grafy_api.features.reviews import router
+    from grafy_persistence.adapters.repositories.projects import (
+        SqlCollaborationRepository,
+    )
+
+    project_id, _ = _setup_project(client)
+    head = _projects(client).get_head_ok(project_id)
+    before = _portal(client).call(_table_ids, client)
+    published = False
+
+    async def fail_receipt(self: SqlCollaborationRepository, receipt: object) -> None:
+        raise RuntimeError("receipt failure")
+
+    async def record_publication(*args: object, **kwargs: object) -> None:
+        nonlocal published
+        published = True
+
+    monkeypatch.setattr(SqlCollaborationRepository, "add_receipt", fail_receipt)
+    monkeypatch.setattr(router, "_publish_write", record_publication)
+    with pytest.raises(RuntimeError, match="receipt failure"):
+        _ = _propose(client, project_id, {"proposals": [{"record_key": "a"}]})
+
+    assert not published
+    assert _portal(client).call(_table_ids, client) == before
+    assert _projects(client).get_head_ok(project_id) == head
+
+
 def test_proposal_retries_against_the_new_items_and_policy(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1812,10 +1852,14 @@ def test_proposal_retries_against_the_new_items_and_policy(
             )
         return await submit(**kwargs)
 
+    before = _portal(client).call(_table_ids, client)
     monkeypatch.setattr(collaboration, "submit_commands", move_inputs_on_first_attempt)
     proposal = _propose(client, project_id, {"proposals": [{"record_key": "a"}]})
     assert proposal.status_code == 200, proposal.text
     assert attempts == 2
+    assert _portal(client).call(_table_ids, client) - before == {
+        UUID(proposal.json()["decisions_artifact_id"])
+    }
     current = _get_decisions(client, project_id).json()
     assert current["items_artifact_id"] == str(replacement)
     expected = current["evidence_hashes"]["a"]["item"]

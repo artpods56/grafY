@@ -1,7 +1,6 @@
 import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
 from uuid import UUID
@@ -28,6 +27,7 @@ from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from grafy_api.features.artifacts.contracts import (
+    PreparedArtifact,
     artifact_payload_schema,
     is_artifact_authorable,
 )
@@ -101,21 +101,6 @@ async def _check_references(
                 f"Reference to artifact {ref.artifact_id} does not "
                 "match its stored type or content hash"
             )
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedArtifact:
-    """An authored artifact whose content is encoded, and stored when it has files.
-
-    Appending it is the last step and happens in a transaction: `append` checks
-    its references again there, because a referenced artifact can be deleted
-    after `prepare` looked.
-    """
-
-    artifact: ArtifactObject
-    created_at: datetime
-    references: tuple[ArtifactRef, ...]
-    derived_from_artifact_id: UUID | None
 
 
 class ArtifactAuthoringService:

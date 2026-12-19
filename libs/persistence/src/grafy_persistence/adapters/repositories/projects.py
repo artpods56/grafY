@@ -12,10 +12,6 @@ Project of another Workspace is indistinguishable from one that was never there.
 from typing import cast, override
 from uuid import UUID
 
-from sqlalchemy import String, Select, and_, delete, insert, select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from grafy_core.domain.collaboration import (
     ProjectCheckpointMapping,
     ProjectCommandReceipt,
@@ -41,10 +37,24 @@ from grafy_core.domain.projects import (
 from grafy_core.kernel.project import ProjectDocument
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
 from grafy_core.ports.projects import ProjectRepositoryPort
+from sqlalchemy import (
+    ColumnElement,
+    RowMapping,
+    String,
+    Table,
+    and_,
+    delete,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from grafy_persistence import schema
 
 
-def _project_from_row(row) -> Project:
+def _project_from_row(row: RowMapping) -> Project:
     return Project(
         workspace_id=cast(UUID, row["workspace_id"]),
         name=cast(str, row["name"]),
@@ -155,7 +165,7 @@ class SqlProjectRepository(ProjectRepositoryPort):
         heads = schema.project_heads
         active_user = schema.users.alias("active_project_browser_user")
         creator = schema.users.alias("project_creator")
-        query: Select = (
+        query = (
             select(
                 projects.c.id,
                 projects.c.workspace_id.label("project_workspace_id"),
@@ -688,8 +698,18 @@ class SqlCollaborationRepository(CollaborationRepositoryPort):
         workspace_id: UUID,
         project_id: UUID,
     ) -> ProjectHead | None:
-        # SELECT ... FOR UPDATE serialises accept-and-append on the head inside the
-        # current transaction; on SQLite the lock is a no-op the dialect elides.
+        # SQLite elides FOR UPDATE. Acquire its writer lock before reading
+        # the head, even when the caller has already started a transaction.
+        if self._session.get_bind().dialect.name == "sqlite":
+            table = schema.project_heads
+            await self._session.execute(
+                update(table)
+                .where(
+                    table.c.workspace_id == workspace_id,
+                    table.c.project_id == project_id,
+                )
+                .values(collaboration_sequence=table.c.collaboration_sequence)
+            )
         return await self._read_head(workspace_id, project_id, for_update=True)
 
     async def _read_head(
@@ -859,12 +879,12 @@ def _head_values(head: ProjectHead) -> dict[str, object]:
 def _receipt_from_row(row: dict[str, object]) -> ProjectCommandReceipt:
     command_hmac = row["command_hmac"]
     row["command_hmac"] = (
-        bytes(command_hmac) if isinstance(command_hmac, memoryview) else command_hmac
+        command_hmac.tobytes() if isinstance(command_hmac, memoryview) else command_hmac
     )
     return ProjectCommandReceipt.model_validate(row)
 
 
-def _checkpoint_from_row(row) -> ProjectCheckpoint:
+def _checkpoint_from_row(row: RowMapping) -> ProjectCheckpoint:
     return ProjectCheckpoint(
         workspace_id=cast(UUID, row["workspace_id"]),
         project_id=cast(UUID, row["project_id"]),
@@ -875,7 +895,7 @@ def _checkpoint_from_row(row) -> ProjectCheckpoint:
     )
 
 
-def _folder_from_row(row) -> ProjectFolder:
+def _folder_from_row(row: RowMapping) -> ProjectFolder:
     return ProjectFolder(
         workspace_id=cast(UUID, row["workspace_id"]),
         name=cast(str, row["name"]),
@@ -887,9 +907,9 @@ def _folder_from_row(row) -> ProjectFolder:
 
 async def _upsert(
     session: AsyncSession,
-    table,
+    table: Table,
     *,
-    conflict_columns,
+    conflict_columns: tuple[ColumnElement[object], ...],
     values: dict[str, object],
     update_columns: tuple[str, ...],
 ) -> None:

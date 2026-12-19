@@ -7,8 +7,10 @@ from dataclasses import dataclass
 from typing import Any, cast
 from uuid import UUID
 
+from grafy_core.application.collaboration import RegisterArtifact
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.identity import ActorContext
+from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.table_contracts import (
     TABLE_DATA,
     Table,
@@ -112,7 +114,7 @@ def records_for_merge(table: Table) -> dict[str, ReviewDecisionRecord]:
 class DecisionWriter:
     authoring: ArtifactAuthoring
 
-    async def write(
+    async def prepare(
         self,
         *,
         workspace_id: UUID,
@@ -120,7 +122,7 @@ class DecisionWriter:
         node_id: str,
         records: Mapping[str, ReviewDecisionRecord],
         prior_artifact_id: UUID | None,
-    ) -> ArtifactObject:
+    ) -> tuple[ArtifactObject, RegisterArtifact]:
         payload: JsonObject = {
             "columns": [
                 {"id": column_id, "title": title, "value_type": value_type.value}
@@ -153,7 +155,7 @@ class DecisionWriter:
                 for record in sorted(records.values(), key=lambda item: item.record_key)
             ],
         }
-        artifact, _created_at = await self.authoring.create(
+        prepared = await self.authoring.prepare(
             workspace_id,
             artifact_type=TABLE_DATA.key.id,
             schema_version=TABLE_DATA.key.schema_version,
@@ -165,4 +167,8 @@ class DecisionWriter:
             derived_from_artifact_id=prior_artifact_id,
             title=f"Review decisions · {node_id}",
         )
-        return artifact
+
+        async def register(uow: UnitOfWorkPort) -> ArtifactObject:
+            return await self.authoring.append(uow, prepared)
+
+        return prepared.artifact, register

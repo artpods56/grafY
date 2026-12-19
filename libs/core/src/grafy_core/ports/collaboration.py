@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 from uuid import UUID
 
 from grafy_core.domain.collaboration import (
@@ -6,6 +6,7 @@ from grafy_core.domain.collaboration import (
     ProjectCommandReceipt,
     ProjectHead,
 )
+from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.transactions import TransactionPort
 
 if TYPE_CHECKING:
@@ -73,3 +74,10 @@ class CollaborationUnitOfWorkPort(TransactionPort, Protocol):
 
     @property
     def security_audit(self) -> "SecurityAuditRepositoryPort": ...
+
+
+@runtime_checkable
+class ArtifactCollaborationUnitOfWorkPort(
+    CollaborationUnitOfWorkPort, UnitOfWorkPort, Protocol
+):
+    """One transaction can stage both a collaboration batch and its artifact."""

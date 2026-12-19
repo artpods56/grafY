@@ -8,15 +8,16 @@ View/panes/selection/filters/viewports/candidates the proposal was made in.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol, Self
 from uuid import UUID
 
 from grafy_core.application.collaboration import CommandSubmission
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.collaboration import InGraphCommand
+from grafy_core.ports.artifacts import UnitOfWorkPort
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from grafy_api.features.artifacts.contracts import PreparedArtifact
 from grafy_api.features.view_sessions.contracts import ViewSessionPane
 
 type DecisionStatus = Literal[
@@ -223,7 +224,7 @@ class ArtifactTableReader(Protocol):
 class ArtifactAuthoring(Protocol):
     """Append the next table to the immutable decisions chain."""
 
-    async def create(
+    async def prepare(
         self,
         workspace_id: UUID,
         *,
@@ -234,4 +235,8 @@ class ArtifactAuthoring(Protocol):
         authored_by: Literal["user", "agent"],
         derived_from_artifact_id: UUID | None,
         title: str,
-    ) -> tuple[ArtifactObject, datetime]: ...
+    ) -> PreparedArtifact: ...
+
+    async def append(
+        self, uow: UnitOfWorkPort, prepared: PreparedArtifact
+    ) -> ArtifactObject: ...

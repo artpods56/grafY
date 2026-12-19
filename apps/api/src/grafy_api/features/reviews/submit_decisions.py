@@ -125,7 +125,7 @@ class SubmitDecisions:
 
         validate_human_changes(confirmations, inputs.items, evidence)
         presented = mark_stale(records, evidence)
-        artifact = await self.writer.write(
+        artifact, register = await self.writer.prepare(
             workspace_id=workspace_id,
             actor=actor,
             node_id=node_id,
@@ -142,6 +142,7 @@ class SubmitDecisions:
                 observed_sequence=head.collaboration_sequence,
                 observed_room_epoch=head.room_epoch,
                 artifact=artifact,
+                register_artifact=register,
             )
         except (
             CollaborationHeadConflictError,

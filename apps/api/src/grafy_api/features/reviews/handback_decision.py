@@ -86,7 +86,7 @@ class HandbackDecision:
                 }
             )
             merged = {**records, record_key: transitioned}
-            artifact = await self.writer.write(
+            artifact, register = await self.writer.prepare(
                 workspace_id=workspace_id,
                 actor=actor,
                 node_id=node_id,
@@ -104,6 +104,7 @@ class HandbackDecision:
                     observed_room_epoch=head.room_epoch,
                     commands=[command],
                     require_exact_sequence=True,
+                    register_artifact=register,
                 )
             except CollaborationHeadConflictError as exc:
                 last_error = ReviewConflictError(

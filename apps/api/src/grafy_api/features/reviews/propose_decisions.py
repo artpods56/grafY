@@ -100,7 +100,7 @@ class ProposeDecisions:
             )
             presented = mark_stale(merged, evidence)
             counts = queue_counts(queue_statuses(presented, evidence))
-            artifact = await self.writer.write(
+            artifact, register = await self.writer.prepare(
                 workspace_id=workspace_id,
                 actor=actor,
                 node_id=node_id,
@@ -118,6 +118,7 @@ class ProposeDecisions:
                     observed_room_epoch=head.room_epoch,
                     commands=[command],
                     require_exact_sequence=True,
+                    register_artifact=register,
                 )
             except CollaborationHeadConflictError as exc:
                 last_error = ReviewConflictError(

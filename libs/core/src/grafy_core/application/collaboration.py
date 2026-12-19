@@ -22,7 +22,9 @@ document, so an edit is never refused because something is computing.
 """
 
 import hmac
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import NamedTuple, override
 from uuid import UUID, uuid4
@@ -79,9 +81,24 @@ from grafy_core.domain.security_audit import (
     SecurityAuditEvent,
     SecurityAuditOutcome,
 )
-from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 from grafy_core.kernel.project import ProjectDocument, UnknownGraphError
+from grafy_core.ports.artifacts import UnitOfWorkPort
+from grafy_core.ports.collaboration import (
+    ArtifactCollaborationUnitOfWorkPort,
+    CollaborationUnitOfWorkPort,
+)
 from grafy_core.table_contracts import TABLE_DATA
+
+type RegisterArtifact = Callable[[UnitOfWorkPort], Awaitable[ArtifactObject]]
+
+
+class _Rejected(Exception):
+    """Carry a refusal past rollback so its audit can commit independently."""
+
+    def __init__(self, reason: Exception, event: SecurityAuditEvent) -> None:
+        super().__init__(event.error_code)
+        self.reason = reason
+        self.event = event
 
 
 def _utc_now() -> datetime:
@@ -170,6 +187,19 @@ class CollaborationService:
         self._command_hmac_key = command_hmac_key
         self._command_hmac_key_version = command_hmac_key_version
 
+    @asynccontextmanager
+    async def _transaction(self) -> AsyncIterator[CollaborationUnitOfWorkPort]:
+        try:
+            async with self._uow_factory() as uow:
+                yield uow
+        except _Rejected as rejection:
+            # The refused transaction has rolled back and released its locks.
+            # Only the refusal may survive, never other pending writes.
+            async with self._uow_factory() as uow:
+                await uow.security_audit.add(rejection.event)
+                await uow.commit()
+            raise rejection.reason from None
+
     async def create_project(
         self,
         *,
@@ -203,7 +233,7 @@ class CollaborationService:
                 document=graph_document or GraphDocument(),
             ),
         )
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             access = await self._authorize(
                 uow,
                 actor=actor,
@@ -214,16 +244,15 @@ class CollaborationService:
             )
             try:
                 access.require(WorkspaceCapability.CHECKPOINT_PROJECT)
-            except CapabilityDeniedError:
-                await self._reject(
-                    uow,
+            except CapabilityDeniedError as exc:
+                raise self._reject(
+                    exc,
                     actor=actor,
                     workspace_id=workspace_id,
                     operation="collaboration.project.create",
                     error_code="capability_denied",
                     resource_id=str(project.id),
-                )
-                raise
+                ) from exc
 
             replay = await self._opening_replay(
                 uow,
@@ -285,7 +314,7 @@ class CollaborationService:
         there but has no head is an integrity failure, not an empty room.
         """
 
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             await self._authorize(
                 uow,
                 actor=actor,
@@ -313,6 +342,7 @@ class CollaborationService:
         observed_room_epoch: UUID,
         commands: Sequence[ProjectCommand],
         require_exact_sequence: bool = False,
+        register_artifact: RegisterArtifact | None = None,
     ) -> CommandSubmission:
         """Accept one ordered batch against the head, or reject the whole of it.
 
@@ -320,6 +350,10 @@ class CollaborationService:
         room epoch it read. A repeat of that promise replays the receipt; a different
         promise under the same id is refused. Callers deriving a command from
         other graph state can require the exact head they observed.
+
+        The registration callback stages only the prepared artifact's database
+        changes in the borrowed transaction. It performs no external I/O or
+        commit and is never called on replay or validation failure.
         """
 
         if not commands:
@@ -328,7 +362,7 @@ class CollaborationService:
                 message="Project command batch must not be empty",
             )
         batch = tuple(commands)
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             await self._authorize(
                 uow,
                 actor=actor,
@@ -355,18 +389,17 @@ class CollaborationService:
                 # Cheap pre-check before anything is locked: a reused id whose payload
                 # differs is a client bug, whatever the head says. An identical
                 # payload still has to be read again under the head lock below.
-                await self._reject(
-                    uow,
+                raise self._reject(
+                    CollaborationIdempotencyMismatchError(
+                        workspace_id=workspace_id,
+                        graph_id=project_id,
+                        command_id=command_id,
+                    ),
                     actor=actor,
                     workspace_id=workspace_id,
                     operation="collaboration.command.submit",
                     error_code="idempotency_mismatch",
                     resource_id=str(project_id),
-                )
-                raise CollaborationIdempotencyMismatchError(
-                    workspace_id=workspace_id,
-                    graph_id=project_id,
-                    command_id=command_id,
                 )
 
             head = await uow.collaboration.lock_head(workspace_id, project_id)
@@ -386,18 +419,17 @@ class CollaborationService:
             )
             if accepted_already is not None:
                 if not hmac.compare_digest(accepted_already.command_hmac, digest):
-                    await self._reject(
-                        uow,
+                    raise self._reject(
+                        CollaborationIdempotencyMismatchError(
+                            workspace_id=workspace_id,
+                            graph_id=project_id,
+                            command_id=command_id,
+                        ),
                         actor=actor,
                         workspace_id=workspace_id,
                         operation="collaboration.command.submit",
                         error_code="idempotency_mismatch",
                         resource_id=str(project_id),
-                    )
-                    raise CollaborationIdempotencyMismatchError(
-                        workspace_id=workspace_id,
-                        graph_id=project_id,
-                        command_id=command_id,
                     )
                 return CommandSubmission(
                     head=head,
@@ -408,8 +440,7 @@ class CollaborationService:
             if head.room_epoch != observed_room_epoch or (
                 head.collaboration_sequence < observed_sequence
             ):
-                raise await self._head_moved(
-                    uow,
+                raise self._head_moved(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -419,8 +450,7 @@ class CollaborationService:
             if head.collaboration_sequence > observed_sequence and (
                 require_exact_sequence or command_requires_exact_sequence(batch)
             ):
-                raise await self._head_moved(
-                    uow,
+                raise self._head_moved(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -428,15 +458,23 @@ class CollaborationService:
                     expected_sequence=observed_sequence,
                 )
 
-            return await self._commit_batch(
-                uow,
+            submission = self._prepare_batch(
                 actor=actor,
                 head=head,
                 command_id=command_id,
                 batch=batch,
                 digest=digest,
-                operation="collaboration.command.submit",
             )
+            await self._stage_batch(
+                uow,
+                actor=actor,
+                submission=submission,
+                operation="collaboration.command.submit",
+                batch=batch,
+                register_artifact=register_artifact,
+            )
+            await uow.commit()
+            return submission
 
     async def submit_review_decisions(
         self,
@@ -449,15 +487,17 @@ class CollaborationService:
         observed_sequence: int,
         observed_room_epoch: UUID,
         artifact: ArtifactObject,
+        register_artifact: RegisterArtifact,
     ) -> tuple[CommandSubmission, InGraphCommand]:
         """Bind one server-authored review table at the exact head it was built for.
 
         The reviewer cannot supply an origin or any other command. Construct
         that one binding from the locked document and the new artifact.
+        The registration callback has the same contract as on submit_commands.
         """
 
         operation = "reviews.decisions.submit"
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             access = await self._authorize(
                 uow,
                 actor=actor,
@@ -466,14 +506,24 @@ class CollaborationService:
                 operation=operation,
                 resource_id=str(project_id),
             )
-            access.require(WorkspaceCapability.VIEW_PROJECT)
-            access.require(WorkspaceCapability.VIEW_ARTIFACTS)
-            if actor.personal_access_token_id is not None:
-                raise CapabilityDeniedError(
-                    capability=WorkspaceCapability.SUBMIT_DECISIONS.value,
+            try:
+                access.require(WorkspaceCapability.VIEW_PROJECT)
+                access.require(WorkspaceCapability.VIEW_ARTIFACTS)
+                if actor.personal_access_token_id is not None:
+                    raise CapabilityDeniedError(
+                        capability=WorkspaceCapability.SUBMIT_DECISIONS.value,
+                        workspace_id=workspace_id,
+                        user_id=actor.user_id,
+                    )
+            except CapabilityDeniedError as exc:
+                raise self._reject(
+                    exc,
+                    actor=actor,
                     workspace_id=workspace_id,
-                    user_id=actor.user_id,
-                )
+                    operation=operation,
+                    error_code="capability_denied",
+                    resource_id=str(project_id),
+                ) from exc
             await self._project_or_raise(uow, workspace_id, project_id)
             head = await uow.collaboration.lock_head(workspace_id, project_id)
             if head is None:
@@ -484,15 +534,26 @@ class CollaborationService:
                 head.room_epoch != observed_room_epoch
                 or head.collaboration_sequence != observed_sequence
             ):
-                raise await self._head_moved(
-                    uow,
+                raise self._head_moved(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
                     head=head,
                     expected_sequence=observed_sequence,
                 )
-            command = _review_origin_command(head, graph_id, node_id, artifact, actor)
+            try:
+                command = _review_origin_command(
+                    head, graph_id, node_id, artifact, actor
+                )
+            except CollaborationCommandRejectedError as exc:
+                raise self._reject(
+                    exc,
+                    actor=actor,
+                    workspace_id=workspace_id,
+                    operation=operation,
+                    error_code=exc.error_code,
+                    resource_id=str(project_id),
+                ) from exc
             digest = self._digest(
                 workspace_id=workspace_id,
                 project_id=project_id,
@@ -501,33 +562,40 @@ class CollaborationService:
                 observed_sequence=observed_sequence,
                 commands=(command,),
             )
-            submission = await self._commit_batch(
-                uow,
+            submission = self._prepare_batch(
                 actor=actor,
                 head=head,
                 command_id=uuid4(),
                 batch=(command,),
                 digest=digest,
-                operation=operation,
             )
+            await self._stage_batch(
+                uow,
+                actor=actor,
+                submission=submission,
+                operation=operation,
+                batch=(command,),
+                register_artifact=register_artifact,
+            )
+            await uow.commit()
             return submission, command
 
-    async def _commit_batch(
+    def _prepare_batch(
         self,
-        uow: CollaborationUnitOfWorkPort,
         *,
         actor: ActorContext,
         head: ProjectHead,
         command_id: UUID,
         batch: tuple[ProjectCommand, ...],
         digest: bytes,
-        operation: str,
     ) -> CommandSubmission:
         next_name, next_document = apply_project_commands(
             name=head.name,
             document=head.document,
             commands=batch,
         )
+        # Do not mutate a repository's live object while preparing the write.
+        head = replace(head)
         head.apply_accepted_batch(name=next_name, document=next_document)
         receipt = ProjectCommandReceipt(
             workspace_id=head.workspace_id,
@@ -541,6 +609,34 @@ class CollaborationService:
             accepted_sequence=head.collaboration_sequence,
             outcome=CommandReceiptOutcome.ACCEPTED,
         )
+        return CommandSubmission(head=head, receipt=receipt)
+
+    async def _stage_batch(
+        self,
+        uow: CollaborationUnitOfWorkPort,
+        *,
+        actor: ActorContext,
+        submission: CommandSubmission,
+        operation: str,
+        register_artifact: RegisterArtifact | None,
+        batch: tuple[ProjectCommand, ...],
+    ) -> None:
+        if register_artifact is not None:
+            if not isinstance(uow, ArtifactCollaborationUnitOfWorkPort):
+                raise TypeError(
+                    "Registering an artifact requires an artifact repository"
+                )
+            staged = await register_artifact(uow)
+            # A registration may only accompany the origin it supplies. A
+            # mismatched callback must roll back together with the whole batch.
+            if staged.workspace_id != submission.head.workspace_id or not any(
+                isinstance(command, InGraphCommand)
+                and isinstance(command.command, AddOriginCommand | UpdateOriginCommand)
+                and command.command.origin.value == staged.ref()
+                for command in batch
+            ):
+                raise ValueError("The staged artifact does not match the command batch")
+        head, receipt = submission
         await uow.collaboration.save_head(head)
         await uow.collaboration.add_receipt(receipt)
         await self._success(
@@ -550,8 +646,6 @@ class CollaborationService:
             operation=operation,
             resource_id=str(head.project_id),
         )
-        await uow.commit()
-        return CommandSubmission(head=head, receipt=receipt)
 
     async def checkpoint(
         self,
@@ -569,7 +663,7 @@ class CollaborationService:
         appending a second copy of the same document.
         """
 
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             await self._authorize(
                 uow,
                 actor=actor,
@@ -588,8 +682,7 @@ class CollaborationService:
                 head.room_epoch != expected_room_epoch
                 or head.collaboration_sequence != expected_sequence
             ):
-                raise await self._head_moved(
-                    uow,
+                raise self._head_moved(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -634,7 +727,7 @@ class CollaborationService:
     ) -> CheckpointOutcome | None:
         """Snapshot the current authoritative head for the owning server."""
 
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             head = await uow.collaboration.lock_head(workspace_id, project_id)
             if head is None or head.is_fully_checkpointed:
                 return None
@@ -697,7 +790,7 @@ class CollaborationService:
         uncheckpointed draft work is refused rather than silently discarded.
         """
 
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             await self._authorize(
                 uow,
                 actor=actor,
@@ -723,8 +816,7 @@ class CollaborationService:
                 head.room_epoch != expected_room_epoch
                 or head.collaboration_sequence != expected_sequence
             ):
-                raise await self._head_moved(
-                    uow,
+                raise self._head_moved(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -732,8 +824,7 @@ class CollaborationService:
                     expected_sequence=expected_sequence,
                 )
             if not head.is_fully_checkpointed:
-                raise await self._uncheckpointed(
-                    uow,
+                raise self._uncheckpointed(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -813,7 +904,7 @@ class CollaborationService:
         """
 
         self._require_id_pair(project_id=project_id, command_id=command_id)
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             await self._authorize_pair(
                 uow,
                 actor=actor,
@@ -837,8 +928,7 @@ class CollaborationService:
                 source_head.room_epoch != expected_room_epoch
                 or source_head.collaboration_sequence != expected_sequence
             ):
-                raise await self._head_moved(
-                    uow,
+                raise self._head_moved(
                     actor=actor,
                     workspace_id=source_workspace_id,
                     project_id=source_project_id,
@@ -949,7 +1039,7 @@ class CollaborationService:
             )
             for graph in sanitized_document.graphs
         )
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             access = await self._authorize(
                 uow,
                 actor=actor,
@@ -960,16 +1050,15 @@ class CollaborationService:
             )
             try:
                 access.require(WorkspaceCapability.CHECKPOINT_PROJECT)
-            except CapabilityDeniedError:
-                await self._reject(
-                    uow,
+            except CapabilityDeniedError as exc:
+                raise self._reject(
+                    exc,
                     actor=actor,
                     workspace_id=workspace_id,
                     operation="collaboration.project.import",
                     error_code="capability_denied",
                     resource_id=str(project.id),
-                )
-                raise
+                ) from exc
 
             replay = await self._opening_replay(
                 uow,
@@ -1029,7 +1118,7 @@ class CollaborationService:
         is refused instead of discarded.
         """
 
-        async with self._uow_factory() as uow:
+        async with self._transaction() as uow:
             await self._authorize(
                 uow,
                 actor=actor,
@@ -1051,8 +1140,7 @@ class CollaborationService:
                     head.room_epoch != expected_room_epoch
                     or head.collaboration_sequence != expected_sequence
                 ):
-                    raise await self._head_moved(
-                        uow,
+                    raise self._head_moved(
                         actor=actor,
                         workspace_id=workspace_id,
                         project_id=project_id,
@@ -1060,8 +1148,7 @@ class CollaborationService:
                         expected_sequence=expected_sequence,
                     )
             elif not head.is_fully_checkpointed:
-                raise await self._uncheckpointed(
-                    uow,
+                raise self._uncheckpointed(
                     actor=actor,
                     workspace_id=workspace_id,
                     project_id=project_id,
@@ -1168,18 +1255,17 @@ class CollaborationService:
             commands=commands,
         )
         if not hmac.compare_digest(existing.command_hmac, digest) or head.name != name:
-            await self._reject(
-                unit_of_work,
+            raise self._reject(
+                CollaborationIdempotencyMismatchError(
+                    workspace_id=workspace_id,
+                    graph_id=project_id,
+                    command_id=command_id,
+                ),
                 actor=actor,
                 workspace_id=workspace_id,
                 operation=operation,
                 error_code="idempotency_mismatch",
                 resource_id=str(project_id),
-            )
-            raise CollaborationIdempotencyMismatchError(
-                workspace_id=workspace_id,
-                graph_id=project_id,
-                command_id=command_id,
             )
         return ProjectCreation(
             project=project,
@@ -1244,15 +1330,14 @@ class CollaborationService:
                 capability=capability,
             )
         except (UserDisabledError, NotFoundError, CapabilityDeniedError) as exc:
-            await self._reject(
-                unit_of_work,
+            raise self._reject(
+                exc,
                 actor=actor,
                 workspace_id=workspace_id,
                 operation=operation,
                 error_code=_rejection_code(exc),
                 resource_id=resource_id,
-            )
-            raise
+            ) from exc
 
     async def _authorize_pair(
         self,
@@ -1277,78 +1362,73 @@ class CollaborationService:
                 resource_id=resource_id,
             )
 
-    async def _head_moved(
+    def _head_moved(
         self,
-        unit_of_work: CollaborationUnitOfWorkPort,
         *,
         actor: ActorContext,
         workspace_id: UUID,
         project_id: UUID,
         head: ProjectHead,
         expected_sequence: int,
-    ) -> CollaborationHeadConflictError:
-        await self._reject(
-            unit_of_work,
+    ) -> _Rejected:
+        return self._reject(
+            CollaborationHeadConflictError(
+                workspace_id=workspace_id,
+                graph_id=project_id,
+                expected_sequence=expected_sequence,
+                actual_sequence=head.collaboration_sequence,
+                room_epoch=head.room_epoch,
+            ),
             actor=actor,
             workspace_id=workspace_id,
             operation="collaboration.head.conflict",
             error_code="head_moved",
             resource_id=str(project_id),
         )
-        return CollaborationHeadConflictError(
-            workspace_id=workspace_id,
-            graph_id=project_id,
-            expected_sequence=expected_sequence,
-            actual_sequence=head.collaboration_sequence,
-            room_epoch=head.room_epoch,
-        )
 
-    async def _uncheckpointed(
+    def _uncheckpointed(
         self,
-        unit_of_work: CollaborationUnitOfWorkPort,
         *,
         actor: ActorContext,
         workspace_id: UUID,
         project_id: UUID,
         head: ProjectHead,
-    ) -> CollaborationUncheckpointedError:
-        await self._reject(
-            unit_of_work,
+    ) -> _Rejected:
+        return self._reject(
+            CollaborationUncheckpointedError(
+                workspace_id=workspace_id,
+                graph_id=project_id,
+                head_sequence=head.collaboration_sequence,
+                checkpoint_sequence=head.checkpoint_sequence,
+            ),
             actor=actor,
             workspace_id=workspace_id,
             operation="collaboration.head.uncheckpointed",
             error_code="uncheckpointed_head",
             resource_id=str(project_id),
         )
-        return CollaborationUncheckpointedError(
-            workspace_id=workspace_id,
-            graph_id=project_id,
-            head_sequence=head.collaboration_sequence,
-            checkpoint_sequence=head.checkpoint_sequence,
-        )
 
-    async def _reject(
+    def _reject(
         self,
-        unit_of_work: CollaborationUnitOfWorkPort,
+        reason: Exception,
         *,
         actor: ActorContext,
         workspace_id: UUID,
         operation: str,
         error_code: str,
         resource_id: str | None,
-    ) -> None:
-        """Commit a refusal before the caller's mutation is staged, so it is not lost."""
-
-        await self._audit(
-            unit_of_work,
-            actor=actor,
-            workspace_id=workspace_id,
-            operation=operation,
-            outcome=SecurityAuditOutcome.FAILURE,
-            resource_id=resource_id,
-            error_code=error_code,
+    ) -> _Rejected:
+        return _Rejected(
+            reason,
+            self._audit_event(
+                actor=actor,
+                workspace_id=workspace_id,
+                operation=operation,
+                outcome=SecurityAuditOutcome.FAILURE,
+                resource_id=resource_id,
+                error_code=error_code,
+            ),
         )
-        await unit_of_work.commit()
 
     async def _success(
         self,
@@ -1359,18 +1439,18 @@ class CollaborationService:
         operation: str,
         resource_id: str,
     ) -> None:
-        await self._audit(
-            unit_of_work,
-            actor=actor,
-            workspace_id=workspace_id,
-            operation=operation,
-            outcome=SecurityAuditOutcome.SUCCESS,
-            resource_id=resource_id,
+        await unit_of_work.security_audit.add(
+            self._audit_event(
+                actor=actor,
+                workspace_id=workspace_id,
+                operation=operation,
+                outcome=SecurityAuditOutcome.SUCCESS,
+                resource_id=resource_id,
+            )
         )
 
-    async def _audit(
+    def _audit_event(
         self,
-        unit_of_work: CollaborationUnitOfWorkPort,
         *,
         actor: ActorContext,
         workspace_id: UUID,
@@ -1378,21 +1458,19 @@ class CollaborationService:
         outcome: SecurityAuditOutcome,
         resource_id: str | None,
         error_code: str | None = None,
-    ) -> None:
+    ) -> SecurityAuditEvent:
         """Metadata-only: never a command body, a config value or a secret."""
 
-        await unit_of_work.security_audit.add(
-            SecurityAuditEvent(
-                actor_kind=SecurityAuditActorKind.AUTHENTICATED,
-                user_id=actor.user_id,
-                credential_reference=actor.credential_reference,
-                workspace_id=workspace_id,
-                operation=operation,
-                outcome=outcome,
-                resource_type="project",
-                resource_id=resource_id,
-                error_code=error_code,
-            )
+        return SecurityAuditEvent(
+            actor_kind=SecurityAuditActorKind.AUTHENTICATED,
+            user_id=actor.user_id,
+            credential_reference=actor.credential_reference,
+            workspace_id=workspace_id,
+            operation=operation,
+            outcome=outcome,
+            resource_type="project",
+            resource_id=resource_id,
+            error_code=error_code,
         )
 
 
@@ -1492,4 +1570,5 @@ __all__ = [
     "ProjectCopy",
     "ProjectCreation",
     "ProjectImport",
+    "RegisterArtifact",
 ]
