@@ -11,20 +11,17 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, insert, select
-
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import FailureRecord
 from grafy_persistence import schema
-from grafy_persistence.adapters.repositories import (
-    SqlResultStoreRepository,
-    SqlRunRepository,
-)
-from grafy_persistence.adapters.repositories.runs import instance_digest
+from grafy_persistence.adapters.repositories.result_pointers import instance_digest
+from grafy_persistence.adapters.repositories.results import SqlResultStoreRepository
+from grafy_persistence.adapters.repositories.runs import SqlRunRepository
 from grafy_persistence.database import Database
 from grafy_testkit.persistence.database import database as _base_database_fixture
+from sqlalchemy import func, insert, select
 
 base_database = _base_database_fixture
 

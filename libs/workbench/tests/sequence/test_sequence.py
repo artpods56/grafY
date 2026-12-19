@@ -16,8 +16,8 @@ from grafy_core.nodes import (
     PortShape,
 )
 from grafy_core.artifact_contracts import INTEGER_VALUE
+from grafy_workbench.sequence import SEQUENCES
 from grafy_workbench.sequence.nodes import (
-    SEQUENCES,
     CollectNode,
     CountInput,
     CountNode,
@@ -267,7 +267,7 @@ async def test_count_supports_empty_and_unordered_sequences(
     output = await CountNode().run(
         NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID, node_id="count"),
         NoConfig(),
-        CountInput(items=sequence),
+        CountInput.model_validate({"items": sequence}),
     )
 
     assert output.count == item_count

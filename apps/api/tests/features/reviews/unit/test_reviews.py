@@ -1777,7 +1777,7 @@ def test_receipt_failure_rolls_back_table_and_head_before_publication(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from grafy_api.features.reviews import router
-    from grafy_persistence.adapters.repositories.projects import (
+    from grafy_persistence.adapters.repositories.collaboration import (
         SqlCollaborationRepository,
     )
 

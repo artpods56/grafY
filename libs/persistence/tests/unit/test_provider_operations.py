@@ -12,12 +12,6 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from pydantic import TypeAdapter
-from sqlalchemy import insert, select
-from sqlalchemy.engine import Row
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from grafy_core.domain.identity import Workspace, WorkspaceKind
 from grafy_core.provider_cache import (
     CacheSpec,
@@ -25,10 +19,17 @@ from grafy_core.provider_cache import (
     ProviderOperationPayloadTooLargeError,
 )
 from grafy_persistence import schema
+from grafy_persistence.adapters.repositories.provider_operations import (
+    SqlProviderOperationStore,
+)
 from grafy_persistence.database import Database, create_database
-from grafy_persistence.adapters.repositories import SqlProviderOperationStore
 from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from pydantic import TypeAdapter
+from sqlalchemy import insert, select
+from sqlalchemy.engine import Row
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 WORKSPACE = UUID("00000000-0000-0000-0000-0000000000a1")
 OTHER_WORKSPACE = UUID("00000000-0000-0000-0000-0000000000b2")

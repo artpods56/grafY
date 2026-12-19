@@ -43,8 +43,8 @@ from grafy_api.realtime.sessions import (
     ProjectRoomSession,
 )
 from grafy_api.shared.settings import Settings
-from grafy_core.application.collaboration.outcomes import CheckpointOutcome
 from grafy_core.application.collaboration import CollaborationService
+from grafy_core.application.collaboration.outcomes import CheckpointOutcome
 from grafy_core.domain.collaboration import (
     InGraphCommand,
     ProjectHead,
@@ -52,7 +52,9 @@ from grafy_core.domain.collaboration import (
     UpdateNodeConfigurationCommand,
 )
 from grafy_core.domain.identity import ActorContext, WorkspaceRole
-from grafy_persistence.adapters.repositories.projects import SqlCollaborationRepository
+from grafy_persistence.adapters.repositories.collaboration import (
+    SqlCollaborationRepository,
+)
 from grafy_testkit.api.app import with_setting_values
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,

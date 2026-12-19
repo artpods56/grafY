@@ -3,9 +3,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func as sa_func, insert, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.collaboration import (
     CollaborationActorKind,
@@ -34,13 +31,16 @@ from grafy_core.domain.projects import (
     UserProjectState,
 )
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
-from grafy_persistence.adapters.repositories import (
-    SqlCollaborationRepository,
-    SqlProjectRepository,
-)
-from grafy_persistence.database import Database
 from grafy_persistence import schema
+from grafy_persistence.adapters.repositories.collaboration import (
+    SqlCollaborationRepository,
+)
+from grafy_persistence.adapters.repositories.projects import SqlProjectRepository
+from grafy_persistence.database import Database
 from grafy_testkit.persistence.database import database as _base_database_fixture
+from sqlalchemy import func as sa_func
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 base_database = _base_database_fixture
 

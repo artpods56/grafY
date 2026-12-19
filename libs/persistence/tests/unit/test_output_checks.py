@@ -9,14 +9,15 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from sqlalchemy import delete, insert, select
-
 from grafy_core.ports.output_checks import OutputCheck, OutputPortRef
 from grafy_persistence import schema
-from grafy_persistence.adapters.repositories import SqlOutputCheckRepository
+from grafy_persistence.adapters.repositories.output_checks import (
+    SqlOutputCheckRepository,
+)
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_testkit.persistence.database import database as _base_database_fixture
+from sqlalchemy import delete, insert, select
 
 base_database = _base_database_fixture
 

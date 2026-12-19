@@ -1,15 +1,7 @@
 from datetime import datetime
 from typing import cast, override
 from uuid import UUID
-from sqlalchemy import (
-    delete,
-    func,
-    or_,
-    select,
-    text,
-)
-from sqlalchemy.engine import CursorResult
-from sqlalchemy.ext.asyncio import AsyncSession
+
 from grafy_core.domain.identity import (
     AuthSession,
     OidcIdentity,
@@ -21,17 +13,28 @@ from grafy_core.domain.identity import (
     WorkspaceKind,
     WorkspaceMembership,
 )
-from grafy_core.domain.security_audit import SecurityAuditEvent
 from grafy_core.ports.identity import (
     IdentityRepositoryPort,
-    SecurityAuditRepositoryPort,
 )
+from sqlalchemy import (
+    delete,
+    or_,
+    select,
+    text,
+)
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from grafy_persistence import schema
+from grafy_persistence.adapters.repositories.workspace_memberships import (
+    SqlWorkspaceMemberships,
+)
 
 
 class SqlIdentityRepository(IdentityRepositoryPort):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        self._memberships = SqlWorkspaceMemberships(session)
 
     @override
     async def add_user(self, user: User) -> None:
@@ -96,28 +99,14 @@ class SqlIdentityRepository(IdentityRepositoryPort):
         self,
         workspace_id: UUID,
     ) -> Workspace | None:
-        statement = select(Workspace).where(
-            schema.workspaces.c.id == workspace_id,
-        )
-        if self._session.get_bind().dialect.name == "sqlite":
-            if not self._session.in_transaction():
-                await self._session.execute(text("BEGIN IMMEDIATE"))
-        else:
-            statement = statement.with_for_update()
-        return await self._session.scalar(statement)
+        return await self._memberships.lock(schema.workspaces.c.id == workspace_id)
 
     @override
     async def lock_workspace_by_slug_for_membership_mutation(
         self,
         slug: str,
     ) -> Workspace | None:
-        statement = select(Workspace).where(schema.workspaces.c.slug == slug)
-        if self._session.get_bind().dialect.name == "sqlite":
-            if not self._session.in_transaction():
-                await self._session.execute(text("BEGIN IMMEDIATE"))
-        else:
-            statement = statement.with_for_update()
-        return await self._session.scalar(statement)
+        return await self._memberships.lock(schema.workspaces.c.slug == slug)
 
     @override
     async def get_personal_workspace(self, user_id: UUID) -> Workspace | None:
@@ -133,41 +122,18 @@ class SqlIdentityRepository(IdentityRepositoryPort):
         self,
         user_id: UUID,
     ) -> list[WorkspaceMembership]:
-        result = await self._session.scalars(
-            select(WorkspaceMembership)
-            .where(schema.workspace_memberships.c.user_id == user_id)
-            .order_by(schema.workspace_memberships.c.workspace_id.asc())
-        )
-        return list(result)
+        return await self._memberships.list_memberships_for_user(user_id)
 
     @override
     async def list_active_workspaces(
         self,
         user_id: UUID,
     ) -> list[tuple[Workspace, WorkspaceMembership]]:
-        memberships = schema.workspace_memberships
-        workspaces = schema.workspaces
-        statement = (
-            select(Workspace, WorkspaceMembership)
-            .select_from(
-                memberships.join(
-                    workspaces,
-                    memberships.c.workspace_id == workspaces.c.id,
-                )
-            )
-            .where(
-                memberships.c.user_id == user_id,
-                memberships.c.revoked_at.is_(None),
-            )
-            .order_by(memberships.c.workspace_id.asc())
-        )
-        result = await self._session.execute(statement)
-        return [(workspace, membership) for workspace, membership in result.all()]
+        return await self._memberships.list_active_workspaces(user_id)
 
     @override
     async def add_membership(self, membership: WorkspaceMembership) -> None:
-        await self._session.flush()
-        self._session.add(membership)
+        return await self._memberships.add_membership(membership)
 
     @override
     async def get_membership(
@@ -176,16 +142,13 @@ class SqlIdentityRepository(IdentityRepositoryPort):
         workspace_id: UUID,
         user_id: UUID,
     ) -> WorkspaceMembership | None:
-        return await self._session.get(WorkspaceMembership, (workspace_id, user_id))
+        return await self._memberships.get_membership(
+            workspace_id=workspace_id, user_id=user_id
+        )
 
     @override
     async def list_memberships(self, workspace_id: UUID) -> list[WorkspaceMembership]:
-        result = await self._session.scalars(
-            select(WorkspaceMembership)
-            .where(schema.workspace_memberships.c.workspace_id == workspace_id)
-            .order_by(schema.workspace_memberships.c.user_id.asc())
-        )
-        return list(result)
+        return await self._memberships.list_memberships(workspace_id)
 
     @override
     async def list_members_with_users(
@@ -195,38 +158,13 @@ class SqlIdentityRepository(IdentityRepositoryPort):
         active_only: bool = False,
         user_ids: frozenset[UUID] | None = None,
     ) -> list[tuple[User, WorkspaceMembership]]:
-        users = schema.users
-        memberships = schema.workspace_memberships
-        statement = (
-            select(User, WorkspaceMembership)
-            .select_from(
-                users.join(
-                    memberships,
-                    users.c.id == memberships.c.user_id,
-                )
-            )
-            .where(memberships.c.workspace_id == workspace_id)
-            .order_by(memberships.c.user_id.asc())
+        return await self._memberships.list_members_with_users(
+            workspace_id, active_only=active_only, user_ids=user_ids
         )
-        if active_only:
-            statement = statement.where(memberships.c.revoked_at.is_(None))
-        if user_ids is not None:
-            statement = statement.where(memberships.c.user_id.in_(user_ids))
-        result = await self._session.execute(statement)
-        return [(user, membership) for user, membership in result.all()]
 
     @override
     async def count_active_owners(self, workspace_id: UUID) -> int:
-        count = await self._session.scalar(
-            select(func.count())
-            .select_from(schema.workspace_memberships)
-            .where(
-                schema.workspace_memberships.c.workspace_id == workspace_id,
-                schema.workspace_memberships.c.role == "owner",
-                schema.workspace_memberships.c.revoked_at.is_(None),
-            )
-        )
-        return int(count or 0)
+        return await self._memberships.count_active_owners(workspace_id)
 
     @override
     async def add_workspace_invitation(
@@ -428,44 +366,6 @@ class SqlIdentityRepository(IdentityRepositoryPort):
             await self._session.execute(
                 delete(schema.personal_access_tokens).where(
                     schema.personal_access_tokens.c.expires_at < expired_before
-                )
-            ),
-        )
-        return result.rowcount
-
-
-class SqlSecurityAuditRepository(SecurityAuditRepositoryPort):
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-
-    @override
-    async def add(self, event: SecurityAuditEvent) -> None:
-        self._session.add(event)
-
-    @override
-    async def list_for_workspace(
-        self,
-        workspace_id: UUID,
-        *,
-        limit: int,
-    ) -> list[SecurityAuditEvent]:
-        if limit < 1:
-            raise ValueError("Security audit event limit must be positive")
-        result = await self._session.scalars(
-            select(SecurityAuditEvent)
-            .where(schema.security_audit_events.c.workspace_id == workspace_id)
-            .order_by(schema.security_audit_events.c.occurred_at.desc())
-            .limit(limit)
-        )
-        return list(result)
-
-    @override
-    async def delete_before(self, occurred_before: datetime) -> int:
-        result = cast(
-            CursorResult[tuple[object, ...]],
-            await self._session.execute(
-                delete(schema.security_audit_events).where(
-                    schema.security_audit_events.c.occurred_at < occurred_before
                 )
             ),
         )
