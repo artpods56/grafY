@@ -584,6 +584,9 @@ class Plugin:
                         return await context_function(context, config, inputs)
                     return await legacy_function(config, inputs)
 
+            # The registry fingerprints the implementation module. The adapter
+            # belongs to the decorated function's family, even when defined here.
+            FunctionNodeAdapter.__module__ = function.__module__
             FunctionNodeAdapter.__name__ = function.__name__
             FunctionNodeAdapter.__qualname__ = function.__qualname__
             FunctionNodeAdapter.__doc__ = doc

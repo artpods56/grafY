@@ -627,6 +627,7 @@ def test_real_registry_digests_across_families() -> None:
         digest = digests.implementation_digest(node)
         assert HEX_RE.match(digest), registration.key
         family_of[registration.key] = registration.node_class.__module__.split(".")[0]
+    assert "grafy_core" not in family_of.values()
     assert len(set(family_of.values())) >= 2
     first_family = next(iter(family_of.values()))
     other_key = next(k for k, f in family_of.items() if f != first_family)

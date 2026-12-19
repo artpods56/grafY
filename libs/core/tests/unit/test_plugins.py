@@ -320,6 +320,7 @@ async def test_function_node_registers_an_ordinary_runtime_node(tmp_path: Path) 
     )
 
     assert decorated is empty_function_node
+    assert registration.node_class.__module__ == empty_function_node.__module__
     assert registration.node_class.config_contract.model is NoConfig
     assert registration.node_class.input_contract.model is EmptyInput
     assert registration.node_class.output_contract.model is EmptyOutput

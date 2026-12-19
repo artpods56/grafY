@@ -56,6 +56,7 @@ from grafy_core.ports.node_secrets import NodeSecretUnavailableError
 from pydantic import ValidationError
 
 from grafy_api.features.runs.contracts import RunRejectedError
+from grafy_api.features.runs.published_results import result_implementation_digest
 
 #: The revision a node runs under while its secret has never been set. Setting
 #: one moves the fingerprint without any secret value entering it.
@@ -176,7 +177,9 @@ class ApplicationFacts:
         if _is_boundary(node):
             return _boundary_digest(node)
         try:
-            return self.digests.implementation_digest(node)
+            return result_implementation_digest(
+                self.digests.implementation_digest(node)
+            )
         except KeyError:
             raise RunRejectedError(
                 "unknown_operator",

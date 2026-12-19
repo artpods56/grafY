@@ -87,6 +87,16 @@ the affected artifact type's schema version or the execution epoch. Authors bump
 `operator_version` for a semantic change the source digest cannot see, such as a
 changed upstream service.
 
+For a function node the implementation module is the function's module.
+Before the diagonal migration the generated adapter identified Core instead.
+The registry now exposes the family digest. At the Run fingerprint boundary
+`published_results.py` preserves the deployed result keys from `cff90f823` for
+the exact reviewed implementations of thirteen function nodes and the Mistral
+OCR provider. The provider's connection retry policy changed, its successful
+output contract stayed the same. A different source closure, dependency set,
+operator version or epoch gets its own key. Retire the corresponding pair and
+test fixture entry on such a change. Never map an operator id alone.
+
 ### Non-deterministic nodes refresh explicitly
 
 A node whose cache policy is `NEVER` carries a **refresh generation** in its fingerprint.

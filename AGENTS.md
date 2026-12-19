@@ -113,8 +113,10 @@ package composes its service in `__init__.py`.
 
 Before moving an operator or changing its imports, compare registry digests.
 `grafy_workbench.implementation_identity` hashes module names and exact source
-bytes throughout each implementation's import closure. Function nodes whose
-generated class lives in `grafy_core.plugins` also make Core paths significant.
+bytes throughout each implementation's import closure. For a function node the
+adapter identifies the decorated function's module. Compare the raw registry
+and the result keys in `features/runs/published_results.py` separately. The
+latter only cover reviewed source digests from the transition in ADR 0020.
 
 Keep a change in its feature until a second owner needs a stable contract.
 Promote only the shared types, events or errors. Inject the implementation
