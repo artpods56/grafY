@@ -12,6 +12,7 @@ import {
   decisionsToTablePayload,
   type RecordDecision,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
+import { decisionSnapshotHash } from "./decision-queue-model";
 
 import {
   autoSelectQueueKey,
@@ -90,6 +91,7 @@ function publish(id: string, decisions: Record<string, RecordDecision>) {
 
 interface HarnessProps {
   decisionsId: string | null;
+  candidatesId?: string;
   originId?: string;
   graphId?: string | null;
   onSaved?: () => void;
@@ -97,6 +99,7 @@ interface HarnessProps {
 
 function SessionProbe({
   decisionsId,
+  candidatesId,
   originId = "origin-1",
   graphId = "graph-1",
   onSaved,
@@ -118,6 +121,7 @@ function SessionProbe({
       lat_column: "latitude",
     },
     itemsArtifactRef: artifact("items-1"),
+    candidatesArtifactRef: candidatesId ? artifact(candidatesId) : null,
     decisionsOrigin: decisionsId
       ? { id: originId, artifactRef: artifact(decisionsId) }
       : null,
@@ -220,6 +224,127 @@ describe("useDecisionQueueSession", () => {
     }
     throw new Error("session did not settle");
   }
+
+  it("waits for the picked candidate before checking or confirming a decision", async () => {
+    const row = { seat_id: "a", candidate_id: "c1", name: "Alpha" };
+    const table = {
+      columns: Object.keys(row).map((id) => ({
+        id,
+        title: id,
+        value_type: "text",
+      })),
+      rows: [row],
+    };
+    publish("dec-1", {
+      a: decision("a", {
+        status: "picked",
+        pickedCandidate: "related:c1",
+        basedOnHash: decisionSnapshotHash([rowA], "seat_id", row),
+      }),
+    });
+    payloads.set("known", table);
+    const harness = await mount({
+      decisionsId: "dec-1",
+      candidatesId: "known",
+    });
+    expect(harness.session().counts.verified).toBe(1);
+    const delayed = Promise.withResolvers<typeof table>();
+    api.fetchArtifactJsonPayload.mockImplementationOnce(() => delayed.promise);
+    harness.render({ decisionsId: "dec-1", candidatesId: "refresh" });
+    expect(harness.session().loading).toBe(true);
+    expect(harness.session().activeItem).toBeNull();
+    expect(harness.session().counts.newData).toBe(0);
+    await React.act(async () => {
+      harness.session().keepDecisionForNewData();
+      harness.session().approve();
+      delayed.resolve(table);
+    });
+    await settle(() => !harness.session().loading);
+    expect(harness.session().counts).toMatchObject({ verified: 1, newData: 0 });
+    expect(harness.session().items[0]?.decision?.status).toBe("picked");
+    expect(harness.session().items[0]?.isDirty).toBe(false);
+  });
+
+  it.each(["approve", "keep", "pin", "edit", "reject"] as const)(
+    "re-reviews the displayed source without silently restoring a hidden pick (%s)",
+    async (action) => {
+      const row = { seat_id: "a", candidate_id: "c1", name: "Changed" };
+      payloads.set("related", {
+        columns: Object.keys(row).map((id) => ({
+          id,
+          title: id,
+          value_type: "text",
+        })),
+        rows: [row],
+      });
+      const old = decision("a", {
+        status: "picked",
+        pickedCandidate: "related:c1",
+        basedOnHash: decisionSnapshotHash([rowA], "seat_id", {
+          ...row,
+          name: "Original",
+        }),
+        fieldOverrides: { name: "Previous" },
+        lon: 41,
+        lat: 52,
+        note: "Sheet 336",
+      });
+      publish("dec-1", { a: old });
+      const harness = await mount({
+        decisionsId: "dec-1",
+        candidatesId: "related",
+      });
+      const current = () =>
+        harness.session().items.find((item) => item.key === "a");
+      expect(current()).toMatchObject({
+        title: "Alpha",
+        hasNewData: true,
+        effectivePin: { lon: 1, lat: 2 },
+      });
+      await React.act(async () => {
+        harness.session().selectKey("a");
+        harness.session().setNote("Checked sheet 336");
+      });
+      expect(current()?.hasNewData).toBe(true);
+      await React.act(async () => {
+        const session = harness.session();
+        if (action === "keep") session.keepDecisionForNewData();
+        if (action === "approve") session.approve();
+        if (action === "reject") session.reject();
+        if (action === "pin") session.moveOrDropPin(12, 34);
+        if (action === "edit") session.editField("name", "New");
+      });
+      expect(current()?.hasNewData).toBe(false);
+      const keep = action === "keep";
+      expect(current()?.decision).toMatchObject({
+        pickedCandidate: keep ? "related:c1" : null,
+        lon: keep ? 41 : action === "pin" ? 12 : null,
+        lat: keep ? 52 : action === "pin" ? 34 : null,
+        note: "Checked sheet 336",
+        basedOnHash: keep
+          ? decisionSnapshotHash([rowA], "seat_id", row)
+          : hashA,
+      });
+      expect(current()?.decision?.fieldOverrides).toEqual(
+        keep ? { name: "Previous" } : action === "edit" ? { name: "New" } : {},
+      );
+      if (action === "approve") {
+        await React.act(async () => {
+          await harness.session().saveAll();
+        });
+        const saved = api.createArtifact.mock.calls[0]?.[1] as {
+          payload: { rows: Record<string, unknown>[] };
+        };
+        expect(saved.payload.rows[0]).toMatchObject({
+          decision_status: "approved",
+          picked_candidate: null,
+          decision_lon: null,
+          decision_lat: null,
+          based_on_hash: hashA,
+        });
+      }
+    },
+  );
 
   it("hydrates decisions, then saves a field edit and a pin as one update", async () => {
     publish("dec-1", {
@@ -646,7 +771,12 @@ describe("useDecisionQueueSession", () => {
   it("hands the map every decided record but the one in hand", async () => {
     publish("dec-1", {
       a: decision("a", { basedOnHash: hashA, lon: 11, lat: 12 }),
-      b: decision("b", { status: "rejected", lon: 3, lat: 4 }),
+      b: decision("b", {
+        status: "rejected",
+        lon: 3,
+        lat: 4,
+        basedOnHash: computeRowSnapshotHash([rowB]),
+      }),
     });
     const harness = await mount({ decisionsId: "dec-1" });
     // Nothing is pending: the queue sits on no record, and a rejection earns no

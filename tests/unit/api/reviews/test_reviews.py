@@ -245,8 +245,13 @@ def _add_review_node(
     _submit(client, project_id, commands)
 
 
-def _set_decisions_origin(
-    client: TestClient, project_id: UUID, artifact_id: UUID, node_id: str = REVIEW_NODE
+def _set_table_origin(
+    client: TestClient,
+    project_id: UUID,
+    artifact_id: UUID,
+    node_id: str = REVIEW_NODE,
+    *,
+    port: str = "decisions",
 ) -> None:
     head = _projects(client).get_head_ok(project_id)
     graph = head.document.get_graph("main")
@@ -254,7 +259,7 @@ def _set_decisions_origin(
         (
             origin
             for origin in graph.document.origins
-            if origin.to_node == node_id and origin.to_port == "decisions"
+            if origin.to_node == node_id and origin.to_port == port
         ),
         None,
     )
@@ -267,9 +272,9 @@ def _set_decisions_origin(
     else:
         command = AddOriginCommand(
             origin=GraphOrigin(
-                id=f"decisions-{node_id}",
+                id=f"{port}-{node_id}",
                 to_node=node_id,
-                to_port="decisions",
+                to_port=port,
                 value=ref,
                 source_card_ids=None,
             )
@@ -631,7 +636,7 @@ def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
             }
         ],
     )
-    _set_decisions_origin(client, project_id, human)
+    _set_table_origin(client, project_id, human)
     before = _get_decisions(client, project_id).json()
 
     response = _propose(
@@ -665,7 +670,7 @@ def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
             }
         ],
     )
-    _set_decisions_origin(client, project_id, human)
+    _set_table_origin(client, project_id, human)
     assert _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code == 409
 
     # The human hands the record back; everything but status/note/decider is kept.
@@ -734,6 +739,7 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
             {
                 "record_key": "c",
                 "decision_status": "approved",
+                "based_on_hash": compute_row_snapshot_hash([ITEMS_ROWS[2]]),
                 "decision_lon": 51.0,
                 "decision_lat": 52.0,
                 "field_overrides": {"name": "Human name"},
@@ -742,7 +748,7 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
             }
         ],
     )
-    _set_decisions_origin(client, project_id, human)
+    _set_table_origin(client, project_id, human)
     # The human origin replaced the proposals artifact, so re-propose and
     # re-hand back: the wired table then carries proposed + handback + approved.
     _propose(
@@ -788,6 +794,7 @@ def test_promoted_rows_apply_once_a_human_verifies_them(client: TestClient) -> N
             {
                 "record_key": "a",
                 "decision_status": "edited",
+                "based_on_hash": compute_row_snapshot_hash([ITEMS_ROWS[0]]),
                 "decision_lon": 21.0,
                 "decision_lat": 22.0,
                 "field_overrides": {"name": "Verified name"},
@@ -796,7 +803,7 @@ def test_promoted_rows_apply_once_a_human_verifies_them(client: TestClient) -> N
             }
         ],
     )
-    _set_decisions_origin(client, project_id, human)
+    _set_table_origin(client, project_id, human)
     artifact_id = UUID(_get_decisions(client, project_id).json()["decisions_artifact_id"])
 
     output = _run_node(client, _load_table(client, items_artifact_id), _load_table(client, artifact_id))  # type: ignore[arg-type]
@@ -1015,3 +1022,173 @@ def test_workspace_project_graph_and_node_isolation(client: TestClient) -> None:
     assert "table.apply_decisions" in response.json()["detail"]
     refused = _propose(client, other_project, {"proposals": [{"record_key": "a"}]})
     assert refused.status_code == 404
+
+
+def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) -> None:
+    items_rows = [
+        *ITEMS_ROWS,
+        {"seat_id": "d", "name": "Delta", "longitude": 7.0, "latitude": 8.0},
+        {"seat_id": "e", "name": "Epsilon", "longitude": 9.0, "latitude": 10.0},
+        {"seat_id": "f", "name": "Foxtrot", "longitude": 11.0, "latitude": 12.0},
+        {"seat_id": "g", "name": "Unsaved", "longitude": 13.0, "latitude": 14.0},
+    ]
+    project_id = _create_project(client)
+    items_artifact_id = _create_table(client, ITEMS_COLUMNS, items_rows)
+    _add_review_node(client, project_id, items_artifact_id=items_artifact_id)
+    rows_by_key = {row["seat_id"]: row for row in items_rows}
+
+    def stale_hash(key: str) -> str:
+        return compute_row_snapshot_hash([{**rows_by_key[key], "name": "Changed"}])
+
+    artifact = _human_decisions_artifact(
+        client,
+        [
+            {
+                "record_key": "a",
+                "decision_status": "approved",
+                "based_on_hash": stale_hash("a"),
+                "decision_note": "Preserve this",
+                "field_overrides": {"name": "Keep this too"},
+                "decided_by": "Owner",
+                "decided_at": "2024-06-01T00:00:00+00:00",
+            },
+            {
+                "record_key": "b",
+                "decision_status": "approved",
+                "based_on_hash": compute_row_snapshot_hash([rows_by_key["b"]]),
+            },
+            {
+                "record_key": "c",
+                "decision_status": "rejected",
+                "based_on_hash": stale_hash("c"),
+            },
+            {
+                "record_key": "d",
+                "decision_status": "picked",
+                "based_on_hash": stale_hash("d"),
+            },
+            {
+                "record_key": "e",
+                "decision_status": "manual_pin",
+                "based_on_hash": stale_hash("e"),
+            },
+            {
+                "record_key": "f",
+                "decision_status": "edited",
+                "based_on_hash": stale_hash("f"),
+            },
+            {
+                "record_key": "gone",
+                "decision_status": "approved",
+                "decision_note": "Sheet 336",
+            },
+        ],
+    )
+    _set_table_origin(client, project_id, artifact)
+
+    listed = _get_decisions(client, project_id).json()
+
+    assert listed["counts"] == {
+        "pending": 6,
+        "proposed": 0,
+        "handback": 0,
+        "verified": 1,
+        "rejected": 0,
+        "total": 7,
+    }
+    records = {record["record_key"]: record for record in listed["decisions"]}
+    assert set(records) == {"a", "b", "c", "d", "e", "f", "gone"}
+    assert records["a"]["decision_status"] == "approved"
+    assert records["a"]["needs_review"]
+    assert records["a"]["based_on_hash"] == stale_hash("a")
+    assert records["a"]["decision_note"] == "Preserve this"
+    assert records["a"]["field_overrides"] == {"name": "Keep this too"}
+    assert records["a"]["decided_by"] == "Owner"
+    assert records["a"]["decided_at"] == "2024-06-01T00:00:00+00:00"
+    assert not records["b"]["needs_review"]
+    for key, status in {
+        "c": "rejected",
+        "d": "picked",
+        "e": "manual_pin",
+        "f": "edited",
+    }.items():
+        assert records[key]["decision_status"] == status
+        assert records[key]["needs_review"]
+    assert records["gone"]["needs_review"]
+    assert records["gone"]["decision_status"] == "approved"
+    assert records["gone"]["decision_note"] == "Sheet 336"
+
+    expected_filters: dict[str, set[str]] = {
+        "pending": {"a", "c", "d", "e", "f"},
+        "verified": {"b"},
+        "approved": {"b"},
+        "edited": set(),
+        "picked": set(),
+        "manual_pin": set(),
+        "rejected": set(),
+    }
+    for status, expected_keys in expected_filters.items():
+        response = _get_decisions(client, project_id, status=status)
+        assert response.status_code == 200, response.text
+        filtered = response.json()
+        assert {
+            record["record_key"] for record in filtered["decisions"]
+        } == expected_keys
+        assert filtered["counts"] == listed["counts"]
+
+    assert _get_decisions(client, project_id, record_key="g").json()["decisions"] == []
+    assert _get_decisions(client, project_id, record_key="gone").json()[
+        "decisions"
+    ] == [records["gone"]]
+    assert listed["decisions_artifact_id"] == str(artifact)
+
+
+def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    candidate = {**ITEMS_ROWS[0], "candidate_id": "c1", "longitude": 30.25}
+    columns = [
+        *ITEMS_COLUMNS,
+        {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
+    ]
+    snapshot = "related:" + compute_row_snapshot_hash([ITEMS_ROWS[0], candidate])
+    saved = _human_decisions_artifact(
+        client,
+        [
+            {
+                "record_key": "a",
+                "picked_candidate": "related:c1",
+                "decision_status": "picked",
+                "based_on_hash": snapshot,
+                "decision_note": "Sheet 336",
+            }
+        ],
+    )
+    _set_table_origin(client, project_id, saved)
+    original = _create_table(client, columns, [candidate])
+    _set_table_origin(client, project_id, original, port="candidates")
+    current = _get_decisions(client, project_id, status="verified").json()
+    assert current["counts"]["verified"] == 1
+    assert not current["decisions"][0]["needs_review"]
+
+    replaced = _create_table(client, columns, [{**candidate, "longitude": 32.75}])
+    _set_table_origin(client, project_id, replaced, port="candidates")
+    stale = _get_decisions(client, project_id, status="pending").json()
+    assert stale["counts"]["verified"] == 0
+    assert stale["decisions_artifact_id"] == str(saved)
+    assert stale["decisions"][0]["needs_review"]
+    assert (
+        _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code
+        == 409
+    )
+    accepted = _propose(client, project_id, {"proposals": [{"record_key": "b"}]})
+    assert accepted.status_code == 200
+    assert accepted.json()["counts"]["verified"] == 0
+    reread = _get_decisions(client, project_id, record_key="a").json()
+    assert reread["decisions"] == stale["decisions"]
+    assert reread["decisions"][0]["based_on_hash"] == snapshot
+
+    _set_table_origin(client, project_id, original, port="candidates")
+    restored = _get_decisions(client, project_id, status="verified").json()
+    assert restored["decisions"] == current["decisions"]

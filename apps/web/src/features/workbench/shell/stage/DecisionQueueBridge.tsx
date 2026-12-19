@@ -682,6 +682,7 @@ function foundCandidate(row: PlaceCandidateRow): FoundCandidate | null {
 }
 
 function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
+  if (item.hasNewData) return "pending";
   if (item.decision?.status === "rejected") return "rejected";
   if (
     item.decision?.status === "proposed" ||
@@ -717,14 +718,14 @@ export function buildReviewRowOverlay(
   const effectiveValues: Record<string, unknown> = { ...item.baseRow };
   const editedColumnIds = new Set<string>();
   const decision = item.decision;
-  if (reflected) {
+  if (reflected && !item.hasNewData) {
     for (const [columnId, value] of Object.entries(reflected)) {
       effectiveValues[columnId] = value;
       if (!Object.is(value, item.baseRow[columnId]))
         editedColumnIds.add(columnId);
     }
   }
-  if (decision) {
+  if (decision && !item.hasNewData) {
     for (const [columnId, value] of Object.entries(decision.fieldOverrides)) {
       effectiveValues[columnId] = value;
       editedColumnIds.add(columnId);
@@ -962,6 +963,7 @@ export function DecisionQueueBridge({
     setToolMode,
     editOverlay,
   } = session;
+  const appliedDecision = activeItem?.hasNewData ? null : activeItem?.decision;
 
   const take = React.useCallback(
     (key: string) => {
@@ -1323,9 +1325,9 @@ export function DecisionQueueBridge({
       chosenCandidateId:
         result.rows.find(
           (row) =>
-            row.id === activeItem?.decision?.pickedCandidate &&
-            row.lon === activeItem.decision.lon &&
-            row.lat === activeItem.decision.lat,
+            row.id === appliedDecision?.pickedCandidate &&
+            row.lon === appliedDecision.lon &&
+            row.lat === appliedDecision.lat,
         )?.id ?? null,
       hoveredCandidateId: result.state.hoveredCandidateId,
       canChoose: canEdit,
@@ -1450,9 +1452,7 @@ export function DecisionQueueBridge({
         rows,
       },
     });
-    const chosenId = relatedPickCandidateId(
-      activeItem?.decision?.pickedCandidate,
-    );
+    const chosenId = relatedPickCandidateId(appliedDecision?.pickedCandidate);
     relatedModel = {
       ...previewControls(RELATED_CANDIDATES_TOOL),
       toolNodeId: null,
@@ -1934,7 +1934,10 @@ export function DecisionQueueBridge({
           onResolveConflict={session.resolveConflict}
           orphanKeys={session.orphanKeys}
           onPruneOrphans={session.pruneOrphans}
-          activeItemHasNewData={session.activeItem?.hasNewData ?? false}
+          activeItemHasNewData={
+            !!session.activeItem?.hasNewData &&
+            !session.activeItem.missingCandidate
+          }
           onKeepDecisionForNewData={session.keepDecisionForNewData}
           onRevertDecision={session.revertDecision}
         />

@@ -1863,8 +1863,10 @@ export interface paths {
          *
          *     ``counts`` always describes the full queue (the wired ``items`` table when
          *     it is materialized, else the decisions rows); ``decisions`` holds the
-         *     recorded rows matching ``status`` (``verified`` matches approved, picked,
-         *     manual_pin and edited) and ``record_key``.
+         *     recorded rows matching ``status`` and ``record_key``. A human decision with
+         *     changed evidence keeps its saved status and sets ``needs_review``. While its
+         *     item exists it matches pending, never verified or rejected. Omit the
+         *     status filter to inspect a decision whose item has disappeared.
          */
         readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get"];
         readonly put?: never;
@@ -5983,6 +5985,11 @@ export interface components {
                 readonly [key: string]: unknown;
             };
             readonly inspection_context?: components["schemas"]["InspectionContext"] | null;
+            /**
+             * Needs Review
+             * @default false
+             */
+            readonly needs_review: boolean;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
             /** Record Key */

@@ -6,13 +6,14 @@ The decisions table uses fixed column ids: ``record_key``,
 ``based_on_hash``, ``decided_by``, ``decided_at``, plus the optional
 ``evidence`` and ``inspection_context`` JSON columns an agent proposal
 carries. This node reads the key, status, picked candidate, coordinates,
-note, and field overrides. Status values written by Review are
+note, field overrides, and review snapshot. Status values written by Review are
 ``approved``, ``picked``, ``manual_pin``, ``edited``, and ``rejected``;
 an agent writes ``proposed`` and ``handback``, which are never verified
 and never applied to the source row.
 """
 
 import math
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal, cast, final, override
 
 from pydantic import Field, StringConstraints, ValidationError
@@ -35,6 +36,10 @@ from grafy_core.table_contracts import (
     resolve_table_column,
 )
 
+from grafy_workbench.table.decision_snapshots import (
+    compute_row_snapshot_hash,
+    decision_snapshot_hash,
+)
 from grafy_workbench.table.declaration import TABLES
 
 type ColumnId = Annotated[
@@ -184,7 +189,7 @@ class ApplyTableDecisionsOutput(NodeOutput):
         title="Verified decisions",
         description=(
             "Rows a person verified (approved, picked, manual_pin, edited), ready "
-            "as gold data. Rejected, pending and unverified agent proposals "
+            "as gold data. Stale, rejected, pending and unverified agent proposals "
             "(proposed, handback) stay out."
         ),
     )
@@ -213,6 +218,88 @@ def _optional_column(columns: list[TableColumn], reference: str | None) -> str |
     if reference is None:
         return None
     return resolve_table_column(columns, reference)
+
+
+def _coordinate(value: TableValue, limit: int) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return -limit <= value <= limit
+
+
+def decision_needs_review(
+    decision: Mapping[str, TableValue],
+    rows: Sequence[Mapping[str, TableValue]],
+    key_column: str,
+    *,
+    point_configured: bool,
+    related: Mapping[str, TableValue] | None = None,
+) -> bool:
+    """Compare the evidence before applying any saved pick or override."""
+    status = _decision_status(decision)
+    if status in UNVERIFIED_PROPOSAL_STATUSES:
+        return False
+    if DECISION_BASED_ON_COL not in decision:
+        # Older hand-authored tables have no snapshot column at all.
+        return False
+    saved = decision[DECISION_BASED_ON_COL]
+    picked = decision.get(DECISION_CANDIDATE_COL)
+    if (
+        status == "manual_pin"
+        and point_configured
+        and picked is None
+        and not decision.get(DECISION_PATCH_COL)
+        and _coordinate(decision.get(DECISION_LON_COL), 180)
+        and _coordinate(decision.get(DECISION_LAT_COL), 90)
+    ):
+        # A standalone pin supplies both coordinates independently of the match.
+        return False
+    if not saved:
+        # A Review row with a blank snapshot needs one explicit confirmation.
+        return True
+    if isinstance(picked, str) and picked.startswith("related:"):
+        # Earlier snapshots did not cover the chosen row. Reconfirm once.
+        return related is None or saved != decision_snapshot_hash(
+            rows, key_column, related
+        )
+    if saved == decision_snapshot_hash(rows, key_column):
+        return False
+    # Matched rows saved before ordinal normalization included match_id.
+    if key_column == "reference_id" and saved == compute_row_snapshot_hash(rows):
+        return False
+    return True
+
+
+def selected_candidate_indices(
+    table: Table,
+    foreign: str,
+    identity: str,
+    decisions: Mapping[str, Mapping[str, TableValue]],
+) -> dict[str, int]:
+    """Index the selected rows only. A repeated ID cannot identify a pick."""
+    selected: dict[str, int] = {}
+    ambiguous: set[str] = set()
+    for i, row in enumerate(table.rows):
+        key = _record_key(row[foreign])
+        candidate_id = _record_key(row[identity])
+        if key is None or candidate_id is None or key in ambiguous:
+            continue
+        decision = decisions.get(key)
+        if (
+            decision is None
+            or decision.get(DECISION_CANDIDATE_COL) != f"related:{candidate_id.strip()}"
+        ):
+            continue
+        if key in selected:
+            if DECISION_BASED_ON_COL in decision:
+                # The ambiguous pick fails snapshot validation below.
+                ambiguous.add(key)
+                del selected[key]
+                continue
+            raise UserFacingNodeError(
+                f"Duplicate candidate ID {candidate_id!r} for record {key!r}."
+            )
+        selected[key] = i
+    return selected
 
 
 def _index_related(
@@ -247,21 +334,9 @@ def _index_related(
     )
     # Unselectable rows can still be inspected. Materialize only actual choices.
     index: dict[str, tuple[int, dict[str, TableValue]]] = {}
-    for i, row in enumerate(table.rows):
-        key = _record_key(row[foreign])
-        candidate_id = _record_key(row[identity])
-        if key is None or candidate_id is None:
-            continue
-        decision = decisions.get(key)
-        if (
-            decision is None
-            or decision.get(DECISION_CANDIDATE_COL) != f"related:{candidate_id.strip()}"
-        ):
-            continue
-        if key in index:
-            raise UserFacingNodeError(
-                f"Duplicate candidate ID {candidate_id!r} for record {key!r}."
-            )
+    selected = selected_candidate_indices(table, foreign, identity, decisions)
+    for key, i in selected.items():
+        row = table.rows[i]
         fields = dict(row)
         if lon and lon_column:
             fields[lon_column] = row[lon]
@@ -345,7 +420,7 @@ def _select_base(
     return base
 
 
-def _decision_status(decision: dict[str, TableValue]) -> str:
+def _decision_status(decision: Mapping[str, TableValue]) -> str:
     raw = decision.get(DECISION_STATUS_COL)
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
@@ -414,12 +489,12 @@ def _apply_decision_to_row(
     return row
 
 
-def _unverified_proposal_row(
+def _unverified_row(
     base_row: dict[str, TableValue],
     decision: dict[str, TableValue],
     status: str,
 ) -> dict[str, TableValue]:
-    """A ``proposed`` or ``handback`` row onto the untouched source row.
+    """A stale decision or proposal leaves the source row untouched.
 
     An agent proposal is not a human decision, so its picked candidate,
     coordinates and field overrides never land on the row: only the status
@@ -549,6 +624,8 @@ class ApplyTableDecisionsNode(
     Rows with no decision are marked pending, and a group uses its first row.
     When that row's auto-status column equals the configured auto-resolved
     value, the row keeps that status and the source column is left unchanged.
+    A changed snapshot makes a saved decision stale. Keep its note and the
+    original decision input for re-review without applying old corrections.
     Verified decisions are the rows whose status is in
     ``VERIFIED_DECISION_STATUSES``; pending, rejected and the unverified agent
     proposals (``proposed``, ``handback``) stay out of the gold table, and a
@@ -603,7 +680,19 @@ class ApplyTableDecisionsNode(
             decision = decisions_by_key.get(key)
             dec_idx = decision_indices.get(key)
             status = _decision_status(decision) if decision is not None else ""
-            unverified = status in UNVERIFIED_PROPOSAL_STATUSES
+            selection = related.get(key)
+            candidate = None
+            if selection is not None and inputs.candidates is not None:
+                candidate = inputs.candidates.rows[selection[0]]
+            if decision is not None and decision_needs_review(
+                decision,
+                group_rows,
+                key_column,
+                point_configured=lon_column is not None and lat_column is not None,
+                related=candidate,
+            ):
+                status = "stale"
+            unverified = status == "stale" or status in UNVERIFIED_PROPOSAL_STATUSES
             base = _select_base(
                 group_rows,
                 None if unverified else decision,
@@ -630,7 +719,6 @@ class ApplyTableDecisionsNode(
                 and isinstance(picked, str)
                 and picked.startswith("related:")
             ):
-                selection = related.get(key)
                 if selection is None:
                     raise UserFacingNodeError(
                         f"The selected candidate for record {key!r} is missing. Reconnect its table or reset the choice in Review."
@@ -638,7 +726,7 @@ class ApplyTableDecisionsNode(
                 related_idx, fields = selection
                 base = {**base, **fields}
             if unverified:
-                row_out = _unverified_proposal_row(base, decision, status)
+                row_out = _unverified_row(base, decision, status)
             else:
                 row_out = _apply_decision_to_row(
                     base, decision, status, lon_column, lat_column

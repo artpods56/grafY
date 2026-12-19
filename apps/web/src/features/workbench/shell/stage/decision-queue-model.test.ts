@@ -22,6 +22,7 @@ import {
   buildMapEditOverlayForItem,
   cheapDownstreamTargets,
   decisionBucket,
+  decisionSnapshotHash,
   filterItems,
   findSafeKeyColumn,
   lookupCell,
@@ -77,7 +78,7 @@ function decision(
     lat: null,
     note: null,
     fieldOverrides: {},
-    basedOnHash: "hash",
+    basedOnHash: "",
     decidedBy: "Ada",
     decidedAt: "2026-12-01T00:00:00.000Z",
     ...overrides,
@@ -158,6 +159,7 @@ describe("buildDecisionQueueRows", () => {
     const edit = decision("a", {
       status: "edited",
       fieldOverrides: { name: "Adamówka" },
+      basedOnHash: computeRowSnapshotHash(source.rows),
     });
     const read = (changes: Partial<SharedEditState>) =>
       buildDecisionQueueRows(source, config(), state(changes)).items[0]!;
@@ -275,6 +277,7 @@ describe("buildDecisionQueueRows", () => {
           a: decision("a", {
             status: "picked",
             pickedCandidate: "geonames",
+            basedOnHash: computeRowSnapshotHash([first, second]),
             lon: 9,
             lat: 8,
           }),
@@ -305,33 +308,39 @@ describe("buildDecisionQueueRows", () => {
   });
 
   it("treats an auto-resolved row as verified until a person decides", () => {
+    const items = table([
+      {
+        seat_id: "clean",
+        name: "Clean",
+        longitude: 1,
+        latitude: 2,
+        match_status: "auto_agreed",
+      },
+      {
+        seat_id: "open",
+        name: "Open",
+        longitude: 3,
+        latitude: 4,
+        match_status: "conflict",
+      },
+      {
+        seat_id: "human",
+        name: "Human",
+        longitude: 5,
+        latitude: 6,
+        match_status: "auto_agreed",
+      },
+    ]);
     const queue = buildDecisionQueueRows(
-      table([
-        {
-          seat_id: "clean",
-          name: "Clean",
-          longitude: 1,
-          latitude: 2,
-          match_status: "auto_agreed",
-        },
-        {
-          seat_id: "open",
-          name: "Open",
-          longitude: 3,
-          latitude: 4,
-          match_status: "conflict",
-        },
-        {
-          seat_id: "human",
-          name: "Human",
-          longitude: 5,
-          latitude: 6,
-          match_status: "auto_agreed",
-        },
-      ]),
+      items,
       config({ autoStatusColumn: "match_status" }),
       state({
-        committed: { human: decision("human", { status: "approved" }) },
+        committed: {
+          human: decision("human", {
+            status: "approved",
+            basedOnHash: computeRowSnapshotHash([items.rows[2]!]),
+          }),
+        },
       }),
     );
 
@@ -447,10 +456,10 @@ describe("buildDecisionQueueRows", () => {
     expect(queue.items[0]?.hasNewData).toBe(true);
     expect(queue.orphanKeys).toEqual(["gone", "ghost"]);
     expect(queue.counts).toEqual({
-      pending: 0,
+      pending: 1,
       proposed: 0,
       handback: 0,
-      verified: 1,
+      verified: 0,
       rejected: 0,
       newData: 1,
       all: 1,
@@ -462,21 +471,26 @@ describe("buildDecisionQueueRows", () => {
 
 describe("buildMapEditOverlayForItem", () => {
   it("drops candidates without coordinates and marks the picked one", () => {
+    const items = table([
+      {
+        seat_id: "a",
+        name: "OCR",
+        source: "ocr",
+        longitude: 1,
+        latitude: 2,
+      },
+      { seat_id: "a", name: "No pin", source: "note", longitude: null },
+    ]);
     const queue = buildDecisionQueueRows(
-      table([
-        {
-          seat_id: "a",
-          name: "OCR",
-          source: "ocr",
-          longitude: 1,
-          latitude: 2,
-        },
-        { seat_id: "a", name: "No pin", source: "note", longitude: null },
-      ]),
+      items,
       config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
       state({
         committed: {
-          a: decision("a", { status: "picked", pickedCandidate: "ocr" }),
+          a: decision("a", {
+            status: "picked",
+            pickedCandidate: "ocr",
+            basedOnHash: computeRowSnapshotHash(items.rows),
+          }),
         },
       }),
     );
@@ -582,9 +596,21 @@ describe("buildDecidedPinsForOverlay", () => {
       state({
         activeKey,
         committed: {
-          a: decision("a", { lon: 11, lat: 12 }),
-          b: decision("b", { status: "rejected", lon: 3, lat: 4 }),
-          d: decision("d", { status: "edited" }),
+          a: decision("a", {
+            lon: 11,
+            lat: 12,
+            basedOnHash: computeRowSnapshotHash([rows[0]!]),
+          }),
+          b: decision("b", {
+            status: "rejected",
+            lon: 3,
+            lat: 4,
+            basedOnHash: computeRowSnapshotHash([rows[1]!]),
+          }),
+          d: decision("d", {
+            status: "edited",
+            basedOnHash: computeRowSnapshotHash([rows[3]!]),
+          }),
         },
         drafts: {
           e: {
@@ -595,7 +621,7 @@ describe("buildDecidedPinsForOverlay", () => {
             lat: 22,
             note: null,
             fieldOverrides: {},
-            basedOnHash: "hash",
+            basedOnHash: computeRowSnapshotHash([rows[4]!]),
             dirty: true,
           },
         },
@@ -699,7 +725,11 @@ describe("sourceRowIndex tracking", () => {
       config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
       state({
         committed: {
-          g1: decision("g1", { status: "picked", pickedCandidate: "ocr_b" }),
+          g1: decision("g1", {
+            status: "picked",
+            pickedCandidate: "ocr_b",
+            basedOnHash: computeRowSnapshotHash([rows[0]!, rows[2]!]),
+          }),
         },
       }),
     );
@@ -1168,7 +1198,11 @@ describe("proposed and handback buckets", () => {
     const accepted = buildDecisionQueueRows(
       table(rows),
       config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
-      apply({ type: "approve_current", key: "prop", basedOnHash: "hash" }),
+      apply({
+        type: "approve_current",
+        key: "prop",
+        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
+      }),
     );
     expect(decisionBucket(accepted.items[0]!)).toBe("verified");
     expect(accepted.items[0]?.decision).toMatchObject({
@@ -1186,7 +1220,7 @@ describe("proposed and handback buckets", () => {
         key: "prop",
         columnId: "name",
         value: "Human name",
-        basedOnHash: "hash",
+        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
       }),
     );
     const correctedItem = corrected.items[0]!;
@@ -1202,7 +1236,11 @@ describe("proposed and handback buckets", () => {
     const rejected = buildDecisionQueueRows(
       table(rows),
       config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
-      apply({ type: "reject", key: "prop", basedOnHash: "hash" }),
+      apply({
+        type: "reject",
+        key: "prop",
+        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
+      }),
     );
     expect(decisionBucket(rejected.items[0]!)).toBe("rejected");
     expect(
@@ -1217,7 +1255,7 @@ describe("proposed and handback buckets", () => {
         type: "hand_back",
         key: "prop",
         note: "verify against the register",
-        basedOnHash: "hash",
+        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
       }),
     );
     expect(decisionBucket(handed.items[0]!)).toBe("handback");
@@ -1226,5 +1264,194 @@ describe("proposed and handback buckets", () => {
       note: "verify against the register",
       evidence: PROPOSAL_EVIDENCE,
     });
+  });
+});
+
+describe("re-review after a run", () => {
+  const row = {
+    reference_id: "r1",
+    match_id: 1,
+    match_status: "matched",
+    candidate_id: "ocr-1",
+    candidate_rank: 1,
+    match_score: 1,
+    name: "Маслаки",
+    longitude: 30.25,
+    latitude: 54.1,
+  };
+  const columns = Object.keys(row).map((id) => ({
+    id,
+    title: id,
+    value_type: "text",
+  }));
+  const cfg = config({ keyColumn: "reference_id" });
+  const original = buildDecisionQueueRows(table([row], columns), cfg, state())
+    .items[0]!;
+  const committed = {
+    r1: decision("r1", {
+      basedOnHash: original.currentHash,
+      note: "Sheet 336",
+    }),
+  };
+
+  it("counts a changed result as pending until a reviewer explicitly confirms it", () => {
+    const next = table([{ ...row, longitude: 32.75 }], columns);
+    const before = state({ committed });
+    const output = buildDecisionQueueRows(next, cfg, before);
+    expect(output.counts).toMatchObject({
+      verified: 0,
+      pending: 1,
+      newData: 1,
+    });
+    expect(filterItems(output.items, "verified", "")).toEqual([]);
+    expect(buildDecidedPinsForOverlay(output.items, null)).toEqual([]);
+    const current = output.items[0]!;
+    expect(current.decision).toMatchObject({
+      status: "approved",
+      note: "Sheet 336",
+    });
+    const noted = reduceSharedEdit(
+      before,
+      {
+        type: "set_note",
+        key: "r1",
+        note: "check again",
+        basedOnHash: current.currentHash,
+      },
+      () => {},
+    );
+    expect(buildDecisionQueueRows(next, cfg, noted).counts.verified).toBe(0);
+    const kept = reduceSharedEdit(
+      noted,
+      {
+        type: "accept_new_data_keep_decision",
+        key: "r1",
+        basedOnHash: current.currentHash,
+      },
+      () => {},
+    );
+    expect(buildDecisionQueueRows(next, cfg, kept).counts).toMatchObject({
+      newData: 0,
+      verified: 1,
+      pending: 0,
+    });
+  });
+
+  it("keeps a blank snapshot pending when the reviewer adds a note", () => {
+    const saved = decision("r1", {
+      basedOnHash: "",
+      lon: 12,
+      lat: 48,
+      fieldOverrides: { name: "Previous" },
+    });
+    const noted = reduceSharedEdit(
+      state({ committed: { r1: saved } }),
+      {
+        type: "set_note",
+        key: "r1",
+        note: "Check sheet",
+        basedOnHash: original.currentHash,
+      },
+      () => {},
+    );
+    const result = buildDecisionQueueRows(table([row], columns), cfg, noted);
+    expect(result.counts).toMatchObject({
+      verified: 0,
+      pending: 1,
+      newData: 1,
+    });
+    expect(result.items[0]?.decision).toMatchObject({
+      note: "Check sheet",
+      basedOnHash: "",
+      fieldOverrides: { name: "Previous" },
+    });
+    expect(result.items[0]?.queryLabel).toBe("Маслаки");
+    expect(result.items[0]?.effectivePin).toEqual({ lon: 30.25, lat: 54.1 });
+  });
+
+  it("ignores the generated ordinal only for matched rows keyed by reference", () => {
+    const reordered = { ...row, match_id: 2 };
+    expect(decisionSnapshotHash([reordered], "reference_id")).toBe(
+      original.currentHash,
+    );
+    expect(decisionSnapshotHash([reordered], "match_id")).not.toBe(
+      decisionSnapshotHash([row], "match_id"),
+    );
+    expect(
+      decisionSnapshotHash(
+        [{ ...row, match_id: "gazetteer-17" }],
+        "reference_id",
+      ),
+    ).not.toBe(
+      decisionSnapshotHash(
+        [{ ...row, match_id: "gazetteer-18" }],
+        "reference_id",
+      ),
+    );
+    expect(
+      decisionSnapshotHash(
+        [{ reference_id: "r1", match_id: 1 }],
+        "reference_id",
+      ),
+    ).not.toBe(
+      decisionSnapshotHash(
+        [{ reference_id: "r1", match_id: 2 }],
+        "reference_id",
+      ),
+    );
+    const legacy = {
+      r1: decision("r1", { basedOnHash: computeRowSnapshotHash([row]) }),
+    };
+    expect(
+      buildDecisionQueueRows(
+        table([row], columns),
+        cfg,
+        state({ committed: legacy }),
+      ).counts.verified,
+    ).toBe(1);
+  });
+
+  it("keeps an orphan, detects an OCR replacement and respects an independent pin", () => {
+    const corrected = table([{ ...row, reference_id: "corrected" }], columns);
+    const orphan = buildDecisionQueueRows(corrected, cfg, state({ committed }));
+    expect(orphan.orphanKeys).toEqual(["r1"]);
+    expect(orphan.counts.verified).toBe(0);
+    const replaced = table([{ ...row, candidate_id: "ocr-2" }], columns);
+    expect(
+      buildDecisionQueueRows(replaced, cfg, state({ committed })).counts
+        .newData,
+    ).toBe(1);
+    const pin = {
+      ...committed.r1,
+      status: "manual_pin" as const,
+      lon: 30.4,
+      lat: 54,
+    };
+    const manual = buildDecisionQueueRows(
+      replaced,
+      cfg,
+      state({ committed: { r1: pin } }),
+    );
+    expect(manual.counts).toMatchObject({ verified: 1, newData: 0 });
+    expect(manual.items[0]?.effectivePin).toEqual({ lon: 30.4, lat: 54 });
+  });
+
+  it("includes the chosen related row when a candidate keeps its ID", () => {
+    const chosen = { candidate_id: "other", name: "Маслаки" };
+    const pick = decision("r1", {
+      status: "picked",
+      pickedCandidate: "related:other",
+      basedOnHash: decisionSnapshotHash([row], "reference_id", chosen),
+    });
+    const review = (candidate: Record<string, unknown> | null) =>
+      buildDecisionQueueRows(
+        table([row], columns),
+        cfg,
+        state({ committed: { r1: pick } }),
+        () => candidate,
+      );
+    expect(review(chosen).counts.verified).toBe(1);
+    expect(review({ ...chosen, name: "Корма" }).counts.newData).toBe(1);
+    expect(review(null).counts.newData).toBe(1);
   });
 });

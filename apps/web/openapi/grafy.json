@@ -9752,6 +9752,11 @@
               }
             ]
           },
+          "needs_review": {
+            "default": false,
+            "title": "Needs Review",
+            "type": "boolean"
+          },
           "picked_candidate": {
             "anyOf": [
               {
@@ -21804,7 +21809,7 @@
     },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions": {
       "get": {
-        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` (``verified`` matches approved, picked,\nmanual_pin and edited) and ``record_key``.",
+        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` and ``record_key``. A human decision with\nchanged evidence keeps its saved status and sets ``needs_review``. While its\nitem exists it matches pending, never verified or rejected. Omit the\nstatus filter to inspect a decision whose item has disappeared.",
         "operationId": "list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get",
         "parameters": [
           {

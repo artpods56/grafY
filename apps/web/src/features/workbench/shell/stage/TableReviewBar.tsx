@@ -133,20 +133,10 @@ export interface ReviewProgress {
   readonly parts: readonly { part: ReviewProgressPart; count: number }[];
 }
 
-/**
- * How much of the table has been decided, for the meter. A row with new data is
- * still verified or rejected in `counts`, so the meter draws it apart, out of
- * the verified rows first: it waits for a second look and is not decided.
- */
+/** New data is a subset of pending, drawn separately in the progress bar. */
 export function reviewProgress(counts: DecisionQueueCounts): ReviewProgress {
-  const newFromVerified = Math.min(counts.newData, counts.verified);
-  const newFromRejected = Math.min(
-    counts.newData - newFromVerified,
-    counts.rejected,
-  );
-  const verified = counts.verified - newFromVerified;
-  const rejected = counts.rejected - newFromRejected;
-  const newData = newFromVerified + newFromRejected;
+  const { verified, rejected, newData } = counts;
+  const pending = counts.pending - newData;
   const parts: { part: ReviewProgressPart; count: number }[] = [];
   if (verified > 0) parts.push({ part: "verified", count: verified });
   if (rejected > 0) parts.push({ part: "rejected", count: rejected });
@@ -157,8 +147,7 @@ export function reviewProgress(counts: DecisionQueueCounts): ReviewProgress {
   if (counts.handback > 0)
     parts.push({ part: "handback", count: counts.handback });
   if (newData > 0) parts.push({ part: "new_data", count: newData });
-  if (counts.pending > 0)
-    parts.push({ part: "pending", count: counts.pending });
+  if (pending > 0) parts.push({ part: "pending", count: pending });
   return { decided: verified + rejected, total: counts.all, parts };
 }
 
@@ -1214,7 +1203,9 @@ export function TableReviewBar({
     activeItem !== null &&
     activeItem.mode === "candidate_groups" &&
     activeItem.candidates.length > 0;
-  const pickedCandidateId = activeDecision?.pickedCandidate ?? null;
+  const pickedCandidateId = activeItem?.hasNewData
+    ? null
+    : (activeDecision?.pickedCandidate ?? null);
   const canRevert =
     canEdit && activeItem !== null && activeItem.decision !== null;
   // One word for both, so it never reads as dropping every unsaved decision;
@@ -1520,7 +1511,9 @@ export function TableReviewBar({
                 variant="ghost"
                 size="xs"
                 xstyle={[s.reject, phoneTouch.rail]}
-                disabled={!canEdit || !hasActiveItem}
+                disabled={
+                  !canEdit || !hasActiveItem || activeItem?.missingCandidate
+                }
                 aria-keyshortcuts="R"
                 data-decision-reject=""
                 onClick={onReject}
@@ -1546,7 +1539,9 @@ export function TableReviewBar({
                 variant="primary"
                 size="xs"
                 xstyle={phoneTouch.rail}
-                disabled={!canEdit || !hasActiveItem}
+                disabled={
+                  !canEdit || !hasActiveItem || activeItem?.missingCandidate
+                }
                 aria-keyshortcuts="X"
                 data-decision-approve=""
                 onClick={onApprove}
@@ -1782,7 +1777,7 @@ export function DecisionQueueBanners({
         key="newData"
         kind="decisionNewData"
         tone="warning"
-        text="The source row changed after this decision was made."
+        text="The source data changed. Review this decision before it counts as verified."
         actions={[
           {
             label: "Keep decision",

@@ -104,6 +104,7 @@ export interface DecisionQueueItem {
   readonly mode: DecisionQueueMode;
   readonly autoResolved: boolean;
   readonly hasNewData: boolean;
+  readonly missingCandidate?: boolean;
   readonly currentHash: string;
   /** A real label cell, before the display title falls back to the row key. */
   readonly queryLabel?: string | null;
@@ -340,6 +341,7 @@ export function decisionBucket(item: DecisionQueueItem): DecisionBucket {
   const status = decision?.status;
   if (status === "proposed") return "proposed";
   if (status === "handback") return "handback";
+  if (item.hasNewData) return "pending";
   if (status === "rejected") return "rejected";
   if (decision && "dirty" in decision && decision.status !== "approved") {
     return "pending";
@@ -423,6 +425,60 @@ function countItems(items: readonly DecisionQueueItem[]): DecisionQueueCounts {
   };
 }
 
+function snapshotRow(row: Record<string, unknown>, keyColumn: string) {
+  // Match places assigns a new ordinal after sorting the references.
+  if (
+    keyColumn !== "reference_id" ||
+    typeof row.match_id !== "number" ||
+    !Number.isSafeInteger(row.match_id) ||
+    row.match_id < 1 ||
+    ![
+      "reference_id",
+      "candidate_id",
+      "candidate_rank",
+      "match_score",
+      "match_status",
+    ].every((column) => Object.hasOwn(row, column))
+  )
+    return row;
+  const copy = { ...row };
+  delete copy.match_id;
+  return copy;
+}
+
+export function decisionSnapshotHash(
+  rows: readonly Record<string, unknown>[],
+  keyColumn: string,
+  related: Record<string, unknown> | null = null,
+): string {
+  const snapshot = rows.map((row) => snapshotRow(row, keyColumn));
+  if (related) {
+    snapshot.push(snapshotRow(related, keyColumn));
+    return `related:${computeRowSnapshotHash(snapshot)}`;
+  }
+  return computeRowSnapshotHash(snapshot);
+}
+
+type RelatedRow = (key: string, pick: string) => Record<string, unknown> | null;
+
+function standalonePin(
+  decision: RecordDecision,
+  lonColumn: string | null,
+  latColumn: string | null,
+) {
+  return (
+    decision.status === "manual_pin" &&
+    lonColumn !== null &&
+    latColumn !== null &&
+    decision.pickedCandidate === null &&
+    Object.keys(decision.fieldOverrides).length === 0 &&
+    decision.lon !== null &&
+    Math.abs(decision.lon) <= 180 &&
+    decision.lat !== null &&
+    Math.abs(decision.lat) <= 90
+  );
+}
+
 /**
  * One queue row per key, in the order the keys first appear. Decisions whose
  * key is no longer in the table are `orphanKeys` (a revert already dropped
@@ -432,6 +488,7 @@ export function buildDecisionQueueRows(
   itemsTable: TablePayload | null,
   config: DecisionQueueConfig | null,
   editState: SharedEditState,
+  relatedRow?: RelatedRow,
 ): DecisionQueueRows {
   if (!itemsTable || !config) {
     return { items: [], orphanKeys: [], counts: EMPTY_COUNTS };
@@ -479,6 +536,8 @@ export function buildDecisionQueueRows(
   const items = groups.map(({ key, rows, rowIndices }) =>
     buildItem({
       key,
+      keyColumn,
+      relatedRow,
       rows,
       rowIndices,
       config,
@@ -501,6 +560,8 @@ export function buildDecisionQueueRows(
 }
 
 function buildItem(input: {
+  readonly keyColumn: string;
+  readonly relatedRow: RelatedRow | undefined;
   readonly key: string;
   readonly rows: readonly Record<string, unknown>[];
   readonly rowIndices: readonly number[];
@@ -526,7 +587,24 @@ function buildItem(input: {
   } = input;
   const decision = presentedDecision(editState, key);
   const effective = effectiveDecisionForKey(editState, key);
-  const baseRow = selectBaseRow(rows, decision, config.mode, sourceColumn);
+  const pick = effective?.pickedCandidate;
+  const relatedPick = pick?.startsWith("related:") === true;
+  const related = relatedPick ? (input.relatedRow?.(key, pick) ?? null) : null;
+  const currentHash = decisionSnapshotHash(rows, input.keyColumn, related);
+  const saved = effective?.basedOnHash;
+  const hasNewData = Boolean(
+    effective &&
+    effective.status !== "proposed" &&
+    effective.status !== "handback" &&
+    !standalonePin(effective, lonColumn, latColumn) &&
+    (relatedPick
+      ? !related || saved !== currentHash
+      : saved !== currentHash &&
+        (input.keyColumn !== "reference_id" ||
+          saved !== computeRowSnapshotHash(rows))),
+  );
+  const applicable = hasNewData ? null : decision;
+  const baseRow = selectBaseRow(rows, applicable, config.mode, sourceColumn);
   const pickedPos = rows.indexOf(baseRow);
   const sourceRowIndex = rowIndices[pickedPos >= 0 ? pickedPos : 0] ?? 0;
   const showCandidates = config.mode === "candidate_groups" || rows.length > 1;
@@ -546,7 +624,7 @@ function buildItem(input: {
       )
     : [];
   const queryLabel = labelColumn
-    ? cellText(lookupCell(baseRow, decision, labelColumn))
+    ? cellText(lookupCell(baseRow, applicable, labelColumn))
     : null;
   const title = queryLabel ?? key;
   const source =
@@ -554,8 +632,8 @@ function buildItem(input: {
       ? cellText(baseRow[sourceColumn])
       : null;
   const originalPin = pinFrom(baseRow, lonColumn, latColumn);
-  const decidedLon = effective?.lon ?? null;
-  const decidedLat = effective?.lat ?? null;
+  const decidedLon = applicable?.lon ?? null;
+  const decidedLat = applicable?.lat ?? null;
   const effectivePin =
     decidedLon != null && decidedLat != null
       ? { lon: decidedLon, lat: decidedLat }
@@ -564,10 +642,6 @@ function buildItem(input: {
     decision == null &&
     autoColumn != null &&
     baseRow[autoColumn] === config.autoResolvedValue;
-  const currentHash = computeRowSnapshotHash(rows);
-  const hasNewData = Boolean(
-    effective && effective.basedOnHash && effective.basedOnHash !== currentHash,
-  );
   return {
     key,
     sourceRowIndex,
@@ -577,6 +651,7 @@ function buildItem(input: {
     mode: config.mode,
     autoResolved,
     hasNewData,
+    missingCandidate: relatedPick && !related,
     currentHash,
     queryLabel,
     baseRow: copyRow(baseRow),
@@ -627,7 +702,9 @@ export function buildMapEditOverlayForItem(
   radiusKm: number | null,
   callbacks: DecisionQueueOverlayCallbacks,
 ): GeoMapEditOverlay {
-  const picked = item.decision?.pickedCandidate ?? null;
+  const picked = item.hasNewData
+    ? null
+    : (item.decision?.pickedCandidate ?? null);
   const candidates: GeoMapCandidatePin[] = [];
   for (const candidate of item.candidates) {
     if (candidate.lon == null || candidate.lat == null) continue;
@@ -682,7 +759,7 @@ export function buildDecidedPinsForOverlay(
 ): DecisionQueueDecidedPin[] {
   const pins: DecisionQueueDecidedPin[] = [];
   for (const item of items) {
-    if (item.key === activeKey) continue;
+    if (item.key === activeKey || item.hasNewData) continue;
     const status = item.decision?.status;
     if (!status || status === "rejected") continue;
     const pin = item.effectivePin;

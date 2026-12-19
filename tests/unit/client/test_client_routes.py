@@ -18,10 +18,12 @@ from grafy_client import (
     GrafyClient,
     GrafyClientError,
     InlineToolArgument,
+    InspectionContext,
     PanePatch,
     ProjectHead,
     ProposalEvidence,
     ReviewProposalItem,
+    SessionPane,
     ToolCallArgument,
 )
 
@@ -1169,6 +1171,56 @@ async def test_client_route_contracts(case: RouteCase) -> None:
 
     if case.assert_result is not None:
         case.assert_result(result)
+
+
+@pytest.mark.asyncio
+async def test_review_proposal_keeps_explicit_nulls_in_a_view_session() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        first, second = body["proposals"]
+        assert "inspection_context" not in first
+        assert first["field_overrides"] == {"name": None}
+        assert second["inspection_context"]["panes"] == [
+            {
+                "pane_id": "p1",
+                "filters": [],
+                "selection": None,
+                "viewport": None,
+                "candidates": None,
+            }
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "decisions_artifact_id": str(ARTIFACT_ID),
+                "content_hash": "c" * 64,
+                "proposed_keys": ["a", "b"],
+                "counts": REVIEW_COUNTS,
+            },
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("local-test"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        await client.reviews.propose(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "lookup",
+            [
+                ReviewProposalItem(record_key="a", field_overrides={"name": None}),
+                ReviewProposalItem(
+                    record_key="b",
+                    inspection_context=InspectionContext(
+                        graph_id="main",
+                        view_id="v1",
+                        panes=(SessionPane(pane_id="p1"),),
+                    ),
+                ),
+            ],
+        )
 
 
 @pytest.mark.asyncio

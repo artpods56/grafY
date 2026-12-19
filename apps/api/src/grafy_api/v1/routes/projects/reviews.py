@@ -101,14 +101,14 @@ async def _decided_by(
     return names.get(access.actor.user_id)
 
 
-async def _publish_write(
+async def _publish_write[ResponseT](
     http_request: Request,
     access: WorkspaceAccess,
     *,
     project_id: UUID,
     graph_id: str,
     node_id: str,
-    written: AcceptedReviewWrite[object],
+    written: AcceptedReviewWrite[ResponseT],
     uow_factory: IdentityUnitOfWorkFactoryDependency,
 ) -> None:
     """Tell the room about the origin batch, then show a PAT caller on the node.
@@ -175,8 +175,10 @@ async def list_review_decisions(
 
     ``counts`` always describes the full queue (the wired ``items`` table when
     it is materialized, else the decisions rows); ``decisions`` holds the
-    recorded rows matching ``status`` (``verified`` matches approved, picked,
-    manual_pin and edited) and ``record_key``.
+    recorded rows matching ``status`` and ``record_key``. A human decision with
+    changed evidence keeps its saved status and sets ``needs_review``. While its
+    item exists it matches pending, never verified or rejected. Omit the
+    status filter to inspect a decision whose item has disappeared.
     """
 
     del artifacts_access

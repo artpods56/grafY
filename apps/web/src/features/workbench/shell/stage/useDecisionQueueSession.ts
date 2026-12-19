@@ -39,6 +39,7 @@ import {
 import {
   buildDecidedPinsForOverlay,
   buildDecisionQueueRows,
+  decisionSnapshotHash,
   buildMapEditOverlayForItem,
   buildDecisionOriginCommands,
   filterItems,
@@ -378,6 +379,17 @@ function stampDecisions(
   return stamped;
 }
 
+function queueRows(
+  table: TablePayload | null,
+  config: DecisionQueueConfig | null,
+  edit: SharedEditState,
+  index: RelatedCandidatesIndex | null,
+) {
+  return buildDecisionQueueRows(table, config, edit, (key, pick) =>
+    index ? pickedRelatedRow(index, key, pick) : null,
+  );
+}
+
 function columnViews(
   table: TablePayload | null,
   config: DecisionQueueConfig | null,
@@ -482,11 +494,15 @@ export function useDecisionQueueSession(
   // Choosing a record cannot change what the queue holds, so the rows are read
   // from the session as it stands and the selection is settled from them.
   const edit = projected.edit;
-  const loadedTable = itemsArtifactRef ? itemsTable : NO_TABLE;
+  // A related pick can only be checked once its own source has loaded.
+  // Keep the action callbacks and the displayed rows on the same snapshot.
+  const loading =
+    itemsSwr.isLoading || decisionsSwr.isLoading || candidatesSwr.isLoading;
+  const loadedTable = loading ? null : itemsArtifactRef ? itemsTable : NO_TABLE;
   const model =
     itemsArtifactRef && !itemsSwr.data
       ? EMPTY_ROWS
-      : buildDecisionQueueRows(loadedTable, config, edit);
+      : queueRows(loadedTable, config, edit, relatedIndex);
   // A related row can explicitly clear the source point. Keep the original
   // as evidence, but do not draw it as the chosen candidate's location.
   const items =
@@ -564,7 +580,12 @@ export function useDecisionQueueSession(
   });
 
   const rowsFor = React.useCallback((state: SharedEditState) => {
-    return buildDecisionQueueRows(tableRef.current, configRef.current, state);
+    return queueRows(
+      tableRef.current,
+      configRef.current,
+      state,
+      relatedRef.current,
+    );
   }, []);
 
   const sessionTokenRef = React.useRef(1);
@@ -708,6 +729,32 @@ export function useDecisionQueueSession(
     [moveSelection],
   );
 
+  const draftInput = React.useCallback(
+    (item: DecisionQueueItem, related?: Record<string, unknown> | null) => {
+      const input = {
+        key: item.key,
+        basedOnHash: item.currentHash,
+        fromSource: item.hasNewData,
+      };
+      // An ordinary edit retains the current choice. A replacement snapshots
+      // the new candidate (or the source alone when no candidate is kept).
+      if (!item.hasNewData && related === undefined) return input;
+      const table = tableRef.current;
+      const key =
+        table && resolveColumnIdOrNull(table, configRef.current?.keyColumn);
+      if (!table || !key) return input;
+      return {
+        ...input,
+        basedOnHash: decisionSnapshotHash(
+          item.sourceRowIndices.map((i) => table.rows[i]!),
+          key,
+          related ?? null,
+        ),
+      };
+    },
+    [],
+  );
+
   const pickCandidate = React.useCallback(
     (candidateId: string) => {
       const item = activeFromRef();
@@ -718,14 +765,13 @@ export function useDecisionQueueSession(
       if (!candidate) return;
       void dispatch({
         type: "pick_candidate",
-        key: item.key,
         candidateId,
         lon: candidate.lon,
         lat: candidate.lat,
-        basedOnHash: item.currentHash,
+        ...draftInput(item, null),
       });
     },
-    [activeFromRef, dispatch],
+    [activeFromRef, dispatch, draftInput],
   );
 
   const pickFoundCandidate = React.useCallback(
@@ -734,14 +780,13 @@ export function useDecisionQueueSession(
       if (!item) return;
       void dispatch({
         type: "pick_candidate",
-        key: item.key,
         candidateId: candidate.id,
         lon: candidate.lon,
         lat: candidate.lat,
-        basedOnHash: item.currentHash,
+        ...draftInput(item, null),
       });
     },
-    [activeFromRef, dispatch],
+    [activeFromRef, dispatch, draftInput],
   );
 
   const pickRelatedCandidate = React.useCallback(
@@ -770,15 +815,17 @@ export function useDecisionQueueSession(
         : [];
       void dispatch({
         type: "pick_candidate",
-        key: item.key,
         candidateId: relatedPickId(row.id),
         lon: row.lon,
         lat: row.lat,
-        basedOnHash: item.currentHash,
+        ...draftInput(
+          item,
+          pickedRelatedRow(index, item.key, relatedPickId(row.id)),
+        ),
         clearOverrides,
       });
     },
-    [activeFromRef, dispatch],
+    [activeFromRef, dispatch, draftInput],
   );
 
   const moveOrDropPin = React.useCallback(
@@ -787,13 +834,12 @@ export function useDecisionQueueSession(
       if (!item) return;
       void dispatch({
         type: "set_pin",
-        key: item.key,
         lon,
         lat,
-        basedOnHash: item.currentHash,
+        ...draftInput(item),
       });
     },
-    [activeFromRef, dispatch],
+    [activeFromRef, dispatch, draftInput],
   );
 
   const editField = React.useCallback(
@@ -802,13 +848,12 @@ export function useDecisionQueueSession(
       if (!item) return;
       void dispatch({
         type: "edit_field",
-        key: item.key,
         columnId,
         value,
-        basedOnHash: item.currentHash,
+        ...draftInput(item),
       });
     },
-    [activeFromRef, dispatch],
+    [activeFromRef, dispatch, draftInput],
   );
 
   const setNote = React.useCallback(
@@ -832,15 +877,15 @@ export function useDecisionQueueSession(
   const decide = React.useCallback(
     (type: "approve_current" | "reject") => {
       const item = activeFromRef();
-      if (!item) return;
+      if (!item || item.missingCandidate) return;
       const visible = visibleFromRef();
       const index = visible.findIndex((entry) => entry.key === item.key);
       const following =
         autoAdvance && index >= 0 ? visible[index + 1] : undefined;
-      void dispatch({ type, key: item.key, basedOnHash: item.currentHash });
+      void dispatch({ type, ...draftInput(item) });
       if (following) void dispatch({ type: "select_key", key: following.key });
     },
-    [activeFromRef, autoAdvance, dispatch, visibleFromRef],
+    [activeFromRef, autoAdvance, dispatch, draftInput, visibleFromRef],
   );
   const approve = React.useCallback(() => decide("approve_current"), [decide]);
   const reject = React.useCallback(() => decide("reject"), [decide]);
@@ -851,12 +896,11 @@ export function useDecisionQueueSession(
       if (!item) return;
       void dispatch({
         type: "hand_back",
-        key: item.key,
         note,
-        basedOnHash: item.currentHash,
+        ...draftInput(item),
       });
     },
-    [activeFromRef, dispatch],
+    [activeFromRef, dispatch, draftInput],
   );
 
   const revertDecision = React.useCallback(() => {
@@ -881,7 +925,7 @@ export function useDecisionQueueSession(
 
   const keepDecisionForNewData = React.useCallback(() => {
     const item = activeFromRef();
-    if (!item) return;
+    if (!item || item.missingCandidate) return;
     void dispatch({
       type: "accept_new_data_keep_decision",
       key: item.key,
@@ -985,7 +1029,7 @@ export function useDecisionQueueSession(
   ]);
 
   return {
-    loading: itemsSwr.isLoading || decisionsSwr.isLoading,
+    loading,
     error: failure,
     related,
     config,
@@ -1044,6 +1088,7 @@ function projectRelatedPins(
   const y = index.columns.latColumn ?? lat;
   return items.map((item) => {
     if (
+      item.hasNewData ||
       !item.decision ||
       item.decision.lon != null ||
       item.decision.lat != null

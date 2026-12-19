@@ -28,7 +28,7 @@ lives in ``grafy_api.v1.routes.projects.reviews`` and translates the
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar, cast
@@ -60,6 +60,7 @@ from grafy_core.domain.identity import ActorContext
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 from grafy_core.kernel.results import StoredResult
+from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.table_storage import load_table_artifact
 from grafy_core.table_contracts import (
@@ -70,7 +71,13 @@ from grafy_core.table_contracts import (
     TableValueType,
     resolve_table_column,
 )
+from grafy_workbench.table.decision_snapshots import (
+    compute_row_snapshot_hash,
+    decision_snapshot_hash,
+)
 from grafy_workbench.table.decisions import (
+    decision_needs_review,
+    selected_candidate_indices,
     DECISION_AT_COL,
     DECISION_BASED_ON_COL,
     DECISION_BY_COL,
@@ -214,12 +221,7 @@ def view_version(view: GraphPresentationView) -> str:
 
 
 def _canonicalize(value: Any) -> Any:
-    """The web canonicalizer: non-finite numbers become null, keys sort.
-
-    JavaScript has one number type, so an integral float stringifies as an
-    integer (``12.0`` becomes ``12``); integral floats collapse to ``int`` here
-    so the canonical JSON — and its hash — matches byte for byte.
-    """
+    """Normalize field overrides before writing the decisions table."""
     if value is None or isinstance(value, bool | str):
         return value
     if isinstance(value, float):
@@ -234,17 +236,6 @@ def _canonicalize(value: Any) -> Any:
         typed = cast("dict[str, Any]", value)
         return {key: _canonicalize(item) for key, item in sorted(typed.items())}
     return None
-
-
-def _canonical_json(value: Any) -> str:
-    return json.dumps(
-        _canonicalize(value), ensure_ascii=False, separators=(",", ":"), allow_nan=False
-    )
-
-
-def compute_row_snapshot_hash(rows: Sequence[Mapping[str, Any]]) -> str:
-    """The exact ``computeRowSnapshotHash`` of ``shared-record-edit-reducer.ts``."""
-    return hashlib.sha256(_canonical_json(list(rows)).encode("utf-8")).hexdigest()
 
 
 def _record_key(value: TableValue) -> str | None:
@@ -347,16 +338,18 @@ def _decisions_origin(graph: GraphDefinition, node_id: str) -> GraphOrigin | Non
     return None
 
 
-def _items_origin(graph: GraphDefinition, node_id: str) -> GraphOrigin | None:
+def _input_origin(
+    graph: GraphDefinition, node_id: str, port: str
+) -> GraphOrigin | None:
     for origin in graph.document.origins:
-        if origin.to_node == node_id and origin.to_port == ITEMS_PORT:
+        if origin.to_node == node_id and origin.to_port == port:
             return origin
     return None
 
 
-def _items_edge(graph: GraphDefinition, node_id: str) -> GraphEdge | None:
+def _input_edge(graph: GraphDefinition, node_id: str, port: str) -> GraphEdge | None:
     for edge in graph.document.edges:
-        if edge.to_node == node_id and edge.to_port == ITEMS_PORT and edge.enabled:
+        if edge.to_node == node_id and edge.to_port == port and edge.enabled:
             return edge
     return None
 
@@ -415,7 +408,7 @@ class ReviewService:
         del head
         origin = _decisions_origin(graph, node_id)
         artifact_id, records = await self._load_decisions(workspace_id, origin)
-        items = await self._items_table(
+        items = await self._input_table(
             runs=runs,
             workspace_id=workspace_id,
             project_id=project_id,
@@ -423,20 +416,36 @@ class ReviewService:
             node=node,
         )
         key_column = self._items_key_column(items, node)
-        counts = self._counts(records, items, key_column)
-        decisions = tuple(
-            record
-            for record in records.values()
-            if (status is None or _matches_status_filter(record.decision_status, status))
-            and (record_key is None or record.record_key == record_key)
+        records = await self._mark_stale(
+            records,
+            items,
+            key_column,
+            runs=runs,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph=graph,
+            node=node,
         )
+        queue_statuses = _queue_statuses(records, items, key_column)
+        counts = self._counts(queue_statuses)
+        decisions: list[ReviewDecisionRecord] = []
+        for key, record in records.items():
+            if record_key is not None and key != record_key:
+                continue
+            queue_status = queue_statuses.get(key, record.decision_status)
+            # Keep orphaned decisions intact for inspection by key. Only
+            # live human decisions can enter a filtered review queue.
+            if status is not None and record.needs_review and key not in queue_statuses:
+                continue
+            if status is None or _matches_status_filter(queue_status, status):
+                decisions.append(record)
         return ReviewDecisionsResponse(
             project_id=project_id,
             graph_id=graph_id,
             node_id=node_id,
             decisions_artifact_id=artifact_id,
             counts=counts,
-            decisions=decisions,
+            decisions=tuple(decisions),
         )
 
     # --- writes ----------------------------------------------------------------
@@ -481,7 +490,7 @@ class ReviewService:
             session_id=request.session_id,
         )
         del head
-        items = await self._items_table(
+        items = await self._input_table(
             runs=runs,
             workspace_id=workspace_id,
             project_id=project_id,
@@ -547,7 +556,17 @@ class ReviewService:
                 if attempt + 1 >= _WRITE_ATTEMPTS:
                     raise last_error from exc
                 continue
-            counts = self._counts(merged, items, key_column)
+            presented = await self._mark_stale(
+                merged,
+                items,
+                key_column,
+                runs=runs,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph=graph,
+                node=node,
+            )
+            counts = self._counts(_queue_statuses(presented, items, key_column))
             return AcceptedReviewWrite(
                 response=ProposeReviewDecisionsResponse(
                     decisions_artifact_id=artifact.id,
@@ -743,7 +762,7 @@ class ReviewService:
                 records[record.record_key] = record
         return artifact_id, records
 
-    async def _items_table(
+    async def _input_table(
         self,
         *,
         runs: RunResults,
@@ -751,13 +770,14 @@ class ReviewService:
         project_id: UUID,
         graph: GraphDefinition,
         node: GraphNode,
+        port: str = ITEMS_PORT,
     ) -> Table | None:
         artifact_id: UUID | None = None
-        origin = _items_origin(graph, node.id)
+        origin = _input_origin(graph, node.id, port)
         if origin is not None and isinstance(origin.value, ArtifactRef):
             artifact_id = origin.value.artifact_id
         else:
-            edge = _items_edge(graph, node.id)
+            edge = _input_edge(graph, node.id, port)
             if edge is not None:
                 artifact_id = await self._upstream_output_artifact(
                     runs,
@@ -833,7 +853,7 @@ class ReviewService:
             for row in items.rows
             if _record_key(row.get(key_column)) == record_key
         ]
-        return compute_row_snapshot_hash(rows)
+        return decision_snapshot_hash(rows, key_column)
 
     def _merged_proposals(
         self,
@@ -929,47 +949,81 @@ class ReviewService:
         )
         return artifact
 
-    def _counts(
+    async def _mark_stale(
         self,
-        records: Mapping[str, ReviewDecisionRecord],
+        records: dict[str, ReviewDecisionRecord],
         items: Table | None,
         key_column: str | None,
-    ) -> ReviewQueueCountsResponse:
-        pending = proposed = handback = verified = rejected = 0
-        if items is not None and key_column is not None:
-            keys: list[str] = []
-            seen: set[str] = set()
-            for row in items.rows:
-                key = _record_key(row.get(key_column))
-                if key is None or key in seen:
-                    continue
-                seen.add(key)
-                keys.append(key)
-            for key in keys:
-                record = records.get(key)
-                status = record.decision_status if record is not None else None
-                if status in VERIFIED_DECISION_STATUSES:
-                    verified += 1
-                elif status == "rejected":
-                    rejected += 1
-                elif status == "proposed":
-                    proposed += 1
-                elif status == "handback":
-                    handback += 1
-                else:
-                    pending += 1
-            return ReviewQueueCountsResponse(
-                pending=pending,
-                proposed=proposed,
-                handback=handback,
-                verified=verified,
-                rejected=rejected,
-                total=len(keys),
+        *,
+        runs: RunResults,
+        workspace_id: UUID,
+        project_id: UUID,
+        graph: GraphDefinition,
+        node: GraphNode,
+    ) -> dict[str, ReviewDecisionRecord]:
+        """Project the current state without changing the saved decision artifact."""
+        if items is None or key_column is None or not records:
+            return records
+        groups: dict[str, list[dict[str, TableValue]]] = {}
+        for row in items.rows:
+            key = _record_key(row.get(key_column))
+            if key is not None and key in records:
+                groups.setdefault(key, []).append(row)
+        config = node.config_dict()
+        point_configured = bool(config.get("lon_column") and config.get("lat_column"))
+        saved = {
+            key: record.model_dump()
+            for key, record in records.items()
+            if record.decision_status in HUMAN_DECISION_STATUSES
+        }
+        related: dict[str, dict[str, TableValue]] = {}
+        if any(
+            record.based_on_hash.startswith("related:") for record in records.values()
+        ):
+            candidates = await self._input_table(
+                runs=runs,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph=graph,
+                node=node,
+                port="candidates",
             )
-        # Fallback: the items table is not materialized yet, so the decisions
-        # table itself is the whole queue.
-        for record in records.values():
-            status = record.decision_status
+            if candidates is not None:
+                try:
+                    foreign = resolve_table_column(
+                        candidates.columns,
+                        str(
+                            config.get("candidate_key_column")
+                            or config.get("key_column")
+                        ),
+                    )
+                    identity = resolve_table_column(
+                        candidates.columns,
+                        str(config.get("candidate_id_column") or "candidate_id"),
+                    )
+                    indices = selected_candidate_indices(
+                        candidates, foreign, identity, saved
+                    )
+                    related = {key: candidates.rows[i] for key, i in indices.items()}
+                except (TableColumnLookupError, UserFacingNodeError):
+                    # An unresolvable candidate cannot confirm a saved pick.
+                    pass
+        result = dict(records)
+        for key, decision in saved.items():
+            rows = groups.get(key)
+            if not rows or decision_needs_review(
+                decision,
+                rows,
+                key_column,
+                point_configured=point_configured,
+                related=related.get(key),
+            ):
+                result[key] = records[key].model_copy(update={"needs_review": True})
+        return result
+
+    def _counts(self, statuses: Mapping[str, str]) -> ReviewQueueCountsResponse:
+        pending = proposed = handback = verified = rejected = 0
+        for status in statuses.values():
             if status in VERIFIED_DECISION_STATUSES:
                 verified += 1
             elif status == "rejected":
@@ -986,8 +1040,30 @@ class ReviewService:
             handback=handback,
             verified=verified,
             rejected=rejected,
-            total=len(records),
+            total=len(statuses),
         )
+
+
+def _queue_statuses(
+    records: Mapping[str, ReviewDecisionRecord],
+    items: Table | None,
+    key_column: str | None,
+) -> dict[str, str]:
+    """Current queue status by live item key, or by saved row without items."""
+    if items is None or key_column is None:
+        # Fallback: the decisions table itself is the whole queue.
+        return {key: record.decision_status for key, record in records.items()}
+    statuses: dict[str, str] = {}
+    for row in items.rows:
+        key = _record_key(row.get(key_column))
+        if key is None or key in statuses:
+            continue
+        record = records.get(key)
+        if record is None or record.needs_review:
+            statuses[key] = "pending"
+        else:
+            statuses[key] = record.decision_status
+    return statuses
 
 
 def _matches_status_filter(status: str, status_filter: str) -> bool:

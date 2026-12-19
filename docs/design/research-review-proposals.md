@@ -41,13 +41,29 @@ record.
   human decision, so the agent may propose again. Until then a proposal on
   `approved`, `picked`, `manual_pin`, `edited` or `rejected` is a 409 and the
   decisions artifact is unchanged.
-- `pending` names records with no decision yet. It is not a stored status.
+- `pending` includes undecided records and those awaiting re-review. The
+  stored human answer stays in the source artifact. The API reports
+  `needs_review` and excludes it from the verified filter. A key that disappears
+  remains available as an orphan until explicitly removed.
+
+Review compares the ordered items for each key before selecting a candidate,
+applying corrections or dropping a rejection. A mismatch emits `stale` with
+the untouched source values and the saved note. A standalone manual pin with
+both coordinates configured supplies its own point. A blank Review digest
+requires confirmation. The operator still accepts hand-authored tables that
+predate the digest column. For Match places keyed by `reference_id`, new
+snapshots omit only the generated `match_id` ordinal. Old exact snapshots
+still match unchanged inputs. A related pick includes the chosen candidate
+row in its snapshot. Older nonempty hashes lacking that row need confirmation
+once. Editing a note alone does not confirm changed data. On a changed row,
+Approve accepts the displayed source values. Keep decision explicitly reapplies
+the previous choice and corrections. Both keep the reviewer's note.
 
 A proposal may carry `based_on_hash`. When the caller omits it and the review
 node has an items table, the service stores the digest of the matching items
-rows. The stored hash is what Review compares later to flag new source data. It
-does not by itself reject the batch. The refusal on a fresher human decision is
-the 409 above.
+rows. A proposal remains unverified until a person acts. Its hash does not
+by itself reject the batch. An existing human decision still causes the 409
+above, even when it needs re-review.
 
 ## Evidence and reproducible inspection context
 

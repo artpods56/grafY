@@ -15,7 +15,10 @@ import type { GraphCommand } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
-import { decisionsToTablePayload } from "../../artifacts/presentation/shared-record-edit-reducer";
+import {
+  computeRowSnapshotHash,
+  decisionsToTablePayload,
+} from "../../artifacts/presentation/shared-record-edit-reducer";
 import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import { reduceStage } from "./stage-layout-reducer";
 import type {
@@ -649,6 +652,58 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     unmount();
     roots.splice(roots.length - 1, 1);
     expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0, "cleanup");
+  });
+
+  it("shows fresh values as pending until Keep decision saves the new evidence", async () => {
+    mockArtifacts();
+    const saved = decisionsToTablePayload({
+      a: {
+        key: "a",
+        status: "approved",
+        pickedCandidate: null,
+        lon: 30.25,
+        lat: 54.1,
+        note: "Sheet 336",
+        fieldOverrides: { name: "Old name" },
+        basedOnHash: computeRowSnapshotHash([{ ...rowA, longitude: 30.25 }]),
+        decidedBy: "Viktoria",
+        decidedAt: "2026-12-01T00:00:00.000Z",
+      },
+    });
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (_workspace: string, id: string) =>
+        id === "items-1" ? itemsPayload : saved,
+    );
+    const { container, commitCommands } = mount({
+      decisionsOrigin: { id: "o-dec", artifactRef: artifact("dec-1") },
+    });
+    await settle(
+      () => container.textContent?.includes("Keep decision") === true,
+    );
+    const first = tableRows(container)[0]!;
+    expect(
+      first
+        .querySelector('[data-review-status="pending"]')
+        ?.getAttribute("title"),
+    ).toContain("Sheet 336");
+    expect(first.querySelector('[data-review-status="verified"]')).toBeNull();
+    expect(first.textContent).toContain("Alpha");
+    expect(first.textContent).not.toContain("Old name");
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    await click(container, "Keep decision");
+    await settle(() => tableRows(container).length === 1);
+    await press(window, { key: "s", metaKey: true });
+    await settle(() => commitCommands.mock.calls.length > 0);
+    const body = api.createArtifact.mock.calls[0]?.[1] as {
+      payload: { rows: readonly Record<string, unknown>[] };
+    };
+    expect(body.payload.rows[0]).toMatchObject({
+      record_key: "a",
+      decision_status: "approved",
+      based_on_hash: computeRowSnapshotHash([rowA]),
+      decision_note: "Sheet 336",
+      field_overrides: { name: "Old name" },
+    });
   });
 
   it("approves the row in hand with X and moves to the next", async () => {
@@ -2722,23 +2777,16 @@ describe("DecisionQueueBridge related candidates", () => {
       candidatesArtifactRef: artifact("cands-1"),
       decisionsOrigin: { id: "o-dec", artifactRef: artifact("dec-1") },
     });
-    await settle(() => candidateRows(container).length === 1);
-    // The saved record is verified; the queue opens on pending ones.
-    await React.act(async () => {
-      container
-        .querySelector<HTMLElement>("[data-decision-filter-menu]")
-        ?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await React.act(async () => {
-      document.body
-        .querySelector<HTMLElement>("[data-decision-filter='verified']")
-        ?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
     await settle(
       () => container.querySelector("[data-related-stale]") !== null,
     );
+    // An unavailable choice stays in the pending queue until it is replaced.
+    expect(
+      container
+        .querySelector("[data-decision-approve]")
+        ?.hasAttribute("disabled"),
+    ).toBe(true);
+    expect(container.textContent).not.toContain("Keep decision");
     await click(section(container), "Match candidates");
     expect(
       section(container)

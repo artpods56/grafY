@@ -1053,8 +1053,11 @@ for queue counts) or a rejection (`rejected`). A **handback** (`handback`) stays
 out of that gold table. An agent writes one, with a note, when it cannot decide.
 A person writes one from Review to send the record back for another pass, and
 that write also clears a human decision so the agent may propose again. `pending`
-names records with no decision yet. Each proposal stores `based_on_hash`: the
-items-row digest it was read from, or the digest the caller supplied. A proposal
+includes undecided records and records awaiting re-review. A changed
+`based_on_hash` makes a human decision `stale` on the resolved output. Review
+retains the saved answer and its note until a person confirms or replaces it.
+A standalone manual pin supplies its own coordinates for the same key.
+A proposal records the items-row digest or the digest the caller supplied. A proposal
 on a record that already has a human decision is refused until that record is
 handed back.
 _Avoid_: auto-approve, agent gold row, silent overwrite

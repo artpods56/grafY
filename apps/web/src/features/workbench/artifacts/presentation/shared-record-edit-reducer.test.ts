@@ -91,6 +91,18 @@ function apply(state: SharedEditState, action: SharedEditAction) {
 const HASH = "hash-1";
 
 describe("computeRowSnapshotHash", () => {
+  it("uses the same Unicode, numeric keys and decimal notation as Apply decisions", () => {
+    expect(
+      computeRowSnapshotHash([
+        {
+          number: [1, 1e-6, 1e-7, 1e-5, 1.3e21, -0],
+          name: "Маслаки",
+          nested: { "10": "t", "2": null, "1a": true },
+        },
+      ]),
+    ).toBe("c14abb92f37c34431d2fb3e63a1e8653b8bf25598e5822b86b73910634d24caf");
+  });
+
   it("hashes canonical JSON so object key order does not matter", () => {
     const forward = computeRowSnapshotHash([{ b: 1, a: "Ada" }]);
     const backward = computeRowSnapshotHash([{ a: "Ada", b: 1 }]);

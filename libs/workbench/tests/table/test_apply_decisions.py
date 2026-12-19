@@ -1018,3 +1018,130 @@ async def test_promoted_proposal_applies_cleanly_after_handback() -> None:
             assert row["name"] == name
             assert row["longitude"] == lon
             assert result.decisions.rows == []
+
+
+def test_snapshot_matches_browser_for_unicode_exponents_and_numeric_keys() -> None:
+    from grafy_workbench.table.decision_snapshots import compute_row_snapshot_hash
+
+    assert (
+        compute_row_snapshot_hash(
+            [
+                {
+                    "number": [1.0, 1e-6, 1e-7, 1e-5, 1.3e21, -0.0],
+                    "name": "Маслаки",
+                    "nested": {"10": "t", "2": None, "1a": True},
+                }
+            ]
+        )
+        == "c14abb92f37c34431d2fb3e63a1e8653b8bf25598e5822b86b73910634d24caf"
+    )
+
+
+@pytest.mark.parametrize("blank", [None, ""])
+async def test_blank_review_snapshot_cannot_verify_a_new_row(blank: str | None) -> None:
+    items = _items([{"seat_id": "a", "name": "Now"}])
+    saved = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "approved",
+                "based_on_hash": blank,
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    output = await _apply(items, saved)
+    assert output.decisions.rows == []
+    assert output.resolved.rows[0][DECISION_STATUS_COL] == "stale"
+
+
+@pytest.mark.parametrize(
+    "status", ["approved", "rejected", "picked", "edited", "manual_pin"]
+)
+async def test_stale_group_keeps_note_without_applying_a_pick_patch_or_rejection(
+    status: str,
+) -> None:
+    items = _items(
+        [
+            {"seat_id": "a", "source": "ocr", "name": "Now"},
+            {"seat_id": "a", "source": "geo", "name": "Other"},
+        ]
+    )
+    saved = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: status,
+                DECISION_CANDIDATE_COL: "geo",
+                DECISION_LON_COL: 32,
+                DECISION_LAT_COL: 54,
+                DECISION_PATCH_COL: {"name": "Previous"},
+                DECISION_NOTE_COL: "Saved",
+                "based_on_hash": "0" * 64,
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    output = await _apply(
+        items,
+        saved,
+        mode="candidate_groups",
+        candidate_source_column="source",
+        lon_column="longitude",
+        lat_column="latitude",
+        drop_rejected=True,
+    )
+    assert output.decisions.rows == []
+    assert output.resolved.rows == [
+        {**items.rows[0], DECISION_STATUS_COL: "stale", DECISION_NOTE_COL: "Saved"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "change", ["none", "replaced", "missing", "ambiguous", "legacy"]
+)
+async def test_review_of_related_candidate_covers_the_selected_row(change: str) -> None:
+    from grafy_workbench.table.decision_snapshots import decision_snapshot_hash
+
+    items = _items([{"seat_id": "a", "name": "First"}])
+    candidate: dict[str, TableValue] = {
+        "seat_id": "a",
+        "candidate_id": "7",
+        "name": "Picked",
+    }
+    saved = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "picked",
+                DECISION_CANDIDATE_COL: "related:7",
+                "based_on_hash": decision_snapshot_hash(
+                    items.rows, "seat_id", None if change == "legacy" else candidate
+                ),
+            }
+        ],
+        extra=[_column("based_on_hash", "Hash", TableValueType.TEXT)],
+    )
+    rows = [candidate]
+    if change == "replaced":
+        rows = [{**candidate, "name": "New"}]
+    if change == "missing":
+        rows = []
+    if change == "ambiguous":
+        rows = [candidate, candidate]
+    candidates = Table(
+        columns=[TableColumn(id=k, title=k) for k in candidate], rows=rows
+    )
+    output = await ApplyTableDecisionsNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        _config(),
+        ApplyTableDecisionsInput(items=items, candidates=candidates, decisions=saved),
+    )
+    [row] = output.resolved.rows
+    if change == "none":
+        assert row["name"] == "Picked"
+        assert output.decisions.rows == [row]
+    else:
+        assert row["name"] == "First"
+        assert row[DECISION_STATUS_COL] == "stale"
+        assert output.decisions.rows == []

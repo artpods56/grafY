@@ -168,6 +168,13 @@ export interface SharedEditState {
   readonly saveError: string | null;
 }
 
+interface DraftInput {
+  readonly key: string;
+  readonly basedOnHash: string;
+  /** A fresh decision starts from the source values currently on screen. */
+  readonly fromSource?: boolean;
+}
+
 export type SharedEditAction =
   | { readonly type: "select_key"; readonly key: string | null }
   | {
@@ -175,54 +182,34 @@ export type SharedEditAction =
       readonly artifactId: string | null;
       readonly decisions: Readonly<Record<string, RecordDecision>>;
     }
-  | {
-      readonly type: "pick_candidate";
-      readonly key: string;
-      readonly candidateId: string;
-      readonly lon: number | null;
-      readonly lat: number | null;
-      readonly basedOnHash: string;
-      /**
-       * Field edits the new candidate makes stale: the columns it stands in
-       * for. Left out, every edit the record had stays.
-       */
-      readonly clearOverrides?: readonly string[];
-    }
-  | {
-      readonly type: "set_pin";
-      readonly key: string;
-      readonly lon: number;
-      readonly lat: number;
-      readonly basedOnHash: string;
-    }
-  | {
-      readonly type: "edit_field";
-      readonly key: string;
-      readonly columnId: string;
-      readonly value: unknown;
-      readonly basedOnHash: string;
-    }
+  | (DraftInput &
+      (
+        | {
+            readonly type: "pick_candidate";
+            readonly candidateId: string;
+            readonly lon: number | null;
+            readonly lat: number | null;
+            /** Columns that the newly chosen candidate replaces. */
+            readonly clearOverrides?: readonly string[];
+          }
+        | {
+            readonly type: "set_pin";
+            readonly lon: number;
+            readonly lat: number;
+          }
+        | {
+            readonly type: "edit_field";
+            readonly columnId: string;
+            readonly value: unknown;
+          }
+        | { readonly type: "reject" }
+        | { readonly type: "hand_back"; readonly note: string }
+        | { readonly type: "approve_current" }
+      ))
   | {
       readonly type: "set_note";
       readonly key: string;
       readonly note: string | null;
-      readonly basedOnHash: string;
-    }
-  | {
-      readonly type: "reject";
-      readonly key: string;
-      readonly basedOnHash: string;
-    }
-  | {
-      /** Hands the record back to the agent with guidance in `note`. */
-      readonly type: "hand_back";
-      readonly key: string;
-      readonly note: string;
-      readonly basedOnHash: string;
-    }
-  | {
-      readonly type: "approve_current";
-      readonly key: string;
       readonly basedOnHash: string;
     }
   | { readonly type: "revert_decision"; readonly key: string }
@@ -315,7 +302,7 @@ function canonicalize(value: unknown): unknown {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (Array.isArray(value)) return value.map((item) => canonicalize(item));
   if (typeof value === "object") {
-    const sorted: Record<string, unknown> = {};
+    const sorted: Record<string, unknown> = Object.create(null);
     const entries = Object.entries(value).filter(
       (entry): entry is [string, unknown] => entry[1] !== undefined,
     );
@@ -519,43 +506,23 @@ function copyOverrides(
 
 function seedDraft(
   state: SharedEditState,
-  key: string,
-  basedOnHash: string,
+  { key, basedOnHash, fromSource }: DraftInput,
   status: DecisionStatus,
 ): RecordDraft {
-  const draft = state.drafts[key];
-  if (draft)
-    return {
-      ...draft,
-      fieldOverrides: copyOverrides(draft.fieldOverrides),
-      basedOnHash,
-    };
-  const committed = state.deletions?.[key] ? undefined : state.committed[key];
-  if (committed) {
-    return {
-      key,
-      status: committed.status,
-      pickedCandidate: committed.pickedCandidate,
-      lon: committed.lon,
-      lat: committed.lat,
-      note: committed.note,
-      fieldOverrides: copyOverrides(committed.fieldOverrides),
-      evidence: committed.evidence ?? null,
-      inspectionContext: committed.inspectionContext ?? null,
-      basedOnHash,
-      dirty: true,
-    };
-  }
+  const previous = effectiveDecisionForKey(state, key);
+  // Only Keep decision carries hidden corrections over changed evidence.
+  // Notes and provenance remain available even for a fresh choice.
+  const applied = fromSource ? null : previous;
   return {
     key,
-    status,
-    pickedCandidate: null,
-    lon: null,
-    lat: null,
-    note: null,
-    fieldOverrides: {},
-    evidence: null,
-    inspectionContext: null,
+    status: applied?.status ?? status,
+    pickedCandidate: applied?.pickedCandidate ?? null,
+    lon: applied?.lon ?? null,
+    lat: applied?.lat ?? null,
+    note: previous?.note ?? null,
+    fieldOverrides: applied ? copyOverrides(applied.fieldOverrides) : {},
+    evidence: previous?.evidence ?? null,
+    inspectionContext: previous?.inspectionContext ?? null,
     basedOnHash,
     dirty: true,
   };
@@ -1006,7 +973,7 @@ export function reduceSharedEdit(
     case "hydrate_remote":
       return hydrateRemote(state, action);
     case "pick_candidate": {
-      const seeded = seedDraft(state, action.key, action.basedOnHash, "picked");
+      const seeded = seedDraft(state, action, "picked");
       let fieldOverrides = seeded.fieldOverrides;
       if (action.clearOverrides?.length) {
         const kept = copyOverrides(fieldOverrides);
@@ -1026,7 +993,7 @@ export function reduceSharedEdit(
     }
     case "set_pin":
       return withDraft(state, {
-        ...seedDraft(state, action.key, action.basedOnHash, "manual_pin"),
+        ...seedDraft(state, action, "manual_pin"),
         status: "manual_pin",
         lon: finiteOrNull(action.lon),
         lat: finiteOrNull(action.lat),
@@ -1034,7 +1001,7 @@ export function reduceSharedEdit(
         dirty: true,
       });
     case "edit_field": {
-      const seeded = seedDraft(state, action.key, action.basedOnHash, "edited");
+      const seeded = seedDraft(state, action, "edited");
       const fieldOverrides = copyOverrides(seeded.fieldOverrides);
       if (action.value === undefined) delete fieldOverrides[action.columnId];
       else fieldOverrides[action.columnId] = action.value;
@@ -1046,27 +1013,25 @@ export function reduceSharedEdit(
         dirty: true,
       });
     }
-    case "set_note":
+    case "set_note": {
+      // Annotating an old decision must not silently reconfirm new evidence.
+      const previous = effectiveDecisionForKey(state, action.key);
       return withDraft(state, {
-        ...seedDraft(state, action.key, action.basedOnHash, "edited"),
+        ...seedDraft(state, action, "edited"),
         note: action.note,
-        basedOnHash: action.basedOnHash,
+        basedOnHash: previous?.basedOnHash ?? action.basedOnHash,
         dirty: true,
       });
+    }
     case "reject":
       return withDraft(state, {
-        ...seedDraft(state, action.key, action.basedOnHash, "rejected"),
+        ...seedDraft(state, action, "rejected"),
         status: "rejected",
         basedOnHash: action.basedOnHash,
         dirty: true,
       });
     case "hand_back": {
-      const seeded = seedDraft(
-        state,
-        action.key,
-        action.basedOnHash,
-        "handback",
-      );
+      const seeded = seedDraft(state, action, "handback");
       const trimmed = action.note.trim();
       return withDraft(state, {
         ...seeded,
@@ -1078,7 +1043,7 @@ export function reduceSharedEdit(
     }
     case "approve_current":
       return withDraft(state, {
-        ...seedDraft(state, action.key, action.basedOnHash, "approved"),
+        ...seedDraft(state, action, "approved"),
         status: "approved",
         basedOnHash: action.basedOnHash,
         dirty: true,

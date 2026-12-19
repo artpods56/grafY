@@ -89,6 +89,7 @@ class ReviewDecisionRecord(ReviewModel):
     decision_note: str | None = None
     field_overrides: dict[str, Any] = Field(default_factory=dict)
     based_on_hash: str = ""
+    needs_review: bool = False
     decided_by: str | None = None
     decided_at: str = ""
     evidence: ProposalEvidence | None = None

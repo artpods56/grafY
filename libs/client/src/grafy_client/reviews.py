@@ -133,6 +133,7 @@ class ReviewDecisionRecord(ReviewModel):
     decision_note: str | None = None
     field_overrides: dict[str, Any] = {}
     based_on_hash: str = ""
+    needs_review: bool = False
     decided_by: str | None = None
     decided_at: str = ""
     evidence: ProposalEvidence | None = None
@@ -260,14 +261,20 @@ class ReviewsClient:
         request = ProposeReviewDecisionsRequest(
             proposals=tuple(proposals), session_id=session_id
         )
+        body = request.model_dump(mode="json", exclude_none=True)
+        for proposal, row in zip(request.proposals, body["proposals"], strict=True):
+            # Session panes require explicit nulls for inactive fields.
+            if proposal.inspection_context is not None:
+                row["inspection_context"] = proposal.inspection_context.model_dump(
+                    mode="json"
+                )
         payload = await self._transport.request_json(
             operation="propose review decisions",
             method="POST",
             path=_reviews_path(
                 workspace_id, project_id, graph_id, node_id, "/proposals"
             ),
-            # Session snapshots require explicit nulls for inactive pane fields.
-            json_payload=request.model_dump(mode="json"),
+            json_payload=body,
         )
         return ProposeReviewDecisionsResponse.model_validate(payload)
 

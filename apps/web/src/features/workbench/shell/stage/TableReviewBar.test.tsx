@@ -190,19 +190,20 @@ describe("reviewProgress", () => {
     ]);
   });
 
-  it("draws rows with new data apart, out of the verified rows first, as not decided", () => {
+  it("draws changed rows separately without subtracting unrelated verified decisions", () => {
     const progress = reviewProgress({
-      pending: 1,
+      pending: 5,
       proposed: 0,
       handback: 0,
       verified: 2,
       rejected: 3,
       newData: 4,
-      all: 6,
+      all: 10,
     });
-    expect(progress.decided).toBe(1);
+    expect(progress.decided).toBe(5);
     expect(progress.parts).toEqual([
-      { part: "rejected", count: 1 },
+      { part: "verified", count: 2 },
+      { part: "rejected", count: 3 },
       { part: "new_data", count: 4 },
       { part: "pending", count: 1 },
     ]);
@@ -667,7 +668,7 @@ describe("TableReviewBar", () => {
     );
     expect(container.textContent).toContain("Network offline");
     expect(container.textContent).toContain("OLD-1");
-    expect(container.textContent).toContain("source row changed");
+    expect(container.textContent).toContain("source data changed");
   });
 });
 
