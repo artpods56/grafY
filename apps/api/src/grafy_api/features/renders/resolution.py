@@ -262,6 +262,7 @@ class RenderResolution:
                 artifact_ids.append(ref.artifact_id)
         artifacts = await self._get_many(access.workspace_id, artifact_ids)
 
+        thumbnails: dict[UUID, bytes | None] = {}
         cards: list[draw.CanvasCardSpec] = []
         for viewer in visible_viewers:
             rect = layout.card_world_rect(viewer)
@@ -271,7 +272,11 @@ class RenderResolution:
             artifact = artifacts.get(ref.artifact_id) if ref is not None else None
             if artifact is not None:
                 artifact_type = artifact.artifact_type
-                thumbnail = await self._thumbnail(access.workspace_id, artifact)
+                if artifact.id not in thumbnails:
+                    thumbnails[artifact.id] = await self._thumbnail(
+                        access.workspace_id, artifact
+                    )
+                thumbnail = thumbnails[artifact.id]
             cards.append(
                 draw.CanvasCardSpec(
                     id=viewer.id,
@@ -385,7 +390,7 @@ class RenderResolution:
         )
         try:
             read: ImageRead = await self._thumbnails.thumbnail(
-                workspace_id, artifact.id, edge=edge, page=0, if_none_match=None
+                workspace_id, artifact, edge=edge, page=0, if_none_match=None
             )
             return read.body
         except Exception:
@@ -780,7 +785,7 @@ class RenderResolution:
         page = image_viewport.page if image_viewport is not None else 0
         try:
             info: SourceInfoResponse = await self._source_views.info(
-                access, artifact.id, page=page
+                access, artifact, page=page
             )
         except Exception as exc:
             return (
@@ -815,7 +820,7 @@ class RenderResolution:
                 try:
                     view = await self._source_views.region(
                         access,
-                        artifact.id,
+                        artifact,
                         page=page,
                         region=SourceRegionResponse(x=rx, y=ry, width=rw, height=rh),
                         max_edge=MAX_OUTPUT_EDGE,
@@ -829,7 +834,7 @@ class RenderResolution:
                 # instead. A whole TIFF is never decoded here.
                 try:
                     overview = await self._source_views.overview(
-                        access, artifact.id, page=page, max_edge=MAX_OUTPUT_EDGE
+                        access, artifact, page=page, max_edge=MAX_OUTPUT_EDGE
                     )
                     png = overview.png
                     summary = "region too large; overview shown"
@@ -838,7 +843,7 @@ class RenderResolution:
         if png is None:
             try:
                 overview = await self._source_views.overview(
-                    access, artifact.id, page=page, max_edge=MAX_OUTPUT_EDGE
+                    access, artifact, page=page, max_edge=MAX_OUTPUT_EDGE
                 )
                 png = overview.png
                 summary = "overview"

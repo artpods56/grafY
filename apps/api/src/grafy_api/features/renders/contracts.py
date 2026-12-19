@@ -83,7 +83,7 @@ class ArtifactSourceViewService(Protocol):
     async def info(
         self,
         access: WorkspaceAccess,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
     ) -> SourceInfoResponse: ...
@@ -91,7 +91,7 @@ class ArtifactSourceViewService(Protocol):
     async def overview(
         self,
         access: WorkspaceAccess,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         max_edge: int,
@@ -100,7 +100,7 @@ class ArtifactSourceViewService(Protocol):
     async def region(
         self,
         access: WorkspaceAccess,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         region: SourceRegionResponse,
@@ -112,7 +112,7 @@ class ArtifactThumbnailService(Protocol):
     async def thumbnail(
         self,
         workspace_id: UUID,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         edge: int,
         page: int,

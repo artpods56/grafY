@@ -1940,3 +1940,100 @@ async def test_cancelled_draw_holds_its_slot_until_the_worker_finishes() -> None
         finish.set()
     async with slots:
         assert slots.locked()
+
+
+@pytest.mark.parametrize("kind", ["image", "pdf"])
+async def test_seeded_cards_share_one_metadata_query_per_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from grafy_core.runtime.in_memory.artifacts import InMemoryArtifactRepository
+
+    harness = _make_service(tmp_path)
+    if kind == "image":
+        artifact = await _seed_image(harness.uow, harness.storage)
+    else:
+        stream = BytesIO()
+        Image.new("RGB", (72, 96), "blue").save(stream, format="PDF")
+        stream.seek(0)
+        stored = await harness.storage.save(
+            SaveFileCommand(
+                bucket="test",
+                path="files/scan.pdf",
+                stream=stream,
+                content_type="application/pdf",
+                metadata={},
+            )
+        )
+        artifact = ArtifactObject(
+            workspace_id=WORKSPACE_ID,
+            artifact_type="file.pdf",
+            schema_version=1,
+            content_type="application/pdf",
+            bucket=stored.bucket,
+            object_key=stored.path,
+            byte_size=stored.byte_size,
+            sha256=stored.sha256,
+        )
+        await _add_artifact(harness.uow, artifact)
+
+    view = _image_view()
+    document = GraphDocument(
+        presentation=GraphPresentationDocument(
+            viewers=(
+                _viewer("artifact-viewer-card3", 0, 0, ref=artifact.ref()),
+                _viewer("artifact-viewer-copy", 500, 0, ref=artifact.ref()),
+            ),
+            views=(view,),
+        )
+    )
+    get = InMemoryArtifactRepository.get
+    get_many = InMemoryArtifactRepository.get_many
+    single: list[UUID] = []
+    batches: list[tuple[UUID, tuple[UUID, ...]]] = []
+
+    async def tracked_get(
+        self: InMemoryArtifactRepository,
+        workspace_id: UUID,
+        artifact_id: UUID,
+    ) -> ArtifactObject | None:
+        single.append(artifact_id)
+        return await get(self, workspace_id, artifact_id)
+
+    async def tracked_many(
+        self: InMemoryArtifactRepository,
+        workspace_id: UUID,
+        artifact_ids: Collection[UUID],
+    ) -> dict[UUID, ArtifactObject]:
+        batches.append((workspace_id, tuple(artifact_ids)))
+        return await get_many(self, workspace_id, artifact_ids)
+
+    monkeypatch.setattr(InMemoryArtifactRepository, "get", tracked_get)
+    monkeypatch.setattr(InMemoryArtifactRepository, "get_many", tracked_many)
+    canvas = await harness.service.render_canvas(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=document,
+        width=640,
+        height=480,
+    )
+    assert isinstance(canvas.meta, CanvasRenderMeta)
+    assert canvas.meta.card_count == 2
+    assert batches == [(WORKSPACE_ID, (artifact.id,))]
+    assert single == []
+
+    rendered = await harness.service.render_view(
+        access=_access(),
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        document=document,
+        view=view,
+        width=640,
+        height=480,
+    )
+    assert isinstance(rendered.meta, ViewRenderMeta)
+    (pane,) = rendered.meta.panes
+    assert pane.content_kind == kind
+    assert pane.summary == "overview"
+    assert batches == [(WORKSPACE_ID, (artifact.id,))] * 2
+    assert single == []

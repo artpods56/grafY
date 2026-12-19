@@ -34,6 +34,7 @@ from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.artifacts.images.service import (
     ArtifactImageService,
     matches_current_etag,
+    workspace_image,
 )
 from grafy_api.features.artifacts.pdfs.service import (
     PDF_MEDIA_TYPE,
@@ -183,22 +184,25 @@ class ArtifactThumbnailService:
     async def thumbnail(
         self,
         workspace_id: UUID,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         edge: int,
         page: int,
         if_none_match: str | None,
     ) -> ImageRead:
-        async with self._uow as uow:
-            artifact = await uow.artifacts.get(workspace_id, artifact_id)
-        if artifact is None:
-            raise ImageProxyError(404, "Artifact not found")
+        if isinstance(artifact_id, ArtifactObject):
+            artifact = workspace_image(workspace_id, artifact_id)
+        else:
+            async with self._uow as uow:
+                artifact = await uow.artifacts.get(workspace_id, artifact_id)
+            if artifact is None:
+                raise ImageProxyError(404, "Artifact not found")
 
         media_type = artifact.content_type.partition(";")[0].strip().lower()
         if media_type == "image/tiff" or is_virtual_raster_artifact(artifact):
             return await self._images.thumbnail(
                 workspace_id,
-                artifact_id,
+                artifact,
                 edge=edge,
                 page=page,
                 if_none_match=if_none_match,

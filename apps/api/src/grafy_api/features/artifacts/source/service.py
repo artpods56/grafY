@@ -41,7 +41,10 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster_transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.features.artifacts.images.service import (
+    ArtifactImageService,
+    workspace_image,
+)
 from grafy_api.features.artifacts.pdfs.service import (
     MAX_PAGE_COUNT,
     MAX_RENDER_EDGE,
@@ -119,7 +122,7 @@ class ArtifactSourceViewService:
         self._decodes = asyncio.Semaphore(concurrent_views)
 
     async def info(
-        self, access: WorkspaceAccess, artifact_id: UUID, *, page: int
+        self, access: WorkspaceAccess, artifact_id: UUID | ArtifactObject, *, page: int
     ) -> SourceInfoResponse:
         artifact = await self._artifact(access, artifact_id)
         described = await self._describe(access, artifact, page=page)
@@ -139,7 +142,7 @@ class ArtifactSourceViewService:
     async def overview(
         self,
         access: WorkspaceAccess,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         max_edge: int,
@@ -157,7 +160,7 @@ class ArtifactSourceViewService:
         edge = next(edge for edge in THUMBNAIL_EDGES if edge >= fitted)
         read = await self._images.thumbnail(
             access.workspace_id,
-            artifact.id,
+            artifact,
             edge=edge,
             page=page,
             if_none_match=None,
@@ -170,7 +173,7 @@ class ArtifactSourceViewService:
     async def region(
         self,
         access: WorkspaceAccess,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         region: SourceRegionResponse,
@@ -188,7 +191,7 @@ class ArtifactSourceViewService:
         check_region_bounds(region, described)
         window = await self._images.read_window(
             access,
-            artifact.id,
+            artifact,
             col=region.x,
             row=region.y,
             width=region.width,
@@ -203,9 +206,11 @@ class ArtifactSourceViewService:
         )
 
     async def _artifact(
-        self, access: WorkspaceAccess, artifact_id: UUID
+        self, access: WorkspaceAccess, artifact_id: UUID | ArtifactObject
     ) -> ArtifactObject:
         access.require(WorkspaceCapability.VIEW_ARTIFACTS)
+        if isinstance(artifact_id, ArtifactObject):
+            return workspace_image(access.workspace_id, artifact_id)
         async with self._uow as uow:
             artifact = await uow.artifacts.get(access.workspace_id, artifact_id)
         if artifact is None:
@@ -218,7 +223,7 @@ class ArtifactSourceViewService:
         media_type = _media_type(artifact)
         if media_type == "image/tiff" or is_virtual_raster_artifact(artifact):
             read = await self._images.info(
-                access.workspace_id, artifact.id, page=page, if_none_match=None
+                access.workspace_id, artifact, page=page, if_none_match=None
             )
             info = ImageInfoResponse.model_validate_json(read.body)
             return _Page(

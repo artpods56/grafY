@@ -64,6 +64,13 @@ class _ResolvedTiffTarget:
     page_masks: tuple[RasterMask, ...] = ()
 
 
+def workspace_image(workspace_id: UUID, artifact: ArtifactObject) -> ArtifactObject:
+    """A render may supply an immutable row already fetched for this Workspace."""
+    if artifact.workspace_id != workspace_id:
+        raise ImageProxyError(404, "Artifact not found")
+    return artifact
+
+
 def _media_type(artifact: ArtifactObject) -> str:
     return artifact.content_type.partition(";")[0].strip().lower()
 
@@ -655,7 +662,7 @@ class ArtifactImageService:
     async def read_window(
         self,
         access: WorkspaceAccess,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         col: int,
         row: int,
@@ -758,53 +765,62 @@ class ArtifactImageService:
     async def _resolve_target(
         self,
         workspace_id: UUID,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         unsupported_detail: str,
     ) -> _ResolvedTiffTarget:
-        async with self._uow as uow:
-            artifact = await uow.artifacts.get(workspace_id, artifact_id)
-            if artifact is None:
-                raise ImageProxyError(404, "Artifact not found")
-            if is_virtual_raster_artifact(artifact):
-                if artifact.inline_payload is None:
-                    raise ImageProxyError(422, "Virtual raster has no payload")
-                try:
-                    virtual = VirtualRaster.model_validate(artifact.inline_payload)
-                except ValidationError as exc:
-                    raise ImageProxyError(
-                        422, f"Invalid virtual raster payload: {exc}"
-                    ) from exc
-                root = await uow.artifacts.get(workspace_id, virtual.source.artifact_id)
-                if root is None:
-                    raise ImageProxyError(404, "Source TIFF artifact not found")
-                if _media_type(root) != "image/tiff":
-                    raise ImageProxyError(
-                        415, "Virtual raster source must be a TIFF artifact"
-                    )
-                try:
-                    resolve_raster_steps(virtual.steps, self._raster_transforms)
-                except UserFacingNodeError as exc:
-                    raise ImageProxyError(422, str(exc)) from exc
-                target = _ResolvedTiffTarget(
-                    source=stored_tiff_source(root, page=page),
-                    source_ref=root.ref(),
-                    steps=tuple(virtual.steps),
-                    masks=tuple(virtual.masks),
-                    page_masks=tuple(m for m in virtual.masks if m.page == page),
-                )
-                if target.page_masks and self._mask_cache is None:
-                    raise ImageProxyError(422, "Spatial raster masking is unavailable")
-            elif _media_type(artifact) == "image/tiff":
-                target = _ResolvedTiffTarget(
-                    source=stored_tiff_source(artifact, page=page),
-                    source_ref=artifact.ref(),
-                    steps=(),
-                )
-            else:
+        def physical(artifact: ArtifactObject) -> _ResolvedTiffTarget:
+            if _media_type(artifact) != "image/tiff":
                 raise ImageProxyError(415, unsupported_detail)
+            source = stored_tiff_source(artifact, page=page)
+            if self._config.tiler_url is None:
+                raise ImageProxyError(501, "TIFF rendering is disabled")
+            return _ResolvedTiffTarget(source=source, source_ref=artifact.ref())
 
+        if isinstance(artifact_id, ArtifactObject):
+            artifact = workspace_image(workspace_id, artifact_id)
+            if not is_virtual_raster_artifact(artifact):
+                return physical(artifact)
+
+        # A virtual raster still resolves its root inside the Workspace.
+        async with self._uow as uow:
+            if isinstance(artifact_id, UUID):
+                artifact = await uow.artifacts.get(workspace_id, artifact_id)
+                if artifact is None:
+                    raise ImageProxyError(404, "Artifact not found")
+                if not is_virtual_raster_artifact(artifact):
+                    return physical(artifact)
+            else:
+                artifact = artifact_id
+            if artifact.inline_payload is None:
+                raise ImageProxyError(422, "Virtual raster has no payload")
+            try:
+                virtual = VirtualRaster.model_validate(artifact.inline_payload)
+            except ValidationError as exc:
+                raise ImageProxyError(
+                    422, f"Invalid virtual raster payload: {exc}"
+                ) from exc
+            root = await uow.artifacts.get(workspace_id, virtual.source.artifact_id)
+            if root is None:
+                raise ImageProxyError(404, "Source TIFF artifact not found")
+            if _media_type(root) != "image/tiff":
+                raise ImageProxyError(
+                    415, "Virtual raster source must be a TIFF artifact"
+                )
+            try:
+                resolve_raster_steps(virtual.steps, self._raster_transforms)
+            except UserFacingNodeError as exc:
+                raise ImageProxyError(422, str(exc)) from exc
+            target = _ResolvedTiffTarget(
+                source=stored_tiff_source(root, page=page),
+                source_ref=root.ref(),
+                steps=tuple(virtual.steps),
+                masks=tuple(virtual.masks),
+                page_masks=tuple(m for m in virtual.masks if m.page == page),
+            )
+            if target.page_masks and self._mask_cache is None:
+                raise ImageProxyError(422, "Spatial raster masking is unavailable")
         if self._config.tiler_url is None:
             raise ImageProxyError(501, "TIFF rendering is disabled")
         return target
@@ -991,7 +1007,7 @@ class ArtifactImageService:
     async def _read_window(
         self,
         workspace_id: UUID,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         col: int,
@@ -1040,7 +1056,7 @@ class ArtifactImageService:
     async def info(
         self,
         workspace_id: UUID,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         page: int,
         if_none_match: str | None,
@@ -1258,7 +1274,7 @@ class ArtifactImageService:
     async def thumbnail(
         self,
         workspace_id: UUID,
-        artifact_id: UUID,
+        artifact_id: UUID | ArtifactObject,
         *,
         edge: int,
         page: int,
