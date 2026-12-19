@@ -1,5 +1,6 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import { expectDraftSaved } from "./support/workbench";
 
 test("on a phone: sign in, add a step from the tab bar, and run it", async ({
   app,
@@ -43,12 +44,7 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
   await expect(node).toHaveCount(1);
   await node.getByRole("textbox").fill("Hello from a phone");
   await node.getByRole("textbox").press("Tab");
-  await expect(screen.getByRole("status", { name: "Sync status" })).toHaveText(
-    /Saved/,
-  );
-  await expect(browser).toHaveURL(
-    /\/workspaces\/[^/]+\/projects\/[0-9a-f-]{36}$/,
-  );
+  await expectDraftSaved({ screen, browser });
 
   // Opening the live room after the first save resets the draft selection.
   await expect(
