@@ -156,6 +156,10 @@ export interface AttentionItem {
 
 export interface StepsModel {
   readonly rows: readonly StepRowModel[];
+  /** Rebuild connectors within each graph after partitioning the ordered rows. */
+  readonly edges?: readonly StepsModelEdge[];
+  /** An engine can be outside the graph of every step using it. */
+  readonly engines?: readonly StepsModelNode[];
   readonly attention: readonly AttentionItem[];
   readonly summary: string;
   readonly counts: {
@@ -503,7 +507,14 @@ export function stepsModel(input: StepsModelInput): StepsModel {
   if (counts.failed > 0)
     parts.push(t("steps.failedCount", { count: counts.failed }));
 
-  return { rows, attention, summary: parts.join(" · "), counts };
+  return {
+    rows,
+    edges: live,
+    engines: nodes.filter((node) => node.kind === "engine"),
+    attention,
+    summary: parts.join(" · "),
+    counts,
+  };
 }
 
 /** The rows a filter keeps. */

@@ -140,7 +140,7 @@ describe("ProjectBar", () => {
     const statuses = document.querySelectorAll('[role="status"]');
     expect(statuses).toHaveLength(1);
     expect(statuses[0]?.getAttribute("aria-label")).toBe("Sync status");
-    expect(document.body.textContent).toContain("Main");
+    expect(document.body.textContent).toContain("Canvas");
     // No inline rename, project menu or Graph menu on a phone: the sheet has them.
     expect(document.querySelector('[aria-label="Project menu"]')).toBeNull();
 

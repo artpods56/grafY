@@ -269,6 +269,83 @@ describe("projectFilesModel", () => {
     ).toEqual(["baptisms-1843.csv"]);
   });
 
+  it("retains live named results across definitions while Library usage stays source-only", () => {
+    const output = {
+      cardId: "output",
+      nodeId: "tables",
+      portTitle: "Rows",
+      title: "  Baptisms  ",
+    };
+    const unnamed = { ...output, cardId: "preview", title: " " };
+    const results = model({
+      graphs: [
+        graph({
+          id: "callable",
+          name: "Indexes",
+          outputCards: [output, unnamed],
+        }),
+        graph({ outputCards: [output, unnamed] }),
+      ],
+    });
+    expect(results.count).toBe(17);
+    expect(results.usedArtifactIds.size).toBe(15);
+    expect(results.uses.has("output")).toBe(false);
+    expect(
+      results.sections.map((section) =>
+        section.results.map((result) => result.name),
+      ),
+    ).toEqual([["Baptisms"], ["Baptisms"]]);
+    expect(results.sections[0]?.nameable).toEqual([
+      { cardId: "preview", origin: "Extract tables · Rows (2)" },
+    ]);
+    expect(results.sections[1]?.nameable).toEqual([]);
+    const cleared = model({
+      graphs: [graph({ outputCards: [{ ...output, title: null }] })],
+    });
+    expect(cleared.count).toBe(15);
+    expect(cleared.sections[0]?.results).toEqual([]);
+    expect(cleared.sections[0]?.nameable[0]?.cardId).toBe("output");
+  });
+
+  it("filters results by name, producer and state, separately from sources", () => {
+    const graphs = [
+      graph({
+        states: { tables: { state: "failed", lastResultFingerprint: null } },
+        outputCards: [
+          {
+            cardId: "result",
+            nodeId: "tables",
+            portTitle: "Rows",
+            title: "Register",
+          },
+        ],
+      }),
+    ];
+    const onlyResults = model({ graphs, filter: "results" }).sections[0];
+    expect(onlyResults?.results[0]?.producer.state).toBe("failed");
+    expect(onlyResults?.lists).toEqual([]);
+    expect(onlyResults?.unused).toEqual([]);
+    expect(model({ graphs, filter: "sources" }).sections[0]?.results).toEqual(
+      [],
+    );
+    expect(model({ graphs, filter: "notUsed" }).sections[0]?.results).toEqual(
+      [],
+    );
+    expect(
+      model({ graphs, filter: "failed" }).sections[0]?.results,
+    ).toHaveLength(1);
+    expect(
+      model({ graphs, filter: "notProcessed" }).sections[0]?.results,
+    ).toEqual([]);
+    expect(
+      model({ graphs, query: "register" }).sections[0]?.results,
+    ).toHaveLength(1);
+    expect(
+      model({ graphs, query: "extract" }).sections[0]?.results,
+    ).toHaveLength(1);
+    expect(model({ graphs, query: "parish" }).sections[0]?.results).toEqual([]);
+  });
+
   it("says loading while the states are not in yet", () => {
     expect(
       model({ graphs: [graph({ states: null })] }).sections[0]?.lists[0]

@@ -68,6 +68,12 @@ const BANNED_WORDS: readonly { word: string; pattern: RegExp }[] = [
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // Operators only: the Help menu shows it to operators, never to members.
   "help.canvasLab": ["canvas lab"],
+  // Project Data distinguishes sources from results a person named on the canvas.
+  "files.section.sources": ["source"],
+  "files.section.results": ["result"],
+  "files.result.name": ["result"],
+  "files.result.clear": ["result"],
+  "files.result.field": ["result"],
   // "Source" is a role in Review (the page an output was read from).
   "review.source": ["source"],
   "review.noSource": ["source"],

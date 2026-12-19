@@ -29,7 +29,7 @@ import { detectCellDockedJoins, seamPipePoints } from "./cell-docking";
 import type { StagePipe, StageWell } from "./cell-glass-stage";
 import {
   isAnnotationCard,
-  isSectionCard,
+  isLegacySection,
   straddlesSectionEdge,
   withSectionMembers,
 } from "./section-containment";
@@ -1259,13 +1259,11 @@ function resolveLanding(
   delta: CellCoord,
 ): CellCoord {
   if (phase.annotationsOnly) return delta;
-  // A card lands wholly in a section or wholly out of it. A landing with its
-  // centre inside is fine (the section grows around it); one straddling an edge
-  // from outside is not. A section that moves takes its cards with it, so only
-  // the sections left behind count.
+  // Only legacy sections constrain a landing. Crossing a named graph's
+  // outline has no effect on the drop position or on membership.
   const sections = phase.graphAtPickup.cards.filter(
     (card) =>
-      isSectionCard(card.id, phase.surfacesAtPickup) &&
+      isLegacySection(card.id, phase.surfacesAtPickup) &&
       !phase.session.movingCardIds.has(card.id),
   );
   return resolveNonOverlappingDelta(
@@ -2207,8 +2205,7 @@ function onConnectEnd(
   }
   if (phase.target === null) {
     const direction = wireDirection(phase.fromPort);
-    // A section is a frame that takes the dropped card inside it, so the
-    // landing is placed and checked against cards, never annotations.
+    // Graph frames and notes sit below the landing and never obstruct it.
     const obstacles = action.cards.filter(
       (card) => !isAnnotationCard(card.id, action.surfaces),
     );

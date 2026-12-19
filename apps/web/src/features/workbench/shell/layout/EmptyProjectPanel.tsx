@@ -50,7 +50,7 @@ export function EmptyProjectPanel({
         onClick={onAddGraph}
       >
         <Plus size={13} />
-        {t("graph.add")}
+        {t("canvas.create")}
       </Button>
     </div>
   );

@@ -41,10 +41,13 @@ import {
 import type { PanelView } from "./panels/panel-views";
 import { CanvasWorkspace } from "./canvas-host/CanvasWorkspace";
 import { useCanvasController } from "./canvas-host/useCanvasController";
+import { useCanvasGraphs } from "./canvas-host/useCanvasGraphs";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { canPickFolders } from "./dialogs/dropped-files";
 import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { WorkbenchDialogs } from "./dialogs/WorkbenchDialogs";
+import { RenameDialog } from "./dialogs/RenameDialog";
+import { createUuid } from "../authoring/uuid";
 import { useCanvasShellUi } from "./session/useCanvasShellUi";
 import { useSelectionModel } from "./session/useSelectionModel";
 import { useWorkbenchSession } from "./session/useWorkbenchSession";
@@ -587,6 +590,26 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [artifactViewers.nodes],
   );
   const savedViews = artifactViewers.views;
+  const {
+    controls: graphs,
+    title: activeName,
+    visibleGraph,
+    reveal,
+    showAll,
+  } = useCanvasGraphs({
+    definitionId: openGraphId,
+    document: authoredDocument,
+    edges,
+    presentation: artifactViewers,
+    selection: canvasSelection,
+    selectedIds: selectedNodeIds,
+    scene: cellScene?.graph,
+    commit: commitArtifactViewers,
+    fit: fitCanvasView,
+    canEdit: canEditProject && localAuthoringEnabled,
+    canRun: canRunSavedGraph && !running && Boolean(registry),
+    runSteps: (ids) => runWorkflow("selected", ids),
+  });
 
   // The project bar (§4 F1–F3).
   const canSwitchGraph = !running && !isDirty;
@@ -603,7 +626,37 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     },
     [canSwitchGraph, openProjectGraph, projectRoom.head],
   );
+  const [creatingSubgraph, setCreatingSubgraph] = React.useState(false);
+  const pendingDefinition = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (
+      pendingDefinition.current &&
+      openGraphDirect(pendingDefinition.current)
+    ) {
+      pendingDefinition.current = null;
+    }
+  }, [openGraphDirect]);
+  // Only an explicit callable definition needs its own document.
+  const createSubgraph = (name: string) => {
+    if (!canSubmitRoomCommands || !canSwitchGraph || !openGraphId) return;
+    const id = createUuid();
+    pendingDefinition.current = id;
+    void projectRoom
+      .submitCommands([{ kind: "add_graph", graph_id: id, name }])
+      .then(() => {
+        refreshSavedGraphs();
+      })
+      .catch((error: unknown) => {
+        if (pendingDefinition.current === id) pendingDefinition.current = null;
+        setRunError(
+          error instanceof Error ? error.message : t("graph.createFailed"),
+        );
+      });
+  };
   const graphMenu = useGraphMenu({
+    activeName: stageOpen ? null : activeName,
+    showGraphs: stageOpen ? undefined : () => panel.openView("steps"),
+    showAll: stageOpen ? undefined : showAll,
     graphs: projectRoom.head?.document.graphs ?? [],
     openGraphId,
     canEdit: canSubmitRoomCommands && !running,
@@ -821,6 +874,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
   const folderInputRef = React.useRef<HTMLInputElement | null>(null);
   const cardProps = canvas.canvasProps;
+  const visibleCanvasProps = React.useMemo(
+    () =>
+      cardProps && visibleGraph && visibleGraph !== cardProps.graph
+        ? { ...cardProps, graph: visibleGraph }
+        : cardProps,
+    [cardProps, visibleGraph],
+  );
   const closeFloating = () => {
     setLibraryOpen(false);
     setLabPanelOpen(false);
@@ -922,26 +982,30 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       ),
     [nodes],
   );
+  const revealAndFit = React.useCallback(
+    (id: string) => {
+      reveal(id);
+      requestAnimationFrame(() =>
+        fitCanvasView({
+          nodes: [{ id }],
+          padding: 0.3,
+          maxZoom: 1.2,
+          glide: true,
+        }),
+      );
+    },
+    [fitCanvasView, reveal],
+  );
   const showStep = React.useCallback(
     (nodeId: string) => {
       canvasSelection.selectOnly({ nodeIds: [nodeId] });
-      fitCanvasView({
-        nodes: [{ id: nodeId }],
-        padding: 0.3,
-        maxZoom: 1.2,
-        glide: true,
-      });
+      revealAndFit(nodeId);
     },
-    [canvasSelection, fitCanvasView],
+    [canvasSelection, revealAndFit],
   );
   const showCard = (cardId: string) => {
     canvasSelection.selectOnly({ viewerIds: [cardId] });
-    fitCanvasView({
-      nodes: [{ id: cardId }],
-      padding: 0.3,
-      maxZoom: 1.2,
-      glide: true,
-    });
+    revealAndFit(cardId);
   };
   const pickEngineFor = (nodeId: string, portName?: string) => {
     let port = portName;
@@ -1042,6 +1106,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     openNodes: nodes,
     openOrigins: authoredDocument.origins,
     openCards: artifactViewers.nodes,
+    openLinks: artifactViewers.edges,
+    onNameResult: cardProps?.onArtifactRename,
     instanceStates: nodeInstanceStates,
     statesLoaded:
       projectRoom.status === "ready" ||
@@ -1228,7 +1294,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             ? () => settingsRoute.open("packs")
             : undefined,
         },
-        steps: stepsPanel,
+        steps: { ...stepsPanel, graphs },
         runs: {
           revision: projectRoom.runsRevision,
           live: projectRoom.status === "ready",
@@ -1296,7 +1362,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       projectHasNoGraph={projectHasNoGraph}
       canSubmitRoomCommands={canSubmitRoomCommands}
       onAddProjectGraph={addProjectGraph}
-      canvasProps={canvas.canvasProps}
+      canvasProps={visibleCanvasProps}
       handTool={handTool}
       selectionLinks={selectionLinks.context}
       discovery={canvas.discovery}
@@ -1581,7 +1647,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
           toastManager={toastManager}
           openGraphDirect={openGraphDirect}
           openProjectGraph={openProjectGraph}
-          addProjectGraph={addProjectGraph}
+          addProjectGraph={() => setCreatingSubgraph(true)}
           duplicateProjectGraph={duplicateProjectGraph}
           removeProjectGraph={removeProjectGraph}
           openCall={openCall}
@@ -1601,6 +1667,15 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         {executionAnnouncement}
       </span>
 
+      <RenameDialog
+        open={creatingSubgraph}
+        title={t("graph.addTitle")}
+        label={t("graph.name.label")}
+        initialName=""
+        submitLabel={t("graph.create")}
+        onOpenChange={setCreatingSubgraph}
+        onRename={createSubgraph}
+      />
       {canvasLabEnabled && labPanelOpen && (
         <CanvasLabPanel
           close={() => setLabPanelOpen(false)}

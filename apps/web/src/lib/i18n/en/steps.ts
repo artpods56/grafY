@@ -1,7 +1,32 @@
 import type { Catalog } from "../catalog";
 
-/** The Steps panel: outline, Needs attention, output index. */
+/** The Graphs panel: named and connected steps, Needs attention, output index. */
 export const steps = {
+  "steps.graph.list": "Graphs and steps",
+  "steps.graph.anonymous": "Unnamed graph {index}",
+  "steps.graph.loose": "Loose steps",
+  "steps.graph.selectLoose": "Select loose steps",
+  "steps.graph.search": "Search graphs and steps",
+  "steps.graph.focus": "Focus graph",
+  "steps.graph.focusNamed": "Focus {name}",
+  "steps.graph.run": "Run graph",
+  "steps.graph.name": "Name graph…",
+  "steps.graph.nameSelection": "Name selection…",
+  "steps.graph.nameTitle": "Name graph",
+  "steps.graph.hide": "Hide graph",
+  "steps.graph.show": "Show graph",
+  "steps.graph.isolate": "Isolate graph",
+  "steps.graph.exit": "Exit isolation",
+  "steps.graph.hidden": "Hidden",
+  "steps.graph.isolated": "Isolated",
+  "steps.graph.add": "Add selection",
+  "steps.graph.move": "Move selection here",
+  "steps.graph.remove": "Remove selection",
+  "steps.graph.dissolve": "Dissolve graph…",
+  "steps.graph.dissolveTitle": "Dissolve “{name}”?",
+  "steps.graph.dissolveBody":
+    "This removes the graph boundary. Steps, connections, notes and data cards stay on the canvas.",
+  "steps.graph.dissolveConfirm": "Dissolve graph",
   "steps.count": { one: "{count} step", other: "{count} steps" },
   "steps.outOfDateCount": {
     one: "{count} out of date",

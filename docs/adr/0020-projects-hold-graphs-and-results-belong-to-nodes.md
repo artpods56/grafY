@@ -32,15 +32,17 @@ the same model; neither changes who owns a result.
 
 ## Decision
 
-### A Project is the collaborative document; a Graph is a definition inside it
+### The Project is the collaborative document
 
 - A **Project** is the Workspace-owned object, the collaboration room and the unit of
   append-only checkpoints. Accepted command batches commit directly to the live
   head. The owning API process takes immutable snapshots for history and restore.
   Folders, archive, starring and last-opened state attach to Projects.
-- A Project holds named **Graphs**. A Graph is a typed interface (inputs and outputs,
-  declared by boundary nodes), nodes, edges and its own canvas layout. Any Graph can be
-  run directly.
+- A Project holds stored graph definitions with typed interfaces, nodes,
+  edges and layouts. Each can run directly. The first supplies the main Canvas.
+  The [canvas decision](../design/adr-domain-simplification.md) distinguishes
+  named and anonymous graphs within it from callable definitions. The call
+  rules below apply to the stored definitions.
 - A **call node** places a sibling Graph from the same Project as a node whose ports are
   that Graph's interface. The reference is live, not pinned: caller and callee are
   checkpointed together, so there is nothing to release.

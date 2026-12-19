@@ -77,7 +77,10 @@ There is no first-visit rule: the panel starts closed at every width. From
 least 480 of the canvas shows beside it (`shell/layout/frame-layout.ts`). At 721–860 it is a non-modal overlay over
 the canvas edge, with no scrim, and Escape closes it. On the compact tier it is
 a full-width overlay until the compact frame's sheets replace it. The views are
-Files, Nodes, Steps and Runs, one module each under `shell/panels/`. Nodes is
+Data, Nodes, Graphs and Runs, one module each under `shell/panels/`. Data
+separates Project sources and named results from the Workspace Library.
+Graphs groups steps by explicit membership or connected component (see the
+[canvas decision](adr-domain-simplification.md)). Nodes is
 the catalog by Area and Task (ADR 0029): a row opens in place to say what the
 node takes, gives and runs on, Add places it where new nodes go, and a drag
 places it under the pointer (`authoring/node-drag.ts`).
@@ -116,7 +119,7 @@ There is no title: the activity bar already names the view. Docked and
 overlaid, the host draws one 40px top row with Hide at its end, and the view
 fills the rest of it through `PanelHeader` (`shell/panels/panel-header.tsx`),
 which portals into that row. In the compact sheet there is no host row, so the
-view's row stays at the top of its body. The Files view's row is its scope tabs
+view's row stays at the top of its body. The Data view's row is its scope tabs
 and its two add actions; a side rail was tried and dropped, as it cost 44px of
 width for three buttons. The Library's own New folder and Upload are in its
 list's right-click menu, so the panel offers one way to add files. `⋯` on a

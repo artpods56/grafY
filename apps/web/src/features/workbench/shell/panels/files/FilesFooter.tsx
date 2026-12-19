@@ -4,16 +4,15 @@ import { t } from "@/lib/i18n";
 
 import { PanelFooter } from "../flow/PanelFooter";
 
-/**
- * The foot of *In this project* (§9.1 States): the upload's progress while one
- * runs, "No connection" while offline, else how many files the Project uses.
- */
+/** Upload and connectivity feedback take precedence over the data count. */
 export function FilesFooter({
   count,
+  hasResults = false,
   uploading,
   offline,
 }: {
   readonly count: number;
+  readonly hasResults?: boolean;
   readonly uploading: string | null;
   readonly offline: boolean;
 }) {
@@ -24,7 +23,10 @@ export function FilesFooter({
       left={
         offline
           ? t("files.offline")
-          : (uploading ?? t("files.count", { count }))
+          : (uploading ??
+            (hasResults
+              ? t("files.dataCount", { count })
+              : t("files.count", { count })))
       }
     />
   );

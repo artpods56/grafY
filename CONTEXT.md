@@ -201,21 +201,39 @@ _Avoid_: edit, override, patch
 ### Project
 
 The Workspace-owned collaborative document and the unit of append-only
-checkpoints. A Project is the collaboration room and the object folders,
-archive, starring and last-opened state attach to. It holds named **Graphs** and
-the results its nodes have produced. Every Project belongs to exactly one
-Workspace; effective permission is role ∩ PAT scope ∩ capability. There is no
-per-Project ACL. A Project's name is separate from its Graphs' names.
+checkpoints. A Project owns its main Canvas, data references, Views and callable
+definitions. Folders, archive, starring and last-opened state attach to it.
+Every Project belongs to one Workspace. Workspace membership, token scope and
+capability govern access. There is no per-Project ACL.
 _Avoid_: saved graph, workspace document, canvas
+
+### Canvas
+
+The Project's main authoring surface. It can hold loose steps, connected
+anonymous graphs, named graphs, notes and data cards together. Opening the
+Project without a target shows this Canvas. The first stored graph definition
+supplies its nodes. Other definitions remain reachable as callable subgraphs.
 
 ### Graph
 
-A named definition inside a Project: a typed interface (inputs and outputs
-declared by `graph.input` / `graph.output` boundary nodes), nodes, edges, origins
-and its own canvas layout. Any Graph can be run directly or called from a sibling
-Graph. A View can invoke its public outputs directly without placing a call
-node. Graph ids are unique within their Project.
+A connected component of unnamed steps is an **anonymous graph**. A lone
+unassigned step stays loose. A **named graph** has an explicit set of members
+and a stable id on the Canvas. Connecting two named graphs preserves both
+boundaries. Running one requests its steps through the usual dependency rules.
+
+The API also uses `GraphDefinition` for the stored definitions inside a
+Project. These have Project-unique ids, nodes, edges, origins and optionally a
+typed interface declared by `graph.input` and `graph.output`. A definition
+can be run directly, called by a sibling or used by a View via its public
+outputs. Giving a graph a name on the Canvas only changes presentation.
 _Avoid_: workflow, module
+
+### Data
+
+The Project tab contains source references and live results the author named
+on connected output cards. Clearing a card's name removes it from this list.
+Other outputs remain available under their steps in Graphs. The Library tab
+shows the Workspace's resources. Saving a version to the Library is explicit.
 
 ### Call node
 
@@ -229,15 +247,12 @@ reference is presentation only and never counts as a caller.
 
 ### Canvas annotation
 
-Presentation on a Graph's canvas that nothing runs, wires or authorizes by: a
-**note** (bare text) or a **section**. A **Section** is a
-named region that holds cards. The document stores no membership: a card belongs
-to a Section when its centre is inside it, and a Section carries its members when
-it moves. A card is wholly inside a Section or wholly outside it, so a Section
-grows to take in a card dropped with its centre inside, and a card is moved clear
-of an edge it would otherwise straddle. A Section is not a grouping aggregate: it
-has no id other than its annotation id, no ACL and no meaning to a run.
-_Avoid_: group, frame, zone, lane
+A note or a named graph's visual boundary. The stored `section` annotation id
+is the graph id. Its member list determines the frame, which moves its members
+when dragged. A card crossing a frame keeps its membership. A legacy section
+without a list uses card centres once on read, as described in the
+[canvas decision](docs/design/adr-domain-simplification.md). Membership
+affects presentation only and grants no permissions.
 
 ### Node instance
 
@@ -346,7 +361,7 @@ _Avoid_: directory, collection
 ### Run artifact
 
 An output a node instance's result holds, shown as an Outputs row under its step in
-the Steps panel (and opened in Review). The panel is a view of the Project's stored results (the last result of each instance), so an
+the Graphs panel (and opened in Review). The panel is a view of the Project's stored results (the last result of each instance), so an
 item stays visible after the node goes stale and one reaches the Library only through
 an explicit save. Saving into the Library adds a reference to the same identity
 rather than moving or copying it.

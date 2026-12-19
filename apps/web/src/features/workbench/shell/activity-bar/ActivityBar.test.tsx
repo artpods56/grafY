@@ -64,7 +64,7 @@ function item(container: HTMLElement, name: string): HTMLButtonElement {
 }
 
 describe("ActivityBar", () => {
-  it("lists Files, Nodes, Steps, Runs, then Help, Settings and Account", () => {
+  it("lists Data, Nodes, Graphs, Runs, then Help, Settings and Account", () => {
     const { container } = renderBar();
     const nav = container.querySelector('nav[aria-label="Project panels"]');
     expect(
@@ -72,9 +72,9 @@ describe("ActivityBar", () => {
         button.getAttribute("aria-label"),
       ),
     ).toEqual([
-      "Files",
+      "Data",
       "Nodes",
-      "Steps",
+      "Graphs",
       "Runs",
       "Help",
       "Settings",
@@ -83,7 +83,7 @@ describe("ActivityBar", () => {
     expect(item(container, "Nodes").getAttribute("aria-keyshortcuts")).toBe(
       "Alt+2",
     );
-    expect(item(container, "Steps").getAttribute("aria-keyshortcuts")).toBe(
+    expect(item(container, "Graphs").getAttribute("aria-keyshortcuts")).toBe(
       "Alt+3",
     );
   });
@@ -91,11 +91,11 @@ describe("ActivityBar", () => {
   it("toggles a view and marks the open one", () => {
     const { container, props } = renderBar({ open: true, view: "steps" });
 
-    expect(item(container, "Steps").getAttribute("aria-pressed")).toBe("true");
-    expect(item(container, "Steps").getAttribute("aria-controls")).toBe(
+    expect(item(container, "Graphs").getAttribute("aria-pressed")).toBe("true");
+    expect(item(container, "Graphs").getAttribute("aria-controls")).toBe(
       "grafy-side-panel",
     );
-    expect(item(container, "Files").getAttribute("aria-pressed")).toBe("false");
+    expect(item(container, "Data").getAttribute("aria-pressed")).toBe("false");
 
     React.act(() => item(container, "Runs").click());
     expect(props.onToggleView).toHaveBeenCalledWith("runs");
@@ -107,7 +107,7 @@ describe("ActivityBar", () => {
 
     const busy = renderBar({ badgeState: { running: true } });
     expect(item(busy.container, "Runs").childElementCount).toBe(3);
-    expect(item(busy.container, "Files").childElementCount).toBe(2);
+    expect(item(busy.container, "Data").childElementCount).toBe(2);
   });
 
   it("opens Settings", () => {

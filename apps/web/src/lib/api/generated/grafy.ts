@@ -4135,7 +4135,7 @@ export interface components {
         };
         /**
          * GraphPresentationAnnotation
-         * @description Non-executable canvas decoration used to document a graph (Miro-like).
+         * @description A canvas note or a named graph's frame, stored as a section.
          */
         readonly GraphPresentationAnnotation: {
             /**
@@ -4151,6 +4151,8 @@ export interface components {
              */
             readonly kind: "text" | "section";
             readonly layout: components["schemas"]["GraphAnnotationLayout"];
+            /** Member Ids */
+            readonly member_ids?: readonly string[] | null;
             readonly position: components["schemas"]["GraphPoint"];
             /**
              * Text

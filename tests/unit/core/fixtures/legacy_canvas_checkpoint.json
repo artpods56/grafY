@@ -1,0 +1,106 @@
+{
+  "workspace_id": "825ee148-284b-4ce0-83c0-d45b66b31f5c",
+  "project_id": "3dcedf22-b21d-4446-b5dc-c0cdf2a1c607",
+  "revision": 17,
+  "name": "Mogilev gazetteer",
+  "created_at": "2026-07-14T08:30:00Z",
+  "document": {
+    "graphs": [
+      {
+        "id": "main",
+        "name": "Main",
+        "refresh_generations": { "source": 2 },
+        "document": {
+          "schema_version": 7,
+          "agents": [{
+            "id": "agent-1", "name": "Archivist", "instructions": "Check the spelling.",
+            "model": { "kind": "deployment" }, "context": [], "tools": [],
+            "position": { "x": 180.0, "y": 550.0 }, "width": 360.0, "height": 480.0
+          }],
+          "nodes": [
+            {
+              "kind": "builtin", "id": "source", "operator_id": "scalar.text",
+              "operator_version": 1, "config": { "value": "с. Маслаки" },
+              "position": { "x": 120.0, "y": 150.0 }, "layout": null,
+              "input_plugs": [], "artifact_type_bindings": []
+            },
+            {
+              "kind": "call", "id": "normalize", "operator_id": "spelling",
+              "operator_version": 1, "config": {},
+              "position": { "x": 600.0, "y": 150.0 }, "layout": null,
+              "input_plugs": [], "artifact_type_bindings": []
+            }
+          ],
+          "edges": [{
+            "id": "edge-place-name", "enabled": true,
+            "from_node": "source", "from_port": "value", "to_node": "normalize", "to_port": "original",
+            "to_plug": null, "collection_mode": "direct", "projection": null,
+            "conversion_path": [], "route_offset": null
+          }],
+          "origins": [],
+          "presentation": {
+            "viewers": [{
+              "id": "artifact-viewer-name", "position": { "x": 1100.0, "y": 150.0 },
+              "layout": null, "mode": null, "title": "Transcription", "artifact_ref": null
+            }],
+            "links": [{
+              "id": "artifact-viewer-edge-name", "source_node_id": "normalize",
+              "source_port_name": "transcription", "target_viewer_id": "artifact-viewer-name",
+              "projection": null, "route_offset": null
+            }],
+            "bindings": [],
+            "annotations": [
+              {
+                "id": "annotation-row", "kind": "section", "position": { "x": 0.0, "y": 0.0 },
+                "layout": { "width": 1600.0, "height": 1100.0 }, "title": "Read the sheet",
+                "text": "", "color": "#475569"
+              },
+              {
+                "id": "annotation-check", "kind": "section", "position": { "x": 550.0, "y": 70.0 },
+                "layout": { "width": 960.0, "height": 720.0 }, "title": "Check names",
+                "text": "", "color": "#B45309"
+              },
+              {
+                "id": "annotation-note", "kind": "text", "position": { "x": 650.0, "y": 500.0 },
+                "layout": { "width": 240.0, "height": 120.0 }, "title": "",
+                "text": "Compare the 1864 edition.", "color": "#475569"
+              }
+            ],
+            "views": []
+          }
+        }
+      },
+      {
+        "id": "spelling",
+        "name": "Graph 2",
+        "refresh_generations": {},
+        "document": {
+          "schema_version": 7,
+          "agents": [],
+          "nodes": [
+            {
+              "kind": "builtin", "id": "input", "operator_id": "graph.input",
+              "operator_version": 1, "config": { "public_name": "original", "required": true },
+              "position": { "x": 0.0, "y": 0.0 }, "layout": null,
+              "input_plugs": [], "artifact_type_bindings": []
+            },
+            {
+              "kind": "builtin", "id": "output", "operator_id": "graph.output",
+              "operator_version": 1, "config": { "public_name": "transcription" },
+              "position": { "x": 480.0, "y": 0.0 }, "layout": null,
+              "input_plugs": [], "artifact_type_bindings": []
+            }
+          ],
+          "edges": [{
+            "id": "edge-pass", "enabled": true,
+            "from_node": "input", "from_port": "value", "to_node": "output", "to_port": "value",
+            "to_plug": null, "collection_mode": "direct", "projection": null,
+            "conversion_path": [], "route_offset": null
+          }],
+          "origins": [],
+          "presentation": { "viewers": [], "links": [], "bindings": [], "annotations": [], "views": [] }
+        }
+      }
+    ]
+  }
+}

@@ -4745,7 +4745,7 @@
       },
       "GraphPresentationAnnotation": {
         "additionalProperties": false,
-        "description": "Non-executable canvas decoration used to document a graph (Miro-like).",
+        "description": "A canvas note or a named graph's frame, stored as a section.",
         "properties": {
           "color": {
             "default": "#475569",
@@ -4769,6 +4769,22 @@
           },
           "layout": {
             "$ref": "#/components/schemas/GraphAnnotationLayout"
+          },
+          "member_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Ids"
           },
           "position": {
             "$ref": "#/components/schemas/GraphPoint"

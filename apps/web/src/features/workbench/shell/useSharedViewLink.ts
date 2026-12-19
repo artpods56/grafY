@@ -65,8 +65,7 @@ export function useSharedViewLink({
         ? NO_VIEW
         : parseSharedView(new URLSearchParams(window.location.search)),
   }));
-  // Set only from a frame callback, once the camera has landed.
-  const [looked, setLooked] = React.useState(false);
+  const [arrived, setArrived] = React.useState(false);
   const openRequestedRef = React.useRef<string | null>(null);
   const missingReportedRef = React.useRef(false);
 
@@ -81,7 +80,7 @@ export function useSharedViewLink({
   );
 
   const step: SharedViewStep =
-    looked || projectId !== arrival.projectId
+    arrived || projectId !== arrival.projectId
       ? DONE
       : nextSharedViewStep(arrival.view, {
           openGraphId,
@@ -89,9 +88,19 @@ export function useSharedViewLink({
           loading,
         });
   const settled = step.kind === "done";
+  // A graph-only link is consumed as soon as its definition is on screen.
+  // A later manual switch must never send the person back to the arrival URL.
+  if (
+    !arrived &&
+    settled &&
+    arrival.view.graphId === openGraphId &&
+    openGraphId !== null
+  ) {
+    setArrived(true);
+  }
   const missingGraph =
     settled &&
-    !looked &&
+    !arrived &&
     projectId === arrival.projectId &&
     arrival.view.graphId !== null &&
     projectGraphIds !== null &&
@@ -110,7 +119,7 @@ export function useSharedViewLink({
     // After the refit a Graph's arrival schedules, which runs first.
     const frame = window.requestAnimationFrame(() => {
       canvas.viewAt(camera.x, camera.y, camera.zoom);
-      setLooked(true);
+      setArrived(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [camera, canvas]);

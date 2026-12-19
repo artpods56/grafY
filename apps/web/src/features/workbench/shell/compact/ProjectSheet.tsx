@@ -195,11 +195,25 @@ export function ProjectSheet({
             <>
               <SheetSeparator />
               <SheetGroupLabel>{t("project.sheet.graphs")}</SheetGroupLabel>
-              {graphMenu.graphs.map((graph) => (
+              {graphMenu.showGraphs ? (
+                <SheetRow
+                  icon={<Layers size={20} />}
+                  label={t("graph.showGraphs")}
+                  onSelect={act(graphMenu.showGraphs)}
+                />
+              ) : null}
+              {graphMenu.showAll ? (
+                <SheetRow
+                  icon={<Layers size={20} />}
+                  label={t("graph.showAll")}
+                  onSelect={act(graphMenu.showAll)}
+                />
+              ) : null}
+              {graphMenu.graphs.map((graph, index) => (
                 <SheetRow
                   key={graph.id}
                   icon={<Layers size={20} />}
-                  label={graph.name}
+                  label={index === 0 ? t("graph.canvas") : graph.name}
                   checked={graph.id === openGraphId}
                   disabled={graph.id !== openGraphId && !graphMenu.canSwitch}
                   reason={graphMenu.blockedReason ?? undefined}
@@ -217,7 +231,7 @@ export function ProjectSheet({
                   onSelect={act(graphMenu.back)}
                 />
               ) : null}
-              {graphMenu.canEdit ? (
+              {graphMenu.canEdit && graphMenu.graphs.length ? (
                 <SheetRow
                   icon={<Plus size={20} />}
                   label={t("graph.add")}

@@ -34,17 +34,13 @@ import type {
 } from "../../authoring/types";
 import { useCollectionSparePlug } from "../../authoring/useCollectionSparePlug";
 import { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
-import type { WorkbenchRoomCommandSync } from "../../authoring/workbench-authoring-commands";
 import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import { useNodeCommands } from "../../authoring/workbench-node-commands";
 import { useCanvasLab } from "../../cell-canvas/CanvasLabProvider";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import { cellToWorldOrigin } from "../../cell-canvas/cell-model";
-import {
-  useWorkbenchSyncReducer,
-  type PresentationRoomSync,
-} from "../../collaboration/useWorkbenchSyncReducer";
+import { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncReducer";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import { useNodeSecrets } from "../../execution/useNodeSecrets";
 import { savedGraphRunBlockedReason } from "../../execution/useRunExecution";
@@ -59,6 +55,10 @@ import {
   useArtifactViewerCommands,
   useArtifactViewerState,
 } from "../workbench-artifact-viewers";
+import {
+  editableGraphPresentation,
+  createGraphMembershipEdits,
+} from "./graph-membership";
 import { selectedCardIds } from "./selection-model";
 import {
   canRunSavedGraph as savedGraphCanRun,
@@ -147,14 +147,9 @@ export function useWorkbenchSession({
   const localAuthoringBlockedMessageRef = React.useRef(
     "Editing is unavailable until this Project is synchronized.",
   );
-  const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
-    submitLocal: () => undefined,
-  });
-  const presentationRoomSyncRef = React.useRef<PresentationRoomSync>({
-    submitReplace: () => undefined,
-    submitMove: () => undefined,
-    submitMoveAnnotations: () => undefined,
-  });
+  const [membership] = React.useState(createGraphMembershipEdits);
+  const roomCommandSyncRef = membership.graphEdits;
+  const presentationRoomSyncRef = membership.presentationEdits;
   const [cleanupPanelOpen, setCleanupPanelOpen] = React.useState(false);
   const closeGridPanel = React.useCallback(() => {
     setLabPanelOpen(false);
@@ -413,9 +408,10 @@ export function useWorkbenchSession({
   );
   const replacePresentation = React.useCallback(
     (presentation: GraphPresentation) => {
+      membership.setPending(null);
       setArtifactViewers(artifactViewersFromPresentation(presentation));
     },
-    [setArtifactViewers],
+    [membership, setArtifactViewers],
   );
   /**
    * The artifact-card layer is replaced whole whenever the active graph changes, and both
@@ -424,10 +420,49 @@ export function useWorkbenchSession({
    * save. A presentation that still reached the request holding references the document
    * dropped is filtered in `createGraphDraft`.
    */
-  const sharedPresentation = React.useMemo(
+  const storedPresentation = React.useMemo(
     () => presentationFromArtifactViewers(artifactViewers),
     [artifactViewers],
   );
+  const sharedPresentation = React.useMemo(
+    () =>
+      editableGraphPresentation(authoredDocument, storedPresentation, registry),
+    [authoredDocument, storedPresentation, registry],
+  );
+  // Freeze legacy membership locally before the next gesture. The normal
+  // presentation commit persists it when the person edits the canvas.
+  React.useLayoutEffect(() => {
+    if (sharedPresentation === storedPresentation) return;
+    setArtifactViewers((current) => {
+      if (current !== artifactViewers) return current;
+      if (
+        storedPresentation.annotations.some(
+          (a) => a.kind === "section" && a.member_ids == null,
+        )
+      ) {
+        membership.setPending(() => artifactViewersRef.current);
+      }
+      return {
+        ...current,
+        annotations: current.annotations.map((annotation, index) => {
+          const memberIds = sharedPresentation.annotations[index]?.member_ids;
+          if (
+            memberIds == null ||
+            memberIds === storedPresentation.annotations[index]?.member_ids
+          )
+            return annotation;
+          return { ...annotation, data: { ...annotation.data, memberIds } };
+        }),
+      };
+    });
+  }, [
+    artifactViewers,
+    artifactViewersRef,
+    membership,
+    setArtifactViewers,
+    sharedPresentation,
+    storedPresentation,
+  ]);
   const currentExecutionFingerprint = React.useMemo(
     () =>
       savedGraphExecutionFingerprint(
@@ -496,8 +531,8 @@ export function useWorkbenchSession({
     selectedNodeIds,
     screenToCanvasPoint,
     cellToWorldOrigin,
-    roomCommandSyncRef,
-    presentationRoomSyncRef,
+    roomCommandSyncRef: membership.authoring,
+    presentationRoomSyncRef: membership.presentation,
   });
   const {
     activeGraph,

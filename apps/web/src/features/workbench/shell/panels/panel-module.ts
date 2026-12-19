@@ -8,6 +8,7 @@ import type { FailureAction } from "../run/failure-copy";
 import type { StoredOutput } from "../../artifacts/use-graph-outputs";
 import type { TaskAssembly } from "../../authoring/task-assembly";
 import type { AttentionItem, StepsModel } from "./steps/steps-model";
+import type { CanvasGraphsControls } from "./steps/canvas-graphs";
 import type {
   FileUse,
   ProjectFilesInput,
@@ -26,13 +27,13 @@ export interface PanelContext {
   readonly canSave: boolean;
   /** Bumped when a stored output may have changed, so a list reads again. */
   readonly refreshToken: number;
-  /** The Files panel's own inputs; absent in tests and the sandbox. */
+  /** The Data panel's inputs. The stored panel key stays compatible. */
   readonly files?: FilesPanelContext;
   /** The Runs panel's own inputs; absent in tests and the sandbox. */
   readonly runs?: RunsPanelContext;
   /** The Nodes tab's inputs; absent in tests and the sandbox. */
   readonly nodes?: NodesPanelContext;
-  /** The Steps panel's own inputs; absent in tests and the sandbox. */
+  /** The Graphs panel's inputs, including the step outline. */
   readonly steps?: StepsPanelContext;
 }
 
@@ -49,8 +50,9 @@ export interface NodesPanelContext {
   readonly onManagePacks?: () => void;
 }
 
-/** What the Steps panel reads beyond the shared context (§7.5). */
+/** The Graphs panel also hosts the output index and the attention queue. */
 export interface StepsPanelContext {
+  readonly graphs?: CanvasGraphsControls;
   /** The outline, Needs attention and the summary, derived once per render. */
   readonly model: StepsModel;
   /** `edit_project` and the room lets this person edit now. */
@@ -97,9 +99,9 @@ export interface StepsPanelContext {
   readonly onAddFiles: () => void;
 }
 
-/** What the Files panel reads beyond the shared context (§9.1). */
+/** What the Data panel reads beyond the shared context. */
 export interface FilesPanelContext {
-  /** *In this project*, unfiltered: the count, the tags and every use. */
+  /** Project data before applying the panel's filter and search. */
   readonly model: ProjectFilesModel;
   /** The same inputs, for the panel's own filter and search. */
   readonly modelInput: ProjectFilesInput;
@@ -119,6 +121,9 @@ export interface FilesPanelContext {
   readonly onPlace: (items: readonly PlacedLibraryItem[]) => void;
   /** `files.rename` through the Library (B2); rejects when refused. */
   readonly onRename: (artifactId: string, name: string) => Promise<void>;
+  /** Change a live output card's title, leaving Library items untouched. */
+  readonly onNameResult?:
+    ((cardId: string, title: string | null) => void) | undefined;
   readonly onAddFiles: () => void;
   readonly onAddFolder: (() => void) | null;
   /** `files.useInStep`: the Use in a step dialog for these files. */

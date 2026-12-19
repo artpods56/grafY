@@ -70,6 +70,8 @@ export interface DeleteSnapshot {
   readonly viewerEdges: readonly ArtifactViewerEdge[];
   readonly bindings: readonly ArtifactViewerBinding[];
   readonly annotations: readonly AnnotationNode[];
+  /** Membership lost when a card was deleted but its named graph survived. */
+  readonly memberships: ReadonlyMap<string, readonly string[]>;
 }
 
 /** What undo applies: graph commands (one room batch) and the presentation to commit. */
@@ -236,6 +238,15 @@ export function snapshotDelete(
     before.presentation.annotations,
     after.presentation.annotations,
   );
+  const removed = new Set(
+    [...nodes, ...agents, ...viewers, ...annotations].map(({ id }) => id),
+  );
+  const memberships = new Map<string, readonly string[]>();
+  for (const { id, data } of before.presentation.annotations) {
+    if (removed.has(id) || !data.memberIds) continue;
+    const lost = data.memberIds.filter((member) => removed.has(member));
+    if (lost.length) memberships.set(id, lost);
+  }
 
   const afterOrigins = byId(after.document.origins);
   const changedOrigins = before.document.origins.flatMap((origin) => {
@@ -297,6 +308,7 @@ export function snapshotDelete(
     viewerEdges,
     bindings,
     annotations,
+    memberships,
   };
 }
 
@@ -424,7 +436,8 @@ export function undoBatch(
   ];
 
   const restoresPresentation =
-    snapshot.viewers.length +
+    snapshot.memberships.size +
+      snapshot.viewers.length +
       snapshot.viewerEdges.length +
       snapshot.changedViewers.length +
       snapshot.bindings.length +
@@ -448,10 +461,7 @@ export function undoBatch(
         ],
         edges: [...head.presentation.edges, ...snapshot.viewerEdges],
         bindings: [...head.presentation.bindings, ...snapshot.bindings],
-        annotations: [
-          ...head.presentation.annotations,
-          ...snapshot.annotations.map((node) => ({ ...node, selected: false })),
-        ],
+        annotations: restoreMemberships(snapshot, head),
       }
     : null;
 
@@ -465,6 +475,45 @@ export function undoBatch(
       annotationIds: snapshot.annotations.map((node) => node.id),
     },
   };
+}
+
+/** Undo never takes a member away from a graph a collaborator assigned it to. */
+function restoreMemberships(snapshot: DeleteSnapshot, head: CanvasHead) {
+  const owners = new Set(
+    head.presentation.annotations.flatMap((a) => a.data.memberIds ?? []),
+  );
+  const present = new Set(
+    [
+      ...head.document.nodes,
+      ...head.document.agents,
+      ...head.presentation.nodes,
+      ...head.presentation.annotations,
+      ...snapshot.nodes,
+      ...snapshot.agents,
+      ...snapshot.viewers,
+      ...snapshot.annotations,
+    ].map(({ id }) => id),
+  );
+  const available = (id: string) => present.has(id) && !owners.has(id);
+  const kept = head.presentation.annotations.map((frame) => {
+    const lost = snapshot.memberships.get(frame.id)?.filter(available);
+    if (frame.data.kind !== "section" || !lost?.length) return frame;
+    return {
+      ...frame,
+      data: {
+        ...frame.data,
+        memberIds: [...(frame.data.memberIds ?? []), ...lost],
+      },
+    };
+  });
+  const restored = snapshot.annotations.map((node) => ({
+    ...node,
+    selected: false,
+    data: node.data.memberIds
+      ? { ...node.data, memberIds: node.data.memberIds.filter(available) }
+      : node.data,
+  }));
+  return [...kept, ...restored];
 }
 
 /** The delete notices a canvas delete can report. */

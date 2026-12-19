@@ -123,11 +123,7 @@ const s = stylex.create({
   },
 });
 
-/**
- * The Files panel (§9.1): ⇪ Add, the scope switch (*In this project* with
- * each file's processed state, or the Workspace *Library*), and in the first
- * scope a filter field and chips.
- */
+/** Project sources and named results, with the Workspace Library in its own tab. */
 export function FilesPanel(panel: PanelContext) {
   const files = panel.files;
   const sheet = usePanelSheet();
@@ -145,14 +141,13 @@ export function FilesPanel(panel: PanelContext) {
   );
   const [renameError, setRenameError] = React.useState<string | null>(null);
 
-  const filtered = React.useMemo(
-    () =>
-      files ? projectFilesModel({ ...files.modelInput, filter, query }) : null,
-    [files, filter, query],
-  );
+  const filtered = React.useMemo(() => {
+    if (!files) return null;
+    if (filter === "all" && !query) return files.model;
+    return projectFilesModel({ ...files.modelInput, filter, query });
+  }, [files, filter, query]);
 
-  // Without the shell's inputs (the draft, tests, the sandbox) Files is the
-  // Library alone.
+  // The draft and sandbox can show the Library without a saved project.
   const effectiveScope: FilesScope = files ? scope : "library";
 
   const showUse = (use: FileUse) => {
@@ -191,10 +186,17 @@ export function FilesPanel(panel: PanelContext) {
     </div>
   );
 
-  const empty = files !== undefined && files.model.count === 0;
+  const canName = Boolean(files?.canEdit && files?.onNameResult);
+  const empty =
+    files !== undefined &&
+    files.model.sections.every((section) => sectionIsEmpty(section, canName));
   const nothingShown =
-    filtered !== null && filtered.sections.every(sectionIsEmpty);
-  const showFindRow = files !== undefined && scope === "project" && !empty;
+    filtered !== null &&
+    filtered.sections.every((section) => sectionIsEmpty(section, canName));
+  const showFindRow =
+    files !== undefined &&
+    scope === "project" &&
+    (files.model.count > 0 || query !== "" || filter !== "all");
 
   return (
     <div {...stylex.props(s.root)} data-files-scope={effectiveScope}>
@@ -283,6 +285,8 @@ export function FilesPanel(panel: PanelContext) {
             value={filter}
             options={[
               { value: "all", label: t("files.filter.all") },
+              { value: "sources", label: t("files.section.sources") },
+              { value: "results", label: t("files.section.results") },
               { value: "notProcessed", label: t("files.filter.notProcessed") },
               { value: "failed", label: t("files.filter.failed") },
               { value: "notUsed", label: t("files.filter.notUsed") },
@@ -295,11 +299,13 @@ export function FilesPanel(panel: PanelContext) {
 
       {effectiveScope === "library" || !files ? (
         library
-      ) : files.loading && files.model.count === 0 ? (
+      ) : files.loading && empty ? (
         <PanelMessage>{t("files.loading")}</PanelMessage>
       ) : empty ? (
         <div {...stylex.props(s.empty)}>
-          <PanelMessage>{t("files.empty")}</PanelMessage>
+          <PanelMessage>
+            {files.canEdit ? t("files.empty") : t("files.empty.readOnly")}
+          </PanelMessage>
           <span {...stylex.props(s.emptyActions)}>
             {files.canEdit ? (
               <Button
@@ -330,6 +336,7 @@ export function FilesPanel(panel: PanelContext) {
           itemsById={files.itemsById}
           canEdit={files.canEdit}
           onShowUse={showUse}
+          onNameResult={files.onNameResult}
           onPlace={(item) => place([item])}
           onUseInStep={(items, cardId) => {
             sheet.lowerToHalf();
@@ -350,6 +357,7 @@ export function FilesPanel(panel: PanelContext) {
       {files && effectiveScope === "project" ? (
         <FilesFooter
           count={files.model.count}
+          hasResults={files.model.count > files.model.usedArtifactIds.size}
           uploading={files.uploading}
           offline={files.offline}
         />
@@ -381,6 +389,8 @@ export function FilesPanel(panel: PanelContext) {
 function parseFilesFilter(value: string): FilesFilter {
   if (
     value === "all" ||
+    value === "sources" ||
+    value === "results" ||
     value === "notProcessed" ||
     value === "failed" ||
     value === "notUsed"

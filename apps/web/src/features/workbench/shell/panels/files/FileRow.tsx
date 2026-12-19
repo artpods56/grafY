@@ -285,7 +285,7 @@ const s = stylex.create({
   },
 });
 
-const CHIP: Record<FileChipState, StepChip> = {
+export const FILE_MARKS: Record<FileChipState, StepChip> = {
   processed: "upToDate",
   outOfDate: "outOfDate",
   notProcessed: "notRun",
@@ -357,7 +357,7 @@ function PageThumb({
   );
 }
 
-function shouldShowStateNote(chip: FileChip): boolean {
+export function shouldShowStateNote(chip: FileChip): boolean {
   return (
     chip.state === "failed" ||
     chip.state === "working" ||
@@ -534,7 +534,7 @@ export function FileRow({
                 onClick={() => onShowStep(primaryChip.nodeId)}
                 {...stylex.props(s.stepBtn)}
               >
-                <FlowMark state={CHIP[primaryChip.state]} />
+                <FlowMark state={FILE_MARKS[primaryChip.state]} />
                 <span {...stylex.props(s.stepName)}>{primaryChip.step}</span>
               </button>
               {shouldShowStateNote(primaryChip) ? (
@@ -571,7 +571,7 @@ export function FileRow({
                         onClick={() => onShowStep(chip.nodeId)}
                       >
                         <span {...stylex.props(s.stepMenuItem)}>
-                          <FlowMark state={CHIP[chip.state]} />
+                          <FlowMark state={FILE_MARKS[chip.state]} />
                           <span>{chip.step}</span>
                           {shouldShowStateNote(chip) ? (
                             <span {...stylex.props(s.stateNote)}>

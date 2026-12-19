@@ -28,6 +28,7 @@ import {
 } from "../../artifacts/artifact-viewer";
 import { withViewerArtifactRef } from "../../artifacts/artifact-viewer-edits";
 import { hydrateAuthoredGraphDocument } from "../../authoring/saved-graph";
+import { createAnnotationNode } from "../../authoring/annotations";
 import {
   applyGraphCommandNormalized,
   type AuthoredGraphDocument,
@@ -130,6 +131,50 @@ function applyAll(
 }
 
 describe("delete undo", () => {
+  it("restores membership while keeping concurrent graph edits and assignments", () => {
+    const frame = createAnnotationNode(
+      "section",
+      { x: 0, y: 0 },
+      "annotation-ocr",
+    );
+    frame.data.memberIds = ["a", "b"];
+    const grouped = {
+      document,
+      presentation: { ...head.presentation, annotations: [frame] },
+    };
+    const after = headAfterDelete(grouped, ["a"], []);
+    const snapshot = snapshotDelete(grouped, after)!;
+    const current = {
+      ...frame,
+      data: { ...frame.data, title: "OCR", memberIds: ["b", "c"] },
+    };
+    const latest = {
+      ...after,
+      presentation: { ...after.presentation, annotations: [current] },
+    };
+    const undo = undoBatch(snapshot, latest);
+    expect(undo?.presentation?.annotations[0]?.data).toMatchObject({
+      title: "OCR",
+      memberIds: ["b", "c", "a"],
+    });
+
+    const removed = headAfterDelete(grouped, [frame.id], []);
+    const other = createAnnotationNode(
+      "section",
+      { x: 400, y: 0 },
+      "annotation-other",
+    );
+    other.data.memberIds = ["a"];
+    const moved = {
+      ...removed,
+      presentation: { ...removed.presentation, annotations: [other] },
+    };
+    const revived = undoBatch(snapshotDelete(grouped, removed)!, moved);
+    expect(
+      revived?.presentation?.annotations.map((a) => a.data.memberIds),
+    ).toEqual([["a"], ["b"]]);
+  });
+
   it("brings two wired cards and the pipe between them back with the same ids", () => {
     const after = headAfterDelete(head, ["a", "b"], []);
     expect(after.document.nodes.map((node) => node.id)).toEqual(["c"]);

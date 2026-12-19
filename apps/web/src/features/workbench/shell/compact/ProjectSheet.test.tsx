@@ -99,7 +99,7 @@ describe("ProjectSheet", () => {
       "Copy link to this view",
       "Export project file",
       "Graphs",
-      "Add graph",
+      "New callable subgraph…",
       "Switch project",
       "Baptisms 1850",
       "Workspace",
@@ -117,7 +117,7 @@ describe("ProjectSheet", () => {
     click(button("Report"));
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
     expect(props.graphMenu?.switchTo).toHaveBeenCalledWith("g2");
-    expect(button("Main").getAttribute("aria-current")).toBe("true");
+    expect(button("Canvas").getAttribute("aria-current")).toBe("true");
   });
 
   it("refuses to switch Graph with the reason while it may not", () => {

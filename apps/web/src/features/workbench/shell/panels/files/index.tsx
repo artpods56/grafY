@@ -4,7 +4,7 @@ import type { PanelModule } from "../panel-module";
 
 import { FilesPanel } from "./FilesPanel";
 
-/** Files (§4 F7, §9.1): *In this project* and the Workspace Library. */
+/** Data keeps the existing panel key for persisted layouts and shortcuts. */
 export const filesPanel: PanelModule = {
   titleKey: "panel.files",
   icon: FolderOpen,

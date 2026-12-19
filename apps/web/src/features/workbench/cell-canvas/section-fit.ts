@@ -4,7 +4,7 @@ import {
   clearOfSectionEdges,
   growSectionsToFit,
   isAnnotationCard,
-  isSectionCard,
+  isLegacySection,
 } from "./section-containment";
 
 /** Where a card now sits, as a drag commits it. */
@@ -45,6 +45,9 @@ export function planSectionFit(
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
   change: CellLayoutChange,
 ): SectionFit {
+  if (!cards.some((card) => isLegacySection(card.id, surfaces))) {
+    return { moves: [], resizes: [] };
+  }
   const placed = new Map(change.moves?.map((move) => [move.cardId, move]));
   const after = cards.map((card) => {
     const move = placed.get(card.id);
@@ -70,7 +73,7 @@ export function planSectionFit(
       changed = true;
     }
     const sections = [...settled.values()].filter((card) =>
-      isSectionCard(card.id, surfaces),
+      isLegacySection(card.id, surfaces),
     );
     for (const card of [...settled.values()]) {
       if (isAnnotationCard(card.id, surfaces)) continue;

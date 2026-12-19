@@ -879,6 +879,32 @@ describe("planCellGraphCleanup: a scoped selection", () => {
 // --- 5. The furniture layer and hand-drawn wire offsets ---------------------
 
 describe("planCellGraphCleanup: annotations and route offsets", () => {
+  it("fits only the named members on cleanup, leaving empty graphs in place", () => {
+    const source = documentOf([
+      sizedNode("in-frame", "test.read_png", 400, 400),
+      sizedNode("member", "test.counter", 1900, 410),
+    ]);
+    const frame = annotation("graph", "section", 350, 350, 900, 300);
+    const empty = annotation("empty", "section", 350, 350, 900, 300);
+    frame.data.memberIds = ["member"];
+    empty.data.memberIds = [];
+    const { after } = planned(source, viewers([], [], [frame, empty]));
+    const member = cardOf(after, "member");
+    expect(cardOf(after, "graph")).toMatchObject({
+      col: member.col - 2,
+      row: member.row - 2,
+      widthCells: member.widthCells + 4,
+      heightCells: member.heightCells + 4,
+    });
+    expect(cardOf(after, "empty")).toMatchObject({
+      col: 14,
+      row: 14,
+      widthCells: 36,
+      heightCells: 12,
+    });
+    expect(after.viewers.annotations).toEqual([frame, empty]);
+  });
+
   it("closes a frame on the cards it enclosed", () => {
     const source = documentOf(
       [

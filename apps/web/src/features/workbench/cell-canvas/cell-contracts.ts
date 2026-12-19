@@ -587,19 +587,17 @@ export type AnnotationColorToken =
  */
 export type AnnotationColorValue = AnnotationColorToken | `#${string}`;
 
-/**
- * What an annotation draws as. `section` is the one that holds cards: it is
- * named, and a card is wholly inside it or wholly outside it. A `note` is bare
- * text.
- */
+/** A named graph retains its original presentation kind, `section`. */
 export type AnnotationVariant = "section" | "note";
 
 export interface AnnotationCardSurfaceData {
   kind: "annotation";
   variant: AnnotationVariant;
   color: AnnotationColorValue;
-  /** A section's name; empty for every other variant. */
+  /** A graph's name, empty for notes. */
   title: string;
+  /** An omitted list denotes a legacy frame. An empty list is authoritative. */
+  memberIds?: readonly string[];
   /** A note's text; empty for every other variant. */
   bodyText: string;
   /** Annotations sit above the frosted glass sheet and below cards. */

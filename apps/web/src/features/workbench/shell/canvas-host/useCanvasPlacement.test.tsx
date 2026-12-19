@@ -343,6 +343,19 @@ describe("useCanvasPlacement.placeOutputCard", () => {
 });
 
 describe("useCanvasPlacement.addAnnotation", () => {
+  it("creates a named graph around the selection without creating a document", async () => {
+    const { input, state, applyAuthoringCommands } = harness({
+      selectedNodeIds: ["ocr", "match"],
+    });
+    const rendered = await renderHook(useCanvasPlacement, input);
+    rendered.result.current.addAnnotation("section");
+    const [frame] = state.viewers.annotations;
+    expect(frame?.data.memberIds).toEqual(["ocr", "match"]);
+    expect(frame?.selected).toBe(true);
+    expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
+    expect(applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+
   it("opens a text note and a section for typing where they land", async () => {
     const { input, state } = harness();
     const rendered = await renderHook(useCanvasPlacement, input);

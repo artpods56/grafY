@@ -15,7 +15,7 @@ function tabs(): HTMLElement {
 }
 
 describe("CompactTabBar", () => {
-  it("lists Files · Steps · Add · View · Runs and opens a panel from its tab", () => {
+  it("lists Data · Graphs · Add · View · Runs and opens a panel from its tab", () => {
     const onToggleView = vi.fn();
     const onAdd = vi.fn();
     const onReview = vi.fn();
@@ -30,8 +30,8 @@ describe("CompactTabBar", () => {
       />,
     );
     expect(buttonNames(tabs())).toEqual([
-      "Files",
-      "Steps",
+      "Data",
+      "Graphs",
       "Add",
       "View",
       "Runs",
@@ -44,7 +44,7 @@ describe("CompactTabBar", () => {
     expect(onReview).toHaveBeenCalledTimes(1);
 
     const steps = tabs().querySelector<HTMLButtonElement>(
-      'button[aria-label="Steps"]',
+      'button[aria-label="Graphs"]',
     );
     click(steps as HTMLButtonElement);
     expect(onToggleView).toHaveBeenCalledWith("steps");
@@ -72,7 +72,7 @@ describe("CompactTabBar", () => {
     expect(runs?.getAttribute("aria-controls")).toBe("grafy-side-panel");
     expect(
       tabs()
-        .querySelector('button[aria-label="Files"]')
+        .querySelector('button[aria-label="Data"]')
         ?.getAttribute("aria-pressed"),
     ).toBe("false");
   });
@@ -86,6 +86,6 @@ describe("CompactTabBar", () => {
         badgeState={{ running: false }}
       />,
     );
-    expect(buttonNames(tabs())).toEqual(["Files", "Steps", "Runs"]);
+    expect(buttonNames(tabs())).toEqual(["Data", "Graphs", "Runs"]);
   });
 });

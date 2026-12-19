@@ -60,6 +60,7 @@ import { CELL_SIZE, type WorldPoint } from "../../cell-canvas/cell-model";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import type { UseInStepChoice } from "../dialogs/UseInStepDialog";
 import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import { placeAnnotation } from "./canvas-graph-members";
 import { fitObstacles } from "./fit-obstacles";
 import {
   NEW_STEP_FOOTPRINT_CELLS,
@@ -617,19 +618,12 @@ export function useCanvasPlacement({
         kind,
         at ?? { x: center.x - 80, y: center.y - 60 },
       );
-      const committed = commitArtifactViewers((current) => {
-        const cleared = withoutPresentationSelection(current);
-        return {
-          ...cleared,
-          annotations: [...cleared.annotations, annotation],
-        };
-      });
+      const committed = commitArtifactViewers((current) =>
+        placeAnnotation(current, annotation, selectedNodeIds),
+      );
       if (committed) {
         canvasSelection.clearWorkflowSelection();
-        // A note and a section are written where they land.
-        if (kind === "text" || kind === "section") {
-          setInlineEditingCardId(annotation.id);
-        }
+        setInlineEditingCardId(annotation.id);
       }
       setShapesMenuOpen(false);
       setLibraryOpen(false);
@@ -638,6 +632,7 @@ export function useCanvasPlacement({
       canvasCenter,
       canvasSelection,
       commitArtifactViewers,
+      selectedNodeIds,
       setInlineEditingCardId,
       setLibraryOpen,
       setShapesMenuOpen,

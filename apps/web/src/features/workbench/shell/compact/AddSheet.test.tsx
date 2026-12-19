@@ -34,7 +34,7 @@ describe("AddSheet", () => {
       "Add files",
       "Choose from Library",
       "Note",
-      "Section",
+      "Named graph",
       "Write text or a table…",
     ]);
   });
