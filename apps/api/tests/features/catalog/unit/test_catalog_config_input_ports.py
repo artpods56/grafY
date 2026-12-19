@@ -1,7 +1,7 @@
 """The catalog names every setting a connection can set, apart from the inputs."""
 
 from grafy_api.bootstrap.families import build_application_registry
-from grafy_api.v1.routes.catalog.models import NodeSpecResponse
+from grafy_api.features.catalog.schemas import NodeSpecResponse
 from grafy_core.plugins import PluginRegistry
 from grafy_workbench.value import VALUE
 

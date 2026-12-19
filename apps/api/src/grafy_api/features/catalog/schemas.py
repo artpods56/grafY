@@ -24,12 +24,12 @@ from grafy_core.service_contracts import ServiceContract
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.errors import PydanticInvalidForJsonSchema
 
-from grafy_api.catalog import (
-    CatalogSnapshot,
+from grafy_api.features.catalog.snapshot import CatalogSnapshot
+from grafy_api.features.artifacts.contracts import (
     artifact_payload_schema,
     is_artifact_authorable,
 )
-from grafy_api.catalog_packs import (
+from grafy_api.features.catalog.packs import (
     AREAS,
     CatalogArea,
     CatalogPack,

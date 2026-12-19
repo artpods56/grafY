@@ -2,8 +2,8 @@
 
 import pytest
 
-from grafy_api.catalog import CatalogSnapshot
-from grafy_api.v1.routes.catalog.models import ArtifactTypeSpecResponse
+from grafy_api.features.catalog.snapshot import CatalogSnapshot
+from grafy_api.features.catalog.schemas import ArtifactTypeSpecResponse
 from grafy_core.artifacts import (
     ArtifactPreviewKind,
     ArtifactTypeKey,

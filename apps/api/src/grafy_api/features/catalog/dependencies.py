@@ -1,11 +1,11 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
 from grafy_core.plugins import PluginRegistry
 
 from grafy_api.shared.app_state import get_identity, get_resources
-from grafy_api.catalog_packs import CatalogPolicy
+from grafy_api.features.catalog.packs import CatalogPolicy
 
 
 def plugin_registry(request: Request) -> PluginRegistry:
@@ -18,8 +18,16 @@ PluginRegistryDependency = Annotated[
 ]
 
 
+@runtime_checkable
+class _PolicyOwner(Protocol):
+    catalog_policy: CatalogPolicy
+
+
 def catalog_policy(request: Request) -> CatalogPolicy:
-    return get_identity(request.app).catalog_policy
+    identity = get_identity(request.app)
+    if not isinstance(identity, _PolicyOwner):
+        raise RuntimeError("Catalog policy is not initialized")
+    return identity.catalog_policy
 
 
 CatalogPolicyDependency = Annotated[CatalogPolicy, Depends(catalog_policy)]

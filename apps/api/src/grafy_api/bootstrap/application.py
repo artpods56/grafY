@@ -11,6 +11,7 @@ built before the workbench components that receive it; it used to be built after
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 from grafy_core.application.identity import IdentityService
@@ -30,7 +31,7 @@ from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.shared.app_state import AppIdentity
 from grafy_api.bootstrap.resources import AppResources
 from grafy_api.auth import AuthService
-from grafy_api.catalog_packs import CatalogPolicy
+from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.agents.conversations import AgentConversationService
 from grafy_api.agents.keys import AgentKeyService
 from grafy_api.agents.models import AgentModelResolver
@@ -88,9 +89,14 @@ def acquire_api_owner_lease(workspace: Path, *, required: bool) -> ApiOwnerLease
     return lease
 
 
+@dataclass(slots=True)
+class ConfiguredIdentity(AppIdentity):
+    catalog_policy: CatalogPolicy
+
+
 def build_app_identity(
     settings: Settings, database: Database, *, registry: PluginRegistry | None = None
-) -> AppIdentity:
+) -> ConfiguredIdentity:
     """Build the app-lifetime identity and auth services.
 
     These exist before the lifespan starts because FastAPI wires them as request
@@ -127,7 +133,7 @@ def build_app_identity(
         identity_service=identity_service,
         allowed_cors_origins=settings.app.allowed_cors_origins,
     )
-    return AppIdentity(
+    return ConfiguredIdentity(
         identity_uow_factory=identity_uow_factory,
         identity_service=identity_service,
         auth_service=auth_service,

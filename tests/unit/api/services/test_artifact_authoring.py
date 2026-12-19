@@ -8,7 +8,7 @@ from grafy_api.artifacts.authoring import (
     ArtifactAuthoringService,
     InvalidArtifactPayloadError,
 )
-from grafy_api.catalog import CatalogSnapshot
+from grafy_api.features.catalog.snapshot import CatalogSnapshot
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, ArtifactTypeSpec
 from grafy_core.runtime.artifact_values import ArtifactValues

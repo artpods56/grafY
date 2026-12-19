@@ -6,14 +6,14 @@ from fastapi import APIRouter, HTTPException
 from grafy_core.application.identity import authorize_workspace
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.catalog import CatalogSnapshot
+from grafy_api.features.catalog.snapshot import CatalogSnapshot
 from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
 )
 
 from .dependencies import CatalogPolicyDependency, PluginRegistryDependency
-from .models import (
+from .schemas import (
     CatalogPackResponse,
     NodeRegistryResponse,
     SetPackSubscriptionRequest,

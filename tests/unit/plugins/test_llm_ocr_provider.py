@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx
 import pytest
-from grafy_api.catalog_packs import CatalogPolicy
+from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.artifact_contracts import MarkdownValue

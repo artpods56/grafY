@@ -27,7 +27,10 @@ from grafy_core.runtime.artifact_values import (
 from grafy_core.runtime.resolvers import ResolutionError
 
 from grafy_api.artifacts.tool_arguments import store_tool_argument
-from grafy_api.catalog import artifact_payload_schema, is_artifact_authorable
+from grafy_api.features.artifacts.contracts import (
+    artifact_payload_schema,
+    is_artifact_authorable,
+)
 
 
 MAX_INLINE_TOOL_ARGUMENT_BYTES = 1_024 * 1_024

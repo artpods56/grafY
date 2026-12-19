@@ -10,7 +10,7 @@ from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_thumbnail_service,
 )
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
-from grafy_api.v1.routes.catalog.dependencies import plugin_registry
+from grafy_api.features.catalog.dependencies import plugin_registry
 from grafy_api.v1.routes.library.dependencies import (
     library_folders_service,
     library_service,

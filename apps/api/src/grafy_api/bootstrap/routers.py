@@ -11,7 +11,7 @@ from grafy_api.v1.routes.artifacts.pdfs import router as pdfs_router
 from grafy_api.v1.routes.artifacts.source import router as source_router
 from grafy_api.v1.routes.artifacts.thumbnails import router as thumbnails_router
 from grafy_api.v1.routes.auth.views import router as auth_router
-from grafy_api.v1.routes.catalog.views import router as catalog_router
+from grafy_api.features.catalog.router import router as catalog_router
 from grafy_api.v1.routes.credentials.views import router as credentials_router
 from grafy_api.features.feedback.router import admin_router as feedback_admin_router
 from grafy_api.features.feedback.router import router as feedback_router

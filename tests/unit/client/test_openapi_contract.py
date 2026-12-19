@@ -697,11 +697,11 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
 
 
 def test_client_decodes_the_catalogs_ocr_feature_contracts() -> None:
-    from grafy_api.catalog import CatalogSnapshot
-    from grafy_api.catalog_packs import CatalogPolicy
+    from grafy_api.features.catalog.snapshot import CatalogSnapshot
+    from grafy_api.features.catalog.packs import CatalogPolicy
     from grafy_shared.config.catalog import CatalogOverrides
     from grafy_api.bootstrap.families import build_application_registry
-    from grafy_api.v1.routes.catalog.models import NodeRegistryResponse
+    from grafy_api.features.catalog.schemas import NodeRegistryResponse
 
     registry = build_application_registry()
     snapshot = CatalogSnapshot.from_registry(registry)

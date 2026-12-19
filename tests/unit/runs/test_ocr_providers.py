@@ -5,14 +5,14 @@ from base64 import b64decode, b64encode
 from collections.abc import Mapping, Sequence
 from io import BytesIO
 from pathlib import Path
-from typing import ClassVar, final, override
+from typing import ClassVar, Protocol, cast, final, override
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from grafy_api.runs.errors import NodeComputationError
 from grafy_api.runs.facts import ApplicationFactsFactory
-from grafy_api.runs.node_runner import NodeComputationRunner, NodeComputationRunnerFactory
+from grafy_api.runs.node_runner import NodeComputationRunnerFactory
 from grafy_api.runs.service import RunService
 from grafy_core.artifact_contracts import (
     IMAGE_REGIONS,
@@ -35,6 +35,7 @@ from grafy_core.contracts.ocr import (
     DocumentOcrFeature,
     DocumentOcrResult,
     TiffPage,
+    TiffPageOpener,
 )
 from grafy_core.documents import (
     FILE_ARTIFACTS,
@@ -59,7 +60,7 @@ from grafy_core.kernel.implementation_identity import RegistryImplementationDige
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
-from grafy_core.kernel.scheduler import ComputationRequest
+from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.kernel.state import InstanceState
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import (
@@ -68,7 +69,11 @@ from grafy_core.plugins import (
     PluginRegistry,
     PluginRuntimeContext,
 )
-from grafy_core.ports.node_secrets import NodeSecretUnavailableError
+from grafy_core.ports.node_secrets import (
+    NodeSecretResolverPort,
+    NodeSecretUnavailableError,
+    ResolvedNodeSecret,
+)
 from grafy_core.runtime.artifact_values import ArtifactValues, inline_model_artifact
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -118,6 +123,19 @@ FIXTURES.register(inline_model_artifact(IMAGE_REGIONS, ImageRegionSet))
 READ_KEYS: list[str] = []
 
 
+class _ApproxFactory(Protocol):
+    def __call__(
+        self,
+        expected: Sequence[float],
+        rel: float | None = None,
+        abs: float | None = None,
+        nan_ok: bool = False,
+    ) -> object: ...
+
+
+_approx = cast(_ApproxFactory, pytest.approx)
+
+
 def _empty_blocks() -> Table:
     return Table(
         columns=[
@@ -156,7 +174,9 @@ class FullReader(DocumentOcr):
 
 
 class BlocksOnlyReader(DocumentOcr):
-    features: ClassVar[frozenset[DocumentOcrFeature]] = frozenset({DocumentOcrFeature.BLOCKS})
+    features: ClassVar[frozenset[DocumentOcrFeature]] = frozenset(
+        {DocumentOcrFeature.BLOCKS}
+    )
 
     def __init__(self, *, api_key: SecretStr) -> None:
         self.api_key = api_key
@@ -277,7 +297,7 @@ class DrawBoxes(Node[NodeConfig, BoxesInput, BoxesOutput]):
         return BoxesOutput(text=str(len(inputs.regions.regions)))
 
 
-class RecordingNodeSecrets:
+class RecordingNodeSecrets(NodeSecretResolverPort):
     def __init__(self, keys: Mapping[str, str] | None = None) -> None:
         self.keys: dict[str, str] = dict(keys or {})
 
@@ -292,11 +312,33 @@ class RecordingNodeSecrets:
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
-        del workspace_id, project_id, graph_id, name, dependencies
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
+        del workspace_id, project_id, graph_id, name, dependencies, actor_user_id
         key = self.keys.get(str(node_id))
         if key is None:
             raise NodeSecretUnavailableError("Required node secret is not configured")
-        return SecretStr(key)
+        return ResolvedNodeSecret(value=SecretStr(key))
 
     async def cache_revision(
         self,
@@ -366,39 +408,50 @@ def _png() -> bytes:
     return buffer.getvalue()
 
 
+type Harness = tuple[
+    ComputationRunner,
+    RecordingNodeSecrets,
+    InMemoryUnitOfWork,
+    ArtifactValues,
+    InMemoryResultStore,
+    PluginRegistry,
+]
+
+
 @pytest.fixture(autouse=True)
-def _clear_reads() -> None:
+def clear_reads() -> None:
     READ_KEYS.clear()
 
 
-@pytest.fixture
-def tiff_windows():
-    class Windows:
-        calls: list[tuple[UUID, UUID, dict[str, int]]]
+class RecordingTiffWindows(TiffPageOpener):
+    calls: list[tuple[UUID, UUID, dict[str, int]]]
 
-        def __init__(self) -> None:
-            self.calls = []
+    def __init__(self) -> None:
+        self.calls = []
 
-        async def __call__(
-            self, workspace_id: UUID, artifact_id: UUID, *, page: int
-        ) -> TiffPage:
-            async def read(*, col: int, row: int, width: int, height: int) -> bytes:
-                self.calls.append(
-                    (
-                        workspace_id,
-                        artifact_id,
-                        dict(page=page, col=col, row=row, width=width, height=height),
-                    )
+    async def __call__(
+        self, workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        async def read(*, col: int, row: int, width: int, height: int) -> bytes:
+            self.calls.append(
+                (
+                    workspace_id,
+                    artifact_id,
+                    dict(page=page, col=col, row=row, width=width, height=height),
                 )
-                return _png()
+            )
+            return _png()
 
-            return TiffPage(20, 20, read, source_sha256="0" * 64, page=page)
-
-    return Windows()
+        return TiffPage(20, 20, read, source_sha256="0" * 64, page=page)
 
 
 @pytest.fixture
-def harness(tmp_path: Path, tiff_windows):
+def tiff_windows() -> RecordingTiffWindows:
+    return RecordingTiffWindows()
+
+
+@pytest.fixture
+def harness(tmp_path: Path, tiff_windows: RecordingTiffWindows) -> Harness:
     uow = InMemoryUnitOfWork()
     storage = LocalFileObjectStore(tmp_path / "objects")
     registry = PluginRegistry()
@@ -464,7 +517,7 @@ async def _write_raster(values: ArtifactValues) -> ArtifactRef:
 
 
 def test_features_appear_on_provider_service_outputs() -> None:
-    from grafy_api.v1.routes.catalog.models import PortResponse
+    from grafy_api.features.catalog.schemas import PortResponse
     from grafy_plugin_mistral.ocr import MistralOcrProviderNode
     from grafy_plugin_reducto.ocr import ReductoOcrProviderNode
 
@@ -475,7 +528,10 @@ def test_features_appear_on_provider_service_outputs() -> None:
         ReductoOcrProviderNode.output_contract.ports["engine"]
     )
     assert [entry.model_dump() for entry in mistral.service_features] == [
-        {"contract": {"id": "ocr.document", "version": 1}, "features": ["blocks", "regions"]}
+        {
+            "contract": {"id": "ocr.document", "version": 1},
+            "features": ["blocks", "regions"],
+        }
     ]
     assert [entry.model_dump() for entry in reducto.service_features] == [
         {"contract": {"id": "ocr.document", "version": 1}, "features": ["blocks"]}
@@ -485,19 +541,20 @@ def test_features_appear_on_provider_service_outputs() -> None:
 @pytest.mark.parametrize(
     ("reader", "features", "message"),
     [
-        (MissingRegionsReader(), frozenset({"regions"}), "declared regions but returned none"),
-        (UndeclaredRegionsReader(), frozenset[str](), "returned regions without declaring it"),
+        (
+            MissingRegionsReader(),
+            frozenset({"regions"}),
+            "declared regions but returned none",
+        ),
+        (
+            UndeclaredRegionsReader(),
+            frozenset[str](),
+            "returned regions without declaring it",
+        ),
     ],
 )
 async def test_a_contract_violation_names_the_registered_provider(
-    harness: tuple[
-        NodeComputationRunner,
-        RecordingNodeSecrets,
-        InMemoryUnitOfWork,
-        ArtifactValues,
-        InMemoryResultStore,
-        PluginRegistry,
-    ],
+    harness: Harness,
     reader: DocumentOcr,
     features: frozenset[str],
     message: str,
@@ -525,7 +582,7 @@ async def test_a_contract_violation_names_the_registered_provider(
         )
 
 
-async def test_two_providers_each_supply_their_own_key(harness) -> None:
+async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None:
     runner, secrets, uow, values, _store, _registry = harness
     secrets.keys["left-provider"] = "key-left"
     secrets.keys["right-provider"] = "key-right"
@@ -585,7 +642,9 @@ async def test_two_providers_each_supply_their_own_key(harness) -> None:
 
 
 @pytest.mark.parametrize("mapped", [False, True])
-async def test_reducto_style_provider_leaves_boxes_unsupported(harness, mapped) -> None:
+async def test_reducto_style_provider_leaves_boxes_unsupported(
+    harness: Harness, mapped: bool
+) -> None:
     runner, secrets, uow, values, store, _registry = harness
     secrets.keys["provider"] = "key"
     raster = await _write_raster(values)
@@ -656,7 +715,7 @@ async def test_reducto_style_provider_leaves_boxes_unsupported(harness, mapped) 
         )
 
 
-async def test_an_unfed_reader_plug_is_refused(harness) -> None:
+async def test_an_unfed_reader_plug_is_refused(harness: Harness) -> None:
     runner, _secrets, _uow, values, _store, _registry = harness
     raster = await _write_raster(values)
     graph = _expand(
@@ -682,7 +741,7 @@ async def test_an_unfed_reader_plug_is_refused(harness) -> None:
         )
 
 
-async def test_a_scan_and_a_pdf_both_reach_the_reader(harness) -> None:
+async def test_a_scan_and_a_pdf_both_reach_the_reader(harness: Harness) -> None:
     runner, secrets, uow, values, _store, _registry = harness
     secrets.keys["provider"] = "k"
     from grafy_core.file_contracts import PDF_FILE
@@ -892,7 +951,10 @@ async def _markdown(uow: InMemoryUnitOfWork, ref: object) -> str:
 
 @pytest.mark.parametrize("initial_status", [200, 500])
 async def test_craft_provider_persists_source_pixel_polygons(
-    harness, tiff_windows, monkeypatch: pytest.MonkeyPatch, initial_status: int
+    harness: Harness,
+    tiff_windows: RecordingTiffWindows,
+    monkeypatch: pytest.MonkeyPatch,
+    initial_status: int,
 ) -> None:
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext
@@ -984,7 +1046,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
     assert result.regions[0].text is None
 
 
-async def test_craft_detector_sends_configured_thresholds_with_each_window():
+async def test_craft_detector_sends_configured_thresholds_with_each_window() -> None:
     from grafy_plugin_litellm_ocr.craft import CraftConfig, CraftDetector
 
     captured: dict[str, object] = {}
@@ -1040,7 +1102,7 @@ def _yolo_answer(**overrides: object) -> dict[str, object]:
     } | overrides
 
 
-async def test_yolo_text_detector_sends_its_options_and_keeps_scores():
+async def test_yolo_text_detector_sends_its_options_and_keeps_scores() -> None:
     from grafy_plugin_litellm_ocr.yolo_text import (
         YOLO_TEXT_URL,
         YoloTextConfig,
@@ -1084,9 +1146,10 @@ async def test_yolo_text_detector_sends_its_options_and_keeps_scores():
         0.5,
         "upright",
     )
-    assert defaults.model_json_schema()["properties"]["inference_passes"][
-        "x-grafy-widget"
-    ] == "segmented"
+    assert (
+        defaults.model_json_schema()["properties"]["inference_passes"]["x-grafy-widget"]
+        == "segmented"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1099,7 +1162,7 @@ async def test_yolo_text_detector_sends_its_options_and_keeps_scores():
 )
 async def test_yolo_text_detector_refuses_an_answer_it_cannot_trust(
     answer: dict[str, object], message: str
-):
+) -> None:
     from grafy_plugin_litellm_ocr.yolo_text import YoloTextDetector
 
     client = httpx.AsyncClient(
@@ -1137,7 +1200,7 @@ def _quad(x0: float, y0: float, x1: float, y1: float) -> list[list[float]]:
     return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 
 
-async def test_yolo_text_multipass_maps_boxes_dedups_and_keeps_unique():
+async def test_yolo_text_multipass_maps_boxes_dedups_and_keeps_unique() -> None:
     from grafy_plugin_litellm_ocr.yolo_text import YOLO_TEXT_MODEL, YoloTextDetector
     from grafy_plugin_litellm_ocr.yolo_text_geometry import (
         invert_rot45_points,
@@ -1249,7 +1312,7 @@ async def test_yolo_text_multipass_maps_boxes_dedups_and_keeps_unique():
 
     assert len(regions) == 4
     scores = sorted(region.score or 0.0 for region in regions)
-    assert scores == pytest.approx([0.77, 0.80, 0.88, 0.91])
+    assert scores == _approx([0.77, 0.80, 0.88, 0.91])
 
     by_score = {region.score: region.polygon for region in regions}
     assert by_score[0.91] == [
@@ -1260,10 +1323,10 @@ async def test_yolo_text_multipass_maps_boxes_dedups_and_keeps_unique():
     ]
     restored_steep = invert_rot90_points(steep_rot, 1, height, width)
     for got, expected in zip(by_score[0.88], restored_steep, strict=True):
-        assert got == pytest.approx(expected, abs=1e-9)
+        assert got == _approx(expected, abs=1e-9)
     restored_diag = invert_rot45_points(diag_rot, canvas, offset_x, offset_y)
     for got, expected in zip(by_score[0.77], restored_diag, strict=True):
-        assert got == pytest.approx(expected, abs=1e-6)
+        assert got == _approx(expected, abs=1e-6)
     # Higher-scoring upright duplicate wins over the rotated near-copy.
     assert by_score[0.80] == [
         (120.0, 55.0),
@@ -1274,7 +1337,7 @@ async def test_yolo_text_multipass_maps_boxes_dedups_and_keeps_unique():
     assert rotated45.size == (canvas, canvas)
 
 
-async def test_yolo_text_two_pass_keeps_single_pass_behavior_for_upright_only():
+async def test_yolo_text_two_pass_keeps_single_pass_behavior_for_upright_only() -> None:
     from grafy_plugin_litellm_ocr.yolo_text import YoloTextDetector
 
     captured: list[httpx.Request] = []

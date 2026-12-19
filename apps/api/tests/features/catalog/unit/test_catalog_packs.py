@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import SecretStr
 
-from grafy_api.catalog_packs import PACKS, TASKS, CatalogPolicy, TaskLink
+from grafy_api.features.catalog.packs import PACKS, TASKS, CatalogPolicy, TaskLink
 from grafy_api.main import create_app
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.shared.settings import Settings

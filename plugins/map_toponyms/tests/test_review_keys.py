@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from grafy_api.v1.routes.catalog.models import PortResponse
+from grafy_api.features.catalog.schemas import PortResponse
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.table_contracts import Table, TableColumn, TableValue
 from grafy_plugin_map_toponyms.place_matching import (

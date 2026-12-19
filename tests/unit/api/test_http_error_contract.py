@@ -82,7 +82,6 @@ def _app_with_identity(auth_service: _FakeAuthService) -> FastAPI:
         identity_uow_factory=cast(Any, None),
         identity_service=cast(Any, None),
         auth_service=cast(Any, auth_service),
-        catalog_policy=cast(Any, None),
     )
     return app
 
