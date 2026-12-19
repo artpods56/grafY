@@ -29,7 +29,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.canonical_conversions import INTEGER_TO_TEXT
+from grafy_core.artifacts.conversions import INTEGER_TO_TEXT
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.run_failures import FailureCode
 from grafy_core.kernel.memory_results import InMemoryResultStore

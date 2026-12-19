@@ -4,17 +4,15 @@ import json
 
 import httpx
 import pytest
-from pydantic import SecretStr
-
 from grafy_core.egress import EgressRejectedError
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.provider_http import (
-    ProviderRequest,
+from grafy_core.provider_http import ProviderRequest, post_json
+from grafy_core.providers.clients import (
     aclose_provider_clients,
-    post_json,
     provider_client,
     serve_client,
 )
+from pydantic import SecretStr
 
 CRAFT = "https://ai-test.ihpan.edu.pl/v1/ocr/craft/detect"
 CYRILLIC = "https://ai-test.ihpan.edu.pl/v1/ocr/cyrillic/recognize"

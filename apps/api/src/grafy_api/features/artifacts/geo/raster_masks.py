@@ -20,11 +20,11 @@ from grafy_core.raster_masks import (
     RasterMaskCompiler,
 )
 from grafy_core.raster_transforms import RasterMask, masks_digest
+from grafy_core.spatial.storage import load_feature_collection
 from grafy_core.spatial_contracts import (
     GeoFeatureCollection,
     GeoStoredFeatureCollectionMetadata,
 )
-from grafy_core.spatial_storage import load_feature_collection
 from PIL import Image
 
 

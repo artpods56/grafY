@@ -60,7 +60,12 @@ EXPECTED_PRIVATE_DEFINITIONS: dict[str, frozenset[str]] = {
 
 
 def _source(module: str) -> str:
-    return (CORE_DIR / f"{module}.py").read_text(encoding="utf-8")
+    path = (
+        CORE_DIR / module / "__init__.py"
+        if module == FACADE
+        else CORE_DIR / f"{module}.py"
+    )
+    return path.read_text(encoding="utf-8")
 
 
 def _referenced_split_modules(node: ast.AST) -> set[str]:

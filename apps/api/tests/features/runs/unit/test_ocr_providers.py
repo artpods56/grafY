@@ -73,7 +73,7 @@ from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
     ResolvedNodeSecret,
 )
-from grafy_core.provider_http import serve_client
+from grafy_core.providers.clients import serve_client
 from grafy_core.runtime.artifact_values import ArtifactValues, inline_model_artifact
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork

@@ -37,16 +37,16 @@ from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
 from grafy_api.features.renders import layout
 from grafy_api.features.renders.budget import RenderBudget, RenderSlot
-from grafy_api.features.renders.draw import canvas as canvas_draw
-from grafy_api.features.renders.draw import composition as draw_composition
-from grafy_api.features.renders.draw import geo as geo_draw
-from grafy_api.features.renders.draw import primitives as draw_primitives
 from grafy_api.features.renders.dependencies import (
     collaboration_service,
     project_room_hub,
     render_service,
     run_service,
 )
+from grafy_api.features.renders.draw import canvas as canvas_draw
+from grafy_api.features.renders.draw import composition as draw_composition
+from grafy_api.features.renders.draw import geo as geo_draw
+from grafy_api.features.renders.draw import primitives as draw_primitives
 from grafy_api.features.renders.models import (
     MAX_GEO_FEATURES_DRAWN,
     MAX_RENDER_PIXELS,
@@ -78,16 +78,16 @@ from grafy_api.features.view_sessions.contracts import (
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
-from grafy_core.artifact_collections import (
-    JSON_COLLECTIONS_STORAGE_FORMAT,
-    JsonCollection,
-    save_json_collections,
-)
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
     ArtifactTypeKey,
     JsonObject,
+)
+from grafy_core.artifacts.collections import (
+    JSON_COLLECTIONS_STORAGE_FORMAT,
+    JsonCollection,
+    save_json_collections,
 )
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.collaboration import ProjectHead

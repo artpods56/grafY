@@ -9,28 +9,33 @@ from uuid import UUID
 
 import httpx
 import pytest
-from pydantic import HttpUrl, SecretStr, ValidationError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from grafy_core.artifact_collections import (
+from grafy_api.adapters.tiler import HttpTiler
+from grafy_api.adapters.wms import WmsTileClient
+from grafy_api.features.artifacts.availability import ArtifactAvailability
+from grafy_api.features.artifacts.contracts import ArtifactExactMatchRow
+from grafy_api.features.artifacts.dependencies import (
+    artifact_geo_service,
+    artifact_geo_tile_service,
+)
+from grafy_api.features.artifacts.geo import tiles as geo_tiles
+from grafy_api.features.artifacts.geo.contracts import GeoFeatureQueryRequest
+from grafy_api.features.artifacts.geo.service import ArtifactGeoService
+from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
+from grafy_api.features.artifacts.router import router as artifacts_router
+from grafy_api.shared.auth_dependencies import (
+    browser_actor,
+    identity_service,
+    workspace_actor,
+)
+from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, JsonObject
+from grafy_core.artifacts.collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
     JsonCollection,
     JsonCollectionsManifest,
     save_json_collections,
 )
-from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, JsonObject
-from grafy_crypto.grants import Grant
-from grafy_shared.config.tiler import TilerConfig
-from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_core.ports.storage import (
-    FileStoragePort,
-    FileStreamProtocol,
-    SaveFileCommand,
-    StoredFile,
-    StoredObjectInfo,
-)
-
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,
@@ -38,29 +43,19 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-
-from grafy_api.features.artifacts.availability import ArtifactAvailability
-from grafy_api.features.artifacts.geo.service import ArtifactGeoService
-from grafy_api.features.artifacts.geo import tiles as geo_tiles
-from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
-from grafy_api.features.artifacts.contracts import ArtifactExactMatchRow
-from grafy_api.features.artifacts.geo.contracts import GeoFeatureQueryRequest
-from grafy_api.adapters.tiler import HttpTiler
-from grafy_api.adapters.wms import WmsTileClient
-from grafy_api.features.artifacts.dependencies import (
-    artifact_geo_service,
-    artifact_geo_tile_service,
+from grafy_core.ports.storage import (
+    FileStoragePort,
+    FileStreamProtocol,
+    SaveFileCommand,
+    StoredFile,
+    StoredObjectInfo,
 )
-from grafy_api.features.artifacts.router import router as artifacts_router
-from grafy_api.shared.auth_dependencies import (
-    browser_actor,
-    identity_service,
-    workspace_actor,
-)
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_crypto.grants import Grant
+from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
-
 from grafy_testkit.api.clients import GrafyApi
-
+from pydantic import HttpUrl, SecretStr, ValidationError
 
 FEATURE_KEY = ArtifactTypeKey("geo.feature_collection", 1)
 LAYER_KEY = ArtifactTypeKey("geo.map_layer", 1)

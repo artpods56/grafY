@@ -5,8 +5,6 @@ from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
-from PIL import Image, ImageDraw
-
 from grafy_core.artifact_contracts import (
     IMAGE_REGIONS,
     RASTER_IMAGE,
@@ -19,12 +17,12 @@ from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
 )
-from grafy_core.canonical_conversions import PNG_FILE_TO_RASTER
+from grafy_core.artifacts.conversions import PNG_FILE_TO_RASTER
 from grafy_core.documents import FILE_ARTIFACTS
 from grafy_core.file_contracts import PNG_FILE
 from grafy_core.nodes import NodeExecutionContext
-from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
+from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.edge_transform import EdgeTransform
 from grafy_core.runtime.execution import NodeRuntime, PersistedNodeOutput
@@ -37,10 +35,10 @@ from grafy_core.runtime.persistence import (
     ArtifactWriteContext,
     OutputPersister,
 )
-from grafy_storage import LocalFileObjectStore
 from grafy_plugin_image import IMAGES as IMAGE_OPERATORS
+from grafy_storage import LocalFileObjectStore
 from grafy_workbench.image import IMAGES
-
+from PIL import Image, ImageDraw
 
 WORKSPACE = Path(".grafy-artifacts/workbench-smoke").resolve()
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")

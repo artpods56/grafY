@@ -9,7 +9,7 @@ from typing import Protocol, cast
 import httpx
 import pytest
 from grafy_core.nodes import UserFacingNodeError
-from grafy_core.provider_http import serve_client
+from grafy_core.providers.clients import serve_client
 from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL
 from PIL import Image
 from pydantic import SecretStr

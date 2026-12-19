@@ -29,7 +29,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.canonical_conversions import (
+from grafy_core.artifacts.conversions import (
     INTEGER_TO_TEXT,
     PNG_FILE_TO_RASTER,
     TEXT_FILE_TO_TEXT,

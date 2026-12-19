@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from hashlib import sha256
 
-from grafy_core.artifact_collections import load_json_collections_page
 from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts.collections import load_json_collections_page
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.spatial_contracts import (
     GeoFeatureCollectionMetadata,

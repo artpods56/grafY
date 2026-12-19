@@ -20,7 +20,8 @@ from grafy_core.node_ports import Ref
 from grafy_core.plugins import NodeSecretInput
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
-from grafy_core.provider_http import ProviderRequest, post_json, serve_client
+from grafy_core.provider_http import ProviderRequest, post_json
+from grafy_core.providers.clients import serve_client
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,
     FilterTiffJevInput,

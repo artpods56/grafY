@@ -5,18 +5,17 @@ from typing import Literal
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
-
-from grafy_core.artifact_collections import (
+from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts.collections import (
     JsonCollectionsManifest,
     load_json_collections_manifest,
 )
-from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.storage import FileStreamProtocol, SaveFileCommand
 from grafy_core.runtime.resolvers import ResolutionError
 from grafy_core.runtime.table_storage import load_table_manifest
 from grafy_core.table_contracts import TableManifest
 from grafy_storage import LocalFileObjectStore
+from pydantic import ValidationError
 
 
 @pytest.mark.asyncio

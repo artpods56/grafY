@@ -2,10 +2,7 @@ from io import BytesIO
 from typing import Any, cast
 from uuid import UUID
 
-from PIL import Image
-
 import pytest
-
 from grafy_core.artifact_contracts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
@@ -17,21 +14,21 @@ from grafy_core.artifact_contracts import (
     TextValuePayload,
 )
 from grafy_core.artifacts import ArtifactRef
-from grafy_core.canonical_conversions import (
+from grafy_core.artifacts.conversions import (
+    BMP_FILE_TO_RASTER,
     BOOLEAN_TO_TEXT,
-    GEOJSON_FILE_TO_FEATURE_COLLECTION,
     CANONICAL_ARTIFACT_CONVERSIONS,
     CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY,
+    GEOJSON_FILE_TO_FEATURE_COLLECTION,
     INTEGER_TO_NUMBER,
     INTEGER_TO_TEXT,
+    JPEG_FILE_TO_RASTER,
     MARKDOWN_TO_TEXT,
     NUMBER_TO_TEXT,
     PNG_FILE_TO_RASTER,
-    JPEG_FILE_TO_RASTER,
-    WEBP_FILE_TO_RASTER,
-    TIFF_FILE_TO_RASTER,
-    BMP_FILE_TO_RASTER,
     TEXT_FILE_TO_TEXT,
+    TIFF_FILE_TO_RASTER,
+    WEBP_FILE_TO_RASTER,
 )
 from grafy_core.conversions import ArtifactConversionKey, Conversion
 from grafy_core.documents import (
@@ -49,6 +46,7 @@ from grafy_core.node_ports import Ref
 from grafy_core.runtime.artifact_values import scalar_artifact
 from grafy_core.spatial_artifacts import GEO_FEATURE_COLLECTION
 from grafy_core.spatial_contracts import GeoFeatureCollection
+from PIL import Image
 
 
 def test_integer_to_text_is_an_exact_deployment_owned_conversion() -> None:

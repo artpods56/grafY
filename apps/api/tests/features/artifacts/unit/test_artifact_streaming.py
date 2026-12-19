@@ -3,7 +3,6 @@ from typing import cast
 from uuid import UUID
 
 import pytest
-
 from grafy_api.features.artifacts.content import (
     ARTIFACT_RESPONSE_CHUNK_SIZE,
     BUFFERED_ARTIFACT_RESPONSE_MAX_BYTES,
@@ -11,11 +10,11 @@ from grafy_api.features.artifacts.content import (
     ArtifactContentService,
 )
 from grafy_api.features.artifacts.errors import ArtifactResponseTooLargeError
-from grafy_core.artifact_collections import JSON_COLLECTIONS_STORAGE_FORMAT
 from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts.collections import JSON_COLLECTIONS_STORAGE_FORMAT
+from grafy_core.ports.storage import FileStoragePort, StoredObjectInfo
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.table_contracts import TABLE_DATA
-from grafy_core.ports.storage import FileStoragePort, StoredObjectInfo
 
 
 class TrackingStream(BytesIO):

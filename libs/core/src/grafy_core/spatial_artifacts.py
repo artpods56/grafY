@@ -5,19 +5,19 @@ from typing import cast
 
 from pydantic import BaseModel
 
-from grafy_core.artifact_collections import (
-    JSON_COLLECTIONS_STORAGE_FORMAT,
-    SUPPORTED_JSON_COLLECTIONS_STORAGE_FORMATS,
-    JsonCollection,
-    JsonCollectionsManifest,
-    save_json_collections,
-)
 from grafy_core.artifacts import (
     ArtifactBundleContract,
     ArtifactPreviewKind,
     ArtifactTypeKey,
     ArtifactTypeSpec,
     JsonObject,
+)
+from grafy_core.artifacts.collections import (
+    JSON_COLLECTIONS_STORAGE_FORMAT,
+    SUPPORTED_JSON_COLLECTIONS_STORAGE_FORMATS,
+    JsonCollection,
+    JsonCollectionsManifest,
+    save_json_collections,
 )
 from grafy_core.declared_values import note_declaration
 from grafy_core.ports.storage import StoredFile
@@ -33,14 +33,13 @@ from grafy_core.runtime.portable_metadata import (
     PortableArtifactFile,
 )
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError
+from grafy_core.spatial.storage import load_feature_collection
 from grafy_core.spatial_contracts import (
     GeoFeatureCollection,
     GeoFeaturePropertyMetadata,
     GeoPropertyValueType,
     GeoStoredFeatureCollectionMetadata,
 )
-from grafy_core.spatial_storage import load_feature_collection
-
 
 GEO_FEATURE_COLLECTION = ArtifactTypeSpec(
     key=ArtifactTypeKey("geo.feature_collection", 1),

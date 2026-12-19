@@ -7,11 +7,11 @@ from hashlib import sha256
 from typing import Any, cast
 from uuid import UUID
 
-from grafy_core.artifact_collections import (
+from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts.collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
     load_json_collections_page,
 )
-from grafy_core.artifacts import ArtifactObject
 from grafy_core.egress import validated_public_destination
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
@@ -26,8 +26,8 @@ from grafy_core.raster_transforms import (
     is_virtual_raster_artifact,
     resolve_raster_steps,
 )
+from grafy_core.spatial.storage import load_feature_collection
 from grafy_core.spatial_contracts import GeoFeatureCollectionPayload
-from grafy_core.spatial_storage import load_feature_collection
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability

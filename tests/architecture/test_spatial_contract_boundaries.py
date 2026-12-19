@@ -7,6 +7,7 @@ allowed dependency edges between each other.
 
 import ast
 import importlib
+from importlib.util import resolve_name
 from pathlib import Path
 
 import pytest
@@ -17,49 +18,49 @@ CORE_DIR = REPO_ROOT / "libs" / "core" / "src" / "grafy_core"
 FACADE = "spatial_contracts"
 SPLIT_MODULES = (
     "spatial_bounds",
-    "spatial_styles",
+    "spatial.styles",
     "spatial_features",
-    "spatial_maps",
-    "spatial_metadata",
+    "spatial.maps",
+    "spatial.metadata",
 )
 GRAFY_CORE_PREFIX = "grafy_core."
 ALLOWED_EDGES: dict[str, frozenset[str]] = {
     "spatial_bounds": frozenset(),
-    "spatial_styles": frozenset(),
+    "spatial.styles": frozenset(),
     "spatial_features": frozenset({"spatial_bounds"}),
-    "spatial_maps": frozenset({"spatial_bounds", "spatial_styles"}),
-    "spatial_metadata": frozenset({"spatial_bounds"}),
+    "spatial.maps": frozenset({"spatial_bounds", "spatial.styles"}),
+    "spatial.metadata": frozenset({"spatial_bounds"}),
 }
 EXPECTED_PRIVATE_DEFINITIONS: dict[str, frozenset[str]] = {
     "spatial_bounds": frozenset(),
-    "spatial_styles": frozenset(),
+    "spatial.styles": frozenset(),
     "spatial_features": frozenset(
         {"_UploadedFeatureCollection", "_validate_geometry", "_collect_positions"}
     ),
-    "spatial_maps": frozenset({"_validate_ref"}),
-    "spatial_metadata": frozenset(),
+    "spatial.maps": frozenset({"_validate_ref"}),
+    "spatial.metadata": frozenset(),
 }
 
 
 def _source(module: str) -> str:
-    return (CORE_DIR / f"{module}.py").read_text(encoding="utf-8")
+    return (
+        CORE_DIR.joinpath(*module.split("."))
+        .with_suffix(".py")
+        .read_text(encoding="utf-8")
+    )
 
 
-def _referenced_split_modules(node: ast.AST) -> set[str]:
+def _referenced_split_modules(node: ast.AST, source: str = FACADE) -> set[str]:
     candidates: list[str] = []
     if isinstance(node, ast.Import):
         candidates = [alias.name for alias in node.names]
     elif isinstance(node, ast.ImportFrom):
-        if node.level == 1:
-            module = f"{GRAFY_CORE_PREFIX}{node.module or ''}".rstrip(".")
-        elif node.level == 0:
-            module = node.module or ""
-        else:
+        package = (GRAFY_CORE_PREFIX + source).rpartition(".")[0]
+        try:
+            module = resolve_name("." * node.level + (node.module or ""), package)
+        except ImportError:
             return set()
-        if module == "grafy_core":
-            candidates = [f"{module}.{alias.name}" for alias in node.names]
-        else:
-            candidates = [module]
+        candidates = [module, *(f"{module}.{alias.name}" for alias in node.names)]
     return {
         candidate.removeprefix(GRAFY_CORE_PREFIX)
         for candidate in candidates
@@ -68,10 +69,10 @@ def _referenced_split_modules(node: ast.AST) -> set[str]:
     }
 
 
-def _imported_split_modules(tree: ast.Module) -> set[str]:
+def _imported_split_modules(tree: ast.Module, source: str = FACADE) -> set[str]:
     modules: set[str] = set()
     for node in ast.walk(tree):
-        modules.update(_referenced_split_modules(node))
+        modules.update(_referenced_split_modules(node, source))
     return modules
 
 
@@ -106,7 +107,7 @@ def _public_leaf_definitions() -> dict[str, str]:
 
 def test_leaves_use_only_the_allowed_dependency_edges() -> None:
     for module_name in SPLIT_MODULES:
-        imported = _imported_split_modules(ast.parse(_source(module_name)))
+        imported = _imported_split_modules(ast.parse(_source(module_name)), module_name)
         allowed = ALLOWED_EDGES[module_name]
         assert imported <= allowed, (
             f"{module_name} imports {sorted(imported - allowed)}; allowed edges "
@@ -125,7 +126,7 @@ def test_no_split_module_imports_a_private_name() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom):
                 continue
-            referenced = _referenced_split_modules(node)
+            referenced = _referenced_split_modules(node, module_name)
             if not referenced:
                 continue
             for alias in node.names:
@@ -213,16 +214,16 @@ def test_facade_reexports_the_shared_aliases_as_the_same_objects() -> None:
     alias_owners = {
         "GeoBounds": "spatial_bounds",
         "Bounds": "spatial_bounds",
-        "GeoCategoryValue": "spatial_styles",
-        "GeoFeatureStyle": "spatial_styles",
-        "GeoLayerStyle": "spatial_styles",
-        "HexColor": "spatial_styles",
-        "RasterResampling": "spatial_styles",
-        "GeoLayerSource": "spatial_maps",
-        "WmsVersion": "spatial_maps",
-        "WmsImageFormat": "spatial_maps",
-        "BasemapKind": "spatial_maps",
-        "GeoPropertyValueType": "spatial_metadata",
+        "GeoCategoryValue": "spatial.styles",
+        "GeoFeatureStyle": "spatial.styles",
+        "GeoLayerStyle": "spatial.styles",
+        "HexColor": "spatial.styles",
+        "RasterResampling": "spatial.styles",
+        "GeoLayerSource": "spatial.maps",
+        "WmsVersion": "spatial.maps",
+        "WmsImageFormat": "spatial.maps",
+        "BasemapKind": "spatial.maps",
+        "GeoPropertyValueType": "spatial.metadata",
     }
     for name, module_name in alias_owners.items():
         leaf = importlib.import_module(f"{GRAFY_CORE_PREFIX}{module_name}")
@@ -233,19 +234,24 @@ def test_facade_reexports_the_shared_aliases_as_the_same_objects() -> None:
     ("source", "expected"),
     [
         ("from .spatial_contracts import GeoBounds", {"spatial_contracts"}),
-        ("from . import spatial_maps as maps", {"spatial_maps"}),
-        ("from grafy_core import spatial_maps as maps", {"spatial_maps"}),
+        ("from .spatial import maps as maps", {"spatial.maps"}),
+        ("from grafy_core.spatial import maps as maps", {"spatial.maps"}),
         (
-            "import grafy_core.spatial_bounds, grafy_core.spatial_maps",
-            {"spatial_bounds", "spatial_maps"},
+            "import grafy_core.spatial_bounds, grafy_core.spatial.maps",
+            {"spatial_bounds", "spatial.maps"},
         ),
         ("from grafy_core.spatial_bounds import Bounds", {"spatial_bounds"}),
         ("from .spatial_features import _validate_geometry", {"spatial_features"}),
-        ("from other_package import spatial_maps", set[str]()),
-        ("from ..spatial_maps import GeoMapLayer", set[str]()),
+        ("from other_package import maps", set[str]()),
+        ("from ..spatial.maps import GeoMapLayer", set[str]()),
     ],
 )
 def test_import_detection_covers_python_import_forms(
     source: str, expected: set[str]
 ) -> None:
     assert _imported_split_modules(ast.parse(source)) == expected
+
+
+def test_relative_imports_resolve_from_the_nested_spatial_package() -> None:
+    tree = ast.parse("from . import styles\nfrom ..spatial_contracts import GeoBounds")
+    assert _imported_split_modules(tree, "spatial.maps") == {"spatial.styles", FACADE}

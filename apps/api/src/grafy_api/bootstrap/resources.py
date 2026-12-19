@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 from grafy_core.plugins import PluginRegistry
-from grafy_core.provider_http import aclose_provider_clients
+from grafy_core.providers.clients import aclose_provider_clients
 from sqlalchemy import text
 
 from grafy_api.features.runs.service import RunService
