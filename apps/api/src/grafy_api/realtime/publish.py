@@ -14,7 +14,7 @@ from grafy_core.domain.identity import PAT_CREDENTIAL_PREFIX, ActorContext
 from grafy_core.ports.identity import IdentityRepositoryPort
 from grafy_core.ports.transactions import TransactionPort
 
-from grafy_api.project_contracts import ProjectHeadResponse
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 from grafy_api.realtime.hub import (
     CLOSE_ACCESS_REVOKED,
     CLOSE_PROJECT_DELETED,

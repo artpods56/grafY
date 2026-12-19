@@ -39,7 +39,7 @@ from grafy_core.kernel.project import (
 )
 from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.dependencies import AuthService
-from grafy_api.project_contracts import (
+from grafy_api.features.projects.schemas import (
     CheckpointProjectRequest,
     CreateProjectRequest,
     ImportProjectResponse,

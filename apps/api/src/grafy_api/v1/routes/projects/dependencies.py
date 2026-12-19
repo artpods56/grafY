@@ -1,15 +1,12 @@
 from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
-
 from grafy_core.application.collaboration import CollaborationService
-from grafy_core.application.output_checks import OutputCheckService
-from grafy_core.application.projects import ProjectService
 
-from grafy_api.shared.app_state import get_resources, require_workbench
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.renders.service import HeadlessRenderService
 from grafy_api.reviews.service import ReviewService
+from grafy_api.shared.app_state import get_resources, require_workbench
 
 
 @runtime_checkable
@@ -18,16 +15,8 @@ class _Services(Protocol):
     reviews: ReviewService
 
 
-def project_service(request: Request) -> ProjectService:
-    return get_resources(request.app).projects
-
-
 def collaboration_service(request: Request) -> CollaborationService:
     return get_resources(request.app).collaboration
-
-
-def output_check_service(request: Request) -> OutputCheckService:
-    return get_resources(request.app).output_checks
 
 
 def project_room_hub(request: Request) -> ProjectRoomHub:
@@ -42,14 +31,11 @@ def review_service(request: Request) -> ReviewService:
     return require_workbench(request.app, _Services).reviews
 
 
-ProjectDependency = Annotated[ProjectService, Depends(project_service)]
-
 CollaborationDependency = Annotated[
     CollaborationService,
     Depends(collaboration_service),
 ]
 
-OutputCheckDependency = Annotated[OutputCheckService, Depends(output_check_service)]
 
 ProjectRoomHubDependency = Annotated[ProjectRoomHub, Depends(project_room_hub)]
 
@@ -60,15 +46,11 @@ ReviewServiceDependency = Annotated[ReviewService, Depends(review_service)]
 
 __all__ = [
     "CollaborationDependency",
-    "OutputCheckDependency",
-    "ProjectDependency",
     "ProjectRoomHubDependency",
     "RenderServiceDependency",
     "ReviewServiceDependency",
     "collaboration_service",
-    "output_check_service",
     "project_room_hub",
-    "project_service",
     "render_service",
     "review_service",
 ]

@@ -32,15 +32,15 @@ from grafy_core.application.identity import IdentityService
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.identity import User, Workspace, WorkspaceKind, WorkspaceRole
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.project_contracts import (
+from grafy_api.features.projects.schemas import (
     AssignProjectFolderRequest,
     CheckpointProjectRequest,
     CopyExactHeadRequest,
     CreateProjectRequest,
     ProjectFolderWriteRequest,
-    ProjectHeadResponse,
     SubmitProjectCommandRequest,
 )
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 from grafy_api.shared.settings import Settings
 from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.contracts import IssuedSession

@@ -18,15 +18,15 @@ from grafy_core.domain.collaboration import (
     ReplaceDocumentCommand,
 )
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
-from grafy_api.project_contracts import (
+from grafy_api.features.projects.schemas import (
     AssignProjectFolderRequest,
     CheckpointProjectRequest,
     CopyExactHeadRequest,
     CreateProjectRequest,
     ProjectFolderWriteRequest,
-    ProjectHeadResponse,
     SubmitProjectCommandRequest,
 )
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 
 from grafy_testkit.api.clients import GrafyApi
 from grafy_testkit.identity import WORKSPACE_ID

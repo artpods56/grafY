@@ -617,7 +617,13 @@ def _feature(module: str) -> str | None:
 
 
 def _transport(module: str) -> bool:
-    if module == "grafy_api.features.health":
+    if module in {
+        "grafy_api.features.health",
+        "grafy_api.features.projects.folders",
+        "grafy_api.features.projects.checkpoints",
+        "grafy_api.features.projects.transfer",
+        "grafy_api.features.projects.output_checks",
+    }:
         return True
     return _feature(module) is not None and module.rsplit(".", 1)[-1] in TRANSPORT
 

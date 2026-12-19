@@ -6,7 +6,7 @@ from uuid import UUID
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from grafy_api.project_contracts import (
+from grafy_api.features.projects.schemas import (
     AssignProjectFolderRequest,
     CheckpointProjectRequest,
     CheckpointProjectResponse,
@@ -18,7 +18,6 @@ from grafy_api.project_contracts import (
     ProjectFolderListResponse,
     ProjectFolderResponse,
     ProjectFolderWriteRequest,
-    ProjectHeadResponse,
     ProjectListResponse,
     ProjectOrganizationResponse,
     ProjectResponse,
@@ -26,6 +25,7 @@ from grafy_api.project_contracts import (
     SubmitProjectCommandResponse,
     UserProjectStateResponse,
 )
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 from ._http import expect, parse, request
 
 

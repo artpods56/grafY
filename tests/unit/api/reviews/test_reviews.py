@@ -29,7 +29,7 @@ from pydantic import SecretStr
 
 from grafy_api.shared.app_state import get_identity
 from grafy_api.bootstrap.resources import get_resources
-from grafy_api.project_contracts import (
+from grafy_api.features.projects.schemas import (
     CreateProjectRequest,
     SubmitProjectCommandRequest,
 )

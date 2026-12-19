@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from grafy_api.project_contracts import ProjectHeadResponse
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.graph_documents import (

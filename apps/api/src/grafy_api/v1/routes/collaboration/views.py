@@ -52,7 +52,7 @@ from grafy_core.domain.identity import (
 
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_dependencies import require_browser_origin
-from grafy_api.project_contracts import ProjectHeadResponse
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import (
     CLOSE_ACCESS_REVOKED,

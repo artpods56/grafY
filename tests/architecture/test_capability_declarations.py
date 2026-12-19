@@ -85,7 +85,7 @@ CHECK_CALLS = frozenset(
 # Checks that bind a capability to a workspace named in a tuple of requirements, so no
 # single-workspace route declaration can satisfy them. `copy_project` asks for
 # `view_project` on `CopyExactHeadRequest.source_workspace_id`
-# (`grafy_api/project_contracts.py:383`) and `create_project` on the path Workspace, and
+# (`grafy_api/features/projects/schemas.py`) and `create_project` on the path Workspace, and
 # `require_workspace_capability` only ever binds the path `workspace_id`.
 MULTI_WORKSPACE_CHECKS = frozenset({"_authorize_pair"})
 KNOWN_MULTI_WORKSPACE_SITES = frozenset({"CollaborationService.copy_project"})

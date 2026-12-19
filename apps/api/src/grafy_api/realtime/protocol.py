@@ -14,7 +14,7 @@ from grafy_core.domain.collaboration import ProjectCommand
 from grafy_core.domain.identity import WorkspaceCapability
 from grafy_core.domain.run_failures import FailureCode
 
-from grafy_api.project_contracts import ProjectHeadResponse
+from grafy_api.features.projects.contracts import ProjectHeadResponse
 
 
 PROTOCOL_VERSION = 1

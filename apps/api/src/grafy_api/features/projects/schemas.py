@@ -1,15 +1,17 @@
+"""Request and response models used only by Project HTTP transport."""
+
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Literal
 from uuid import UUID
 
 from grafy_core.domain.collaboration import (
     PROJECT_EXPORT_FORMAT,
     PROJECT_EXPORT_FORMAT_VERSION,
-    ProjectHead,
     CommandReceiptOutcome,
     ProjectCommand,
     ProjectCommandReceipt,
 )
+from grafy_core.domain.graph_documents import GraphDocument, GraphIdentifier
 from grafy_core.domain.identity import WorkspaceKind
 from grafy_core.domain.projects import (
     Project,
@@ -19,22 +21,10 @@ from grafy_core.domain.projects import (
     ProjectOrganization,
     UserProjectState,
 )
-from grafy_core.domain.graph_documents import GraphDocument, GraphIdentifier
 from grafy_core.kernel.project import ProjectDocument
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, field_validator, model_validator
 
-
-class ProjectApiModel(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(
-        extra="forbid",
-        allow_inf_nan=False,
-    )
+from .contracts import ProjectApiModel, ProjectHeadResponse
 
 
 class CreateProjectRequest(ProjectApiModel):
@@ -270,23 +260,6 @@ class ProjectBrowserListResponse(ProjectApiModel):
         return cls(
             projects=[ProjectBrowserItemResponse.from_item(item) for item in items]
         )
-
-
-class ProjectHeadResponse(ProjectApiModel):
-    """Collaboration metadata paired with the canonical Project document."""
-
-    project_id: UUID
-    room_epoch: UUID
-    collaboration_sequence: int
-    checkpoint_sequence: int
-    checkpoint_revision: int
-    name: str
-    updated_at: datetime
-    document: ProjectDocument
-
-    @classmethod
-    def from_head(cls, head: ProjectHead) -> "ProjectHeadResponse":
-        return cls.model_validate(head, from_attributes=True)
 
 
 class SubmitProjectCommandRequest(ProjectApiModel):
