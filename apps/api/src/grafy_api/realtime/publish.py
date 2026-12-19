@@ -24,8 +24,8 @@ from grafy_api.realtime.protocol import (
     ProjectCommandAcceptedMessage,
     RoomRehydrateMessage,
     actor_display_color,
-    bounded_display_name,
 )
+from grafy_api.shared.display_names import bounded_display_name
 from grafy_api.runs.service import RunService
 
 

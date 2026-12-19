@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.library.service import LibraryService
-from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
+from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.v1.routes.library.dependencies import library_service
 from grafy_api.v1.routes.library.views import router
 from grafy_core.artifact_contracts import TEXT_VALUE

@@ -5,7 +5,7 @@ import pytest
 from pydantic import SecretStr
 
 from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.auth.dependencies import browser_actor, workspace_actor
+from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_shared.config import AppConfig
 from grafy_testkit.identity import (
     browser_actor_override,

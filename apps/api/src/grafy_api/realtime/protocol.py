@@ -467,15 +467,6 @@ def actor_display_color(user_id: UUID) -> str:
     return ACTOR_DISPLAY_COLORS[user_id.int % len(ACTOR_DISPLAY_COLORS)]
 
 
-def bounded_display_name(display_name: str | None, email: str) -> str:
-    candidate = (display_name or "").strip()
-    if candidate == "":
-        local, separator, _domain = email.partition("@")
-        candidate = local if separator else email
-    candidate = candidate.strip() or "collaborator"
-    return candidate[:160]
-
-
 def command_receipt_outcome(
     *,
     deduplicated: bool,

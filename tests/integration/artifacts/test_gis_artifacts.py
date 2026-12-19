@@ -54,7 +54,7 @@ from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_geo_tile_service,
 )
 from grafy_api.v1.routes.artifacts.views import router as artifacts_router
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     browser_actor,
     identity_service,
     workspace_actor,

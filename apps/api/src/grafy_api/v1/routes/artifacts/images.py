@@ -10,7 +10,7 @@ from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_api.artifacts.images import IMAGE_CACHE_CONTROL, ImageRead
 from grafy_api.ports.tiler import ImageInfoResponse, ImageProxyError
 from grafy_api.v1.routes.artifacts.dependencies import ArtifactImageDependency
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
 

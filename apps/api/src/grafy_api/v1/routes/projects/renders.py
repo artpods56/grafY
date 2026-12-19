@@ -23,7 +23,10 @@ from fastapi.responses import Response
 
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.errors import MissingProjectHeadError, NotFoundError
-from grafy_core.domain.graph_documents import GraphPresentationView, GraphPresentationViewPane
+from grafy_core.domain.graph_documents import (
+    GraphPresentationView,
+    GraphPresentationViewPane,
+)
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 
@@ -43,7 +46,7 @@ from grafy_api.renders.models import (
     HeadlessRender,
     RenderError,
 )
-from grafy_api.v1.routes.auth.dependencies import require_workspace_capability_dependency
+from grafy_api.shared.auth_dependencies import require_workspace_capability_dependency
 from grafy_api.v1.routes.projects.dependencies import (
     CollaborationDependency,
     ProjectRoomHubDependency,
@@ -247,7 +250,11 @@ async def render_view(
     return _png_response(render)
 
 
-@router.get("/views/{view_id}/panes/{pane_id}/render", response_class=Response, responses=PNG_RESPONSES)
+@router.get(
+    "/views/{view_id}/panes/{pane_id}/render",
+    response_class=Response,
+    responses=PNG_RESPONSES,
+)
 async def render_pane(
     project_id: UUID,
     graph_id: str,

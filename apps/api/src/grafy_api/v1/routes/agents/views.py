@@ -45,7 +45,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 from fastapi.responses import Response
 
-from grafy_core.domain.identity import WorkspaceCapability
+from grafy_core.domain.identity import WorkspaceCapability, WorkspaceAccess
 
 from grafy_api.agents.turns import AgentTurnScope
 from grafy_api.v1.routes.agents.dependencies import (
@@ -72,7 +72,20 @@ from grafy_api.v1.routes.agents.models import (
     SetAgentKeyRequest,
     StartAgentConversationRequest,
 )
-from grafy_api.v1.routes.auth.dependencies import require_workspace_capability
+from grafy_api.shared.auth_dependencies import require_workspace_capability_dependency
+
+EditProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
+]
+StartRunAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
+]
+ViewProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT),
+]
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/projects/{project_id}",
@@ -97,7 +110,7 @@ async def start_agent_conversation(
     agent_id: str,
     payload: StartAgentConversationRequest,
     conversations: AgentConversationsDependency,
-    access: require_workspace_capability(WorkspaceCapability.START_RUN),
+    access: StartRunAccess,
 ) -> AgentConversationResponse:
     """Open a thread with one Agent that is on the canvas right now.
 
@@ -127,7 +140,7 @@ async def list_agent_conversations(
     agent_id: str,
     conversations: AgentConversationsDependency,
     collaboration: AgentCollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> AgentConversationListResponse:
     """Every thread with one Agent of this Graph, newest first — whoever started them.
 
@@ -158,7 +171,7 @@ async def list_agent_conversations(
     response_model=AgentConversationResponse,
 )
 async def get_agent_conversation(
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
     conversation: AgentConversationDependency,
 ) -> AgentConversationResponse:
     """One thread the path addresses. The scope check is the route; there is nothing to add."""
@@ -173,7 +186,7 @@ async def get_agent_conversation(
 async def list_agent_conversation_events(
     conversation: AgentConversationDependency,
     conversations: AgentConversationsDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
     after_sequence: Annotated[
         int,
         Query(
@@ -214,7 +227,7 @@ async def fork_agent_conversation(
     conversation: AgentConversationDependency,
     conversations: AgentConversationsDependency,
     payload: ForkAgentConversationRequest,
-    access: require_workspace_capability(WorkspaceCapability.START_RUN),
+    access: StartRunAccess,
 ) -> AgentConversationResponse:
     """Continue this thread from one of its events, in a new thread beside the same Agent.
 
@@ -247,7 +260,7 @@ async def send_agent_turn(
     conversation: AgentConversationDependency,
     turns: AgentTurnsDependency,
     payload: SendAgentTurnRequest,
-    access: require_workspace_capability(WorkspaceCapability.START_RUN),
+    access: StartRunAccess,
 ) -> AgentTurnResponse:
     """Ask this Agent one question, and get its turn's receipt before it has answered.
 
@@ -282,7 +295,7 @@ async def cancel_agent_turn(
     agent_id: str,
     conversation: AgentConversationDependency,
     turns: AgentTurnsDependency,
-    access: require_workspace_capability(WorkspaceCapability.START_RUN),
+    access: StartRunAccess,
     payload: CancelAgentTurnRequest | None = None,
 ) -> AgentTurnResponse:
     """Stop this thread's turn. Asking twice, or again after the answer, changes nothing.
@@ -310,7 +323,7 @@ async def cancel_agent_turn(
 async def get_active_agent_turn(
     conversation: AgentConversationDependency,
     turns: AgentTurnsDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ActiveAgentTurnResponse | None:
     """The turn running now and the text it has streamed, or nothing when the thread is idle.
 
@@ -335,7 +348,7 @@ async def get_agent_model(
     agent_id: str,
     collaboration: AgentCollaborationDependency,
     models: AgentModelsDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> AgentModelResponse:
     """Which model this Agent will dial, and whether the key that needs is in place.
 
@@ -361,7 +374,7 @@ async def set_agent_key(
     agent_id: str,
     keys: AgentKeysDependency,
     payload: SetAgentKeyRequest,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> AgentKeyResponse:
     """Give this Agent a key of its own. What comes back says only that one is there now.
 
@@ -390,7 +403,7 @@ async def clear_agent_key(
     graph_id: str,
     agent_id: str,
     keys: AgentKeysDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> Response:
     """Take the Agent's own key away, so a deployment-default Agent needs nothing of its own.
 

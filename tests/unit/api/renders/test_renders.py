@@ -116,7 +116,7 @@ from grafy_api.renders.models import (
 )
 from grafy_api.renders.service import HeadlessRenderService
 from grafy_api.runs.ports import InstanceStateSnapshot
-from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
+from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.v1.routes.projects.dependencies import (
     collaboration_service,
     project_room_hub,

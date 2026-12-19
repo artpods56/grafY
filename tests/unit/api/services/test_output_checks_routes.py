@@ -16,14 +16,14 @@ import pytest
 from fastapi import FastAPI
 
 from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     identity_service,
     identity_uow_factory,
     workspace_actor,
 )
 from grafy_api.v1.routes.projects.dependencies import output_check_service
 from grafy_api.v1.routes.projects.views import router
-from grafy_api.v1.routes.runs.dependencies import project_in_workspace
+from grafy_api.shared.project_scope import project_in_workspace
 from grafy_core.application.output_checks import OutputCheckService
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import (

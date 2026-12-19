@@ -53,7 +53,7 @@ from .dependencies import (
 )
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
 

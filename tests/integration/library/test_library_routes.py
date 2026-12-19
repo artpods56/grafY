@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from grafy_api.v1.routes.auth.dependencies import workspace_actor
+from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceCapability,

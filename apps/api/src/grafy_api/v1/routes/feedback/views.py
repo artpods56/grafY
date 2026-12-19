@@ -24,7 +24,7 @@ from grafy_core.domain.feedback import FeedbackStatus
 from grafy_core.domain.identity import ActorContext
 
 from grafy_api.feedback import MAX_SCREENSHOT_BYTES
-from grafy_api.v1.routes.auth.dependencies import browser_actor, operator_actor
+from grafy_api.shared.auth_dependencies import browser_actor, operator_actor
 
 from .dependencies import FeedbackDependency
 from .models import (

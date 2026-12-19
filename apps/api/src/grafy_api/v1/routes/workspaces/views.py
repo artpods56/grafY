@@ -20,7 +20,7 @@ from grafy_api.realtime.publish import (
     close_user_rooms_for_permission_change,
     drop_token_presence,
 )
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     AuthServiceDependency,
     IdentityServiceDependency,
     browser_actor,

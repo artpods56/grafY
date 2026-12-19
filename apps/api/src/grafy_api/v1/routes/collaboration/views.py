@@ -79,7 +79,7 @@ from grafy_api.realtime.publish import actor_presentation_for
 from grafy_api.realtime.run_events import instance_state_entry, run_summary
 from grafy_api.runs.ports import RunRejectedError
 from grafy_api.runs.service import RunService
-from grafy_api.v1.routes.auth.dependencies import browser_actor
+from grafy_api.shared.auth_dependencies import browser_actor
 from grafy_api.auth import SESSION_COOKIE
 from grafy_api.v1.routes.collaboration.dependencies import (
     AuthServiceWsDependency,
@@ -380,7 +380,7 @@ async def _active_runs(
         project_id=project_id,
         active_only=True,
     )
-    summaries = []
+    summaries: list[ActiveRunSummary] = []
     for run in listed:
         summaries.append(await run_summary(run, uow_factory))
     return tuple(summaries)

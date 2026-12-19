@@ -10,7 +10,7 @@ from grafy_api.catalog_packs import PACKS, TASKS, CatalogPolicy, TaskLink
 from grafy_api.main import create_app
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.auth.dependencies import workspace_actor
+from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
     ActorContext,

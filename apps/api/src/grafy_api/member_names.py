@@ -13,7 +13,7 @@ from uuid import UUID
 
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
-from grafy_api.realtime.protocol import bounded_display_name
+from grafy_api.shared.display_names import bounded_display_name
 
 
 async def member_display_names(

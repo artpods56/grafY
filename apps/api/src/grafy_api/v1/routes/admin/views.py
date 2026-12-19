@@ -17,7 +17,7 @@ from grafy_api.v1.routes.admin.models import (
     AdminOperatorStatusResponse,
     AdminUserResponse,
 )
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     IdentityServiceDependency,
     browser_actor,
 )

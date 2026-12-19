@@ -22,7 +22,7 @@ from grafy_api.realtime.view_sessions import (
     ViewSessionResponse,
 )
 from grafy_api.v1.routes.artifacts.dependencies import ArtifactContentDependency
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
 )

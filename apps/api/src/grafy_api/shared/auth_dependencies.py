@@ -5,7 +5,7 @@ through the standard ``Depends()`` graph, mirroring the workbench plane's
 per-service resolvers.  Registering an override for any of the resolver
 functions (``identity_service``, ``auth_service``, ``identity_uow_factory``)
 replaces that service across every route that consumes it, including
-``require_workspace_capability``.
+``require_workspace_capability_dependency``.
 """
 
 from collections.abc import Callable
@@ -224,12 +224,6 @@ def require_workspace_capability_dependency(capability: WorkspaceCapability):
     return Depends(dependency)
 
 
-def require_workspace_capability(capability: WorkspaceCapability):
-    return Annotated[
-        WorkspaceAccess, require_workspace_capability_dependency(capability)
-    ]
-
-
 __all__ = [
     "AuthServiceDependency",
     "IdentityServiceDependency",
@@ -240,7 +234,7 @@ __all__ = [
     "identity_uow_factory",
     "listing_principal",
     "operator_actor",
-    "require_workspace_capability",
+    "require_workspace_capability_dependency",
     "session_cookie_scheme",
     "workspace_actor",
     "workspace_pat_scheme",

@@ -32,7 +32,7 @@ from grafy_api.project_contracts import (
     CreateProjectRequest,
     SubmitProjectCommandRequest,
 )
-from grafy_api.v1.routes.auth.dependencies import workspace_actor
+from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.reviews.models import ProposalEvidence
 from grafy_api.reviews.service import view_version
 from grafy_api.bootstrap.workbench import build_workbench_components

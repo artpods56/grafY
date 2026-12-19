@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from grafy_api.artifacts.lineage import ArtifactLineageService
 from grafy_api.v1.routes.artifacts.dependencies import artifact_lineage_service
 from grafy_api.v1.routes.artifacts.views import router as artifacts_router
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     browser_actor,
     identity_service,
     workspace_actor,
@@ -207,9 +207,7 @@ async def _record_lineage_metadata(
         byte_size=len(content),
         sha256=digest,
         output_kind=document.output_kind,
-        source_artifact_ids=[
-            str(source.artifact_id) for source in document.sources
-        ],
+        source_artifact_ids=[str(source.artifact_id) for source in document.sources],
     )
     return cast(JsonObject, descriptor.model_dump(mode="json"))
 
@@ -338,9 +336,7 @@ async def _seed(
             JsonObject,
             {
                 "provenance": {
-                    "decisions": [
-                        _provenance_entry(RESOLVED_ID, "table.resolved")
-                    ],
+                    "decisions": [_provenance_entry(RESOLVED_ID, "table.resolved")],
                 },
                 "record_lineage": features_lineage,
             },
@@ -645,9 +641,7 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
     assert response.status_code == 200
     body = response.json()
     assert body["artifact_id"] == str(seeded.matched.id)
-    related = {
-        entry["artifact_id"]: entry for entry in body["related"]
-    }
+    related = {entry["artifact_id"]: entry for entry in body["related"]}
     assert str(seeded.island.id) not in related
 
     assert related[str(seeded.register.id)] == {
@@ -718,9 +712,7 @@ def test_map_document_is_downstream_of_its_own_feature_collection(
         },
     )
     assert response.status_code == 200
-    related = {
-        entry["artifact_id"]: entry for entry in response.json()["related"]
-    }
+    related = {entry["artifact_id"]: entry for entry in response.json()["related"]}
     # The core ranks a container through its layer sources; the winning
     # endpoint is the feature collection itself, so the route to it is zero
     # hops long and carries record lineage.
@@ -868,9 +860,7 @@ def test_legacy_artifact_reports_artifact_only_lineage(
         },
     )
     assert related.status_code == 200
-    related_by_id = {
-        entry["artifact_id"]: entry for entry in related.json()["related"]
-    }
+    related_by_id = {entry["artifact_id"]: entry for entry in related.json()["related"]}
     legacy_entry = related_by_id[str(seeded.legacy.id)]
     assert legacy_entry["relationship"] == "downstream"
     assert legacy_entry["hops"] == 1

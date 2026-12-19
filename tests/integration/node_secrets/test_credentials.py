@@ -13,7 +13,7 @@ from grafy_api.credentials import CredentialRateLimitError, CredentialService
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.bootstrap import application
 from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.auth.dependencies import browser_actor, workspace_actor
+from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.v1.routes.credentials.dependencies import credential_service
 from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service
 from grafy_core.application.project_creation import MAIN_GRAPH_ID

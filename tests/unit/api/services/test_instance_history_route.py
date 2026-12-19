@@ -19,12 +19,13 @@ from fastapi import FastAPI
 
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.runs.ports import InstanceStateSnapshot, RunRejectedError
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     identity_service,
     identity_uow_factory,
     workspace_actor,
 )
-from grafy_api.v1.routes.runs.dependencies import project_in_workspace, run_service
+from grafy_api.shared.project_scope import project_in_workspace
+from grafy_api.v1.routes.runs.dependencies import run_service
 from grafy_api.v1.routes.runs.views import router
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.errors import NotFoundError

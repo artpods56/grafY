@@ -5,7 +5,7 @@ credential is still whole. `workspace_actor` hands a route either an `ActorConte
 (browser session, where the role *is* the permission) or a `WorkspacePatPrincipal` whose
 `capabilities` are the token's granted scopes, and `require_workspace_capability`
 intersects the two
-(`apps/api/src/grafy_api/v1/routes/auth/dependencies.py:153`). Below the route the token
+(`apps/api/src/grafy_api/shared/auth_dependencies.py`). Below the route the token
 disappears: `authorize_workspace` rebuilds a `WorkspaceAccess` from the stored membership
 alone (`libs/core/src/grafy_core/application/identity.py:43`), so a service-layer
 `access.require(capability)` re-checks the role against the role and never consults a

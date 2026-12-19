@@ -21,8 +21,9 @@ from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_content_service,
     artifact_authoring_service,
 )
-from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
-from grafy_api.v1.routes.runs.dependencies import project_in_workspace, run_service
+from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
+from grafy_api.shared.project_scope import project_in_workspace
+from grafy_api.v1.routes.runs.dependencies import run_service
 from grafy_api.v1.routes.runs.views import router
 from grafy_core.domain.identity import (
     ActorContext,

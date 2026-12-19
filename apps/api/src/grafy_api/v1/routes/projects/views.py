@@ -9,7 +9,7 @@ Four rules hold on every route here:
 * **Tenancy first.** The Project is always read under the workspace in the path, so a
   Project of another Workspace is a 404 and never a 403 with a hint that it exists.
 * **Effective permission is role ∩ PAT scope ∩ capability.** A route asks for it through
-  :func:`require_workspace_capability`, the only place the intersection is computed; a
+  :func:`require_workspace_capability_dependency`, the only place the intersection is computed; a
   route that declares one capability less than its service requires answers for a
   narrower token than it serves.
 * **A batch is the unit of acceptance.** ``POST /commands`` answers for the whole
@@ -20,7 +20,7 @@ Four rules hold on every route here:
   neither outcome is renegotiated once the write committed.
 """
 
-from typing import Annotated, cast
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
@@ -95,17 +95,42 @@ from grafy_api.realtime.publish import (
     publish_epoch_reset,
     rederive_instances,
 )
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     browser_actor,
-    require_workspace_capability,
+    require_workspace_capability_dependency,
 )
 from grafy_api.v1.routes.projects.dependencies import (
     CollaborationDependency,
     OutputCheckDependency,
     ProjectDependency,
 )
-from grafy_api.v1.routes.runs.dependencies import ProjectScopeDependency
+from grafy_api.shared.project_scope import ProjectScopeDependency
+
+CheckpointProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.CHECKPOINT_PROJECT),
+]
+CreateProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.CREATE_PROJECT),
+]
+DeleteProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.DELETE_PROJECT),
+]
+EditProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
+]
+ViewProjectAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT),
+]
+ViewRunsAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+]
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/projects", tags=["projects"])
 browser_router = APIRouter(prefix="/me/projects", tags=["project browser"])
@@ -128,7 +153,7 @@ async def list_accessible_projects(
 @folder_router.get("", response_model=ProjectFolderListResponse)
 async def list_project_folders(
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ProjectFolderListResponse:
     folders = await service.list_folders(
         actor=access.actor,
@@ -145,7 +170,7 @@ async def list_project_folders(
 async def create_project_folder(
     request: ProjectFolderWriteRequest,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> ProjectFolderResponse:
     try:
         folder = await service.create_folder(
@@ -163,7 +188,7 @@ async def rename_project_folder(
     folder_id: UUID,
     request: ProjectFolderWriteRequest,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> ProjectFolderResponse:
     try:
         folder = await service.rename_folder(
@@ -181,7 +206,7 @@ async def rename_project_folder(
 async def delete_project_folder(
     folder_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> Response:
     await service.delete_folder(
         actor=access.actor,
@@ -194,7 +219,7 @@ async def delete_project_folder(
 @router.get("", response_model=ProjectListResponse)
 async def list_projects(
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ProjectListResponse:
     items = await service.list_accessible(
         actor=access.actor,
@@ -216,10 +241,8 @@ async def list_projects(
 async def create_project(
     request: CreateProjectRequest,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.CREATE_PROJECT),
-    checkpoint_access: require_workspace_capability(
-        WorkspaceCapability.CHECKPOINT_PROJECT
-    ),
+    access: CreateProjectAccess,
+    checkpoint_access: CheckpointProjectAccess,
 ) -> ProjectResponse:
     try:
         creation = await collaboration.create_project(
@@ -257,11 +280,9 @@ async def create_project(
 async def copy_exact_head(
     request: CopyExactHeadRequest,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.CREATE_PROJECT),
-    checkpoint_access: require_workspace_capability(
-        WorkspaceCapability.CHECKPOINT_PROJECT
-    ),
-    view_access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: CreateProjectAccess,
+    checkpoint_access: CheckpointProjectAccess,
+    view_access: ViewProjectAccess,
 ) -> ProjectResponse:
     try:
         copy = await collaboration.copy_project(
@@ -442,10 +463,8 @@ async def import_project(
     request: ImportProjectRequest,
     http_request: Request,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.CREATE_PROJECT),
-    checkpoint_access: require_workspace_capability(
-        WorkspaceCapability.CHECKPOINT_PROJECT
-    ),
+    access: CreateProjectAccess,
+    checkpoint_access: CheckpointProjectAccess,
 ) -> ImportProjectResponse:
     del checkpoint_access
     _, sanitization = sanitize_project_for_portable_transfer(request.document)
@@ -484,7 +503,7 @@ async def export_project(
     project_id: UUID,
     collaboration: CollaborationDependency,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
     revision: Annotated[int | None, Query(ge=1)] = None,
 ) -> ProjectExportResponse:
     try:
@@ -516,7 +535,7 @@ async def export_project(
 async def get_project(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ProjectResponse:
     try:
         project = await service.get(
@@ -533,7 +552,7 @@ async def delete_project(
     project_id: UUID,
     http_request: Request,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.DELETE_PROJECT),
+    access: DeleteProjectAccess,
     expected_room_epoch: Annotated[UUID | None, Query()] = None,
     expected_sequence: Annotated[int | None, Query(ge=0)] = None,
 ) -> Response:
@@ -545,11 +564,10 @@ async def delete_project(
                 "for collaboration-aware delete"
             ),
         )
-    authorized = cast(WorkspaceAccess, access)
-    workspace_id = authorized.workspace_id
+    workspace_id = access.workspace_id
     try:
         await collaboration.delete_project(
-            actor=authorized.actor,
+            actor=access.actor,
             workspace_id=workspace_id,
             project_id=project_id,
             expected_room_epoch=expected_room_epoch,
@@ -576,7 +594,7 @@ async def delete_project(
 async def get_project_head(
     project_id: UUID,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ProjectHeadResponse:
     try:
         head = await collaboration.get_head(
@@ -599,7 +617,7 @@ async def submit_project_commands(
     http_request: Request,
     collaboration: CollaborationDependency,
     uow_factory: IdentityUnitOfWorkFactoryDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> SubmitProjectCommandResponse:
     try:
         submission = await collaboration.submit_commands(
@@ -663,7 +681,7 @@ async def checkpoint_project(
     request: CheckpointProjectRequest,
     http_request: Request,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.CHECKPOINT_PROJECT),
+    access: CheckpointProjectAccess,
 ) -> CheckpointProjectResponse:
     try:
         outcome = await collaboration.checkpoint(
@@ -697,7 +715,7 @@ async def checkpoint_project(
 async def list_project_checkpoints(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ProjectCheckpointListResponse:
     try:
         checkpoints = await service.list_checkpoints(
@@ -717,7 +735,7 @@ async def get_project_checkpoint(
     project_id: UUID,
     revision: Annotated[int, Path(ge=1)],
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> ProjectCheckpointResponse:
     try:
         checkpoint = await service.get_checkpoint(
@@ -745,10 +763,8 @@ async def restore_project_checkpoint(
     request: CheckpointProjectRequest,
     http_request: Request,
     collaboration: CollaborationDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
-    checkpoint_access: require_workspace_capability(
-        WorkspaceCapability.CHECKPOINT_PROJECT
-    ),
+    access: EditProjectAccess,
+    checkpoint_access: CheckpointProjectAccess,
 ) -> CheckpointProjectResponse:
     """Bring a retained checkpoint back as the current state.
 
@@ -796,7 +812,7 @@ async def assign_project_folder(
     project_id: UUID,
     request: AssignProjectFolderRequest,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> ProjectOrganizationResponse:
     organization = await service.assign_folder(
         actor=access.actor,
@@ -811,7 +827,7 @@ async def assign_project_folder(
 async def archive_project(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> ProjectOrganizationResponse:
     organization = await service.archive(
         actor=access.actor,
@@ -825,7 +841,7 @@ async def archive_project(
 async def restore_project(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> ProjectOrganizationResponse:
     organization = await service.restore(
         actor=access.actor,
@@ -839,7 +855,7 @@ async def restore_project(
 async def star_project(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> UserProjectStateResponse:
     state = await service.set_starred(
         actor=access.actor,
@@ -854,7 +870,7 @@ async def star_project(
 async def unstar_project(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> UserProjectStateResponse:
     state = await service.set_starred(
         actor=access.actor,
@@ -869,7 +885,7 @@ async def unstar_project(
 async def record_project_open(
     project_id: UUID,
     service: ProjectDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    access: ViewProjectAccess,
 ) -> UserProjectStateResponse:
     state = await service.record_open(
         actor=access.actor,
@@ -885,8 +901,8 @@ async def list_output_checks(
     project: ProjectScopeDependency,
     service: OutputCheckDependency,
     uow_factory: IdentityUnitOfWorkFactoryDependency,
-    project_access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
-    runs_access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
+    project_access: ViewProjectAccess,
+    runs_access: ViewRunsAccess,
     graph_id: Annotated[str, Query(min_length=1, max_length=255)],
     node_id: Annotated[str, Query(min_length=1, max_length=255)],
     port: Annotated[str, Query(min_length=1, max_length=255)],
@@ -948,7 +964,7 @@ async def put_output_checks(
     body: PutOutputChecksRequest,
     project: ProjectScopeDependency,
     service: OutputCheckDependency,
-    access: require_workspace_capability(WorkspaceCapability.EDIT_PROJECT),
+    access: EditProjectAccess,
 ) -> Response:
     """Mark items of one output as checked; ``seen_artifact_id: null`` unmarks one.
 

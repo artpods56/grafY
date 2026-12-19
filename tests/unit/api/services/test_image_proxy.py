@@ -17,7 +17,7 @@ from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.adapters.tiler import IMAGE_RESPONSE_MAX_BYTES, HttpTiler
 from grafy_api.v1.routes.artifacts.dependencies import artifact_image_service
 from grafy_api.v1.routes.artifacts.images import router
-from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
+from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.errors import CapabilityDeniedError
 from grafy_core.domain.identity import (

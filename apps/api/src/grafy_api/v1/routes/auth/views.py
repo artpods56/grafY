@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from grafy_core.domain.identity import ActorContext
 
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     AuthServiceDependency,
     IdentityUnitOfWorkFactoryDependency,
     browser_actor,

@@ -46,15 +46,15 @@ from grafy_api.v1.routes.artifacts.dependencies import (
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
 )
-from grafy_api.v1.routes.auth.dependencies import (
+from grafy_api.shared.auth_dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability_dependency,
 )
 from grafy_api.v1.routes.runs.dependencies import (
     NodePreviewHubDependency,
-    ProjectScopeDependency,
     RunServiceDependency,
 )
+from grafy_api.shared.project_scope import ProjectScopeDependency
 from grafy_api.v1.routes.runs.models import (
     CallGraphToolRequest,
     CallNodeToolArgument,
