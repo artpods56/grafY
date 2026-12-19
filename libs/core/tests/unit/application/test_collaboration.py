@@ -18,11 +18,11 @@ from grafy_testkit.fakes.projects import (
 )
 
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
-from grafy_core.application.collaboration import (
+from grafy_core.application.collaboration.outcomes import (
     CheckpointOutcome,
-    CollaborationService,
     CommandSubmission,
 )
+from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
     AddNodeCommand,

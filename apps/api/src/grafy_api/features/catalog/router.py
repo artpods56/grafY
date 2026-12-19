@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
 
-from grafy_core.application.identity import authorize_workspace
+from grafy_core.application.identity.authorization import authorize_workspace
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.features.catalog.snapshot import CatalogSnapshot

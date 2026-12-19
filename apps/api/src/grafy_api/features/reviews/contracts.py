@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Protocol, Self
 from uuid import UUID
 
-from grafy_core.application.collaboration import CommandSubmission
+from grafy_core.application.collaboration.outcomes import CommandSubmission
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.collaboration import InGraphCommand
 from grafy_core.ports.artifacts import UnitOfWorkPort

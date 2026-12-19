@@ -43,7 +43,8 @@ from grafy_api.realtime.sessions import (
     ProjectRoomSession,
 )
 from grafy_api.shared.settings import Settings
-from grafy_core.application.collaboration import CheckpointOutcome, CollaborationService
+from grafy_core.application.collaboration.outcomes import CheckpointOutcome
+from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.collaboration import (
     InGraphCommand,
     ProjectHead,

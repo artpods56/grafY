@@ -8,7 +8,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
-from grafy_core.application.collaboration import CollaborationService, CommandSubmission
+from grafy_core.application.collaboration import CollaborationService
+from grafy_core.application.collaboration.outcomes import CommandSubmission
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.domain.collaboration import (
     AddOriginCommand,

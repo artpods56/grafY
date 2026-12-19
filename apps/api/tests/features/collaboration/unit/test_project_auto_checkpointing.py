@@ -6,7 +6,8 @@ from uuid import uuid4
 
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_core.application.collaboration import CheckpointOutcome, CollaborationService
+from grafy_core.application.collaboration.outcomes import CheckpointOutcome
+from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.collaboration import ProjectHead, empty_project_document
 from grafy_shared.config import RealtimeConfig
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from uuid import UUID
 
-from grafy_core.application.collaboration import RegisterArtifact
+from grafy_core.application.collaboration.outcomes import RegisterArtifact
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.identity import ActorContext
 from grafy_core.ports.artifacts import UnitOfWorkPort

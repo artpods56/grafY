@@ -7,7 +7,7 @@ credential is still whole. `workspace_actor` hands a route either an `ActorConte
 intersects the two
 (`apps/api/src/grafy_api/shared/auth_dependencies.py`). Below the route the token
 disappears: `authorize_workspace` rebuilds a `WorkspaceAccess` from the stored membership
-alone (`libs/core/src/grafy_core/application/identity.py:43`), so a service-layer
+alone (`libs/core/src/grafy_core/application/identity/authorization.py`), so a service-layer
 `access.require(capability)` re-checks the role against the role and never consults a
 scope. A service capability is therefore a promise the route must keep, not an enforcement
 point: ask for less at the route than the service asks for and the narrower check wins.
@@ -51,8 +51,9 @@ What the model covers, and what it admits it cannot see:
   services ask; a route that resolves its actor through `browser_actor` or
   `websocket_browser_actor` has no scope to intersect, so the role check already is the
   effective permission and demanding a second declaration would be noise.
-* Requirements reached only through service-to-service delegation are not followed, nor
-  are inherited methods, arbitrary return values from factories, or service calls inside the
+* The same traversal follows service facades into constructed collaborators and
+  application helpers. It cannot see inherited methods, arbitrary factory results or
+  service calls inside the
   Project room's frame handlers (`features/collaboration/commands.py`), which dispatch on
   frame type from a session the room opened as a browser. All are named here so nobody
   reads the green suite as proof about them.
@@ -89,8 +90,8 @@ CHECK_CALLS = frozenset(
 # `view_project` on `CopyExactHeadRequest.source_workspace_id`
 # (`grafy_api/features/projects/schemas.py`) and `create_project` on the path Workspace, and
 # `require_workspace_capability` only ever binds the path `workspace_id`.
-MULTI_WORKSPACE_CHECKS = frozenset({"_authorize_pair"})
-KNOWN_MULTI_WORKSPACE_SITES = frozenset({"CollaborationService.copy_project"})
+MULTI_WORKSPACE_CHECKS = frozenset({"_authorize_pair", "authorize_pair"})
+KNOWN_MULTI_WORKSPACE_SITES = frozenset({"ProjectRooms.copy"})
 ROUTE_DECORATORS = frozenset(
     {"get", "post", "put", "delete", "patch", "websocket", "api_route"}
 )
@@ -100,6 +101,12 @@ BROWSER_ACTOR_DEPENDENCIES = frozenset({"browser_actor", "websocket_browser_acto
 # Every route with one of these names must resolve. A new handler or dependency
 # shape must not silently break the link to the underlying authorization.
 ANCHOR_EDGES = {
+    "archive_project": {"ProjectService.archive"},
+    "create_project_folder": {"ProjectService.create_folder"},
+    "star_project": {"ProjectService.set_starred"},
+    "change_member_role": {"IdentityService.change_member_role"},
+    "create_workspace_invitation": {"IdentityService.create_workspace_invitation"},
+    "revoke_personal_access_token": {"IdentityService.revoke_personal_access_token"},
     "list_review_decisions": {"CollaborationService.get_head"},
     "submit_review_decisions": {
         "CollaborationService.get_head",
@@ -269,14 +276,14 @@ def _parse_module(name: str, path: Path, is_package: bool) -> Module:
     return module
 
 
-def _modules(root: Path) -> dict[str, Module]:
+def _modules(root: Path, prefix: str = "") -> dict[str, Module]:
     modules: dict[str, Module] = {}
     for path in sorted(root.rglob("*.py")):
         parts = path.relative_to(root).with_suffix("").parts
         is_package = parts[-1] == "__init__"
         if is_package:
             parts = parts[:-1]
-        name = ".".join(parts)
+        name = prefix + ".".join(parts)
         modules[name] = _parse_module(name, path, is_package)
     return modules
 
@@ -366,12 +373,17 @@ def _application_classes(application_root: Path) -> list[tuple[ast.ClassDef, Pat
 def _service_requirements(application_root: Path) -> dict[str, set[str]]:
     """`Class.method` to the capabilities that method asks the caller to hold."""
 
+    index = SourceIndex(application_root, set(), prefix="grafy_core.application.")
     requirements: dict[str, set[str]] = {}
-    for module_class, _ in _application_classes(application_root):
-        for method in _methods(module_class).values():
-            capabilities = _checked_capabilities(method)
-            if capabilities:
-                requirements[f"{module_class.name}.{method.name}"] = capabilities
+    for module in index.modules.values():
+        for name, cls in module.classes.items():
+            owner = Symbol("class", module, name, cls)
+            attributes = frozenset(index.attribute_types(owner).items())
+            for method in _methods(cls).values():
+                entry = _Visit(module, method, owner, frozenset(), attributes)
+                checks = _Reach(index, entry).checks
+                if checks:
+                    requirements[f"{name}.{method.name}"] = checks
     return requirements
 
 
@@ -422,9 +434,12 @@ def _base_type(node: ast.expr) -> ast.expr:
 class SourceIndex:
     """The API source as modules, with imports and module-level aliases resolvable."""
 
-    def __init__(self, api_root: Path, service_classes: set[str]) -> None:
+    def __init__(
+        self, api_root: Path, service_classes: set[str], *, prefix: str = ""
+    ) -> None:
         self.api_root = api_root
-        self.modules = _modules(api_root)
+        self.modules = _modules(api_root, prefix)
+        self.application = bool(prefix)
         self.service_classes = service_classes
         self._attribute_types: dict[int, dict[str, Type]] = {}
 
@@ -682,13 +697,11 @@ def _class_method(owner: Symbol, name: str) -> FunctionNode | None:
 class _Reach:
     """Core calls and feature role checks reachable from a route."""
 
-    def __init__(self, index: SourceIndex, route: Route) -> None:
+    def __init__(self, index: SourceIndex, entry: _Visit) -> None:
         self.index = index
         self.calls: set[str] = set()
-        self.feature_checks: set[str] = set()
-        self._pending = [
-            _Visit(route.module, route.function, None, frozenset(), frozenset())
-        ]
+        self.checks: set[str] = set()
+        self._pending = [entry]
         self._visited: set[
             tuple[int, frozenset[tuple[str, Type]], frozenset[tuple[str, Type]]]
         ] = set()
@@ -700,10 +713,12 @@ class _Reach:
         if key in self._visited:
             return
         self._visited.add(key)
-        if _is_under(visit.module, self.index.api_root / FEATURES):
+        if self.index.application or _is_under(
+            visit.module, self.index.api_root / FEATURES
+        ):
             # A role check imposes a requirement. Only a route dependency
             # can establish the corresponding token scope.
-            self.feature_checks.update(_checked_capabilities(visit.function))
+            self.checks.update(_checked_capabilities(visit.function))
         local = self.index.parameter_types(visit.module, visit.function)
         local |= dict(visit.bound)
         attributes = dict(visit.attributes)
@@ -1087,14 +1102,14 @@ def _analyse(api_root: Path, application_root: Path) -> Report:
     routers = Routers(index)
 
     for route in _scan(index, routers, report):
-        reach = _Reach(index, route)
+        reach = _Reach(
+            index, _Visit(route.module, route.function, None, frozenset(), frozenset())
+        )
         calls = reach.calls
         wanted = {call: requirements[call] for call in calls if requirements.get(call)}
         report.edges.setdefault(route.function.name, []).append(set(wanted))
-        report.feature_checks.setdefault(route.function.name, []).append(
-            reach.feature_checks
-        )
-        if not wanted and not reach.feature_checks:
+        report.feature_checks.setdefault(route.function.name, []).append(reach.checks)
+        if not wanted and not reach.checks:
             continue
         admission = _admission(index, routers, route)
         declared = admission.capabilities
@@ -1108,7 +1123,7 @@ def _analyse(api_root: Path, application_root: Path) -> Report:
         if not admission.admits_token:
             continue
         required = {capability for caps in wanted.values() for capability in caps}
-        required.update(reach.feature_checks)
+        required.update(reach.checks)
         if not required <= declared:
             report.mismatches.append(
                 f"{route.label} calls a service that authorizes "
@@ -1782,3 +1797,34 @@ def test_an_anchor_that_stops_resolving_is_reported(tmp_path: Path) -> None:
     assert _anchor_failures(report.edges, {"missing_route": set()}) == [
         "no route named missing_route was read"
     ]
+
+
+def test_service_facade_follows_constructed_handlers_and_imported_checks(
+    tmp_path: Path,
+) -> None:
+    report = _report(
+        tmp_path,
+        {
+            "application/projects.py": """
+            from grafy_core.application.queries import Queries
+
+            class ProjectService:
+                def __init__(self):
+                    self._queries = Queries()
+
+                async def read(self, access):
+                    return await self._queries.load(access)
+        """,
+            "application/queries.py": """
+            def check(access):
+                access.require(WorkspaceCapability.EDIT_PROJECT)
+
+            class Queries:
+                async def load(self, access):
+                    check(access)
+        """,
+        },
+    )
+    assert report.edges["legacy_read"] == [{"ProjectService.read"}]
+    assert len(report.mismatches) == 1
+    assert "EDIT_PROJECT" in report.mismatches[0]
