@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   createInvitation: vi.fn(),
   cancelInvitation: vi.fn(),
   changeRole: vi.fn(),
+  setReviewAccess: vi.fn(),
   removeMember: vi.fn(),
   mutateMembers: vi.fn(),
   mutateInvitations: vi.fn(),
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
         active: true,
       },
       role: "viewer",
+      can_submit_decisions: false,
       authorization_version: 1,
       revoked_at: null,
     },
@@ -50,6 +52,7 @@ vi.mock("@/lib/api", () => ({
   createWorkspaceInvitation: mocks.createInvitation,
   cancelWorkspaceInvitation: mocks.cancelInvitation,
   changeWorkspaceMemberRole: mocks.changeRole,
+  setViewerReviewAccess: mocks.setReviewAccess,
   removeWorkspaceMember: mocks.removeMember,
 }));
 
@@ -120,12 +123,15 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  mocks.members[0]!.role = "viewer";
+  mocks.members[0]!.can_submit_decisions = false;
   mocks.resolveCandidate.mockResolvedValue({
     recipient: { display_name: "Invitee", email: "invitee@example.com" },
   });
   mocks.createInvitation.mockResolvedValue(undefined);
   mocks.cancelInvitation.mockResolvedValue(undefined);
   mocks.changeRole.mockResolvedValue(undefined);
+  mocks.setReviewAccess.mockResolvedValue(undefined);
   mocks.removeMember.mockResolvedValue(undefined);
   mocks.mutateMembers.mockResolvedValue(mocks.members);
   mocks.mutateInvitations.mockResolvedValue([]);
@@ -211,6 +217,49 @@ describe("WorkspaceMembersSection invitation behavior", () => {
         .join(" "),
     ).toContain("Can view graphs, artifacts, history, and shared activity.");
 
+    await act(async () => root.unmount());
+  });
+
+  it.each([
+    { enabled: false, action: "Grant", detail: "cannot edit or run graphs" },
+    { enabled: true, action: "Revoke", detail: "Saved decisions will stay" },
+  ])(
+    "confirms $action review access for a viewer",
+    async ({ enabled, action, detail }) => {
+      mocks.members[0]!.can_submit_decisions = enabled;
+      const { container, root } = renderDialog();
+      await act(async () => root.render(<WorkspaceMembersSection />));
+      const toggle = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="${action} review access for Second User"]`,
+      );
+      expect(toggle).toBeInstanceOf(HTMLButtonElement);
+      await act(async () => toggle?.click());
+      const dialog = container.querySelector('[role="alertdialog"]');
+      expect(dialog?.textContent).toContain(detail);
+      expect(mocks.setReviewAccess).not.toHaveBeenCalled();
+      const confirm = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Confirm change",
+      );
+      await act(async () => confirm?.click());
+      expect(mocks.setReviewAccess).toHaveBeenCalledWith(
+        "workspace-1",
+        "user-2",
+        !enabled,
+      );
+      expect(mocks.changeRole).not.toHaveBeenCalled();
+      expect(mocks.mutateMembers).toHaveBeenCalledOnce();
+      expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+      await act(async () => root.unmount());
+    },
+  );
+
+  it("only offers explicit review grants to viewers", async () => {
+    mocks.members[0]!.role = "editor";
+    const { container, root } = renderDialog();
+    await act(async () => root.render(<WorkspaceMembersSection />));
+    expect(
+      container.querySelector('button[aria-label*="review access"]'),
+    ).toBeNull();
     await act(async () => root.unmount());
   });
 

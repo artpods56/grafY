@@ -101,6 +101,8 @@ const api = vi.hoisted(() => ({
   getArtifactTablePage: vi.fn(),
   queryArtifactTablePage: vi.fn(),
   createArtifact: vi.fn(),
+  submitReviewDecisions:
+    vi.fn<typeof import("@/lib/api").submitReviewDecisions>(),
   callNodeTool: vi.fn(),
   callGraphTool: vi.fn(),
 }));
@@ -114,6 +116,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getArtifactTablePage: api.getArtifactTablePage,
     queryArtifactTablePage: api.queryArtifactTablePage,
     createArtifact: api.createArtifact,
+    submitReviewDecisions: api.submitReviewDecisions,
     callNodeTool: api.callNodeTool,
     callGraphTool: api.callGraphTool,
   };
@@ -257,6 +260,7 @@ interface MountOptions {
   } | null;
   readonly onReopenInspection?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onReopenInspection"];
   readonly canEdit?: boolean;
+  readonly submitDecisions?: boolean;
   readonly liveGraph?: PaneLiveToolGraph;
   readonly companionMapSource?: import("./stage-types").PaneSource | null;
   readonly hasOpenMapPane?: boolean;
@@ -320,6 +324,9 @@ function mount(options: MountOptions = {}) {
           stageView={merged.stageView ?? queueView()}
           compact={false}
           workspaceId="ws"
+          projectId="project"
+          graphId="graph"
+          submitDecisions={merged.submitDecisions}
           nodeId="step-1"
           nodeTitle="Review seats"
           nodeConfig={merged.nodeConfig ?? CONFIG}
@@ -467,6 +474,112 @@ afterEach(() => {
 });
 
 describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
+  it("submits through the review endpoint in Use without mounting a saved lookup or running a graph", async () => {
+    mockLookup();
+    const onProvisionPlaceLookupGraph = vi.fn();
+    const { container, onBack, commitCommands, onSaved, onSetPaneColumns } =
+      mount({
+        submitDecisions: true,
+        canAutoUpdateDownstream: true,
+        stageView: pinnedView(),
+        paneData: pinnedPaneData(),
+        liveGraph,
+        companionMapSource: { kind: "card", cardId: "map" },
+        placeLookup: { canEditProject: true, onProvisionPlaceLookupGraph },
+      });
+    await settle(() => tableRows(container).length === 2);
+    expect(
+      container.querySelector(
+        "[data-decision-open-map], [data-place-lookup-trigger], [data-live-tool-status], [role=separator][aria-valuenow]",
+      ),
+    ).toBeNull();
+    await press(window, { key: "Escape" });
+    expect(onBack).not.toHaveBeenCalled();
+    const based = computeRowSnapshotHash([rowA]);
+    api.submitReviewDecisions.mockResolvedValueOnce({
+      decisions_artifact_id: "accepted",
+      content_hash: "server",
+      decisions: [
+        {
+          record_key: "a",
+          decision_status: "approved",
+          based_on_hash: based,
+          decided_at: "2026-12-10T00:00:00Z",
+          decided_by: "Viktoria",
+          needs_review: false,
+        },
+      ],
+    });
+    await press(window, { key: "a" });
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save");
+    await click(container, "Save 1 unsaved decision");
+    await settle(
+      () => container.querySelector("[data-decision-save]") === null,
+    );
+    expect(api.submitReviewDecisions).toHaveBeenCalledWith(
+      "ws",
+      "project",
+      "graph",
+      "step-1",
+      expect.objectContaining({
+        changes: [
+          expect.objectContaining({ record_key: "a", based_on_hash: based }),
+        ],
+      }),
+    );
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    expect(api.callGraphTool).not.toHaveBeenCalled();
+    expect(api.callNodeTool).not.toHaveBeenCalled();
+    expect(commitCommands).not.toHaveBeenCalled();
+    expect(onProvisionPlaceLookupGraph).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onSetPaneColumns).not.toHaveBeenCalled();
+  });
+
+  it("keeps a viewer's navigation but removes decision controls and keyboard mutations in Use", async () => {
+    mockArtifacts();
+    const { container, commitCommands } = mount({
+      submitDecisions: true,
+      canEdit: false,
+    });
+    await settle(() => tableRows(container).length === 2);
+    expect(text(container)).toContain("View only");
+    expect(
+      container.querySelector(
+        "[data-decision-approve], [data-decision-reject], [data-decision-note-trigger]",
+      ),
+    ).toBeNull();
+    await press(window, { key: "j" });
+    expect(positionLabel(container)).toBe("2 / 2");
+    for (const key of ["x", "a", "r", "p"]) await press(window, { key });
+    await press(window, { key: "s", metaKey: true });
+    expect(container.querySelector("[data-decision-save]")).toBeNull();
+    expect(
+      container
+        .querySelector("[data-decision-tool]")
+        ?.getAttribute("data-decision-tool"),
+    ).toBe("select");
+    expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+    expect(commitCommands).not.toHaveBeenCalled();
+  });
+
+  it.each([{ itemsArtifactRef: null }, { nodeConfig: {} }])(
+    "keeps incomplete reviews free of configuration controls in Use",
+    async (missing) => {
+      mockArtifacts();
+      const { container } = mount({ ...missing, submitDecisions: true });
+      await settle(
+        () => container.querySelector("[data-decision-unconfigured]") !== null,
+      );
+      expect(text(container)).toContain("This review is not ready yet.");
+      expect(text(container)).not.toContain("Open step settings");
+      expect(text(container)).not.toContain("Choose a row identifier");
+      expect(text(container)).not.toContain("Run it");
+    },
+  );
+
   it("renders the standard table with the inline review bar and no separate form pane", async () => {
     mockArtifacts();
     const { container, onPublishLineageSelection } = mount();

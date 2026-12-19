@@ -226,6 +226,7 @@ async def change_member_role(
         workspace_id=workspace_id,
         user_id=user_id,
         role=payload.role,
+        can_submit_decisions=payload.can_submit_decisions,
     )
     await close_user_rooms_for_permission_change(
         get_resources(request.app).project_room_hub,

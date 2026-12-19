@@ -17,6 +17,7 @@ real app: a Project with the review step and a wired items table, then
 
 import asyncio
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -26,7 +27,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from grafy_api.app_state import get_resources
+from grafy_api.app_state import get_identity, get_resources
 from grafy_api.project_contracts import (
     CreateProjectRequest,
     SubmitProjectCommandRequest,
@@ -36,16 +37,25 @@ from grafy_api.reviews.models import ProposalEvidence
 from grafy_api.reviews.service import compute_row_snapshot_hash, view_version
 from grafy_api.services.composition import build_workbench_components
 from grafy_api.settings import Settings
-from grafy_core.artifacts import ArtifactRef
+from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.domain.collaboration import (
+    AddEdgeCommand,
     AddNodeCommand,
     AddOriginCommand,
     InGraphCommand,
     ProjectCommand,
+    RenameProjectCommand,
     ReplacePresentationCommand,
+    UpdateNodeConfigurationCommand,
     UpdateOriginCommand,
 )
+from grafy_core.domain.errors import (
+    CapabilityDeniedError,
+    CollaborationCommandRejectedError,
+    CollaborationHeadConflictError,
+)
 from grafy_core.domain.graph_documents import (
+    GraphEdge,
     GraphNode,
     GraphOrigin,
     GraphPoint,
@@ -57,8 +67,11 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.domain.identity import (
     ActorContext,
+    User,
     WorkspaceCapability,
+    WorkspaceMembership,
     WorkspacePatPrincipal,
+    WorkspaceRole,
 )
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.table_contracts import TABLE_DATA, Table
@@ -75,6 +88,7 @@ from tests.support.clients import GrafyApi
 from tests.support.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
+    ActorSwitcher,
     browser_actor_override,
     create_schema,
 )
@@ -330,6 +344,35 @@ def _get_decisions(
 
 def _propose(client: TestClient, project_id: UUID, payload: dict[str, object]):
     return client.post(f"{_base(project_id)}/proposals", json=payload)
+
+
+def _change(
+    key: str = "a", status: str = "approved", **patch: object
+) -> dict[str, object]:
+    rows = [row for row in ITEMS_ROWS if row["seat_id"] == key]
+    return {
+        "record_key": key,
+        "decision_status": status,
+        "based_on_hash": compute_row_snapshot_hash(rows),
+        **patch,
+    }
+
+
+def _save_review(
+    client: TestClient,
+    project_id: UUID,
+    *changes: dict[str, object],
+    base: UUID | str | None = None,
+    reset: tuple[str, ...] = (),
+):
+    return client.post(
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": str(base) if base else None,
+            "changes": changes,
+            "reset_keys": reset,
+        },
+    )
 
 
 def _handback(client: TestClient, project_id: UUID, record_key: str, note: str):
@@ -1192,3 +1235,473 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
     _set_table_origin(client, project_id, original, port="candidates")
     restored = _get_decisions(client, project_id, status="verified").json()
     assert restored["decisions"] == current["decisions"]
+
+
+# --- human submissions -------------------------------------------------------
+
+
+def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    viewer = ActorSwitcher(uuid4())
+    identity = get_identity(_app(client))
+
+    async def seed_viewer() -> None:
+        async with identity.identity_uow_factory() as uow:
+            await uow.identity.add_user(
+                User(
+                    id=viewer.user_id,
+                    email="viewer@example.test",
+                    display_name="Viktoria",
+                )
+            )
+            await uow.identity.add_membership(
+                WorkspaceMembership(
+                    workspace_id=WORKSPACE_ID,
+                    user_id=viewer.user_id,
+                    role=WorkspaceRole.VIEWER,
+                )
+            )
+            await uow.commit()
+
+    async def allow_reviews(allowed: bool) -> None:
+        await identity.identity_service.change_member_role(
+            actor=browser_actor_override(),
+            workspace_id=WORKSPACE_ID,
+            user_id=viewer.user_id,
+            role=WorkspaceRole.VIEWER,
+            can_submit_decisions=allowed,
+        )
+
+    _portal(client).call(seed_viewer)
+    _app(client).dependency_overrides[workspace_actor] = viewer.actor
+    before = _projects(client).get_head_ok(project_id)
+    assert _get_decisions(client, project_id).status_code == 200
+    assert _save_review(client, project_id, _change()).status_code == 403
+    _portal(client).call(allow_reviews, True)
+
+    saved = _save_review(client, project_id, _change())
+    assert saved.status_code == 200, saved.text
+    result = saved.json()
+    assert result["decisions"][0]["decided_by"] == "Viktoria"
+    assert result["decisions"][0]["decided_at"]
+    assert result["decisions"][0]["needs_review"] is False
+    assert len(result["content_hash"]) == 64
+    after = _projects(client).get_head_ok(project_id)
+    assert after.collaboration_sequence == before.collaboration_sequence + 1
+    original = before.document.get_graph("main").document
+    updated = after.document.get_graph("main").document
+    assert updated.model_copy(update={"origins": original.origins}) == original
+    assert len(updated.origins) == len(original.origins) + 1
+    origin = next(o for o in updated.origins if o.to_port == "decisions")
+    assert origin.to_node == REVIEW_NODE
+    assert isinstance(origin.value, ArtifactRef)
+    assert origin.value.artifact_id == UUID(result["decisions_artifact_id"])
+    assert origin.value.content_hash == result["content_hash"]
+    assert origin.value.key() == TABLE_DATA.key
+    assert origin.source_card_ids is None
+
+    # Both the generic route and its service must always require EDIT_PROJECT.
+    rename = RenameProjectCommand(name="Forbidden", expected_name="Field notes")
+    body = SubmitProjectCommandRequest(
+        command_id=uuid4(),
+        room_epoch=after.room_epoch,
+        observed_sequence=after.collaboration_sequence,
+        commands=(rename,),
+    )
+    command = client.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/commands",
+        json=body.model_dump(mode="json"),
+    )
+    assert command.status_code == 403, command.text
+
+    async def submit_directly() -> None:
+        with pytest.raises(CapabilityDeniedError):
+            await get_resources(_app(client)).collaboration.submit_commands(
+                actor=viewer.actor(),
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                command_id=uuid4(),
+                observed_room_epoch=after.room_epoch,
+                observed_sequence=after.collaboration_sequence,
+                commands=(rename,),
+            )
+
+    _portal(client).call(submit_directly)
+    denied = _propose(client, project_id, {"proposals": [{"record_key": "b"}]})
+    assert denied.status_code == 403, denied.text
+    authored = client.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts",
+        json={
+            "artifact_type": TABLE_DATA.key.id,
+            "schema_version": TABLE_DATA.key.schema_version,
+            "payload": {"columns": ITEMS_COLUMNS, "rows": ITEMS_ROWS},
+            "title": "Arbitrary table",
+        },
+    )
+    assert authored.status_code == 403, authored.text
+    _portal(client).call(allow_reviews, False)
+    denied = _save_review(
+        client, project_id, _change("b"), base=result["decisions_artifact_id"]
+    )
+    assert denied.status_code == 403
+    assert (
+        _projects(client).get_head_ok(project_id).collaboration_sequence
+        == after.collaboration_sequence
+    )
+
+
+def test_submit_decisions_rejects_pat_and_foreign_workspace(client: TestClient) -> None:
+    project_id, _ = _setup_project(client)
+    other_url = _base(project_id).replace(str(WORKSPACE_ID), str(OTHER_WORKSPACE))
+    foreign = client.post(
+        f"{other_url}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change()],
+            "reset_keys": [],
+        },
+    )
+    assert foreign.status_code == 404, foreign.text
+    _use_pat(client, frozenset(WorkspaceCapability))
+    denied = _save_review(client, project_id, _change())
+    assert denied.status_code == 403, denied.text
+    _use_browser(client)
+    assert _get_decisions(client, project_id).json()["decisions"] == []
+
+
+def test_submit_decisions_preserves_evidence_and_unedited_rows_and_resets_only_requested_keys(
+    client: TestClient,
+) -> None:
+    project_id, items_id = _setup_project(client)
+    assert items_id is not None
+    proposal = _propose(
+        client,
+        project_id,
+        {
+            "proposals": [
+                {
+                    "record_key": "a",
+                    "evidence": _EVIDENCE,
+                    "inspection_context": {"graph_id": "main", "view_id": "places"},
+                },
+                {"record_key": "b", "note": "Still checking"},
+            ]
+        },
+    )
+    assert proposal.status_code == 200, proposal.text
+    prior_id = proposal.json()["decisions_artifact_id"]
+    prior = _get_decisions(client, project_id).json()["decisions"]
+    approved = _change(field_overrides={"name": "Alpha village"})
+    pinned = _change("c", "manual_pin", decision_lon=30.25, decision_lat=54)
+    saved = _save_review(client, project_id, approved, pinned, base=prior_id)
+    assert saved.status_code == 200, saved.text
+    data = saved.json()
+    assert data["decisions_artifact_id"] != prior_id
+    a, b, c = data["decisions"]
+    assert a["decision_status"] == "approved"
+    assert a["inspection_context"] == prior[0]["inspection_context"]
+    assert a["evidence"] == prior[0]["evidence"]
+    assert b == prior[1]
+    assert c["decision_status"] == "manual_pin"
+    assert _get_decisions(client, project_id).json()["decisions"] == data["decisions"]
+    old = _load_table(client, UUID(prior_id))
+    assert old.rows[0]["decision_status"] == "proposed"
+    new = _load_table(client, UUID(data["decisions_artifact_id"]))
+    applied = _run_node(client, _load_table(client, items_id), new)
+    assert [row["name"] for row in applied.decisions.rows] == ["Alpha village", "Gamma"]
+    assert applied.decisions.rows[1]["longitude"] == 30.25
+
+    # Two clients read the same old table. A stale reset cannot delete a new decision.
+    conflict = _save_review(client, project_id, reset=("a",), base=prior_id)
+    assert conflict.status_code == 409, conflict.text
+    assert _save_review(client, project_id, _change("b")).status_code == 409
+    reset = _save_review(
+        client, project_id, reset=("a",), base=data["decisions_artifact_id"]
+    )
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["decisions"] == [b, c]
+    assert _get_decisions(client, project_id).json()["decisions"] == [b, c]
+
+
+def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    before = _projects(client).get_head_ok(project_id)
+    invalid = [
+        _change("not-an-item"),
+        _change(status="proposed"),
+        _change(status="handback"),
+        _change(status="manual_pin"),
+        _change(status="picked"),
+        _change(status="picked", picked_candidate="tool:unverified"),
+        _change(decision_lon=1),
+        _change(decision_lon=True, decision_lat=1),
+        _change(decision_lon=1, decision_lat=91),
+        _change(field_overrides={"seat_id": "b"}),
+        _change(field_overrides={"unknown": "stray column"}),
+        _change(field_overrides={"longitude": "west"}),
+        _change(field_overrides={"latitude": 93}),
+        _change(decided_by="Not me"),
+        _change(decided_at="2025-01-02"),
+        _change(evidence=_EVIDENCE),
+        _change(inspection_context={"view_id": "places", "graph_id": "main"}),
+        _change(needs_review=False),
+    ]
+    for change in invalid:
+        bad = _save_review(client, project_id, change)
+        assert bad.status_code == 422, (change, bad.text)
+    assert _save_review(client, project_id).status_code == 422
+    assert _save_review(client, project_id, _change(), _change()).status_code == 422
+    assert _save_review(client, project_id, _change(), reset=("a",)).status_code == 422
+    assert _save_review(client, project_id, reset=("a",)).status_code == 422
+    missing_base = client.post(
+        f"{_base(project_id)}/decisions",
+        json={"changes": [_change()], "reset_keys": []},
+    )
+    assert missing_base.status_code == 422
+    for digest in ("", "stale", _change("b")["based_on_hash"]):
+        stale = _save_review(client, project_id, _change(based_on_hash=digest))
+        assert stale.status_code == 409, stale.text
+    assert (
+        _projects(client).get_head_ok(project_id).collaboration_sequence
+        == before.collaboration_sequence
+    )
+
+
+def test_submit_decisions_note_only_keeps_stale_and_empty_hashes(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    previous = [
+        _change(based_on_hash="", field_overrides={"name": "Old Alpha"}),
+        _change(
+            "b",
+            "picked",
+            picked_candidate="related:obsolete",
+            based_on_hash="related:old",
+        ),
+        _change("deleted", based_on_hash="unknown"),
+    ]
+    prior = _human_decisions_artifact(client, previous)
+    _set_table_origin(client, project_id, prior)
+    noted = [dict(record, decision_note="Check the map") for record in previous[:2]]
+    saved = _save_review(client, project_id, *noted, base=prior)
+    assert saved.status_code == 200, saved.text
+    data = saved.json()
+    a, b, orphan = data["decisions"]
+    assert a["needs_review"] and a["based_on_hash"] == ""
+    assert a["field_overrides"] == {"name": "Old Alpha"}
+    assert b["needs_review"] and b["based_on_hash"] == "related:old"
+    assert b["picked_candidate"] == "related:obsolete"
+    assert a["decision_note"] == b["decision_note"] == "Check the map"
+    assert orphan["record_key"] == "deleted"
+    base = data["decisions_artifact_id"]
+    assert (
+        _save_review(client, project_id, base=base, reset=("deleted",)).status_code
+        == 422
+    )
+    changed = dict(
+        noted[0], field_overrides={"name": "New Alpha"}, decision_note="changed"
+    )
+    assert _save_review(client, project_id, changed, base=base).status_code == 409
+    confirmed = _save_review(client, project_id, _change(), base=base)
+    assert confirmed.status_code == 200, confirmed.text
+    assert not confirmed.json()["decisions"][0]["needs_review"]
+
+
+def test_submit_decisions_validates_chosen_related_row_and_source(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    columns = [
+        *ITEMS_COLUMNS,
+        {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
+    ]
+    candidate = {**ITEMS_ROWS[0], "candidate_id": "c1", "longitude": 30.25}
+    snapshot = "related:" + compute_row_snapshot_hash([ITEMS_ROWS[0], candidate])
+    pick = _change(
+        status="picked", picked_candidate="related:c1", based_on_hash=snapshot
+    )
+    for candidates in [
+        [{**candidate, "seat_id": "b"}],
+        [candidate, candidate],
+        [{**candidate, "longitude": 31}],
+    ]:
+        table = _create_table(client, columns, candidates)
+        _set_table_origin(client, project_id, table, port="candidates")
+        rejected = _save_review(client, project_id, pick)
+        assert rejected.status_code == 409, rejected.text
+
+    _set_table_origin(
+        client,
+        project_id,
+        _create_table(client, columns, [candidate]),
+        port="candidates",
+    )
+    no_candidate_digest = _change(status="picked", picked_candidate="related:c1")
+    assert _save_review(client, project_id, no_candidate_digest).status_code == 409
+    accepted = _save_review(client, project_id, pick)
+    assert accepted.status_code == 200, accepted.text
+    assert not accepted.json()["decisions"][0]["needs_review"]
+    assert _get_decisions(client, project_id).json()["counts"]["verified"] == 1
+
+
+def test_submit_decisions_fails_closed_on_ambiguous_or_unreadable_tables(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client, with_items=False)
+    assert _save_review(client, project_id, _change()).status_code == 409
+    items_id = _create_table(client, ITEMS_COLUMNS, ITEMS_ROWS)
+    _set_table_origin(client, project_id, items_id, port="items")
+    ambiguous = _human_decisions_artifact(client, [_change(), _change()])
+    malformed = _human_decisions_artifact(client, [_change(status="invalid")])
+    for prior in (items_id, ambiguous, malformed):
+        _set_table_origin(client, project_id, prior)
+        before = _projects(client).get_head_ok(project_id)
+        refused = _save_review(client, project_id, _change("c"), base=prior)
+        assert refused.status_code == 409, refused.text
+        assert (
+            _projects(client).get_head_ok(project_id).collaboration_sequence
+            == before.collaboration_sequence
+        )
+
+
+def test_submit_decisions_cannot_replace_a_wired_input(client: TestClient) -> None:
+    project_id, items = _setup_project(client)
+    _add_review_node(client, project_id, node_id="upstream", items_artifact_id=items)
+    wire = GraphEdge(
+        id="manual-source",
+        from_node="upstream",
+        from_port="decisions",
+        to_node=REVIEW_NODE,
+        to_port="decisions",
+    )
+    _submit(
+        client,
+        project_id,
+        [InGraphCommand(graph_id="main", command=AddEdgeCommand(edge=wire))],
+    )
+    response = _save_review(client, project_id, _change())
+    assert response.status_code == 409, response.text
+    document = (
+        _projects(client).get_head_ok(project_id).document.get_graph("main").document
+    )
+    assert document.edges == (wire,)
+    assert all(o.to_port != "decisions" for o in document.origins)
+
+
+def test_submit_decisions_rechecks_head_and_target_under_lock(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    accepted = _save_review(client, project_id, _change())
+    assert accepted.status_code == 200, accepted.text
+    artifact_id = UUID(accepted.json()["decisions_artifact_id"])
+    head = _projects(client).get_head_ok(project_id)
+    resources = get_resources(_app(client))
+
+    async def verify() -> None:
+        previous = await resources.workbench.artifact_tables.get(
+            WORKSPACE_ID, artifact_id
+        )
+        assert previous is not None
+        derived = replace(
+            previous,
+            id=uuid4(),
+            metadata={
+                **previous.metadata,
+                "derived_from_artifact_id": str(artifact_id),
+            },
+        )
+
+        async def submit(
+            table: ArtifactObject = derived,
+            *,
+            epoch: UUID = head.room_epoch,
+            sequence: int = head.collaboration_sequence,
+            node: str = REVIEW_NODE,
+        ) -> None:
+            await resources.collaboration.submit_review_decisions(
+                actor=browser_actor_override(),
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                graph_id="main",
+                node_id=node,
+                observed_room_epoch=epoch,
+                observed_sequence=sequence,
+                artifact=table,
+            )
+
+        with pytest.raises(CollaborationHeadConflictError):
+            await submit(epoch=uuid4())
+        with pytest.raises(CollaborationHeadConflictError):
+            await submit(sequence=head.collaboration_sequence - 1)
+        with pytest.raises(CollaborationCommandRejectedError):
+            await submit(node="other")
+        for table in (
+            previous,  # no parent
+            replace(derived, workspace_id=OTHER_WORKSPACE),
+            replace(derived, artifact_type="other.type"),
+            replace(derived, schema_version=2),
+            replace(derived, sha256=None),
+            replace(
+                derived,
+                metadata={**derived.metadata, "authored_by_user_id": str(uuid4())},
+            ),
+            replace(derived, metadata={**derived.metadata, "authored_by": "agent"}),
+        ):
+            with pytest.raises(CollaborationCommandRejectedError):
+                await submit(table)
+
+    _portal(client).call(verify)
+    assert (
+        _projects(client).get_head_ok(project_id).collaboration_sequence
+        == head.collaboration_sequence
+    )
+
+
+def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    _submit(
+        client,
+        project_id,
+        [
+            InGraphCommand(
+                graph_id="main",
+                command=UpdateNodeConfigurationCommand(
+                    node_id=REVIEW_NODE, field=field, value=value
+                ),
+            )
+            for field, value in (
+                ("mode", "candidate_groups"),
+                ("candidate_source_column", "name"),
+            )
+        ],
+    )
+    rows = [ITEMS_ROWS[0], {**ITEMS_ROWS[0], "name": "Second", "longitude": 31}]
+    selected = _change(
+        status="picked",
+        picked_candidate="Second",
+        based_on_hash=compute_row_snapshot_hash(rows),
+    )
+    modified = [{**rows[0], "latitude": 10}, rows[1]]
+    _set_table_origin(
+        client, project_id, _create_table(client, ITEMS_COLUMNS, modified), port="items"
+    )
+    mismatch = _save_review(client, project_id, selected)
+    assert mismatch.status_code == 409, mismatch.text
+    _set_table_origin(
+        client, project_id, _create_table(client, ITEMS_COLUMNS, rows), port="items"
+    )
+    absent = _save_review(
+        client, project_id, dict(selected, picked_candidate="Missing")
+    )
+    assert absent.status_code == 422, absent.text
+    current = _save_review(client, project_id, selected)
+    assert current.status_code == 200, current.text
+    assert current.json()["decisions"][0]["picked_candidate"] == "Second"

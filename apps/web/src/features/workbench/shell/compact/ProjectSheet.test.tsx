@@ -54,6 +54,13 @@ function graphMenu(overrides: Partial<GraphMenuModel> = {}): GraphMenuModel {
 
 function mount(overrides: Partial<ProjectSheetProps> = {}): ProjectSheetProps {
   const props: ProjectSheetProps = {
+    projectViews: [],
+    activeSavedViewId: null,
+    activeViewDirty: false,
+    onUpdateActiveView: vi.fn(),
+    onResetActiveView: vi.fn(),
+    onOpenProjectView: vi.fn(),
+    onCopyUseLink: vi.fn(),
     open: true,
     onOpenChange: vi.fn(),
     projectName: "Parish register 1843",
@@ -87,6 +94,45 @@ function mount(overrides: Partial<ProjectSheetProps> = {}): ProjectSheetProps {
 }
 
 describe("ProjectSheet", () => {
+  it("opens a project View in Use and copies the active View with its owner id", () => {
+    const props = mount({
+      activeSavedViewId: "view-a",
+      projectViews: [
+        { graphId: "g1", graphName: "Main", viewId: "view-a", title: "Map" },
+        { graphId: "g2", graphName: "Report", viewId: "view-a", title: "Map" },
+      ],
+    });
+    click(button("Copy Use link"));
+    expect(props.onCopyUseLink).toHaveBeenCalledWith({
+      graphId: "g1",
+      viewId: "view-a",
+    });
+    click(button("Use · Map · Report"));
+    expect(props.onOpenChange).toHaveBeenCalledWith(false);
+    expect(props.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "g2", viewId: "view-a" },
+      "use",
+    );
+  });
+
+  it("retains a dirty layout when a different view is requested", () => {
+    const props = mount({
+      activeViewDirty: true,
+      projectViews: [
+        { graphId: "g2", graphName: "Report", viewId: "view-b", title: "Map" },
+      ],
+    });
+    const row = Array.from(document.querySelectorAll("button")).find((item) =>
+      item.textContent?.startsWith("Use · Map"),
+    );
+    expect(row?.disabled).toBe(true);
+    expect(row?.textContent).toContain("Update or reset");
+    expect(props.onOpenProjectView).not.toHaveBeenCalled();
+    click(button("Update view"));
+    expect(props.onUpdateActiveView).toHaveBeenCalledOnce();
+    click(button("Reset to saved"));
+    expect(props.onResetActiveView).toHaveBeenCalledOnce();
+  });
   it("is titled with the project and holds the menus of the wide bar", () => {
     mount();
     const sheet = document.querySelector('[role="dialog"]');

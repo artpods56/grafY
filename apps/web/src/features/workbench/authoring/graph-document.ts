@@ -235,10 +235,14 @@ function presentationForDocument(
       viewerIds.has(binding.source_viewer_id) &&
       viewerIds.has(binding.target_viewer_id),
   );
-  const views = pruneSavedViews(presentation.views, {
-    node: (id) => !nodeIds.has(id),
-    card: (id) => !viewerIds.has(id),
-  });
+  const views = pruneSavedViews(
+    presentation.views,
+    {
+      node: (id) => !nodeIds.has(id),
+      card: (id) => !viewerIds.has(id),
+    },
+    presentation,
+  );
   const annotations = pruneGraphMembership(document, presentation);
   if (
     annotations === presentation.annotations &&

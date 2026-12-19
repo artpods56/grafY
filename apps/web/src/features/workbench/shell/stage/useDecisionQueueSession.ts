@@ -4,8 +4,8 @@
  * Live editing for one `table.apply_decisions` step.
  *
  * The items table and the decisions origin load through SWR. Edits stay in
- * `reduceSharedEdit` until Save writes a new `table.data@1` artifact and one
- * `add_origin` or `update_origin` command.
+ * `reduceSharedEdit` until Save. Use submits just the changed decisions.
+ * Edit retains the author's existing table and origin command flow.
  */
 
 import * as React from "react";
@@ -15,6 +15,7 @@ import {
   createArtifact,
   createdArtifactToRef,
   fetchArtifactJsonPayload,
+  submitReviewDecisions,
   type ArtifactRef,
 } from "@/lib/api";
 
@@ -25,6 +26,8 @@ import type {
   GeoMapToolMode,
 } from "../../artifacts/geo-map/edit-overlay";
 import {
+  DECISION_CONTEXT_COL,
+  DECISION_EVIDENCE_COL,
   decisionsFromTablePayload,
   decisionsToTablePayload,
   dirtyDecisionKeys,
@@ -66,6 +69,7 @@ import {
   staleOverrideColumns,
   type RelatedCandidatesIndex,
 } from "./related-candidates-model";
+import { reviewSubmission, reviewSubmissionError } from "./review-submission";
 
 export type { DecisionQueueFilter, DecisionQueueCounts, DecisionQueueItem };
 
@@ -106,6 +110,8 @@ export interface UseDecisionQueueSessionInput {
   readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly decisionsOrigin: DecisionOriginInput | null;
   readonly canEdit: boolean;
+  /** Use the reviewer endpoint exclusively, including on failure. */
+  readonly submitDecisions?: boolean;
   readonly actorName: string | null;
   readonly commitCommands: (
     commands: GraphCommand[],
@@ -202,6 +208,13 @@ const ARTIFACT_KEY = "decision-queue-artifact";
 type ArtifactKey = readonly [typeof ARTIFACT_KEY, string, string];
 
 const EMPTY_DECISIONS: Readonly<Record<string, RecordDecision>> = {};
+const DECISION_COLUMNS = new Set([
+  ...decisionsToTablePayload(EMPTY_DECISIONS).columns.map(
+    (column) => column.id,
+  ),
+  DECISION_EVIDENCE_COL,
+  DECISION_CONTEXT_COL,
+]);
 
 const NO_TABLE: TablePayload = { columns: [], rows: [] };
 
@@ -231,10 +244,13 @@ interface QueueSession {
   readonly scope: string;
   readonly seenRemoteId: string | null | undefined;
   readonly ownOptimisticArtifactIds: readonly string[];
+  /** Earlier bases still visible in the room while it catches up with POST. */
+  readonly awaitingEcho?: readonly (string | null)[];
   readonly edit: SharedEditState;
 }
 
 interface RemoteSnapshot {
+  readonly submitDecisions: boolean;
   readonly ready: boolean;
   readonly id: string | null;
   readonly decisions: Readonly<Record<string, RecordDecision>>;
@@ -244,6 +260,9 @@ interface SessionHost {
   readonly scope: string;
   readonly canEdit: boolean;
   readonly workspaceId: string;
+  readonly projectId: string | null;
+  readonly graphId: string | null;
+  readonly submitDecisions: boolean;
   readonly nodeId: string;
   readonly actorName: string | null;
   readonly commitCommands: (
@@ -285,7 +304,14 @@ function applyRemote(
   remote: RemoteSnapshot,
 ): QueueSession {
   const scoped = session.scope === scope ? session : initialSession(scope);
-  if (!remote.ready || scoped.seenRemoteId === remote.id) return scoped;
+  if (!remote.ready || (remote.submitDecisions && scoped.edit.saving))
+    return scoped;
+  if (scoped.seenRemoteId === remote.id) {
+    return scoped.awaitingEcho
+      ? { ...scoped, awaitingEcho: undefined }
+      : scoped;
+  }
+  if (scoped.awaitingEcho?.includes(remote.id)) return scoped;
   if (
     remote.id !== null &&
     scoped.ownOptimisticArtifactIds.includes(remote.id)
@@ -305,7 +331,11 @@ function applyRemote(
     scope,
     seenRemoteId: remote.id,
     ownOptimisticArtifactIds: scoped.ownOptimisticArtifactIds,
-    edit,
+    // A concurrent reset can remove a committed row. Keep our unsaved note
+    // or correction available for review after a rejected submission.
+    edit: remote.submitDecisions
+      ? { ...edit, drafts: { ...scoped.edit.drafts, ...edit.drafts } }
+      : edit,
   };
 }
 
@@ -393,20 +423,19 @@ function queueRows(
 function columnViews(
   table: TablePayload | null,
   config: DecisionQueueConfig | null,
+  submitDecisions: boolean,
 ): DecisionQueueColumnView[] {
   if (!table) return [];
-  const keyId = config
-    ? table.columns.find(
-        (column) =>
-          column.id === config.keyColumn || column.title === config.keyColumn,
-      )?.id
-    : undefined;
+  const keyId = resolveColumnIdOrNull(table, config?.keyColumn);
   return table.columns.map((column) => ({
     id: column.id,
     title: column.title,
     value_type: column.value_type,
     valueType: column.value_type,
-    editable: column.id !== keyId,
+    editable:
+      column.id !== keyId &&
+      (!submitDecisions ||
+        (keyId !== null && !DECISION_COLUMNS.has(column.id))),
   }));
 }
 
@@ -428,6 +457,7 @@ export function useDecisionQueueSession(
     candidatesArtifactRef = null,
     decisionsOrigin,
     canEdit,
+    submitDecisions = false,
     actorName,
     commitCommands,
     onSaved,
@@ -479,8 +509,8 @@ export function useDecisionQueueSession(
     [decisionsReady, decisionsSwr.data],
   );
   const remote = React.useMemo<RemoteSnapshot>(
-    () => ({ ready: decisionsReady, id: remoteId, decisions }),
-    [decisionsReady, remoteId, decisions],
+    () => ({ ready: decisionsReady, id: remoteId, decisions, submitDecisions }),
+    [decisionsReady, remoteId, decisions, submitDecisions],
   );
 
   const [session, setSession] = React.useState<QueueSession>(() =>
@@ -546,6 +576,9 @@ export function useDecisionQueueSession(
     scope,
     canEdit,
     workspaceId,
+    projectId,
+    graphId,
+    submitDecisions,
     nodeId,
     actorName,
     commitCommands,
@@ -566,6 +599,9 @@ export function useDecisionQueueSession(
       scope,
       canEdit,
       workspaceId,
+      projectId,
+      graphId,
+      submitDecisions,
       nodeId,
       actorName,
       commitCommands,
@@ -643,6 +679,15 @@ export function useDecisionQueueSession(
         remoteRef.current,
       );
       const dirty = new Set(dirtyDecisionKeys(current.edit));
+      if (host.submitDecisions) {
+        if (action.type === "prune_orphans") return Promise.resolve();
+        if (
+          action.type === "commit_requested" &&
+          (!dirty.size || current.edit.conflict || !remoteRef.current.ready)
+        ) {
+          return Promise.resolve();
+        }
+      }
       const effects: SharedEditEffect[] = [];
       const editNext = reduceSharedEdit(current.edit, action, (effect) => {
         effects.push(effect);
@@ -652,6 +697,9 @@ export function useDecisionQueueSession(
           ? {
               ...current,
               seenRemoteId: action.artifactId,
+              awaitingEcho: host.submitDecisions
+                ? [...(current.awaitingEcho ?? []), current.edit.baseArtifactId]
+                : undefined,
               ownOptimisticArtifactIds: current.ownOptimisticArtifactIds.filter(
                 (id) => id !== action.artifactId,
               ),
@@ -776,6 +824,7 @@ export function useDecisionQueueSession(
 
   const pickFoundCandidate = React.useCallback(
     (candidate: FoundCandidate) => {
+      if (hostRef.current.submitDecisions) return;
       const item = activeFromRef();
       if (!item) return;
       void dispatch({
@@ -846,6 +895,13 @@ export function useDecisionQueueSession(
     (columnId: string, value: unknown) => {
       const item = activeFromRef();
       if (!item) return;
+      if (
+        hostRef.current.submitDecisions &&
+        !columnViews(tableRef.current, configRef.current, true).some(
+          (column) => column.id === columnId && column.editable,
+        )
+      )
+        return;
       void dispatch({
         type: "edit_field",
         columnId,
@@ -1012,7 +1068,10 @@ export function useDecisionQueueSession(
     }
     return {
       loading: candidatesSwr.isLoading,
-      error: relatedError,
+      error:
+        submitDecisions && relatedError
+          ? "Candidates are unavailable. Try again or contact the project author."
+          : relatedError,
       index: relatedError ? null : relatedIndex,
       reflectedColumnIds: relatedReflected,
       retry: () => void retryCandidates(),
@@ -1026,23 +1085,25 @@ export function useDecisionQueueSession(
     relatedIndex,
     relatedReflected,
     retryCandidates,
+    submitDecisions,
   ]);
 
+  const dirtyCount = dirtyDecisionKeys(edit).length;
   return {
     loading,
     error: failure,
     related,
     config,
-    columns: columnViews(loadedTable, config),
+    columns: columnViews(loadedTable, config, submitDecisions),
     items,
     visibleItems,
     activeItem,
     activeIndex,
     counts: model.counts,
-    orphanKeys: model.orphanKeys,
-    dirtyCount: dirtyDecisionKeys(edit).length,
+    orphanKeys: submitDecisions ? [] : model.orphanKeys,
+    dirtyCount,
     saving: edit.saving,
-    saveError: edit.saveError,
+    saveError: submitDecisions && !dirtyCount ? null : edit.saveError,
     conflict: edit.conflict,
     filter: shownUi.filter,
     setFilter,
@@ -1158,6 +1219,29 @@ async function persistDecisions(
   const baseRemoteArtifactId =
     host.decisionsOrigin?.artifactRef?.artifact_id ?? null;
   try {
+    if (host.submitDecisions) {
+      if (!host.projectId || !host.graphId) {
+        await followUp({
+          type: "commit_failed",
+          message: "Open the saved review to submit your decisions.",
+        });
+        return;
+      }
+      const response = await submitReviewDecisions(
+        host.workspaceId,
+        host.projectId,
+        host.graphId,
+        host.nodeId,
+        reviewSubmission(effect, dirtyKeys),
+      );
+      if (!isSessionCurrent()) return;
+      await followUp({
+        type: "commit_succeeded",
+        artifactId: response.decisions_artifact_id,
+        saved: decisionsFromTablePayload({ rows: response.decisions }),
+      });
+      return;
+    }
     const stamped = stampDecisions(
       effect.decisions,
       dirtyKeys,
@@ -1206,8 +1290,9 @@ async function persistDecisions(
     });
   } catch (error) {
     if (!isSessionCurrent()) return;
-    const message =
-      error instanceof Error && error.message
+    const message = host.submitDecisions
+      ? reviewSubmissionError(error)
+      : error instanceof Error && error.message
         ? error.message
         : "The decisions could not be saved.";
     await followUp({ type: "commit_failed", message });

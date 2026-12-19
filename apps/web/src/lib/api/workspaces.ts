@@ -135,6 +135,17 @@ export function changeWorkspaceMemberRole(
   );
 }
 
+export function setViewerReviewAccess(
+  workspaceId: string,
+  userId: string,
+  enabled: boolean,
+) {
+  return changeWorkspaceMemberRole(workspaceId, userId, {
+    role: "viewer",
+    can_submit_decisions: enabled,
+  });
+}
+
 export function removeWorkspaceMember(workspaceId: string, userId: string) {
   return request<undefined>(
     "DELETE",

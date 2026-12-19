@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   nextSharedViewStep,
   parseSharedView,
+  savedProjectViewHref,
   sharedViewHref,
   type SharedView,
 } from "./shared-view-link";
@@ -11,6 +12,14 @@ const PROJECT =
   "https://graphs.example/workspaces/team/projects/f2e0fcd7-fb54-4e67-b770-6a11f6f0ed08";
 
 describe("shared view links", () => {
+  it("shares only the named View, its owner definition and the requested mode", () => {
+    const url = `${PROJECT}?at=0,0,1&graph=old&mode=use&pane=card&view=view-old&settings=keys#inspect`;
+    const target = { graphId: "sheet & 2", viewId: "view-register/1" };
+    const saved = `${PROJECT}?graph=sheet+%26+2&view=view-register%2F1`;
+    expect(savedProjectViewHref(url, target, "use")).toBe(`${saved}&mode=use`);
+    expect(savedProjectViewHref(url, target, "edit")).toBe(saved);
+  });
+
   it("round-trips a graph and camera through the address", () => {
     const href = sharedViewHref(PROJECT, "g-2", {
       x: 1240.4,

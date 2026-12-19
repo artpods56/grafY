@@ -889,6 +889,47 @@ function binding(
 }
 
 describe("saved graph request presentation", () => {
+  it("binds a legacy pane to its named result before dropping the missing producer link", () => {
+    const card = {
+      ...viewer("artifact-viewer-result"),
+      title: "Verified settlements",
+    };
+    const presentation: Presentation = {
+      viewers: [card],
+      links: [link("artifact-viewer-edge-result", "former", card.id)],
+      bindings: [],
+      annotations: [],
+      views: [
+        {
+          id: "view-places",
+          title: "Place names",
+          root: { kind: "leaf", pane_id: "p" },
+          panes: [
+            {
+              id: "p",
+              source: { kind: "output", node_id: "former", port: "output" },
+              visible_columns: ["name", "county"],
+            },
+          ],
+          coordinator_kind: "none",
+        },
+      ],
+    };
+    const request = createSavedGraphRequest(document(), presentation);
+    expect(request.document.presentation?.links).toEqual([]);
+    expect(request.document.presentation?.views[0]).toEqual({
+      ...presentation.views[0],
+      panes: [
+        {
+          id: "p",
+          source: { kind: "card", card_id: card.id },
+          visible_columns: ["name", "county"],
+        },
+      ],
+    });
+    expect(presentation.views[0]?.panes[0]?.source.kind).toBe("output");
+  });
+
   it("drops card links whose source node the document does not hold", () => {
     const request = createSavedGraphRequest(
       {

@@ -80,6 +80,21 @@ export const shell = {
   "mode.label": "Mode",
 
   "mode.views.label": "Views",
+  "mode.views.use": "Use",
+  "mode.views.edit": "Edit",
+  "mode.views.copyUseLink": "Copy Use link",
+  "mode.views.saveBeforeSwitch":
+    "Update or reset the current view before switching.",
+  "mode.views.newSources":
+    "A newer version of the data behind this view is available.",
+  "mode.views.loading": "Opening view…",
+  "mode.views.missing":
+    "This view is unavailable. Ask the author for an updated link.",
+  "mode.views.ambiguous":
+    "More than one view matches this link. Ask the author for a new link.",
+  "mode.views.disconnected":
+    "Connection lost. Reconnect before saving changes.",
+  "mode.views.retry": "Reconnect",
   "mode.views.save": "Save view",
   "mode.views.saveAs": "Save…",
   "mode.views.saveCurrent": "Save current layout…",

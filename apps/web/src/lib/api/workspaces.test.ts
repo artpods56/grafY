@@ -16,11 +16,31 @@ import {
   removeWorkspaceMember,
   revokePersonalAccessToken,
   resolveWorkspaceInvitationCandidate,
+  setViewerReviewAccess,
 } from "./workspaces";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("workspace API client", () => {
+  it.each([true, false])(
+    "patches viewer review access to %s",
+    async (enabled) => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+      vi.stubGlobal("fetch", fetchMock);
+      await setViewerReviewAccess("workspace-uuid", "user-uuid", enabled);
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/workspaces/workspace-uuid/members/user-uuid",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({
+            role: "viewer",
+            can_submit_decisions: enabled,
+          }),
+        }),
+      );
+    },
+  );
+
   it("uses UUID workspace paths and generated request bodies", async () => {
     const fetchMock = vi
       .fn()

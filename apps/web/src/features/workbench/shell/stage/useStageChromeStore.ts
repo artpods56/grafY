@@ -8,7 +8,7 @@ import {
   type StageChromeSnapshot,
   type StageChromeStore,
 } from "./stage-chrome-store";
-import { parseStageUrl } from "./stage-route";
+import { parseStageUrl, parseStageViewId } from "./stage-route";
 
 /**
  * Reads the initial Stage URL once on mount and locks the boolean in state so
@@ -16,12 +16,20 @@ import { parseStageUrl } from "./stage-route";
  * initial paint without subscribing `WorkbenchBody` to subsequent Next.js
  * `?item=` / `?pane=` / `?review=` search-parameter churn.
  */
-export function useInitialStageOpen(): boolean {
+export function useStageSeed() {
   const searchParams = useSearchParams();
   const [initialStageOpen] = React.useState(
     () => parseStageUrl(searchParams) !== null,
   );
-  return initialStageOpen;
+  const requestedViewId = parseStageViewId(searchParams);
+  return {
+    initialStageOpen,
+    requestedViewId,
+    requestedGraphId: requestedViewId
+      ? searchParams?.get("graph") || null
+      : null,
+    useMode: searchParams?.get("mode") === "use",
+  };
 }
 
 /**

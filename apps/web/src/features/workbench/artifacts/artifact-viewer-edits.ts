@@ -209,7 +209,11 @@ export function withoutViewerEdgesFromNodes(
   const removed = new Set(removedNodeIds);
   if (!removed.size) return state;
   const edges = state.edges.filter((edge) => !removed.has(edge.source));
-  const views = pruneSavedViews(state.views, { node: (id) => removed.has(id) });
+  const views = pruneSavedViews(
+    state.views,
+    { node: (id) => removed.has(id) },
+    state,
+  );
   if (edges.length === state.edges.length && views === state.views) {
     return state;
   }

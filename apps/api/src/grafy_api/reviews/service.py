@@ -47,6 +47,7 @@ from grafy_core.domain.collaboration import (
 from grafy_core.domain.errors import (
     CollaborationCommandRejectedError,
     CollaborationHeadConflictError,
+    ConcurrentWriteError,
     MissingProjectHeadError,
     NotFoundError,
 )
@@ -56,7 +57,7 @@ from grafy_core.domain.graph_documents import (
     GraphOrigin,
     GraphPresentationView,
 )
-from grafy_core.domain.identity import ActorContext
+from grafy_core.domain.identity import ActorContext, WorkspaceAccess, WorkspaceCapability
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 from grafy_core.kernel.results import StoredResult
@@ -76,6 +77,7 @@ from grafy_workbench.table.decision_snapshots import (
     decision_snapshot_hash,
 )
 from grafy_workbench.table.decisions import (
+    ApplyTableDecisionsConfig,
     decision_needs_review,
     selected_candidate_indices,
     DECISION_AT_COL,
@@ -101,11 +103,14 @@ from grafy_api.reviews.models import (
     ProposalEvidence,
     ProposeReviewDecisionsRequest,
     ProposeReviewDecisionsResponse,
+    ReviewDecisionChange,
     ReviewDecisionRecord,
     ReviewDecisionsResponse,
     ReviewHandbackResponse,
     ReviewProposalItem,
     ReviewQueueCountsResponse,
+    SubmitReviewDecisionsRequest,
+    SubmitReviewDecisionsResponse,
 )
 from grafy_api.runs.ports import InstanceStateSnapshot
 
@@ -338,6 +343,177 @@ def _decisions_origin(graph: GraphDefinition, node_id: str) -> GraphOrigin | Non
     return None
 
 
+def _writable_decisions_id(graph: GraphDefinition, node: GraphNode) -> UUID | None:
+    if node.kind != "builtin" or node.operator_version != 1:
+        raise ReviewInvalidError("Unsupported review step")
+    if any(
+        edge.to_node == node.id and edge.to_port == DECISIONS_PORT
+        for edge in graph.document.edges
+    ):
+        raise ReviewConflictError("This review reads decisions from a connected step")
+    origin = _decisions_origin(graph, node.id)
+    if origin is None:
+        return None
+    if (
+        not isinstance(origin.value, ArtifactRef)
+        or origin.value.key() != TABLE_DATA.key
+        or origin.to_plug is not None
+        or origin.collection_mode != "direct"
+        or origin.conversion_path
+        or any(origin.source_card_ids or ())
+    ):
+        raise ReviewConflictError(
+            "The decisions input is managed by the project author"
+        )
+    return origin.value.artifact_id
+
+
+def _records_for_merge(table: Table) -> dict[str, ReviewDecisionRecord]:
+    """Read an existing human or proposal table without dropping unknown data."""
+
+    columns = {column.id for column in table.columns}
+    fixed = {column for column, _, _ in DECISIONS_TABLE_COLUMNS}
+    if not {DECISION_KEY_COL, DECISION_STATUS_COL} <= columns <= fixed:
+        raise ReviewConflictError(
+            "The existing decisions table has an unsupported schema"
+        )
+    if table.rows and DECISION_BASED_ON_COL not in columns:
+        # Hand-authored tables without a snapshot column have different
+        # legacy semantics. Adding blank hashes would invalidate every row.
+        raise ReviewConflictError("The existing table has no review snapshots")
+    records: dict[str, ReviewDecisionRecord] = {}
+    for row in table.rows:
+        values = dict(row)
+        try:
+            for column in (
+                DECISION_PATCH_COL,
+                DECISION_EVIDENCE_COL,
+                DECISION_CONTEXT_COL,
+            ):
+                cell = row.get(column)
+                if isinstance(cell, str):
+                    values[column] = json.loads(cell)
+            for column in (DECISION_AT_COL, DECISION_BASED_ON_COL):
+                if values.get(column) is None:
+                    values[column] = ""
+            if values.get(DECISION_PATCH_COL) is None:
+                values[DECISION_PATCH_COL] = {}
+            record = ReviewDecisionRecord.model_validate(values)
+        except ValueError as exc:
+            raise ReviewConflictError(
+                "The existing decisions table contains unreadable data"
+            ) from exc
+        if not record.record_key.strip() or record.record_key in records:
+            raise ReviewConflictError("The existing decisions table has ambiguous keys")
+        records[record.record_key] = record
+    return records
+
+
+def _decision_rows(
+    items: Table, key_column: str, keys: set[str]
+) -> dict[str, list[dict[str, TableValue]]]:
+    groups: dict[str, list[dict[str, TableValue]]] = {}
+    for row in items.rows:
+        key = _record_key(row.get(key_column))
+        if key is not None and key in keys:
+            groups.setdefault(key, []).append(row)
+    return groups
+
+
+def _note_only(previous: ReviewDecisionRecord, change: ReviewDecisionChange) -> bool:
+    """A note must never renew the old decision's evidence."""
+
+    if previous.decision_note == change.decision_note:
+        return False
+    # Compare canonical JSON so Python's True == 1 cannot hide a cell edit.
+    fields = set(ReviewDecisionChange.model_fields) - {"decision_note"}
+    return json.dumps(_canonicalize(previous.model_dump(include=fields))) == json.dumps(
+        _canonicalize(change.model_dump(include=fields))
+    )
+
+
+def _validate_human_changes(
+    changes: list[ReviewDecisionChange],
+    items: Table,
+    key_column: str,
+    groups: dict[str, list[dict[str, TableValue]]],
+    node: GraphNode,
+) -> None:
+    if not changes:
+        return
+
+    def resolve(column: str | None) -> str | None:
+        return resolve_table_column(items.columns, column) if column else None
+
+    try:
+        config = ApplyTableDecisionsConfig.model_validate(node.config_dict())
+        source = resolve(config.candidate_source_column)
+        lon = resolve(config.lon_column)
+        lat = resolve(config.lat_column)
+    except (ValidationError, TableColumnLookupError) as exc:
+        raise ReviewConflictError("The review columns have changed") from exc
+    reserved = {column for column, _, _ in DECISIONS_TABLE_COLUMNS}
+    editable = {
+        column.id: column
+        for column in items.columns
+        if column.id != key_column and column.id not in reserved
+    }
+    for change in changes:
+        status = change.decision_status
+        if status == "proposed":
+            raise ReviewInvalidError("A reviewer cannot create a proposal")
+        if status == "handback" and not (change.decision_note or "").strip():
+            raise ReviewInvalidError("A handback requires a note")
+        if (change.decision_lon is None) != (change.decision_lat is None):
+            raise ReviewInvalidError("Both coordinates are required for a point")
+        if status == "manual_pin" and (
+            change.decision_lon is None or not lon or not lat
+        ):
+            raise ReviewInvalidError(
+                "A manual point requires two configured coordinates"
+            )
+        if change.decision_lon is not None and (
+            (lon is not None and lon not in editable)
+            or (lat is not None and lat not in editable)
+            or (lon is not None and lon == lat)
+        ):
+            raise ReviewInvalidError("The configured coordinates cannot be corrected")
+        picked = change.picked_candidate
+        if status == "picked" and not picked:
+            raise ReviewInvalidError("A picked decision requires a candidate")
+        if picked is not None and not picked.startswith("related:"):
+            rows = groups[change.record_key]
+            choices = [
+                (_record_key(row.get(source)) if source else None) or f"row-{i}"
+                for i, row in enumerate(rows)
+            ]
+            if (config.mode != "candidate_groups" and len(rows) < 2) or choices.count(
+                picked
+            ) != 1:
+                raise ReviewInvalidError(
+                    "The chosen candidate is not unique in this item"
+                )
+        overrides = change.field_overrides
+        if not overrides.keys() <= editable.keys():
+            raise ReviewInvalidError("Only editable item columns may be corrected")
+        if overrides:
+            try:
+                json.dumps(overrides, allow_nan=False)
+                Table(columns=[editable[key] for key in overrides], rows=[overrides])
+            except ValueError as exc:
+                raise ReviewInvalidError(
+                    "The correction does not match the column type"
+                ) from exc
+            for column, limit in ((lon, 180), (lat, 90)):
+                if column is None or overrides.get(column) is None:
+                    continue
+                value = _number_or_none(overrides[column])
+                if value is None or abs(value) > limit:
+                    raise ReviewInvalidError(
+                        "The coordinate correction is out of range"
+                    )
+
+
 def _input_origin(
     graph: GraphDefinition, node_id: str, port: str
 ) -> GraphOrigin | None:
@@ -369,7 +545,7 @@ def _credential_reference(actor: ActorContext) -> str | None:
 
 
 class ReviewService:
-    """List, propose and hand back review decisions on one ``table.apply_decisions`` node."""
+    """Read, submit, propose and hand back decisions on one review step."""
 
     def __init__(
         self,
@@ -449,6 +625,174 @@ class ReviewService:
         )
 
     # --- writes ----------------------------------------------------------------
+
+    async def submit_decisions(
+        self,
+        *,
+        collaboration: CollaborationService,
+        runs: RunResults,
+        access: WorkspaceAccess,
+        project_id: UUID,
+        graph_id: str,
+        node_id: str,
+        request: SubmitReviewDecisionsRequest,
+        decided_by: str | None,
+    ) -> AcceptedReviewWrite[SubmitReviewDecisionsResponse]:
+        """Apply one human delta. A conflict leaves the reviewer's draft intact."""
+
+        access.require(WorkspaceCapability.SUBMIT_DECISIONS)
+        actor = access.actor
+        if actor.personal_access_token_id is not None:
+            raise ReviewError(403, "Human decisions require a browser session")
+        workspace_id = access.workspace_id
+        keys = [change.record_key for change in request.changes] + list(
+            request.reset_keys
+        )
+        if not keys or len(keys) != len(set(keys)):
+            raise ReviewInvalidError(
+                "Submit at least one decision and specify each key only once"
+            )
+        head, graph, node = await self._review_node(
+            collaboration,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            actor=actor,
+            graph_id=graph_id,
+            node_id=node_id,
+        )
+        prior_id = _writable_decisions_id(graph, node)
+        if request.expected_decisions_artifact_id != prior_id:
+            raise ReviewConflictError(
+                "The decisions changed. Read the current table and retry."
+            )
+
+        async def read_port(port: str) -> Table:
+            table = await self._input_table(
+                runs=runs,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph=graph,
+                node=node,
+                port=port,
+            )
+            if table is None:
+                raise ReviewConflictError(f"Cannot read the current {port} table")
+            return table
+
+        # A missing or unreadable prior artifact must never become an empty table.
+        records = (
+            _records_for_merge(await read_port(DECISIONS_PORT)) if prior_id else {}
+        )
+        items = await read_port(ITEMS_PORT)
+        key_column = self._items_key_column(items, node)
+        if key_column is None:
+            raise ReviewConflictError("The current items table has no review key")
+        groups = _decision_rows(items, key_column, set(keys))
+        if len(groups) != len(keys):
+            raise ReviewInvalidError("Every decision must refer to a current item")
+        for key in request.reset_keys:
+            if records.pop(key, None) is None:
+                raise ReviewInvalidError("Only a saved decision can be reset")
+
+        now = datetime.now(UTC).isoformat()
+        confirmations: list[ReviewDecisionChange] = []
+        for change in request.changes:
+            previous = records.get(change.record_key)
+            if previous is not None and _note_only(previous, change):
+                # The note is about the original evidence, including a blank
+                # legacy snapshot or a related row that no longer exists.
+                record = previous.model_copy(
+                    update={
+                        "decision_note": change.decision_note,
+                        "decided_by": decided_by,
+                        "decided_at": now,
+                    }
+                )
+            else:
+                confirmations.append(change)
+                record = ReviewDecisionRecord(
+                    **change.model_dump(),
+                    decided_by=decided_by,
+                    decided_at=now,
+                    evidence=previous.evidence if previous else None,
+                    inspection_context=previous.inspection_context
+                    if previous
+                    else None,
+                )
+            records[change.record_key] = record
+
+        _validate_human_changes(confirmations, items, key_column, groups, node)
+        related = await self._selected_related_rows(
+            records,
+            runs=runs,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph=graph,
+            node=node,
+        )
+        for change in confirmations:
+            key = change.record_key
+            candidate = related.get(key)
+            if (change.picked_candidate or "").startswith(
+                "related:"
+            ) and candidate is None:
+                raise ReviewConflictError(
+                    "The chosen candidate is missing or ambiguous"
+                )
+            expected = decision_snapshot_hash(groups[key], key_column, candidate)
+            if expected != change.based_on_hash:
+                raise ReviewConflictError(
+                    "The source changed. Review the current item and retry."
+                )
+
+        presented = await self._mark_stale(
+            records,
+            items,
+            key_column,
+            runs=runs,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph=graph,
+            node=node,
+            related=related,
+        )
+        artifact = await self._write_decisions_table(
+            workspace_id=workspace_id,
+            actor=actor,
+            node_id=node_id,
+            records=records,
+            prior_artifact_id=prior_id,
+        )
+        try:
+            submission, command = await collaboration.submit_review_decisions(
+                actor=actor,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph_id=graph_id,
+                node_id=node_id,
+                observed_sequence=head.collaboration_sequence,
+                observed_room_epoch=head.room_epoch,
+                artifact=artifact,
+            )
+        except (
+            CollaborationHeadConflictError,
+            CollaborationCommandRejectedError,
+            ConcurrentWriteError,
+        ) as exc:
+            raise ReviewConflictError(
+                "The project changed. Read the current decisions and retry."
+            ) from exc
+        except MissingProjectHeadError as exc:
+            raise ReviewNotFoundError("Project not found") from exc
+        return AcceptedReviewWrite(
+            response=SubmitReviewDecisionsResponse(
+                decisions_artifact_id=artifact.id,
+                content_hash=artifact.sha256 or "",
+                decisions=tuple(presented[key] for key in sorted(presented)),
+            ),
+            commands=(command,),
+            submission=submission,
+        )
 
     async def propose(
         self,
@@ -949,6 +1293,49 @@ class ReviewService:
         )
         return artifact
 
+    async def _selected_related_rows(
+        self,
+        records: Mapping[str, ReviewDecisionRecord],
+        *,
+        runs: RunResults,
+        workspace_id: UUID,
+        project_id: UUID,
+        graph: GraphDefinition,
+        node: GraphNode,
+    ) -> dict[str, dict[str, TableValue]]:
+        picks = {
+            key: record.model_dump()
+            for key, record in records.items()
+            if (record.picked_candidate or "").startswith("related:")
+        }
+        if not picks:
+            return {}
+        candidates = await self._input_table(
+            runs=runs,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph=graph,
+            node=node,
+            port="candidates",
+        )
+        if candidates is None:
+            return {}
+        config = node.config_dict()
+        try:
+            foreign = resolve_table_column(
+                candidates.columns,
+                str(config.get("candidate_key_column") or config.get("key_column")),
+            )
+            identity = resolve_table_column(
+                candidates.columns,
+                str(config.get("candidate_id_column") or "candidate_id"),
+            )
+            indices = selected_candidate_indices(candidates, foreign, identity, picks)
+            return {key: candidates.rows[i] for key, i in indices.items()}
+        except (TableColumnLookupError, UserFacingNodeError):
+            # An unresolvable candidate cannot confirm a saved pick.
+            return {}
+
     async def _mark_stale(
         self,
         records: dict[str, ReviewDecisionRecord],
@@ -960,15 +1347,12 @@ class ReviewService:
         project_id: UUID,
         graph: GraphDefinition,
         node: GraphNode,
+        related: dict[str, dict[str, TableValue]] | None = None,
     ) -> dict[str, ReviewDecisionRecord]:
         """Project the current state without changing the saved decision artifact."""
         if items is None or key_column is None or not records:
             return records
-        groups: dict[str, list[dict[str, TableValue]]] = {}
-        for row in items.rows:
-            key = _record_key(row.get(key_column))
-            if key is not None and key in records:
-                groups.setdefault(key, []).append(row)
+        groups = _decision_rows(items, key_column, set(records))
         config = node.config_dict()
         point_configured = bool(config.get("lon_column") and config.get("lat_column"))
         saved = {
@@ -976,38 +1360,15 @@ class ReviewService:
             for key, record in records.items()
             if record.decision_status in HUMAN_DECISION_STATUSES
         }
-        related: dict[str, dict[str, TableValue]] = {}
-        if any(
-            record.based_on_hash.startswith("related:") for record in records.values()
-        ):
-            candidates = await self._input_table(
+        if related is None:
+            related = await self._selected_related_rows(
+                records,
                 runs=runs,
                 workspace_id=workspace_id,
                 project_id=project_id,
                 graph=graph,
                 node=node,
-                port="candidates",
             )
-            if candidates is not None:
-                try:
-                    foreign = resolve_table_column(
-                        candidates.columns,
-                        str(
-                            config.get("candidate_key_column")
-                            or config.get("key_column")
-                        ),
-                    )
-                    identity = resolve_table_column(
-                        candidates.columns,
-                        str(config.get("candidate_id_column") or "candidate_id"),
-                    )
-                    indices = selected_candidate_indices(
-                        candidates, foreign, identity, saved
-                    )
-                    related = {key: candidates.rows[i] for key, i in indices.items()}
-                except (TableColumnLookupError, UserFacingNodeError):
-                    # An unresolvable candidate cannot confirm a saved pick.
-                    pass
         result = dict(records)
         for key, decision in saved.items():
             rows = groups.get(key)

@@ -9,6 +9,9 @@
  * opens it still needs access to the Workspace.
  */
 
+import { STAGE_VIEW_PARAM } from "../routes";
+import type { ProjectViewMode, ProjectViewTarget } from "./project-views";
+
 export const GRAPH_PARAM = "graph";
 export const CAMERA_PARAM = "at";
 
@@ -47,6 +50,21 @@ export function formatCamera(camera: SharedCamera): string {
   // Whole world units and three zoom digits are finer than anyone can see.
   const zoom = Number(camera.zoom.toFixed(3));
   return `${Math.round(camera.x)},${Math.round(camera.y)},${zoom}`;
+}
+
+/** Share only the saved layout and its owner, without local inspection or camera state. */
+export function savedProjectViewHref(
+  current: string,
+  target: ProjectViewTarget,
+  mode: ProjectViewMode,
+): string {
+  const url = new URL(current);
+  url.hash = "";
+  url.search = "";
+  url.searchParams.set(GRAPH_PARAM, target.graphId);
+  url.searchParams.set(STAGE_VIEW_PARAM, target.viewId);
+  if (mode === "use") url.searchParams.set("mode", mode);
+  return url.href;
 }
 
 /** The address of this view, keeping any other query the page carries. */

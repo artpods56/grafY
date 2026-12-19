@@ -145,9 +145,10 @@ a scan beside its regions and a table.
 
 - A later review flow plugs into `ArtifactPresentationRegistry` and, when
   several panes move together, a Stage coordinator. A keyed table-and-map
-  queue uses the `decision-queue` coordinator. A named view stored on
-  `GraphPresentationDocument` uses the same Stage. None of them adds a
-  fullscreen host.
+  queue uses the `decision-queue` coordinator. A Project View stored on
+  `GraphPresentationDocument` uses the same Stage. In Use mode Stage renders
+  only the data and review panes, without mounting author tools. The saved
+  tree remains available for Edit, including the panels omitted in Use.
 - A live call on a selection stores its result and moves no instance pointer, so a
   pane can run a step without changing what that step's card shows. It needs
   `view_project` and `start_run`, and the menu is disabled without them.

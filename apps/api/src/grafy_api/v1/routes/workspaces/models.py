@@ -50,6 +50,7 @@ class UserResponse(BaseModel):
 class WorkspaceMemberResponse(BaseModel):
     user: UserResponse
     role: WorkspaceRole
+    can_submit_decisions: bool
     authorization_version: int
     revoked_at: datetime | None
 
@@ -63,6 +64,9 @@ class WorkspaceMemberResponse(BaseModel):
                 active=user.active,
             ),
             role=membership.role,
+            can_submit_decisions=membership.grants(
+                WorkspaceCapability.SUBMIT_DECISIONS
+            ),
             authorization_version=membership.authorization_version,
             revoked_at=membership.revoked_at,
         )
@@ -143,6 +147,14 @@ class WorkspaceMemberRoleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: WorkspaceRole
+    can_submit_decisions: bool | None = Field(
+        default=None,
+        strict=True,
+        description=(
+            "Grant or revoke decision submission for a viewer. Changing roles clears "
+            "the prior grant. Editors and owners can submit by role."
+        ),
+    )
 
 
 class PersonalAccessTokenScope(StrEnum):

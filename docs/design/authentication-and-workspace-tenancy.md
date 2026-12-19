@@ -103,6 +103,12 @@ history; re-adding the User reactivates the same relation and advances its
 version. The version helps invalidate long-lived observations, but it is not a
 bearer capability.
 
+Owners and editors have `submit_decisions` through their role. An owner may
+grant or revoke it for an active viewer in Members. This applies to every
+Project in that Workspace. Changing roles and removing membership clear
+the explicit grant. The permission is unavailable as a PAT scope. A shared
+View URL selects a layout and never changes the recipient's access.
+
 ### Workspace access
 
 A short-lived application value derived from the current active user,

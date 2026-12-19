@@ -53,6 +53,7 @@ describe("useStageSession", () => {
 
   function render(next: Partial<UseStageSessionOptions> = {}) {
     options = {
+      graphId: options?.graphId,
       knownNodeIds: options?.knownNodeIds ?? new Set<string>(),
       knownCardIds: options?.knownCardIds ?? new Set<string>(),
       graphReady: options?.graphReady ?? true,
@@ -465,6 +466,36 @@ describe("useStageSession", () => {
     };
     const viewParam = () =>
       new URLSearchParams(window.location.search).get("view");
+
+    it("resolves reused view ids against the destination definition after it loads", () => {
+      window.history.replaceState(null, "", `${START}&view=view-a`);
+      render({ ...known, graphId: "g1", savedViews: [SAVED] });
+      expect(sourcesOf(session.view!)).toEqual([card("map"), node("step")]);
+      window.history.replaceState(
+        null,
+        "",
+        `${START.replace("g1", "g2")}&view=view-a`,
+      );
+      render({ graphReady: false, graphId: "g2", savedViews: [] });
+      expect(viewParam()).toBe("view-a");
+      render({
+        graphReady: true,
+        graphId: "g2",
+        knownCardIds: new Set(["scan"]),
+        savedViews: [
+          {
+            ...SAVED,
+            title: "Other places",
+            panes: [
+              { id: "pa", source: { kind: "card", card_id: "scan" } },
+              SAVED.panes[1]!,
+            ],
+          },
+        ],
+      });
+      expect(sourcesOf(session.view!)).toEqual([card("scan"), node("step")]);
+      expect(session.lastView).toBeNull();
+    });
 
     it("waits for the graph before reading ?view=, then opens it without a write", () => {
       window.history.replaceState(null, "", `${START}&view=view-a`);

@@ -31,6 +31,7 @@ import { ProjectBar, type ProjectBarProps } from "./project-bar/ProjectBar";
 import { syncStatus } from "./project-bar/sync-status-model";
 import type { GraphMenuModel } from "./project-bar/use-graph-menu";
 import { ViewBar } from "./project-bar/ViewBar";
+import type { ProjectViewNavigation } from "./project-views";
 import { RunButton } from "./run/RunButton";
 import type {
   RunButtonModel,
@@ -110,7 +111,7 @@ export function CanvasPresenceCorner({
   );
 }
 
-export interface WorkbenchProjectBarProps {
+export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly stageChrome: StageChromeStore;
   readonly projectId: string | null;
   readonly openGraphId: string | null;
@@ -152,6 +153,9 @@ export interface WorkbenchProjectBarProps {
  * canvas.
  */
 export function WorkbenchProjectBar({
+  projectViews,
+  onOpenProjectView,
+  onCopyUseLink,
   stageChrome,
   projectId,
   openGraphId,
@@ -259,6 +263,12 @@ export function WorkbenchProjectBar({
       modeSwitch={
         compact ? null : (
           <ViewBar
+            projectViews={projectViews}
+            openGraphId={openGraphId}
+            switchBlocked={graphMenu.blockedReason}
+            openInUse={!canEditProject}
+            onOpenProjectView={onOpenProjectView}
+            onCopyUseLink={onCopyUseLink}
             savedViews={savedViews}
             activeSavedViewId={chrome.activeSavedViewId}
             stageOpen={chrome.stageOpen}

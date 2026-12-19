@@ -17,6 +17,9 @@ import {
   type SplitPaneRenderMeta,
 } from "./SplitTreeRenderer";
 import { listLeafPaneIds } from "./stage-layout-reducer";
+import { StageUnavailable } from "./StageBoundary";
+import { useStageMode } from "./stage-mode";
+import { viewForUse } from "./stage-use-view";
 import type { StageDropTarget, StagePane, StageView } from "./stage-types";
 
 export interface StageHostProps {
@@ -193,13 +196,22 @@ export function StageHost({
   onResizeSplit,
   renderPane,
 }: StageHostProps) {
+  const mode = useStageMode();
+  const useMode = mode === "use";
+  const displayed = React.useMemo(
+    () => (useMode ? viewForUse(view) : view),
+    [useMode, view],
+  );
   const paneCount = listLeafPaneIds(view.root).length;
   const maximizedPaneId = view.maximizedPaneId;
   const observation = React.useContext(StageObservation);
   const followingColor =
-    observation?.following === true ? (observation.color ?? null) : null;
+    !useMode && observation?.following === true
+      ? (observation.color ?? null)
+      : null;
 
   React.useEffect(() => {
+    if (useMode) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (event.defaultPrevented || event.isComposing) return;
@@ -218,7 +230,13 @@ export function StageHost({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [disableEscapeClose, maximizedPaneId, onCloseStage, onToggleMaximize]);
+  }, [
+    disableEscapeClose,
+    maximizedPaneId,
+    onCloseStage,
+    onToggleMaximize,
+    useMode,
+  ]);
 
   const title = view.title ?? "View";
 
@@ -226,6 +244,7 @@ export function StageHost({
     <section
       aria-label={label ?? title}
       data-stage-host="true"
+      data-stage-mode={mode}
       data-compact={compact ? "" : undefined}
       data-view-session-following={followingColor !== null ? "true" : undefined}
       {...stylex.props(s.host, followingColor !== null && s.framed)}
@@ -242,7 +261,7 @@ export function StageHost({
         <div data-stage-header="" {...stylex.props(s.headerRow)}>
           {header}
         </div>
-      ) : compact ? (
+      ) : compact && !useMode ? (
         <div data-stage-bar="" {...stylex.props(s.bar, s.barCompact)}>
           <IconButton
             label={t("review.back")}
@@ -273,24 +292,27 @@ export function StageHost({
         </div>
       ) : null}
       <div {...stylex.props(s.panesRow)}>
-        {body ?? (
-          <SplitTreeRenderer
-            view={view}
-            compact={compact}
-            paneLabel={paneLabel}
-            compactEditing={compactEditing}
-            highlightedPaneId={highlightedPaneId}
-            onMovePane={onMovePane}
-            onActivatePane={onActivatePane}
-            onResizeSplit={onResizeSplit}
-            onRestoreSplit={
-              onToggleMaximize && maximizedPaneId !== null
-                ? () => onToggleMaximize(maximizedPaneId)
-                : undefined
-            }
-            renderPane={renderPane}
-          />
-        )}
+        {body ??
+          (displayed ? (
+            <SplitTreeRenderer
+              view={displayed}
+              compact={compact}
+              paneLabel={paneLabel}
+              compactEditing={compactEditing}
+              highlightedPaneId={useMode ? null : highlightedPaneId}
+              onMovePane={useMode ? undefined : onMovePane}
+              onActivatePane={onActivatePane}
+              onResizeSplit={onResizeSplit}
+              onRestoreSplit={
+                !useMode && onToggleMaximize && maximizedPaneId !== null
+                  ? () => onToggleMaximize(maximizedPaneId)
+                  : undefined
+              }
+              renderPane={renderPane}
+            />
+          ) : (
+            <StageUnavailable />
+          ))}
       </div>
       {footer != null ? (
         <div data-stage-footer="" {...stylex.props(s.footerRow)}>

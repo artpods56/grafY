@@ -114,6 +114,33 @@ class ReviewDecisionsResponse(ReviewModel):
     decisions: tuple[ReviewDecisionRecord, ...]
 
 
+class ReviewDecisionChange(ReviewModel):
+    """Only fields owned by the reviewer. Provenance stays on the server."""
+
+    record_key: str = Field(min_length=1, max_length=255)
+    decision_status: DecisionStatus
+    picked_candidate: str | None = Field(default=None, min_length=1, max_length=255)
+    decision_lon: float | None = Field(default=None, strict=True, ge=-180, le=180)
+    decision_lat: float | None = Field(default=None, strict=True, ge=-90, le=90)
+    decision_note: str | None = Field(default=None, max_length=4000)
+    field_overrides: dict[str, Any] = Field(default_factory=dict)
+    based_on_hash: str = Field(max_length=128)
+
+
+class SubmitReviewDecisionsRequest(ReviewModel):
+    """A delta against the exact table that the reviewer read."""
+
+    expected_decisions_artifact_id: UUID | None
+    changes: tuple[ReviewDecisionChange, ...]
+    reset_keys: tuple[str, ...]
+
+
+class SubmitReviewDecisionsResponse(ReviewModel):
+    decisions_artifact_id: UUID
+    content_hash: str
+    decisions: tuple[ReviewDecisionRecord, ...]
+
+
 class ReviewProposalItem(ReviewModel):
     record_key: str = Field(min_length=1, max_length=255)
     picked_candidate: str | None = Field(default=None, max_length=255)
@@ -160,6 +187,7 @@ __all__ = [
     "ProposalEvidence",
     "ProposeReviewDecisionsRequest",
     "ProposeReviewDecisionsResponse",
+    "ReviewDecisionChange",
     "ReviewDecisionRecord",
     "ReviewDecisionsResponse",
     "ReviewHandbackRequest",
@@ -167,4 +195,6 @@ __all__ = [
     "ReviewModel",
     "ReviewProposalItem",
     "ReviewQueueCountsResponse",
+    "SubmitReviewDecisionsRequest",
+    "SubmitReviewDecisionsResponse",
 ]

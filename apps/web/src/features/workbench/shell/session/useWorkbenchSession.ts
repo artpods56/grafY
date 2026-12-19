@@ -75,6 +75,7 @@ export interface WorkbenchSessionInput {
   readonly workspaceSlug: string;
   /** The Project the address names, or null on `/projects/new` (a draft). */
   readonly projectId: string | null;
+  readonly useMode: boolean;
 }
 
 /**
@@ -92,6 +93,7 @@ export function useWorkbenchSession({
   workspaceId,
   workspaceSlug,
   projectId,
+  useMode,
 }: WorkbenchSessionInput) {
   const {
     data: apiRegistry,
@@ -122,8 +124,9 @@ export function useWorkbenchSession({
       workbenchPermissions(
         workspace.capabilities,
         workbenchProjectPath(workspaceSlug, projectId ?? NEW_PROJECT_ROUTE_ID),
+        useMode,
       ),
-    [workspace.capabilities, workspaceSlug, projectId],
+    [workspace.capabilities, workspaceSlug, projectId, useMode],
   );
   const { canCreateProject, canEditProject, canStartRun } = permissions;
 

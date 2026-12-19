@@ -1,14 +1,17 @@
 """Review-queue routes: agent proposals, human decisions and handback (issue #503, Stage 6).
 
 One ``table.apply_decisions@1`` node per route prefix: the wired ``decisions``
-table is read with ``GET …/decisions``, an agent proposes evidence-backed rows
+table is read with ``GET …/decisions``, a human submits changes with
+``POST …/decisions``, an agent proposes evidence-backed rows
 with ``POST …/proposals``, and a record is handed back with
 ``POST …/decisions/handback`` (the key is in the body) so the agent can re-propose.
 
 The rules are the Project routes' rules (ADR 0020): the Project is read under
 the Workspace in the path (a Project of another Workspace is a 404), effective
-permission is role ∩ PAT scope ∩ capability computed in one place, and a write
-needs ``edit_project`` beside ``view_project`` and ``view_artifacts``. The
+permission is role ∩ PAT scope ∩ capability computed in one place. Human
+submissions require ``submit_decisions`` and a browser session. Proposal and
+handback routes require ``edit_project``. All three also check ``view_project``
+and ``view_artifacts``. The
 domain rules — the human authority guard, the immutable artifact chain behind
 the ``decisions`` origin, the captured inspection context — live in
 :mod:`grafy_api.reviews`, which is HTTP-free; this module only translates its
@@ -39,6 +42,8 @@ from grafy_api.reviews.models import (
     ReviewDecisionsResponse,
     ReviewHandbackRequest,
     ReviewHandbackResponse,
+    SubmitReviewDecisionsRequest,
+    SubmitReviewDecisionsResponse,
 )
 from grafy_api.reviews.service import AcceptedReviewWrite, ReviewError
 from grafy_api.v1.routes.auth.dependencies import (
@@ -71,6 +76,10 @@ ArtifactsAccess = Annotated[
 ]
 EditAccess = Annotated[
     WorkspaceAccess, require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT)
+]
+SubmitDecisionsAccess = Annotated[
+    WorkspaceAccess,
+    require_workspace_capability_dependency(WorkspaceCapability.SUBMIT_DECISIONS),
 ]
 
 type StatusFilter = Literal[
@@ -196,6 +205,49 @@ async def list_review_decisions(
         )
     except ReviewError as exc:
         raise _http_error(exc) from exc
+
+
+@router.post("/decisions", response_model=SubmitReviewDecisionsResponse)
+async def submit_review_decisions(
+    project_id: UUID,
+    graph_id: str,
+    node_id: str,
+    request: SubmitReviewDecisionsRequest,
+    http_request: Request,
+    access: ViewAccess,
+    artifacts_access: ArtifactsAccess,
+    submit_access: SubmitDecisionsAccess,
+    collaboration: CollaborationDependency,
+    runs: RunServiceDependency,
+    service: ReviewServiceDependency,
+    uow_factory: IdentityUnitOfWorkFactoryDependency,
+) -> SubmitReviewDecisionsResponse:
+    """Merge a reviewer's edits with the decisions they read, or return 409."""
+
+    del artifacts_access
+    try:
+        written = await service.submit_decisions(
+            collaboration=collaboration,
+            runs=runs,
+            access=submit_access,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            request=request,
+            decided_by=await _decided_by(uow_factory, access),
+        )
+    except ReviewError as exc:
+        raise _http_error(exc) from exc
+    await _publish_write(
+        http_request,
+        access,
+        project_id=project_id,
+        graph_id=graph_id,
+        node_id=node_id,
+        written=written,
+        uow_factory=uow_factory,
+    )
+    return written.response
 
 
 @router.post("/proposals", response_model=ProposeReviewDecisionsResponse)

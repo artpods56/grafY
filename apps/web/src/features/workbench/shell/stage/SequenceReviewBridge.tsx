@@ -28,7 +28,9 @@ import type { ReviewView } from "../review/review-view";
 import { SourcePane } from "../review/SourcePane";
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
 import { StageHost } from "./StageHost";
+import { StageUnavailable } from "./StageBoundary";
 import { StagePaneHost } from "./StagePaneHost";
+import { useStageMode } from "./stage-mode";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import type {
   PaneSource,
@@ -70,12 +72,22 @@ const s = stylex.create({
   filter: {
     display: "flex",
     alignItems: "center",
+    gap: tokens.space2,
     minHeight: "44px",
     paddingInline: tokens.space2,
     backgroundColor: tokens.colorSurface,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
+  },
+  readingTitle: {
+    flexGrow: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeSm,
   },
   footer: {
     display: "grid",
@@ -105,6 +117,8 @@ export function ReviewStageEmpty({
   readonly compact: boolean;
   readonly onBack: () => void;
 }) {
+  const mode = useStageMode();
+  if (mode === "use") return <StageUnavailable />;
   return (
     <section aria-label={t("review.region")} {...stylex.props(s.emptyHost)}>
       {compact ? <ReviewHeader view={view} compact onBack={onBack} /> : null}
@@ -144,7 +158,7 @@ export interface SequenceReviewBridgeProps {
  * beside the source and the output.
  */
 export function SequenceReviewBridge({
-  reviewView,
+  reviewView: view,
   stageView,
   compact,
   options,
@@ -158,19 +172,42 @@ export function SequenceReviewBridge({
   highlightedPaneId = null,
   onMovePane,
 }: SequenceReviewBridgeProps) {
+  const useMode = useStageMode() === "use";
+  // Keep the saved source and output while paging. Sequence corrections
+  // create steps, unlike decisions submitted by the table review coordinator.
+  const reviewView: ReviewView = useMode
+    ? {
+        ...view,
+        editing: undefined,
+        corrections: undefined,
+        orphans: null,
+        compare: undefined,
+        banner: null,
+        onShowOnCanvas: undefined,
+        outputs: [],
+        levels: [],
+        entryAt: (index) => {
+          const entry = view.entryAt(index);
+          if (!entry.failure) return entry;
+          return { ...entry, failure: { ...entry.failure, reason: "" } };
+        },
+      }
+    : view;
   const [left, setLeft] = React.useState<"earlier" | "source">("earlier");
   const comparing = Boolean(reviewView.compare?.on);
   const { dispatch } = reviewView;
   const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
   const phase = reviewView.state.phase.kind;
-  const editingNow = phase === "editing";
+  const editingNow = !useMode && phase === "editing";
   const hasStep = reviewView.editing?.hasStep ?? false;
   const canEdit = Boolean(
     reviewView.editing?.available && !reviewView.editing.disabled,
   );
   const canCheck = Boolean(reviewView.canCheck);
+  const reading = !reviewView.empty && phase === "reading";
 
   React.useEffect(() => {
+    if (useMode && !reading) return;
     const onSaveKey = (event: KeyboardEvent) => {
       if (!editingNow || event.isComposing) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -187,7 +224,7 @@ export function SequenceReviewBridge({
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (key === "j" || key === "ArrowRight") dispatch({ type: "next" });
       else if (key === "k" || key === "ArrowLeft") dispatch({ type: "prev" });
-      else if (key === "Escape") dispatch({ type: "close" });
+      else if (key === "Escape" && !useMode) dispatch({ type: "close" });
       else if (key === "x" && canCheck) dispatch({ type: "check" });
       else if (key === "e" && canEdit) dispatch({ type: "edit" });
       else return;
@@ -199,7 +236,7 @@ export function SequenceReviewBridge({
       window.removeEventListener("keydown", onSaveKey, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [canCheck, canEdit, dispatch, editingNow, hasStep]);
+  }, [canCheck, canEdit, dispatch, editingNow, hasStep, useMode, reading]);
 
   if (reviewView.empty) {
     return (
@@ -213,7 +250,7 @@ export function SequenceReviewBridge({
       ? null
       : reviewView.entryAt(reviewView.state.index);
   const lines: React.ReactNode[] = [];
-  if (statePhase.kind === "conflict") {
+  if (!useMode && statePhase.kind === "conflict") {
     lines.push(
       <ConflictBanner
         key="conflict"
@@ -223,7 +260,7 @@ export function SequenceReviewBridge({
       />,
     );
   }
-  if (statePhase.kind === "editing" && statePhase.ask) {
+  if (!useMode && statePhase.kind === "editing" && statePhase.ask) {
     lines.push(
       <ReviewLine
         key="unsaved"
@@ -335,7 +372,11 @@ export function SequenceReviewBridge({
       <ReviewEmptyState text={t("review.loading")} />
     ) : statePhase.kind === "error" ? (
       <ReviewEmptyState
-        text={statePhase.message ?? t("review.error")}
+        text={
+          useMode
+            ? t("review.error")
+            : (statePhase.message ?? t("review.error"))
+        }
         action={{
           label: t("review.retry"),
           onClick: () => dispatch({ type: "retry" }),
@@ -489,7 +530,25 @@ export function SequenceReviewBridge({
         compact={compact}
         label={t("review.region")}
         header={
-          <ReviewHeader view={reviewView} compact={compact} onBack={onBack} />
+          useMode ? (
+            compact ? null : (
+              <div {...stylex.props(s.filter)}>
+                <span {...stylex.props(s.readingTitle)}>
+                  {count
+                    ? t("review.compactTitle", {
+                        output: reviewView.outputTitle,
+                        index: index + 1,
+                        count,
+                      })
+                    : reviewView.outputTitle}
+                </span>
+                <FilterControl view={reviewView} />
+                <CheckButton view={reviewView} />
+              </div>
+            )
+          ) : (
+            <ReviewHeader view={reviewView} compact={compact} onBack={onBack} />
+          )
         }
         banners={banners}
         footer={footer}

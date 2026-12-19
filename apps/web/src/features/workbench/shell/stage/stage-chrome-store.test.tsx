@@ -27,7 +27,7 @@ import {
   type StageChromeStore,
 } from "./stage-chrome-store";
 import {
-  useInitialStageOpen,
+  useStageSeed,
   useStageChromeSelector,
   useStageChromeStore,
 } from "./useStageChromeStore";
@@ -274,7 +274,7 @@ describe("useStageChromeStore & real render isolation", () => {
     const observedSavedView: boolean[] = [];
 
     function Probe({ sink }: { sink: boolean[] }) {
-      const initialStageOpen = useInitialStageOpen();
+      const { initialStageOpen } = useStageSeed();
       const store = useStageChromeStore(initialStageOpen);
       const stageOpen = useStageChromeSelector(store, selectStageOpen);
       sink.push(stageOpen);
@@ -314,8 +314,8 @@ describe("useStageChromeStore & real render isolation", () => {
     });
 
     function SeedBoundary() {
-      const initialStageOpen = useInitialStageOpen();
-      return <MemoBody initialStageOpen={initialStageOpen} />;
+      const seed = useStageSeed();
+      return <MemoBody {...seed} />;
     }
 
     const renderWith = (query: string) => (
@@ -332,6 +332,14 @@ describe("useStageChromeStore & real render isolation", () => {
     await rerender(renderWith("review=1&output=step-1:out&item=1"));
     await rerender(renderWith("review=1&output=step-1:out&item=2"));
     expect(bodyRenders).toBe(1);
+    await rerender(renderWith("graph=g1&view=view-a&mode=use"));
+    expect(bodyRenders).toBe(2);
+    await rerender(renderWith("graph=g1&view=view-a&mode=use&item=2"));
+    expect(bodyRenders).toBe(2);
+    await rerender(renderWith("graph=g2&view=view-a&mode=use"));
+    expect(bodyRenders).toBe(3);
+    await rerender(renderWith("graph=g2&view=view-a"));
+    expect(bodyRenders).toBe(4);
   });
 
   it("keeps unbound Stage table row brushing Stage-local without dispatching into parent useSelectionLinks", async () => {

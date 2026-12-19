@@ -46,6 +46,7 @@ import type {
   SharedEditConflict,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { ReviewLine } from "../review/ReviewLine";
+import { useStageMode } from "./stage-mode";
 import type {
   DecisionQueueCandidate,
   DecisionQueueCounts,
@@ -589,6 +590,7 @@ export interface TableReviewBarProps {
   readonly canEdit: boolean;
   readonly dirtyCount: number;
   readonly saving: boolean;
+  readonly saveBlocked?: boolean;
   readonly canAutoUpdateDownstream?: boolean;
   readonly onSave: () => void;
   /** Approve and Reject move on to the next row; the tooltips say so. */
@@ -917,24 +919,33 @@ function EvidenceSourceLine({
 }: {
   readonly source: ProposalEvidenceSource;
 }) {
+  const useMode = useStageMode() === "use";
   const meta: string[] = [];
   if (source.page != null) meta.push(`p. ${source.page}`);
-  if (source.region) {
+  if (!useMode && source.region) {
     meta.push(
       `region ${source.region.x}, ${source.region.y} ${source.region.width}×${source.region.height}`,
     );
   }
-  if (source.candidate_id) meta.push(`candidate ${source.candidate_id}`);
-  if (source.row_index != null) meta.push(`row ${source.row_index}`);
-  if (source.artifact_id) meta.push(source.artifact_id);
+  if (!useMode && source.candidate_id)
+    meta.push(`candidate ${source.candidate_id}`);
+  if (!useMode && source.row_index != null)
+    meta.push(`row ${source.row_index}`);
+  if (!useMode && source.artifact_id) meta.push(source.artifact_id);
   if (source.url) meta.push(source.url);
   return (
     <li {...stylex.props(s.evidenceSource)}>
       <span>
-        <span {...stylex.props(s.evidenceSourceKind)}>
-          {source.kind.replace(/_/g, " ")}
-        </span>
-        {` — ${source.label}`}
+        {useMode ? (
+          source.label
+        ) : (
+          <>
+            <span {...stylex.props(s.evidenceSourceKind)}>
+              {source.kind.replace(/_/g, " ")}
+            </span>
+            {` — ${source.label}`}
+          </>
+        )}
       </span>
       {meta.length > 0 ? (
         <span {...stylex.props(s.evidenceSourceMeta)}>
@@ -1063,6 +1074,7 @@ function HandBackControl({
   disabled,
   onHandBack,
 }: HandBackControlProps) {
+  const useMode = useStageMode() === "use";
   const [note, setNote] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const submit = () => {
@@ -1113,6 +1125,7 @@ function HandBackControl({
             <p {...stylex.props(s.popoverTitle)}>Hand back to the agent</p>
             <TextArea
               aria-label="Hand-back guidance for the agent"
+              maxLength={useMode ? 4000 : undefined}
               placeholder="What should the agent re-check or fix?…"
               rows={3}
               value={note}
@@ -1155,6 +1168,7 @@ export function TableReviewBar({
   canEdit,
   dirtyCount,
   saving,
+  saveBlocked = false,
   canAutoUpdateDownstream = false,
   onSave,
   autoAdvance = true,
@@ -1168,6 +1182,8 @@ export function TableReviewBar({
   onReopenInspection,
 }: TableReviewBarProps) {
   const placement = usePaneSubHeaderPlacement();
+  const useMode = useStageMode() === "use";
+  const readOnly = useMode && !canEdit;
   // Up in the pane header the bar shares one 36px row with the title and the
   // pane's tools: Note, Reset and Candidates are icons.
   const folded = placement === "header";
@@ -1198,7 +1214,7 @@ export function TableReviewBar({
     activeItem !== null &&
     (proposalStatus !== null ||
       proposalEvidence !== null ||
-      inspectionContext !== null);
+      (!useMode && inspectionContext !== null));
   const showCandidates =
     activeItem !== null &&
     activeItem.mode === "candidate_groups" &&
@@ -1213,7 +1229,7 @@ export function TableReviewBar({
   const revertLabel = activeItem?.isDirty
     ? "Reset: undo unsaved edits on this row"
     : "Reset: set this row back to pending";
-  const showDecisions = !reviewComplete;
+  const showDecisions = !reviewComplete && !readOnly;
   // Something of the row loop is drawn left of Save, so a rule parts them.
   const showRowLoop =
     showCandidates || hasActiveItem || canRevert || showDecisions;
@@ -1301,6 +1317,7 @@ export function TableReviewBar({
       </div>
 
       <div {...stylex.props(s.actions, folded && s.actionsFolded)}>
+        {readOnly ? <span data-review-read-only="">View only</span> : null}
         {showEvidence && activeItem ? (
           <ProposalEvidenceControl
             folded={folded}
@@ -1406,7 +1423,7 @@ export function TableReviewBar({
           </Popover.Root>
         ) : null}
 
-        {hasActiveItem ? (
+        {hasActiveItem && (!readOnly || activeNote) ? (
           <Popover.Root>
             <Popover.Trigger
               render={
@@ -1454,6 +1471,7 @@ export function TableReviewBar({
                   </p>
                   <TextArea
                     aria-label="Decision note"
+                    maxLength={useMode ? 4000 : undefined}
                     placeholder="Add a note for this row…"
                     readOnly={!canEdit}
                     rows={3}
@@ -1533,7 +1551,7 @@ export function TableReviewBar({
                     ? "Approve row and move to next"
                     : "Approve row"
               }
-              shortcut="X"
+              shortcut={useMode ? "A" : "X"}
             >
               <Button
                 variant="primary"
@@ -1542,7 +1560,7 @@ export function TableReviewBar({
                 disabled={
                   !canEdit || !hasActiveItem || activeItem?.missingCandidate
                 }
-                aria-keyshortcuts="X"
+                aria-keyshortcuts={useMode ? "A X" : "X"}
                 data-decision-approve=""
                 onClick={onApprove}
               >
@@ -1574,7 +1592,7 @@ export function TableReviewBar({
               variant={reviewComplete ? "primary" : "secondary"}
               size="xs"
               xstyle={[s.save, phoneTouch.rail]}
-              disabled={saving}
+              disabled={saving || saveBlocked}
               aria-label={
                 dirtyCount > 0
                   ? `${saveLabel} ${dirtyCount} unsaved ${dirtyCount === 1 ? "decision" : "decisions"}`
@@ -1728,8 +1746,10 @@ export function DecisionQueueBanners({
   onKeepDecisionForNewData,
   onRevertDecision,
 }: DecisionQueueBannersProps) {
+  const useMode = useStageMode() === "use";
+  const readOnly = useMode && !canEdit;
   const lines: React.ReactNode[] = [];
-  if (saveError) {
+  if (saveError && !(useMode && conflict)) {
     lines.push(
       <ReviewLine
         key="save"
@@ -1737,14 +1757,18 @@ export function DecisionQueueBanners({
         tone="danger"
         role="alert"
         text={`Decisions were not saved. ${saveError}`}
-        actions={[
-          {
-            label: saving ? "Retrying…" : "Retry",
-            onClick: onRetrySave,
-            primary: true,
-            disabled: saving || !canEdit,
-          },
-        ]}
+        actions={
+          readOnly
+            ? []
+            : [
+                {
+                  label: saving ? "Retrying…" : "Retry",
+                  onClick: onRetrySave,
+                  primary: true,
+                  disabled: saving || !canEdit,
+                },
+              ]
+        }
       />,
     );
   }
@@ -1757,17 +1781,21 @@ export function DecisionQueueBanners({
         tone="warning"
         role="alert"
         text={`${who} ${theirDecision(conflict.theirs.status, conflict.key)} while you were editing it.`}
-        actions={[
-          {
-            label: "Keep mine",
-            onClick: () => onResolveConflict("keep_mine"),
-            primary: true,
-          },
-          {
-            label: "Use theirs",
-            onClick: () => onResolveConflict("use_theirs"),
-          },
-        ]}
+        actions={
+          readOnly
+            ? []
+            : [
+                {
+                  label: "Keep mine",
+                  onClick: () => onResolveConflict("keep_mine"),
+                  primary: true,
+                },
+                {
+                  label: "Use theirs",
+                  onClick: () => onResolveConflict("use_theirs"),
+                },
+              ]
+        }
       />,
     );
   }
@@ -1778,19 +1806,23 @@ export function DecisionQueueBanners({
         kind="decisionNewData"
         tone="warning"
         text="The source data changed. Review this decision before it counts as verified."
-        actions={[
-          {
-            label: "Keep decision",
-            onClick: onKeepDecisionForNewData,
-            primary: true,
-            disabled: !canEdit,
-          },
-          {
-            label: "Review again",
-            onClick: onRevertDecision,
-            disabled: !canEdit,
-          },
-        ]}
+        actions={
+          readOnly
+            ? []
+            : [
+                {
+                  label: "Keep decision",
+                  onClick: onKeepDecisionForNewData,
+                  primary: true,
+                  disabled: !canEdit,
+                },
+                {
+                  label: "Review again",
+                  onClick: onRevertDecision,
+                  disabled: !canEdit,
+                },
+              ]
+        }
       />,
     );
   }

@@ -33,7 +33,7 @@ boundary.
 | `PersonalAccessToken` (`PAT`) | Workspace-bound bearer credential for SDK, CLI, MCP, and other non-browser HTTP automation; effective permission is token scope ∩ current membership. |
 | `SecurityAuditEvent` | Metadata-only security audit row; never stores credentials, provider payloads, or command/config bodies. |
 | `GraphRoomSession` | Ephemeral WebSocket participant identity inside one `(workspace_id, graph_id)` collaboration room. |
-| Capability | Fine-grained permission derived from role (and intersected with PAT scopes), such as `edit_graph`, `execute_graph`, or `join_graph_room`. |
+| Capability | Permission derived from Workspace membership and intersected with PAT scopes. Examples include `edit_project`, `start_run` and `join_project_room`. A browser session can have `submit_decisions` independently of `edit_project`. |
 
 “Team” and “organization” in conversation both mean a shared workspace. There is
 no second grouping aggregate, per-graph ACL, or public-link grant in the first
@@ -1030,8 +1030,13 @@ creates, edits and removes it.
 
 ### Named view
 
-A saved split layout of up to eight panes in `GraphPresentationDocument.views`,
-shared by every participant. A pane shows a Node output, artifact card, Node,
+A Project's saved split layout of up to eight panes. Each layout stays in its
+owning definition's `GraphPresentationDocument.views` to preserve old documents,
+checkpoints and tool addresses. The Project lists them together. A link names
+both the definition and the View. A View id alone must be unique in the Project.
+Edit lets authors arrange and save panes. Use opens the saved data and review
+panes without authoring controls or tool invocations. It grants no additional
+access. A pane shows a Node output, artifact card, Node,
 decision queue, review slot, live tool or interactive data-flow tile (`flow`).
 A recursive split tree places the panes. A view may name a decision-queue or
 sequence-review coordinator. A live tool can bind a local Node, a sibling
@@ -1048,9 +1053,13 @@ layout through `render_view` or `render_pane` with no connected person. Each wri
 replaces the Graph's presentation at the head sequence it read, changing only
 `views`, and replacing or deleting a view needs the `version` the client read.
 
-Removing a Node, card or referenced Graph drops its panes and collapses their
-splits. Removed map targets leave the remaining list explicit, even when empty.
-A view goes with its coordinator or last pane. A presentation replacement that
+An output with one unambiguous, named, directly connected result card can bind
+to that card's id. Rebuilding the producer leaves the card and the View intact.
+Reconnecting the card restores its data. Removing an unbound Node, card or
+referenced Graph drops dependent panes and collapses their splits. Removing a
+coordinator releases the independent panes and drops its review slots. A View
+goes with its last pane. Removed map targets leave the remaining list explicit,
+even when empty. A presentation replacement that
 omits views keeps them. Portable transfer keeps step references and drops
 panes pointing at Workspace-local artifact-ref cards.
 _Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
@@ -1075,6 +1084,12 @@ A standalone manual pin supplies its own coordinates for the same key.
 A proposal records the items-row digest or the digest the caller supplied. A proposal
 on a record that already has a human decision is refused until that record is
 handed back.
+
+An owner or editor can submit human decisions. A viewer needs an explicit
+Workspace membership grant of `submit_decisions`. The browser submits changed
+rows and resets against the version it read. The server verifies the evidence
+and binds its own decision table to the existing review step. The grant cannot
+edit a graph, publish a View or start a Run.
 _Avoid_: auto-approve, agent gold row, silent overwrite
 
 ### Workbench

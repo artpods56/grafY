@@ -795,28 +795,66 @@ def _prune_map_targets(
     )
 
 
+def _named_result_cards(
+    viewers: tuple[GraphPresentationViewer, ...],
+    links: tuple[GraphPresentationLink, ...],
+) -> dict[tuple[str, str], str | None]:
+    """Only a uniquely named card showing the entire output can stand in for it."""
+    named = {
+        viewer.id for viewer in viewers if viewer.title and viewer.artifact_ref is None
+    }
+    cards: dict[tuple[str, str], str | None] = {}
+    for link in links:
+        if link.target_viewer_id not in named or link.projection is not None:
+            continue
+        key = (link.source_node_id, link.source_port_name)
+        cards[key] = None if key in cards else link.target_viewer_id
+    return cards
+
+
 def _prune_views(
     views: tuple[GraphPresentationView, ...],
     *,
     removed_node_ids: set[str],
     removed_viewer_ids: set[str],
     removed_graph_id: str | None = None,
+    viewers: tuple[GraphPresentationViewer, ...] = (),
+    links: tuple[GraphPresentationLink, ...] = (),
 ) -> tuple[GraphPresentationView, ...]:
-    """The views that survive a removal, with dropped panes collapsed away.
-
-    A view loses its coordinator wholesale when that node goes, loses each pane
-    whose node or card goes, and goes itself once no pane survives.
-    """
+    """Keep independent panes and bind legacy outputs before their links vanish."""
+    cards = _named_result_cards(viewers, links)
     pruned: list[GraphPresentationView] = []
     for view in views:
-        if (
+        lost_coordinator = (
             view.coordinator_node_id is not None
             and view.coordinator_node_id in removed_node_ids
-        ):
-            continue
+        )
+        if lost_coordinator:
+            view = view.model_copy(
+                update={
+                    "coordinator_kind": "none",
+                    "coordinator_node_id": None,
+                    "coordinator_port": None,
+                }
+            )
         dropped_pane_ids: set[str] = set()
+        rebound: dict[str, GraphPresentationViewPane] = {}
         for pane in view.panes:
             source = pane.source
+            if source.kind == "review-slot" and lost_coordinator:
+                dropped_pane_ids.add(pane.id)
+                continue
+            if source.kind == "output" and source.node_id in removed_node_ids:
+                card_id = cards.get((source.node_id, source.port))
+                if card_id is not None and card_id not in removed_viewer_ids:
+                    rebound[pane.id] = pane.model_copy(
+                        update={
+                            "source": GraphPresentationViewPaneSourceCard(
+                                card_id=card_id
+                            )
+                        }
+                    )
+                    continue
             if source.kind == "card":
                 if source.card_id in removed_viewer_ids:
                     dropped_pane_ids.add(pane.id)
@@ -828,12 +866,12 @@ def _prune_views(
             node_id = _pane_source_node_id(source)
             if node_id is not None and node_id in removed_node_ids:
                 dropped_pane_ids.add(pane.id)
-        if not dropped_pane_ids:
+        if not dropped_pane_ids and not rebound:
             pruned.append(view)
             continue
         new_root = _prune_split_node(view.root, dropped_pane_ids)
         surviving_panes = tuple(
-            _prune_map_targets(pane, dropped_pane_ids)
+            _prune_map_targets(rebound.get(pane.id, pane), dropped_pane_ids)
             for pane in view.panes
             if pane.id not in dropped_pane_ids
         )
@@ -958,6 +996,8 @@ class GraphPresentationDocument(GraphValue):
                 self.views,
                 removed_node_ids=removed_node_ids,
                 removed_viewer_ids=set(),
+                viewers=self.viewers,
+                links=self.links,
             ),
         )
 

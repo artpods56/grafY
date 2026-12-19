@@ -175,6 +175,52 @@ def test_adding_a_card_preserves_existing_views(tmp_path: Path) -> None:
         assert _presentation(stage, project_id, token)["views"] == before
 
 
+def test_reconnecting_a_named_card_keeps_views_unless_explicitly_cleared(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-view-reconnect.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        address = {"project_id": project_id, "graph_id": "main"}
+
+        def apply(command: dict[str, object]) -> None:
+            stage.ok(
+                "apply_project_commands",
+                {
+                    "project_id": project_id,
+                    "commands": [
+                        {"kind": "in_graph", "graph_id": "main", "command": command}
+                    ],
+                },
+                token=token,
+            )
+
+        body = _presentation(stage, project_id, token)
+        del body["views"]
+        card = body["viewers"][0]
+        card["title"] = "Count"
+        apply({"kind": "replace_presentation", "presentation": body})
+        stage.ok("save_view", {**address, "view": _spec(card["id"])}, token=token)
+        views = _presentation(stage, project_id, token)["views"]
+        assert len(views) == 1
+
+        apply({"kind": "remove_nodes", "node_ids": ["two"]})
+        replacement = {
+            "id": "three",
+            "operator_id": "value.integer",
+            "config": {"value": 3},
+        }
+        stage.ok("add_nodes", {**address, "nodes": [replacement]}, token=token)
+        body["links"][0]["source_node_id"] = "three"
+        apply({"kind": "replace_presentation", "presentation": body})
+        reconnected = _presentation(stage, project_id, token)
+        assert reconnected["links"] == body["links"]
+        assert reconnected["views"] == views
+
+        apply({"kind": "replace_presentation", "presentation": {**body, "views": []}})
+        assert _presentation(stage, project_id, token)["views"] == []
+
+
 def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
     tmp_path: Path,
 ) -> None:

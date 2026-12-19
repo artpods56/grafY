@@ -13,6 +13,7 @@ import {
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import { artifactCardValue } from "../../artifacts/artifact-card";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
@@ -31,6 +32,7 @@ import {
   type ViewSessionPane,
 } from "../../artifacts/presentation/view-session-context";
 import { liveToolSourceKey } from "./stage-types";
+import { StageModeContext } from "./stage-mode";
 import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import {
@@ -98,6 +100,7 @@ afterEach(() => {
     for (const root of roots.splice(0)) root.unmount();
   });
   document.body.replaceChildren();
+  vi.mocked(reportClientError).mockClear();
   vi.restoreAllMocks();
 });
 
@@ -421,6 +424,146 @@ async function click(root: ParentNode, name: string): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
+
+describe("StagePaneHost in Use", () => {
+  function display(
+    source: PaneSource,
+    value: StagePaneData,
+    mode: "edit" | "use" = "use",
+  ) {
+    return mount(
+      <StageModeContext.Provider value={mode}>
+        <StagePaneProvider value={value}>
+          <StagePaneHost
+            pane={{ ...hostPane(source), visibleColumns: ["place"] }}
+            meta={meta({ onHeaderDragStart: vi.fn() })}
+            options={[cardOption, outputOption]}
+            openSources={[source]}
+            onSplit={vi.fn()}
+            onClosePane={vi.fn()}
+            onToggleMaximize={vi.fn()}
+            onSetSource={vi.fn()}
+          />
+        </StagePaneProvider>
+      </StageModeContext.Provider>,
+    );
+  }
+
+  it("preserves authored columns and the data, but never exposes tools or edit callbacks to a reader", () => {
+    const entry: ArtifactPresentationEntry = {
+      ...defaultPresentationRegistry.resolve({}),
+      PaneRenderer: (props) => (
+        <button
+          type="button"
+          data-reading={props.artifact.artifact_id}
+          data-editable={props.canEdit}
+          data-editor={Boolean(
+            props.onSaveArtifact || props.onReplaceArtifact || props.editScope,
+          )}
+          data-tools={Boolean(props.liveTools)}
+          data-controlled={Boolean(props.onVisibleColumnsChange)}
+          onClick={() => props.onVisibleColumnsChange?.(["private"])}
+        >
+          {props.visibleColumns?.join()}
+        </button>
+      ),
+    };
+    vi.spyOn(defaultPresentationRegistry, "resolve").mockReturnValue(entry);
+    const value = data({
+      onSetPaneColumns: vi.fn(),
+      onReplaceCardArtifact: vi.fn(),
+      onAdoptPaneArtifact: vi.fn(),
+      paneSyncFor: vi.fn(),
+      instanceStates: { "step-1": { ...running, state: "stale" } },
+      outputOverride: { [stageOutputKey("step-1", "transcript")]: fileRef },
+    });
+    const sources: PaneSource[] = [
+      cardOption.source,
+      outputOption.source,
+      { kind: "artifact", title: "Transcript", ref: fileRef },
+    ];
+    for (const source of sources) {
+      const host = display(source, value);
+      const renderer = host.querySelector<HTMLButtonElement>("[data-reading]");
+      expect(renderer?.getAttribute("data-reading")).toBe(fileRef.artifact_id);
+      expect(renderer?.textContent).toBe("place");
+      expect(renderer?.getAttribute("data-controlled")).toBe("true");
+      expect(renderer?.getAttribute("data-editable")).toBe("false");
+      expect(renderer?.getAttribute("data-editor")).toBe("false");
+      expect(renderer?.getAttribute("data-tools")).toBe("false");
+      React.act(() => renderer?.click());
+      expect(host.querySelector("header button")).toBeNull();
+      expect(host.querySelector("[data-pane-drag-handle]")).toBeNull();
+      expect(host.querySelector("[data-pane-run-status]")).toBeNull();
+      expect(host.textContent).not.toContain("Transcribe pages");
+    }
+    expect(value.onSetPaneColumns).not.toHaveBeenCalled();
+    expect(value.paneSyncFor).not.toHaveBeenCalled();
+    expect(value.onRunNode).not.toHaveBeenCalled();
+    expect(value.onSplitBeside).not.toHaveBeenCalled();
+  });
+
+  it("keeps a named card readable while its producer is being replaced and allows a new source in Edit", () => {
+    const value = data({
+      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef: null } }],
+    });
+    const reader = display(cardOption.source, value);
+    expect(reader.textContent).toContain("Parish register");
+    expect(reader.textContent).toContain("No data is available");
+    expect(reader.querySelector("button")).toBeNull();
+    const author = display(cardOption.source, value, "edit");
+    expect(author.textContent).toContain("Data is temporarily unavailable");
+    expect(buttonNamed(author, "Parish register")).toBeDefined();
+    expect(author.querySelector("[data-pane-menu]")).not.toBeNull();
+    expect(author.querySelector("[data-pane-drag-handle]")).not.toBeNull();
+  });
+
+  it("keeps table review actions while omitting changes to the author's columns", () => {
+    function TableInPane() {
+      const slots = React.useMemo(
+        () => ({
+          headerTools: <button type="button">Choose columns</button>,
+          subHeader: <button type="button">Approve reading</button>,
+        }),
+        [],
+      );
+      usePaneChrome(slots);
+      return <p>Register</p>;
+    }
+    vi.spyOn(defaultPresentationRegistry, "resolve").mockReturnValue({
+      ...defaultPresentationRegistry.resolve({}),
+      PaneRenderer: TableInPane,
+    });
+    const source: PaneSource = {
+      kind: "artifact",
+      ref: { ...fileRef, artifact_type: "table.data" },
+    };
+    const reader = display(source, data());
+    expect(reader.textContent).not.toContain("Choose columns");
+    expect(buttonNamed(reader, "Approve reading")).toBeDefined();
+    const author = display(source, data(), "edit");
+    expect(buttonNamed(author, "Choose columns")).toBeDefined();
+    expect(buttonNamed(author, "Approve reading")).toBeDefined();
+  });
+
+  it("does not print an internal render error in a shared pane", () => {
+    const entry: ArtifactPresentationEntry = {
+      ...defaultPresentationRegistry.resolve({}),
+      PaneRenderer: () => {
+        throw new Error("internal renderer trace");
+      },
+    };
+    vi.spyOn(defaultPresentationRegistry, "resolve").mockReturnValue(entry);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const host = display(cardOption.source, data());
+    expect(reportClientError).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Try again",
+    );
+    expect(host.textContent).not.toContain("internal renderer trace");
+    expect(host.querySelector("header button")).toBeNull();
+  });
+});
 
 describe("StagePaneHost", () => {
   it("lets a pane replace only an artifact that is the card's own", () => {

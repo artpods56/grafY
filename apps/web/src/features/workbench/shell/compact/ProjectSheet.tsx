@@ -19,6 +19,7 @@ import {
   Link,
   LogOut,
   MessageSquarePlus,
+  PanelsTopLeft,
   Pencil,
   Plus,
   Settings,
@@ -38,6 +39,7 @@ import {
 import { RenameDialog } from "../dialogs/RenameDialog";
 import type { OpenProjectActions } from "../project-bar/ProjectActionItems";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
+import type { ProjectViewNavigation } from "../project-views";
 import {
   workspaceCrumbLabel,
   type WorkspaceCrumbMenuProps,
@@ -50,7 +52,11 @@ import {
   SheetSeparator,
 } from "./SheetRows";
 
-export interface ProjectSheetProps {
+export interface ProjectSheetProps extends ProjectViewNavigation {
+  readonly activeSavedViewId: string | null;
+  readonly activeViewDirty: boolean;
+  readonly onUpdateActiveView: (() => void) | null;
+  readonly onResetActiveView: () => void;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly projectName: string;
@@ -86,6 +92,13 @@ export interface ProjectSheetProps {
  * leaves for is never under the sheet.
  */
 export function ProjectSheet({
+  projectViews,
+  activeSavedViewId,
+  activeViewDirty,
+  onUpdateActiveView,
+  onResetActiveView,
+  onOpenProjectView,
+  onCopyUseLink,
   open,
   onOpenChange,
   projectName,
@@ -129,7 +142,18 @@ export function ProjectSheet({
               onSelect={act(() => setRenaming(true))}
             />
           ) : null}
-          {onCopyLink ? (
+          {activeSavedViewId && openGraphId ? (
+            <SheetRow
+              icon={<Link size={20} />}
+              label={t("mode.views.copyUseLink")}
+              onSelect={act(() =>
+                onCopyUseLink({
+                  graphId: openGraphId,
+                  viewId: activeSavedViewId,
+                }),
+              )}
+            />
+          ) : onCopyLink ? (
             <SheetRow
               icon={<Link size={20} />}
               label={t("project.menu.copyLink")}
@@ -191,6 +215,45 @@ export function ProjectSheet({
             />
           ) : null}
 
+          {projectViews.length > 0 ? (
+            <>
+              <SheetSeparator />
+              <SheetGroupLabel>{t("mode.views.label")}</SheetGroupLabel>
+              {activeViewDirty && onUpdateActiveView ? (
+                <SheetRow
+                  icon={<Pencil size={20} />}
+                  label={t("mode.views.update")}
+                  onSelect={act(onUpdateActiveView)}
+                />
+              ) : null}
+              {activeViewDirty ? (
+                <SheetRow
+                  icon={<History size={20} />}
+                  label={t("mode.views.reset")}
+                  onSelect={act(onResetActiveView)}
+                />
+              ) : null}
+              {projectViews.map(({ graphId, graphName, viewId, title }) => {
+                const reason = activeViewDirty
+                  ? t("mode.views.saveBeforeSwitch")
+                  : graphId !== openGraphId
+                    ? graphMenu?.blockedReason
+                    : null;
+                return (
+                  <SheetRow
+                    key={JSON.stringify([graphId, viewId])}
+                    icon={<PanelsTopLeft size={20} />}
+                    label={`${t("mode.views.use")} · ${title} · ${graphName}`}
+                    disabled={Boolean(reason)}
+                    reason={reason ?? undefined}
+                    onSelect={act(() =>
+                      onOpenProjectView({ graphId, viewId }, "use"),
+                    )}
+                  />
+                );
+              })}
+            </>
+          ) : null}
           {graphMenu ? (
             <>
               <SheetSeparator />

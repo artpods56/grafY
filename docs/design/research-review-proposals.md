@@ -85,6 +85,16 @@ provenance cannot drift away from the claim it supports.
 
 ## Surfaces
 
+The browser's Use mode submits changes to `POST …/reviews/{node_id}/decisions`.
+It requires `view_project`, `view_artifacts` and `submit_decisions` in the
+Workspace. The client supplies the expected decisions artifact id, changed
+keys with their answers, and keys to reset. Author, time and evidence stay
+under server control. A note alone preserves the original review basis.
+The server checks the current input and candidate, preserves unedited rows,
+then verifies the room epoch and sequence before binding the new table at
+the existing review step's decisions port. A conflict leaves drafts available
+for review. General project commands still require `edit_project`.
+
 `grafy_client.reviews` mirrors the view-session client: models are
 `extra="forbid"`, frozen and reject infinity or NaN — a `NaN` coordinate or
 confidence is a caller bug, refused at the boundary. The MCP tools

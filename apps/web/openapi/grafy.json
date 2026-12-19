@@ -9682,6 +9682,89 @@
         "title": "ResolvedLineageTargetResponse",
         "type": "object"
       },
+      "ReviewDecisionChange": {
+        "additionalProperties": false,
+        "description": "Only fields owned by the reviewer. Provenance stays on the server.",
+        "properties": {
+          "based_on_hash": {
+            "maxLength": 128,
+            "title": "Based On Hash",
+            "type": "string"
+          },
+          "decision_lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Lat"
+          },
+          "decision_lon": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Lon"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "decision_status": {
+            "$ref": "#/components/schemas/DecisionStatus"
+          },
+          "field_overrides": {
+            "additionalProperties": true,
+            "title": "Field Overrides",
+            "type": "object"
+          },
+          "picked_candidate": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate"
+          },
+          "record_key": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Record Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "decision_status",
+          "based_on_hash"
+        ],
+        "title": "ReviewDecisionChange",
+        "type": "object"
+      },
       "ReviewDecisionRecord": {
         "additionalProperties": false,
         "description": "One row of the wired ``decisions`` table, as the API reads it back.",
@@ -10951,6 +11034,73 @@
           "receipt"
         ],
         "title": "SubmitProjectCommandResponse",
+        "type": "object"
+      },
+      "SubmitReviewDecisionsRequest": {
+        "additionalProperties": false,
+        "description": "A delta against the exact table that the reviewer read.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "expected_decisions_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Decisions Artifact Id"
+          },
+          "reset_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reset Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_decisions_artifact_id",
+          "changes",
+          "reset_keys"
+        ],
+        "title": "SubmitReviewDecisionsRequest",
+        "type": "object"
+      },
+      "SubmitReviewDecisionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionRecord"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "decisions_artifact_id": {
+            "format": "uuid",
+            "title": "Decisions Artifact Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisions_artifact_id",
+          "content_hash",
+          "decisions"
+        ],
+        "title": "SubmitReviewDecisionsResponse",
         "type": "object"
       },
       "TableCellPreviewResponse": {
@@ -12686,6 +12836,7 @@
           "publish_presence",
           "create_project",
           "edit_project",
+          "submit_decisions",
           "checkpoint_project",
           "start_run",
           "cancel_run",
@@ -12930,6 +13081,10 @@
             "title": "Authorization Version",
             "type": "integer"
           },
+          "can_submit_decisions": {
+            "title": "Can Submit Decisions",
+            "type": "boolean"
+          },
           "revoked_at": {
             "anyOf": [
               {
@@ -12952,6 +13107,7 @@
         "required": [
           "user",
           "role",
+          "can_submit_decisions",
           "authorization_version",
           "revoked_at"
         ],
@@ -12961,6 +13117,18 @@
       "WorkspaceMemberRoleRequest": {
         "additionalProperties": false,
         "properties": {
+          "can_submit_decisions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Grant or revoke decision submission for a viewer. Changing roles clears the prior grant. Editors and owners can submit by role.",
+            "title": "Can Submit Decisions"
+          },
           "role": {
             "$ref": "#/components/schemas/WorkspaceRole"
           }
@@ -21932,6 +22100,94 @@
           }
         ],
         "summary": "List Review Decisions",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Merge a reviewer's edits with the decisions they read, or return 409.",
+        "operationId": "submit_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitReviewDecisionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitReviewDecisionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Review Decisions",
         "tags": [
           "projects"
         ]

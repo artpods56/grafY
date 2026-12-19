@@ -28,6 +28,7 @@ describe("workbenchPermissions", () => {
         [
           "create_project",
           "edit_project",
+          "submit_decisions",
           "manage_secrets",
           "start_run",
           "cancel_run",
@@ -39,6 +40,7 @@ describe("workbenchPermissions", () => {
     ).toEqual({
       canCreateProject: true,
       canEditProject: true,
+      canSubmitDecisions: true,
       canManageSecrets: true,
       canStartRun: true,
       canCancelRun: true,
@@ -52,12 +54,33 @@ describe("workbenchPermissions", () => {
   it("withholds everything a viewer lacks, but keeps the credentials link", () => {
     const viewer = workbenchPermissions([], "/workspaces/team/projects/new");
     expect(viewer.canEditProject).toBe(false);
+    expect(viewer.canSubmitDecisions).toBe(false);
     expect(viewer.canStartRun).toBe(false);
     expect(viewer.canManagePacks).toBe(false);
     expect(viewer.packsSettingsHref).toBeUndefined();
     expect(viewer.credentialsSettingsHref).toBe(
       "/workspaces/team/projects/new?settings=keys",
     );
+  });
+
+  it("allows review independently of editing and blocks author actions in Use", () => {
+    const href = "/workspaces/team/projects/p";
+    const reviewer = workbenchPermissions(["submit_decisions"], href, true);
+    expect(reviewer.canSubmitDecisions).toBe(true);
+    expect(reviewer.canEditProject).toBe(false);
+    const author = [
+      "create_project",
+      "edit_project",
+      "manage_packs",
+      "manage_secrets",
+      "start_run",
+      "cancel_run",
+      "delete_project",
+    ];
+    expect(
+      workbenchPermissions([...author, "submit_decisions"], href, true),
+    ).toEqual(reviewer);
+    expect(workbenchPermissions(author, href).canSubmitDecisions).toBe(false);
   });
 });
 

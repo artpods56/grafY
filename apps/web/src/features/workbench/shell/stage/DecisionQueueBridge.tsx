@@ -95,6 +95,8 @@ import {
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import { StageHost } from "./StageHost";
 import { StagePaneHost } from "./StagePaneHost";
+import { StageModeContext, useStageMode } from "./stage-mode";
+import { UseTableChrome } from "./UseTableChrome";
 import {
   DECISION_QUEUE_MAP_SPLIT_RATIO,
   liveToolSourceKey,
@@ -227,6 +229,8 @@ export interface DecisionQueueBridgeProps {
   /** The origin holding the step's authored decisions, if it has one. */
   readonly decisionsOrigin: DecisionOriginInput | null;
   readonly canEdit: boolean;
+  /** Use the review-only submission path. Independent of graph authoring. */
+  readonly submitDecisions?: boolean;
   /** Who signs the decisions this person saves. */
   readonly actorName: string | null;
   readonly commitCommands: (
@@ -874,6 +878,58 @@ export function FollowInPaneControl({
   );
 }
 
+const noChange = () => undefined;
+
+/** Grant a shared View only its queue, navigation and selection callbacks. */
+export function DecisionQueueBridge(props: DecisionQueueBridgeProps) {
+  const mode = useStageMode();
+  if (mode === "edit" && !props.submitDecisions)
+    return <DecisionQueue {...props} />;
+  return (
+    <StageModeContext value="use">
+      <DecisionQueue
+        submitDecisions
+        stageView={props.stageView}
+        compact={props.compact}
+        workspaceId={props.workspaceId}
+        projectId={props.projectId}
+        graphId={props.graphId}
+        nodeId={props.nodeId}
+        nodeTitle={props.nodeTitle}
+        nodeConfig={props.nodeConfig}
+        itemsArtifactRef={props.itemsArtifactRef}
+        candidatesArtifactRef={props.candidatesArtifactRef}
+        decisionsOrigin={props.decisionsOrigin}
+        canEdit={Boolean(
+          props.submitDecisions &&
+          props.canEdit &&
+          props.projectId &&
+          props.graphId,
+        )}
+        actorName={null}
+        commitCommands={async () => {
+          throw new Error("Project editing is unavailable in this view.");
+        }}
+        options={props.options}
+        hasOpenMapPane={props.hasOpenMapPane}
+        mapPaneIds={props.mapPaneIds}
+        onPublishLineageSelection={props.onPublishLineageSelection}
+        incomingLineageRowIndex={props.incomingLineageRowIndex}
+        incomingLineageKey={props.incomingLineageKey}
+        onUnsavedCountChange={props.onUnsavedCountChange}
+        onActivatePane={props.onActivatePane}
+        onBack={noChange}
+        onToggleMaximize={noChange}
+        onResizeSplit={noChange}
+        onSplitPane={noChange}
+        onClosePane={noChange}
+        onSetSource={noChange}
+        onSetPaneColumns={noChange}
+      />
+    </StageModeContext>
+  );
+}
+
 /**
  * Coordinates one `table.apply_decisions` review session directly inside the
  * standard `TableArtifactRenderer` (no separate form pane or duplicate Stage
@@ -883,7 +939,7 @@ export function FollowInPaneControl({
  * Keys: J/K move across rows, X approves and moves on, V/M/P pick map pin
  * tools, and ⌘S saves every unsaved decision.
  */
-export function DecisionQueueBridge({
+function DecisionQueue({
   stageView,
   compact,
   workspaceId,
@@ -896,6 +952,7 @@ export function DecisionQueueBridge({
   candidatesArtifactRef = null,
   decisionsOrigin,
   canEdit,
+  submitDecisions = false,
   actorName,
   commitCommands,
   options,
@@ -945,6 +1002,7 @@ export function DecisionQueueBridge({
     candidatesArtifactRef,
     decisionsOrigin,
     canEdit,
+    submitDecisions,
     actorName,
     commitCommands,
     onSaved,
@@ -1006,11 +1064,16 @@ export function DecisionQueueBridge({
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (key === "j") selectNext();
       else if (key === "k") selectPrev();
-      else if (key === "x" && canEdit && hasActiveItem) approve();
+      else if (
+        (key === "x" || (submitDecisions && key === "a")) &&
+        canEdit &&
+        hasActiveItem
+      )
+        approve();
       else if (key === "r" && canEdit && hasActiveItem) reject();
-      else if (key === "v") setToolMode("select");
-      else if (key === "m") setToolMode("move-pin");
-      else if (key === "p") setToolMode("drop-pin");
+      else if (key === "v" && canEdit) setToolMode("select");
+      else if (key === "m" && canEdit) setToolMode("move-pin");
+      else if (key === "p" && canEdit) setToolMode("drop-pin");
       else return;
       event.preventDefault();
     };
@@ -1030,6 +1093,7 @@ export function DecisionQueueBridge({
     selectNext,
     selectPrev,
     setToolMode,
+    submitDecisions,
   ]);
 
   const openSources = Object.values(stageView.panes).map((pane) => pane.source);
@@ -1192,7 +1256,7 @@ export function DecisionQueueBridge({
     [],
   );
   const pinned = Object.values(stageView.panes).flatMap(({ id, source }) =>
-    source.kind === "live-tool" ? [{ id, source }] : [],
+    !submitDecisions && source.kind === "live-tool" ? [{ id, source }] : [],
   );
   const companionId = Object.values(stageView.panes).find((pane) =>
     samePaneSource(pane.source, companionMapSource),
@@ -1465,7 +1529,7 @@ export function DecisionQueueBridge({
       columns: relatedCandidates?.columns,
       detectedColumns: relatedCandidates?.detectedColumns,
       visibleColumns: relatedColumns ?? relatedDefaultColumns,
-      onVisibleColumnsChange: setRelatedColumns,
+      onVisibleColumnsChange: submitDecisions ? undefined : setRelatedColumns,
       chosenCandidateId:
         chosenId !== null && rows.some((row) => row.id === chosenId)
           ? chosenId
@@ -1482,7 +1546,7 @@ export function DecisionQueueBridge({
       onRetry: related.retry,
       availableMaps,
       targetMapPaneIds: relatedMaps ?? (primaryMapId ? [primaryMapId] : []),
-      onSetTargetMaps: setRelatedMaps,
+      onSetTargetMaps: submitDecisions ? undefined : setRelatedMaps,
     };
   }
   const relatedStale =
@@ -1500,7 +1564,7 @@ export function DecisionQueueBridge({
   function mapEditOverlayForPane(
     paneId: string,
   ): GeoMapEditOverlay | undefined {
-    if (!editOverlay) return undefined;
+    if (!editOverlay || (submitDecisions && !canEdit)) return undefined;
     const primary = paneId === primaryMapId;
     const showOnce = onceMaps?.includes(paneId) ?? primary;
     const base = showOnce
@@ -1837,7 +1901,7 @@ export function DecisionQueueBridge({
     [itemByRowIndex, session, take],
   );
 
-  const extraHeaderTools = (
+  const extraHeaderTools = submitDecisions ? null : (
     <>
       {openMapBeside ? (
         compact ? (
@@ -1913,7 +1977,9 @@ export function DecisionQueueBridge({
             role="alert"
             {...stylex.props(s.bannerText)}
           >
-            {session.error}
+            {submitDecisions
+              ? "This review could not be loaded. Try opening the link again."
+              : session.error}
           </p>
         ) : null}
         {relatedStale ? (
@@ -1922,7 +1988,9 @@ export function DecisionQueueBridge({
             role="status"
             {...stylex.props(s.bannerText, s.bannerWarning)}
           >
-            {`The chosen candidate ${relatedPickCandidateId(activeItem?.decision?.pickedCandidate) ?? ""} is no longer among this record's candidates. Choose another, or reset the decision.`}
+            {submitDecisions
+              ? "The previous choice is no longer available. Review the current candidates."
+              : `The chosen candidate ${relatedPickCandidateId(activeItem?.decision?.pickedCandidate) ?? ""} is no longer among this record's candidates. Choose another, or reset the decision.`}
           </p>
         ) : null}
         <DecisionQueueBanners
@@ -1955,7 +2023,7 @@ export function DecisionQueueBridge({
   // A setting kept in the `⋯` menu, so the header carries no extra control.
   const reviewMenuItems = React.useMemo<readonly PaneMenuItem[] | undefined>(
     () =>
-      canEdit
+      canEdit && !submitDecisions
         ? [
             {
               id: "review-auto-advance",
@@ -1967,7 +2035,7 @@ export function DecisionQueueBridge({
             },
           ]
         : undefined,
-    [autoAdvance, canEdit, setAutoAdvance],
+    [autoAdvance, canEdit, setAutoAdvance, submitDecisions],
   );
 
   const reviewBar = (
@@ -1986,6 +2054,7 @@ export function DecisionQueueBridge({
       canEdit={canEdit}
       dirtyCount={dirtyCount}
       saving={session.saving}
+      saveBlocked={submitDecisions && !!session.conflict}
       canAutoUpdateDownstream={canAutoUpdateDownstream}
       onSave={() => void saveAll()}
       autoAdvance={autoAdvance}
@@ -2109,7 +2178,17 @@ export function DecisionQueueBridge({
       headerLeading={<span {...stylex.props(s.title)}>{nodeTitle}</span>}
       {...windowControls}
     >
-      {missingNoTable ? (
+      {submitDecisions && (!session.config || !itemsArtifactRef) ? (
+        <div data-decision-unconfigured="" {...stylex.props(s.notice)}>
+          <h2 {...stylex.props(s.noticeTitle)}>
+            This review is not ready yet.
+          </h2>
+          <p {...stylex.props(s.noticeBody)}>
+            The project author needs to prepare the records before you can
+            review them.
+          </p>
+        </div>
+      ) : missingNoTable ? (
         <div data-decision-unconfigured="" {...stylex.props(s.notice)}>
           <h2 {...stylex.props(s.noticeTitle)}>{missingNoTable.lead}</h2>
           <p {...stylex.props(s.noticeBody)}>{missingNoTable.body}</p>
@@ -2129,21 +2208,23 @@ export function DecisionQueueBridge({
         />
       ) : itemsArtifactRef ? (
         withRelatedCandidates(
-          <TableArtifactRenderer
-            artifact={{
-              artifact_id: itemsArtifactRef.artifact_id,
-              content_url: null,
-            }}
-            mode="table"
-            presentation="inspector"
-            review={tableReviewOverlay}
-            visibleColumns={pane.visibleColumns ?? null}
-            onVisibleColumnsChange={
-              onSetPaneColumns
-                ? (columns) => onSetPaneColumns(pane.id, columns)
-                : undefined
-            }
-          />,
+          <UseTableChrome>
+            <TableArtifactRenderer
+              artifact={{
+                artifact_id: itemsArtifactRef.artifact_id,
+                content_url: null,
+              }}
+              mode="table"
+              presentation="inspector"
+              review={tableReviewOverlay}
+              visibleColumns={pane.visibleColumns ?? null}
+              onVisibleColumnsChange={
+                onSetPaneColumns
+                  ? (columns) => onSetPaneColumns(pane.id, columns)
+                  : undefined
+              }
+            />
+          </UseTableChrome>,
         )
       ) : null}
     </PaneShell>
