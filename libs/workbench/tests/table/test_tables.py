@@ -215,7 +215,12 @@ async def test_chunked_table_round_trip_and_cross_chunk_page(tmp_path: Path) -> 
     values = _table_values(uow, storage)
     table = Table(
         columns=[
-            TableColumn(id="row", title="Row", value_type=TableValueType.INTEGER),
+            TableColumn(
+                id="row",
+                title="Row",
+                value_type=TableValueType.INTEGER,
+                identity_hint="ordinal",
+            ),
             TableColumn(id="value", title="Value", value_type=TableValueType.TEXT),
         ],
         rows=[{"row": index, "value": f"value-{index}"} for index in range(205)],
@@ -247,6 +252,7 @@ async def test_chunked_table_round_trip_and_cross_chunk_page(tmp_path: Path) -> 
     assert artifact.metadata["chunk_count"] == 3
 
     page = await load_table_page(artifact, storage, offset=95, limit=10)
+    assert page.columns == table.columns
     assert page.offset == 95
     assert page.total_rows == 205
     assert [row["row"] for row in page.rows] == list(range(95, 105))

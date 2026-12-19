@@ -36,9 +36,10 @@ import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
 import {
   SchemaArrayPickerField,
-  SchemaRepeatablePickerField,
+  PortMultiPickerField,
 } from "../../config-ui/SchemaFieldPicker";
 import {
+  needsReviewSample,
   suggestDecisionColumnPatch,
   type PortTableSource,
   type TableColumnFetchScope,
@@ -672,7 +673,7 @@ function ColorControl({
   );
 }
 
-function PortColumnScalarControl({
+function PortColumnControl({
   field,
   value,
   onChange,
@@ -681,7 +682,7 @@ function PortColumnScalarControl({
   labelAction,
   context,
 }: {
-  field: ScalarSchemaField;
+  field: ScalarSchemaField | StringListSchemaField;
   value: unknown;
   onChange: (value: unknown) => void;
   readOnly: boolean;
@@ -691,7 +692,16 @@ function PortColumnScalarControl({
 }) {
   const columnFromPort = field.columnFromPort!;
   const source = context.tableColumnSources?.[columnFromPort.port];
-  const state = usePortTableColumns(source, context.tableColumnScope ?? null);
+  const review = source?.kind === "edge" ? source.review : undefined;
+  const state = usePortTableColumns(
+    source,
+    context.tableColumnScope ?? null,
+    context.operatorId === "table.apply_decisions" &&
+      columnFromPort.port === "items" &&
+      field.type === "string" &&
+      !readOnly &&
+      needsReviewSample(context.currentConfig),
+  );
   const autoFillPatch = React.useMemo(() => {
     if (
       readOnly ||
@@ -705,6 +715,8 @@ function PortColumnScalarControl({
     const patch = suggestDecisionColumnPatch(
       state.columns,
       context.currentConfig ?? {},
+      state.sampleRows,
+      review,
     );
     return Object.keys(patch).length > 0 ? patch : null;
   }, [
@@ -712,9 +724,25 @@ function PortColumnScalarControl({
     context.operatorId,
     context.onAutoFillColumns,
     context.currentConfig,
+    review,
     columnFromPort.port,
     state,
   ]);
+  if (field.type === "string-list") {
+    return (
+      <PortMultiPickerField
+        size="dense"
+        title={fieldDisplayTitle(field)}
+        label={<FieldLabel field={field} issue={issue} />}
+        value={value}
+        issue={issue}
+        readOnly={readOnly}
+        state={state}
+        xstyle={s.labelled}
+        onChange={onChange}
+      />
+    );
+  }
   return (
     <ColumnPickerField
       size="dense"
@@ -815,7 +843,7 @@ function PortSchemaRepeatableControl({
   const source = context.tableColumnSources?.[spec.port];
   const state = usePortSchemaFields(source, context.tableColumnScope ?? null);
   return (
-    <SchemaRepeatablePickerField
+    <PortMultiPickerField
       size="dense"
       title={fieldDisplayTitle(field)}
       label={<FieldLabel field={field} issue={issue} />}
@@ -869,7 +897,7 @@ function ScalarControl({
     !field.enumValues?.length
   ) {
     return (
-      <PortColumnScalarControl
+      <PortColumnControl
         field={field}
         value={effective}
         onChange={onChange}
@@ -2017,6 +2045,11 @@ function SchemaFieldControl({
     case "number-tuple":
       return <NumberTupleControl field={field} {...shared} />;
     case "string-list":
+      if (field.columnFromPort) {
+        return (
+          <PortColumnControl field={field} {...shared} context={context} />
+        );
+      }
       if (
         field.schemaFieldFromPort !== undefined &&
         field.schemaFieldFromPort.kind === "repeatable"

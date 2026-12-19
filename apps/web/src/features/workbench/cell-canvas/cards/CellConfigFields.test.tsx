@@ -485,6 +485,12 @@ const formatFields: SchemaField[] = schemaFields({
         kind: "repeatable",
       },
     },
+    ignored_candidate_columns: {
+      type: "array",
+      items: { type: "string" },
+      title: "Ignored candidates",
+      "x-grafy-column-from-port": { port: "candidates" },
+    },
     plain_list: {
       type: "array",
       items: { type: "string" },
@@ -497,13 +503,21 @@ describe("a field declaring x-grafy-schema-field-from-port", () => {
   it("counts a repeatable string-list as one labelled control row pair", () => {
     const entries = buildSchemaConfigEntries({
       fields: formatFields,
-      config: { repeat_fields: ["title", "place"], plain_list: ["a"] },
+      config: {
+        repeat_fields: ["title", "place"],
+        plain_list: ["a"],
+        ignored_candidate_columns: ["id", "status"],
+      },
       issues: [],
     });
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
     // Two rows whatever the saved names: the picker's list, not the add-list.
     expect(byId.get("explode_field")?.denseRows).toBe(2);
     expect(byId.get("repeat_fields")?.denseRows).toBe(2);
+    expect(byId.get("ignored_candidate_columns")).toMatchObject({
+      denseRows: 2,
+      span: 1,
+    });
     // An unannotated string list still counts its items and its Add row.
     expect(byId.get("plain_list")?.denseRows).toBe(3);
     // The picker pairs on a shelf like a scalar select, not across the band.
@@ -538,6 +552,7 @@ describe("a field declaring x-grafy-schema-field-from-port", () => {
     expect(html).toContain('aria-label="One row for each"');
     expect(html).toContain('value="entities"');
     expect(html).toContain('aria-label="Repeat on every row"');
+    expect(html).toContain('aria-label="Ignored candidates"');
     // On the dense card the reason rides the tooltip, not an extra row.
     expect(html).toContain("Connect Answer format to list its fields");
     // The array picker's empty choice reads as the schema's none label.

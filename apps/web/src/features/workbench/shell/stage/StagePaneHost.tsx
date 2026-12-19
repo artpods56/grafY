@@ -1493,6 +1493,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       nodes: data.nodes.map((item) => ({
         id: item.id,
         title: item.data.spec.title,
+        outputs: item.data.spec.outputs,
       })),
       edges: data.edges.map((edge) => ({
         source: edge.source,

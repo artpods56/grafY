@@ -85,7 +85,14 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
         cases: dict[str, dict[str, object]] = {
             "scalar.text": {"value": "Draft"},
             "table.data": {
-                "columns": [{"id": "name", "title": "Name", "value_type": "text"}],
+                "columns": [
+                    {
+                        "id": "name",
+                        "title": "Name",
+                        "value_type": "text",
+                        "identity_hint": "natural_key",
+                    }
+                ],
                 "rows": [{"name": "Site A"}],
             },
             "ocr.tiff_text_regions": regions,
@@ -128,6 +135,12 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
             "columns": cases["table.data"]["columns"],
             "total_rows": 1,
         }
+
+        page = stage.client.get(
+            f"{url}/{created_ids['table.data']}/table/page", headers=headers
+        )
+        assert page.status_code == 200, page.text
+        assert page.json()["columns"] == cases["table.data"]["columns"]
 
         invalid_cases: list[tuple[str, dict[str, object]]] = [
             ("scalar.text", {"value": 1}),

@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
 
@@ -23,8 +24,10 @@ from grafy_core.node_ports import (
     RequiresServiceFeature,
     ServiceContractFeatures,
     ServiceContractKey,
+    TableReviewHints,
 )
 from grafy_core.service_contracts import marked_contract, produced_contracts
+from grafy_core.table_contracts import TABLE_DATA
 
 
 def derive_input_contract[T: BaseModel](model: type[T]) -> InputContract[T]:
@@ -77,6 +80,7 @@ def derive_output_contract[T: BaseModel](model: type[T]) -> OutputContract[T]:
     ports: dict[str, OutputPortSpec] = {}
     for name, field in model.model_fields.items():
         plugs, binds = _markers(model, name, field.metadata)
+        review = _one_marker(model, name, field.metadata, TableReviewHints)
         requirements = [
             marker
             for marker in field.metadata
@@ -109,6 +113,7 @@ def derive_output_contract[T: BaseModel](model: type[T]) -> OutputContract[T]:
         ports[name] = OutputPortSpec(
             name=name,
             produces=described.accepts,
+            review=review,
             title=field.title,
             description=field.description,
             shape=described.shape,
@@ -122,6 +127,25 @@ def derive_output_contract[T: BaseModel](model: type[T]) -> OutputContract[T]:
                 input_requirements[0].input_port if input_requirements else None
             ),
         )
+    for port in ports.values():
+        review = port.review
+        if review is None:
+            continue
+        if port.produces != TABLE_DATA.key or port.shape != PortShape.ONE:
+            raise NodeContractError(
+                f"{model.__name__}.{port.name} Review hints require a table"
+            )
+        if review.candidate_port is not None:
+            candidate = ports.get(review.candidate_port)
+            if (
+                candidate is None
+                or candidate == port
+                or candidate.produces != port.produces
+                or candidate.shape != PortShape.ONE
+            ):
+                raise NodeContractError(
+                    f"{model.__name__}.{port.name} must name another table output for Review candidates"
+                )
     return OutputContract(model=model, ports=ports)
 
 
@@ -149,7 +173,7 @@ class _Described:
         self.preserves_ref_container = preserves_ref_container
         self.allows_none = allows_none
         self.value_type = value_type
-        self.kind = kind
+        self.kind: Literal["artifact", "service"] = kind
         self.service_contracts = service_contracts
         self.service_features = service_features
 
@@ -322,7 +346,7 @@ def _service_features(cls: type[object]) -> tuple[str, ...]:
     if not isinstance(raw, frozenset | set | tuple | list):
         return ()
     values: list[str] = []
-    for item in raw:
+    for item in cast(Iterable[object], raw):
         value = getattr(item, "value", None)
         values.append(value if isinstance(value, str) else str(item))
     return tuple(sorted(values))

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from hashlib import sha256
 import json
+import math
 import re
 import unicodedata
 from typing import Annotated, Literal, final, override
@@ -15,7 +16,7 @@ from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui, when_any, when_field_truthy
 from grafy_core.lineage import PortExplicitLineage
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.nodes import Node, NodeExecutionContext, TableReviewHints
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
@@ -222,6 +223,18 @@ class MatchPlacesConfig(NodeConfig):
             column_from_port="candidates", column_types=("text",)
         ),
     )
+    reference_key_column: ColumnId | None = Field(
+        default=None,
+        title="Stable reference key",
+        description="Unique key to keep across edits. When omitted the entire row determines the ID.",
+        json_schema_extra=field_ui(column_from_port="reference"),
+    )
+    candidate_key_column: ColumnId | None = Field(
+        default=None,
+        title="Stable candidate key",
+        description="Unique key to keep across edits. When omitted the entire row determines the ID.",
+        json_schema_extra=field_ui(column_from_port="candidates"),
+    )
     reference_scope_column: ColumnId | None = Field(
         default=None,
         title="Optional reference scope column ID (e.g. expected sheets)",
@@ -295,7 +308,17 @@ class MatchPlacesInput(NodeInput):
 
 
 class MatchPlacesOutput(NodeOutput):
-    matched: Table = Field(title="Matched places table")
+    matched: Annotated[
+        Table,
+        TableReviewHints(
+            key_column="reference_id",
+            candidate_port="alternatives",
+            candidate_key_column="reference_id",
+            candidate_id_column="candidate_id",
+            ignored_item_columns=("match_id", "shared_match_count"),
+            ignored_candidate_columns=("match_id", "shared_match_count"),
+        ),
+    ] = Field(title="Matched places table")
     alternatives: Table = Field(title="Match candidates")
 
 
@@ -307,8 +330,33 @@ class _Hit:
     index: int
 
 
-def _row_ids(table: Table) -> list[str]:
+def _row_ids(table: Table, key_column: str | None, label: str) -> list[str]:
     """Keep identities across reordering. Identical duplicate rows get distinct keys."""
+    if key_column is not None:
+        column = _resolve_column(table, key_column, label)
+        keys: dict[str, int] = {}
+        for number, row in enumerate(table.rows, start=1):
+            value = row[column.id]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, str | int | float)
+                or (isinstance(value, float) and not math.isfinite(value))
+                or not str(value).strip()
+            ):
+                raise UserFacingNodeError(
+                    f"{label} key {column.id!r} must contain non-empty text or numbers (row {number})"
+                )
+            key = (
+                str(int(value))
+                if isinstance(value, float) and value.is_integer()
+                else str(value)
+            )
+            if key in keys:
+                raise UserFacingNodeError(
+                    f"{label} key {column.id!r} must be unique (rows {keys[key]} and {number})"
+                )
+            keys[key] = number
+        return list(keys)
     counts: Counter[str] = Counter()
     ids: list[str] = []
     for row in table.rows:
@@ -415,10 +463,20 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
         # when imported CSV columns carry positional ids like "col_1".
         review_columns = [
             TableColumn(
-                id="reference_id", title="Reference ID", value_type=TableValueType.TEXT
+                id="reference_id",
+                identity_hint="natural_key"
+                if config.reference_key_column
+                else "content_hash",
+                title="Reference ID",
+                value_type=TableValueType.TEXT,
             ),
             TableColumn(
-                id="candidate_id", title="Candidate ID", value_type=TableValueType.TEXT
+                id="candidate_id",
+                identity_hint="natural_key"
+                if config.candidate_key_column
+                else "content_hash",
+                title="Candidate ID",
+                value_type=TableValueType.TEXT,
             ),
             TableColumn(
                 id="candidate_rank", title="Rank", value_type=TableValueType.INTEGER
@@ -435,6 +493,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
             ),
             TableColumn(
                 id="shared_match_count",
+                identity_hint="run_metadata",
                 title="Records suggesting this candidate",
                 value_type=TableValueType.INTEGER,
             ),
@@ -449,6 +508,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
         lead_columns: list[TableColumn] = [
             TableColumn(
                 id="match_id",
+                identity_hint="ordinal",
                 title="Match ID",
                 value_type=TableValueType.INTEGER,
             ),
@@ -484,9 +544,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
             used_ids.add(out_id)
             ref_col_map.append((col.id, out_id))
             ref_dst_by_src[col.id] = out_id
-            extra_columns.append(
-                TableColumn(id=out_id, title=col.title, value_type=col.value_type)
-            )
+            extra_columns.append(col.model_copy(update={"id": out_id}))
 
         cand_col_map: list[tuple[str, str]] = []
         cand_dst_by_src: dict[str, str] = {}
@@ -505,9 +563,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
             used_ids.add(out_id)
             cand_col_map.append((col.id, out_id))
             cand_dst_by_src[col.id] = out_id
-            extra_columns.append(
-                TableColumn(id=out_id, title=col.title, value_type=col.value_type)
-            )
+            extra_columns.append(col.model_copy(update={"id": out_id}))
 
         columns_by_id = {col.id: col for col in extra_columns}
         columns_by_id[in_scope_column.id] = in_scope_column
@@ -528,8 +584,8 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 seen_col_ids.add(col.id)
 
         out_columns.extend(review_columns)
-        reference_ids = _row_ids(reference)
-        candidate_ids = _row_ids(candidates)
+        reference_ids = _row_ids(reference, config.reference_key_column, "Reference")
+        candidate_ids = _row_ids(candidates, config.candidate_key_column, "Candidate")
         pending_matches: list[tuple[int, str, float, list[_Hit], float | None]] = []
         suggested: Counter[int] = Counter()
         for idx, ref_row in enumerate(reference.rows):

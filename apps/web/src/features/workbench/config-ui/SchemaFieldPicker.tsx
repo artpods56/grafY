@@ -7,11 +7,13 @@ import { Field, TextInput } from "@/components/ui/field";
 import { MultiSelect, Select } from "@/components/ui/select";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { resolveColumnId } from "./ColumnPickerField";
+import type { PortTableColumnState } from "./table-columns";
 import type { PortSchemaFieldState } from "./schema-fields";
 
 /**
  * Fields that name something inside the answer format on an input port:
- * `SchemaArrayPickerField` names one list, `SchemaRepeatablePickerField`
+ * `SchemaArrayPickerField` names one list, `PortMultiPickerField`
  * names fields beside it. Both read the format the way a column picker reads
  * a table — from what the producer step stored, never by running it — and
  * both keep taking a typed name when no listing is available, so a saved
@@ -37,7 +39,9 @@ const s = stylex.create({
 });
 
 /** Why the listing is missing, in the person's terms. */
-function unavailableNotice(state: PortSchemaFieldState): string | null {
+function unavailableNotice(
+  state: PortSchemaFieldState | PortTableColumnState,
+): string | null {
   switch (state.status) {
     case "unconnected":
       return `Connect ${state.portLabel} to list its fields`;
@@ -177,7 +181,8 @@ export function SchemaArrayPickerField({
   );
 }
 
-export interface SchemaRepeatablePickerFieldProps extends PickerProps {
+export interface PortMultiPickerFieldProps extends Omit<PickerProps, "state"> {
+  readonly state: PortSchemaFieldState | PortTableColumnState;
   readonly value: unknown;
   readonly onChange: (value: string[]) => void;
 }
@@ -269,12 +274,12 @@ export function parseNamesDraft(draft: string): string[] {
 }
 
 /**
- * The non-list fields of the connected answer format, chosen as many at a
+ * Columns of a table or fields of an answer format, chosen as many at a
  * time. A saved name the format no longer lists stays offered, marked, and
  * stays chosen until it is unchecked. With no listing the control is one
  * reversible comma-separated row — committed on blur or Enter only when edited.
  */
-export function SchemaRepeatablePickerField({
+export function PortMultiPickerField({
   size,
   title,
   label,
@@ -286,7 +291,7 @@ export function SchemaRepeatablePickerField({
   state,
   xstyle,
   onChange,
-}: SchemaRepeatablePickerFieldProps) {
+}: PortMultiPickerFieldProps) {
   const saved = savedNames(value);
   const formattedSaved = formatNamesDraft(saved);
   const notice = unavailableNotice(state);
@@ -298,20 +303,38 @@ export function SchemaRepeatablePickerField({
 
   let control: React.ReactElement;
   if (state.status === "ready" && editSession === null) {
-    const options = state.fields.repeatables.map((name) => ({
-      value: name,
-      label: name,
-    }));
-    for (const name of saved) {
-      if (!state.fields.repeatables.includes(name)) {
-        options.push({ value: name, label: `${name} (not in format)` });
+    const options =
+      "columns" in state
+        ? state.columns.map(({ id, title }) => ({
+            value: id,
+            label: title === id ? title : `${title} (${id})`,
+          }))
+        : state.fields.repeatables.map((name) => ({
+            value: name,
+            label: name,
+          }));
+    const selected = [
+      ...new Set(
+        "columns" in state
+          ? saved.map((name) => resolveColumnId(state.columns, name) ?? name)
+          : saved,
+      ),
+    ];
+    const known = new Set(options.map((option) => option.value));
+    for (const name of selected) {
+      if (!known.has(name)) {
+        const label =
+          "columns" in state
+            ? `${name} (not in table)`
+            : `${name} (not in format)`;
+        options.push({ value: name, label });
       }
     }
     control = (
       <MultiSelect
         size={size}
         block
-        value={saved}
+        value={selected}
         options={options}
         placeholder="None"
         disabled={readOnly}

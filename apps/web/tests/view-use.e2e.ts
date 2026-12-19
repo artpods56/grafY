@@ -1,4 +1,5 @@
 import { researchClient } from "./support/mcp";
+import { submitRecord } from "./support/review";
 import { expect, test, uniquePerson } from "./support/stack";
 import {
   addStep,
@@ -8,7 +9,7 @@ import {
   openNewProject,
 } from "./support/workbench";
 
-test("a reviewer uses a shared View and can submit decisions only while granted", async ({
+test("Edit and Use submit to the same queue and revoking the reviewer grant stops writes", async ({
   app,
   browser,
   screen,
@@ -89,7 +90,24 @@ test("a reviewer uses a shared View and can submit decisions only while granted"
         rows: [
           { seat_id: "m", name: "с. Маслаки" },
           { seat_id: "c", name: "с. Черноручье" },
+          { seat_id: "k", name: "Krakowiec" },
         ],
+      },
+    });
+    // The full ID belongs to the source even when it starts with the old prefix.
+    const candidateId = "related:atlas".padEnd(255, "x");
+    const candidates = await agent.call<{
+      artifact_id: string;
+      content_hash: string;
+    }>("create_artifact", {
+      artifact_type: "table.data",
+      payload: {
+        columns: [
+          { id: "seat_id", title: "Seat", value_type: "text" },
+          { id: "candidate_id", title: "Source", value_type: "text" },
+          { id: "name", title: "Place", value_type: "text" },
+        ],
+        rows: [{ seat_id: "k", candidate_id: candidateId, name: "Krakovets" }],
       },
     });
     await agent.call("add_nodes", {
@@ -104,26 +122,26 @@ test("a reviewer uses a shared View and can submit decisions only while granted"
     });
     await agent.call("apply_project_commands", {
       project_id: projectId,
-      commands: [
-        {
+      commands: Object.entries({ items: table, candidates }).map(
+        ([port, artifact]) => ({
           kind: "in_graph",
           graph_id: graphId,
           command: {
             kind: "add_origin",
             origin: {
-              id: "review-items",
+              id: "review-" + port,
               to_node: "review",
-              to_port: "items",
+              to_port: port,
               value: {
-                artifact_id: table.artifact_id,
-                content_hash: table.content_hash,
+                artifact_id: artifact.artifact_id,
+                content_hash: artifact.content_hash,
                 artifact_type: "table.data",
                 schema_version: 1,
               },
             },
           },
-        },
-      ],
+        }),
+      ),
     });
     const { view } = await agent.call<{ view: { id: string } }>("save_view", {
       ...graph,
@@ -164,6 +182,9 @@ test("a reviewer uses a shared View and can submit decisions only while granted"
     await screen.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(browser.locator("[data-view-canvas]")).toBeVisible();
     await expect(queue).toBeVisible();
+    const decisionsPath = `${base}/projects/${projectId}/graphs/${graphId}/reviews/review/decisions`;
+    await submitRecord(browser, owner, decisionsPath, "k", candidateId);
+
     await signIn(name);
     await app.open(useHref);
     await expect(row).toContainText("с. Маслаки");
@@ -184,10 +205,7 @@ test("a reviewer uses a shared View and can submit decisions only while granted"
     }
     await browser.keyboard.press("Escape");
     await expect(queue).toBeVisible();
-    await row.click();
-    await approve.click();
-    await save.click();
-    await expect(save).toHaveCount(0);
+    await submitRecord(browser, guest, decisionsPath, "m");
     await expect
       .poll(
         async () =>
@@ -198,7 +216,7 @@ test("a reviewer uses a shared View and can submit decisions only while granted"
             )
           ).counts.verified,
       )
-      .toBe(1);
+      .toBe(2);
     await allowReview(false);
     await app.open(useHref);
     await expect(screen.getByText("View only", { exact: true })).toBeVisible();
@@ -208,25 +226,19 @@ test("a reviewer uses a shared View and can submit decisions only while granted"
     await browser.locator('[data-decision-filter="all"]').click();
     // The All filter groups approved, edited and picked records under Verified.
     await expect(row).toContainText("Verified");
+    await expect(browser.locator('tr[data-review-key="k"]')).toContainText(
+      "Krakovets",
+    );
     await browser.keyboard.press("Escape");
     await row.click();
     await browser.keyboard.press("a");
     await expect(approve).toHaveCount(0);
     await expect(save).toHaveCount(0);
-    const refused = await guest.send(
-      "POST",
-      base +
-        "/projects/" +
-        projectId +
-        "/graphs/" +
-        graphId +
-        "/reviews/review/decisions",
-      {
-        expected_decisions_artifact_id: null,
-        changes: [],
-        reset_keys: ["m"],
-      },
-    );
+    const refused = await guest.send("POST", decisionsPath, {
+      expected_decisions_artifact_id: null,
+      changes: [],
+      reset_keys: ["m"],
+    });
     expect(refused.status).toBe(403);
     await app.open(useHref.replace(view.id, "view-unavailable"));
     await expect(browser.locator("[data-use-unavailable]")).toBeVisible();

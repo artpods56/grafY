@@ -6,13 +6,14 @@
  * `useStartTableReview` is a thin shell over these functions.
  */
 
-import type {
-  ArtifactRef,
-  ArtifactTypeSpec,
-  NodeSpec,
-  SavedGraphNode,
-} from "@/lib/api";
+import type { ArtifactRef, ArtifactTypeSpec, SavedGraphNode } from "@/lib/api";
 
+import {
+  outputReviewHints,
+  suggestDecisionColumnPatch,
+  type ReviewHints,
+  type ReviewSample,
+} from "../../config-ui/table-columns";
 import type { GraphCommand } from "../../authoring/graph-document";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type {
@@ -21,8 +22,6 @@ import type {
 } from "../../artifacts/artifact-viewer";
 import {
   buildInlineDecisionInsertCommands,
-  findSafeKeyColumn,
-  suggestDecisionColumns,
   type InlineDecisionEdgeRef,
   type TablePayloadColumn,
 } from "./decision-queue-model";
@@ -70,43 +69,65 @@ export function resolveTableReviewAnchor(
   return null;
 }
 
-/**
- * The config a fresh review step opens with: the suggested column bindings,
- * with `key_column` set to a column that is unique in the sample rows when one
- * exists and dropped when the table has no safe unique key (the inline key
- * prompt then lets the person pick a column).
- */
-export function resolveSuggestedDecisionConfig(
-  columns: readonly TablePayloadColumn[],
-  sampleRows?: readonly Readonly<Record<string, unknown>>[],
-): Record<string, unknown> {
-  const suggested = suggestDecisionColumns(columns);
-  const safeKey = findSafeKeyColumn(columns, sampleRows);
-  const config: Record<string, unknown> = { ...suggested };
-  if (safeKey) {
-    config.key_column = safeKey;
-  } else {
-    delete config.key_column;
-  }
-  return config;
+export function tableReviewHints(
+  nodes: readonly WorkflowNode[],
+  anchor: TableReviewAnchor,
+): ReviewHints {
+  const producer = nodes.find((node) => node.id === anchor.itemsSourceNodeId);
+  return outputReviewHints(producer?.data.spec.outputs, anchor.itemsSourcePort);
 }
 
-/**
- * Whether the items table is a `table.match_places` `matched` output keyed on
- * `reference_id`: then its `alternatives` port feeds the review's `candidates`
- * port, so older materialized matches get their ranking back.
- */
-export function shouldIncludeRankingPort(
-  producerSpec: NodeSpec | null | undefined,
-  itemsSourcePort: string | null,
-  keyColumn: unknown,
-): boolean {
-  return (
-    producerSpec?.operator_id === "table.match_places" &&
-    itemsSourcePort === "matched" &&
-    keyColumn === "reference_id" &&
-    producerSpec.outputs.some((port) => port.name === "alternatives")
-  );
+function defaultExclusions(
+  columns: readonly TablePayloadColumn[] | undefined,
+  defaults: readonly string[] = [],
+  protectedIds: readonly (string | null | undefined)[],
+): string[] {
+  const available = columns && new Set(columns.map((column) => column.id));
+  const ignored = new Set(defaults);
+  for (const column of columns ?? []) {
+    if (column.identity_hint === "ordinal") ignored.add(column.id);
+  }
+  return [...ignored]
+    .filter(
+      (id) => !protectedIds.includes(id) && (!available || available.has(id)),
+    )
+    .sort();
+}
+
+/** Only a fresh step gets exclusions. Auto-fill leaves the saved evidence policy alone. */
+export function resolveSuggestedDecisionConfig(
+  columns: readonly TablePayloadColumn[],
+  sampleRows?: ReviewSample,
+  review?: ReviewHints,
+  candidateColumns?: readonly TablePayloadColumn[],
+): Record<string, unknown> {
+  const suggested = suggestDecisionColumnPatch(columns, {}, sampleRows, review);
+  const config: Record<string, unknown> = { ...suggested };
+  const ignored = defaultExclusions(columns, review?.ignored_item_columns, [
+    suggested.key_column,
+    suggested.lon_column,
+    suggested.lat_column,
+  ]);
+  if (ignored.length) config.ignored_item_columns = ignored;
+  if (review?.candidate_port && review.key_column === suggested.key_column) {
+    if (review.candidate_key_column)
+      config.candidate_key_column = review.candidate_key_column;
+    if (review.candidate_id_column)
+      config.candidate_id_column = review.candidate_id_column;
+    const candidateIgnored = defaultExclusions(
+      candidateColumns,
+      review.ignored_candidate_columns,
+      [
+        review.candidate_key_column ?? review.key_column,
+        review.candidate_id_column ?? "candidate_id",
+        suggested.lon_column,
+        suggested.lat_column,
+      ],
+    );
+    if (candidateIgnored.length)
+      config.ignored_candidate_columns = candidateIgnored;
+  }
+  return config;
 }
 
 /** The project and graph a start attempt belongs to. */
@@ -146,8 +167,6 @@ export interface TableReviewInsertPlanInput {
   } | null;
   /** A map pane already open in the Stage; preferred as the queue's companion. */
   readonly openMapPaneInStage: PaneSource | null;
-  /** The suggested config's `key_column`, for the ranking-port check. */
-  readonly keyColumn: unknown;
   readonly createId?: () => string;
 }
 
@@ -177,20 +196,16 @@ export function buildTableReviewInsertPlan(
     viewerEdges,
     registry,
     openMapPaneInStage,
-    keyColumn,
     createId,
   } = input;
   const operatorIdByNodeId = new Map(
     nodes.map((node) => [node.id, node.data.spec.operator_id]),
   );
-  // Older materialized matches lack a durable join key and a ranking.
-  const producer = nodes.find((node) => node.id === anchor.itemsSourceNodeId)
-    ?.data.spec;
-  const includeRanking = shouldIncludeRankingPort(
-    producer,
-    anchor.itemsSourcePort,
-    keyColumn,
-  );
+  const review = tableReviewHints(nodes, anchor);
+  const candidatesPort =
+    review && review.key_column === newNode.config?.key_column
+      ? review.candidate_port
+      : undefined;
   const existingEdges: InlineDecisionEdgeRef[] = edges.map((edge) => ({
     id: edge.id,
     source: edge.source,
@@ -206,7 +221,7 @@ export function buildTableReviewInsertPlan(
     targetOperatorId: operatorIdByNodeId.get(edge.target) ?? null,
   }));
   const commands = buildInlineDecisionInsertCommands({
-    candidatesPort: includeRanking ? "alternatives" : undefined,
+    candidatesPort: candidatesPort ?? undefined,
     newNode,
     sourceNodeId: anchor.itemsSourceNodeId,
     sourcePort: anchor.itemsSourcePort,

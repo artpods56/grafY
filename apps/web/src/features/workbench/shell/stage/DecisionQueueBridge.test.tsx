@@ -11,14 +11,9 @@ import {
   type WorkspaceContextValue,
 } from "@/features/workspaces/workspace-context";
 
-import type { GraphCommand } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
-import {
-  computeRowSnapshotHash,
-  decisionsToTablePayload,
-} from "../../artifacts/presentation/shared-record-edit-reducer";
 import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import { reduceStage } from "./stage-layout-reducer";
 import type {
@@ -101,6 +96,7 @@ const api = vi.hoisted(() => ({
   getArtifactTablePage: vi.fn(),
   queryArtifactTablePage: vi.fn(),
   createArtifact: vi.fn(),
+  listReviewDecisions: vi.fn(),
   submitReviewDecisions:
     vi.fn<typeof import("@/lib/api").submitReviewDecisions>(),
   callNodeTool: vi.fn(),
@@ -116,6 +112,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getArtifactTablePage: api.getArtifactTablePage,
     queryArtifactTablePage: api.queryArtifactTablePage,
     createArtifact: api.createArtifact,
+    listReviewDecisions: api.listReviewDecisions,
     submitReviewDecisions: api.submitReviewDecisions,
     callNodeTool: api.callNodeTool,
     callGraphTool: api.callGraphTool,
@@ -134,6 +131,7 @@ const workspaceScope = {
   workspaces: [],
 } as unknown as WorkspaceContextValue;
 
+const hashA = "a".repeat(64);
 const rowA = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
 const rowB = { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 };
 
@@ -236,14 +234,18 @@ function mockArtifacts() {
     async (_workspace: string, _id: string, query: TableQueryInput) =>
       makeTablePage(query.filter_row_indices ?? undefined),
   );
-  api.createArtifact.mockImplementation(
-    async (_workspace: string, body: Record<string, unknown>) => ({
-      artifact_id: "dec-new",
-      artifact_type: body.artifact_type,
-      schema_version: body.schema_version,
-      content_hash: "hashed",
-      created_at: "2026-12-09T00:00:00.000Z",
-      derived_from_artifact_id: null,
+  api.submitReviewDecisions.mockImplementation(
+    async (_w, _p, _g, _n, body) => ({
+      room_epoch: "epoch",
+      collaboration_sequence: 123,
+      decisions_artifact_id: "dec-new",
+      content_hash: "server",
+      decisions: body.changes.map((change) => ({
+        ...change,
+        needs_review: false,
+        decided_by: "Ada",
+        decided_at: "2026-12-10",
+      })),
     }),
   );
 }
@@ -251,6 +253,7 @@ function mockArtifacts() {
 const roots: Root[] = [];
 
 interface MountOptions {
+  readonly decisions?: readonly Record<string, unknown>[];
   readonly itemsArtifactRef?: ArtifactRef | null;
   readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly nodeConfig?: Readonly<Record<string, unknown>>;
@@ -260,7 +263,7 @@ interface MountOptions {
   } | null;
   readonly onReopenInspection?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onReopenInspection"];
   readonly canEdit?: boolean;
-  readonly submitDecisions?: boolean;
+  readonly useMode?: boolean;
   readonly liveGraph?: PaneLiveToolGraph;
   readonly companionMapSource?: import("./stage-types").PaneSource | null;
   readonly hasOpenMapPane?: boolean;
@@ -289,7 +292,6 @@ interface MountOptions {
 }
 
 function mount(options: MountOptions = {}) {
-  const commitCommands = vi.fn(async (_commands: GraphCommand[]) => {});
   const onOpenNodeSettings = vi.fn();
   const onPickKeyColumn = vi.fn();
   const onSaved = vi.fn();
@@ -318,6 +320,27 @@ function mount(options: MountOptions = {}) {
   roots.push(root);
   const renderBridge = (overrides: Partial<MountOptions> = {}) => {
     const merged = { ...options, ...overrides };
+    api.listReviewDecisions.mockImplementation(async () => ({
+      items_artifact_id: "items-1",
+      candidates_artifact_id: merged.candidatesArtifactRef?.artifact_id ?? null,
+      decisions_artifact_id:
+        merged.decisionsOrigin?.artifactRef?.artifact_id ?? null,
+      decisions: merged.decisions ?? [],
+      group_candidate_ids: [],
+      related_candidate_keys: [
+        ["a", "c1"],
+        ["a", "c2"],
+        ["a", null],
+        ["b", "c1"],
+      ],
+      item_keys:
+        merged.nodeConfig?.key_column === "match_id" ? ["m-1"] : ["a", "b"],
+      evidence_hashes: {
+        a: { item: hashA, related: { c1: "c".repeat(64), c2: "d".repeat(64) } },
+        b: { item: "b".repeat(64), related: { c1: "e".repeat(64) } },
+        "m-1": { item: hashA, related: {} },
+      },
+    }));
     const bridge = (
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <DecisionQueueBridge
@@ -326,7 +349,7 @@ function mount(options: MountOptions = {}) {
           workspaceId="ws"
           projectId="project"
           graphId="graph"
-          submitDecisions={merged.submitDecisions}
+          useMode={merged.useMode}
           nodeId="step-1"
           nodeTitle="Review seats"
           nodeConfig={merged.nodeConfig ?? CONFIG}
@@ -339,8 +362,7 @@ function mount(options: MountOptions = {}) {
           decisionsOrigin={merged.decisionsOrigin ?? null}
           onReopenInspection={merged.onReopenInspection}
           canEdit={merged.canEdit ?? true}
-          actorName="Ada"
-          commitCommands={commitCommands}
+
           options={OPTIONS}
           onBack={onBack}
           onOpenNodeSettings={onOpenNodeSettings}
@@ -385,7 +407,6 @@ function mount(options: MountOptions = {}) {
   renderBridge();
   return {
     container,
-    commitCommands,
     onOpenNodeSettings,
     onPickKeyColumn,
     onSaved,
@@ -452,14 +473,6 @@ function click(container: ParentNode, name: string): Promise<void> {
   }) as unknown as Promise<void>;
 }
 
-function committed(
-  commitCommands: ReturnType<typeof vi.fn>,
-): readonly { kind: string; origin_id?: string }[] {
-  const call = commitCommands.mock.calls[0];
-  if (!call) throw new Error("save sent no commands");
-  return call[0] as readonly { kind: string; origin_id?: string }[];
-}
-
 function tableRows(container: ParentNode): Element[] {
   return [...container.querySelectorAll("tr[data-review-key]")];
 }
@@ -477,16 +490,15 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
   it("submits through the review endpoint in Use without mounting a saved lookup or running a graph", async () => {
     mockLookup();
     const onProvisionPlaceLookupGraph = vi.fn();
-    const { container, onBack, commitCommands, onSaved, onSetPaneColumns } =
-      mount({
-        submitDecisions: true,
-        canAutoUpdateDownstream: true,
-        stageView: pinnedView(),
-        paneData: pinnedPaneData(),
-        liveGraph,
-        companionMapSource: { kind: "card", cardId: "map" },
-        placeLookup: { canEditProject: true, onProvisionPlaceLookupGraph },
-      });
+    const { container, onBack, onSaved, onSetPaneColumns } = mount({
+      useMode: true,
+      canAutoUpdateDownstream: true,
+      stageView: pinnedView(),
+      paneData: pinnedPaneData(),
+      liveGraph,
+      companionMapSource: { kind: "card", cardId: "map" },
+      placeLookup: { canEditProject: true, onProvisionPlaceLookupGraph },
+    });
     await settle(() => tableRows(container).length === 2);
     expect(
       container.querySelector(
@@ -495,9 +507,11 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     ).toBeNull();
     await press(window, { key: "Escape" });
     expect(onBack).not.toHaveBeenCalled();
-    const based = computeRowSnapshotHash([rowA]);
+    const based = hashA;
     api.submitReviewDecisions.mockResolvedValueOnce({
       decisions_artifact_id: "accepted",
+      room_epoch: "room",
+      collaboration_sequence: 1,
       content_hash: "server",
       decisions: [
         {
@@ -532,7 +546,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(api.createArtifact).not.toHaveBeenCalled();
     expect(api.callGraphTool).not.toHaveBeenCalled();
     expect(api.callNodeTool).not.toHaveBeenCalled();
-    expect(commitCommands).not.toHaveBeenCalled();
+
     expect(onProvisionPlaceLookupGraph).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
     expect(onSetPaneColumns).not.toHaveBeenCalled();
@@ -540,8 +554,8 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
   it("keeps a viewer's navigation but removes decision controls and keyboard mutations in Use", async () => {
     mockArtifacts();
-    const { container, commitCommands } = mount({
-      submitDecisions: true,
+    const { container } = mount({
+      useMode: true,
       canEdit: false,
     });
     await settle(() => tableRows(container).length === 2);
@@ -562,14 +576,13 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
         ?.getAttribute("data-decision-tool"),
     ).toBe("select");
     expect(api.submitReviewDecisions).not.toHaveBeenCalled();
-    expect(commitCommands).not.toHaveBeenCalled();
   });
 
   it.each([{ itemsArtifactRef: null }, { nodeConfig: {} }])(
     "keeps incomplete reviews free of configuration controls in Use",
     async (missing) => {
       mockArtifacts();
-      const { container } = mount({ ...missing, submitDecisions: true });
+      const { container } = mount({ ...missing, useMode: true });
       await settle(
         () => container.querySelector("[data-decision-unconfigured]") !== null,
       );
@@ -769,25 +782,20 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
   it("shows fresh values as pending until Keep decision saves the new evidence", async () => {
     mockArtifacts();
-    const saved = decisionsToTablePayload({
-      a: {
-        key: "a",
-        status: "approved",
-        pickedCandidate: null,
-        lon: 30.25,
-        lat: 54.1,
-        note: "Sheet 336",
-        fieldOverrides: { name: "Old name" },
-        basedOnHash: computeRowSnapshotHash([{ ...rowA, longitude: 30.25 }]),
-        decidedBy: "Viktoria",
-        decidedAt: "2026-12-01T00:00:00.000Z",
-      },
-    });
-    api.fetchArtifactJsonPayload.mockImplementation(
-      async (_workspace: string, id: string) =>
-        id === "items-1" ? itemsPayload : saved,
-    );
-    const { container, commitCommands } = mount({
+    const { container } = mount({
+      decisions: [
+        {
+          record_key: "a",
+          decision_status: "approved",
+          decision_lon: 30.25,
+          decision_lat: 54.1,
+          decision_note: "Sheet 336",
+          field_overrides: { name: "Old name" },
+          based_on_hash: "d".repeat(64),
+          decided_by: "Viktoria",
+          decided_at: "2026-12-01T00:00:00.000Z",
+        },
+      ],
       decisionsOrigin: { id: "o-dec", artifactRef: artifact("dec-1") },
     });
     await settle(
@@ -806,14 +814,13 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await click(container, "Keep decision");
     await settle(() => tableRows(container).length === 1);
     await press(window, { key: "s", metaKey: true });
-    await settle(() => commitCommands.mock.calls.length > 0);
-    const body = api.createArtifact.mock.calls[0]?.[1] as {
-      payload: { rows: readonly Record<string, unknown>[] };
-    };
-    expect(body.payload.rows[0]).toMatchObject({
+    await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
+    expect(
+      api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
+    ).toMatchObject({
       record_key: "a",
       decision_status: "approved",
-      based_on_hash: computeRowSnapshotHash([rowA]),
+      based_on_hash: hashA,
       decision_note: "Sheet 336",
       field_overrides: { name: "Old name" },
     });
@@ -889,7 +896,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
   it("saves every unsaved decision on ⌘S and notifies onSaved", async () => {
     mockArtifacts();
-    const { container, commitCommands, onSaved } = mount({
+    const { container, onSaved } = mount({
       canAutoUpdateDownstream: true,
     });
     await settle(() => tableRows(container).length === 2);
@@ -903,17 +910,19 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     ).toBe("Save & update");
 
     await press(window, { key: "s", metaKey: true });
-    await settle(() => commitCommands.mock.calls.length > 0);
+    await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
 
-    expect(api.createArtifact).toHaveBeenCalledTimes(1);
-    const body = api.createArtifact.mock.calls[0]?.[1] as {
-      artifact_type: string;
-      payload: { rows: readonly Record<string, unknown>[] };
-    };
-    expect(body.artifact_type).toBe("table.data");
-    expect(body.payload.rows[0]).toMatchObject({ record_key: "a" });
-    const commands = committed(commitCommands);
-    expect(commands.map((command) => command.kind)).toEqual(["add_origin"]);
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
+      expected_decisions_artifact_id: null,
+      changes: [{ record_key: "a", based_on_hash: hashA }],
+    });
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collaboration_sequence: 123,
+        room_epoch: "epoch",
+      }),
+    );
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
@@ -939,36 +948,18 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
         },
       ],
     };
-    const table = decisionsToTablePayload({
-      a: {
-        key: "a",
-        status: "proposed",
-        pickedCandidate: "geonames",
-        lon: 11,
-        lat: 12,
-        note: "agent note",
-        fieldOverrides: {},
-        basedOnHash: "hash",
-        evidence,
-        inspectionContext: context,
-        decidedBy: "agent",
-        decidedAt: "2026-12-01T00:00:00Z",
-      },
-    });
-    api.fetchArtifactJsonPayload.mockImplementation(
-      async (_workspace: string, id: string) => {
-        if (id === "items-1") return itemsPayload;
-        if (id === "dec-1") {
-          return {
-            columns: table.columns.map((column) => ({ ...column })),
-            rows: table.rows.map((row) => ({ ...row })),
-          };
-        }
-        return { columns: [], rows: [] };
-      },
-    );
     const onReopenInspection = vi.fn();
     const { container } = mount({
+      decisions: [
+        {
+          record_key: "a",
+          decision_status: "proposed",
+          decision_note: "agent note",
+          based_on_hash: hashA,
+          evidence,
+          inspection_context: context,
+        },
+      ],
       decisionsOrigin: { id: "origin-1", artifactRef: artifact("dec-1") },
       onReopenInspection,
     });
@@ -1007,35 +998,31 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(onReopenInspection).toHaveBeenCalledWith(context);
   });
 
-  it("retargets an existing decisions origin instead of adding a second", async () => {
+  it("submits against the existing decisions artifact", async () => {
     mockArtifacts();
-    const { container, commitCommands } = mount({
+    const { container } = mount({
       decisionsOrigin: { id: "origin-1", artifactRef: artifact("dec-1") },
     });
     await settle(() => tableRows(container).length === 2);
 
     await press(window, { key: "x" });
     await press(window, { key: "s", metaKey: true });
-    await settle(() => commitCommands.mock.calls.length > 0);
+    await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
 
-    const commands = committed(commitCommands);
-    expect(commands.map((command) => command.kind)).toEqual(["update_origin"]);
-    expect(commands[0]).toMatchObject({
-      kind: "update_origin",
-      origin_id: "origin-1",
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
+      expected_decisions_artifact_id: "dec-1",
     });
   });
 
   it("leaves ⌘S alone when nothing is unsaved", async () => {
     mockArtifacts();
-    const { container, commitCommands } = mount();
+    const { container } = mount();
     await settle(() => tableRows(container).length === 2);
 
     await press(window, { key: "s", metaKey: true });
     await flush();
     await flush();
     expect(api.createArtifact).not.toHaveBeenCalled();
-    expect(commitCommands).not.toHaveBeenCalled();
   });
 
   it("hands V, M and P to the map's tools", async () => {
@@ -1823,7 +1810,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       graphId: "tool-graph",
       nodeId: "geonames-lookup",
     }));
-    const { container, onSplitPane, commitCommands } = mount({
+    const { container, onSplitPane } = mount({
       liveGraph,
       placeLookup: {
         geonamesSpec: lookupStep.data.spec,
@@ -1861,7 +1848,6 @@ describe("DecisionQueueBridge pinned live tool", () => {
       0.38,
     );
     // The Graph under review gets no command at all.
-    expect(commitCommands).not.toHaveBeenCalled();
   });
 
   it("creates a sibling SGKP Graph with no GeoNames API key at all", async () => {
@@ -1870,7 +1856,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
       graphId: "sgkp-graph",
       nodeId: "sgkp-lookup",
     }));
-    const { container, onSplitPane, commitCommands } = mount({
+    const { container, onSplitPane } = mount({
       liveGraph,
       placeLookup: {
         geonamesSpec: lookupStep.data.spec,
@@ -1913,7 +1899,6 @@ describe("DecisionQueueBridge pinned live tool", () => {
       0.38,
     );
     // The Graph under review gets no command at all.
-    expect(commitCommands).not.toHaveBeenCalled();
   });
 
   it("sends a person without a GeoNames account to Settings instead of failing", async () => {
@@ -2516,6 +2501,7 @@ describe("pinned live tool helpers", () => {
         dirty: true,
         note: null,
         pickedCandidate: null,
+        pickedCandidateSource: null,
         basedOnHash: "hash",
         lon: 5,
         lat: 6,
@@ -2787,7 +2773,7 @@ describe("DecisionQueueBridge related candidates", () => {
     expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
   });
 
-  it("keeps a choice as related:<id>, shows it over the item, and saves it", async () => {
+  it("keeps the related source separate, shows the choice and saves the server hash", async () => {
     mockWithCandidates();
     const { container } = mount({
       mapPaneIds: ["p0"],
@@ -2809,15 +2795,14 @@ describe("DecisionQueueBridge related candidates", () => {
     expect(bridge.overlays.get("p0")?.activePin).toBeNull();
 
     await press(document.body, { key: "s", metaKey: true });
-    await settle(() => api.createArtifact.mock.calls.length === 1);
-    const body = api.createArtifact.mock.calls[0]?.[1] as {
-      payload: { rows: Record<string, unknown>[] };
-    };
-    expect(body.payload.rows).toEqual([
+    await settle(() => api.submitReviewDecisions.mock.calls.length === 1);
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toEqual([
       expect.objectContaining({
         record_key: "a",
         decision_status: "picked",
-        picked_candidate: "related:c2",
+        picked_candidate: "c2",
+        picked_candidate_source: "related",
+        based_on_hash: "d".repeat(64),
         decision_lon: null,
         decision_lat: null,
       }),
@@ -2868,25 +2853,16 @@ describe("DecisionQueueBridge related candidates", () => {
 
   it("folds to its bar and says when a choice has gone stale", async () => {
     mockWithCandidates();
-    const items = api.fetchArtifactJsonPayload.getMockImplementation();
-    api.fetchArtifactJsonPayload.mockImplementation(
-      async (workspace: string, id: string) =>
-        id === "dec-1"
-          ? {
-              columns: [],
-              rows: [
-                {
-                  record_key: "a",
-                  decision_status: "picked",
-                  picked_candidate: "related:gone",
-                  based_on_hash: "",
-                  decided_at: "",
-                },
-              ],
-            }
-          : items?.(workspace, id),
-    );
     const { container } = mount({
+      decisions: [
+        {
+          record_key: "a",
+          decision_status: "picked",
+          picked_candidate: "gone",
+          picked_candidate_source: "related",
+          based_on_hash: "f".repeat(64),
+        },
+      ],
       candidatesArtifactRef: artifact("cands-1"),
       decisionsOrigin: { id: "o-dec", artifactRef: artifact("dec-1") },
     });

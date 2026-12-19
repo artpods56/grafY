@@ -23,14 +23,24 @@ def test_concat_port_accepts_mapped_sequence_without_variadic_plugs() -> None:
 async def test_concat_stacks_tables_unifies_types_and_adds_source_index() -> None:
     first = Table(
         columns=[
-            TableColumn(id="name", title="Name", value_type=TableValueType.TEXT),
+            TableColumn(
+                id="name",
+                title="Name",
+                value_type=TableValueType.TEXT,
+                identity_hint="natural_key",
+            ),
             TableColumn(id="score", title="Score", value_type=TableValueType.INTEGER),
         ],
         rows=[{"name": "Alpha", "score": 1}],
     )
     second = Table(
         columns=[
-            TableColumn(id="name", title="Name", value_type=TableValueType.TEXT),
+            TableColumn(
+                id="name",
+                title="Name",
+                value_type=TableValueType.TEXT,
+                identity_hint="natural_key",
+            ),
             TableColumn(id="score", title="Score", value_type=TableValueType.NUMBER),
             TableColumn(id="note", title="Note", value_type=TableValueType.UNKNOWN),
         ],
@@ -49,6 +59,12 @@ async def test_concat_stacks_tables_unifies_types_and_adds_source_index() -> Non
         ("name", TableValueType.TEXT),
         ("score", TableValueType.NUMBER),
         ("note", TableValueType.UNKNOWN),
+    ]
+    assert [col.identity_hint for col in table.columns] == [
+        "ordinal",
+        "natural_key",
+        None,
+        None,
     ]
     assert table.rows == [
         {"page": 1, "name": "Alpha", "score": 1, "note": None},

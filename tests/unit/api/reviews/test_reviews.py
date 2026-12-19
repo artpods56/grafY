@@ -34,7 +34,7 @@ from grafy_api.project_contracts import (
 )
 from grafy_api.v1.routes.auth.dependencies import workspace_actor
 from grafy_api.reviews.models import ProposalEvidence
-from grafy_api.reviews.service import compute_row_snapshot_hash, view_version
+from grafy_api.reviews.service import view_version
 from grafy_api.services.composition import build_workbench_components
 from grafy_api.settings import Settings
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
@@ -82,6 +82,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
+    ReviewEvidence,
 )
 
 from tests.support.clients import GrafyApi
@@ -114,12 +115,11 @@ ITEMS_ROWS: list[dict[str, Any]] = [
     {"seat_id": "c", "name": "Gamma", "longitude": 5.0, "latitude": 6.0},
 ]
 
-# The ten fixed columns the web client writes; the API adds evidence and
-# inspection_context on top when an agent proposes.
 HUMAN_DECISION_COLUMNS: list[dict[str, str]] = [
     {"id": "record_key", "title": "Record key", "value_type": "text"},
     {"id": "decision_status", "title": "Decision status", "value_type": "text"},
     {"id": "picked_candidate", "title": "Picked candidate", "value_type": "text"},
+    {"id": "picked_candidate_source", "title": "Source", "value_type": "text"},
     {"id": "decision_lon", "title": "Decision longitude", "value_type": "number"},
     {"id": "decision_lat", "title": "Decision latitude", "value_type": "number"},
     {"id": "decision_note", "title": "Decision note", "value_type": "text"},
@@ -298,7 +298,10 @@ def _set_table_origin(
 
 def _human_decisions_artifact(client: TestClient, rows: list[dict[str, Any]]) -> UUID:
     normalized = [
-        {column["id"]: None for column in HUMAN_DECISION_COLUMNS} | row for row in rows
+        {column["id"]: None for column in HUMAN_DECISION_COLUMNS}
+        | {"based_on_hash": "0" * 64}
+        | row
+        for row in rows
     ]
     return _create_table(client, HUMAN_DECISION_COLUMNS, normalized)
 
@@ -322,7 +325,12 @@ def _add_view(client: TestClient, project_id: UUID) -> GraphPresentationView:
     _submit(
         client,
         project_id,
-        [InGraphCommand(graph_id="main", command=ReplacePresentationCommand(presentation=presentation))],
+        [
+            InGraphCommand(
+                graph_id="main",
+                command=ReplacePresentationCommand(presentation=presentation),
+            )
+        ],
     )
     return view
 
@@ -346,6 +354,16 @@ def _propose(client: TestClient, project_id: UUID, payload: dict[str, object]):
     return client.post(f"{_base(project_id)}/proposals", json=payload)
 
 
+def _item_hash(rows: list[dict[str, Any]]) -> str:
+    evidence = ReviewEvidence(
+        ApplyTableDecisionsConfig(
+            key_column="seat_id", lon_column="longitude", lat_column="latitude"
+        ),
+        Table.model_validate({"columns": ITEMS_COLUMNS, "rows": rows}),
+    )
+    return evidence.snapshot(rows[0]["seat_id"])
+
+
 def _change(
     key: str = "a", status: str = "approved", **patch: object
 ) -> dict[str, object]:
@@ -353,7 +371,7 @@ def _change(
     return {
         "record_key": key,
         "decision_status": status,
-        "based_on_hash": compute_row_snapshot_hash(rows),
+        "based_on_hash": _item_hash(rows) if rows else "0" * 64,
         **patch,
     }
 
@@ -431,7 +449,9 @@ def _run_node(client: TestClient, items: Table, decisions: Table | None):
     return _portal(client).call(run)
 
 
-def _setup_project(client: TestClient, *, with_items: bool = True) -> tuple[UUID, UUID | None]:
+def _setup_project(
+    client: TestClient, *, with_items: bool = True
+) -> tuple[UUID, UUID | None]:
     project_id = _create_project(client)
     items_artifact_id = (
         _create_table(client, ITEMS_COLUMNS, ITEMS_ROWS) if with_items else None
@@ -490,10 +510,13 @@ def test_list_decisions_falls_back_to_the_decisions_rows_without_items(
         project_id,
         {"proposals": [{"record_key": "x"}, {"record_key": "y"}]},
     )
-    assert proposals.status_code == 200, proposals.text
-
+    assert proposals.status_code == 409, proposals.text
+    artifact = _human_decisions_artifact(
+        client, [_change("x", "proposed"), _change("y", "proposed")]
+    )
+    _set_table_origin(client, project_id, artifact)
     body = _get_decisions(client, project_id).json()
-
+    assert body["evidence_hashes"] == {}
     assert body["counts"]["total"] == 2
     assert body["counts"]["proposed"] == 2
     assert body["counts"]["pending"] == 0
@@ -516,7 +539,6 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
                     "lon": 11.0,
                     "lat": 12.0,
                     "note": "matches the ledger",
-                    "picked_candidate": "geonames",
                     "field_overrides": {"name": "Alpha (ledger)"},
                     "evidence": _EVIDENCE,
                 },
@@ -547,32 +569,36 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
     assert record_a["decision_lon"] == 11.0
     assert record_a["decision_lat"] == 12.0
     assert record_a["decision_note"] == "matches the ledger"
-    assert record_a["picked_candidate"] == "geonames"
+    assert record_a["picked_candidate"] is None
     assert record_a["field_overrides"] == {"name": "Alpha (ledger)"}
     assert record_a["evidence"] == ProposalEvidence.model_validate(
         _EVIDENCE
     ).model_dump(mode="json")
     assert record_a["decided_by"] == "Owner"
     assert record_a["decided_at"]
-    # based_on_hash was computed from the wired items table, exactly like the web.
-    items_table = _load_table(client, items_artifact_id)  # type: ignore[arg-type]
-    row_a = next(row for row in items_table.rows if row["seat_id"] == "a")
-    assert record_a["based_on_hash"] == compute_row_snapshot_hash([row_a])
-    assert by_key["b"]["based_on_hash"] == compute_row_snapshot_hash(
-        [row for row in items_table.rows if row["seat_id"] == "b"]
-    )
+    assert listed["items_artifact_id"] == str(items_artifact_id)
+    assert listed["candidates_artifact_id"] is None
+    assert listed["item_keys"] == ["a", "b", "c"]
+    for key in ("a", "b"):
+        assert by_key[key]["based_on_hash"] == listed["evidence_hashes"][key]["item"]
 
     # Filters: the counts always describe the full queue, decisions are filtered.
     filtered = _get_decisions(client, project_id, status="proposed").json()
     assert [record["record_key"] for record in filtered["decisions"]] == ["a", "b"]
     assert filtered["counts"]["proposed"] == 2
-    assert _get_decisions(client, project_id, status="verified").json()["decisions"] == []
+    assert (
+        _get_decisions(client, project_id, status="verified").json()["decisions"] == []
+    )
     one = _get_decisions(client, project_id, record_key="a").json()
     assert [record["record_key"] for record in one["decisions"]] == ["a"]
 
 
 def test_proposals_accept_a_batch_of_fifty(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
+    project_id = _create_project(client)
+    rows = [dict(ITEMS_ROWS[0], seat_id=f"r-{index:02d}") for index in range(50)]
+    _add_review_node(
+        client, project_id, items_artifact_id=_create_table(client, ITEMS_COLUMNS, rows)
+    )
 
     proposals = _propose(
         client,
@@ -584,11 +610,9 @@ def test_proposals_accept_a_batch_of_fifty(client: TestClient) -> None:
     assert len(proposals.json()["proposed_keys"]) == 50
     listed = _get_decisions(client, project_id).json()
     assert len(listed["decisions"]) == 50
-    # The queue itself is the wired items table: the 50 new keys are recorded
-    # but the three item keys stay pending.
-    assert listed["counts"]["total"] == 3
-    assert listed["counts"]["pending"] == 3
-    assert listed["counts"]["proposed"] == 0
+    assert listed["counts"]["total"] == 50
+    assert listed["counts"]["pending"] == 0
+    assert listed["counts"]["proposed"] == 50
 
 
 def test_duplicate_record_keys_in_one_batch_are_refused(client: TestClient) -> None:
@@ -704,17 +728,21 @@ def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
                 "record_key": "a",
                 "decision_status": "approved",
                 "picked_candidate": "geonames",
+                "picked_candidate_source": "group",
                 "decision_lon": 11.0,
                 "decision_lat": 12.0,
                 "field_overrides": {"name": "Human name"},
-                "based_on_hash": "abc",
+                "based_on_hash": "a" * 64,
                 "decided_by": "Owner",
                 "decided_at": "2024-01-01T00:00:00+00:00",
             }
         ],
     )
     _set_table_origin(client, project_id, human)
-    assert _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code == 409
+    assert (
+        _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code
+        == 409
+    )
 
     # The human hands the record back; everything but status/note/decider is kept.
     handed = _handback(client, project_id, "a", "not sure, re-check")
@@ -726,7 +754,7 @@ def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
     assert decision["decision_lon"] == 11.0
     assert decision["decision_lat"] == 12.0
     assert decision["field_overrides"] == {"name": "Human name"}
-    assert decision["based_on_hash"] == "abc"
+    assert decision["based_on_hash"] == "a" * 64
     assert decision["decided_by"] == "Owner"
 
     # Now a proposal over the same key is accepted again.
@@ -739,17 +767,17 @@ def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
     assert record["decision_note"] == "agent again"
 
 
-def test_handback_creates_a_row_for_an_unknown_key(client: TestClient) -> None:
+def test_handback_without_a_proposal_requires_a_live_item(client: TestClient) -> None:
     project_id, _ = _setup_project(client)
-
-    response = _handback(client, project_id, "zz", "handed back without a proposal")
-
+    assert _handback(client, project_id, "zz", "unknown").status_code == 422
+    response = _handback(client, project_id, "a", "handed back without a proposal")
     assert response.status_code == 200, response.text
     decision = response.json()["decision"]
-    assert decision["record_key"] == "zz"
+    assert decision["record_key"] == "a"
     assert decision["decision_status"] == "handback"
     listed = _get_decisions(client, project_id, status="handback").json()
-    assert [record["record_key"] for record in listed["decisions"]] == ["zz"]
+    assert listed["decisions"] == [decision]
+    assert decision["based_on_hash"] == listed["evidence_hashes"]["a"]["item"]
 
 
 # --- the node proves the boundary ----------------------------------------------
@@ -759,7 +787,8 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
     client: TestClient,
 ) -> None:
     project_id, items_artifact_id = _setup_project(client)
-    _propose(
+    assert items_artifact_id is not None
+    proposal = _propose(
         client,
         project_id,
         {
@@ -767,42 +796,32 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
                 {
                     "record_key": "a",
                     "lon": 91.0,
-                    "lat": 92.0,
-                    "picked_candidate": "geonames",
+                    "lat": 82.0,
                     "field_overrides": {"name": "agent edit"},
                     "evidence": _EVIDENCE,
                 }
             ]
         },
     )
-    # A human decision on c, wired straight in like the web client does.
-    human = _human_decisions_artifact(
-        client,
-        [
-            {
-                "record_key": "c",
-                "decision_status": "approved",
-                "based_on_hash": compute_row_snapshot_hash([ITEMS_ROWS[2]]),
-                "decision_lon": 51.0,
-                "decision_lat": 52.0,
-                "field_overrides": {"name": "Human name"},
-                "decided_by": "Owner",
-                "decided_at": "2024-01-01T00:00:00+00:00",
-            }
-        ],
-    )
-    _set_table_origin(client, project_id, human)
-    # The human origin replaced the proposals artifact, so re-propose and
-    # re-hand back: the wired table then carries proposed + handback + approved.
-    _propose(
+    assert proposal.status_code == 200
+    human = _save_review(
         client,
         project_id,
-        {"proposals": [{"record_key": "a", "note": "still proposed"}]},
+        _change(
+            "c",
+            decision_lon=51.0,
+            decision_lat=52.0,
+            field_overrides={"name": "Human name"},
+        ),
+        base=proposal.json()["decisions_artifact_id"],
     )
+    assert human.status_code == 200
     assert _handback(client, project_id, "b", "re-check").status_code == 200
-    artifact_id = UUID(_get_decisions(client, project_id).json()["decisions_artifact_id"])
+    artifact_id = UUID(
+        _get_decisions(client, project_id).json()["decisions_artifact_id"]
+    )
 
-    items = _load_table(client, items_artifact_id)  # type: ignore[arg-type]
+    items = _load_table(client, items_artifact_id)
     decisions = _load_table(client, artifact_id)
     output = _run_node(client, items, decisions)
 
@@ -827,29 +846,31 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
 
 def test_promoted_rows_apply_once_a_human_verifies_them(client: TestClient) -> None:
     project_id, items_artifact_id = _setup_project(client)
-    _propose(client, project_id, {"proposals": [{"record_key": "a", "lon": 91.0}]})
-    _handback(client, project_id, "a", "re-check")
-
-    # The human verifies the record; the agent's proposal is replaced by hers.
-    human = _human_decisions_artifact(
-        client,
-        [
-            {
-                "record_key": "a",
-                "decision_status": "edited",
-                "based_on_hash": compute_row_snapshot_hash([ITEMS_ROWS[0]]),
-                "decision_lon": 21.0,
-                "decision_lat": 22.0,
-                "field_overrides": {"name": "Verified name"},
-                "decided_by": "Owner",
-                "decided_at": "2024-06-01T00:00:00+00:00",
-            }
-        ],
+    assert items_artifact_id is not None
+    proposal = _propose(
+        client, project_id, {"proposals": [{"record_key": "a", "lon": 91.0}]}
     )
-    _set_table_origin(client, project_id, human)
-    artifact_id = UUID(_get_decisions(client, project_id).json()["decisions_artifact_id"])
+    assert proposal.status_code == 200
+    handback = _handback(client, project_id, "a", "re-check")
+    assert handback.status_code == 200
+    human = _save_review(
+        client,
+        project_id,
+        _change(
+            "a",
+            "edited",
+            decision_lon=21.0,
+            decision_lat=22.0,
+            field_overrides={"name": "Verified name"},
+        ),
+        base=handback.json()["decisions_artifact_id"],
+    )
+    assert human.status_code == 200
+    artifact_id = UUID(human.json()["decisions_artifact_id"])
 
-    output = _run_node(client, _load_table(client, items_artifact_id), _load_table(client, artifact_id))  # type: ignore[arg-type]
+    output = _run_node(
+        client, _load_table(client, items_artifact_id), _load_table(client, artifact_id)
+    )
 
     resolved = {row["seat_id"]: row for row in output.resolved.rows}
     gold = {row["seat_id"]: row for row in output.decisions.rows}
@@ -996,14 +1017,23 @@ def test_capability_gating_on_read_and_write(client: TestClient) -> None:
     assert refused.status_code == 403, refused.text
     assert _handback(client, project_id, "a", "x").status_code == 403
 
-    _use_pat(client, frozenset({WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.EDIT_PROJECT}))
+    _use_pat(
+        client,
+        frozenset({WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.EDIT_PROJECT}),
+    )
     assert _get_decisions(client, project_id).status_code == 403
-    assert _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code == 403
+    assert (
+        _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code
+        == 403
+    )
 
     # The full browser role can do both.
     _use_browser(client)
     assert _get_decisions(client, project_id).status_code == 200
-    assert _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code == 200
+    assert (
+        _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code
+        == 200
+    )
 
 
 def test_workspace_project_graph_and_node_isolation(client: TestClient) -> None:
@@ -1013,7 +1043,9 @@ def test_workspace_project_graph_and_node_isolation(client: TestClient) -> None:
     # Another workspace: 404, for a PAT bound elsewhere and for the browser.
     _use_pat(
         client,
-        frozenset({WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}),
+        frozenset(
+            {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}
+        ),
         workspace_id=OTHER_WORKSPACE,
     )
     response = client.get(
@@ -1081,7 +1113,7 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
     rows_by_key = {row["seat_id"]: row for row in items_rows}
 
     def stale_hash(key: str) -> str:
-        return compute_row_snapshot_hash([{**rows_by_key[key], "name": "Changed"}])
+        return _item_hash([{**rows_by_key[key], "name": "Changed"}])
 
     artifact = _human_decisions_artifact(
         client,
@@ -1098,7 +1130,7 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
             {
                 "record_key": "b",
                 "decision_status": "approved",
-                "based_on_hash": compute_row_snapshot_hash([rows_by_key["b"]]),
+                "based_on_hash": _item_hash([rows_by_key["b"]]),
             },
             {
                 "record_key": "c",
@@ -1195,13 +1227,19 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
         *ITEMS_COLUMNS,
         {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
     ]
-    snapshot = "related:" + compute_row_snapshot_hash([ITEMS_ROWS[0], candidate])
+    original = _create_table(client, columns, [candidate])
+    _set_table_origin(client, project_id, original, port="candidates")
+    queue = _get_decisions(client, project_id).json()
+    assert queue["candidates_artifact_id"] == str(original)
+    assert queue["related_candidate_keys"] == [["a", "c1"]]
+    snapshot = queue["evidence_hashes"]["a"]["related"]["c1"]
     saved = _human_decisions_artifact(
         client,
         [
             {
                 "record_key": "a",
-                "picked_candidate": "related:c1",
+                "picked_candidate": "c1",
+                "picked_candidate_source": "related",
                 "decision_status": "picked",
                 "based_on_hash": snapshot,
                 "decision_note": "Sheet 336",
@@ -1209,8 +1247,6 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
         ],
     )
     _set_table_origin(client, project_id, saved)
-    original = _create_table(client, columns, [candidate])
-    _set_table_origin(client, project_id, original, port="candidates")
     current = _get_decisions(client, project_id, status="verified").json()
     assert current["counts"]["verified"] == 1
     assert not current["decisions"][0]["needs_review"]
@@ -1462,7 +1498,12 @@ def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
         json={"changes": [_change()], "reset_keys": []},
     )
     assert missing_base.status_code == 422
-    for digest in ("", "stale", _change("b")["based_on_hash"]):
+    for digest in ("", "stale", "related:" + "0" * 64):
+        assert (
+            _save_review(client, project_id, _change(based_on_hash=digest)).status_code
+            == 422
+        )
+    for digest in ("0" * 64, _change("b")["based_on_hash"]):
         stale = _save_review(client, project_id, _change(based_on_hash=digest))
         assert stale.status_code == 409, stale.text
     assert (
@@ -1471,19 +1512,20 @@ def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
     )
 
 
-def test_submit_decisions_note_only_keeps_stale_and_empty_hashes(
+def test_submit_decisions_note_only_keeps_stale_hashes(
     client: TestClient,
 ) -> None:
     project_id, _ = _setup_project(client)
     previous = [
-        _change(based_on_hash="", field_overrides={"name": "Old Alpha"}),
+        _change(based_on_hash="a" * 64, field_overrides={"name": "Old Alpha"}),
         _change(
             "b",
             "picked",
-            picked_candidate="related:obsolete",
-            based_on_hash="related:old",
+            picked_candidate="obsolete",
+            picked_candidate_source="related",
+            based_on_hash="b" * 64,
         ),
-        _change("deleted", based_on_hash="unknown"),
+        _change("deleted", based_on_hash="c" * 64),
     ]
     prior = _human_decisions_artifact(client, previous)
     _set_table_origin(client, project_id, prior)
@@ -1492,17 +1534,16 @@ def test_submit_decisions_note_only_keeps_stale_and_empty_hashes(
     assert saved.status_code == 200, saved.text
     data = saved.json()
     a, b, orphan = data["decisions"]
-    assert a["needs_review"] and a["based_on_hash"] == ""
+    assert a["needs_review"] and a["based_on_hash"] == "a" * 64
     assert a["field_overrides"] == {"name": "Old Alpha"}
-    assert b["needs_review"] and b["based_on_hash"] == "related:old"
-    assert b["picked_candidate"] == "related:obsolete"
+    assert b["needs_review"] and b["based_on_hash"] == "b" * 64
+    assert b["picked_candidate"] == "obsolete"
     assert a["decision_note"] == b["decision_note"] == "Check the map"
     assert orphan["record_key"] == "deleted"
     base = data["decisions_artifact_id"]
-    assert (
-        _save_review(client, project_id, base=base, reset=("deleted",)).status_code
-        == 422
-    )
+    pruned = _save_review(client, project_id, base=base, reset=("deleted",))
+    assert pruned.status_code == 200
+    base = pruned.json()["decisions_artifact_id"]
     changed = dict(
         noted[0], field_overrides={"name": "New Alpha"}, decision_note="changed"
     )
@@ -1521,9 +1562,17 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
         {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
     ]
     candidate = {**ITEMS_ROWS[0], "candidate_id": "c1", "longitude": 30.25}
-    snapshot = "related:" + compute_row_snapshot_hash([ITEMS_ROWS[0], candidate])
+    original = _create_table(client, columns, [candidate])
+    _set_table_origin(client, project_id, original, port="candidates")
+    queue = _get_decisions(client, project_id).json()
+    assert queue["candidates_artifact_id"] == str(original)
+    assert queue["related_candidate_keys"] == [["a", "c1"]]
+    snapshot = queue["evidence_hashes"]["a"]["related"]["c1"]
     pick = _change(
-        status="picked", picked_candidate="related:c1", based_on_hash=snapshot
+        status="picked",
+        picked_candidate="c1",
+        picked_candidate_source="related",
+        based_on_hash=snapshot,
     )
     for candidates in [
         [{**candidate, "seat_id": "b"}],
@@ -1541,7 +1590,9 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
         _create_table(client, columns, [candidate]),
         port="candidates",
     )
-    no_candidate_digest = _change(status="picked", picked_candidate="related:c1")
+    no_candidate_digest = _change(
+        status="picked", picked_candidate="c1", picked_candidate_source="related"
+    )
     assert _save_review(client, project_id, no_candidate_digest).status_code == 409
     accepted = _save_review(client, project_id, pick)
     assert accepted.status_code == 200, accepted.text
@@ -1684,10 +1735,16 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
         ],
     )
     rows = [ITEMS_ROWS[0], {**ITEMS_ROWS[0], "name": "Second", "longitude": 31}]
+    _set_table_origin(
+        client, project_id, _create_table(client, ITEMS_COLUMNS, rows), port="items"
+    )
+    queue = _get_decisions(client, project_id).json()
+    assert queue["group_candidate_ids"] == [rows[0]["name"], "Second"]
     selected = _change(
         status="picked",
         picked_candidate="Second",
-        based_on_hash=compute_row_snapshot_hash(rows),
+        picked_candidate_source="group",
+        based_on_hash=queue["evidence_hashes"]["a"]["item"],
     )
     modified = [{**rows[0], "latitude": 10}, rows[1]]
     _set_table_origin(
@@ -1705,3 +1762,132 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
     current = _save_review(client, project_id, selected)
     assert current.status_code == 200, current.text
     assert current.json()["decisions"][0]["picked_candidate"] == "Second"
+
+
+def test_proposal_retries_against_the_new_items_and_policy(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_id, _ = _setup_project(client)
+    initial = _get_decisions(client, project_id).json()["evidence_hashes"]["a"]["item"]
+    replacement = _create_table(
+        client, ITEMS_COLUMNS, [dict(ITEMS_ROWS[0], longitude=9.0)]
+    )
+    head = _projects(client).get_head_ok(project_id)
+    origin = head.document.get_graph("main").document.origins[0]
+    collaboration = get_resources(_app(client)).collaboration
+    submit = collaboration.submit_commands
+    attempts = 0
+
+    async def move_inputs_on_first_attempt(**kwargs: Any):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            await submit(
+                actor=browser_actor_override(),
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                command_id=uuid4(),
+                observed_sequence=head.collaboration_sequence,
+                observed_room_epoch=head.room_epoch,
+                commands=[
+                    InGraphCommand(
+                        graph_id="main",
+                        command=UpdateOriginCommand(
+                            expected_origin=origin,
+                            origin=origin.model_copy(
+                                update={"value": _ref(replacement)}
+                            ),
+                        ),
+                    ),
+                    InGraphCommand(
+                        graph_id="main",
+                        command=UpdateNodeConfigurationCommand(
+                            node_id=REVIEW_NODE,
+                            field="ignored_item_columns",
+                            value=["name"],
+                        ),
+                    ),
+                ],
+            )
+        return await submit(**kwargs)
+
+    monkeypatch.setattr(collaboration, "submit_commands", move_inputs_on_first_attempt)
+    proposal = _propose(client, project_id, {"proposals": [{"record_key": "a"}]})
+    assert proposal.status_code == 200, proposal.text
+    assert attempts == 2
+    current = _get_decisions(client, project_id).json()
+    assert current["items_artifact_id"] == str(replacement)
+    expected = current["evidence_hashes"]["a"]["item"]
+    assert expected != initial
+    assert current["decisions"][0]["based_on_hash"] == expected
+
+
+def test_changed_policy_requires_review_and_refuses_ignored_overrides(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    saved = _save_review(client, project_id, _change())
+    assert saved.status_code == 200
+    base = saved.json()["decisions_artifact_id"]
+    _submit(
+        client,
+        project_id,
+        [
+            InGraphCommand(
+                graph_id="main",
+                command=UpdateNodeConfigurationCommand(
+                    node_id=REVIEW_NODE,
+                    field="ignored_item_columns",
+                    value=["Name"],
+                ),
+            )
+        ],
+    )
+    current = _get_decisions(client, project_id).json()
+    assert current["decisions"][0]["needs_review"]
+    digest = current["evidence_hashes"]["a"]["item"]
+    assert _save_review(client, project_id, _change(), base=base).status_code == 409
+    noted = _save_review(
+        client,
+        project_id,
+        _change(decision_note="Still pending", based_on_hash=digest),
+        base=base,
+    )
+    assert noted.status_code == 200
+    assert noted.json()["decisions"][0]["based_on_hash"] == _change()["based_on_hash"]
+    assert noted.json()["decisions"][0]["needs_review"]
+    invalid = _change(field_overrides={"name": "New"}, based_on_hash=digest)
+    rejected = _save_review(
+        client, project_id, invalid, base=noted.json()["decisions_artifact_id"]
+    )
+    assert rejected.status_code == 422
+
+
+def test_proposals_use_the_selected_related_candidate_and_verify_read_hash(
+    client: TestClient,
+) -> None:
+    project_id, _ = _setup_project(client)
+    candidate_id = "related:" + "x" * 247
+    columns = [
+        *ITEMS_COLUMNS,
+        {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
+    ]
+    row = dict(ITEMS_ROWS[0], candidate_id=candidate_id)
+    table = _create_table(client, columns, [row])
+    _set_table_origin(client, project_id, table, port="candidates")
+    hashes = _get_decisions(client, project_id).json()["evidence_hashes"]["a"]
+    pick = {
+        "record_key": "a",
+        "picked_candidate_source": "related",
+        "picked_candidate": candidate_id,
+    }
+    rejected = _propose(
+        client, project_id, {"proposals": [dict(pick, based_on_hash=hashes["item"])]}
+    )
+    assert rejected.status_code == 409
+    accepted = _propose(client, project_id, {"proposals": [pick]})
+    assert accepted.status_code == 200
+    record = _get_decisions(client, project_id).json()["decisions"][0]
+    assert record["based_on_hash"] == hashes["related"][candidate_id]
+    assert record["picked_candidate"] == candidate_id
+    assert record["picked_candidate_source"] == "related"

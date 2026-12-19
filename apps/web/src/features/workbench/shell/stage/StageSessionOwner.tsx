@@ -190,7 +190,6 @@ export interface StageSessionOwnerProps {
   readonly canRunSavedGraph: boolean;
   readonly running: boolean;
   readonly currentUserId: string | null;
-  readonly actorName: string | null;
   readonly credentials: readonly Credential[];
   readonly nodeSecretStatuses: Readonly<
     Record<string, WorkflowNodeSecretStatuses>
@@ -299,7 +298,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     canRunSavedGraph,
     running,
     currentUserId,
-    actorName,
     credentials,
     nodeSecretStatuses,
     itemsOf,
@@ -1348,22 +1346,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     [decisionDownstream],
   );
 
-  const openGraphIdRef = React.useRef(openGraphId);
-  React.useLayoutEffect(() => {
-    openGraphIdRef.current = openGraphId;
-  });
-  const commitDecisionCommands = React.useCallback(
-    (commands: Parameters<typeof commitAuthoringCommands>[0]) => {
-      if (openGraphIdRef.current !== openGraphId) {
-        return Promise.reject(
-          new Error("Graph changed before decisions could be saved."),
-        );
-      }
-      return commitAuthoringCommands(commands);
-    },
-    [commitAuthoringCommands, openGraphId],
-  );
-
   const decisionRefresh = useDecisionRefresh({
     projectId,
     graphId: openGraphId,
@@ -1626,14 +1608,13 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           itemsArtifactRef={decisionQueueInputs.itemsArtifactRef}
           candidatesArtifactRef={decisionQueueInputs.candidatesArtifactRef}
           decisionsOrigin={decisionQueueInputs.decisionsOrigin}
-          submitDecisions={useMode}
-          canEdit={
-            useMode
-              ? canSubmitDecisions
-              : canEditProject && localAuthoringEnabled
-          }
-          actorName={actorName}
-          commitCommands={commitDecisionCommands}
+          useMode={useMode}
+          canEdit={Boolean(
+            projectId &&
+            openGraphId &&
+            canSubmitDecisions &&
+            (useMode || (canEditProject && localAuthoringEnabled)),
+          )}
           options={stageOptions}
           onBack={leaveReview}
           onShowOnCanvas={() =>
@@ -1649,16 +1630,10 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           canAutoUpdateDownstream={Boolean(
             canStartRun && !running && decisionDownstream?.allCheap,
           )}
-          onSaved={(artifactRef, commit) => {
-            if (useMode) return;
-            const savedGraphId =
-              commit?.kind === "confirmed"
-                ? commit.graphId
-                : commit?.kind === "local"
-                  ? (commit.graphId ?? openGraphId)
-                  : openGraphId;
+          onSaved={(receipt) => {
+            if (useMode || !openGraphId || !projectId) return;
             recordSavedFreshness(
-              savedGraphId,
+              openGraphId,
               "decisions",
               decisionDownstream?.closureIds ?? [decisionQueueNodeId],
             );
@@ -1666,9 +1641,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
               decisionRefresh.onCommitConfirmed({
                 projectId,
                 nodeId: decisionQueueNodeId,
-                artifactId: artifactRef.artifact_id,
+                graphId: openGraphId,
                 targets: decisionDownstream.leafTargetIds,
-                commit,
+                receipt,
               });
             }
           }}

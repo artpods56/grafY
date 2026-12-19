@@ -45,7 +45,13 @@ from grafy_core.plugins import (
     NodeHttpEgressInput,
     NodeSecretInput,
 )
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.table_contracts import (
+    Table,
+    TableColumn,
+    TableIdentityHint,
+    TableValue,
+    TableValueType,
+)
 from PIL import Image, ImageDraw
 from pydantic import (
     AliasChoices,
@@ -728,10 +734,18 @@ def _predictions(
 
 
 def _table(rows: list[dict[str, TableValue]], **columns: TableValueType) -> Table:
+    hints: dict[str, TableIdentityHint] = {
+        "grafy_key": "content_hash",
+        "updated_at": "run_metadata",
+        "status": "run_metadata",
+    }
     return Table(
         columns=[
             TableColumn(
-                id=name, title=name.replace("_", " ").capitalize(), value_type=kind
+                id=name,
+                title=name.replace("_", " ").capitalize(),
+                value_type=kind,
+                identity_hint=hints.get(name),
             )
             for name, kind in columns.items()
         ],

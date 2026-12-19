@@ -21,6 +21,8 @@ configures a model, a provider login, an API key, or an agent step:
 | `mcp-views.e2e.ts` | Follow selection changes, take over locally and close the session. |
 | `mcp-renders.e2e.ts` | Compare server-rendered images with Workbench state. |
 | `mcp-reviews.e2e.ts` | Read 50 distinct crops from a synthetic sheet, file proposals, reopen a crop after session close, then accept, correct, reject and hand back records. |
+| `view-use.e2e.ts` | Pick a related candidate in Edit, approve another record in Use, then revoke the reviewer's grant. Both saves check the submitted evidence against the queue. |
+| `view-reconnect.e2e.ts` | Replace a View's producer, save a decision in Use and rerun it after an ordinal change and a change to the reviewed text. |
 | `core-flow.e2e.ts` | Sign in through the SSO button, create and save a Project, add a Text input, run after a live edit, open Review of the output. |
 | `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and delete a Project on the Projects page. |
 | `team-members.e2e.ts` | Create a Team, invite a second person, cancel, invite again, accept as viewer, promote to editor, remove; the server's answer is checked after each state. |
@@ -28,7 +30,6 @@ configures a model, a provider login, an API key, or an agent step:
 | `answer-format.e2e.ts` | Pull a wire from the empty Answer format input of Extract structured data, pick a new format, name its first field, and check the wire follows the saved card. |
 | `version-history.e2e.ts` | Cut two versions, open Version history, download one, restore the oldest, and check history only grew. |
 | `core-flow-phone.e2e.ts` | The core flow at 390×844 (`test:e2e:phone`, its own config). |
-| `mcp-reviews.e2e.ts` | An MCP client proposes on 50 records of a Review decisions step. The person accepts, corrects, rejects and hands one record back. |
 
 Each flow signs in as its own dev-login user (`/api/v1/auth/oidc/login?as=<name>`),
 so flows share a stack without sharing data and run in any order.

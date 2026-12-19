@@ -1,11 +1,17 @@
 /**
  * The decision queue for one `table.apply_decisions@1` step.
  *
- * Rows, pins, filters, and the origin command are plain data. No React, no
+ * Rows, pins and filters are plain data. No React, no
  * DOM, and no fetch. The session hook loads artifacts and runs the edits.
  */
 
-import type { ArtifactRef, SavedGraphEdge, SavedGraphNode } from "@/lib/api";
+import type {
+  ArtifactRef,
+  ReviewDecisionsResponse,
+  SavedGraphEdge,
+  SavedGraphNode,
+  TableIdentityHint,
+} from "@/lib/api";
 
 import { createUuid } from "../../authoring/uuid";
 import type { GraphCommand } from "../../authoring/graph-document";
@@ -17,7 +23,6 @@ import {
   type GeoPoint,
 } from "../../artifacts/geo-map/edit-overlay";
 import {
-  computeRowSnapshotHash,
   effectiveDecisionForKey,
   isVerifiedDecisionStatus,
   type DecisionStatus,
@@ -25,9 +30,6 @@ import {
   type RecordDraft,
   type SharedEditState,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
-
-/** The input port a verified decisions table is written onto. */
-export const DECISIONS_PORT = "decisions";
 
 export type DecisionQueueMode = "single_row" | "candidate_groups";
 
@@ -47,6 +49,7 @@ export interface TablePayloadColumn {
   readonly id: string;
   readonly title: string;
   readonly value_type: string;
+  readonly identity_hint?: TableIdentityHint;
 }
 
 /** A `table.data@1` document: column metadata plus one object per row. */
@@ -130,13 +133,6 @@ export interface DecisionQueueOverlayCallbacks {
   readonly onPickCandidate?: (candidateId: string) => void;
 }
 
-/** An origin already wired to this step, if the caller has one. */
-export interface DecisionOriginLocator {
-  readonly id: string;
-  readonly to_node?: string;
-  readonly to_port?: string;
-}
-
 const AUTO_RESOLVED_DEFAULT = "auto_agreed";
 
 const EMPTY_COUNTS: DecisionQueueCounts = {
@@ -186,18 +182,8 @@ export function cellNumber(value: unknown): number | null {
   return null;
 }
 
-function recordKey(value: unknown): string | null {
-  return cellText(value);
-}
-
 function copyRow(row: Record<string, unknown>): Record<string, unknown> {
   return { ...row };
-}
-
-function sameCandidate(value: unknown, picked: string): boolean {
-  if (value === picked) return true;
-  if (value == null || typeof value === "object") return false;
-  return String(value) === picked;
 }
 
 /**
@@ -265,6 +251,13 @@ export function parseTablePayload(payload: unknown): TablePayload | null {
       id: raw.id,
       title: raw.title,
       value_type: typeof raw.value_type === "string" ? raw.value_type : "text",
+      identity_hint:
+        raw.identity_hint === "natural_key" ||
+        raw.identity_hint === "content_hash" ||
+        raw.identity_hint === "ordinal" ||
+        raw.identity_hint === "run_metadata"
+          ? raw.identity_hint
+          : null,
     });
   }
   const rows: Record<string, unknown>[] = [];
@@ -304,21 +297,18 @@ function selectBaseRow(
   groupRows: readonly Record<string, unknown>[],
   decision: RecordDecision | RecordDraft | null,
   mode: DecisionQueueMode,
-  sourceColumn: string | null,
+  ids: readonly string[],
 ): Record<string, unknown> {
   const first = groupRows[0] ?? {};
   if (
     !decision ||
     mode !== "candidate_groups" ||
-    !sourceColumn ||
+    decision.pickedCandidateSource !== "group" ||
     decision.pickedCandidate == null
   ) {
     return first;
   }
-  for (const row of groupRows) {
-    if (sameCandidate(row[sourceColumn], decision.pickedCandidate)) return row;
-  }
-  return first;
+  return groupRows[ids.indexOf(decision.pickedCandidate)] ?? first;
 }
 
 export type DecisionBucket =
@@ -425,44 +415,19 @@ function countItems(items: readonly DecisionQueueItem[]): DecisionQueueCounts {
   };
 }
 
-function snapshotRow(row: Record<string, unknown>, keyColumn: string) {
-  // Match places assigns a new ordinal after sorting the references.
-  if (
-    keyColumn !== "reference_id" ||
-    typeof row.match_id !== "number" ||
-    !Number.isSafeInteger(row.match_id) ||
-    row.match_id < 1 ||
-    ![
-      "reference_id",
-      "candidate_id",
-      "candidate_rank",
-      "match_score",
-      "match_status",
-    ].every((column) => Object.hasOwn(row, column))
-  )
-    return row;
-  const copy = { ...row };
-  delete copy.match_id;
-  return copy;
-}
-
-export function decisionSnapshotHash(
-  rows: readonly Record<string, unknown>[],
-  keyColumn: string,
-  related: Record<string, unknown> | null = null,
-): string {
-  const snapshot = rows.map((row) => snapshotRow(row, keyColumn));
-  if (related) {
-    snapshot.push(snapshotRow(related, keyColumn));
-    return `related:${computeRowSnapshotHash(snapshot)}`;
-  }
-  return computeRowSnapshotHash(snapshot);
-}
-
-type RelatedRow = (key: string, pick: string) => Record<string, unknown> | null;
+export type QueueEvidence = Pick<
+  ReviewDecisionsResponse,
+  | "item_keys"
+  | "group_candidate_ids"
+  | "evidence_hashes"
+  | "decisions_artifact_id"
+> & {
+  readonly needsReview: ReadonlyMap<string, boolean>;
+};
 
 function standalonePin(
   decision: RecordDecision,
+  keyColumn: string,
   lonColumn: string | null,
   latColumn: string | null,
 ) {
@@ -470,6 +435,9 @@ function standalonePin(
     decision.status === "manual_pin" &&
     lonColumn !== null &&
     latColumn !== null &&
+    lonColumn !== latColumn &&
+    lonColumn !== keyColumn &&
+    latColumn !== keyColumn &&
     decision.pickedCandidate === null &&
     Object.keys(decision.fieldOverrides).length === 0 &&
     decision.lon !== null &&
@@ -488,7 +456,7 @@ export function buildDecisionQueueRows(
   itemsTable: TablePayload | null,
   config: DecisionQueueConfig | null,
   editState: SharedEditState,
-  relatedRow?: RelatedRow,
+  evidence: QueueEvidence,
 ): DecisionQueueRows {
   if (!itemsTable || !config) {
     return { items: [], orphanKeys: [], counts: EMPTY_COUNTS };
@@ -520,7 +488,7 @@ export function buildDecisionQueueRows(
   >();
   for (let rowIndex = 0; rowIndex < itemsTable.rows.length; rowIndex++) {
     const row = itemsTable.rows[rowIndex]!;
-    const key = recordKey(row[keyColumn]);
+    const key = evidence.item_keys[rowIndex];
     if (key == null) continue;
     const existing = byKey.get(key);
     if (existing) {
@@ -537,7 +505,17 @@ export function buildDecisionQueueRows(
     buildItem({
       key,
       keyColumn,
-      relatedRow,
+      groupIds:
+        config.mode === "candidate_groups"
+          ? rowIndices.map((i) => evidence.group_candidate_ids[i]!)
+          : [],
+      hashes: evidence.evidence_hashes[key]!,
+      needsReview:
+        !editState.drafts[key] &&
+        !editState.deletions?.[key] &&
+        editState.baseArtifactId === evidence.decisions_artifact_id
+          ? evidence.needsReview.get(key)
+          : undefined,
       rows,
       rowIndices,
       config,
@@ -561,7 +539,9 @@ export function buildDecisionQueueRows(
 
 function buildItem(input: {
   readonly keyColumn: string;
-  readonly relatedRow: RelatedRow | undefined;
+  readonly needsReview: boolean | undefined;
+  readonly groupIds: readonly string[];
+  readonly hashes: QueueEvidence["evidence_hashes"][string];
   readonly key: string;
   readonly rows: readonly Record<string, unknown>[];
   readonly rowIndices: readonly number[];
@@ -587,33 +567,37 @@ function buildItem(input: {
   } = input;
   const decision = presentedDecision(editState, key);
   const effective = effectiveDecisionForKey(editState, key);
-  const pick = effective?.pickedCandidate;
-  const relatedPick = pick?.startsWith("related:") === true;
-  const related = relatedPick ? (input.relatedRow?.(key, pick) ?? null) : null;
-  const currentHash = decisionSnapshotHash(rows, input.keyColumn, related);
-  const saved = effective?.basedOnHash;
-  const hasNewData = Boolean(
-    effective &&
-    effective.status !== "proposed" &&
-    effective.status !== "handback" &&
-    !standalonePin(effective, lonColumn, latColumn) &&
-    (relatedPick
-      ? !related || saved !== currentHash
-      : saved !== currentHash &&
-        (input.keyColumn !== "reference_id" ||
-          saved !== computeRowSnapshotHash(rows))),
-  );
+  const relatedPick =
+    effective?.pickedCandidateSource === "related"
+      ? effective.pickedCandidate
+      : null;
+  const relatedHash =
+    relatedPick !== null && Object.hasOwn(input.hashes.related, relatedPick)
+      ? input.hashes.related[relatedPick]
+      : undefined;
+  const missingCandidate = relatedPick !== null && !relatedHash;
+  const currentHash = relatedHash ?? input.hashes.item;
+  // Saved decisions use the server verdict. Local drafts can be newer than that read.
+  const hasNewData =
+    input.needsReview ??
+    Boolean(
+      effective &&
+      effective.status !== "proposed" &&
+      effective.status !== "handback" &&
+      !standalonePin(effective, input.keyColumn, lonColumn, latColumn) &&
+      (missingCandidate || effective.basedOnHash !== currentHash),
+    );
   const applicable = hasNewData ? null : decision;
-  const baseRow = selectBaseRow(rows, applicable, config.mode, sourceColumn);
+  const baseRow = selectBaseRow(rows, applicable, config.mode, input.groupIds);
   const pickedPos = rows.indexOf(baseRow);
   const sourceRowIndex = rowIndices[pickedPos >= 0 ? pickedPos : 0] ?? 0;
-  const showCandidates = config.mode === "candidate_groups" || rows.length > 1;
+  const showCandidates = config.mode === "candidate_groups";
   const reference = pinFrom(rows[0] ?? {}, lonColumn, latColumn);
   const candidates = showCandidates
     ? rows.map((row, index) =>
         candidateFrom(
           row,
-          index,
+          input.groupIds[index]!,
           key,
           labelColumn,
           lonColumn,
@@ -651,7 +635,7 @@ function buildItem(input: {
     mode: config.mode,
     autoResolved,
     hasNewData,
-    missingCandidate: relatedPick && !related,
+    missingCandidate,
     currentHash,
     queryLabel,
     baseRow: copyRow(baseRow),
@@ -667,7 +651,7 @@ function buildItem(input: {
 
 function candidateFrom(
   row: Record<string, unknown>,
-  index: number,
+  id: string,
   key: string,
   labelColumn: string | null,
   lonColumn: string | null,
@@ -681,7 +665,7 @@ function candidateFrom(
   const pin = pinFrom(row, lonColumn, latColumn);
   const distanceKm = reference && pin ? haversineKm(reference, pin) : null;
   return {
-    id: source || `row-${index}`,
+    id,
     source,
     label,
     lon: pin?.lon ?? null,
@@ -702,9 +686,10 @@ export function buildMapEditOverlayForItem(
   radiusKm: number | null,
   callbacks: DecisionQueueOverlayCallbacks,
 ): GeoMapEditOverlay {
-  const picked = item.hasNewData
-    ? null
-    : (item.decision?.pickedCandidate ?? null);
+  const picked =
+    item.hasNewData || item.decision?.pickedCandidateSource !== "group"
+      ? null
+      : (item.decision?.pickedCandidate ?? null);
   const candidates: GeoMapCandidatePin[] = [];
   for (const candidate of item.candidates) {
     if (candidate.lon == null || candidate.lat == null) continue;
@@ -775,284 +760,6 @@ export function buildDecidedPinsForOverlay(
     });
   }
   return pins;
-}
-
-/**
- * The queue columns a `table.data@1` table offers. Names are the only clue on
- * a table nobody has configured yet, so the common spellings of an identity, a
- * label, and a position are recognised in a column's id or its title, in either
- * case and with spaces or dashes read as underscores.
- */
-const KEY_COLUMN_NAMES = ["id", "key", "record_key", "seat_id"];
-const LON_COLUMN_NAMES = [
-  "lon",
-  "lng",
-  "longitude",
-  "x",
-  "coord_lon",
-  "decided_lon",
-];
-const LAT_COLUMN_NAMES = ["lat", "latitude", "y", "coord_lat", "decided_lat"];
-const LABEL_COLUMN_NAMES = [
-  "name",
-  "label",
-  "title",
-  "seat",
-  "seat_name",
-  "seat_raw",
-  "place",
-  "place_name",
-  "toponym",
-];
-/** The spellings a coordinate is read at before any other. */
-const LON_COLUMN_NAMES_FIRST = ["lon", "longitude"];
-const LAT_COLUMN_NAMES_FIRST = ["lat", "latitude"];
-const NUMERIC_VALUE_TYPES = new Set([
-  "number",
-  "integer",
-  "int",
-  "float",
-  "double",
-]);
-
-/** `Seat ID`, `seat-id`, `seatId` and `seat_id` are one name here. */
-function columnName(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
-
-function columnNamed(
-  column: TablePayloadColumn,
-  names: readonly string[],
-): boolean {
-  return [columnName(column.id), columnName(column.title)].some((name) =>
-    names.includes(name),
-  );
-}
-
-function columnIsNumeric(column: TablePayloadColumn): boolean {
-  return NUMERIC_VALUE_TYPES.has(column.value_type.trim().toLowerCase());
-}
-
-function firstColumnNamed(
-  columns: readonly TablePayloadColumn[],
-  names: readonly string[],
-  predicate: (column: TablePayloadColumn) => boolean,
-): string | undefined {
-  for (const column of columns) {
-    if (predicate(column) && columnNamed(column, names)) return column.id;
-  }
-  return undefined;
-}
-
-/**
- * A starting column binding for a table nobody has pointed the queue at yet:
- * the identity, the label shown on a pin, and the pair of numbers a pin reads.
- * A coordinate is only offered when it holds numbers. Anything the table
- * cannot answer is left out, so the form shows it unset rather than wrong.
- */
-export function suggestDecisionColumns(
-  columns: readonly TablePayloadColumn[],
-): {
-  readonly key_column?: string;
-  readonly label_column?: string;
-  readonly lon_column?: string;
-  readonly lat_column?: string;
-} {
-  const suggested: {
-    key_column?: string;
-    label_column?: string;
-    lon_column?: string;
-    lat_column?: string;
-  } = {};
-  const anyColumn = () => true;
-  const rankedReference = isMatchPlacesSchema(columns)
-    ? columns.find((column) => column.id === "reference_id")?.id
-    : undefined;
-  const key =
-    rankedReference ??
-    firstColumnNamed(columns, KEY_COLUMN_NAMES, anyColumn) ??
-    columns.find((column) => columnName(column.id).endsWith("_id"))?.id ??
-    columns[0]?.id;
-  if (key) suggested.key_column = key;
-  const lon =
-    firstColumnNamed(columns, LON_COLUMN_NAMES_FIRST, columnIsNumeric) ??
-    firstColumnNamed(columns, LON_COLUMN_NAMES, columnIsNumeric);
-  if (lon) suggested.lon_column = lon;
-  const lat =
-    firstColumnNamed(columns, LAT_COLUMN_NAMES_FIRST, columnIsNumeric) ??
-    firstColumnNamed(columns, LAT_COLUMN_NAMES, columnIsNumeric);
-  if (lat) suggested.lat_column = lat;
-  // A label names the record on the map, so it never repeats the identity or
-  // one of the two numbers.
-  const candidates = columns.filter(
-    (column) => column.id !== key && column.id !== lon && column.id !== lat,
-  );
-  const textOnly = (column: TablePayloadColumn) => !columnIsNumeric(column);
-  const label =
-    firstColumnNamed(candidates, LABEL_COLUMN_NAMES, textOnly) ??
-    candidates.find(textOnly)?.id;
-  if (label) suggested.label_column = label;
-  return suggested;
-}
-
-function isDecisionsOrigin(
-  nodeId: string,
-  origin: DecisionOriginLocator,
-): boolean {
-  if (origin.to_node !== undefined && origin.to_node !== nodeId) return false;
-  if (origin.to_port !== undefined && origin.to_port !== DECISIONS_PORT) {
-    return false;
-  }
-  return true;
-}
-
-/**
- * One command that points `nodeId`'s `decisions` port at `artifactRef`.
- * An origin already on that port is updated. Anything else is a new cardless
- * origin. Pass `newOriginId` when the caller needs a stable id.
- */
-export function buildDecisionOriginCommands(
-  nodeId: string,
-  existingOrigin: DecisionOriginLocator | null,
-  artifactRef: ArtifactRef,
-  newOriginId: () => string = createUuid,
-): GraphCommand[] {
-  if (existingOrigin && isDecisionsOrigin(nodeId, existingOrigin)) {
-    return [
-      {
-        kind: "update_origin",
-        origin_id: existingOrigin.id,
-        update: { value: artifactRef, source_card_ids: null },
-      },
-    ];
-  }
-  return [
-    {
-      kind: "add_origin",
-      origin: {
-        id: newOriginId(),
-        to_node: nodeId,
-        to_port: DECISIONS_PORT,
-        to_plug: null,
-        value: artifactRef,
-        source_card_ids: null,
-        collection_mode: "direct",
-        conversion_path: [],
-      },
-    },
-  ];
-}
-
-const WKT_GEOMETRY_RE =
-  /^\s*(SRID=\d+;\s*)?(POINT|MULTIPOINT|LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\b/i;
-
-function isMatchPlacesSchema(columns: readonly TablePayloadColumn[]): boolean {
-  const ids = new Set(columns.map((column) => columnName(column.id)));
-  return (
-    ids.has("match_id") && (ids.has("match_status") || ids.has("match_score"))
-  );
-}
-
-function isWktGeometryColumn(
-  columnId: string,
-  rows?: readonly Readonly<Record<string, unknown>>[],
-): boolean {
-  const name = columnName(columnId);
-  if (name === "wkt" || name.endsWith("_wkt") || name === "geometry") {
-    return true;
-  }
-  if (!rows || rows.length === 0) return false;
-  let sawValue = false;
-  for (const row of rows) {
-    const value = row[columnId];
-    if (value == null || value === "") continue;
-    if (typeof value !== "string" || !WKT_GEOMETRY_RE.test(value)) {
-      return false;
-    }
-    sawValue = true;
-  }
-  return sawValue;
-}
-
-function hasUniqueRowKeys(
-  columnId: string,
-  rows: readonly Readonly<Record<string, unknown>>[],
-): boolean {
-  if (rows.length === 0) return false;
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const key = recordKey(row[columnId]);
-    if (key == null || seen.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
-
-/**
- * Pick a stable unique identity column for `table.apply_decisions` without
- * asking the person unless the table genuinely has no safe unique key.
- *
- * Excludes ordinal `match_id` on `table.match_places` outputs, coordinate
- * columns, and WKT geometry columns (coordinates change with corrections and
- * never identify a record).
- */
-export function findSafeKeyColumn(
-  columns: readonly TablePayloadColumn[],
-  rows?: readonly Readonly<Record<string, unknown>>[],
-): string | null {
-  if (columns.length === 0) return null;
-  const suggested = suggestDecisionColumns(columns);
-  const matchOutput = isMatchPlacesSchema(columns);
-  const safeColumns = columns.filter((column) => {
-    const normalized = columnName(column.id);
-    if (matchOutput && normalized === "match_id") return false;
-    if (
-      column.id === suggested.lon_column ||
-      column.id === suggested.lat_column
-    ) {
-      return false;
-    }
-    if (isWktGeometryColumn(column.id, rows)) return false;
-    return true;
-  });
-  if (safeColumns.length === 0) return null;
-
-  if (rows && rows.length > 0) {
-    const uniqueSafe = safeColumns.filter((column) =>
-      hasUniqueRowKeys(column.id, rows),
-    );
-    if (uniqueSafe.length === 0) return null;
-    if (
-      suggested.key_column &&
-      uniqueSafe.some((column) => column.id === suggested.key_column)
-    ) {
-      return suggested.key_column;
-    }
-    const namedKey =
-      firstColumnNamed(uniqueSafe, KEY_COLUMN_NAMES, () => true) ??
-      uniqueSafe.find((column) => {
-        const name = columnName(column.id);
-        return name.endsWith("_id") || name.endsWith("_key");
-      })?.id;
-    if (namedKey) return namedKey;
-    const preferred = uniqueSafe.find(
-      (column) =>
-        column.value_type !== "number" && column.value_type !== "decimal",
-    );
-    return (preferred ?? uniqueSafe[0])?.id ?? null;
-  }
-
-  if (
-    suggested.key_column &&
-    safeColumns.some((column) => column.id === suggested.key_column)
-  ) {
-    return suggested.key_column;
-  }
-  return null;
 }
 
 export interface InlineDecisionEdgeRef {

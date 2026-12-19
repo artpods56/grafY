@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -16,8 +17,7 @@ import { phoneTouch } from "@/components/ui/touch-target";
 import type { ArtifactRef, Credential, NodeSpec } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import type { GraphCommand } from "../../authoring/graph-document";
-import type { AuthoringCommitResult } from "../../authoring/workbench-authoring-commands";
+import type { SubmitReviewDecisionsResponse } from "@/lib/api";
 import {
   DEPLOYMENT_DEFAULT_ACCOUNT,
   resolveGeoNamesCredentials,
@@ -229,13 +229,8 @@ export interface DecisionQueueBridgeProps {
   /** The origin holding the step's authored decisions, if it has one. */
   readonly decisionsOrigin: DecisionOriginInput | null;
   readonly canEdit: boolean;
-  /** Use the review-only submission path. Independent of graph authoring. */
-  readonly submitDecisions?: boolean;
-  /** Who signs the decisions this person saves. */
-  readonly actorName: string | null;
-  readonly commitCommands: (
-    commands: GraphCommand[],
-  ) => Promise<AuthoringCommitResult | void>;
+  /** Restrict this queue to shared View actions. */
+  readonly useMode?: boolean;
   readonly options: readonly PaneSourceOption[];
   readonly onBack: () => void;
   readonly onShowOnCanvas?: () => void;
@@ -246,10 +241,7 @@ export interface DecisionQueueBridgeProps {
   /** True when saving will automatically refresh cheap downstream steps. */
   readonly canAutoUpdateDownstream?: boolean;
   /** Called right after a decisions artifact is committed to the Graph. */
-  readonly onSaved?: (
-    artifactRef: ArtifactRef,
-    commit?: AuthoringCommitResult,
-  ) => void;
+  readonly onSaved?: (response: SubmitReviewDecisionsResponse) => void;
   /** Companion map source in this Graph, offered when no map pane is open. */
   readonly companionMapSource?: PaneSource | null;
   /** True when the Stage already displays a map pane beside the queue. */
@@ -389,14 +381,14 @@ export function missingQueueInput(
 ): { readonly lead: string; readonly body: string } | null {
   if (!itemsArtifactRef) {
     return {
-      lead: "This step has no table to review yet.",
-      body: "Run it, or wire a table into its Items input. The queue reads the step's latest result.",
+      lead: t("review.queue.noTable"),
+      body: t("review.queue.connectTable"),
     };
   }
   if (!hasConfig) {
     return {
-      lead: "The step needs a key column before it can hold decisions.",
-      body: "Pick the column that names each record, so a decision still lands on the same row after the table is re-run.",
+      lead: t("review.queue.keyRequired"),
+      body: t("review.queue.pickKey"),
     };
   }
   return null;
@@ -481,10 +473,10 @@ export function lookupQueryFor(
   let nearLabel: string | null = null;
   if (near && source.queryLonColumn != null && source.queryLatColumn != null)
     nearLabel = `${titleOf(source.queryLonColumn)}, ${titleOf(source.queryLatColumn)}`;
-  else if (near) nearLabel = "original coordinates";
+  else if (near) nearLabel = t("review.queue.originalCoordinates");
   return {
     text: record.label,
-    column: nameColumn ? titleOf(nameColumn) : "Record name",
+    column: nameColumn ? titleOf(nameColumn) : t("review.queue.recordName"),
     near: nearLabel,
   };
 }
@@ -710,7 +702,7 @@ export function relatedReflectionFor(
 ): Readonly<Record<string, unknown>> | null {
   const index = related?.index;
   if (!index || !related.reflectedColumnIds.length) return null;
-  const row = pickedRelatedRow(index, item.key, item.decision?.pickedCandidate);
+  const row = pickedRelatedRow(index, item.key, item.decision);
   return row ? reflectedValues(row, related.reflectedColumnIds) : null;
 }
 
@@ -760,23 +752,23 @@ export function buildReviewRowOverlay(
 
 function emptyFilterMessage(filter: string, searchQuery: string): string {
   if (searchQuery.trim().length > 0) {
-    return `No rows match "${searchQuery.trim()}".`;
+    return t("review.queue.noMatches", { query: searchQuery.trim() });
   }
   switch (filter) {
     case "pending":
-      return "All rows have been reviewed.";
+      return t("review.queue.allReviewed");
     case "proposed":
-      return "No agent proposals to review.";
+      return t("review.queue.noProposals");
     case "handback":
-      return "Nothing handed back to the agent.";
+      return t("review.queue.noHandbacks");
     case "verified":
-      return "No verified rows yet.";
+      return t("review.queue.noVerified");
     case "rejected":
-      return "No rejected rows.";
+      return t("review.queue.noRejected");
     case "new_data":
-      return "No rows with new source data.";
+      return t("review.queue.noChanges");
     default:
-      return "This table has no rows.";
+      return t("review.queue.noRows");
   }
 }
 
@@ -841,14 +833,14 @@ export function FollowInPaneControl({
         size="xs"
         title={
           only.automatic === false
-            ? `Open ${only.title} for manual search`
-            : `Search ${only.title} for every record, in a pane below`
+            ? t("review.queue.manualSearch", { tool: only.title })
+            : t("review.queue.searchEvery", { tool: only.title })
         }
         data-live-tool-follow={only.nodeId ?? only.toolKey}
         onClick={() => onFollow(only)}
       >
         <Rows3 size={13} aria-hidden="true" />
-        Follow in pane
+        {t("review.queue.follow")}
       </Button>
     );
   }
@@ -859,10 +851,10 @@ export function FollowInPaneControl({
         render={<Button variant="ghost" size="xs" />}
       >
         <Rows3 size={13} aria-hidden="true" />
-        Follow in pane
+        {t("review.queue.follow")}
         <ChevronDown size={12} aria-hidden="true" />
       </MenuTrigger>
-      <MenuContent align="end" aria-label="Follow in pane">
+      <MenuContent align="end" aria-label={t("review.queue.follow")}>
         {tools.map((tool) => (
           <MenuItem
             key={tool.toolKey ?? tool.nodeId}
@@ -883,12 +875,11 @@ const noChange = () => undefined;
 /** Grant a shared View only its queue, navigation and selection callbacks. */
 export function DecisionQueueBridge(props: DecisionQueueBridgeProps) {
   const mode = useStageMode();
-  if (mode === "edit" && !props.submitDecisions)
-    return <DecisionQueue {...props} />;
+  if (mode === "edit" && !props.useMode) return <DecisionQueue {...props} />;
   return (
     <StageModeContext value="use">
       <DecisionQueue
-        submitDecisions
+        useMode
         stageView={props.stageView}
         compact={props.compact}
         workspaceId={props.workspaceId}
@@ -901,15 +892,8 @@ export function DecisionQueueBridge(props: DecisionQueueBridgeProps) {
         candidatesArtifactRef={props.candidatesArtifactRef}
         decisionsOrigin={props.decisionsOrigin}
         canEdit={Boolean(
-          props.submitDecisions &&
-          props.canEdit &&
-          props.projectId &&
-          props.graphId,
+          props.useMode && props.canEdit && props.projectId && props.graphId,
         )}
-        actorName={null}
-        commitCommands={async () => {
-          throw new Error("Project editing is unavailable in this view.");
-        }}
         options={props.options}
         hasOpenMapPane={props.hasOpenMapPane}
         mapPaneIds={props.mapPaneIds}
@@ -952,9 +936,8 @@ function DecisionQueue({
   candidatesArtifactRef = null,
   decisionsOrigin,
   canEdit,
-  submitDecisions = false,
-  actorName,
-  commitCommands,
+  useMode = false,
+
   options,
   onBack,
   onShowOnCanvas,
@@ -1002,9 +985,8 @@ function DecisionQueue({
     candidatesArtifactRef,
     decisionsOrigin,
     canEdit,
-    submitDecisions,
-    actorName,
-    commitCommands,
+    useMode,
+
     onSaved,
   });
   const {
@@ -1065,7 +1047,7 @@ function DecisionQueue({
       if (key === "j") selectNext();
       else if (key === "k") selectPrev();
       else if (
-        (key === "x" || (submitDecisions && key === "a")) &&
+        (key === "x" || (useMode && key === "a")) &&
         canEdit &&
         hasActiveItem
       )
@@ -1093,7 +1075,7 @@ function DecisionQueue({
     selectNext,
     selectPrev,
     setToolMode,
-    submitDecisions,
+    useMode,
   ]);
 
   const openSources = Object.values(stageView.panes).map((pane) => pane.source);
@@ -1256,7 +1238,7 @@ function DecisionQueue({
     [],
   );
   const pinned = Object.values(stageView.panes).flatMap(({ id, source }) =>
-    !submitDecisions && source.kind === "live-tool" ? [{ id, source }] : [],
+    !useMode && source.kind === "live-tool" ? [{ id, source }] : [],
   );
   const companionId = Object.values(stageView.panes).find((pane) =>
     samePaneSource(pane.source, companionMapSource),
@@ -1268,7 +1250,7 @@ function DecisionQueue({
         ? lookupMapOptions(stageView.root, openMapPaneOptions)
         : (mapPaneIds ?? []).map((id, index) => ({
             id,
-            title: `Map ${index + 1}`,
+            title: t("review.queue.map", { index: index + 1 }),
           })),
     [mapPaneIds, openMapPaneOptions, stageView.root],
   );
@@ -1363,17 +1345,22 @@ function DecisionQueue({
   for (const { id, source } of pinned) {
     const result = results.get(id);
     if (!result) continue;
-    const title = liveGraph ? liveToolTitle(liveGraph, source) : "Live tool";
-    let idleMessage = `Select a record to search ${title}.`;
-    if (!liveGraph) idleMessage = "Open a Graph to search.";
+    const title = liveGraph
+      ? liveToolTitle(liveGraph, source)
+      : t("review.queue.liveTool");
+    let idleMessage = t("review.queue.selectSearch", { tool: title });
+    if (!liveGraph) idleMessage = t("review.queue.openGraph");
     else if (activeItem && !result.state.record)
-      idleMessage = `${activeItem.key} has no name to search ${title} for.`;
+      idleMessage = t("review.queue.noName", {
+        record: activeItem.key,
+        tool: title,
+      });
     else if (result.credentialStatus === "missing")
-      idleMessage = `${title} needs an API key.`;
+      idleMessage = t("review.queue.keyNeeded", { tool: title });
     else if (result.manual && result.state.record)
       idleMessage = source.paused
-        ? "Automatic search paused."
-        : `Search ${title} on request.`;
+        ? t("review.queue.searchPaused")
+        : t("review.queue.searchOnRequest", { tool: title });
     models.set(id, {
       ...previewControls(id),
       targetKey: liveToolSourceKey(source),
@@ -1389,7 +1376,7 @@ function DecisionQueue({
       chosenCandidateId:
         result.rows.find(
           (row) =>
-            row.id === appliedDecision?.pickedCandidate &&
+            appliedDecision?.status === "manual_pin" &&
             row.lon === appliedDecision.lon &&
             row.lat === appliedDecision.lat,
         )?.id ?? null,
@@ -1461,7 +1448,7 @@ function DecisionQueue({
   }
   // --- Related candidates of the record in hand -------------------------------
   // The step's own `candidates` table, read once: following a record costs no
-  // request, and a choice is the decision's `related:<id>`.
+  // request. A choice keeps the raw candidate ID and its related source.
   const related = session.related;
   const { pickRelatedCandidate } = session;
   const [relatedOpen, setRelatedOpen] = React.useState(true);
@@ -1516,7 +1503,7 @@ function DecisionQueue({
         rows,
       },
     });
-    const chosenId = relatedPickCandidateId(appliedDecision?.pickedCandidate);
+    const chosenId = relatedPickCandidateId(appliedDecision);
     relatedModel = {
       ...previewControls(RELATED_CANDIDATES_TOOL),
       toolNodeId: null,
@@ -1529,7 +1516,7 @@ function DecisionQueue({
       columns: relatedCandidates?.columns,
       detectedColumns: relatedCandidates?.detectedColumns,
       visibleColumns: relatedColumns ?? relatedDefaultColumns,
-      onVisibleColumnsChange: submitDecisions ? undefined : setRelatedColumns,
+      onVisibleColumnsChange: useMode ? undefined : setRelatedColumns,
       chosenCandidateId:
         chosenId !== null && rows.some((row) => row.id === chosenId)
           ? chosenId
@@ -1538,33 +1525,27 @@ function DecisionQueue({
       canChoose: canEdit && activeItem !== null,
       chooseWithoutPoint: true,
       isChoosable: (row) => relatedChoosable?.has(row.index) ?? false,
-      unchoosableReason:
-        "This candidate has no id of its own in the candidates table, so it cannot be kept as a choice",
-      idleMessage: "Select a record to see its candidates.",
+      unchoosableReason: t("review.queue.noCandidateId"),
+      idleMessage: t("review.queue.selectCandidates"),
       onChoose: pickRelatedCandidate,
       onHover: setRelatedHover,
       onRetry: related.retry,
       availableMaps,
       targetMapPaneIds: relatedMaps ?? (primaryMapId ? [primaryMapId] : []),
-      onSetTargetMaps: submitDecisions ? undefined : setRelatedMaps,
+      onSetTargetMaps: useMode ? undefined : setRelatedMaps,
     };
   }
   const relatedStale =
     relatedIndex && activeItem
-      ? isStaleRelatedPick(
-          relatedIndex,
-          activeItem.key,
-          activeItem.decision?.pickedCandidate,
-        )
-      : !related &&
-        relatedPickCandidateId(activeItem?.decision?.pickedCandidate) !== null;
+      ? isStaleRelatedPick(relatedIndex, activeItem.key, activeItem.decision)
+      : !related && relatedPickCandidateId(activeItem?.decision) !== null;
   const [onceMaps, setOnceMaps] = React.useState<readonly string[] | null>(
     null,
   );
   function mapEditOverlayForPane(
     paneId: string,
   ): GeoMapEditOverlay | undefined {
-    if (!editOverlay || (submitDecisions && !canEdit)) return undefined;
+    if (!editOverlay || (useMode && !canEdit)) return undefined;
     const primary = paneId === primaryMapId;
     const showOnce = onceMaps?.includes(paneId) ?? primary;
     const base = showOnce
@@ -1715,7 +1696,7 @@ function DecisionQueue({
       let target: { graphId: string | null; nodeId: string | null };
       if (value.toolKey === NEW_GEONAMES_TOOL) {
         if (!onProvisionPlaceLookupGraph)
-          throw new Error("This Project cannot add a lookup Graph here.");
+          throw new Error(t("review.queue.cannotAdd"));
         const created = await onProvisionPlaceLookupGraph({
           radiusKm: value.radiusKm,
           credentialId:
@@ -1725,7 +1706,7 @@ function DecisionQueue({
         target = { graphId: created.graphId, nodeId: null };
       } else if (value.toolKey === NEW_SGKP_TOOL) {
         if (!onProvisionPlaceLookupGraph)
-          throw new Error("This Project cannot add a lookup Graph here.");
+          throw new Error(t("review.queue.cannotAdd"));
         const created = await onProvisionPlaceLookupGraph({
           provider: "sgkp",
           scope: value.sgkpScope,
@@ -1736,7 +1717,7 @@ function DecisionQueue({
         target = { graphId: created.graphId, nodeId: null };
       } else {
         const tool = setupTools.find((entry) => entry.key === value.toolKey);
-        if (!tool) throw new Error("That lookup is no longer in the Project.");
+        if (!tool) throw new Error(t("review.queue.removedLookup"));
         target = { graphId: tool.graphId, nodeId: tool.nodeId };
       }
       const follow = value.mode === "follow";
@@ -1773,7 +1754,7 @@ function DecisionQueue({
       setSetupError(
         failure instanceof Error
           ? failure.message
-          : "The lookup could not be set up.",
+          : t("review.queue.setupFailed"),
       );
     } finally {
       setSetupBusy(false);
@@ -1784,7 +1765,9 @@ function DecisionQueue({
     columns: setupColumns,
     busy: setupBusy,
     error: setupError,
-    submitLabel: setupPaneSource ? "Apply" : "Open pane",
+    submitLabel: setupPaneSource
+      ? t("review.queue.apply")
+      : t("review.queue.openPane"),
     onEnable: (value: PlaceLookupSetupValue) => {
       void enablePlaceLookup(value);
     },
@@ -1817,7 +1800,7 @@ function DecisionQueue({
     if (!lookupResult || !primaryRef) return null;
     const openBeside = {
       id: "open-beside",
-      label: "Open beside",
+      label: t("review.queue.beside"),
       onSelect: () => {
         onSplitPane(stageView.activePaneId, "row", {
           kind: "artifact",
@@ -1829,7 +1812,7 @@ function DecisionQueue({
     };
     if (liveRows.length === 0) {
       return {
-        summary: `${lookupResult.tool.title} finished`,
+        summary: t("review.queue.finished", { tool: lookupResult.tool.title }),
         actions: [{ ...openBeside, primary: true }],
         onDismiss: dismissLookup,
       };
@@ -1837,13 +1820,13 @@ function DecisionQueue({
     // Only a place with coordinates can move the record's pin.
     const first = liveRows.find((row) => row.pinIndex !== null);
     return {
-      summary: `Found ${liveRows.length} lookup ${liveRows.length === 1 ? "candidate" : "candidates"}`,
+      summary: t("review.queue.found", { count: liveRows.length }),
       actions: [
         ...(canEdit && first
           ? [
               {
                 id: "use-first",
-                label: "Use first match",
+                label: t("review.queue.first"),
                 primary: true,
                 onSelect: () => {
                   chooseRow(first);
@@ -1901,12 +1884,12 @@ function DecisionQueue({
     [itemByRowIndex, session, take],
   );
 
-  const extraHeaderTools = submitDecisions ? null : (
+  const extraHeaderTools = useMode ? null : (
     <>
       {openMapBeside ? (
         compact ? (
           <IconButton
-            label="Open map beside"
+            label={t("review.queue.mapBeside")}
             size="sm"
             xstyle={phoneTouch.rail}
             data-decision-open-map=""
@@ -1922,7 +1905,7 @@ function DecisionQueue({
             onClick={openMapBeside}
           >
             <MapIcon size={13} aria-hidden="true" />
-            Open map beside
+            {t("review.queue.mapBeside")}
           </Button>
         )
       ) : null}
@@ -1930,7 +1913,11 @@ function DecisionQueue({
         tools={runnerTools}
         canStartRun={liveGraph?.canStartRun ?? false}
         runningTool={runningLookup}
-        label={activeItem ? `Look up ${activeItem.title}` : "Look up"}
+        label={
+          activeItem
+            ? t("review.queue.lookupRecord", { record: activeItem.title })
+            : t("review.queue.lookup")
+        }
         onRunTool={(tool) => {
           void runLookup(tool);
         }}
@@ -1950,7 +1937,7 @@ function DecisionQueue({
       )}
       {onShowOnCanvas ? (
         <IconButton
-          label="Show on canvas"
+          label={t("review.queue.showCanvas")}
           size="xs"
           tooltip="kit"
           onClick={onShowOnCanvas}
@@ -1977,9 +1964,7 @@ function DecisionQueue({
             role="alert"
             {...stylex.props(s.bannerText)}
           >
-            {submitDecisions
-              ? "This review could not be loaded. Try opening the link again."
-              : session.error}
+            {useMode ? t("review.queue.loadFailed") : session.error}
           </p>
         ) : null}
         {relatedStale ? (
@@ -1988,9 +1973,11 @@ function DecisionQueue({
             role="status"
             {...stylex.props(s.bannerText, s.bannerWarning)}
           >
-            {submitDecisions
-              ? "The previous choice is no longer available. Review the current candidates."
-              : `The chosen candidate ${relatedPickCandidateId(activeItem?.decision?.pickedCandidate) ?? ""} is no longer among this record's candidates. Choose another, or reset the decision.`}
+            {useMode
+              ? t("review.queue.choiceGone")
+              : t("review.queue.choiceGoneNamed", {
+                  candidate: relatedPickCandidateId(activeItem?.decision) ?? "",
+                })}
           </p>
         ) : null}
         <DecisionQueueBanners
@@ -2023,19 +2010,18 @@ function DecisionQueue({
   // A setting kept in the `⋯` menu, so the header carries no extra control.
   const reviewMenuItems = React.useMemo<readonly PaneMenuItem[] | undefined>(
     () =>
-      canEdit && !submitDecisions
+      canEdit && !useMode
         ? [
             {
               id: "review-auto-advance",
-              label: "Advance to next row after decision",
-              description:
-                "Approve and Reject move on to the next row in the queue",
+              label: t("review.queue.autoAdvance"),
+              description: t("review.queue.autoAdvanceHint"),
               checked: autoAdvance,
               onSelect: () => setAutoAdvance(!autoAdvance),
             },
           ]
         : undefined,
-    [autoAdvance, canEdit, setAutoAdvance, submitDecisions],
+    [autoAdvance, canEdit, setAutoAdvance, useMode],
   );
 
   const reviewBar = (
@@ -2054,7 +2040,7 @@ function DecisionQueue({
       canEdit={canEdit}
       dirtyCount={dirtyCount}
       saving={session.saving}
-      saveBlocked={submitDecisions && !!session.conflict}
+      saveBlocked={!!session.conflict}
       canAutoUpdateDownstream={canAutoUpdateDownstream}
       onSave={() => void saveAll()}
       autoAdvance={autoAdvance}
@@ -2178,14 +2164,11 @@ function DecisionQueue({
       headerLeading={<span {...stylex.props(s.title)}>{nodeTitle}</span>}
       {...windowControls}
     >
-      {submitDecisions && (!session.config || !itemsArtifactRef) ? (
+      {useMode && (!session.config || !itemsArtifactRef) ? (
         <div data-decision-unconfigured="" {...stylex.props(s.notice)}>
-          <h2 {...stylex.props(s.noticeTitle)}>
-            This review is not ready yet.
-          </h2>
+          <h2 {...stylex.props(s.noticeTitle)}>{t("review.queue.notReady")}</h2>
           <p {...stylex.props(s.noticeBody)}>
-            The project author needs to prepare the records before you can
-            review them.
+            {t("review.queue.prepareRecords")}
           </p>
         </div>
       ) : missingNoTable ? (
@@ -2194,7 +2177,7 @@ function DecisionQueue({
           <p {...stylex.props(s.noticeBody)}>{missingNoTable.body}</p>
           {onOpenNodeSettings ? (
             <Button variant="secondary" size="sm" onClick={onOpenNodeSettings}>
-              Open step settings
+              {t("review.queue.settings")}
             </Button>
           ) : null}
         </div>
@@ -2248,7 +2231,7 @@ function DecisionQueue({
       <StageHost
         view={stageView}
         compact={compact}
-        label="Review decisions"
+        label={t("review.queue.reviewDecisions")}
         highlightedPaneId={highlightedPaneId}
         onMovePane={onMovePane}
         onCloseStage={onBack}
@@ -2257,10 +2240,10 @@ function DecisionQueue({
         onResizeSplit={onResizeSplit}
         paneLabel={(pane, paneIndex) => {
           if (pane.source.kind === "decision-queue") return nodeTitle;
-          if (pane.source.kind === "chooser") return "Open in pane";
+          if (pane.source.kind === "chooser") return t("review.queue.inPane");
           return (
             options.find((option) => samePaneSource(option.source, pane.source))
-              ?.label ?? `Pane ${paneIndex + 1}`
+              ?.label ?? t("review.queue.pane", { index: paneIndex + 1 })
           );
         }}
         renderPane={(pane, meta) => (

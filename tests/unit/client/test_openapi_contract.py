@@ -28,7 +28,9 @@ from grafy_client import (
     GeoFeatureMatch,
     GeoRender,
     ImageInfo,
+    ReviewDecisionRecord,
     ReviewDecisionsResponse,
+    ReviewEvidenceHashes,
     ReviewHandbackResponse,
     ReviewProposalItem,
     SourceInfo,
@@ -98,6 +100,9 @@ def _wire_shape(
 
     schema_type = fragment.get("type")
     if schema_type == "array":
+        if "prefixItems" in fragment:
+            entries = cast(list[dict[str, object]], fragment["prefixItems"])
+            return ("tuple", *(_wire_shape(entry, document) for entry in entries))
         items = cast(dict[str, object], fragment["items"])
         return ("array", _wire_shape(items, document))
     if schema_type == "string":
@@ -645,6 +650,8 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (TableCellValue, "TableCellResponse", frozenset()),
         (ImageInfo, "ImageInfoResponse", frozenset({"bounds_wgs84"})),
         (ViewSession, "ViewSessionResponse", frozenset()),
+        (ReviewDecisionRecord, "ReviewDecisionRecord", frozenset()),
+        (ReviewEvidenceHashes, "ReviewEvidenceHashes", frozenset()),
         (ReviewDecisionsResponse, "ReviewDecisionsResponse", frozenset()),
         (ReviewProposalItem, "ReviewProposalItem", frozenset()),
         (

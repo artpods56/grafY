@@ -2,11 +2,13 @@
 
 import * as React from "react";
 
-import type { CollaborativeHead } from "@/lib/api";
+import type {
+  CollaborativeHead,
+  SubmitReviewDecisionsResponse,
+} from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
-import type { AuthoringCommitResult } from "../../authoring/workbench-authoring-commands";
 import { DECISION_DECISIONS_PORT } from "../stage/stage-sources";
 import {
   decisionRefreshReducer,
@@ -56,14 +58,19 @@ export interface UseDecisionRefreshInput {
   readonly runSelected: (nodeIds: readonly string[]) => void | Promise<unknown>;
 }
 
+interface ConfirmedSave {
+  readonly projectId: string;
+  readonly graphId: string;
+  readonly nodeId: string;
+  readonly targets: readonly string[];
+  readonly receipt: Pick<
+    SubmitReviewDecisionsResponse,
+    "decisions_artifact_id" | "room_epoch" | "collaboration_sequence"
+  >;
+}
+
 export interface DecisionRefreshController {
-  readonly onCommitConfirmed: (args: {
-    readonly projectId: string | null;
-    readonly nodeId: string;
-    readonly artifactId: string;
-    readonly targets: readonly string[];
-    readonly commit: AuthoringCommitResult | undefined;
-  }) => void;
+  readonly onCommitConfirmed: (save: ConfirmedSave) => void;
 }
 
 /**
@@ -195,47 +202,18 @@ export function useDecisionRefresh(
   }, [dispatch, env]);
 
   const onCommitConfirmed = React.useCallback(
-    ({
-      projectId: savedProjectId,
-      nodeId,
-      artifactId,
-      targets,
-      commit,
-    }: {
-      readonly projectId: string | null;
-      readonly nodeId: string;
-      readonly artifactId: string;
-      readonly targets: readonly string[];
-      readonly commit: AuthoringCommitResult | undefined;
-    }) => {
-      if (!commit || commit.kind === "noop") return;
-      const liveEnv = liveRef.current.env;
-      if (commit.kind === "confirmed") {
-        dispatch({
-          kind: "commitConfirmed",
-          operationId: commit.commandId,
-          projectId: savedProjectId,
-          graphId: commit.graphId,
-          nodeId,
-          artifactId,
-          confirmedRoomEpoch: commit.roomEpoch,
-          confirmedSequence: commit.sequence,
-          targets,
-          env: liveEnv,
-        });
-        return;
-      }
+    ({ projectId, graphId, nodeId, targets, receipt }: ConfirmedSave) => {
       dispatch({
         kind: "commitConfirmed",
-        operationId: `local:${artifactId}`,
-        projectId: savedProjectId,
-        graphId: commit.graphId ?? liveEnv.graphId,
+        operationId: receipt.decisions_artifact_id,
+        projectId,
+        graphId,
         nodeId,
-        artifactId,
-        confirmedRoomEpoch: null,
-        confirmedSequence: null,
+        artifactId: receipt.decisions_artifact_id,
+        confirmedRoomEpoch: receipt.room_epoch,
+        confirmedSequence: receipt.collaboration_sequence,
         targets,
-        env: liveEnv,
+        env: liveRef.current.env,
       });
     },
     [dispatch],

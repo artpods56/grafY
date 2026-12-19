@@ -16,13 +16,14 @@ import type {
 
 const tableApi = vi.hoisted(() => ({
   getArtifactTableSchema: vi.fn(),
+  getArtifactTablePage: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
-    getArtifactTableSchema: tableApi.getArtifactTableSchema,
+    ...tableApi,
   };
 });
 
@@ -722,6 +723,9 @@ describe("NodeConfigPane sections", () => {
       total_rows: 145,
     };
     tableApi.getArtifactTableSchema.mockResolvedValue(schema);
+    tableApi.getArtifactTablePage.mockResolvedValue({
+      rows: [{ seat_id: { display: "1" } }, { seat_id: { display: "2" } }],
+    });
     const onConfigChange = vi.fn();
     const onConfigPatch = vi.fn();
     const decisionSpec: NodeSpec = {
@@ -743,6 +747,12 @@ describe("NodeConfigPane sections", () => {
           key_column: {
             type: "string",
             title: "Key column",
+            "x-grafy-column-from-port": { port: "items" },
+          },
+          ignored_item_columns: {
+            type: "array",
+            title: "Ignored columns",
+            items: { type: "string" },
             "x-grafy-column-from-port": { port: "items" },
           },
           label_column: {
@@ -807,6 +817,11 @@ describe("NodeConfigPane sections", () => {
     const keyRow = container.querySelector('[data-config-field="key_column"]')!;
     expect(keyRow.querySelector('[role="combobox"]')).not.toBeNull();
 
+    const ignored = container.querySelector(
+      '[data-config-field="ignored_item_columns"]',
+    )!;
+    expect(ignored.querySelector('[role="combobox"]')).not.toBeNull();
+    expect(tableApi.getArtifactTablePage).toHaveBeenCalledTimes(1);
     const autoFillButton = container.querySelector<HTMLButtonElement>(
       "[data-decision-auto-fill]",
     );

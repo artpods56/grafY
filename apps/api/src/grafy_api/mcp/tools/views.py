@@ -1268,6 +1268,7 @@ async def call_view_tool(
                             "id": column.id,
                             "title": column.title,
                             "value_type": column.value_type,
+                            "identity_hint": column.identity_hint,
                         }
                         for column in page.columns
                     ],

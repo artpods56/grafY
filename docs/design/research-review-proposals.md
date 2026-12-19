@@ -46,24 +46,37 @@ record.
   `needs_review` and excludes it from the verified filter. A key that disappears
   remains available as an orphan until explicitly removed.
 
-Review compares the ordered items for each key before selecting a candidate,
-applying corrections or dropping a rejection. A mismatch emits `stale` with
-the untouched source values and the saved note. A standalone manual pin with
-both coordinates configured supplies its own point. A blank Review digest
-requires confirmation. The operator still accepts hand-authored tables that
-predate the digest column. For Match places keyed by `reference_id`, new
-snapshots omit only the generated `match_id` ordinal. Old exact snapshots
-still match unchanged inputs. A related pick includes the chosen candidate
-row in its snapshot. Older nonempty hashes lacking that row need confirmation
-once. Editing a note alone does not confirm changed data. On a changed row,
-Approve accepts the displayed source values. Keep decision explicitly reapplies
-the previous choice and corrections. Both keep the reviewer's note.
+## Record identity and evidence
 
-A proposal may carry `based_on_hash`. When the caller omits it and the review
-node has an items table, the service stores the digest of the matching items
-rows. A proposal remains unverified until a person acts. Its hash does not
-by itself reject the batch. An existing human decision still causes the 409
-above, even when it needs re-review.
+Review resolves the configured key against the items schema. A single-row
+queue requires unique keys. A grouped queue preserves row order within each
+key. Record Lineage is available for inspection across the steps of one Run.
+It never reassigns an orphan. See [ADR 0033](../adr/0033-table-identity-and-review-evidence.md).
+
+The queue returns the input artifact IDs and `evidence_hashes` for current
+keys. Read `item_keys` and, in group mode, `group_candidate_ids` in item row
+order. Each `related_candidate_keys` pair gives the record key and candidate
+ID in candidate row order. These strings preserve numeric IDs beyond browser
+precision. Use `item` for an item or a group choice and `related[id]` for a
+related choice.
+
+The server hashes the resolved key, mode, join, candidate and coordinate
+mappings, sorted exclusion sets, ordered item rows and the selected related
+row. Column references resolve separately on each table. Exclusions default
+to empty and cannot hide identifiers, configured coordinates or a corrected
+field. Presentation settings such as the label mapping are outside the policy.
+
+Every stored decision requires a valid `based_on_hash`. A mismatch emits
+`stale` with untouched source values and the saved note before any choice,
+correction or rejection takes effect. An independent manual pin supplies its
+own point while both coordinate columns remain valid. Approve accepts the
+current source. Keep decision reapplies the earlier corrections. Editing a
+note alone never renews evidence.
+
+A proposal may supply its observed hash as a precondition. A mismatch returns
+409. Without that precondition the server captures current evidence. Each
+retry reads the configuration and inputs again against the new Project head.
+Even a stale human decision blocks proposals until handback.
 
 ## Evidence and reproducible inspection context
 
@@ -85,7 +98,7 @@ provenance cannot drift away from the claim it supports.
 
 ## Surfaces
 
-The browser's Use mode submits changes to `POST …/reviews/{node_id}/decisions`.
+Both Edit and Use submit human changes to `POST …/reviews/{node_id}/decisions`.
 It requires `view_project`, `view_artifacts` and `submit_decisions` in the
 Workspace. The client supplies the expected decisions artifact id, changed
 keys with their answers, and keys to reset. Author, time and evidence stay

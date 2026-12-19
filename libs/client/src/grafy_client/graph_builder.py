@@ -308,6 +308,7 @@ class GraphBuilder:
                     port.variadic,
                     port.required,
                     port.also_accepts,
+                    None,
                 )
             )
         for port in node_class.output_contract.ports.values():
@@ -333,6 +334,7 @@ class GraphBuilder:
                     False,
                     port.required,
                     (),
+                    port.review,
                 )
             )
         catalog_ports = [
@@ -347,6 +349,7 @@ class GraphBuilder:
                 port.variadic,
                 port.required,
                 port.also_accepts,
+                port.review,
             )
             for port in (*catalog_node.inputs, *catalog_node.outputs)
         ]

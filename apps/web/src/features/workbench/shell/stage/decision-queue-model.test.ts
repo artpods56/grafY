@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef } from "@/lib/api";
-
+import {
+  findSafeKeyColumn,
+  suggestDecisionColumnPatch,
+} from "../../config-ui/table-columns";
 import { haversineKm } from "../../artifacts/geo-map/edit-overlay";
 import {
-  computeRowSnapshotHash,
   INITIAL_SHARED_EDIT_STATE,
   reduceSharedEdit,
   type InspectionContext,
@@ -16,19 +17,16 @@ import {
 import { runEffectReducer } from "@/lib/state/effect-reducer";
 import {
   buildDecidedPinsForOverlay,
-  buildDecisionOriginCommands,
-  buildDecisionQueueRows,
+  buildDecisionQueueRows as buildRows,
   buildInlineDecisionInsertCommands,
   buildMapEditOverlayForItem,
   cheapDownstreamTargets,
   decisionBucket,
-  decisionSnapshotHash,
   filterItems,
-  findSafeKeyColumn,
   lookupCell,
   parseDecisionQueueConfig,
+  parseTablePayload,
   resolveColumnId,
-  suggestDecisionColumns,
   type DecisionQueueConfig,
   type TablePayload,
   type TablePayloadColumn,
@@ -74,11 +72,12 @@ function decision(
     key,
     status: "approved",
     pickedCandidate: null,
+    pickedCandidateSource: null,
     lon: null,
     lat: null,
     note: null,
     fieldOverrides: {},
-    basedOnHash: "",
+    basedOnHash: "a".repeat(64),
     decidedBy: "Ada",
     decidedAt: "2026-12-01T00:00:00.000Z",
     ...overrides,
@@ -89,14 +88,46 @@ function state(overrides: Partial<SharedEditState> = {}): SharedEditState {
   return { ...INITIAL_SHARED_EDIT_STATE, ...overrides };
 }
 
-function artifact(id: string): ArtifactRef {
-  return {
-    artifact_id: id,
-    artifact_type: "table.data",
-    schema_version: 1,
-    content_hash: null,
-  };
+const CURRENT = "a".repeat(64);
+const PREVIOUS = "b".repeat(64);
+function buildDecisionQueueRows(
+  input: TablePayload,
+  cfg: DecisionQueueConfig,
+  edit: SharedEditState,
+  item = CURRENT,
+  related: Record<string, string> = {},
+) {
+  const id = resolveColumnId(input.columns, cfg.keyColumn)!;
+  const keys = input.rows.map((row) => String(row[id]));
+  return buildRows(input, cfg, edit, {
+    item_keys: keys,
+    group_candidate_ids: input.rows.map((row, i) =>
+      String(row[cfg.candidateSourceColumn ?? ""] ?? `row-${i}`),
+    ),
+    decisions_artifact_id: null,
+    needsReview: new Map(),
+    evidence_hashes: Object.fromEntries(
+      keys.map((key) => [key, { item, related }]),
+    ),
+  });
 }
+
+describe("parseTablePayload", () => {
+  it("preserves producer identity hints when reading raw artifacts", () => {
+    const columns = [
+      "natural_key",
+      "content_hash",
+      "ordinal",
+      "run_metadata",
+    ].map((identity_hint) => ({
+      id: identity_hint,
+      title: identity_hint,
+      value_type: "text",
+      identity_hint,
+    }));
+    expect(parseTablePayload({ columns, rows: [] })?.columns).toEqual(columns);
+  });
+});
 
 describe("parseDecisionQueueConfig", () => {
   it("reads the node's snake_case fields and defaults the rest", () => {
@@ -159,7 +190,7 @@ describe("buildDecisionQueueRows", () => {
     const edit = decision("a", {
       status: "edited",
       fieldOverrides: { name: "Adamówka" },
-      basedOnHash: computeRowSnapshotHash(source.rows),
+      basedOnHash: CURRENT,
     });
     const read = (changes: Partial<SharedEditState>) =>
       buildDecisionQueueRows(source, config(), state(changes)).items[0]!;
@@ -193,13 +224,12 @@ describe("buildDecisionQueueRows", () => {
     const rows = [
       { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 },
       firstAlpha,
-      { seat_id: " ", name: "Blank", longitude: 0, latitude: 0 },
       secondAlpha,
     ];
-    const hashA = computeRowSnapshotHash([firstAlpha, secondAlpha]);
+    const hashA = CURRENT;
     const queue = buildDecisionQueueRows(
       table(rows),
-      config(),
+      config({ mode: "candidate_groups" }),
       state({
         committed: {
           a: decision("a", {
@@ -216,12 +246,12 @@ describe("buildDecisionQueueRows", () => {
     const beta = queue.items[0];
     const alpha = queue.items[1];
     expect(beta?.title).toBe("Beta");
-    expect(beta?.candidates).toEqual([]);
+    expect(beta?.candidates).toHaveLength(1);
     expect(beta?.originalPin).toEqual({ lon: 3, lat: 4 });
     expect(beta?.effectivePin).toEqual({ lon: 3, lat: 4 });
     expect(beta?.autoResolved).toBe(false);
     expect(beta?.decision).toBeNull();
-    expect(alpha?.mode).toBe("single_row");
+    expect(alpha?.mode).toBe("candidate_groups");
     expect(alpha?.candidates.map((candidate) => candidate.label)).toEqual([
       "Alpha",
       "Alpha again",
@@ -277,7 +307,8 @@ describe("buildDecisionQueueRows", () => {
           a: decision("a", {
             status: "picked",
             pickedCandidate: "geonames",
-            basedOnHash: computeRowSnapshotHash([first, second]),
+            pickedCandidateSource: "group",
+            basedOnHash: CURRENT,
             lon: 9,
             lat: 8,
           }),
@@ -338,7 +369,7 @@ describe("buildDecisionQueueRows", () => {
         committed: {
           human: decision("human", {
             status: "approved",
-            basedOnHash: computeRowSnapshotHash([items.rows[2]!]),
+            basedOnHash: CURRENT,
           }),
         },
       }),
@@ -367,11 +398,6 @@ describe("buildDecisionQueueRows", () => {
       { seat_id: "saved", name: "Saved", longitude: 9, latitude: 10 },
       { seat_id: "untouched", name: "Untouched", longitude: 11, latitude: 12 },
     ];
-    const rowByKey = (key: string) => {
-      const row = rows.find((entry) => entry.seat_id === key);
-      if (!row) throw new Error(`missing row ${key}`);
-      return row;
-    };
     const drafts: Record<string, RecordDraft> = {};
     for (const [key, status] of [
       ["picked", "picked"],
@@ -383,11 +409,12 @@ describe("buildDecisionQueueRows", () => {
         key,
         status,
         pickedCandidate: null,
+        pickedCandidateSource: null,
         lon: null,
         lat: null,
         note: null,
         fieldOverrides: {},
-        basedOnHash: computeRowSnapshotHash([rowByKey(key)]),
+        basedOnHash: CURRENT,
         dirty: true,
       };
     }
@@ -397,7 +424,7 @@ describe("buildDecisionQueueRows", () => {
       state({
         committed: {
           saved: decision("saved", {
-            basedOnHash: computeRowSnapshotHash([rowByKey("saved")]),
+            basedOnHash: CURRENT,
           }),
         },
         drafts,
@@ -428,11 +455,12 @@ describe("buildDecisionQueueRows", () => {
 
   it("flags a hash mismatch, a rejection, and decisions whose key left the table", () => {
     const row = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
-    const current = computeRowSnapshotHash([row]);
+    const current = CURRENT;
     const draft: RecordDraft = {
       key: "ghost",
       status: "edited",
       pickedCandidate: null,
+      pickedCandidateSource: null,
       lon: null,
       lat: null,
       note: null,
@@ -489,7 +517,8 @@ describe("buildMapEditOverlayForItem", () => {
           a: decision("a", {
             status: "picked",
             pickedCandidate: "ocr",
-            basedOnHash: computeRowSnapshotHash(items.rows),
+            pickedCandidateSource: "group",
+            basedOnHash: CURRENT,
           }),
         },
       }),
@@ -530,56 +559,6 @@ describe("buildMapEditOverlayForItem", () => {
   });
 });
 
-describe("buildDecisionOriginCommands", () => {
-  it("updates an origin already on the decisions port", () => {
-    expect(
-      buildDecisionOriginCommands(
-        "step-1",
-        { id: "origin-1", to_node: "step-1", to_port: "decisions" },
-        artifact("art-2"),
-      ),
-    ).toEqual([
-      {
-        kind: "update_origin",
-        origin_id: "origin-1",
-        update: { value: artifact("art-2"), source_card_ids: null },
-      },
-    ]);
-  });
-
-  it("adds a cardless origin when the port has none", () => {
-    const added = buildDecisionOriginCommands(
-      "step-1",
-      { id: "origin-other", to_node: "step-1", to_port: "items" },
-      artifact("art-2"),
-      () => "origin-new",
-    );
-    expect(added).toEqual([
-      {
-        kind: "add_origin",
-        origin: {
-          id: "origin-new",
-          to_node: "step-1",
-          to_port: "decisions",
-          to_plug: null,
-          value: artifact("art-2"),
-          source_card_ids: null,
-          collection_mode: "direct",
-          conversion_path: [],
-        },
-      },
-    ]);
-    expect(
-      buildDecisionOriginCommands(
-        "step-1",
-        null,
-        artifact("art-2"),
-        () => "origin-2",
-      ),
-    ).toMatchObject([{ kind: "add_origin", origin: { id: "origin-2" } }]);
-  });
-});
-
 describe("buildDecidedPinsForOverlay", () => {
   const rows = [
     { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 },
@@ -599,17 +578,17 @@ describe("buildDecidedPinsForOverlay", () => {
           a: decision("a", {
             lon: 11,
             lat: 12,
-            basedOnHash: computeRowSnapshotHash([rows[0]!]),
+            basedOnHash: CURRENT,
           }),
           b: decision("b", {
             status: "rejected",
             lon: 3,
             lat: 4,
-            basedOnHash: computeRowSnapshotHash([rows[1]!]),
+            basedOnHash: CURRENT,
           }),
           d: decision("d", {
             status: "edited",
-            basedOnHash: computeRowSnapshotHash([rows[3]!]),
+            basedOnHash: CURRENT,
           }),
         },
         drafts: {
@@ -617,11 +596,12 @@ describe("buildDecidedPinsForOverlay", () => {
             key: "e",
             status: "picked",
             pickedCandidate: null,
+            pickedCandidateSource: null,
             lon: 21,
             lat: 22,
             note: null,
             fieldOverrides: {},
-            basedOnHash: computeRowSnapshotHash([rows[4]!]),
+            basedOnHash: CURRENT,
             dirty: true,
           },
         },
@@ -648,9 +628,9 @@ describe("buildDecidedPinsForOverlay", () => {
   });
 });
 
-describe("suggestDecisionColumns", () => {
+describe("suggestDecisionColumnPatch", () => {
   it("reads the usual names from ids and titles alike", () => {
-    expect(suggestDecisionColumns(COLUMNS)).toEqual({
+    expect(suggestDecisionColumnPatch(COLUMNS)).toEqual({
       key_column: "seat_id",
       lon_column: "longitude",
       lat_column: "latitude",
@@ -663,17 +643,17 @@ describe("suggestDecisionColumns", () => {
       { id: "c1", title: "Seat ID", value_type: "text" },
       { id: "c2", title: "Name", value_type: "text" },
     ];
-    expect(suggestDecisionColumns(byTitle).key_column).toBe("c1");
+    expect(suggestDecisionColumnPatch(byTitle).key_column).toBe("c1");
     const bySuffix: TablePayloadColumn[] = [
       { id: "place_name", title: "Place name", value_type: "text" },
       { id: "ward_id", title: "Ward", value_type: "text" },
     ];
-    expect(suggestDecisionColumns(bySuffix).key_column).toBe("ward_id");
+    expect(suggestDecisionColumnPatch(bySuffix).key_column).toBe("ward_id");
     const unnamed: TablePayloadColumn[] = [
       { id: "first", title: "First", value_type: "text" },
       { id: "second", title: "Second", value_type: "text" },
     ];
-    expect(suggestDecisionColumns(unnamed)).toEqual({
+    expect(suggestDecisionColumnPatch(unnamed)).toEqual({
       key_column: "first",
       label_column: "second",
     });
@@ -688,7 +668,7 @@ describe("suggestDecisionColumns", () => {
       { id: "lat", title: "Decided latitude", value_type: "number" },
       { id: "place_name", title: "Place name", value_type: "text" },
     ];
-    expect(suggestDecisionColumns(columns)).toEqual({
+    expect(suggestDecisionColumnPatch(columns)).toEqual({
       key_column: "seat_id",
       lon_column: "lon",
       lat_column: "lat",
@@ -701,7 +681,7 @@ describe("suggestDecisionColumns", () => {
       { id: "name", title: "Name", value_type: "text" },
       { id: "longitude", title: "Longitude", value_type: "number" },
     ];
-    expect(suggestDecisionColumns(columns)).toEqual({
+    expect(suggestDecisionColumnPatch(columns)).toEqual({
       key_column: "name",
       lon_column: "longitude",
       label_column: undefined,
@@ -709,7 +689,7 @@ describe("suggestDecisionColumns", () => {
   });
 
   it("suggests nothing at all for a table with no columns", () => {
-    expect(suggestDecisionColumns([])).toEqual({});
+    expect(suggestDecisionColumnPatch([])).toEqual({});
   });
 });
 
@@ -728,7 +708,8 @@ describe("sourceRowIndex tracking", () => {
           g1: decision("g1", {
             status: "picked",
             pickedCandidate: "ocr_b",
-            basedOnHash: computeRowSnapshotHash([rows[0]!, rows[2]!]),
+            pickedCandidateSource: "group",
+            basedOnHash: CURRENT,
           }),
         },
       }),
@@ -754,16 +735,31 @@ describe("findSafeKeyColumn", () => {
       "seat_raw",
       "candidate_id",
       "reference_id",
-    ].map((id) => ({ id, title: id, value_type: "text" }));
-    expect(suggestDecisionColumns(cols)).toMatchObject({
+    ].map((id): TablePayloadColumn => ({
+      id,
+      title: id,
+      value_type: "text",
+      identity_hint:
+        id === "match_id"
+          ? "ordinal"
+          : id === "reference_id"
+            ? "content_hash"
+            : null,
+    }));
+    expect(suggestDecisionColumnPatch(cols)).toMatchObject({
       key_column: "reference_id",
       label_column: "seat_raw",
     });
     expect(findSafeKeyColumn(cols)).toBe("reference_id");
   });
-  it("skips ordinal match_id on table.match_places outputs and picks unique ref_key", () => {
+  it("skips an ordinal identity and picks unique ref_key", () => {
     const cols: TablePayloadColumn[] = [
-      { id: "match_id", title: "Match ID", value_type: "integer" },
+      {
+        id: "match_id",
+        title: "Match ID",
+        value_type: "integer",
+        identity_hint: "ordinal",
+      },
       { id: "match_status", title: "Status", value_type: "text" },
       { id: "ref_key", title: "Reference key", value_type: "text" },
       { id: "seat_name", title: "Settlement", value_type: "text" },
@@ -790,7 +786,12 @@ describe("findSafeKeyColumn", () => {
 
   it("returns null when no safe column has unique row keys", () => {
     const cols: TablePayloadColumn[] = [
-      { id: "match_id", title: "Match ID", value_type: "integer" },
+      {
+        id: "match_id",
+        title: "Match ID",
+        value_type: "integer",
+        identity_hint: "ordinal",
+      },
       { id: "match_score", title: "Score", value_type: "number" },
       { id: "seat_name", title: "Settlement", value_type: "text" },
       { id: "wkt", title: "Geometry", value_type: "text" },
@@ -1051,29 +1052,26 @@ describe("proposed and handback buckets", () => {
   }
 
   it("counts proposed and handback separately from verified and pending", () => {
-    const hashOf = (...keys: string[]) =>
-      computeRowSnapshotHash(
-        rows.filter((row) => keys.includes(String(row.seat_id))),
-      );
     const queue = queueWith({
       prop: decision("prop", {
         status: "proposed",
         pickedCandidate: "geonames",
+        pickedCandidateSource: "group",
         lon: 9,
         lat: 9,
         evidence: PROPOSAL_EVIDENCE,
         inspectionContext: CONTEXT,
         decidedBy: "agent",
-        basedOnHash: hashOf("prop"),
+        basedOnHash: CURRENT,
       }),
       back: decision("back", {
         status: "handback",
         note: "check p. 4",
-        basedOnHash: hashOf("back"),
+        basedOnHash: CURRENT,
       }),
       gold: decision("gold", {
         status: "approved",
-        basedOnHash: hashOf("gold"),
+        basedOnHash: CURRENT,
       }),
     });
     expect(queue.counts).toEqual({
@@ -1113,6 +1111,7 @@ describe("proposed and handback buckets", () => {
       prop: decision("prop", {
         status: "proposed",
         pickedCandidate: "geonames",
+        pickedCandidateSource: "group",
         lon: 9,
         lat: 9,
         fieldOverrides: { name: "Geo name corrected" },
@@ -1183,6 +1182,7 @@ describe("proposed and handback buckets", () => {
         prop: decision("prop", {
           status: "proposed",
           pickedCandidate: "geonames",
+          pickedCandidateSource: "group",
           lon: 9,
           lat: 9,
           evidence: PROPOSAL_EVIDENCE,
@@ -1201,7 +1201,7 @@ describe("proposed and handback buckets", () => {
       apply({
         type: "approve_current",
         key: "prop",
-        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
+        basedOnHash: CURRENT,
       }),
     );
     expect(decisionBucket(accepted.items[0]!)).toBe("verified");
@@ -1220,7 +1220,7 @@ describe("proposed and handback buckets", () => {
         key: "prop",
         columnId: "name",
         value: "Human name",
-        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
+        basedOnHash: CURRENT,
       }),
     );
     const correctedItem = corrected.items[0]!;
@@ -1239,7 +1239,7 @@ describe("proposed and handback buckets", () => {
       apply({
         type: "reject",
         key: "prop",
-        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
+        basedOnHash: CURRENT,
       }),
     );
     expect(decisionBucket(rejected.items[0]!)).toBe("rejected");
@@ -1255,7 +1255,7 @@ describe("proposed and handback buckets", () => {
         type: "hand_back",
         key: "prop",
         note: "verify against the register",
-        basedOnHash: computeRowSnapshotHash(rows.slice(0, 2)),
+        basedOnHash: CURRENT,
       }),
     );
     expect(decisionBucket(handed.items[0]!)).toBe("handback");
@@ -1285,11 +1285,9 @@ describe("re-review after a run", () => {
     value_type: "text",
   }));
   const cfg = config({ keyColumn: "reference_id" });
-  const original = buildDecisionQueueRows(table([row], columns), cfg, state())
-    .items[0]!;
   const committed = {
     r1: decision("r1", {
-      basedOnHash: original.currentHash,
+      basedOnHash: PREVIOUS,
       note: "Sheet 336",
     }),
   };
@@ -1337,77 +1335,14 @@ describe("re-review after a run", () => {
     });
   });
 
-  it("keeps a blank snapshot pending when the reviewer adds a note", () => {
-    const saved = decision("r1", {
-      basedOnHash: "",
-      lon: 12,
-      lat: 48,
-      fieldOverrides: { name: "Previous" },
-    });
-    const noted = reduceSharedEdit(
-      state({ committed: { r1: saved } }),
-      {
-        type: "set_note",
-        key: "r1",
-        note: "Check sheet",
-        basedOnHash: original.currentHash,
-      },
-      () => {},
-    );
-    const result = buildDecisionQueueRows(table([row], columns), cfg, noted);
-    expect(result.counts).toMatchObject({
-      verified: 0,
-      pending: 1,
-      newData: 1,
-    });
-    expect(result.items[0]?.decision).toMatchObject({
-      note: "Check sheet",
-      basedOnHash: "",
-      fieldOverrides: { name: "Previous" },
-    });
-    expect(result.items[0]?.queryLabel).toBe("Маслаки");
-    expect(result.items[0]?.effectivePin).toEqual({ lon: 30.25, lat: 54.1 });
-  });
-
-  it("ignores the generated ordinal only for matched rows keyed by reference", () => {
-    const reordered = { ...row, match_id: 2 };
-    expect(decisionSnapshotHash([reordered], "reference_id")).toBe(
-      original.currentHash,
-    );
-    expect(decisionSnapshotHash([reordered], "match_id")).not.toBe(
-      decisionSnapshotHash([row], "match_id"),
-    );
+  it("uses only the server evidence even when the displayed rows are identical", () => {
+    const input = table([row], columns);
+    const previous = state({ committed });
     expect(
-      decisionSnapshotHash(
-        [{ ...row, match_id: "gazetteer-17" }],
-        "reference_id",
-      ),
-    ).not.toBe(
-      decisionSnapshotHash(
-        [{ ...row, match_id: "gazetteer-18" }],
-        "reference_id",
-      ),
-    );
+      buildDecisionQueueRows(input, cfg, previous, PREVIOUS).counts.verified,
+    ).toBe(1);
     expect(
-      decisionSnapshotHash(
-        [{ reference_id: "r1", match_id: 1 }],
-        "reference_id",
-      ),
-    ).not.toBe(
-      decisionSnapshotHash(
-        [{ reference_id: "r1", match_id: 2 }],
-        "reference_id",
-      ),
-    );
-    const legacy = {
-      r1: decision("r1", { basedOnHash: computeRowSnapshotHash([row]) }),
-    };
-    expect(
-      buildDecisionQueueRows(
-        table([row], columns),
-        cfg,
-        state({ committed: legacy }),
-      ).counts.verified,
+      buildDecisionQueueRows(input, cfg, previous, CURRENT).counts.newData,
     ).toBe(1);
   });
 
@@ -1437,21 +1372,22 @@ describe("re-review after a run", () => {
   });
 
   it("includes the chosen related row when a candidate keeps its ID", () => {
-    const chosen = { candidate_id: "other", name: "Маслаки" };
     const pick = decision("r1", {
       status: "picked",
       pickedCandidate: "related:other",
-      basedOnHash: decisionSnapshotHash([row], "reference_id", chosen),
+      pickedCandidateSource: "related",
+      basedOnHash: PREVIOUS,
     });
-    const review = (candidate: Record<string, unknown> | null) =>
+    const review = (related: Record<string, string>) =>
       buildDecisionQueueRows(
         table([row], columns),
         cfg,
         state({ committed: { r1: pick } }),
-        () => candidate,
+        CURRENT,
+        related,
       );
-    expect(review(chosen).counts.verified).toBe(1);
-    expect(review({ ...chosen, name: "Корма" }).counts.newData).toBe(1);
-    expect(review(null).counts.newData).toBe(1);
+    expect(review({ "related:other": PREVIOUS }).counts.verified).toBe(1);
+    expect(review({ "related:other": CURRENT }).counts.newData).toBe(1);
+    expect(review({}).items[0]?.missingCandidate).toBe(true);
   });
 });

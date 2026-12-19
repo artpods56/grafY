@@ -162,7 +162,12 @@ def build_parse_output(chunks: list[ParseChunk]) -> DocumentOcrResult:
         markdown=MarkdownValue(markdown="\n\n".join(chunk.content for chunk in chunks)),
         blocks=Table(
             columns=[
-                TableColumn(id=name, title=name, value_type=value_type)
+                TableColumn(
+                    id=name,
+                    title=name,
+                    value_type=value_type,
+                    identity_hint="ordinal" if name == "index" else None,
+                )
                 for name, value_type in BLOCK_COLUMNS
             ],
             rows=rows,

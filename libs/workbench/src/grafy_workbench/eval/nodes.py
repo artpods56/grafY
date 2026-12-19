@@ -28,12 +28,12 @@ from grafy_core.nodes import (
 )
 from grafy_core.table_contracts import Table
 
-import grafy_workbench.table.plugin as _table_plugin
+import grafy_workbench.table.declaration as _table_declaration
 import grafy_workbench.text.nodes as _text_nodes
 from grafy_workbench.eval.declaration import EVAL
 from grafy_workbench.eval.metrics import aggregate_eval_results, compare_eval_summaries
 
-_ = (_table_plugin.__name__, _text_nodes.__name__)
+_ = (_table_declaration.__name__, _text_nodes.__name__)
 
 
 class EvalItemConfig(NodeConfig):

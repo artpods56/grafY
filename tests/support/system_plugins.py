@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 
 from grafy_core.plugins import Plugin, PluginRegistry
-from grafy_workbench import BUILTIN_FAMILIES
+from grafy_workbench.catalog import BUILTIN_FAMILIES
 from grafy_plugin_image import IMAGES as IMAGE_OPERATORS
 from grafy_plugin_table import TABLES as TABLE_OPERATORS
 from tests.support.scenarios.sequences import SEQUENCES

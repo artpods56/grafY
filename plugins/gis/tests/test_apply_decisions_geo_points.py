@@ -20,6 +20,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
+    ReviewEvidence,
 )
 
 _CONTEXT = NodeExecutionContext(workspace_id=UUID(int=1))
@@ -59,8 +60,9 @@ def _items() -> Table:
     return Table(columns=columns, rows=rows)
 
 
-def _decisions() -> Table:
+def _decisions(evidence: ReviewEvidence) -> Table:
     columns = [
+        _column("based_on_hash", "Hash", TableValueType.TEXT),
         _column(DECISION_KEY_COL, "Record key", TableValueType.TEXT),
         _column(DECISION_STATUS_COL, "Status", TableValueType.TEXT),
         _column(DECISION_LON_COL, "Longitude", TableValueType.NUMBER),
@@ -70,6 +72,7 @@ def _decisions() -> Table:
     rows: list[dict[str, TableValue]] = [
         {
             DECISION_KEY_COL: "alpha",
+            "based_on_hash": evidence.snapshot("alpha"),
             DECISION_STATUS_COL: "manual_pin",
             DECISION_LON_COL: 25.0,
             DECISION_LAT_COL: 25.0,
@@ -77,6 +80,7 @@ def _decisions() -> Table:
         },
         {
             DECISION_KEY_COL: "beta",
+            "based_on_hash": evidence.snapshot("beta"),
             DECISION_STATUS_COL: "rejected",
             DECISION_LON_COL: 30.0,
             DECISION_LAT_COL: 30.0,
@@ -106,14 +110,18 @@ def _predicted() -> Table:
 
 
 async def test_verified_decisions_are_reference_places_for_geo_points() -> None:
+    items = _items()
+    config = ApplyTableDecisionsConfig(
+        key_column="seat_id",
+        lon_column="longitude",
+        lat_column="latitude",
+    )
     applied = await ApplyTableDecisionsNode().run(
         _CONTEXT,
-        ApplyTableDecisionsConfig(
-            key_column="seat_id",
-            lon_column="longitude",
-            lat_column="latitude",
+        config,
+        ApplyTableDecisionsInput(
+            items=items, decisions=_decisions(ReviewEvidence(config, items))
         ),
-        ApplyTableDecisionsInput(items=_items(), decisions=_decisions()),
     )
 
     assert [row["seat_id"] for row in applied.decisions.rows] == ["alpha"]

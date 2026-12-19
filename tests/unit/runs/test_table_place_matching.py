@@ -7,6 +7,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
+    ReviewEvidence,
 )
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.table_contracts import Table, TableColumn, TableValueType
@@ -259,22 +260,38 @@ async def test_review_can_pick_below_threshold_after_reordering_inputs() -> None
             candidates=Table(columns=candidates.columns, rows=candidates.rows[::-1]),
         ),
     )
+    review = ApplyTableDecisionsConfig(
+        key_column="reference_id",
+        ignored_item_columns=["match_id"],
+        ignored_candidate_columns=["match_id"],
+    )
+    evidence = ReviewEvidence(review, result.matched, result.alternatives)
     decisions = Table(
         columns=[
             TableColumn(id=key, title=key)
-            for key in ("record_key", "picked_candidate", "decision_status")
+            for key in (
+                "record_key",
+                "picked_candidate",
+                "picked_candidate_source",
+                "decision_status",
+                "based_on_hash",
+            )
         ],
         rows=[
             {
                 "record_key": alt["reference_id"],
-                "picked_candidate": f"related:{alt['candidate_id']}",
+                "picked_candidate": alt["candidate_id"],
+                "picked_candidate_source": "related",
+                "based_on_hash": evidence.snapshot(
+                    str(alt["reference_id"]), str(alt["candidate_id"])
+                ),
                 "decision_status": "picked",
             }
         ],
     )
     reviewed = await ApplyTableDecisionsNode().run(
         ctx,
-        ApplyTableDecisionsConfig(key_column="reference_id"),
+        review,
         ApplyTableDecisionsInput(
             items=rerun.matched, candidates=rerun.alternatives, decisions=decisions
         ),

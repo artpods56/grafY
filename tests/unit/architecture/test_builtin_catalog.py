@@ -20,7 +20,7 @@ from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.table_contracts import TABLE_DATA
 from grafy_plugin_image import IMAGES
 from grafy_plugin_table import TABLES
-from grafy_workbench import BUILTIN_FAMILIES, build_builtin_registry
+from grafy_workbench.catalog import BUILTIN_FAMILIES, build_builtin_registry
 
 EXPECTED_BUILTIN_OPERATORS = {
     ("sequence.collect", 1),

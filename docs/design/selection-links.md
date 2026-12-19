@@ -72,8 +72,10 @@ candidate needs an ID unique within its record, by default `candidate_id`.
 Use the same key representation in both tables. Label and coordinate columns
 are optional. A row without a point can still be chosen.
 
-Review follows the active item. A choice records `related:<id>` in
-`picked_candidate` so it can be distinguished from a lookup result.
+Review follows the active item. A choice stores the raw ID in
+`picked_candidate` and its source in `picked_candidate_source` (`group` or
+`related`). An ID may contain any prefix. Choosing a live lookup result
+records a manual pin because the lookup has no durable candidate row.
 When the graph runs, the chosen row supplies fields with matching column IDs
 and adds its own fields to the output schema. The item key is protected and
 the foreign key is omitted. Rename unrelated fields with the same ID before
@@ -81,16 +83,18 @@ joining. Explicit field and pin edits take precedence. Both resolved and
 verified rows trace back to the chosen candidate. If the chosen ID disappears,
 reconnect the source or reset the choice before running Review again.
 
-Creating Review directly from a freshly ranked **Matched places table**
-connects both outputs and picks `reference_id`. To add the ranking manually
-to an existing Review, connect **Matched places table** to **Items** and
-**Match candidates** to **Related candidates**. Use `reference_id` as the item
-key on a new Review. An existing Review can keep an existing key present on
-both outputs. Changing the key on a populated Review would orphan decisions.
-`match_id` is a position after sorting. Generated reference and candidate IDs
-are based on row contents and duplicate occurrence, so reordering distinct
-rows keeps their IDs but editing those rows can change them. Prefer a durable
-business key from the reference table where available.
+Start Review reads the output port's declared key, candidate port and
+exclusions. It seeds ordinal exclusions on both tables. Auto-fill uses the
+same key suggestions and preserves the existing evidence policy. A populated
+Review keeps its key until someone deliberately changes it.
+
+For Match places, configure **Stable reference key** and **Stable candidate key**
+with unique nonempty source columns. The producer copies those keys into
+`reference_id` and `candidate_id`. Without a source key it derives an ID
+from row contents and duplicate occurrence, so an edit may orphan a decision.
+Starting from **Matched places table** wires **Match candidates** too and
+excludes the generated position `match_id` and run statistic
+`shared_match_count`. The rank and score remain evidence.
 
 The candidate limit defaults to ten positive scores per reference plus ties
 at the cutoff. The list includes candidates below the acceptance threshold.
@@ -154,11 +158,10 @@ intermediate steps (`table.match_places`, `table.apply_decisions`,
   outer edge (dock full-width / full-height) without remounting MapLibre or
   OpenSeadragon panes.
 
-Save authors a new immutable `table.data@1` artifact.
-`derived_from_artifact_id` names the decision table the draft started from,
-when there was one. One graph command then retargets the step's cardless
-`decisions` origin at that artifact: `add_origin`, or `update_origin` when
-the port already has one.
+Edit and Use send deltas to the Review decisions endpoint with the expected
+decisions artifact and the evidence read for each choice. The server validates
+the delta, writes a new immutable table linked to its predecessor and binds
+it to the step. A conflict preserves the local draft.
 
 A later table from another collaborator is merged deterministically per
 `record_key`, against the artifact the draft started from. A key only one

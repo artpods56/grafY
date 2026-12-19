@@ -1867,6 +1867,8 @@ export interface paths {
          *     changed evidence keeps its saved status and sets ``needs_review``. While its
          *     item exists it matches pending, never verified or rejected. Omit the
          *     status filter to inspect a decision whose item has disappeared.
+         *     For the returned input artifact IDs, evidence_hashes maps each live key
+         *     to its item hash and a hash per unique related candidate ID.
          */
         readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get"];
         readonly put?: never;
@@ -5286,6 +5288,7 @@ export interface components {
             /** Requires Input */
             readonly requires_input?: string | null;
             readonly requires_service_feature?: components["schemas"]["RequiresServiceFeatureResponse"] | null;
+            readonly review?: components["schemas"]["TableReviewHints"] | null;
             /** Service Contracts */
             readonly service_contracts?: readonly components["schemas"]["ServiceContractKeyResponse"][];
             /** Service Features */
@@ -5981,6 +5984,8 @@ export interface components {
             };
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
@@ -5989,10 +5994,7 @@ export interface components {
          * @description One row of the wired ``decisions`` table, as the API reads it back.
          */
         readonly ReviewDecisionRecord: {
-            /**
-             * Based On Hash
-             * @default
-             */
+            /** Based On Hash */
             readonly based_on_hash: string;
             /**
              * Decided At
@@ -6021,18 +6023,32 @@ export interface components {
             readonly needs_review: boolean;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
         /** ReviewDecisionsResponse */
         readonly ReviewDecisionsResponse: {
+            /** Candidates Artifact Id */
+            readonly candidates_artifact_id: string | null;
             readonly counts: components["schemas"]["ReviewQueueCountsResponse"];
             /** Decisions */
             readonly decisions: readonly components["schemas"]["ReviewDecisionRecord"][];
             /** Decisions Artifact Id */
             readonly decisions_artifact_id: string | null;
+            /** Evidence Hashes */
+            readonly evidence_hashes: {
+                readonly [key: string]: components["schemas"]["ReviewEvidenceHashes"];
+            };
             /** Graph Id */
             readonly graph_id: string;
+            /** Group Candidate Ids */
+            readonly group_candidate_ids: readonly string[];
+            /** Item Keys */
+            readonly item_keys: readonly string[];
+            /** Items Artifact Id */
+            readonly items_artifact_id: string | null;
             /** Node Id */
             readonly node_id: string;
             /**
@@ -6040,6 +6056,23 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /** Related Candidate Keys */
+            readonly related_candidate_keys: readonly (readonly [
+                string | null,
+                string | null
+            ])[];
+        };
+        /**
+         * ReviewEvidenceHashes
+         * @description Use item for an item or group pick, related[candidate_id] for a related pick.
+         */
+        readonly ReviewEvidenceHashes: {
+            /** Item */
+            readonly item: string;
+            /** Related */
+            readonly related: {
+                readonly [key: string]: string;
+            };
         };
         /**
          * ReviewHandbackRequest
@@ -6080,6 +6113,8 @@ export interface components {
             readonly note?: string | null;
             /** Picked Candidate */
             readonly picked_candidate?: string | null;
+            /** Picked Candidate Source */
+            readonly picked_candidate_source?: ("group" | "related") | null;
             /** Record Key */
             readonly record_key: string;
         };
@@ -6469,6 +6504,8 @@ export interface components {
         };
         /** SubmitReviewDecisionsResponse */
         readonly SubmitReviewDecisionsResponse: {
+            /** Collaboration Sequence */
+            readonly collaboration_sequence: number;
             /** Content Hash */
             readonly content_hash: string;
             /** Decisions */
@@ -6478,6 +6515,11 @@ export interface components {
              * Format: uuid
              */
             readonly decisions_artifact_id: string;
+            /**
+             * Room Epoch
+             * Format: uuid
+             */
+            readonly room_epoch: string;
         };
         /** TableCellPreviewResponse */
         readonly TableCellPreviewResponse: {
@@ -6507,6 +6549,7 @@ export interface components {
         readonly TableColumnResponse: {
             /** Id */
             readonly id: string;
+            readonly identity_hint?: components["schemas"]["TableIdentityHint"] | null;
             /** Title */
             readonly title: string;
             readonly value_type: components["schemas"]["TableValueType"];
@@ -6516,6 +6559,8 @@ export interface components {
             /** Rows */
             readonly rows: readonly components["schemas"]["ArtifactExactMatchRow"][];
         };
+        /** @enum {string} */
+        readonly TableIdentityHint: "natural_key" | "content_hash" | "ordinal" | "run_metadata";
         /** TablePageResponse */
         readonly TablePageResponse: {
             /** Column Limit */
@@ -6585,6 +6630,30 @@ export interface components {
             readonly offset: number;
             /** Value Filters */
             readonly value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
+        };
+        /**
+         * TableReviewHints
+         * @description Defaults for authoring a Review from this output. No execution semantics.
+         */
+        readonly TableReviewHints: {
+            /** Candidate Id Column */
+            readonly candidate_id_column?: string | null;
+            /** Candidate Key Column */
+            readonly candidate_key_column?: string | null;
+            /** Candidate Port */
+            readonly candidate_port?: string | null;
+            /**
+             * Ignored Candidate Columns
+             * @default []
+             */
+            readonly ignored_candidate_columns: readonly string[];
+            /**
+             * Ignored Item Columns
+             * @default []
+             */
+            readonly ignored_item_columns: readonly string[];
+            /** Key Column */
+            readonly key_column: string;
         };
         /** TableRowTextArtifact */
         readonly TableRowTextArtifact: {
