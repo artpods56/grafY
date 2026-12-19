@@ -14,6 +14,7 @@ from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import NodeExecutionContext, bind_active_node, bind_node_secrets
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
+from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.ports.storage import SaveFileCommand, StoredFile, StoredObjectInfo
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_plugin_mistral import ocr_sdk
@@ -30,7 +31,7 @@ from grafy_plugin_mistral.ocr_sdk import MistralOcrSdkProvider
 from mistralai.client.models.ocrresponse import OCRResponse
 from pydantic import SecretStr, ValidationError
 
-from tests.support.egress import (
+from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     trusted_loopback_destination,
@@ -62,11 +63,33 @@ class FakeNodeSecrets:
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
-        del graph_id, node_id, project_id
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
+        del graph_id, node_id, project_id, actor_user_id
         assert workspace_id == WORKSPACE_ID
         self.name = name
         self.dependencies = dependencies
-        return self._value
+        return ResolvedNodeSecret(value=self._value)
 
     async def cache_revision(
         self,

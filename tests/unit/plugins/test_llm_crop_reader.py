@@ -12,6 +12,7 @@ from grafy_api.node_secrets import NodeSecretService
 from grafy_api.services.families import build_application_registry
 from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.documents import TiffFile
+from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import (
@@ -22,7 +23,6 @@ from grafy_core.nodes import (
     bind_node_secrets,
 )
 from grafy_core.ports.node_secrets import (
-    JsonValue,
     NodeSecretUnitOfWorkPort,
     ResolvedNodeSecret,
 )
@@ -59,7 +59,7 @@ from grafy_shared.config.providers import ProviderSecretsConfig
 from PIL import Image, ImageDraw
 from pydantic import SecretStr, ValidationError
 
-from tests.support.egress import (
+from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     trusted_loopback_destination,
@@ -67,6 +67,7 @@ from tests.support.egress import (
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000932")
 API_KEY = "secret-crop-reader-key"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 
 def _crop_png(
@@ -576,7 +577,6 @@ async def test_sdk_reads_contact_sheets_reports_progress_and_accepts_fenced_json
         progress_reporter=reporter,
     )
     config = VisionLlmCropReaderConfig(
-        base_url="https://gateway.example/v1/",
         model="vision-model",
         system_prompt="Historical Cyrillic maps.",
         user_prompt="Transcribe all map labels.",
@@ -590,6 +590,7 @@ async def test_sdk_reads_contact_sheets_reports_progress_and_accepts_fenced_json
             config=config,
             api_key=SecretStr(API_KEY),
             workspace_id=WORKSPACE_ID,
+            base_url="https://gateway.example/v1",
         )
 
     assert [item.text for item in readings] == ["One", "", "Three", "Four"]
@@ -1096,11 +1097,11 @@ async def test_sdk_accepts_openrouter_gemini_response_extensions(
     readings = await provider.recognize(
         crops=[_crop_png()],
         config=VisionLlmCropReaderConfig(
-            base_url="https://openrouter.ai/api/v1",
             model="google/gemini-3.7-flash",
         ),
         api_key=SecretStr(API_KEY),
         workspace_id=WORKSPACE_ID,
+        base_url=OPENROUTER_BASE_URL,
     )
     assert len(readings) == 1
     assert readings[0].text == "Москва"
@@ -1112,7 +1113,6 @@ async def test_sdk_reports_openrouter_http_200_and_choice_errors_safely(
 ) -> None:
     provider = VisionLlmCropReaderSdkProvider()
     config = VisionLlmCropReaderConfig(
-        base_url="https://openrouter.ai/api/v1",
         model="google/gemini-3.7-flash",
     )
 
@@ -1129,6 +1129,7 @@ async def test_sdk_reports_openrouter_http_200_and_choice_errors_safely(
             config=config,
             api_key=SecretStr(API_KEY),
             workspace_id=WORKSPACE_ID,
+            base_url=OPENROUTER_BASE_URL,
         )
     assert API_KEY not in str(top_err.value)
     assert "upstream leak" not in str(top_err.value)
@@ -1157,6 +1158,7 @@ async def test_sdk_reports_openrouter_http_200_and_choice_errors_safely(
             config=config,
             api_key=SecretStr(API_KEY),
             workspace_id=WORKSPACE_ID,
+            base_url=OPENROUTER_BASE_URL,
         )
     assert API_KEY not in str(choice_err.value)
     assert "secret" not in str(choice_err.value)
@@ -1190,9 +1192,9 @@ async def test_sdk_reports_length_truncation_clearly_on_single_crop(
         await provider.recognize(
             crops=[_crop_png()],
             config=VisionLlmCropReaderConfig(
-                base_url="https://openrouter.ai/api/v1",
                 model="google/gemini-3.7-flash",
             ),
             api_key=SecretStr(API_KEY),
             workspace_id=WORKSPACE_ID,
+            base_url=OPENROUTER_BASE_URL,
         )

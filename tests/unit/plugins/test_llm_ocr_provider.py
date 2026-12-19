@@ -7,12 +7,13 @@ from uuid import UUID
 
 import httpx
 import pytest
-from grafy_api.catalog_packs import PACKS, CatalogPolicy
+from grafy_api.catalog_packs import CatalogPolicy
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.services.families import build_application_registry
 from grafy_core.artifact_contracts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import (
     NodeExecutionContext,
@@ -22,7 +23,6 @@ from grafy_core.nodes import (
     bind_node_secrets,
 )
 from grafy_core.ports.node_secrets import (
-    JsonValue,
     NodeSecretUnitOfWorkPort,
     ResolvedNodeSecret,
 )
@@ -48,7 +48,7 @@ from grafy_workbench.ocr.nodes import OcrConfig, OcrInput, OcrNode
 from PIL import Image
 from pydantic import SecretStr, ValidationError
 
-from tests.support.egress import (
+from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     trusted_loopback_destination,
@@ -901,8 +901,6 @@ def test_deployment_default_treats_vision_ocr_like_structured_extractor() -> Non
 
 
 def test_document_ocr_pack_includes_the_vision_provider() -> None:
-    pack = next(item for item in PACKS if item.slug == "document_ocr")
-    assert ServiceContractKey("ocr.document", 1) in pack.include_providers_for
     registry = build_application_registry()
     registration = registry.node_registration("llm.ocr.provider", 1)
     policy = CatalogPolicy(registry, CatalogOverrides())

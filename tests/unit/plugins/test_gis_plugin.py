@@ -20,6 +20,7 @@ from grafy_core.nodes import (
     derive_input_contract,
 )
 from grafy_core.plugins import (
+    LegacyNodeFunction,
     NodeHttpEgressInput,
     PluginRegistry,
 )
@@ -31,6 +32,7 @@ from grafy_core.runtime.portable_metadata import (
     PORTABLE_BUNDLE_METADATA_KEY,
     PortableArtifactBundleMetadata,
 )
+from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.table_contracts import (
     TABLE_DATA,
     Table,
@@ -54,13 +56,14 @@ from grafy_core.spatial_contracts import (
     GeoVectorStyle,
 )
 from grafy_plugin_gis.nodes import (
-    WFS_IMPORT_MAX_FEATURES,
     ComposeMapConfig,
     ComposeMapInput,
+    ComposeMapOutput,
     GeoFeaturesToTableConfig,
     GeoFeaturesToTableError,
     GeoFeaturesToTableInput,
     ImportWfsNode,
+    MapLayerOutput,
     RasterLayerConfig,
     RasterLayerInput,
     RasterMosaicConfig,
@@ -86,16 +89,39 @@ from grafy_plugin_gis.persistence import (
     feature_collection_artifact,
 )
 from grafy_plugin_gis.plugin import GIS
-from grafy_plugin_gis.wfs import WfsClient, WfsImportError
+from grafy_plugin_gis.wfs import WFS_IMPORT_MAX_FEATURES, WfsClient, WfsImportError
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.table import TABLES
 from pydantic import ValidationError
 
-from tests.support.egress import (
+from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     resolve_loopback_host,
     trusted_loopback_network,
+)
+
+# These tests call the legacy two-argument form, not the context-aware alternative
+# exposed by function_node's union type.
+_build_vector_layer = cast(
+    LegacyNodeFunction[VectorLayerConfig, VectorLayerInput, MapLayerOutput],
+    build_vector_layer,
+)
+_build_raster_layer = cast(
+    LegacyNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
+    build_raster_layer,
+)
+_build_raster_mosaic = cast(
+    LegacyNodeFunction[RasterMosaicConfig, RasterMosaicInput, MapLayerOutput],
+    build_raster_mosaic,
+)
+_build_wms_layer = cast(
+    LegacyNodeFunction[WmsLayerConfig, WmsLayerInput, MapLayerOutput],
+    build_wms_layer,
+)
+_compose_map = cast(
+    LegacyNodeFunction[ComposeMapConfig, ComposeMapInput, ComposeMapOutput],
+    compose_map,
 )
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
@@ -460,7 +486,7 @@ async def test_builds_typed_vector_raster_and_wms_layers() -> None:
     features_ref = artifact_ref(GEO_FEATURE_COLLECTION)
     raster_ref = artifact_ref(TIFF_FILE)
 
-    vector = await build_vector_layer(
+    vector = await _build_vector_layer(
         VectorLayerConfig(
             title="Cities",
             opacity=0.75,
@@ -475,7 +501,7 @@ async def test_builds_typed_vector_raster_and_wms_layers() -> None:
             features=cast(Ref[GeoFeatureCollection], features_ref),
         ),
     )
-    categorized = await build_vector_layer(
+    categorized = await _build_vector_layer(
         VectorLayerConfig(
             title="Historical symbols",
             style=GeoCategorizedPointStyle.model_validate(
@@ -505,7 +531,7 @@ async def test_builds_typed_vector_raster_and_wms_layers() -> None:
             features=cast(Ref[GeoFeatureCollection], features_ref),
         ),
     )
-    raster = await build_raster_layer(
+    raster = await _build_raster_layer(
         RasterLayerConfig(
             title="Historical scan",
             opacity=0.6,
@@ -513,7 +539,7 @@ async def test_builds_typed_vector_raster_and_wms_layers() -> None:
         ),
         RasterLayerInput(raster=cast(Ref[TiffFile], raster_ref)),
     )
-    wms = await build_wms_layer(
+    wms = await _build_wms_layer(
         WmsLayerConfig.model_validate(
             {
                 "title": "Atlas Fontium",
@@ -590,7 +616,7 @@ async def test_compose_map_preserves_ordered_layer_refs() -> None:
         item_refs=[first, second],
     )
 
-    result = await compose_map(
+    result = await _compose_map(
         ComposeMapConfig(
             basemap="openstreetmap",
             initial_bounds=(13.0, 52.0, 14.0, 53.0),
@@ -1102,13 +1128,13 @@ async def test_raster_layer_accepts_a_georeferenced_tiff_directly() -> None:
     tiff_ref = artifact_ref(TIFF_FILE)
     contract = derive_input_contract(RasterLayerInput).ports["raster"]
 
-    layer = await build_raster_layer(
+    layer = await _build_raster_layer(
         RasterLayerConfig(title="Sheet"),
         RasterLayerInput.model_validate({"raster": tiff_ref.model_dump()}),
     )
 
     assert contract.accepts == TIFF_FILE.key
-    assert contract.also_accepts == ()
+    assert contract.also_accepts == (VIRTUAL_RASTER.key,)
     assert layer.layer.source.kind == "raster_scan"
     assert type(layer.layer.source.artifact) is ArtifactRef
     assert layer.layer.source.artifact == tiff_ref
@@ -1128,7 +1154,7 @@ async def test_raster_mosaic_flattens_refs_and_sequences_bottom_to_top() -> None
     top = artifact_ref(TIFF_FILE)
     contract = derive_input_contract(RasterMosaicInput).ports["rasters"]
 
-    output = await build_raster_mosaic(
+    output = await _build_raster_mosaic(
         RasterMosaicConfig(opacity=0.5),
         RasterMosaicInput.model_validate(
             {
@@ -1157,7 +1183,7 @@ async def test_raster_mosaic_flattens_refs_and_sequences_bottom_to_top() -> None
 async def test_raster_mosaic_rejects_duplicate_and_too_many_rasters() -> None:
     sheet = artifact_ref(TIFF_FILE)
     with pytest.raises(UserFacingNodeError, match="connected more than once"):
-        await build_raster_mosaic(
+        await _build_raster_mosaic(
             RasterMosaicConfig(),
             RasterMosaicInput.model_validate(
                 {"rasters": [sheet.model_dump(mode="json"), _tiff_sequence(sheet)]}
@@ -1166,7 +1192,7 @@ async def test_raster_mosaic_rejects_duplicate_and_too_many_rasters() -> None:
 
     many = [artifact_ref(TIFF_FILE) for _ in range(65)]
     with pytest.raises(UserFacingNodeError, match="at most 64 rasters, got 65"):
-        await build_raster_mosaic(
+        await _build_raster_mosaic(
             RasterMosaicConfig(),
             RasterMosaicInput.model_validate({"rasters": [_tiff_sequence(*many)]}),
         )

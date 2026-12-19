@@ -13,7 +13,7 @@ from grafy_storage import LocalFileObjectStore
 from grafy_workbench.value.nodes import INTEGER_VALUE
 from grafy_workbench.text.nodes import TEXT_VALUE
 
-from tests.support.egress import (
+from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     resolve_loopback_host,

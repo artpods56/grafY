@@ -30,7 +30,7 @@ from grafy_plugin_llm.structured_extractor_sdk import (
     LlmStructuredExtractorSdkProvider,
     normalize_strict_schema,
 )
-from tests.support.egress import (
+from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     trusted_loopback_destination,
