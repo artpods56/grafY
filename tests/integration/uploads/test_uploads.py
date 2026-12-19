@@ -47,11 +47,11 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 from pydantic import ValidationError
 
-from tests.support.clients import GrafyApi
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
-from tests.support.system_plugins import build_selected_system_plugin_deployment
-from tests.support.workbench import workbench_dependency_overrides
-from tests.testkit import client_with_overrides
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
+from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
+from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.api.app import client_with_overrides
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nstaged payload"
 BUCKET = "workbench-artifacts"

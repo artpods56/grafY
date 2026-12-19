@@ -19,6 +19,7 @@ room never sends fails the test naming itself instead of blocking forever.
 import asyncio
 import json
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 from queue import Queue
 from typing import Any, cast
@@ -28,6 +29,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
+from sqlalchemy.pool import QueuePool
 from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
@@ -40,6 +42,7 @@ from grafy_api.realtime.hub import (
 )
 from grafy_api.realtime.protocol import (
     ActorPresentation,
+    PresencePoint,
     PresenceUpdateSubmitMessage,
     RoomHeartbeatMessage,
     RoomReadyMessage,
@@ -50,12 +53,13 @@ from grafy_persistence.adapters.repositories.projects import SqlCollaborationRep
 from grafy_core.application.collaboration import CheckpointOutcome, CollaborationService
 from grafy_core.domain.collaboration import (
     InGraphCommand,
+    ProjectHead,
     RenameProjectCommand,
     UpdateNodeConfigurationCommand,
 )
 from grafy_core.domain.identity import ActorContext, WorkspaceRole
 
-from tests.testkit import with_setting_values
+from grafy_testkit.api.app import with_setting_values
 
 from tests.integration.runs.support import (
     FLOW_GRAPH_ID,
@@ -72,13 +76,13 @@ FIXTURES = Path(__file__).parents[2] / "fixtures"
 
 
 @pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> RoomHarness:
+def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
     with room_harness(tmp_path, settings, concurrency=4) as live:
         yield live
 
 
 @pytest.fixture
-def heartbeat_harness(tmp_path: Path, settings: Settings) -> RoomHarness:
+def heartbeat_harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
     with room_harness(
         tmp_path, settings, heartbeat_seconds=0.05, concurrency=4
     ) as live:
@@ -869,7 +873,7 @@ def test_both_participants_see_both_runs_start_and_finish(
 
             harness.runner.release(FIRST, SECOND)
             for room in (owner_room, editor_room):
-                statuses = {}
+                statuses: dict[str, str] = {}
                 while len(statuses) < 2:
                     message = room.next()
                     if message["type"] == "run.finished":
@@ -972,9 +976,10 @@ def test_an_accepted_batch_reaches_a_participant_that_did_not_send_it(
 
 def _registered_room_sessions(harness: RoomHarness) -> list[ProjectRoomSession]:
     hub = harness.resources.project_room_hub
+    rooms = hub._rooms.values()  # pyright: ignore[reportPrivateUsage]
     return [
         member.session
-        for room in hub._rooms.values()
+        for room in rooms
         for member in room.values()  # noqa: SLF001 - the claim is about the registry
     ]
 
@@ -1015,7 +1020,9 @@ def test_a_room_cancelled_while_it_was_working_still_leaves(
         owner_room.until("presence.join")
 
         editor.send_json(rename(ready, "Busy"))
-        harness.client.portal.call(inside_a_command.wait)
+        portal = harness.client.portal
+        assert portal is not None
+        portal.call(inside_a_command.wait)
 
         # The way a client leaves in practice: the session is abandoned from the client
         # thread, which cancels the task the room is running on.
@@ -1039,21 +1046,6 @@ def test_a_room_cancelled_while_it_was_working_still_leaves(
     assert _registered_room_sessions(harness) == []
 
 
-def _task_label(task: asyncio.Task[None]) -> str:
-    coro = task.get_coro()
-    return f"{task.get_name()}:{getattr(coro, '__qualname__', '?')}"
-
-
-# What a task is doing with a database, by the frames that say so: the close this service owns,
-# the same close inside SQLAlchemy, and the connection terminate that follows an abandoned one.
-_DB_DEBT_MARKS = ("unit-of-work-cleanup", "_close_session", "_terminate_graceful_close")
-
-
-def _owes_the_database(task: asyncio.Task[None]) -> bool:
-    label = _task_label(task)
-    return any(mark in label for mark in _DB_DEBT_MARKS)
-
-
 def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     harness: RoomHarness,
     monkeypatch: pytest.MonkeyPatch,
@@ -1075,9 +1067,11 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     holding = False
 
     async def read_then_wait(
-        self: SqlCollaborationRepository, *args: object, **kwargs: object
-    ):
-        head = await real_get_head(self, *args, **kwargs)
+        self: SqlCollaborationRepository,
+        workspace_id: UUID,
+        project_id: UUID,
+    ) -> ProjectHead | None:
+        head = await real_get_head(self, workspace_id, project_id)
         if holding:
             transaction_open.set()
             await abandoned.wait()
@@ -1093,7 +1087,9 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
 
     holding = True
     session.send_json(rename(ready, "Abandoned mid-read"))
-    harness.client.portal.call(transaction_open.wait)
+    portal = harness.client.portal
+    assert portal is not None
+    portal.call(transaction_open.wait)
 
     exits: list[BaseException] = []
 
@@ -1119,9 +1115,8 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     async def settle_and_look_around() -> tuple[int, list[str]]:
         # Publication outlives the departed room, so let its read finish and join
         # the service-owned task before asking whether its connection returned.
-        runtime = harness.resources.runs._runtimes[
-            (harness.workspace_id, harness.project_id)
-        ]
+        runtimes = harness.resources.runs._runtimes  # pyright: ignore[reportPrivateUsage]
+        runtime = runtimes[(harness.workspace_id, harness.project_id)]
         publishing = runtime.publish_task
         abandoned.set()
         if publishing is not None:
@@ -1142,7 +1137,10 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
         ]
         return database.cleanups.pending, lingering
 
-    pending, lingering = harness.client.portal.call(settle_and_look_around)
+    portal = harness.client.portal
+    assert portal is not None
+    pending, lingering = portal.call(settle_and_look_around)
+    assert isinstance(pool, QueuePool)
     assert pool.checkedout() == 0, pool.status()
     assert pending == 0
     # The CI failure was not a wrong assertion: the test passed and its teardown never
@@ -1224,21 +1222,11 @@ def _raising_socket(
         websocket.application_state = WebSocketState.DISCONNECTED
         return websocket
 
-    async def _dead(_payload: dict) -> None:
+    async def _dead(_payload: dict[str, Any]) -> None:
         raise error or RuntimeError("stream is closed")
 
     websocket.send_json.side_effect = _dead
     return websocket
-
-
-def _drain(session: ProjectRoomSession) -> list[dict]:
-    """Everything a session's queue still holds, as the frames its peer would see."""
-    frames: list[dict] = []
-    while not session.outbound.empty():
-        message = session.outbound.get_nowait()
-        if message is not None:
-            frames.append(message.model_dump(mode="json"))
-    return frames
 
 
 def test_presence_rate_limit_and_stale_sequence_are_dropped() -> None:
@@ -1262,21 +1250,21 @@ def test_presence_rate_limit_and_stale_sequence_are_dropped() -> None:
         first = await hub.apply_presence_update(
             session,
             PresenceUpdateSubmitMessage(
-                presence_sequence=1, cursor={"x": 1.0, "y": 2.0}
+                presence_sequence=1, cursor=PresencePoint(x=1.0, y=2.0)
             ),
         )
         assert first is not None
         stale = await hub.apply_presence_update(
             session,
             PresenceUpdateSubmitMessage(
-                presence_sequence=1, cursor={"x": 9.0, "y": 9.0}
+                presence_sequence=1, cursor=PresencePoint(x=9.0, y=9.0)
             ),
         )
         assert stale is None
         burst = await hub.apply_presence_update(
             session,
             PresenceUpdateSubmitMessage(
-                presence_sequence=2, cursor={"x": 3.0, "y": 4.0}
+                presence_sequence=2, cursor=PresencePoint(x=3.0, y=4.0)
             ),
         )
         assert burst is None
@@ -1294,7 +1282,7 @@ def test_a_late_presence_update_cannot_recreate_a_closed_participant() -> None:
         first = await hub.apply_presence_update(
             session,
             PresenceUpdateSubmitMessage(
-                presence_sequence=1, cursor={"x": 3.0, "y": 4.0}
+                presence_sequence=1, cursor=PresencePoint(x=3.0, y=4.0)
             ),
         )
         assert first is not None
@@ -1303,7 +1291,7 @@ def test_a_late_presence_update_cannot_recreate_a_closed_participant() -> None:
         late = await hub.apply_presence_update(
             session,
             PresenceUpdateSubmitMessage(
-                presence_sequence=2, cursor={"x": 9.0, "y": 9.0}
+                presence_sequence=2, cursor=PresencePoint(x=9.0, y=9.0)
             ),
         )
         assert late is None
@@ -1354,7 +1342,7 @@ def test_an_activated_session_has_exactly_one_fifo_writer() -> None:
 
         blocked = asyncio.Event()
 
-        async def blocking_send(payload: dict) -> None:
+        async def blocking_send(payload: dict[str, Any]) -> None:
             del payload
             await blocked.wait()
 
@@ -1429,14 +1417,15 @@ def test_a_sender_that_stops_takes_its_session_out_of_the_room(
         hub = ProjectRoomHub()
         project_id = uuid4()
         dying = _session(socket, project_id=project_id)
-        peer = _session(_mock_socket(), project_id=project_id, actor_id=UUID(int=12))
+        peer_socket = _mock_socket()
+        peer = _session(peer_socket, project_id=project_id, actor_id=UUID(int=12))
         told_peer = asyncio.Event()
 
-        async def record_frame(payload: dict) -> None:
+        async def record_frame(payload: dict[str, Any]) -> None:
             if payload.get("type") == "presence.leave":
                 told_peer.set()
 
-        peer.websocket.send_json.side_effect = record_frame
+        peer_socket.send_json.side_effect = record_frame
         for participant in (dying, peer):
             await hub.join(participant)
             await hub.register_presence(participant)
@@ -1467,7 +1456,9 @@ def test_a_sender_that_stops_takes_its_session_out_of_the_room(
         assert [item.project_room_session_id for item in remaining] == [
             peer.project_room_session_id
         ], label
-        delivered = [call.args[0] for call in peer.websocket.send_json.await_args_list]
+        delivered: list[dict[str, Any]] = [
+            call.args[0] for call in peer_socket.send_json.await_args_list
+        ]
         assert "presence.leave" in [frame["type"] for frame in delivered], (
             label,
             delivered,
@@ -1490,7 +1481,7 @@ def test_hub_shutdown_waits_for_the_sender_it_cancelled() -> None:
         writing = asyncio.Event()  # the sender has reached the socket
         silent_peer = asyncio.Event()  # and the socket is not going to answer
 
-        async def parked_send(_payload: dict) -> None:
+        async def parked_send(_payload: dict[str, Any]) -> None:
             writing.set()
             await silent_peer.wait()
 
@@ -1529,7 +1520,7 @@ def test_hub_shutdown_does_not_wait_forever_on_a_sender_that_ignores_cancellatio
         writing = asyncio.Event()
         let_go = asyncio.Event()
 
-        async def unstoppable(_payload: dict) -> None:
+        async def unstoppable(_payload: dict[str, Any]) -> None:
             """A sender that swallows its cancellation and parks again, on an event.
 
             No clock in it: every cancellation the hub sends returns it to `let_go`, so the

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator
 from uuid import UUID
 
+from pydantic import BaseModel
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -32,8 +33,8 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_persistence.database import Database, create_database
 from grafy_persistence.orm import metadata
 from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncSession
-from tests.support.factories.identity import IdentitySeeder
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID, seed_default_packs
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, seed_default_packs
 
 # ---------------------------------------------------------------------------
 # Public type aliases
@@ -139,7 +140,7 @@ async def seed_shared_workspace(
         id=workspace_id,
         slug="team",
         name="Team",
-        kind="shared",
+        kind=WorkspaceKind.SHARED,
     )
     membership = WorkspaceMembership(
         workspace_id=workspace_id,
@@ -178,11 +179,13 @@ def with_setting_values(settings: Settings, **values: object) -> Settings:
     field raises instead of silently leaving the old value in place.
     """
 
-    field_owners = {
-        name: section_name
-        for section_name in Settings.model_fields
-        for name in getattr(settings, section_name).model_fields
-    }
+    field_owners: dict[str, str] = {}
+    for section_name in Settings.model_fields:
+        section = getattr(settings, section_name)
+        if not isinstance(section, BaseModel):
+            raise TypeError(f"Expected settings section {section_name}")
+        for field in type(section).model_fields:
+            field_owners[field] = section_name
     updates: dict[str, dict[str, object]] = {}
     for name, value in values.items():
         section_name = field_owners[name]

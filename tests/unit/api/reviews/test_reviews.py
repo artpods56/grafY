@@ -85,17 +85,17 @@ from grafy_workbench.table.decisions import (
     ReviewEvidence,
 )
 
-from tests.support.clients import GrafyApi
-from tests.support.identity import (
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     ActorSwitcher,
     browser_actor_override,
     create_schema,
 )
-from tests.support.system_plugins import build_selected_system_plugin_deployment
-from tests.support.workbench import workbench_dependency_overrides
-from tests.testkit import client_with_overrides
+from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
+from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.api.app import client_with_overrides
 
 OTHER_WORKSPACE = UUID(int=0x9902)
 TOKEN_ID = UUID(int=0x5150)

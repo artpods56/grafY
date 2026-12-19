@@ -7,6 +7,8 @@ artifacts share.
 
 from uuid import UUID, uuid4
 
+from typing import Any
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from grafy_api.v1.routes.auth.dependencies import workspace_actor
@@ -15,8 +17,8 @@ from grafy_core.domain.identity import (
     WorkspaceCapability,
     WorkspacePatPrincipal,
 )
-from tests.support.clients import GrafyApi
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID
 
 CSV_BYTES = b"station,salinity\nA,34.2\n"
 
@@ -129,7 +131,7 @@ def _project_showing_artifact(
     *,
     name: str,
     artifact_id: UUID,
-) -> dict:
+) -> dict[str, Any]:
     """Open a Project whose only content is a card showing the artifact.
 
     An artifact card holds the artifact identity so it can present it. Building it
@@ -306,6 +308,7 @@ def _acting_with_only(
         capabilities=frozenset(capabilities),
         token_id=uuid4(),
     )
+    assert isinstance(client.app, FastAPI)
     client.app.dependency_overrides[workspace_actor] = lambda: principal
 
 

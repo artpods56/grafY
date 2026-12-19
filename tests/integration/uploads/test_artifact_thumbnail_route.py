@@ -4,9 +4,9 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from tests.support.clients import GrafyApi
-from tests.support.clients.artifacts import ArtifactsApi
-from tests.support.identity import WORKSPACE_ID
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.clients.artifacts import ArtifactsApi
+from grafy_testkit.identity import WORKSPACE_ID
 
 
 def png_bytes(width: int, height: int) -> bytes:

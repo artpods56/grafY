@@ -19,7 +19,7 @@ from grafy_testkit.egress import (
     resolve_loopback_host,
     trusted_loopback_network,
 )
-from tests.support.system_plugins import build_explicit_plugin_registry
+from grafy_testkit.api.system_plugins import build_explicit_plugin_registry
 
 
 def test_builtin_scalar_runtime_contributions_come_from_plugin_registry() -> None:

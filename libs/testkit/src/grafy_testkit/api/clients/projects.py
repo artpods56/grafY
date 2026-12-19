@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Mapping
 from uuid import UUID
 
-from httpx import Response
+from httpx2 import Response
 from starlette.testclient import TestClient
 
 from grafy_api.project_contracts import (
@@ -26,7 +26,7 @@ from grafy_api.project_contracts import (
     SubmitProjectCommandResponse,
     UserProjectStateResponse,
 )
-from tests.support.clients._http import _expect, _parse, _request
+from ._http import expect, parse, request
 
 
 class ProjectBrowserApi:
@@ -43,8 +43,8 @@ class ProjectBrowserApi:
     def list_ok(
         self, *, headers: Mapping[str, str] | None = None
     ) -> ProjectBrowserListResponse:
-        return _parse(
-            ProjectBrowserListResponse, _expect(self.list(headers=headers), 200)
+        return parse(
+            ProjectBrowserListResponse, expect(self.list(headers=headers), 200)
         )
 
 
@@ -65,9 +65,7 @@ class ProjectFoldersApi:
     def list_ok(
         self, *, headers: Mapping[str, str] | None = None
     ) -> ProjectFolderListResponse:
-        return _parse(
-            ProjectFolderListResponse, _expect(self.list(headers=headers), 200)
-        )
+        return parse(ProjectFolderListResponse, expect(self.list(headers=headers), 200))
 
     def create(
         self,
@@ -75,7 +73,7 @@ class ProjectFoldersApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             f"/v1/workspaces/{self._workspace_id}/project-folders",
@@ -89,9 +87,9 @@ class ProjectFoldersApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectFolderResponse:
-        return _parse(
+        return parse(
             ProjectFolderResponse,
-            _expect(self.create(payload, headers=headers), 201),
+            expect(self.create(payload, headers=headers), 201),
         )
 
     def rename(
@@ -101,7 +99,7 @@ class ProjectFoldersApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "PATCH",
             f"/v1/workspaces/{self._workspace_id}/project-folders/{folder_id}",
@@ -116,9 +114,9 @@ class ProjectFoldersApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectFolderResponse:
-        return _parse(
+        return parse(
             ProjectFolderResponse,
-            _expect(self.rename(folder_id, payload, headers=headers), 200),
+            expect(self.rename(folder_id, payload, headers=headers), 200),
         )
 
     def delete(
@@ -150,7 +148,7 @@ class ProjectsApi:
     def list_ok(
         self, *, headers: Mapping[str, str] | None = None
     ) -> ProjectListResponse:
-        return _parse(ProjectListResponse, _expect(self.list(headers=headers), 200))
+        return parse(ProjectListResponse, expect(self.list(headers=headers), 200))
 
     def create(
         self,
@@ -158,7 +156,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client, "POST", self._path(), payload=payload, headers=headers
         )
 
@@ -168,8 +166,8 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectResponse:
-        return _parse(
-            ProjectResponse, _expect(self.create(payload, headers=headers), 201)
+        return parse(
+            ProjectResponse, expect(self.create(payload, headers=headers), 201)
         )
 
     def copy(
@@ -178,7 +176,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             self._path("/copies"),
@@ -192,9 +190,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectResponse:
-        return _parse(
-            ProjectResponse, _expect(self.copy(payload, headers=headers), 201)
-        )
+        return parse(ProjectResponse, expect(self.copy(payload, headers=headers), 201))
 
     def get(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
@@ -204,8 +200,8 @@ class ProjectsApi:
     def get_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> ProjectResponse:
-        return _parse(
-            ProjectResponse, _expect(self.get(project_id, headers=headers), 200)
+        return parse(
+            ProjectResponse, expect(self.get(project_id, headers=headers), 200)
         )
 
     def delete(
@@ -235,9 +231,9 @@ class ProjectsApi:
     def get_head_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> ProjectHeadResponse:
-        return _parse(
+        return parse(
             ProjectHeadResponse,
-            _expect(self.get_head(project_id, headers=headers), 200),
+            expect(self.get_head(project_id, headers=headers), 200),
         )
 
     def submit_commands(
@@ -247,7 +243,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             self._path(f"/{project_id}/commands"),
@@ -262,9 +258,9 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> SubmitProjectCommandResponse:
-        return _parse(
+        return parse(
             SubmitProjectCommandResponse,
-            _expect(self.submit_commands(project_id, payload, headers=headers), 200),
+            expect(self.submit_commands(project_id, payload, headers=headers), 200),
         )
 
     # -- checkpoints ----------------------------------------------------------
@@ -276,7 +272,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             self._path(f"/{project_id}/checkpoints"),
@@ -291,9 +287,9 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> CheckpointProjectResponse:
-        return _parse(
+        return parse(
             CheckpointProjectResponse,
-            _expect(self.checkpoint(project_id, payload, headers=headers), 200),
+            expect(self.checkpoint(project_id, payload, headers=headers), 200),
         )
 
     def list_checkpoints(
@@ -306,9 +302,9 @@ class ProjectsApi:
     def list_checkpoints_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> ProjectCheckpointListResponse:
-        return _parse(
+        return parse(
             ProjectCheckpointListResponse,
-            _expect(self.list_checkpoints(project_id, headers=headers), 200),
+            expect(self.list_checkpoints(project_id, headers=headers), 200),
         )
 
     def get_checkpoint(
@@ -329,9 +325,9 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectCheckpointResponse:
-        return _parse(
+        return parse(
             ProjectCheckpointResponse,
-            _expect(self.get_checkpoint(project_id, revision, headers=headers), 200),
+            expect(self.get_checkpoint(project_id, revision, headers=headers), 200),
         )
 
     def restore_checkpoint(
@@ -342,7 +338,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             self._path(f"/{project_id}/checkpoints/{revision}/restore"),
@@ -358,9 +354,9 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> CheckpointProjectResponse:
-        return _parse(
+        return parse(
             CheckpointProjectResponse,
-            _expect(
+            expect(
                 self.restore_checkpoint(project_id, revision, payload, headers=headers),
                 200,
             ),
@@ -375,7 +371,7 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "PUT",
             self._path(f"/{project_id}/folder"),
@@ -390,9 +386,9 @@ class ProjectsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectOrganizationResponse:
-        return _parse(
+        return parse(
             ProjectOrganizationResponse,
-            _expect(self.assign_folder(project_id, payload, headers=headers), 200),
+            expect(self.assign_folder(project_id, payload, headers=headers), 200),
         )
 
     def archive(
@@ -403,9 +399,9 @@ class ProjectsApi:
     def archive_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> ProjectOrganizationResponse:
-        return _parse(
+        return parse(
             ProjectOrganizationResponse,
-            _expect(self.archive(project_id, headers=headers), 200),
+            expect(self.archive(project_id, headers=headers), 200),
         )
 
     def unarchive(
@@ -418,9 +414,9 @@ class ProjectsApi:
     def unarchive_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> ProjectOrganizationResponse:
-        return _parse(
+        return parse(
             ProjectOrganizationResponse,
-            _expect(self.unarchive(project_id, headers=headers), 200),
+            expect(self.unarchive(project_id, headers=headers), 200),
         )
 
     def star(
@@ -431,9 +427,9 @@ class ProjectsApi:
     def star_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> UserProjectStateResponse:
-        return _parse(
+        return parse(
             UserProjectStateResponse,
-            _expect(self.star(project_id, headers=headers), 200),
+            expect(self.star(project_id, headers=headers), 200),
         )
 
     def unstar(
@@ -444,9 +440,9 @@ class ProjectsApi:
     def unstar_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> UserProjectStateResponse:
-        return _parse(
+        return parse(
             UserProjectStateResponse,
-            _expect(self.unstar(project_id, headers=headers), 200),
+            expect(self.unstar(project_id, headers=headers), 200),
         )
 
     def record_open(
@@ -457,7 +453,7 @@ class ProjectsApi:
     def record_open_ok(
         self, project_id: UUID, *, headers: Mapping[str, str] | None = None
     ) -> UserProjectStateResponse:
-        return _parse(
+        return parse(
             UserProjectStateResponse,
-            _expect(self.record_open(project_id, headers=headers), 200),
+            expect(self.record_open(project_id, headers=headers), 200),
         )

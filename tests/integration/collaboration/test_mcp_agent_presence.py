@@ -23,7 +23,7 @@ from tests.integration.runs.support import (
     RoomHarness,
     room_harness,
 )
-from tests.testkit import with_setting_values
+from grafy_testkit.api.app import with_setting_values
 
 ACCEPT = "application/json, text/event-stream"
 EDIT_SCOPES = ("view_project", "edit_project")

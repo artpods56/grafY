@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Mapping
 from uuid import UUID
 
-from httpx import Response
+from httpx2 import Response
 from starlette.testclient import TestClient
 
 

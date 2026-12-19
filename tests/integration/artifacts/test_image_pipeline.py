@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 from grafy_core.artifact_contracts import IMAGE_REGIONS, RASTER_IMAGE
+from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.documents import RasterImage, raster_image_artifact
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.artifacts import ArtifactRefSequence
@@ -23,7 +24,7 @@ from grafy_core.runtime.persistence import (
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.image import IMAGES
 from grafy_plugin_image import IMAGES as IMAGE_OPERATORS
-from tests.support.scenarios.sequences import CollectNode
+from grafy_testkit.scenarios.sequences import CollectNode
 from PIL import Image
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000901")
@@ -191,8 +192,10 @@ def test_image_plugin_uses_builtin_raster_type() -> None:
     assert {spec.key for spec in registry.artifact_types} == {
         RASTER_IMAGE.key,
         IMAGE_REGIONS.key,
+        VIRTUAL_RASTER.key,
     }
     assert {artifact.spec.key for artifact in registry.artifacts} == {
         RASTER_IMAGE.key,
         IMAGE_REGIONS.key,
+        VIRTUAL_RASTER.key,
     }

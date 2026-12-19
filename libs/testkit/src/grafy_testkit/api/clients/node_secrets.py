@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Mapping
 from uuid import UUID
 
-from httpx import Response
+from httpx2 import Response
 from starlette.testclient import TestClient
 
 from grafy_api.v1.routes.node_secrets.models import (
@@ -11,7 +11,7 @@ from grafy_api.v1.routes.node_secrets.models import (
     NodeSecretStatusResponse,
     ProjectNodeSecretsResponse,
 )
-from tests.support.clients._http import _expect, _parse
+from ._http import expect, parse
 
 
 class NodeSecretsApi:
@@ -49,9 +49,9 @@ class NodeSecretsApi:
         graph_id: str | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ProjectNodeSecretsResponse:
-        return _parse(
+        return parse(
             ProjectNodeSecretsResponse,
-            _expect(
+            expect(
                 self.list_secrets(project_id, graph_id=graph_id, headers=headers), 200
             ),
         )
@@ -80,9 +80,9 @@ class NodeSecretsApi:
         name: str,
         payload: SharedCredentialBindingRequest,
     ) -> NodeSecretStatusResponse:
-        return _parse(
+        return parse(
             NodeSecretStatusResponse,
-            _expect(
+            expect(
                 self.set_shared_binding(project_id, graph_id, node_id, name, payload),
                 200,
             ),

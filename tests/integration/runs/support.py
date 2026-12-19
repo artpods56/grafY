@@ -27,7 +27,7 @@ instead, and what it answers is addressed by the fingerprint it was asked for.
 
 import asyncio
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -71,9 +71,14 @@ from grafy_core.kernel.implementation_identity import RegistryImplementationDige
 from grafy_core.kernel.scheduler import ComputationRequest
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 
-from tests.support.factories.identity import IdentitySeeder
-from tests.support.identity import ActorSwitcher
-from tests.testkit import client_with_overrides, create_db_url, db, with_setting_values
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.identity import ActorSwitcher
+from grafy_testkit.api.app import (
+    client_with_overrides,
+    create_db_url,
+    db,
+    with_setting_values,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 UV_LOCK = REPO_ROOT / "uv.lock"
@@ -558,8 +563,7 @@ def install_gated_run_service(
     """
 
     resources = get_resources(app)
-    identity = get_identity(app)
-    uow_factory = identity.identity_uow_factory
+    uow_factory = _sqlalchemy_uow_factory(app)
     runner = GatedRunner()
     registry = resources.workbench.plugin_registry
     resources.runs = RunService(
@@ -578,7 +582,7 @@ def install_gated_run_service(
         runners=GatedRunnerFactory(runner),
         events=ProjectRunEvents(
             hub=resources.project_room_hub,
-            uow_factory=_collaboration_uow_factory(app),
+            uow_factory=uow_factory,
         ),
         concurrency=concurrency,
         service_operators=registry.service_operators,
@@ -587,10 +591,17 @@ def install_gated_run_service(
     return runner
 
 
-def _collaboration_uow_factory(app: FastAPI):
-    """The identity unit of work, which also carries the collaboration repositories."""
+def _sqlalchemy_uow_factory(app: FastAPI) -> Callable[[], SqlAlchemyUnitOfWork]:
+    """The composition root's concrete UoW also carries the Run and room ports."""
 
-    return get_identity(app).identity_uow_factory
+    identity_uow_factory = get_identity(app).identity_uow_factory
+
+    def create() -> SqlAlchemyUnitOfWork:
+        uow = identity_uow_factory()
+        assert isinstance(uow, SqlAlchemyUnitOfWork)
+        return uow
+
+    return create
 
 
 def _actor_or_token(switcher: ActorSwitcher):

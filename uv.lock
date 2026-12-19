@@ -941,22 +941,38 @@ name = "grafy-testkit"
 version = "0.1.0"
 source = { editable = "libs/testkit" }
 dependencies = [
+    { name = "fastapi" },
+    { name = "grafy-api" },
     { name = "grafy-core" },
     { name = "grafy-persistence" },
+    { name = "grafy-plugin-image" },
+    { name = "grafy-plugin-table" },
+    { name = "grafy-workbench" },
     { name = "httpx2" },
+    { name = "pillow" },
+    { name = "polyfactory" },
     { name = "pydantic" },
     { name = "pytest" },
     { name = "sqlalchemy" },
+    { name = "starlette" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi" },
+    { name = "grafy-api", editable = "apps/api" },
     { name = "grafy-core", editable = "libs/core" },
     { name = "grafy-persistence", editable = "libs/persistence" },
+    { name = "grafy-plugin-image", editable = "plugins/image" },
+    { name = "grafy-plugin-table", editable = "plugins/table" },
+    { name = "grafy-workbench", editable = "libs/workbench" },
     { name = "httpx2" },
+    { name = "pillow" },
+    { name = "polyfactory" },
     { name = "pydantic" },
     { name = "pytest" },
     { name = "sqlalchemy" },
+    { name = "starlette" },
 ]
 
 [[package]]

@@ -10,6 +10,7 @@ from grafy_core.domain.identity import (
     Workspace,
     WorkspaceMembership,
     WorkspaceRole,
+    WorkspaceKind,
 )
 from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
 from grafy_persistence.database import create_database
@@ -17,7 +18,7 @@ from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 
 
-from tests.support.identity_constants import (
+from grafy_testkit.identity_constants import (
     TEST_COMMAND_HMAC_KEY as TEST_COMMAND_HMAC_KEY,
 )
 
@@ -60,7 +61,9 @@ class ActorSwitcher:
         self.user_id = user_id
 
 
-async def seed_default_packs(packs: WorkspacePackRepositoryPort, workspace: Workspace) -> None:
+async def seed_default_packs(
+    packs: WorkspacePackRepositoryPort, workspace: Workspace
+) -> None:
     for slug in ("essentials", "document_ocr"):
         await packs.enable(workspace.id, slug, enabled_at=workspace.created_at)
 
@@ -84,7 +87,7 @@ async def create_schema(database_url: str) -> None:
                 id=WORKSPACE_ID,
                 slug="team",
                 name="Team",
-                kind="shared",
+                kind=WorkspaceKind.SHARED,
             )
             await uow.identity.add_workspace(workspace)
             await seed_default_packs(uow.workspace_packs, workspace)

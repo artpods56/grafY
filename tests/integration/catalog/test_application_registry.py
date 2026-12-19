@@ -7,12 +7,12 @@ from pydantic import SecretStr
 from grafy_api.settings import Settings
 from grafy_api.v1.routes.auth.dependencies import browser_actor, workspace_actor
 from grafy_shared.config import AppConfig
-from tests.support.identity import (
+from grafy_testkit.identity import (
     browser_actor_override,
     create_schema,
     workspace_api_path,
 )
-from tests.testkit import client_with_overrides
+from grafy_testkit.api.app import client_with_overrides
 
 
 @pytest.mark.parametrize("environment", ["development", "production"])
@@ -34,7 +34,6 @@ def test_same_catalog_in_every_environment_without_releases(
             app=AppConfig(
                 _env_file=None,  # pyright: ignore[reportCallIssue]
                 environment=environment,
-                build_digest="a" * 64,
                 workspace=tmp_path / "workbench",
                 database_url=SecretStr(database_url),
             ),

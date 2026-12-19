@@ -26,14 +26,14 @@ from grafy_core.domain.identity import (
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-from tests.support.identity import (
+from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     ActorSwitcher,
     create_schema,
     workspace_api_path,
 )
-from tests.testkit import client_with_overrides
+from grafy_testkit.api.app import client_with_overrides
 
 VIEWER_ID = UUID(int=2)
 MEMBER = workspace_api_path(f"members/{VIEWER_ID}")

@@ -16,7 +16,7 @@ from grafy_core.domain.feedback import (
 from grafy_persistence.database import Database
 from grafy_persistence.schema import users, workspaces
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from tests.support.factories.identity import IdentitySeeder
+from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.persistence.database import WORKSPACE_ONE
 from grafy_testkit.persistence.database import database as _database_fixture
 

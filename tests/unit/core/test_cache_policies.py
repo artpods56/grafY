@@ -4,7 +4,7 @@ from grafy_workbench.text import TEXT
 from grafy_workbench.value import VALUE
 from grafy_core.plugins import NodeCachePolicy
 
-from tests.support.scenarios.arithmetic import ARITHMETIC_TEST_PLUGIN
+from grafy_testkit.scenarios.arithmetic import ARITHMETIC_TEST_PLUGIN
 
 
 def test_builtin_node_cache_policy_inventory_is_fail_closed() -> None:

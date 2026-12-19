@@ -25,7 +25,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pydantic import SecretStr
 
 from grafy_core.application.identity import IdentityService
@@ -51,9 +51,14 @@ from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 
-from tests.support.clients import GrafyApi
-from tests.support.factories.identity import IdentitySeeder
-from tests.testkit import client_with_overrides, create_db_url, db, with_setting_values
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.api.app import (
+    client_with_overrides,
+    create_db_url,
+    db,
+    with_setting_values,
+)
 
 MAIN = "main"
 # A personal access token that can see the Workspace and nothing of its Projects.

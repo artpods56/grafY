@@ -23,8 +23,13 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 from pydantic import SecretStr
 
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID, browser_actor_override
-from tests.testkit import app_with_overrides, create_db_url, db, seed_shared_workspace
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, browser_actor_override
+from grafy_testkit.api.app import (
+    app_with_overrides,
+    create_db_url,
+    db,
+    seed_shared_workspace,
+)
 
 PROVIDER_KEY = "test-provider-key"
 EDITOR = UUID(int=210)
@@ -159,9 +164,7 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
             )
             # An explicitly empty curated list is curation: the key offers no
             # models. Only removing the curation restores the live catalog.
-            result = client.patch(
-                path, json={"field_option_filters": {"model": []}}
-            )
+            result = client.patch(path, json={"field_option_filters": {"model": []}})
             assert result.status_code == 200
             assert result.json()["field_option_filters"] == {"model": []}
             async with uow_factory() as uow:

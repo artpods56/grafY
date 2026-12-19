@@ -45,14 +45,14 @@ from grafy_api.node_secrets import (
 from grafy_api.settings import Settings
 from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service
 
-from tests.support.clients import GrafyApi
-from tests.support.workbench import workbench_dependency_overrides
-from tests.support.identity import (
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.identity import (
     TEST_COMMAND_HMAC_KEY,
     TEST_USER_ID,
     browser_actor_override,
 )
-from tests.testkit import (
+from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,

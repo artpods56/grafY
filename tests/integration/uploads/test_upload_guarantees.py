@@ -6,10 +6,10 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse, urlsplit
 from uuid import uuid4
 
-import botocore.auth
 import pytest
 from grafy_api.upload_inspection import FileFormatMismatchError, inspect_upload_async
 from grafy_api.uploads import UploadService, UploadServiceConfig, UploadTooLargeError
@@ -22,7 +22,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 from grafy_storage.adapters.s3 import S3ObjectStore
 
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nstaged payload"
 BUCKET = "workbench-artifacts"
@@ -35,11 +35,11 @@ UPLOAD_EXTENSION_CLAIMS = build_extension_table(
 
 
 def _service(
-    tmp_path: Path, **kwargs
+    tmp_path: Path, **kwargs: Any
 ) -> tuple[UploadService, InMemoryUnitOfWork, LocalFileObjectStore]:
-    uow = kwargs.pop("unit_of_work", None) or InMemoryUnitOfWork()
+    uow: InMemoryUnitOfWork = kwargs.pop("unit_of_work", None) or InMemoryUnitOfWork()
     storage = LocalFileObjectStore(tmp_path / "objects")
-    max_upload_bytes = kwargs.pop("max_upload_bytes", 1024 * 1024)
+    max_upload_bytes: int = kwargs.pop("max_upload_bytes", 1024 * 1024)
     service = UploadService.from_config(
         UploadServiceConfig(max_upload_bytes=max_upload_bytes),
         storage=storage,
@@ -184,6 +184,7 @@ async def test_cleanup_keeps_tracking_when_storage_delete_fails(tmp_path: Path) 
     async def boom(bucket: str, path: str) -> None:
         raise OSError("simulated delete failure")
 
+    original_delete = storage.delete
     storage.delete = boom  # type: ignore[method-assign]
     assert await service.cleanup_abandoned(older_than=timedelta(0)) == 0
     async with uow as entered:
@@ -192,9 +193,7 @@ async def test_cleanup_keeps_tracking_when_storage_delete_fails(tmp_path: Path) 
     assert row.status is UploadStatus.EXPIRED
 
     async def ok_delete(bucket: str, path: str) -> None:
-        file_path = storage._path_for(bucket, path)
-        if file_path.exists():
-            file_path.unlink()
+        await original_delete(bucket, path)
 
     storage.delete = ok_delete  # type: ignore[method-assign]
     assert await service.cleanup_abandoned(older_than=timedelta(0)) == 1
@@ -253,7 +252,9 @@ def test_conditional_presign_includes_if_none_match_in_signed_headers() -> None:
         secret_access_key="minioadmin",
         force_path_style=True,
     )
-    url = store._sign_conditional_put("artifacts", "objects/one.bin", 60)
+    url = store._sign_conditional_put(  # pyright: ignore[reportPrivateUsage]
+        "artifacts", "objects/one.bin", 60
+    )
     query = parse_qs(urlparse(url).query)
     assert urlparse(url).hostname == "uploads.example.test"
     signed_headers = query["X-Amz-SignedHeaders"][0]
@@ -267,7 +268,7 @@ def test_conditional_presign_signs_origin_and_prefixes_proxy_path(
     """The proxy strips `/storage`, so the signature must not cover it."""
 
     frozen = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
-    monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda: frozen)
+    monkeypatch.setattr("botocore.auth.get_current_datetime", lambda: frozen)
 
     def sign(signing_endpoint_url: str) -> str:
         store = S3ObjectStore(
@@ -278,7 +279,9 @@ def test_conditional_presign_signs_origin_and_prefixes_proxy_path(
             secret_access_key="minioadmin",
             force_path_style=True,
         )
-        return store._sign_conditional_put("artifacts", "objects/one.bin", 60)
+        return store._sign_conditional_put(  # pyright: ignore[reportPrivateUsage]
+            "artifacts", "objects/one.bin", 60
+        )
 
     prefixed = urlsplit(sign(f"https://grafy.example.test{signing_path}"))
     origin = urlsplit(sign("https://grafy.example.test"))

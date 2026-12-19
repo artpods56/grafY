@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Mapping, TypeVar
 
-from httpx import Response
+from httpx2 import Response
 from pydantic import BaseModel
 from starlette.testclient import TestClient
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
-def _request(
+def request(
     client: TestClient,
     method: str,
     url: str,
@@ -25,7 +25,7 @@ def _request(
     return client.request(method, url, json=body, headers=headers)
 
 
-def _expect(response: Response, status_code: int) -> Response:
+def expect(response: Response, status_code: int) -> Response:
     """Assert the happy-path status, echoing the body on mismatch."""
 
     if response.status_code != status_code:
@@ -35,9 +35,9 @@ def _expect(response: Response, status_code: int) -> Response:
     return response
 
 
-def _parse(model_type: type[ModelT], response: Response) -> ModelT:
+def parse(model_type: type[ModelT], response: Response) -> ModelT:
     return model_type.model_validate(response.json())
 
 
-def _parse_list(model_type: type[ModelT], response: Response) -> list[ModelT]:
+def parse_list(model_type: type[ModelT], response: Response) -> list[ModelT]:
     return [model_type.model_validate(item) for item in response.json()]

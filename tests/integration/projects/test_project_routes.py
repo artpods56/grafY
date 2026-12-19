@@ -28,8 +28,8 @@ from grafy_api.project_contracts import (
     SubmitProjectCommandRequest,
 )
 
-from tests.support.clients import GrafyApi
-from tests.support.identity import WORKSPACE_ID
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.identity import WORKSPACE_ID
 
 
 def _node(node_id: str) -> GraphNode:

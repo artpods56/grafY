@@ -20,7 +20,7 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, KeysConfig
 from pydantic import SecretStr
 
-from tests.support.factories.identity import IdentitySeeder
+from grafy_testkit.factories.identity import IdentitySeeder
 
 pytestmark = pytest.mark.single_api_owner
 

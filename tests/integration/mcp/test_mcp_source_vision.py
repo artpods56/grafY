@@ -5,7 +5,7 @@ token, served through the real API, storage and REST routes. The pictures a tool
 returns are base64-decoded off the wire and compared pixel for pixel with the image
 that was uploaded. Rasters and PDFs are rendered by the real services. The tiler
 needs rasterio and its own Python, so a TIFF's windows come from
-``tests.support.pixel_tiler``, which serves real pixels in the tiler's shapes.
+``grafy_testkit.api.pixel_tiler``, which serves real pixels in the tiler's shapes.
 """
 
 import base64
@@ -20,7 +20,7 @@ from PIL import Image, ImageChops
 from grafy_api.app_state import get_resources
 from grafy_api.auth import CSRF_COOKIE, SESSION_COOKIE
 from tests.integration.mcp.support import Stage, stage_for
-from tests.support.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
+from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
 
 SOURCE_TOOLS = {"get_source_info", "view_source_image", "view_source_region"}
 

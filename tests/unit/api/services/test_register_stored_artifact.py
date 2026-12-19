@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from io import BytesIO
@@ -9,7 +10,8 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_core.domain.identity import Workspace
+from grafy_core.domain.identity import Workspace, WorkspaceKind
+from pydantic import SecretStr
 from grafy_core.file_contracts import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_persistence.database import create_database
@@ -21,13 +23,12 @@ from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.library.service import LibraryService
 from grafy_api.register_stored_artifact import (
     RegisterStoredArtifactError,
-    _build_parser,
-    _run_cli,
+    main,
     register_stored_artifact,
 )
 from grafy_api.settings import Settings
 from grafy_api.upload_inspection import FileFormatMismatchError
-from tests.support.identity import WORKSPACE_ID, create_schema
+from grafy_testkit.identity import WORKSPACE_ID, create_schema
 
 BUCKET = "workbench-artifacts"
 BIGTIFF_LE_BYTES = b"II+\x00" + b"\x08\x00\x00\x00" + b"\x00" * 64
@@ -160,7 +161,7 @@ async def test_register_by_uuid_with_custom_library_name_and_workspace_slug_look
                     id=ihpan_id,
                     slug="ihpan",
                     name="IH PAN",
-                    kind="shared",
+                    kind=WorkspaceKind.SHARED,
                 )
             )
             await uow.commit()
@@ -388,6 +389,7 @@ async def test_register_rejects_duplicate_and_validation_errors(
 async def test_cli_registers_stored_artifact_and_emits_json(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database_url = await _prepare_db(tmp_path)
     workspace_dir = tmp_path / "workspace"
@@ -399,14 +401,18 @@ async def test_cli_registers_stored_artifact_and_emits_json(
     settings = Settings(
         app=AppConfig(
             workspace=workspace_dir,
-            database_url=database_url,
+            database_url=SecretStr(database_url),
         ),
         storage=StorageConfig(
             storage_backend="local",
             storage_bucket=BUCKET,
         ),
     )
-    args = _build_parser().parse_args(
+    monkeypatch.setattr(
+        "grafy_api.register_stored_artifact.get_settings", lambda: settings
+    )
+    exit_code = await asyncio.to_thread(
+        main,
         [
             "--workspace",
             "team",
@@ -416,10 +422,9 @@ async def test_cli_registers_stored_artifact_and_emits_json(
             "cli-map.tif",
             "--expected-sha256",
             expected_sha256,
-        ]
+        ],
     )
 
-    exit_code = await _run_cli(args, settings=settings)
     assert exit_code == 0
     payload = json.loads(capsys.readouterr().out)
     assert UUID(payload["artifact_id"])

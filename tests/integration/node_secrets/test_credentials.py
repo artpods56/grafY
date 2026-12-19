@@ -46,8 +46,8 @@ from tests.integration.node_secrets.test_node_secrets import (
     _secret_project,  # pyright: ignore[reportPrivateUsage]
     _secret_registry,  # pyright: ignore[reportPrivateUsage]
 )
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID, ActorSwitcher
-from tests.testkit import (
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, ActorSwitcher
+from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,
@@ -321,11 +321,7 @@ async def test_workspace_resolution_rotation_and_actor_independence(
                 )
             ).get_secret_value() == VALUE
             assert (
-                (
-                    await secrets.status(
-                        WORKSPACE_ID, project_id, MAIN_GRAPH_ID
-                    )
-                )
+                (await secrets.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID))
                 .secrets[0]
                 .configured
             )

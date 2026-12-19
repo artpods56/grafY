@@ -4,8 +4,13 @@ from fastapi.routing import APIRoute
 from grafy_api.settings import Settings
 from pydantic import SecretStr
 
-from tests.testkit import app_with_overrides, client_with_overrides, create_db_url, db
-from tests.testkit import with_setting_values
+from grafy_testkit.api.app import (
+    app_with_overrides,
+    client_with_overrides,
+    create_db_url,
+    db,
+)
+from grafy_testkit.api.app import with_setting_values
 
 
 def test_public_routes_are_registered_once(settings: Settings) -> None:

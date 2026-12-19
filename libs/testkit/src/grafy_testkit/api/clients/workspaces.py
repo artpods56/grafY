@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Mapping
 from uuid import UUID
 
-from httpx import Response
+from httpx2 import Response
 from starlette.testclient import TestClient
 
 from grafy_api.v1.routes.workspaces.models import (
@@ -12,12 +12,12 @@ from grafy_api.v1.routes.workspaces.models import (
     WorkspaceCreateRequest,
     WorkspaceInvitationCreateRequest,
 )
-from tests.support.clients._http import _expect, _parse, _request
-from tests.support.clients.artifacts import ArtifactsApi
-from tests.support.clients.catalog import CatalogApi
-from tests.support.clients.node_secrets import NodeSecretsApi
-from tests.support.clients.projects import ProjectFoldersApi, ProjectsApi
-from tests.support.clients.uploads import UploadsApi
+from ._http import expect, parse, request
+from .artifacts import ArtifactsApi
+from .catalog import CatalogApi
+from .node_secrets import NodeSecretsApi
+from .projects import ProjectFoldersApi, ProjectsApi
+from .uploads import UploadsApi
 
 
 class WorkspaceApi:
@@ -68,7 +68,7 @@ class WorkspaceApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             f"/v1/workspaces/{self._workspace_id}/invitations",
@@ -97,7 +97,7 @@ class WorkspaceApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             f"/v1/workspaces/{self._workspace_id}/personal-access-tokens",
@@ -113,9 +113,9 @@ class WorkspaceApi:
     ) -> PersonalAccessTokenCreatedResponse:
         """Create a PAT; the raw token is readable once via ``.token``."""
 
-        return _parse(
+        return parse(
             PersonalAccessTokenCreatedResponse,
-            _expect(self.create_token(payload, headers=headers), 201),
+            expect(self.create_token(payload, headers=headers), 201),
         )
 
     def revoke_token(
@@ -144,7 +144,7 @@ class WorkspacesApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             "/v1/workspaces",

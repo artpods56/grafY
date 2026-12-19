@@ -16,9 +16,14 @@ from grafy_core.domain.identity import User, WorkspaceRole
 from grafy_core.ports.feedback import FeedbackIssueScreenshot
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from tests.support.clients import GrafyApi
-from tests.support.factories.identity import IdentitySeeder
-from tests.testkit import client_with_overrides, create_db_url, db, with_setting_values
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.api.app import (
+    client_with_overrides,
+    create_db_url,
+    db,
+    with_setting_values,
+)
 
 OPERATOR_EMAIL = "ops@example.test"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32

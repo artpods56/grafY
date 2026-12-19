@@ -7,14 +7,14 @@ from grafy_api.v1.routes.uploads.models import (
     ImageUploadItemResponse,
     StorageUploadTargetResponse,
 )
-from httpx import Response
+from httpx2 import Response
 from pydantic import TypeAdapter
 from starlette.testclient import TestClient
 
-from tests.support.clients._http import _expect, _parse
+from ._http import expect, parse
 
 UploadTargetResponse: TypeAlias = ApiUploadTargetResponse | StorageUploadTargetResponse
-_TARGET_ADAPTER = TypeAdapter(UploadTargetResponse)
+_TARGET_ADAPTER: TypeAdapter[UploadTargetResponse] = TypeAdapter(UploadTargetResponse)
 
 
 class UploadsApi:
@@ -55,7 +55,7 @@ class UploadsApi:
         headers: Mapping[str, str] | None = None,
     ) -> UploadTargetResponse:
         return _TARGET_ADAPTER.validate_python(
-            _expect(
+            expect(
                 self.create(
                     filename,
                     byte_size,
@@ -102,9 +102,9 @@ class UploadsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> ImageUploadItemResponse:
-        return _parse(
+        return parse(
             ImageUploadItemResponse,
-            _expect(self.complete(upload_id, headers=headers), 200),
+            expect(self.complete(upload_id, headers=headers), 200),
         )
 
     def upload(
@@ -143,9 +143,9 @@ class UploadsApi:
         content_type: str | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ImageUploadItemResponse:
-        return _parse(
+        return parse(
             ImageUploadItemResponse,
-            _expect(
+            expect(
                 self.upload(filename, data, content_type=content_type, headers=headers),
                 200,
             ),

@@ -13,7 +13,7 @@ from grafy_core.domain import (
 )
 from grafy_core.ports import IdentityUnitOfWorkPort
 
-from tests.support.identity import seed_default_packs
+from grafy_testkit.identity import seed_default_packs
 
 
 class UserFactory(DataclassFactory[User]):

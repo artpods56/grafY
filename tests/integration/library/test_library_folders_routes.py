@@ -8,6 +8,9 @@ reading the tree asks a smaller permission than changing it.
 
 from uuid import UUID, uuid4
 
+from typing import Any
+from httpx2 import Response
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from grafy_api.v1.routes.auth.dependencies import workspace_actor
@@ -16,8 +19,8 @@ from grafy_core.domain.identity import (
     WorkspaceCapability,
     WorkspacePatPrincipal,
 )
-from tests.support.clients import GrafyApi
-from tests.support.identity import TEST_USER_ID, WORKSPACE_ID
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID
 
 CSV_BYTES = b"station,salinity\nA,34.2\n"
 
@@ -38,7 +41,7 @@ def _create_folder(
     client: TestClient,
     name: str,
     parent_id: UUID | None = None,
-) -> dict:
+) -> dict[str, Any]:
     response = client.post(
         _folders_path(),
         json={"name": name, "parent_id": None if parent_id is None else str(parent_id)},
@@ -76,7 +79,7 @@ def _library_artifact(client: TestClient, filename: str) -> UUID:
     return uploaded.artifact_id
 
 
-def _library_items(client: TestClient) -> list[dict]:
+def _library_items(client: TestClient) -> list[dict[str, Any]]:
     response = client.get(_library_path("/artifacts"))
     assert response.status_code == 200, response.text
     return response.json()["items"]
@@ -86,7 +89,7 @@ def _move_artifacts(
     client: TestClient,
     artifact_ids: list[UUID],
     folder_id: str | UUID | None,
-) -> object:
+) -> Response:
     return client.put(
         _placements_path(),
         json={
@@ -485,6 +488,7 @@ def _acting_with_only(
         capabilities=frozenset(capabilities),
         token_id=uuid4(),
     )
+    assert isinstance(client.app, FastAPI)
     client.app.dependency_overrides[workspace_actor] = lambda: principal
 
 

@@ -66,12 +66,12 @@ from tests.integration.node_secrets.test_node_secrets import (
     secret_service,
 )
 from tests.integration.runs.support import Room, install_gated_run_service
-from tests.support.clients import GrafyApi
-from tests.support.clients.node_secrets import NodeSecretsApi
-from tests.support.clients.projects import ProjectsApi
-from tests.support.identity import WORKSPACE_ID, browser_actor_override
-from tests.support.workbench import workbench_dependency_overrides
-from tests.testkit import (
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.clients.node_secrets import NodeSecretsApi
+from grafy_testkit.api.clients.projects import ProjectsApi
+from grafy_testkit.identity import WORKSPACE_ID, browser_actor_override
+from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.api.app import (
     AppDependency,
     DependencyOverride,
     client_with_overrides,

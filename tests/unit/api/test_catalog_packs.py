@@ -23,15 +23,15 @@ from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, CatalogConfig
 from grafy_shared.config.catalog import CatalogOverrides
-from tests.support.factories.identity import IdentitySeeder
-from tests.support.identity import (
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     browser_actor_override,
     create_schema,
     workspace_api_path,
 )
-from tests.testkit import client_with_overrides
+from grafy_testkit.api.app import client_with_overrides
 
 
 @pytest.mark.parametrize(

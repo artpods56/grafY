@@ -61,7 +61,7 @@ from grafy_api.v1.routes.auth.dependencies import (
 )
 from grafy_storage import LocalFileObjectStore
 
-from tests.support.clients import GrafyApi
+from grafy_testkit.api.clients import GrafyApi
 
 
 FEATURE_KEY = ArtifactTypeKey("geo.feature_collection", 1)

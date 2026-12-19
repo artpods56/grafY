@@ -19,7 +19,7 @@ from grafy_persistence.adapters.repositories.feedback import SqlFeedbackReposito
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_storage.adapters.local import LocalFileObjectStore
-from tests.support.factories.identity import IdentitySeeder
+from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.persistence.database import database as _database_fixture
 
 database = _database_fixture

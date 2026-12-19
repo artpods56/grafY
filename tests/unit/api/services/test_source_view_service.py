@@ -30,7 +30,7 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from tests.support.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
+from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
 
 WS = UUID(int=1)
 OTHER_WS = UUID(int=2)

@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 import grafy_api.main as main_module
 from grafy_api.settings import Settings, get_settings
 from grafy_persistence.database import Database
-from tests.testkit import client_with_overrides, create_db_url, db
-from tests.testkit import with_setting_values
+from grafy_testkit.api.app import client_with_overrides, create_db_url, db
+from grafy_testkit.api.app import with_setting_values
 
 
 class _SwitchableReadinessEngine:
@@ -39,13 +39,13 @@ async def test_readiness_reports_database_failure_without_breaking_liveness(
             engine=cast(AsyncEngine, readiness_engine),
             sessions=database.sessions,
         )
+
         # create_app builds the database inside its own closure, so the only
         # way to install the switchable engine is the module-level factory.
-        monkeypatch.setattr(
-            main_module,
-            "create_database",
-            lambda _database_url: readiness_database,
-        )
+        def build_database(_database_url: str) -> Database:
+            return readiness_database
+
+        monkeypatch.setattr(main_module, "create_database", build_database)
         app_settings = with_setting_values(
             settings, database_url=SecretStr(database_url)
         )

@@ -11,10 +11,18 @@ from uuid import UUID
 
 import pytest
 from grafy_core.artifact_contracts import RASTER_IMAGE, TEXT_VALUE
+from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.artifacts import (
     ArtifactObject,
 )
-from grafy_core.documents import FILE_ARTIFACTS
+from grafy_core.documents import (
+    FILE_ARTIFACTS,
+    CsvFile,
+    GeoJsonFile,
+    JsonFile,
+    TiffFile,
+    XlsxFile,
+)
 from grafy_core.eval_contracts import EVAL_ITEM_RESULT
 from grafy_core.file_contracts import (
     BMP_FILE,
@@ -57,7 +65,7 @@ from grafy_plugin_table.nodes import (
 )
 from openpyxl import Workbook
 
-from tests.support.file_artifacts import seed_file_artifact
+from grafy_testkit.file_artifacts import seed_file_artifact
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000930")
 
@@ -146,6 +154,8 @@ async def test_table_import_dispatches_on_the_declared_format_not_the_filename(
     node = ImportTableNode()
     csv_document = await file_values(storage, uow).resolve(csv_ref, TEST_WORKSPACE_ID)
     xlsx_document = await file_values(storage, uow).resolve(xlsx_ref, TEST_WORKSPACE_ID)
+    assert isinstance(csv_document, CsvFile)
+    assert isinstance(xlsx_document, XlsxFile)
 
     csv_output = await node.run(
         node_context(),
@@ -189,6 +199,7 @@ async def test_table_import_applies_delimiter_header_and_empty_row_parameters(
     )
     node = ImportTableNode()
     document = await file_values(storage, uow).resolve(ref, TEST_WORKSPACE_ID)
+    assert isinstance(document, CsvFile)
 
     default_output = await node.run(
         node_context(),
@@ -251,6 +262,8 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
     broken_document = await file_values(storage, uow).resolve(
         broken_ref, TEST_WORKSPACE_ID
     )
+    assert isinstance(document, XlsxFile)
+    assert isinstance(broken_document, XlsxFile)
 
     active = await node.run(
         node_context(),
@@ -307,6 +320,8 @@ async def test_geojson_parse_accepts_both_declared_container_types(
         geojson_ref, TEST_WORKSPACE_ID
     )
     json_document = await file_values(storage, uow).resolve(json_ref, TEST_WORKSPACE_ID)
+    assert isinstance(geojson_document, GeoJsonFile)
+    assert isinstance(json_document, JsonFile)
 
     geojson = await node.run(
         node_context(),
@@ -354,6 +369,8 @@ async def test_geojson_parse_validates_the_document_shape_at_run_time(
     projected_document = await file_values(storage, uow).resolve(
         projected_ref, TEST_WORKSPACE_ID
     )
+    assert isinstance(array_document, JsonFile)
+    assert isinstance(projected_document, GeoJsonFile)
 
     with pytest.raises(GeoJsonParseError, match="not a valid GeoJSON"):
         _ = await node.run(
@@ -387,6 +404,7 @@ async def test_a_tiff_map_source_is_read_from_the_object_it_already_used(
     values = file_values(storage, uow)
 
     resolved = await values.resolve(original, TEST_WORKSPACE_ID)
+    assert isinstance(resolved, TiffFile)
 
     assert resolved.filename == "scan.tif"
     assert await resolved.read(max_bytes=64) == b"II*\x00geotiff-bytes"
@@ -452,7 +470,7 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
     raster_layer = registry.node_registration("gis.map.raster_layer", 1)
     raster_source = raster_layer.node_class.input_contract.ports["raster"]
     assert raster_source.accepts == TIFF_FILE.key
-    assert raster_source.also_accepts == ()
+    assert raster_source.also_accepts == (VIRTUAL_RASTER.key,)
     assert raster_source.shape.value == "one"
     assert (
         raster_layer.node_class.output_contract.ports["layer"].produces
@@ -462,6 +480,7 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
 
     assert {spec.key for spec in IMAGES.artifact_type_dependencies} == {
         RASTER_IMAGE.key,
+        VIRTUAL_RASTER.key,
         PNG_FILE.key,
         JPEG_FILE.key,
         WEBP_FILE.key,
@@ -474,6 +493,7 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
         XLSX_FILE.key,
     }
     assert {spec.key for spec in GIS.artifact_type_dependencies} == {
+        VIRTUAL_RASTER.key,
         TABLE_DATA.key,
         TEXT_VALUE.key,
         EVAL_ITEM_RESULT.key,

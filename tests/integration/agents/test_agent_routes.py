@@ -29,7 +29,7 @@ file is on an event or a room frame — never on a clock.
 import asyncio
 import base64
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -39,7 +39,7 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from pydantic import SecretStr
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -75,9 +75,14 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 
 from tests.integration.runs.support import Room
-from tests.support.clients import GrafyApi
-from tests.support.factories.identity import IdentitySeeder
-from tests.testkit import client_with_overrides, create_db_url, db, with_setting_values
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.api.app import (
+    client_with_overrides,
+    create_db_url,
+    db,
+    with_setting_values,
+)
 
 MAIN = MAIN_GRAPH_ID
 NOTES = "notes"
@@ -120,7 +125,9 @@ class Script:
         self.handed_back.set()
 
     def model(self) -> FunctionModel:
-        async def stream(messages: list[ModelMessage], _info: AgentInfo) -> Any:
+        async def stream(
+            messages: list[ModelMessage], _info: AgentInfo
+        ) -> AsyncIterator[str]:
             self.calls += 1
             self.messages.append(list(messages))
             self.started.set()

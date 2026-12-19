@@ -17,8 +17,8 @@ from grafy_api.v1.routes.library.dependencies import (
 )
 from grafy_api.v1.routes.uploads.dependencies import upload_config, upload_service
 
-from tests.support.identity import browser_actor_override
-from tests.testkit import AppDependency, DependencyOverride
+from grafy_testkit.identity import browser_actor_override
+from grafy_testkit.api.app import AppDependency, DependencyOverride
 
 
 def workbench_dependency_overrides(

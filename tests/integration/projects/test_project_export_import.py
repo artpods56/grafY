@@ -53,10 +53,15 @@ from grafy_api.v1.routes.workspaces.models import (
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 
-from tests.support.clients import GrafyApi
-from tests.support.factories.identity import IdentitySeeder
-from tests.support.identity import WORKSPACE_ID
-from tests.testkit import client_with_overrides, create_db_url, db, with_setting_values
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.identity import WORKSPACE_ID
+from grafy_testkit.api.app import (
+    client_with_overrides,
+    create_db_url,
+    db,
+    with_setting_values,
+)
 
 
 def _text_node(node_id: str, text: str = "hello") -> GraphNode:
@@ -444,7 +449,9 @@ def test_export_and_import_enforce_tenancy_and_pat_capabilities(
         workspace=tmp_path / "runtime",
     )
 
-    async def seed() -> tuple[Workspace, Workspace, object]:
+    from grafy_api.auth.sessions import IssuedSession
+
+    async def seed() -> tuple[Workspace, Workspace, IssuedSession]:
         async with db(database_url) as database:
             seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
             owner = await seeder.user(email="owner@example.test", display_name="Owner")

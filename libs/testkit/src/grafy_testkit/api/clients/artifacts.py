@@ -3,11 +3,11 @@ from __future__ import annotations
 from typing import Mapping
 from uuid import UUID
 
-from httpx import Response
+from httpx2 import Response
 from starlette.testclient import TestClient
 
 from grafy_api.artifacts.models import GeoFeatureQueryRequest
-from tests.support.clients._http import _request
+from ._http import request
 
 
 class ArtifactsApi:
@@ -41,7 +41,7 @@ class ArtifactsApi:
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        return _request(
+        return request(
             self._client,
             "POST",
             f"/v1/workspaces/{self._workspace_id}/artifacts/{artifact_id}/geo/query",

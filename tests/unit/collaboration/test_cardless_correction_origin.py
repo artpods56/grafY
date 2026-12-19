@@ -40,11 +40,11 @@ from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 
-from tests.support.clients import GrafyApi
-from tests.support.identity import WORKSPACE_ID, create_schema
-from tests.support.system_plugins import build_selected_system_plugin_deployment
-from tests.support.workbench import workbench_dependency_overrides
-from tests.testkit import client_with_overrides
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.identity import WORKSPACE_ID, create_schema
+from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
+from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.api.app import client_with_overrides
 
 TEXT = ArtifactTypeKey("scalar.text", 1)
 
@@ -152,6 +152,9 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     assert graph.document.origins == (origin,)
 
     # Re-deriving again, directly, raises nothing and keeps the instance readable.
+    from fastapi import FastAPI
+
+    assert isinstance(client.app, FastAPI)
     runs = get_resources(client.app).runs
     assert client.portal is not None
     client.portal.call(
