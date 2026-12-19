@@ -35,7 +35,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import SecretStr
 
-from grafy_api.credential_keys import (
+from grafy_api.shared.credential_keys import (
     MAX_SEALED_CREDENTIAL_BYTES,
     CredentialKeyConfigurationError,
     resolve_credential_encryption_key,

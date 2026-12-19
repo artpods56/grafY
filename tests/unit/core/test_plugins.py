@@ -269,7 +269,7 @@ def test_node_decorator_records_an_index_sensitive_operator() -> None:
 def test_operators_that_read_their_item_index_are_index_sensitive() -> None:
     """An evaluation writes the item's index into its result (ADR 0027)."""
 
-    from grafy_api.services.families import build_application_registry
+    from grafy_api.bootstrap.families import build_application_registry
 
     registry = build_application_registry()
     indexed = {

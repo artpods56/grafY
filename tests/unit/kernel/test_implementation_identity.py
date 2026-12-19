@@ -541,7 +541,7 @@ def test_real_locked_versions_are_scoped_to_the_family() -> None:
 
 
 def test_real_registry_digests_across_families() -> None:
-    from grafy_api.services.families import build_application_registry
+    from grafy_api.bootstrap.families import build_application_registry
 
     registry = build_application_registry()
     digests = RegistryImplementationDigests.from_registry(registry, uv_lock=UV_LOCK)

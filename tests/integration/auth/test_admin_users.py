@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from grafy_api.auth import AuthService, IssuedSession
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import User
 from grafy_persistence.database import Database

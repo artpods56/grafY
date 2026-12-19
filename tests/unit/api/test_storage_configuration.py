@@ -7,7 +7,7 @@ from pydantic import SecretStr
 
 from grafy_shared.config import StorageConfig
 
-from grafy_api.storage import configured_file_storage
+from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_storage import LocalFileObjectStore, S3ObjectStore
 
@@ -44,7 +44,9 @@ def test_configured_s3_storage_preserves_credential_normalization(blank: bool) -
         s3_secret_access_key=SecretStr("" if blank else " secret "),
         s3_force_path_style=True,
     )
-    with patch("grafy_api.storage.S3ObjectStore", wraps=S3ObjectStore) as constructor:
+    with patch(
+        "grafy_api.bootstrap.storage.S3ObjectStore", wraps=S3ObjectStore
+    ) as constructor:
         assert isinstance(configured_file_storage(cfg, Path("/unused")), S3ObjectStore)
     constructor.assert_called_once_with(
         endpoint_url=None if blank else "http://minio:9000",
@@ -59,7 +61,7 @@ def test_configured_s3_storage_preserves_credential_normalization(blank: bool) -
 def test_local_storage_never_reads_s3_credentials() -> None:
     # The adapter is chosen from StorageConfig alone; AppConfig.workspace is the only
     # value borrowed from another section.
-    with patch("grafy_api.storage.S3ObjectStore") as constructor:
+    with patch("grafy_api.bootstrap.storage.S3ObjectStore") as constructor:
         storage = configured_file_storage(
             StorageConfig(storage_backend="local"), Path("/workbench")
         )

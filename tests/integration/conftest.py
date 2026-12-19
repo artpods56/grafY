@@ -13,10 +13,10 @@ from pydantic import SecretStr
 
 from grafy_shared.config import AppConfig
 
-from grafy_api.services.composition import (
+from grafy_api.bootstrap.workbench import (
     build_workbench_components,
 )
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 
 from grafy_testkit.identity import create_schema
 from grafy_testkit.api.system_plugins import (

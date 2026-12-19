@@ -282,8 +282,6 @@ def test_configuration_does_not_build_the_runtime_it_configures() -> None:
 
     api_source_root = REPO_ROOT / "apps/api/src"
     path = api_source_root / "grafy_api/shared/settings.py"
-    if not path.exists():
-        path = api_source_root / "grafy_api/settings.py"
     package = ".".join(path.parent.relative_to(api_source_root).parts)
     offenders = [
         module
@@ -478,7 +476,7 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
         ) and not _under(
             source,
             "grafy_api.health",
-            "grafy_api.services.application",
+            "grafy_api.bootstrap.application",
             "grafy_api.http_errors",
             "grafy_api.shared",
             "grafy_api.bootstrap",

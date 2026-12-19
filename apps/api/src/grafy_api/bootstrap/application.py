@@ -34,7 +34,7 @@ from grafy_api.agents.keys import AgentKeyService
 from grafy_api.agents.models import AgentModelResolver
 from grafy_api.agents.project_tools import ProjectContextReader, build_toolbox_factory
 from grafy_api.agents.turns import AgentService
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.credentials import CredentialService
 from grafy_api.feedback import FeedbackService
 from grafy_api.feedback_github import GitHubFeedbackIssueTracker
@@ -49,10 +49,10 @@ from grafy_api.runs.service import RunService
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import PersistentResultStore, RepositoryProjectDocuments
 from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
-from grafy_api.services.composition import ComputationLimits, build_workbench_components
-from grafy_api.settings import Settings
-from grafy_api.single_owner import ApiOwnerLease
-from grafy_api.storage import configured_file_storage
+from grafy_api.bootstrap.workbench import ComputationLimits, build_workbench_components
+from grafy_api.shared.settings import Settings
+from grafy_api.bootstrap.single_owner import ApiOwnerLease
+from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_api.uploads import UploadServiceConfig
 
 logger = logging.getLogger(__name__)

@@ -48,7 +48,7 @@ from grafy_api.realtime.protocol import (
     RoomReadyMessage,
 )
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_persistence.adapters.repositories.projects import SqlCollaborationRepository
 from grafy_core.application.collaboration import CheckpointOutcome, CollaborationService
 from grafy_core.domain.collaboration import (

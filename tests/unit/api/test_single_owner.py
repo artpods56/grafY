@@ -8,8 +8,8 @@ from asgi_lifespan import LifespanManager
 from grafy_api.app_state import get_resources
 from grafy_api.main import create_app
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.settings import Settings
-from grafy_api.single_owner import ApiOwnerLease, assert_single_http_worker
+from grafy_api.shared.settings import Settings
+from grafy_api.bootstrap.single_owner import ApiOwnerLease, assert_single_http_worker
 from grafy_api.artifacts.wms import WmsTileClient
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.domain.identity import ActorContext, WorkspaceRole

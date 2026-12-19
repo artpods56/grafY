@@ -46,7 +46,7 @@ from grafy_core.ports.node_secrets import (
 )
 from pydantic import SecretStr
 
-from grafy_api.credential_keys import (
+from grafy_api.shared.credential_keys import (
     MAX_SEALED_CREDENTIAL_BYTES,
     CredentialKeyConfigurationError,
     resolve_credential_encryption_key,
@@ -193,9 +193,7 @@ class CredentialService:
         for name in self.curatable_fields(record.provider_kind):
             values = stored.get(name)
             if isinstance(values, list):
-                filters[name] = [
-                    value for value in values if isinstance(value, str)
-                ]
+                filters[name] = [value for value in values if isinstance(value, str)]
         return filters
 
     def _normalize_filters(

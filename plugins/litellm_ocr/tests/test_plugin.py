@@ -3,7 +3,7 @@ from typing import Never
 import httpx
 import pytest
 from grafy_api.credentials import CredentialService
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector
 from grafy_plugin_litellm_ocr import LITELLM_OCR
 from pydantic import SecretStr

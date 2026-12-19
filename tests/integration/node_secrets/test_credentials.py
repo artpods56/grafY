@@ -8,11 +8,11 @@ from uuid import UUID
 import httpx
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from grafy_api.credential_keys import resolve_credential_encryption_key
+from grafy_api.shared.credential_keys import resolve_credential_encryption_key
 from grafy_api.credentials import CredentialRateLimitError, CredentialService
 from grafy_api.node_secrets import NodeSecretService
-from grafy_api.services import application
-from grafy_api.settings import Settings
+from grafy_api.bootstrap import application
+from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.auth.dependencies import browser_actor, workspace_actor
 from grafy_api.v1.routes.credentials.dependencies import credential_service
 from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service

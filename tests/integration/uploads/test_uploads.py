@@ -17,8 +17,8 @@ from pydantic import SecretStr
 
 from grafy_shared.config import AppConfig, UploadConfig
 
-from grafy_api.services.composition import build_workbench_components
-from grafy_api.settings import STAGED_UPLOAD_HARD_MAX_BYTES, Settings
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.shared.settings import STAGED_UPLOAD_HARD_MAX_BYTES, Settings
 from grafy_api.uploads import (
     FileFormatMismatchError,
     PresigningStorage,

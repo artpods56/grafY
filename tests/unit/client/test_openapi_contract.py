@@ -700,7 +700,7 @@ def test_client_decodes_the_catalogs_ocr_feature_contracts() -> None:
     from grafy_api.catalog import CatalogSnapshot
     from grafy_api.catalog_packs import CatalogPolicy
     from grafy_shared.config.catalog import CatalogOverrides
-    from grafy_api.services.families import build_application_registry
+    from grafy_api.bootstrap.families import build_application_registry
     from grafy_api.v1.routes.catalog.models import NodeRegistryResponse
 
     registry = build_application_registry()

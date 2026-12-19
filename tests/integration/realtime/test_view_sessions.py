@@ -20,9 +20,14 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 
-from tests.integration.runs.support import FLOW_GRAPH_ID, Room, RoomHarness, room_harness
+from tests.integration.runs.support import (
+    FLOW_GRAPH_ID,
+    Room,
+    RoomHarness,
+    room_harness,
+)
 
 ACCEPT = "application/json, text/event-stream"
 AGENT_SCOPES = ("view_project", "view_artifacts", "edit_project", "start_run")
@@ -176,14 +181,20 @@ def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
     followed = _get(harness, first["session_id"])
     assert followed.status_code == 200, followed.text
     assert followed.json()["session_id"] == first["session_id"]
-    assert harness.client.post(
-        _sessions_path(harness),
-        json={"graph_id": FLOW_GRAPH_ID, "view_id": view_id},
-    ).status_code == 403
-    assert harness.client.patch(
-        _session_path(harness, first["session_id"]),
-        json={"expected_revision": 1, "panes": []},
-    ).status_code == 403
+    assert (
+        harness.client.post(
+            _sessions_path(harness),
+            json={"graph_id": FLOW_GRAPH_ID, "view_id": view_id},
+        ).status_code
+        == 403
+    )
+    assert (
+        harness.client.patch(
+            _session_path(harness, first["session_id"]),
+            json={"expected_revision": 1, "panes": []},
+        ).status_code
+        == 403
+    )
     assert (
         harness.client.delete(_session_path(harness, first["session_id"])).status_code
         == 403
@@ -223,7 +234,9 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
                 "pane_id": "tool",
                 "candidates": {
                     "status": "ready",
-                    "rows": [{"id": "a", "label": "Kraków", "lon": 19.94, "lat": 50.06}],
+                    "rows": [
+                        {"id": "a", "label": "Kraków", "lon": 19.94, "lat": 50.06}
+                    ],
                 },
             }
         ],
@@ -258,7 +271,9 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
     assert panes["tool"]["candidates"] is None
 
     # The same for a filter change: new candidates, then a filter clears them.
-    restocked = _patch(harness, session_id, agent, candidates | {"expected_revision": 3})
+    restocked = _patch(
+        harness, session_id, agent, candidates | {"expected_revision": 3}
+    )
     assert restocked.status_code == 200, restocked.text
     assert restocked.json()["revision"] == 4
     filtered = _patch(
@@ -268,7 +283,10 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
         {
             "expected_revision": 4,
             "panes": [
-                {"pane_id": "p", "filters": [{"column": "label", "op": "contains", "value": "Krak"}]}
+                {
+                    "pane_id": "p",
+                    "filters": [{"column": "label", "op": "contains", "value": "Krak"}],
+                }
             ],
         },
     )
@@ -366,11 +384,16 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
     agent, _ = _issue(harness, AGENT_SCOPES)
     project_id = str(harness.project_id)
     view_id = _save_view(harness, agent)
-    version = _ok(harness, agent, "describe_view", {
-        "project_id": project_id,
-        "graph_id": FLOW_GRAPH_ID,
-        "view_id": view_id,
-    })["version"]
+    version = _ok(
+        harness,
+        agent,
+        "describe_view",
+        {
+            "project_id": project_id,
+            "graph_id": FLOW_GRAPH_ID,
+            "view_id": view_id,
+        },
+    )["version"]
 
     edited = _open(harness, agent, view_id)
     session_id = str(edited["session_id"])

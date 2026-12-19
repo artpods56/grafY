@@ -26,7 +26,7 @@ from grafy_api.register_stored_artifact import (
     main,
     register_stored_artifact,
 )
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_api.upload_inspection import FileFormatMismatchError
 from grafy_testkit.identity import WORKSPACE_ID, create_schema
 

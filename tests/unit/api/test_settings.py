@@ -23,15 +23,33 @@ from grafy_shared.config import (
     TilerConfig,
     UploadConfig,
 )
-from grafy_api.services.application import workbench_egress_policy
+from grafy_api.bootstrap.application import workbench_egress_policy
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import parse_oidc_domain_workspace_grants
 from grafy_core.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-CONFIG_SECTIONS: tuple[type, ...] = (
+CONFIG_SECTIONS: tuple[
+    type[
+        AgentsConfig
+        | AppConfig
+        | AuthConfig
+        | CatalogConfig
+        | KeysConfig
+        | ExecutionConfig
+        | ProviderCacheConfig
+        | ProviderSecretsConfig
+        | RealtimeConfig
+        | StorageConfig
+        | TilerConfig
+        | UploadConfig
+        | EgressConfig
+        | FeedbackConfig
+    ],
+    ...,
+] = (
     AgentsConfig,
     AppConfig,
     AuthConfig,
@@ -91,7 +109,7 @@ def test_parent_rejects_a_field_name_owned_by_a_section() -> None:
     # AppConfig, so the app ran against the wrong workspace and database while every
     # assertion about them passed. A flat name has to fail at the call that has it.
     with pytest.raises(ValidationError, match="workspace"):
-        Settings(workspace=Path("/tmp/grafy-flat"))
+        Settings.model_validate({"workspace": Path("/tmp/grafy-flat")})
 
     # The parent reads no environment, so forwarding the section-only knob here is a bug
     # too: a caller would believe it had suppressed a developer .env.

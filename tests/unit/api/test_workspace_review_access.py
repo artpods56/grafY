@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, TypeAdapter
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.auth.dependencies import browser_actor, listing_principal
 from grafy_api.v1.routes.workspaces.models import (
     WorkspaceMemberResponse,

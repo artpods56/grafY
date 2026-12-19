@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from tests.integration.runs.support import (
     FLOW_GRAPH_ID,
     Room,

@@ -41,9 +41,9 @@ from grafy_crypto.grants import is_safe_key
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 
-from grafy_api.services.families import build_application_registry
-from grafy_api.settings import Settings, get_settings
-from grafy_api.storage import configured_file_storage
+from grafy_api.bootstrap.families import build_application_registry
+from grafy_api.shared.settings import Settings, get_settings
+from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_api.upload_inspection import inspect_upload_async
 
 

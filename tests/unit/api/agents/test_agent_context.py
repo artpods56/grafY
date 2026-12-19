@@ -6,7 +6,7 @@ from uuid import UUID
 
 from grafy_api.agents.context import ContextBlock, instructions_with_context
 from grafy_api.agents.project_tools import ProjectContextReader
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.artifacts import ArtifactObject, ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.graph_documents import (
     AgentContextLink,
@@ -15,6 +15,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationDocument,
     GraphPresentationViewer,
 )
+from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 from tests.unit.api.agents.turn_support import (
@@ -100,7 +101,9 @@ class FakeRuns:
         self.results: dict[str, StoredResult | None] = {}
         self.asked: list[str] = []
 
-    async def instance_result(self, *, workspace_id, project_id, key):
+    async def instance_result(
+        self, *, workspace_id: UUID, project_id: UUID, key: InstanceKey
+    ) -> tuple[SimpleNamespace, StoredResult | None]:
         self.asked.append(key.node_id)
         result = self.results[key.node_id]
         state = SimpleNamespace(value="fresh" if result else "stale")

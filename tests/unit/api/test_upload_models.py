@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from pydantic import ValidationError
 
-from grafy_api.settings import STAGED_UPLOAD_HARD_MAX_BYTES
+from grafy_api.shared.settings import STAGED_UPLOAD_HARD_MAX_BYTES
 from grafy_api.uploads import UploadServiceConfig
 from grafy_api.v1.routes.uploads.models import CreateUploadRequest
 

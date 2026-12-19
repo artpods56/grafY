@@ -12,6 +12,7 @@ reached. What is exercised over the wire is this change's surface: the room, the
 routes, and the workspace membership routes that revoke access.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -20,7 +21,7 @@ import pytest
 from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.identity import WorkspaceRole
 
@@ -37,7 +38,7 @@ SECOND = "second"
 
 
 @pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> RoomHarness:
+def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
     with room_harness(tmp_path, settings, concurrency=4) as live:
         yield live
 

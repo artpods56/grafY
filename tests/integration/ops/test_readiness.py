@@ -7,7 +7,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 import grafy_api.main as main_module
-from grafy_api.settings import Settings, get_settings
+from grafy_api.shared.settings import Settings, get_settings
 from grafy_persistence.database import Database
 from grafy_testkit.api.app import client_with_overrides, create_db_url, db
 from grafy_testkit.api.app import with_setting_values

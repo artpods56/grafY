@@ -27,8 +27,8 @@ from grafy_api.project_contracts import (
     CreateProjectRequest,
     SubmitProjectCommandRequest,
 )
-from grafy_api.services.composition import build_workbench_components
-from grafy_api.settings import Settings
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.shared.settings import Settings
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     AddNodeCommand,

@@ -1,0 +1,87 @@
+from fastapi import FastAPI
+from starlette.routing import Route
+
+from grafy_api.health import HealthResponse, health, readiness
+from grafy_api.mcp import MCP_PATH, McpEndpoint
+from grafy_api.v1.routes.admin.views import router as admin_router
+from grafy_api.v1.routes.agents.views import router as agents_router
+from grafy_api.v1.routes.artifacts.views import router as artifacts_router
+from grafy_api.v1.routes.artifacts.images import router as images_router
+from grafy_api.v1.routes.artifacts.pdfs import router as pdfs_router
+from grafy_api.v1.routes.artifacts.source import router as source_router
+from grafy_api.v1.routes.artifacts.thumbnails import router as thumbnails_router
+from grafy_api.v1.routes.auth.views import router as auth_router
+from grafy_api.v1.routes.catalog.views import router as catalog_router
+from grafy_api.v1.routes.credentials.views import router as credentials_router
+from grafy_api.v1.routes.feedback.views import admin_router as feedback_admin_router
+from grafy_api.v1.routes.feedback.views import router as feedback_router
+from grafy_api.v1.routes.library.views import folders_router as library_folders_router
+from grafy_api.v1.routes.library.views import router as library_router
+from grafy_api.v1.routes.node_fields.views import router as node_fields_router
+from grafy_api.v1.routes.node_secrets.views import router as node_secrets_router
+from grafy_api.v1.routes.projects.renders import router as renders_router
+from grafy_api.v1.routes.projects.reviews import router as reviews_router
+from grafy_api.v1.routes.projects.view_sessions import router as view_sessions_router
+from grafy_api.v1.routes.projects.views import browser_router as project_browser_router
+from grafy_api.v1.routes.projects.views import folder_router as project_folders_router
+from grafy_api.v1.routes.projects.views import router as projects_router
+from grafy_api.v1.routes.collaboration.views import router as collaboration_router
+from grafy_api.v1.routes.runs.views import router as runs_router
+from grafy_api.v1.routes.uploads.views import router as uploads_router
+from grafy_api.v1.routes.workspaces.views import me_router
+from grafy_api.v1.routes.workspaces.views import router as workspaces_router
+
+
+def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:
+    application.add_api_route(
+        "/health",
+        health,
+        methods=["GET"],
+        response_model=HealthResponse,
+        include_in_schema=False,
+    )
+
+    application.add_api_route(
+        "/ready",
+        readiness,
+        methods=["GET"],
+        response_model=HealthResponse,
+        include_in_schema=False,
+    )
+    application.include_router(auth_router, prefix="/v1")
+    application.include_router(workspaces_router, prefix="/v1")
+    application.include_router(me_router, prefix="/v1")
+    application.include_router(admin_router, prefix="/v1")
+    application.include_router(feedback_admin_router, prefix="/v1")
+    application.include_router(feedback_router, prefix="/v1")
+    application.include_router(project_browser_router, prefix="/v1")
+    application.include_router(project_folders_router, prefix="/v1")
+    application.include_router(projects_router, prefix="/v1")
+    application.include_router(view_sessions_router, prefix="/v1")
+    application.include_router(renders_router, prefix="/v1")
+    application.include_router(reviews_router, prefix="/v1")
+    application.include_router(collaboration_router, prefix="/v1")
+    application.include_router(runs_router, prefix="/v1")
+    application.include_router(agents_router, prefix="/v1")
+    application.include_router(node_secrets_router, prefix="/v1")
+    application.include_router(node_fields_router, prefix="/v1")
+    application.include_router(credentials_router, prefix="/v1")
+    application.include_router(catalog_router, prefix="/v1")
+    application.include_router(uploads_router, prefix="/v1")
+    application.include_router(artifacts_router, prefix="/v1")
+    application.include_router(images_router, prefix="/v1")
+    application.include_router(pdfs_router, prefix="/v1")
+    application.include_router(source_router, prefix="/v1")
+    application.include_router(thumbnails_router, prefix="/v1")
+    application.include_router(library_router, prefix="/v1")
+    application.include_router(library_folders_router, prefix="/v1")
+    # Streamable HTTP MCP for external agents (ADR 0023): PAT-only, and every tool
+    # call goes back through the routes above.
+    application.router.routes.append(
+        Route(
+            MCP_PATH,
+            endpoint=mcp_endpoint,
+            methods=["GET", "POST", "DELETE"],
+            include_in_schema=False,
+        )
+    )

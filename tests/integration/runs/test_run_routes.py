@@ -17,6 +17,7 @@ frame the room sends once the row behind it is already written.
 """
 
 import asyncio
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -24,7 +25,7 @@ from uuid import UUID
 import pytest
 from starlette.testclient import WebSocketDenialResponse
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
     InGraphCommand,
@@ -36,6 +37,7 @@ from grafy_core.domain.graph_documents import GraphDocument
 
 from tests.integration.runs.support import (
     FLOW_GRAPH_ID,
+    Room,
     RoomHarness,
     accepted_head,
     command_batch,
@@ -49,7 +51,7 @@ FRAME_LIMIT = 60
 
 
 @pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> RoomHarness:
+def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
     with room_harness(tmp_path, settings, concurrency=4) as live:
         yield live
 
@@ -111,7 +113,7 @@ def instance_result(
     )
 
 
-def wait_for_finished(websocket, run_id: str, *, limit: int = FRAME_LIMIT) -> str:
+def wait_for_finished(websocket: Room, run_id: str, *, limit: int = FRAME_LIMIT) -> str:
     """The status this Run ended with, taken from the frame that says so."""
 
     for _ in range(limit):
@@ -681,7 +683,7 @@ def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
     async def test_it() -> None:
         service = harness.resources.runs
         key = (harness.workspace_id, project_id)
-        runtime = service._runtimes[key]  # noqa: SLF001 - shutdown is the subject
+        runtime = service._runtimes[key]  # pyright: ignore[reportPrivateUsage]  # shutdown is the subject
 
         owed = runtime.publish_task
         if owed is not None:
@@ -704,9 +706,9 @@ def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
                 raise
 
         monkeypatch.setattr(service, "_publish", derive)
-        service._transition_moved(runtime)  # noqa: SLF001 - how a publish begins
+        service._transition_moved(runtime)  # pyright: ignore[reportPrivateUsage]  # how a publish begins
         await deriving.wait()
-        watched = service._watchers[run_id]  # noqa: SLF001 - close() is what clears it
+        watched = service._watchers[run_id]  # pyright: ignore[reportPrivateUsage]  # close() is what clears it
 
         closing = asyncio.create_task(service.close())
         let_it_finish.set()
@@ -720,6 +722,7 @@ def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
             "closing tore the watcher out of the finish"
         )
 
+    assert harness.client.portal is not None
     harness.client.portal.call(test_it)
 
 
@@ -747,7 +750,7 @@ def test_a_transition_announced_while_closing_asks_for_no_publish(
 
     async def test_it() -> None:
         service = harness.resources.runs
-        runtime = service._runtimes[(harness.workspace_id, project_id)]  # noqa: SLF001 - shutdown is the subject
+        runtime = service._runtimes[(harness.workspace_id, project_id)]  # pyright: ignore[reportPrivateUsage]  # shutdown is the subject
         owed = runtime.publish_task
         await service.close()
 
@@ -764,10 +767,11 @@ def test_a_transition_announced_while_closing_asks_for_no_publish(
         )
 
         asked_for_before = runtime.publish_task
-        service._transition_moved(runtime)  # noqa: SLF001 - the announcement under test
+        service._transition_moved(runtime)  # pyright: ignore[reportPrivateUsage]  # the announcement under test
 
         assert runtime.publish_task is asked_for_before, (
             "a transition announced after closing started a publish"
         )
 
+    assert harness.client.portal is not None
     harness.client.portal.call(test_it)

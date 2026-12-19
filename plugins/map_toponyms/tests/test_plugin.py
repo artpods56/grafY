@@ -1,4 +1,4 @@
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.contracts.eval import RegionDetectionScorer, TextScorer
 from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector

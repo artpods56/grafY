@@ -1,5 +1,5 @@
 import pytest
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.config_ui import validate_config_ui_schema
 from grafy_core.schema_contracts import JSON_SCHEMA
 from grafy_core.table_contracts import TABLE_DATA

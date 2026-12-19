@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi.routing import APIRoute
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from pydantic import SecretStr
 
 from grafy_testkit.api.app import (

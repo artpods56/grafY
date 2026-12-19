@@ -45,8 +45,8 @@ from grafy_workbench.text import TEXT
 
 from grafy_api.app_state import AppResources, get_resources
 from grafy_api.node_secrets import NodeSecretService
-from grafy_api.services.composition import build_workbench_components
-from grafy_api.settings import Settings
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.collaboration.views import websocket_browser_actor
 from grafy_api.v1.routes.node_secrets.dependencies import (
     node_secret_service,

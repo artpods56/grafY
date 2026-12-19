@@ -7,10 +7,10 @@ import pytest
 
 from grafy_persistence.database import create_database
 from grafy_persistence.orm import metadata
-from grafy_api.services.families import APPLICATION_FAMILIES
+from grafy_api.bootstrap.families import APPLICATION_FAMILIES
 
 from grafy_api.main import create_app
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 
 
 @pytest.fixture
@@ -59,7 +59,10 @@ async def test_startup_reports_actionable_command_hmac_key_error(
     startup_settings: Settings,
     command_hmac_key: SecretStr | None,
 ) -> None:
-    keys = KeysConfig(_env_file=None, command_hmac_key=command_hmac_key)
+    keys = KeysConfig(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        command_hmac_key=command_hmac_key,
+    )
     application = create_app(startup_settings.model_copy(update={"keys": keys}))
 
     with pytest.raises(ValueError) as error:

@@ -49,7 +49,7 @@ from grafy_api.runs.persistence import (
     RepositoryProjectDocuments,
 )
 from grafy_api.runs.service import RunService
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.auth.dependencies import browser_actor, workspace_actor
 from grafy_api.v1.routes.collaboration.views import websocket_browser_actor
 from grafy_core.application.collaboration import CollaborationService

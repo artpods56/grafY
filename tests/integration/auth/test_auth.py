@@ -8,7 +8,7 @@ from pydantic import BaseModel, SecretStr, TypeAdapter
 import pytest
 from sqlalchemy import select
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_api.auth.abuse import (
     BROWSER_ABUSE_COOKIE,
     make_browser_abuse_cookie,

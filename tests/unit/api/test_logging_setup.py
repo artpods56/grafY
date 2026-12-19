@@ -6,7 +6,7 @@ from typing import Literal
 import pytest
 import structlog
 
-from grafy_api.logging_setup import configure_logging
+from grafy_api.shared.logging_setup import configure_logging
 
 
 @pytest.fixture(autouse=True)

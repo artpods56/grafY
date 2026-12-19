@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from grafy_api.main import create_app
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_core.domain import (
     User,
     Workspace,

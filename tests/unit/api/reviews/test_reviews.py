@@ -35,8 +35,8 @@ from grafy_api.project_contracts import (
 from grafy_api.v1.routes.auth.dependencies import workspace_actor
 from grafy_api.reviews.models import ProposalEvidence
 from grafy_api.reviews.service import view_version
-from grafy_api.services.composition import build_workbench_components
-from grafy_api.settings import Settings
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.shared.settings import Settings
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.domain.collaboration import (
     AddEdgeCommand,

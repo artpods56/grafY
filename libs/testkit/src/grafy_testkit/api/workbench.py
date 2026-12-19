@@ -1,6 +1,6 @@
 """Workbench dependency-override helpers shared across API tests."""
 
-from grafy_api.services.composition import WorkbenchComponents
+from grafy_api.bootstrap.workbench import WorkbenchComponents
 from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_content_service,
     artifact_image_service,

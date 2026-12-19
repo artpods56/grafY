@@ -669,7 +669,7 @@ def test_cards_refuse_unknown_outputs_and_self_bindings() -> None:
 def test_typed_review_builder_matches_the_served_catalog() -> None:
     from grafy_api.catalog import CatalogSnapshot
     from grafy_api.catalog_packs import CatalogPolicy
-    from grafy_api.services.families import build_application_registry
+    from grafy_api.bootstrap.families import build_application_registry
     from grafy_api.v1.routes.catalog.models import NodeRegistryResponse
     from grafy_plugin_map_toponyms.place_matching import (
         MatchPlacesConfig,

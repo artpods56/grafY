@@ -24,7 +24,7 @@ from grafy_api.agents.turns import (
     AgentTurnRequestError,
     AgentTurnStoppingError,
 )
-from grafy_api.credential_keys import CredentialKeyConfigurationError
+from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
 from grafy_api.credentials import (
     CredentialChangedError,
     CredentialRateLimitError,

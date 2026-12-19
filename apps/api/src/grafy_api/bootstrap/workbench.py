@@ -113,7 +113,7 @@ def build_workbench_components(
     provider_cache_ttl_seconds: int = DEFAULT_TTL_SECONDS,
 ) -> WorkbenchComponents:
     if plugin_registry is None:
-        from grafy_api.services.families import build_application_registry
+        from grafy_api.bootstrap.families import build_application_registry
 
         plugin_registry = build_application_registry()
     resolved_limits = limits or ComputationLimits()

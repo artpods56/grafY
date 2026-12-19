@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from grafy_api.catalog import CatalogSnapshot
 from grafy_api.catalog_packs import CatalogPolicy
 from grafy_shared.config.catalog import CatalogOverrides
-from grafy_api.services.composition import build_workbench_components
+from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.v1.routes.catalog.models import NodeRegistryResponse
 from grafy_core.domain.graph_documents import GraphDocument
 

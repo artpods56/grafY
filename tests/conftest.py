@@ -5,7 +5,7 @@ from pydantic import SecretStr
 
 from grafy_shared.config import AppConfig, AuthConfig
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_testkit.identity_constants import TEST_COMMAND_HMAC_KEY
 
 # Builtin families are installed by the application; no test discovers a Plugin

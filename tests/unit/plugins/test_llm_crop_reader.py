@@ -9,7 +9,7 @@ import httpx
 import pytest
 from grafy_api.catalog_packs import PACKS, CatalogPolicy
 from grafy_api.node_secrets import NodeSecretService
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.documents import TiffFile
 from grafy_core.domain.node_secrets import JsonValue

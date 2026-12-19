@@ -19,7 +19,7 @@ from pydantic import SecretStr
 
 from grafy_shared.config import AppConfig, AuthConfig
 
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_api.auth import (
     CSRF_COOKIE,
     SESSION_COOKIE,
@@ -28,7 +28,7 @@ from grafy_api.auth import (
     OidcProtocolError,
     ProviderMetadata,
 )
-from grafy_api.services.application import build_app_identity
+from grafy_api.bootstrap.application import build_app_identity
 from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import OidcLoginTransaction, User
@@ -122,8 +122,15 @@ def _signed_token(
     *,
     algorithm: str = "RS256",
 ) -> str:
-    jwk = JsonWebKey.import_key(private_key, {"kid": "test", "alg": algorithm})
-    encoded = JsonWebToken([algorithm]).encode(
+    jwk = cast(
+        Callable[[bytes, dict[str, str]], object],
+        JsonWebKey.import_key,
+    )(private_key, {"kid": "test", "alg": algorithm})
+    encode = cast(
+        Callable[[dict[str, str], dict[str, object], object], bytes],
+        JsonWebToken([algorithm]).encode,
+    )
+    encoded = encode(
         {"alg": algorithm, "kid": "test"},
         claims,
         jwk,
@@ -138,11 +145,18 @@ def _keys() -> tuple[bytes, list[object]]:
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
-    private_jwk = JsonWebKey.import_key(
+    private_jwk = cast(
+        Callable[[bytes, dict[str, str]], object],
+        JsonWebKey.import_key,
+    )(
         private_bytes,
         {"kid": "test", "alg": "RS256"},
     )
-    return private_bytes, [private_jwk.as_dict(is_private=False)]
+    as_dict = cast(
+        Callable[[bool], dict[str, object]],
+        getattr(private_jwk, "as_dict"),
+    )
+    return private_bytes, [as_dict(False)]
 
 
 def _claims(**overrides: object) -> dict[str, object]:
@@ -314,7 +328,9 @@ async def test_secondary_failure_audit_write_is_fail_open(
         if "security_audit_write_failed" in str(record.msg)
     )
     assert "workspace.authorize" in str(record.msg)
-    assert "failure audit sentinel" in caplog.text or "failure audit sentinel" in str(record.msg)
+    assert "failure audit sentinel" in caplog.text or "failure audit sentinel" in str(
+        record.msg
+    )
 
 
 def test_oidc_transaction_return_path_is_sensitive_state() -> None:
@@ -352,12 +368,17 @@ def test_oidc_transaction_return_path_is_sensitive_state() -> None:
     ],
 )
 async def test_id_token_rejects_nonce_and_required_time_claim_failures(
+    monkeypatch: pytest.MonkeyPatch,
     overrides: dict[str, object],
 ) -> None:
     auth = _auth_service()
     private_key, public_keys = _keys()
-    auth.provider._jwks = public_keys
-    auth.provider._jwks_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+    monkeypatch.setattr(auth.provider, "_jwks", public_keys)
+    monkeypatch.setattr(
+        auth.provider,
+        "_jwks_expires_at",
+        datetime.now(UTC) + timedelta(minutes=5),
+    )
     resolved_overrides = {
         claim: (
             int((datetime.now(UTC) + value).timestamp())
@@ -376,11 +397,17 @@ async def test_id_token_rejects_nonce_and_required_time_claim_failures(
 
 
 @pytest.mark.asyncio
-async def test_id_token_rejects_disallowed_algorithm_and_invalid_signature() -> None:
+async def test_id_token_rejects_disallowed_algorithm_and_invalid_signature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     auth = _auth_service()
     private_key, public_keys = _keys()
-    auth.provider._jwks = public_keys
-    auth.provider._jwks_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+    monkeypatch.setattr(auth.provider, "_jwks", public_keys)
+    monkeypatch.setattr(
+        auth.provider,
+        "_jwks_expires_at",
+        datetime.now(UTC) + timedelta(minutes=5),
+    )
     with pytest.raises(OidcProtocolError):
         await auth.provider.validate_id_token(
             _signed_token(private_key, _claims(), algorithm="PS256"),
@@ -451,25 +478,47 @@ async def test_provider_and_jwks_caches_fail_closed_only_after_expiry(
     auth = _auth_service()
     monkeypatch.setattr(httpx, "AsyncClient", _UnavailableProviderClient)
 
-    auth.provider._metadata = ProviderMetadata(
+    metadata = ProviderMetadata(
         issuer="https://issuer.example.test",
         authorization_endpoint="https://issuer.example.test/authorize",
         token_endpoint="https://issuer.example.test/token",
         jwks_uri="https://issuer.example.test/keys",
     )
-    auth.provider._metadata_expires_at = datetime.now(UTC) + timedelta(minutes=1)
-    assert await auth.provider.discover() == auth.provider._metadata
+    monkeypatch.setattr(auth.provider, "_metadata", metadata)
+    monkeypatch.setattr(
+        auth.provider,
+        "_metadata_expires_at",
+        datetime.now(UTC) + timedelta(minutes=1),
+    )
+    assert await auth.provider.discover() == metadata
 
-    auth.provider._metadata_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    monkeypatch.setattr(
+        auth.provider,
+        "_metadata_expires_at",
+        datetime.now(UTC) - timedelta(seconds=1),
+    )
     with pytest.raises(OidcProtocolError) as discovery_error:
         await auth.provider.discover()
     assert discovery_error.value.code == "provider_discovery_unavailable"
 
-    auth.provider._metadata_expires_at = datetime.now(UTC) + timedelta(minutes=1)
-    auth.provider._jwks = [{"kty": "RSA", "kid": "test"}]
-    auth.provider._jwks_expires_at = datetime.now(UTC) + timedelta(minutes=1)
-    assert await auth.provider.keys() == auth.provider._jwks
-    auth.provider._jwks_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    monkeypatch.setattr(
+        auth.provider,
+        "_metadata_expires_at",
+        datetime.now(UTC) + timedelta(minutes=1),
+    )
+    jwks = [{"kty": "RSA", "kid": "test"}]
+    monkeypatch.setattr(auth.provider, "_jwks", jwks)
+    monkeypatch.setattr(
+        auth.provider,
+        "_jwks_expires_at",
+        datetime.now(UTC) + timedelta(minutes=1),
+    )
+    assert await auth.provider.keys() == jwks
+    monkeypatch.setattr(
+        auth.provider,
+        "_jwks_expires_at",
+        datetime.now(UTC) - timedelta(seconds=1),
+    )
     with pytest.raises(OidcProtocolError) as keys_error:
         await auth.provider.keys()
     assert keys_error.value.code == "provider_keys_unavailable"
@@ -481,13 +530,18 @@ async def test_malformed_token_endpoint_response_is_bounded(
 ) -> None:
     auth = _auth_service()
 
-    auth.provider._metadata = ProviderMetadata(
+    metadata = ProviderMetadata(
         issuer="https://issuer.example.test",
         authorization_endpoint="https://issuer.example.test/authorize",
         token_endpoint="https://issuer.example.test/token",
         jwks_uri="https://issuer.example.test/keys",
     )
-    auth.provider._metadata_expires_at = datetime.now(UTC) + timedelta(minutes=1)
+    monkeypatch.setattr(auth.provider, "_metadata", metadata)
+    monkeypatch.setattr(
+        auth.provider,
+        "_metadata_expires_at",
+        datetime.now(UTC) + timedelta(minutes=1),
+    )
 
     class MalformedTokenClient(_UnavailableProviderClient):
         async def post(self, url: str, data: dict[str, str]) -> httpx.Response:
@@ -620,9 +674,7 @@ async def test_protocol_issuer_successfully_provisions_identity_and_rotates_sess
         )
     assert tampered_error.value.code == "invalid_pkce_verifier"
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        consumed_tampered = await uow.identity.lock_login_transaction(
-            tampered_id
-        )
+        consumed_tampered = await uow.identity.lock_login_transaction(tampered_id)
         assert consumed_tampered is not None and consumed_tampered.is_consumed
 
     callback_failures: list[tuple[UUID, str | None, str]] = []
@@ -677,12 +729,8 @@ async def test_protocol_issuer_successfully_provisions_identity_and_rotates_sess
     assert return_path == "/after-login"
     assert replacement.cookie_value != old_session.cookie_value
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        old_stored = await uow.identity.get_auth_session(
-            old_session.session.id
-        )
-        replacement_stored = await uow.identity.get_auth_session(
-            replacement.session.id
-        )
+        old_stored = await uow.identity.get_auth_session(old_session.session.id)
+        replacement_stored = await uow.identity.get_auth_session(replacement.session.id)
         assert old_stored is not None and old_stored.is_revoked
         assert replacement_stored is not None and not replacement_stored.is_revoked
     async with database.engine.connect() as connection:
@@ -699,8 +747,8 @@ async def test_protocol_issuer_successfully_provisions_identity_and_rotates_sess
     failure_params = parse_qs(urlsplit(failure_url).query)
     protocol_state["url"] = failure_url
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        sessions_before_failure = (
-            await uow.identity.list_auth_sessions_for_user(provisioned.user.id)
+        sessions_before_failure = await uow.identity.list_auth_sessions_for_user(
+            provisioned.user.id
         )
 
     real_uow_factory = cast(
@@ -721,12 +769,10 @@ async def test_protocol_issuer_successfully_provisions_identity_and_rotates_sess
         )
     assert isinstance(internal_failure.value.__cause__, RuntimeError)
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        failed_transaction = await uow.identity.get_login_transaction(
-            failure_id
-        )
+        failed_transaction = await uow.identity.get_login_transaction(failure_id)
         assert failed_transaction is not None and failed_transaction.is_consumed
-        sessions_after_failure = (
-            await uow.identity.list_auth_sessions_for_user(provisioned.user.id)
+        sessions_after_failure = await uow.identity.list_auth_sessions_for_user(
+            provisioned.user.id
         )
     assert [session.id for session in sessions_after_failure] == [
         session.id for session in sessions_before_failure

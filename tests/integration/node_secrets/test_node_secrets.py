@@ -35,14 +35,14 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, ProviderSecretsConfig
 from grafy_workbench.text import TEXT
 
-from grafy_api.services.composition import build_workbench_components
+from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.credentials import CredentialService
 from grafy_api.v1.routes.node_secrets.models import SharedCredentialBindingRequest
 from grafy_api.node_secrets import (
     NodeSecretDeclarationError,
     NodeSecretService,
 )
-from grafy_api.settings import Settings
+from grafy_api.shared.settings import Settings
 from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service
 
 from grafy_testkit.api.clients import GrafyApi

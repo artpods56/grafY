@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 import pytest
 
-from grafy_api.logging_setup import configure_logging
+from grafy_api.shared.logging_setup import configure_logging
 from grafy_api.http_errors import register_http_error_handlers
 from grafy_core.domain.errors import NotFoundError
 

@@ -1,4 +1,7 @@
-from grafy_api.services.families import APPLICATION_FAMILIES, build_application_registry
+from grafy_api.bootstrap.families import (
+    APPLICATION_FAMILIES,
+    build_application_registry,
+)
 from grafy_core.artifact_contracts import (
     HTML_PAGE,
     INTEGER_VALUE,

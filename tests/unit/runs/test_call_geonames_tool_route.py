@@ -33,8 +33,8 @@ from grafy_api.http_errors import register_http_error_handlers
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import ProjectDocumentSource
 from grafy_api.runs.service import RunService
-from grafy_api.services.composition import build_workbench_components
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_authoring_service,
     artifact_content_service,

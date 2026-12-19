@@ -13,7 +13,7 @@ from grafy_api.agents.project_tools import (
     RegistryNodePorts,
 )
 from grafy_api.agents.toolbox import AgentToolbox
-from grafy_api.services.families import build_application_registry
+from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
@@ -21,6 +21,7 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
 )
 from grafy_core.domain.graph_documents import GraphAgent, GraphDocument
+from grafy_core.plugins import PluginRegistry
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 from tests.unit.api.agents.test_toolbox import (
     FakeComputation,
@@ -37,17 +38,19 @@ INTEGER = ArtifactTypeKey("scalar.integer", 1)
 
 
 @pytest.fixture(scope="module")
-def registry():
+def registry() -> PluginRegistry:
     return build_application_registry()
 
 
-def arguments(registry, store: InMemoryDataStore) -> ContentAddressedArguments:
+def arguments(
+    registry: PluginRegistry, store: InMemoryDataStore
+) -> ContentAddressedArguments:
     return ContentAddressedArguments(
         registry=registry, unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
     )
 
 
-def test_ports_come_from_the_registered_operator(registry) -> None:
+def test_ports_come_from_the_registered_operator(registry: PluginRegistry) -> None:
     ports = RegistryNodePorts(registry)
     node = make_node("ocr", operator_id="ocr.read_document")
 
@@ -60,7 +63,9 @@ def test_ports_come_from_the_registered_operator(registry) -> None:
     assert ports.title(node) == "Document OCR"
 
 
-def test_a_node_this_deployment_does_not_have_has_no_ports(registry) -> None:
+def test_a_node_this_deployment_does_not_have_has_no_ports(
+    registry: PluginRegistry,
+) -> None:
     ports = RegistryNodePorts(registry)
     ghost = make_node("g", operator_id="no.such.operator")
 
@@ -69,7 +74,9 @@ def test_a_node_this_deployment_does_not_have_has_no_ports(registry) -> None:
     assert ports.title(ghost) == "no.such.operator"
 
 
-def test_a_model_may_write_text_and_integers_and_nothing_richer(registry) -> None:
+def test_a_model_may_write_text_and_integers_and_nothing_richer(
+    registry: PluginRegistry,
+) -> None:
     written = arguments(registry, InMemoryDataStore())
 
     assert written.json_type(TEXT) == "string"
@@ -78,7 +85,9 @@ def test_a_model_may_write_text_and_integers_and_nothing_richer(registry) -> Non
     assert written.json_type(ArtifactTypeKey("image.raster", 1)) is None
 
 
-async def test_equal_content_is_one_artifact_and_stored_once(registry) -> None:
+async def test_equal_content_is_one_artifact_and_stored_once(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     written = arguments(registry, store)
 
@@ -96,7 +105,9 @@ async def test_equal_content_is_one_artifact_and_stored_once(registry) -> None:
     assert first.content_hash == stored.sha256
 
 
-async def test_the_type_and_the_workspace_are_part_of_the_address(registry) -> None:
+async def test_the_type_and_the_workspace_are_part_of_the_address(
+    registry: PluginRegistry,
+) -> None:
     written = arguments(registry, InMemoryDataStore())
 
     as_text = await written.ref_for(workspace_id=WORKSPACE, key=TEXT, value=7)
@@ -139,7 +150,9 @@ class BytesStorage:
 
 
 def views(
-    registry, store: InMemoryDataStore, storage: object | None = None
+    registry: PluginRegistry,
+    store: InMemoryDataStore,
+    storage: object | None = None,
 ) -> ArtifactModelViews:
     return ArtifactModelViews(
         registry=registry,
@@ -149,7 +162,9 @@ def views(
     )
 
 
-async def test_a_model_is_shown_the_text_of_a_scalar(registry) -> None:
+async def test_a_model_is_shown_the_text_of_a_scalar(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     ref = await put(store, inline(TEXT, {"value": "dear sir, the water rose"}))
 
@@ -160,7 +175,9 @@ async def test_a_model_is_shown_the_text_of_a_scalar(registry) -> None:
     )
 
 
-async def test_a_long_value_is_clipped_and_says_so(registry) -> None:
+async def test_a_long_value_is_clipped_and_says_so(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     ref = await put(store, inline(TEXT, {"value": "x" * 25_000}))
 
@@ -171,9 +188,11 @@ async def test_a_long_value_is_clipped_and_says_so(registry) -> None:
     assert len(seen) < 21_000
 
 
-async def test_a_table_is_shown_as_its_first_rows_with_the_total(registry) -> None:
+async def test_a_table_is_shown_as_its_first_rows_with_the_total(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
-    table = {
+    table: dict[str, object] = {
         "columns": [
             {"id": "year", "title": "Year", "value_type": "unknown"},
             {"id": "event", "title": "Event", "value_type": "unknown"},
@@ -191,7 +210,9 @@ async def test_a_table_is_shown_as_its_first_rows_with_the_total(registry) -> No
     assert lines[-1] == "(showing 20 of 30 rows)"
 
 
-async def test_a_sequence_shows_its_first_items(registry) -> None:
+async def test_a_sequence_shows_its_first_items(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     refs = [await put(store, inline(TEXT, {"value": f"letter {n}"})) for n in range(7)]
     sequence = ArtifactRefSequence(
@@ -206,7 +227,9 @@ async def test_a_sequence_shows_its_first_items(registry) -> None:
     assert "... and 2 more not shown" in seen
 
 
-async def test_what_a_model_cannot_read_is_described_not_dumped(registry) -> None:
+async def test_what_a_model_cannot_read_is_described_not_dumped(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     document = ArtifactObject(
         workspace_id=WORKSPACE,
@@ -228,7 +251,7 @@ async def test_what_a_model_cannot_read_is_described_not_dumped(registry) -> Non
 
 
 async def test_a_vanished_artifact_is_named_and_a_tool_with_no_outputs_says_so(
-    registry,
+    registry: PluginRegistry,
 ) -> None:
     gone = ArtifactRef(
         artifact_id=UUID(int=1), artifact_type="scalar.text", schema_version=1
@@ -243,7 +266,7 @@ async def test_a_vanished_artifact_is_named_and_a_tool_with_no_outputs_says_so(
     )
 
 
-async def test_markdown_is_shown_as_its_text(registry) -> None:
+async def test_markdown_is_shown_as_its_text(registry: PluginRegistry) -> None:
     store = InMemoryDataStore()
     ref = await put(
         store, inline(ArtifactTypeKey("text.markdown", 1), {"markdown": "## Hi"})
@@ -255,7 +278,9 @@ async def test_markdown_is_shown_as_its_text(registry) -> None:
     assert "{" not in seen
 
 
-async def test_inline_json_is_shown_compact_and_clipped(registry) -> None:
+async def test_inline_json_is_shown_compact_and_clipped(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     small = await put(
         store,
@@ -303,7 +328,9 @@ def filed(
     "content_type",
     ["application/json; charset=utf-8", "application/geo+json"],
 )
-async def test_stored_json_is_shown_compact(registry, content_type: str) -> None:
+async def test_stored_json_is_shown_compact(
+    registry: PluginRegistry, content_type: str
+) -> None:
     body = b'{"year":1667,"event":"flood"}'
     store = InMemoryDataStore()
     artifact = filed(content_type, body)
@@ -316,7 +343,9 @@ async def test_stored_json_is_shown_compact(registry, content_type: str) -> None
     assert f"Artifact id: {ref.artifact_id} (file.json)" in seen
 
 
-async def test_stored_json_that_is_too_long_is_clipped(registry) -> None:
+async def test_stored_json_that_is_too_long_is_clipped(
+    registry: PluginRegistry,
+) -> None:
     body = json.dumps({"note": "x" * (MAX_VIEW_CHARS * 4)}).encode()
     store = InMemoryDataStore()
     artifact = filed("application/json", body)
@@ -332,7 +361,9 @@ async def test_stored_json_that_is_too_long_is_clipped(registry) -> None:
     assert len(body) > len(seen)
 
 
-async def test_stored_json_that_cannot_be_read_says_so(registry) -> None:
+async def test_stored_json_that_cannot_be_read_says_so(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     broken = filed("application/json", b"not json")
     missing = filed("application/json", b"{}", bucket=None)
@@ -352,7 +383,9 @@ async def test_stored_json_that_cannot_be_read_says_so(registry) -> None:
     assert str(broken_ref.artifact_id) in broken_seen
 
 
-async def test_create_artifact_writes_one_html_page(registry) -> None:
+async def test_create_artifact_writes_one_html_page(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     addressed = arguments(registry, store)
     source = await addressed.ref_for(workspace_id=WORKSPACE, key=TEXT, value="risen")
@@ -404,7 +437,9 @@ async def test_create_artifact_writes_one_html_page(registry) -> None:
     )
 
 
-async def test_equal_html_and_sources_are_one_artifact(registry) -> None:
+async def test_equal_html_and_sources_are_one_artifact(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     written = arguments(registry, store)
     baptism = await written.ref_for(workspace_id=WORKSPACE, key=TEXT, value="risen")
@@ -457,7 +492,9 @@ async def test_equal_html_and_sources_are_one_artifact(registry) -> None:
     }
 
 
-async def test_a_source_from_another_workspace_is_not_this_ones(registry) -> None:
+async def test_a_source_from_another_workspace_is_not_this_ones(
+    registry: PluginRegistry,
+) -> None:
     store = InMemoryDataStore()
     addressed = arguments(registry, store)
     elsewhere = await addressed.ref_for(

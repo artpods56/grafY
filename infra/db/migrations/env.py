@@ -6,7 +6,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from grafy_api.settings import get_settings
+from grafy_api.shared.settings import get_settings
 from grafy_persistence.database import prepare_database_url
 from grafy_persistence.schema import metadata
 

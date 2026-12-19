@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, HTTPException, WebSocket
 
-from grafy_api.services.application import build_app_identity
-from grafy_api.settings import Settings
-from grafy_api.v1.routes.collaboration.views import _require_websocket_origin
+from grafy_api.bootstrap.application import build_app_identity
+from grafy_api.shared.settings import Settings
+from grafy_api.v1.routes.collaboration.views import _require_websocket_origin  # pyright: ignore[reportPrivateUsage]
 from grafy_persistence.database import create_database
 from grafy_shared.config import AppConfig
 
