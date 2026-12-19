@@ -5,13 +5,12 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
 import useSWR from "swr";
 
+import { type ArtifactRef, type SavedGraphOrigin } from "@/lib/api";
 import {
   createTableTextArtifacts,
   getArtifactTablePage,
   getArtifactTableSchema,
-  type ArtifactRef,
-  type SavedGraphOrigin,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { Button } from "@/components/ui/button";
 import {
   Menu,

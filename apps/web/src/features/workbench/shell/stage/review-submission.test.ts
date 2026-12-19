@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { submitReviewDecisions } from "@/lib/api";
+import { submitReviewDecisions } from "@/lib/api/reviews";
 import { reviewSubmission } from "./review-submission";
 
 afterEach(() => vi.unstubAllGlobals());

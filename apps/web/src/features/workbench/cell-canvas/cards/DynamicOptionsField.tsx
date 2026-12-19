@@ -15,7 +15,7 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
-import type { NodeFieldOption, NodeFieldOptions } from "@/lib/api";
+import type { NodeFieldOption, NodeFieldOptions } from "@/lib/api/contract";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";

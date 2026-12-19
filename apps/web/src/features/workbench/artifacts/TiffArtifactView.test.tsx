@@ -4,6 +4,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { ViewSessionImageViewport } from "@/lib/api/contract";
 import type { GeoRenderDescriptor } from "@/lib/api";
 import { onUnauthorized } from "@/lib/api/client";
 import { TiffTextArtifact } from "./artifact-renderers/tiff-text-renderer";
@@ -1322,10 +1323,7 @@ it("shares one edit session across the card and fullscreen and saves a derived a
 });
 
 describe("View Session follow", () => {
-  type ImageViewport = Omit<
-    import("@/lib/api/generated/grafy").components["schemas"]["ViewSessionImageViewport"],
-    "kind"
-  >;
+  type ImageViewport = Omit<ViewSessionImageViewport, "kind">;
 
   function sessionPane(
     revision: number,

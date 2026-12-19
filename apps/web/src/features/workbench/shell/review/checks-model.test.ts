@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactRefSequence, OutputCheck } from "@/lib/api";
+import type { ArtifactRefSequence } from "@/lib/api";
+import type { OutputCheck } from "@/lib/api/contract";
 
 import {
   checkWrite,

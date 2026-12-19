@@ -5,11 +5,8 @@ import * as stylex from "@stylexjs/stylex";
 import useSWR, { useSWRConfig } from "swr";
 
 import { Button } from "@/components/ui/button";
-import {
-  createArtifact,
-  createdArtifactToRef,
-  type ArtifactRef,
-} from "@/lib/api";
+import { type ArtifactRef } from "@/lib/api";
+import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

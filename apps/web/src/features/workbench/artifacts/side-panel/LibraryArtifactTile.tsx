@@ -18,12 +18,8 @@ import {
 } from "lucide-react";
 
 import { Button, ButtonLink, IconButton } from "@/components/ui/button";
-import {
-  artifactContentUrl,
-  artifactThumbnailUrl,
-  type LibraryFolder,
-  type PlacedLibraryItem,
-} from "@/lib/api";
+import { type LibraryFolder, type PlacedLibraryItem } from "@/lib/api";
+import { artifactContentUrl, artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {

@@ -43,7 +43,7 @@ const api = vi.hoisted(() => ({
   getInstanceResult: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api/runs", () => api);
 
 const WORKSPACE_ID = "workspace-1";
 const PROJECT_ID = "00000000-0000-4000-8000-0000000000p1";

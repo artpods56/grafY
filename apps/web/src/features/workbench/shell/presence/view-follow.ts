@@ -1,7 +1,6 @@
-import type { components } from "@/lib/api/generated/grafy";
+import type { ViewSnapshot } from "@/lib/api/contract";
 import type { PresencePerson } from "../../collaboration";
 
-export type ViewSnapshot = components["schemas"]["ViewSessionResponse"];
 export type ViewPointer = NonNullable<PresencePerson["viewSession"]>;
 
 export type ViewFollowState =

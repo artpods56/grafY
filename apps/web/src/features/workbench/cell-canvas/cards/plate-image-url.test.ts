@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { artifactInlineContentUrl, artifactThumbnailUrl } from "@/lib/api";
+import {
+  artifactInlineContentUrl,
+  artifactThumbnailUrl,
+} from "@/lib/api/artifacts";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 
 import type { ArtifactCardSurfaceData } from "../cell-contracts";

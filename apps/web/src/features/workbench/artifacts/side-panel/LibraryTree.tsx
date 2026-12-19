@@ -30,12 +30,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { type PlacedLibraryItem } from "@/lib/api";
 import {
   artifactContentUrl,
   artifactDownloadUrl,
   artifactThumbnailUrl,
-  type PlacedLibraryItem,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { triggerArtifactDownload } from "../artifact-download";

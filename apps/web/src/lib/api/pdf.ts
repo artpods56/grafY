@@ -1,10 +1,5 @@
 import { API_BASE, request } from "./client";
-import type { paths } from "./generated/grafy";
-
-type InfoRoute =
-  paths["/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/info"]["get"];
-export type PdfInfo =
-  InfoRoute["responses"][200]["content"]["application/json"];
+import type { PdfInfo } from "./contract";
 
 export function pdfPath(workspaceId: string, artifactId: string): string {
   return `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/pdf`;

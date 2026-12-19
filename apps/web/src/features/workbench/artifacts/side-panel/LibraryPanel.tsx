@@ -26,10 +26,10 @@ import {
   LibraryFolderNotEmptyError,
   renameLibraryArtifact,
   saveUploadedArtifactToLibrary,
-  uploadFile,
   type LibraryFolder,
   type PlacedLibraryItem,
 } from "@/lib/api";
+import { uploadFile } from "@/lib/api/uploads";
 import {
   Dialog,
   DialogBody,

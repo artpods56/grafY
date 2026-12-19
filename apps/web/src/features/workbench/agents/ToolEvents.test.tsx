@@ -5,7 +5,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { components } from "@/lib/api/generated/grafy";
+import type {
+  ArtifactRef,
+  ConfirmationRequestedPayload,
+  ToolCallPayload,
+  ToolResultArtifact,
+  ToolResultPayload,
+} from "@/lib/api/contract";
 import { ARTIFACT_DROP_DATA_TYPE } from "../artifacts/artifact-drop";
 
 import {
@@ -15,8 +21,6 @@ import {
   ToolCallRow,
   ToolResultRow,
 } from "./ToolEvents";
-
-type S = components["schemas"];
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -58,9 +62,7 @@ function chip(container: HTMLElement): Element {
   return element;
 }
 
-const callRow = (
-  args: S["ToolCallPayload"]["arguments"],
-): S["ToolCallPayload"] => ({
+const callRow = (args: ToolCallPayload["arguments"]): ToolCallPayload => ({
   kind: "tool_call",
   call_id: "call-1",
   tool_id: "tool-1",
@@ -69,8 +71,8 @@ const callRow = (
 });
 
 const okResult = (
-  artifacts: readonly S["ToolResultArtifact"][],
-): S["ToolResultPayload"] => ({
+  artifacts: readonly ToolResultArtifact[],
+): ToolResultPayload => ({
   kind: "tool_result",
   call_id: "call-1",
   tool_id: "tool-1",
@@ -82,7 +84,7 @@ const okResult = (
   error: null,
 });
 
-const ref = (artifactId: string, artifactType: string): S["ArtifactRef"] => ({
+const ref = (artifactId: string, artifactType: string): ArtifactRef => ({
   artifact_id: artifactId,
   artifact_type: artifactType,
   schema_version: 1,
@@ -284,7 +286,7 @@ it("puts the artifact on a drag so the canvas and an input can take it", async (
 
 it("asks a person to carry on, and only an enabled button answers", async () => {
   const onContinue = vi.fn();
-  const payload: S["ConfirmationRequestedPayload"] = {
+  const payload: ConfirmationRequestedPayload = {
     kind: "confirmation_requested",
     limit: 10,
     tool_calls: 10,

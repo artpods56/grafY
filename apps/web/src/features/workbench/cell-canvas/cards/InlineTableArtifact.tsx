@@ -9,13 +9,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { TextArea, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { type ArtifactRef } from "@/lib/api";
 import {
   artifactInlineContentUrl,
   createArtifact,
   createdArtifactToRef,
   fetchArtifactJsonPayload,
-  type ArtifactRef,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

@@ -31,17 +31,17 @@ const api = vi.hoisted(() => ({
   getArtifactTablePage: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    createArtifact: api.createArtifact,
-    callNodeTool: api.callNodeTool,
-    callGraphTool: api.callGraphTool,
-    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
-    getArtifactTablePage: api.getArtifactTablePage,
-  };
-});
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  createArtifact: api.createArtifact,
+  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+  getArtifactTablePage: api.getArtifactTablePage,
+}));
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  callNodeTool: api.callNodeTool,
+  callGraphTool: api.callGraphTool,
+}));
 
 const lookupStep = {
   id: "lookup",

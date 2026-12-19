@@ -5,11 +5,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TextInput } from "@/components/ui/field";
-import {
-  listCredentialFieldOptions,
-  type Credential,
-  type NodeFieldOptions,
-} from "@/lib/api";
+import { listCredentialFieldOptions, type Credential } from "@/lib/api";
+import type { NodeFieldOptions } from "@/lib/api/contract";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

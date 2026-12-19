@@ -3,7 +3,8 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
-import { artifactInlineContentUrl, type ArtifactRef } from "@/lib/api";
+import { type ArtifactRef } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import { TiffTextArtifact } from "../../artifact-renderers/tiff-text-renderer";
 import { TiffArtifactView } from "../../TiffArtifactView";

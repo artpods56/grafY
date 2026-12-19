@@ -6,10 +6,11 @@
  * and runs the declared persist effect.
  */
 
-import type { components } from "@/lib/api/generated/grafy";
-
-/** One pane of a recorded View session, as `ViewSnapshot["panes"]` carries it. */
-export type ViewSessionPane = components["schemas"]["ViewSessionPane"];
+import type {
+  DecisionStatus,
+  ReviewDecisionRecord,
+  ViewSessionPane,
+} from "@/lib/api/contract";
 
 /** Review owns these fields, even when the input contains a namesake. */
 export const DECISION_COLUMNS = new Set([
@@ -27,8 +28,6 @@ export const DECISION_COLUMNS = new Set([
   "evidence",
   "inspection_context",
 ]);
-
-export type DecisionStatus = components["schemas"]["DecisionStatus"];
 
 /** Statuses a human has verified (gold). Agent hypotheses are not among them. */
 const VERIFIED_DECISION_STATUSES: ReadonlySet<string> = new Set([
@@ -498,7 +497,7 @@ function hydrateRemote(
 }
 
 export function decisionsFromResponse(
-  records: readonly components["schemas"]["ReviewDecisionRecord"][],
+  records: readonly ReviewDecisionRecord[],
 ): Record<string, RecordDecision> {
   const decisions = keyed<RecordDecision>();
   for (const row of records) {

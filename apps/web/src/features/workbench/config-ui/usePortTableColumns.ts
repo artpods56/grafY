@@ -3,7 +3,8 @@
 import * as React from "react";
 import useSWR from "swr";
 
-import { getArtifactTableSchema, type TableSchema } from "@/lib/api";
+import { type TableSchema } from "@/lib/api";
+import { getArtifactTableSchema } from "@/lib/api/artifacts";
 
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import {

@@ -1,12 +1,14 @@
 import {
-  artifactInlineContentUrl,
-  artifactThumbnailUrl,
-  type ThumbnailEdge,
   type ActiveRunSummary,
   type ArtifactRef,
   type NodeRegistry,
   type PlacedLibraryItem,
 } from "@/lib/api";
+import {
+  artifactInlineContentUrl,
+  artifactThumbnailUrl,
+} from "@/lib/api/artifacts";
+import type { ThumbnailEdge } from "@/lib/api/contract";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { t } from "@/lib/i18n";

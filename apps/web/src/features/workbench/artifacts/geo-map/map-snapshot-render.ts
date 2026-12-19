@@ -1,6 +1,6 @@
 import maplibregl from "maplibre-gl";
 
-import { getArtifactGeoRender } from "@/lib/api";
+import { getArtifactGeoRender } from "@/lib/api/renders";
 
 import "./maplibre-worker";
 import { applyLayerOverrides } from "./layer-overrides";

@@ -16,7 +16,7 @@ const api = vi.hoisted(() => ({
   restoreProjectCheckpoint: vi.fn(),
   exportProject: vi.fn(),
 }));
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api/projects", () => api);
 
 import { VersionHistoryDialog } from "./VersionHistoryDialog";
 

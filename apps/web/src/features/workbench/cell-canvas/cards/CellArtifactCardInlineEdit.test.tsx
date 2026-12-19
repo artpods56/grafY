@@ -9,8 +9,8 @@ const apiMocks = vi.hoisted(() => ({
   fetchCardText: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
+vi.mock("@/lib/api/artifacts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/artifacts")>();
   return {
     ...actual,
     createArtifact: apiMocks.createArtifact,

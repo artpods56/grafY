@@ -1,7 +1,4 @@
-import type {
-  CredentialVerificationStatus,
-  NodeCredentialStatus,
-} from "@/lib/api";
+import type { CredentialVerificationStatus, NodeSecretStatus } from "@/lib/api";
 
 /**
  * How a credential surface names things for a person: a provider, a
@@ -91,7 +88,7 @@ export function credentialFieldLabel(field: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export type CredentialSource = NodeCredentialStatus["effective_source"];
+export type CredentialSource = NodeSecretStatus["effective_source"];
 
 export const credentialSourceLabel: Record<CredentialSource, string> = {
   shared_credential: "Workspace key",
@@ -112,7 +109,7 @@ export const credentialSourceDescription: Record<CredentialSource, string> = {
  * checked or is not chosen yet needs attention.
  */
 export function nodeCredentialTone(
-  status: NodeCredentialStatus,
+  status: NodeSecretStatus,
 ): "configured" | "needed" | "error" {
   if (status.shared_credential_missing) return "error";
   const verification = status.effective_verification_status;

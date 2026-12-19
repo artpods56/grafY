@@ -27,12 +27,12 @@ import { IconButton } from "@/components/ui/button";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
+import { type ArtifactRef } from "@/lib/api";
 import {
   artifactInlineContentUrl,
   createArtifact,
   createdArtifactToRef,
-  type ArtifactRef,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import {
   ErrorBoundary,
   ErrorBoundaryNotice,

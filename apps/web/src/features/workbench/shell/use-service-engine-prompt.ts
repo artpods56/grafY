@@ -3,12 +3,12 @@
 import * as React from "react";
 
 import {
-  getProjectNodeSecrets,
   setSharedBinding,
   type Credential,
   type NodeRegistry,
   type NodeSpec,
 } from "@/lib/api";
+import { getProjectNodeSecrets } from "@/lib/api/projects";
 import { ApiError } from "@/lib/api/client";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { createUuid } from "@/features/workbench/authoring/uuid";

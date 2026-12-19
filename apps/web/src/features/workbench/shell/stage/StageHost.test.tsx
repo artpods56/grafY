@@ -14,7 +14,7 @@ import { StageHost, type StageHostProps } from "./StageHost";
 import { StageModeContext } from "./stage-mode";
 import type { PaneSource, StageView } from "./stage-types";
 import { StageObservation } from "../presence/view-session-context";
-import type { ViewSnapshot } from "../presence/view-follow";
+import type { ViewSnapshot } from "@/lib/api/contract";
 import { useViewSessionPane } from "../../artifacts/presentation/view-session-context";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

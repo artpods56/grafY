@@ -1,4 +1,5 @@
-import { getArtifactTablePage, type TableSchema } from "@/lib/api";
+import { type TableSchema } from "@/lib/api";
+import { getArtifactTablePage } from "@/lib/api/artifacts";
 
 import type { ReviewSample } from "./table-columns";
 

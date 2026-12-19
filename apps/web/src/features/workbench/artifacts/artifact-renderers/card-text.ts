@@ -1,6 +1,7 @@
 "use client";
 
-import { artifactInlineContentUrl, type ArtifactRef } from "@/lib/api";
+import { type ArtifactRef } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import {
   isGeoMapArtifact,

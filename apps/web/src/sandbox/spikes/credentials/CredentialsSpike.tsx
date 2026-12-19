@@ -7,7 +7,7 @@ import type {
   CreateCredential,
   Credential,
   CredentialVerification,
-  NodeCredentialStatus,
+  NodeSecretStatus,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -161,7 +161,7 @@ const WORKSPACE_KEYS = [
   customKey,
 ];
 
-const baseStatus: NodeCredentialStatus = {
+const baseStatus: NodeSecretStatus = {
   node_id: "ask-model",
   name: "api_key",
   configured: true,
@@ -178,7 +178,7 @@ const baseStatus: NodeCredentialStatus = {
   deployment_default_available: false,
 };
 
-const UNBOUND: Partial<NodeCredentialStatus> = {
+const UNBOUND: Partial<NodeSecretStatus> = {
   configured: false,
   effective_source: "none",
   effective_credential_id: null,
@@ -193,7 +193,7 @@ const settle = () =>
   new Promise<void>((resolve) => window.setTimeout(resolve, 900));
 
 function vault(
-  status: Partial<NodeCredentialStatus>,
+  status: Partial<NodeSecretStatus>,
   over: Partial<NonNullable<CellSecretInputSpec["vault"]>> = {},
 ): NonNullable<CellSecretInputSpec["vault"]> {
   return {

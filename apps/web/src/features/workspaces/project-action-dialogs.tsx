@@ -17,7 +17,8 @@ import {
 import { Field, TextInput } from "@/components/ui/field";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { useProjectFolders } from "@/hooks/use-api";
-import { createProjectFolder, type Workspace } from "@/lib/api";
+import { type Workspace } from "@/lib/api";
+import { createProjectFolder } from "@/lib/api/projects";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

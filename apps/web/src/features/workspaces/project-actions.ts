@@ -1,4 +1,5 @@
 import { createUuid } from "@/features/workbench/authoring/uuid";
+import { type Project } from "@/lib/api";
 import {
   archiveProject,
   assignProjectFolder,
@@ -8,8 +9,7 @@ import {
   getCollaborativeHead,
   starProject,
   submitProjectCommand,
-  type Project,
-} from "@/lib/api";
+} from "@/lib/api/projects";
 
 /**
  * The Project actions behind the Projects row menu (W4) and the open

@@ -2,17 +2,14 @@
 
 import * as React from "react";
 
-import {
-  getProjectNodeSecrets,
-  type NodeSecretStatus,
-  type SavedGraphNode,
-} from "@/lib/api";
+import { type NodeSecretStatus, type SavedGraphNode } from "@/lib/api";
+import { getProjectNodeSecrets } from "@/lib/api/projects";
 import {
   listCredentials,
   setSharedBinding,
   verifyNodeSecret,
-  type Credential,
 } from "@/lib/api/credentials";
+import type { Credential } from "@/lib/api/contract";
 import {
   nodeSecretBindingReady,
   nodeSecretInputs,

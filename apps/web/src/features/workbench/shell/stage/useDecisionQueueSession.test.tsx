@@ -25,19 +25,19 @@ const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   listReviewDecisions: vi.fn(),
   submitReviewDecisions:
-    vi.fn<typeof import("@/lib/api").submitReviewDecisions>(),
+    vi.fn<typeof import("@/lib/api/reviews").submitReviewDecisions>(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
-    createArtifact: api.createArtifact,
-    listReviewDecisions: api.listReviewDecisions,
-    submitReviewDecisions: api.submitReviewDecisions,
-  };
-});
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+  createArtifact: api.createArtifact,
+}));
+vi.mock("@/lib/api/reviews", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/reviews")>()),
+  listReviewDecisions: api.listReviewDecisions,
+  submitReviewDecisions: api.submitReviewDecisions,
+}));
 
 const payloads = new Map<string, Record<string, unknown>>();
 

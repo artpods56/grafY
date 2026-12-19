@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig, type Cache } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { artifactInlineContentUrl } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import type { CardPreviewMode } from "../cell-card-geometry";
 import type { ArtifactCardSurfaceData } from "../cell-contracts";

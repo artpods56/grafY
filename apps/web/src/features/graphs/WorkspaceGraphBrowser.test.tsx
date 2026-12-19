@@ -68,8 +68,11 @@ vi.mock("@/hooks/use-api", () => ({
   useProjectSummaryRefresh: apiMocks.useProjectSummaryRefresh,
 }));
 
-vi.mock("@/lib/api", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+vi.mock("@/lib/api/projects", async () => {
+  const actual =
+    await vi.importActual<typeof import("@/lib/api/projects")>(
+      "@/lib/api/projects",
+    );
   return {
     ...actual,
     importProject: apiMocks.importProject,

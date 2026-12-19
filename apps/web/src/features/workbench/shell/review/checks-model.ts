@@ -1,8 +1,5 @@
-import type {
-  ArtifactOutputValue,
-  OutputCheck,
-  OutputCheckWrite,
-} from "@/lib/api";
+import type { ArtifactOutputValue } from "@/lib/api";
+import type { OutputCheck, OutputCheckWrite } from "@/lib/api/contract";
 
 import type { CorrectionItem, ItemCorrection } from "./corrections-commands";
 import { isRefSequence, outputItems } from "./review-pairing";

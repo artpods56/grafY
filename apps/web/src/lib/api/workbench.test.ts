@@ -5,24 +5,23 @@ import {
   artifactDownloadUrl,
   artifactInlineContentUrl,
   artifactThumbnailUrl,
-  getArtifactGeoRender,
   getArtifactTableCell,
   getArtifactTablePage,
   getArtifactTableSchema,
-  getInstanceHistory,
-  getOutputChecks,
-  listNodeFieldOptions,
-  putOutputChecks,
   queryArtifactGeoFeatures,
   queryArtifactTablePage,
-  uploadFile,
-} from "./workbench";
+} from "./artifacts";
+import { getArtifactGeoRender } from "./renders";
+import { getInstanceHistory } from "./runs";
+import { getOutputChecks, putOutputChecks } from "./reviews";
+import { listNodeFieldOptions } from "./node-fields";
+import { uploadFile } from "./uploads";
 
 /*
  * The workbench's artifact surface: read a table page, ask a GIS question,
  * resolve a content URL, and turn a picked file into an artifact. Projects,
  * their heads, commands, checkpoints, Runs and instances are addressed in
- * projects.test.ts, because that is where they live now.
+ * projects.test.ts.
  */
 
 afterEach(() => vi.unstubAllGlobals());
@@ -30,6 +29,49 @@ afterEach(() => vi.unstubAllGlobals());
 const WORKSPACE_ID = "workspace/1";
 
 describe("table artifact API", () => {
+  it("addresses inline bytes, schemas and queries within one Workspace", async () => {
+    const fetchMock = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const artifact = "table/1";
+    const path = "/api/v1/workspaces/workspace%2F1/artifacts/table%2F1";
+    const { signal } = new AbortController();
+    expect(artifactInlineContentUrl(WORKSPACE_ID, artifact)).toBe(
+      path + "/content",
+    );
+    await getArtifactTableSchema(WORKSPACE_ID, artifact, signal);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      path + "/table/schema",
+      expect.objectContaining({ method: "GET", signal }),
+    );
+
+    const match = { rows: [{ values: { label: "Paris" } }] };
+    const query = {
+      filter_groups: [match],
+      highlight_groups: [],
+      offset: 0,
+      limit: 25,
+      max_cell_characters: 128,
+    };
+    await queryArtifactTablePage(WORKSPACE_ID, artifact, query, signal);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      path + "/table/query",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify(query),
+        signal,
+      }),
+    );
+    await queryArtifactGeoFeatures(WORKSPACE_ID, artifact, match, signal);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      path + "/geo/query",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify(match),
+        signal,
+      }),
+    );
+  });
+
   it("serializes page bounds and preview limits", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

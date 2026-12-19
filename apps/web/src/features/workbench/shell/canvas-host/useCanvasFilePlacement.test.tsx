@@ -26,9 +26,12 @@ const api = vi.hoisted(() => ({
   moveItems: vi.fn(),
 }));
 
+vi.mock("@/lib/api/uploads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/uploads")>()),
+  uploadFile: api.uploadFile,
+}));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
-  uploadFile: api.uploadFile,
   saveUploadedArtifactToLibrary: api.saveUploadedArtifactToLibrary,
   libraryFoldersApi: {
     listTree: api.listTree,

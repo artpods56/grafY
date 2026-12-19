@@ -19,8 +19,8 @@ const tableApi = vi.hoisted(() => ({
   getArtifactTablePage: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
+vi.mock("@/lib/api/artifacts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/artifacts")>();
   return {
     ...actual,
     ...tableApi,

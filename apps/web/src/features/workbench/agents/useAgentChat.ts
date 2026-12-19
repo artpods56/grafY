@@ -1,6 +1,11 @@
 import * as React from "react";
-import { agentApi, type AgentScope, type AgentEvent } from "@/lib/api/agents";
-import type { components } from "@/lib/api/generated/grafy";
+import { agentApi, type AgentScope } from "@/lib/api/agents";
+import type {
+  ActiveAgentTurnResponse,
+  AgentConversationResponse,
+  AgentEvent,
+  SendAgentTurnRequest,
+} from "@/lib/api/contract";
 import { createUuid } from "../authoring/uuid";
 import {
   appendDelta,
@@ -9,7 +14,6 @@ import {
   subscribeAgentRoom,
   type PartialReply,
 } from "./stream";
-type S = components["schemas"];
 export function useAgentChat(scope: AgentScope) {
   const api = React.useMemo(
     () =>
@@ -22,21 +26,21 @@ export function useAgentChat(scope: AgentScope) {
     [scope.workspaceId, scope.projectId, scope.graphId, scope.agentId],
   );
   const [conversations, setConversations] = React.useState<
-    readonly S["AgentConversationResponse"][]
+    readonly AgentConversationResponse[]
   >([]);
   const [conversationId, setConversationId] = React.useState("");
   const [events, setEvents] = React.useState<readonly AgentEvent[]>([]);
   const [partial, setPartial] = React.useState<PartialReply | null>(null);
   const partialRef = React.useRef(partial);
   partialRef.current = partial;
-  const [active, setActive] = React.useState<
-    S["ActiveAgentTurnResponse"] | null
-  >(null);
+  const [active, setActive] = React.useState<ActiveAgentTurnResponse | null>(
+    null,
+  );
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const sending = React.useRef(false);
-  const retry = React.useRef<S["SendAgentTurnRequest"] | null>(null);
+  const retry = React.useRef<SendAgentTurnRequest | null>(null);
   const generation = React.useRef(0);
   const fail = (reason: unknown) =>
     setError(

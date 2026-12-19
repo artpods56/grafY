@@ -17,8 +17,6 @@
 import * as React from "react";
 
 import {
-  callNodeTool,
-  callGraphTool,
   type ArtifactOutputValue,
   type ArtifactRef,
   type ArtifactRefSequence,
@@ -28,6 +26,7 @@ import {
   type GraphConversion,
   type NodeRegistry,
 } from "@/lib/api";
+import { callNodeTool, callGraphTool } from "@/lib/api/runs";
 import { ApiError } from "@/lib/api/client";
 
 import type { ToolSecretStatuses } from "./types";

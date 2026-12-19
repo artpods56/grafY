@@ -17,10 +17,10 @@ import { useNodeSecrets, type NodeSecretGraph } from "./useNodeSecrets";
 
 const api = vi.hoisted(() => ({
   getProjectNodeSecrets:
-    vi.fn<typeof import("@/lib/api").getProjectNodeSecrets>(),
+    vi.fn<typeof import("@/lib/api/projects").getProjectNodeSecrets>(),
 }));
 
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api/projects", () => api);
 const vaultApi = vi.hoisted(() => ({
   listCredentials: vi.fn(async () => ({ credentials: [] })),
   setSharedBinding:

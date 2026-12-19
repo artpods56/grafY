@@ -9,7 +9,6 @@ import {
   listWorkspaceMembers,
   listWorkspacePacks,
   listWorkspaces,
-  projectFoldersPath,
   workspacePacksPath,
   type AdminOperatorStatus,
   type CatalogPack,
@@ -22,6 +21,7 @@ import {
   type WorkspaceInvitationForRecipient,
   type WorkspaceMember,
 } from "@/lib/api";
+import { projectFoldersPath } from "@/lib/api/projects";
 
 /**
  * Keyed SWR hooks over the Grafy API (global fetcher is `apiFetcher`).

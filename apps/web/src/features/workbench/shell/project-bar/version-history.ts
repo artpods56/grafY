@@ -1,12 +1,14 @@
 import {
-  checkpointProject,
-  getCollaborativeHead,
-  restoreProjectCheckpoint,
   type CheckpointProjectResponse,
   type CollaborativeHead,
   type ProjectCheckpoint,
   type ProjectCheckpointSummary,
 } from "@/lib/api";
+import {
+  checkpointProject,
+  getCollaborativeHead,
+  restoreProjectCheckpoint,
+} from "@/lib/api/projects";
 
 /**
  * Version history (F17), the pure part: the list grouped by day, the summary

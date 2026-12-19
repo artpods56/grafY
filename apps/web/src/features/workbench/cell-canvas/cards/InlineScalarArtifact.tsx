@@ -8,7 +8,7 @@ import { Field, TextInput } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
-import { createArtifact, createdArtifactToRef } from "@/lib/api";
+import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {

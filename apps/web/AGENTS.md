@@ -279,9 +279,11 @@ cannot resolve, which `tsc` and Vitest both pass.
   typed multi-request SWR key and fetcher. See `useAllWorkspacesGraphs` in
   `src/hooks/use-api.ts`; do not pass an array of URLs to the global string
   fetcher.
-- Barrel exports: `src/lib/api/index.ts` re-exports everything.
-  Features like `useAuthSession` must be imported from their full file path
-  unless a barrel exists.
+- Import Project, Run, Review, View session and rendering requests directly from
+  `@/lib/api/{projects,runs,reviews,view-sessions,renders}`. Artifact access,
+  uploads and field options live in `@/lib/api/{artifacts,uploads,node-fields}`.
+  Mock the same module in tests. Use `@/lib/api/contract` for wire types.
+  `@/lib/api` still exposes shared types and unrelated clients.
 
 ## Error boundaries
 

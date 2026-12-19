@@ -7,7 +7,10 @@ import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeoRenderDescriptor } from "@/lib/api";
-import type { components } from "@/lib/api/generated/grafy";
+import type {
+  ViewSessionMapViewport,
+  ViewSessionSelection,
+} from "@/lib/api/contract";
 
 import type {
   ArtifactLineageIncoming,
@@ -25,11 +28,7 @@ import {
   EDIT_OVERLAY_SOURCE_ID,
   type GeoMapEditOverlay,
 } from "./edit-overlay";
-import { GeoMapPreview } from "./GeoMapPreview";
-import {
-  viewSessionMapCamera,
-  type ViewSessionMapViewport,
-} from "./GeoMapPreview";
+import { GeoMapPreview, viewSessionMapCamera } from "./GeoMapPreview";
 import { DEFAULT_LABEL_STYLE as DEFAULT_LABEL } from "./style-constants";
 
 const map = vi.hoisted(() => {
@@ -116,8 +115,8 @@ vi.mock("maplibre-gl", () => ({
 
 const api = vi.hoisted(() => ({ getArtifactGeoExactFeature: vi.fn() }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
+vi.mock("@/lib/api/artifacts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/artifacts")>();
   return {
     ...actual,
     getArtifactGeoExactFeature: api.getArtifactGeoExactFeature,
@@ -1605,8 +1604,8 @@ describe("GeoMapPreview View Session follow", () => {
 
   function pane(
     revision: number,
-    viewport: components["schemas"]["ViewSessionMapViewport"] | null,
-    selection?: components["schemas"]["ViewSessionSelection"] | null,
+    viewport: ViewSessionMapViewport | null,
+    selection?: ViewSessionSelection | null,
   ): ViewSessionPane {
     return {
       session_id: "session-1",

@@ -4,21 +4,21 @@ import * as React from "react";
 import useSWR, { preload, useSWRConfig } from "swr";
 
 import {
-  createArtifact,
-  createdArtifactToRef,
-  getInstanceResult,
-  getOutputChecks,
-  putOutputChecks,
   type ArtifactOutputValue,
   type ArtifactRef,
-  type InstanceHistoryEntry,
   type NodeRegistry,
   type NodeSpec,
-  type OutputCheck,
-  type OutputCheckList,
   type SavedGraphNode,
   type SavedGraphOrigin,
 } from "@/lib/api";
+import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import { getInstanceResult } from "@/lib/api/runs";
+import { getOutputChecks, putOutputChecks } from "@/lib/api/reviews";
+import type {
+  InstanceHistoryEntry,
+  OutputCheck,
+  OutputCheckList,
+} from "@/lib/api/contract";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { formatRelative, t } from "@/lib/i18n";

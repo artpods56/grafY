@@ -4,7 +4,8 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import useSWR from "swr";
 
-import { artifactInlineContentUrl, type ArtifactPreviewKind } from "@/lib/api";
+import { type ArtifactPreviewKind } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {

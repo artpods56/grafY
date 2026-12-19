@@ -2,7 +2,8 @@
 
 import useSWR from "swr";
 
-import { getInstanceHistory, type InstanceHistory } from "@/lib/api";
+import { getInstanceHistory } from "@/lib/api/runs";
+import type { InstanceHistory } from "@/lib/api/contract";
 
 /** How many earlier outputs are read (B7 keeps 20). */
 export const HISTORY_LIMIT = 20;

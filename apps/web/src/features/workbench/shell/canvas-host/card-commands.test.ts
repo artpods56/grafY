@@ -23,10 +23,14 @@ const api = vi.hoisted(() => ({
   download: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
   artifactDownloadUrl: (ws: string, id: string, format: string) =>
     `/download/${ws}/${id}.${format}`,
   artifactInlineContentUrl: (ws: string, id: string) => `/inline/${ws}/${id}`,
+}));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   saveArtifactToLibrary: api.saveArtifactToLibrary,
 }));
 

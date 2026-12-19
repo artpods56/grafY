@@ -1,4 +1,4 @@
-import type { NodeFieldOptions } from "@/lib/api";
+import type { NodeFieldOptions } from "@/lib/api/contract";
 
 export const MAX_CURATED_OPTIONS = 200;
 export const MAX_CURATED_OPTION_LENGTH = 512;

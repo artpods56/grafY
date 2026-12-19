@@ -17,11 +17,11 @@ import { Notice } from "@/components/ui/notice";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { downloadProjectFile } from "@/features/workspaces/project-actions";
 import { ApiError } from "@/lib/api/client";
+import { type CollaborativeHead } from "@/lib/api";
 import {
   getProjectCheckpoint,
   listProjectCheckpoints,
-  type CollaborativeHead,
-} from "@/lib/api";
+} from "@/lib/api/projects";
 import { formatDate, formatList, formatRelative, t } from "@/lib/i18n";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";

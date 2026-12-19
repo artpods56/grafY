@@ -6,11 +6,11 @@ import { MoreHorizontal } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { type NodeRegistry } from "@/lib/api";
 import {
   artifactDownloadUrl,
   artifactInlineContentUrl,
-  type NodeRegistry,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { formatCompactAge, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

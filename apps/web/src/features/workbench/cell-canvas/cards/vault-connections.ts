@@ -6,7 +6,7 @@ import {
 import type {
   Credential,
   CredentialVerificationStatus,
-  NodeCredentialStatus,
+  NodeSecretStatus,
 } from "@/lib/api";
 import type { NodeCredentialSelection } from "../../authoring/node-secrets";
 
@@ -75,7 +75,7 @@ export function connectionRows({
   status,
   credentials,
 }: {
-  status: NodeCredentialStatus;
+  status: NodeSecretStatus;
   credentials: readonly Credential[];
 }): ConnectionRow[] {
   const binding = status.shared_binding_mode;

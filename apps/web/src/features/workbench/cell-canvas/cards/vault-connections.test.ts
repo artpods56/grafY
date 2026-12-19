@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Credential, NodeCredentialStatus } from "@/lib/api";
+import type { Credential, NodeSecretStatus } from "@/lib/api";
 
 import { connectionRows, troubledVerification } from "./vault-connections";
 
@@ -20,7 +20,7 @@ const key = (over: Partial<Credential>): Credential => ({
   ...over,
 });
 
-const status: NodeCredentialStatus = {
+const status: NodeSecretStatus = {
   node_id: "n",
   name: "api_key",
   configured: false,

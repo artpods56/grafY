@@ -33,14 +33,16 @@ import {
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { phoneTouch } from "@/components/ui/touch-target";
-import { getArtifactTableSchema, type ArtifactRef } from "@/lib/api";
+import { type ArtifactRef } from "@/lib/api";
+import type { DecisionStatus } from "@/lib/api/contract";
+
+import { getArtifactTableSchema } from "@/lib/api/artifacts";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { usePaneSubHeaderPlacement } from "../../artifacts/presentation/pane-chrome-context";
 import type {
-  DecisionStatus,
   InspectionContext,
   ProposalEvidence,
   ProposalEvidenceSource,

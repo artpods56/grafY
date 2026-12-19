@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { request } from "@/lib/api/client";
+import type { ViewSnapshot } from "@/lib/api/contract";
+import { getViewSession } from "@/lib/api/view-sessions";
 import { t } from "@/lib/i18n";
 import type { PresencePerson } from "../../collaboration";
 import type { StageSession } from "../stage/useStageSession";
@@ -11,7 +12,7 @@ import {
   type PresenceFollow,
 } from "./usePresenceFollow";
 import type { InspectionContext } from "../../artifacts/presentation/shared-record-edit-reducer";
-import { reduceViewFollow, type ViewSnapshot } from "./view-follow";
+import { reduceViewFollow } from "./view-follow";
 
 interface ViewFollowOptions {
   workspaceId: string;
@@ -126,8 +127,12 @@ export function useViewFollow({
     }
     if (applied !== undefined && applied >= revision) return;
     const controller = new AbortController();
-    const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/view-sessions/${encodeURIComponent(sessionId)}`;
-    void request<ViewSnapshot>("GET", path, { signal: controller.signal }).then(
+    void getViewSession(
+      workspaceId,
+      projectId,
+      sessionId,
+      controller.signal,
+    ).then(
       (next) => {
         if (!controller.signal.aborted) apply(next);
       },

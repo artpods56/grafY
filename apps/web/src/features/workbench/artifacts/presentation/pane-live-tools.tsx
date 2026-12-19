@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { fetchArtifactJsonPayload } from "@/lib/api";
+import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
 import { LiveToolResultBar, LiveToolRunnerMenu } from "./LiveToolRunnerMenu";
 import type { PaneChromeSlots } from "./chrome-types";

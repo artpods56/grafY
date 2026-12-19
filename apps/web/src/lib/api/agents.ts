@@ -1,7 +1,18 @@
 import { request } from "./client";
-import type { components } from "./generated/grafy";
-type S = components["schemas"];
-export type AgentEvent = S["AgentConversationEventResponse"];
+import type {
+  ActiveAgentTurnResponse,
+  AgentConversationEventListResponse,
+  AgentConversationListResponse,
+  AgentConversationResponse,
+  AgentKeyResponse,
+  AgentModelResponse,
+  AgentTurnResponse,
+  CancelAgentTurnRequest,
+  ForkAgentConversationRequest,
+  SendAgentTurnRequest,
+  SetAgentKeyRequest,
+  StartAgentConversationRequest,
+} from "./contract";
 export type AgentScope = {
   workspaceId: string;
   projectId: string;
@@ -14,48 +25,41 @@ export function agentApi(scope: AgentScope) {
     `${root}/conversations/${encodeURIComponent(id)}`;
   return {
     list: () =>
-      request<S["AgentConversationListResponse"]>(
-        "GET",
-        `${root}/conversations`,
-      ),
+      request<AgentConversationListResponse>("GET", `${root}/conversations`),
     create: () =>
-      request<S["AgentConversationResponse"]>("POST", `${root}/conversations`, {
+      request<AgentConversationResponse>("POST", `${root}/conversations`, {
         body: {
           title: "New conversation",
-        } satisfies S["StartAgentConversationRequest"],
+        } satisfies StartAgentConversationRequest,
       }),
     events: (id: string, after: number) =>
-      request<S["AgentConversationEventListResponse"]>(
+      request<AgentConversationEventListResponse>(
         "GET",
         `${conversation(id)}/events?after_sequence=${after}`,
       ),
     active: (id: string) =>
-      request<S["ActiveAgentTurnResponse"] | null>(
+      request<ActiveAgentTurnResponse | null>(
         "GET",
         `${conversation(id)}/active-turn`,
       ),
-    send: (id: string, body: S["SendAgentTurnRequest"]) =>
-      request<S["AgentTurnResponse"]>("POST", `${conversation(id)}/turns`, {
+    send: (id: string, body: SendAgentTurnRequest) =>
+      request<AgentTurnResponse>("POST", `${conversation(id)}/turns`, {
         body,
       }),
     cancel: (id: string, turnId: string) =>
-      request<S["AgentTurnResponse"]>("POST", `${conversation(id)}/cancel`, {
-        body: { turn_id: turnId } satisfies S["CancelAgentTurnRequest"],
+      request<AgentTurnResponse>("POST", `${conversation(id)}/cancel`, {
+        body: { turn_id: turnId } satisfies CancelAgentTurnRequest,
       }),
     fork: (id: string, sequence: number) =>
-      request<S["AgentConversationResponse"]>(
-        "POST",
-        `${conversation(id)}/fork`,
-        {
-          body: {
-            at_sequence: sequence,
-          } satisfies S["ForkAgentConversationRequest"],
-        },
-      ),
-    model: () => request<S["AgentModelResponse"]>("GET", `${root}/model`),
+      request<AgentConversationResponse>("POST", `${conversation(id)}/fork`, {
+        body: {
+          at_sequence: sequence,
+        } satisfies ForkAgentConversationRequest,
+      }),
+    model: () => request<AgentModelResponse>("GET", `${root}/model`),
     key: (key: string) =>
-      request<S["AgentKeyResponse"]>("PUT", `${root}/key`, {
-        body: { value: key } satisfies S["SetAgentKeyRequest"],
+      request<AgentKeyResponse>("PUT", `${root}/key`, {
+        body: { value: key } satisfies SetAgentKeyRequest,
       }),
     clearKey: () => request<void>("DELETE", `${root}/key`),
   };

@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { components } from "@/lib/api/generated/grafy";
+import type { ViewSessionImageViewport } from "@/lib/api/contract";
 
 import { ViewSessionPaneProvider } from "../presentation/view-session-context";
 import { ImageCardPreview } from "./image-card-preview";
@@ -356,10 +356,7 @@ describe("ImageCardPreview", () => {
   });
 
   describe("View Session follow", () => {
-    function sessionPane(
-      revision: number,
-      viewport: components["schemas"]["ViewSessionImageViewport"],
-    ) {
+    function sessionPane(revision: number, viewport: ViewSessionImageViewport) {
       return {
         session_id: "session-1",
         revision,
@@ -372,10 +369,8 @@ describe("ImageCardPreview", () => {
     }
 
     function imageViewport(
-      overrides: Partial<
-        components["schemas"]["ViewSessionImageViewport"]
-      > = {},
-    ): components["schemas"]["ViewSessionImageViewport"] {
+      overrides: Partial<ViewSessionImageViewport> = {},
+    ): ViewSessionImageViewport {
       return {
         kind: "image",
         x: 0,

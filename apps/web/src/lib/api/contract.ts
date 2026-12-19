@@ -41,9 +41,32 @@ export type ArtifactRef = Schemas["ArtifactRef"];
 export type ArtifactRefSequence = Schemas["ArtifactRefSequence"];
 export type ArtifactOutputValue = Schemas["ArtifactOutputValue"];
 export type ArtifactSummary = Schemas["ArtifactSummaryResponse"];
+export type ArtifactValueFilter = Schemas["ArtifactValueFilter"];
 export type CreateArtifactRequest = Schemas["CreateArtifactRequest"];
 export type CreateArtifactResponse = Schemas["CreateArtifactResponse"];
 export type ArtifactExportFormat = Schemas["ArtifactExportFormatResponse"];
+type ThumbnailRoute =
+  paths["/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/thumbnail"]["get"];
+/** Longest sides the thumbnail route renders; pick the smallest that covers the display size. */
+export type ThumbnailEdge = NonNullable<
+  NonNullable<ThumbnailRoute["parameters"]["query"]>["edge"]
+>;
+type ImageInfoRoute =
+  paths["/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/image/info"]["get"];
+export type ImageInfo =
+  ImageInfoRoute["responses"][200]["content"]["application/json"];
+type ImageTileRoute =
+  paths["/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/image/tiles/{z}/{x}/{y}.{extension}"]["get"];
+
+type PdfInfoRoute =
+  paths["/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/info"]["get"];
+export type PdfInfo =
+  PdfInfoRoute["responses"][200]["content"]["application/json"];
+export type ImageTile = Pick<
+  ImageTileRoute["parameters"]["path"],
+  "z" | "x" | "y" | "extension"
+>;
+
 export type TablePage = Schemas["TablePageResponse"];
 export type TableCell = Schemas["TableCellResponse"];
 export type TableSchema = Schemas["TableSchemaResponse"];
@@ -61,6 +84,7 @@ export type GeoRenderCategorizedPointStyle =
 export type GeoRenderRasterStyle = Schemas["GeoRasterStyle"];
 export type GeoRenderLayer = Schemas["GeoRenderLayerResponse"];
 export type GeoRenderDescriptor = Schemas["GeoRenderResponse"];
+export type GeoRenderRequest = Schemas["GeoRenderRequest"];
 export type GeoExactFeature = Schemas["GeoExactFeatureResponse"];
 export type GeoFeatureQuery = Schemas["GeoFeatureQueryResponse"];
 export type LineageItemLocator = Schemas["LineageItemLocatorModel"];
@@ -85,6 +109,30 @@ export type SavedGraphNode = Schemas["GraphNode"];
  * record, and this is only what the card says it is.
  */
 export type SavedGraphAgent = Schemas["GraphAgent"];
+
+export type AgentEvent = Schemas["AgentConversationEventResponse"];
+export type AgentConversationListResponse =
+  Schemas["AgentConversationListResponse"];
+export type AgentConversationResponse = Schemas["AgentConversationResponse"];
+export type StartAgentConversationRequest =
+  Schemas["StartAgentConversationRequest"];
+export type AgentConversationEventListResponse =
+  Schemas["AgentConversationEventListResponse"];
+export type ActiveAgentTurnResponse = Schemas["ActiveAgentTurnResponse"];
+export type SendAgentTurnRequest = Schemas["SendAgentTurnRequest"];
+export type AgentTurnResponse = Schemas["AgentTurnResponse"];
+export type CancelAgentTurnRequest = Schemas["CancelAgentTurnRequest"];
+export type ForkAgentConversationRequest =
+  Schemas["ForkAgentConversationRequest"];
+export type AgentModelResponse = Schemas["AgentModelResponse"];
+export type AgentKeyResponse = Schemas["AgentKeyResponse"];
+export type SetAgentKeyRequest = Schemas["SetAgentKeyRequest"];
+export type ToolCallPayload = Schemas["ToolCallPayload"];
+export type ToolResultArtifact = Schemas["ToolResultArtifact"];
+export type ToolResultPayload = Schemas["ToolResultPayload"];
+export type ConfirmationRequestedPayload =
+  Schemas["ConfirmationRequestedPayload"];
+export type AssistantThinkingPayload = Schemas["AssistantThinkingPayload"];
 export type SavedGraphEdge = Schemas["GraphEdge"];
 export type SavedGraphOrigin = Schemas["GraphOrigin"];
 export type GraphPresentationDocument = Schemas["GraphPresentationDocument"];
@@ -96,6 +144,9 @@ export type SubmitReviewDecisionsRequest =
   Schemas["SubmitReviewDecisionsRequest"];
 export type SubmitReviewDecisionsResponse =
   Schemas["SubmitReviewDecisionsResponse"];
+export type OutputCheck = Schemas["OutputCheckResponse"];
+export type OutputCheckList = Schemas["OutputCheckListResponse"];
+export type OutputCheckWrite = Schemas["OutputCheckWriteItem"];
 
 /**
  * The authoring view of one Graph inside a Project. The revision is the
@@ -151,6 +202,18 @@ export type ProjectOrganization = Schemas["ProjectOrganizationResponse"];
 export type SavedGraphSummary = ProjectSummary;
 /** The `/me/projects` feed: every Project this person can reach, by workspace. */
 export type ProjectList = Schemas["ProjectListResponse"];
+
+// --- View sessions ---------------------------------------------------------
+
+export type ViewSnapshot = Schemas["ViewSessionResponse"];
+export type ViewSessionImageViewport = Schemas["ViewSessionImageViewport"];
+export type ViewSessionMapViewport = Schemas["ViewSessionMapViewport"];
+export type ViewSessionSelection = Schemas["ViewSessionSelection"];
+export type DecisionStatus = Schemas["DecisionStatus"];
+export type ViewSessionPane = Schemas["ViewSessionPane"];
+export type ReviewDecisionRecord = Schemas["ReviewDecisionRecord"];
+export type ViewSessionCandidates = Schemas["ViewSessionCandidates"];
+export type ViewSessionCandidate = Schemas["ViewSessionCandidate"];
 
 // --- Runs and instances ----------------------------------------------------
 // A Run is a demand for freshness, not an execution history entry. Results
@@ -226,6 +289,8 @@ export type InstanceState = Schemas["InstanceStateResponse"];
 export type InstanceStateList = Schemas["InstanceStateListResponse"];
 export type InstanceResultsRequest = Schemas["InstanceResultsRequest"];
 export type InstanceResult = Schemas["InstanceResultResponse"];
+export type InstanceHistory = Schemas["InstanceHistoryResponse"];
+export type InstanceHistoryEntry = Schemas["InstanceHistoryEntryResponse"];
 
 /**
  * One artifact of a stored result, as the canvas sees it. A stored result
@@ -278,7 +343,30 @@ export interface ActiveRunSummary {
   readonly cancellable: boolean;
 }
 
+// --- Node fields -----------------------------------------------------------
+
+export type NodeFieldOptionsStatus = Schemas["FieldOptionsStatus"];
+export type NodeFieldOption = Schemas["NodeFieldOptionResponse"];
+export type NodeFieldOptions = Schemas["NodeFieldOptionsResponse"];
+
 // --- Secrets ---------------------------------------------------------------
+
+export type Credential = Schemas["CredentialResponse"];
+export type CredentialVerification = Schemas["CredentialVerificationResponse"];
+export type CredentialVerificationStatus =
+  Schemas["CredentialVerificationStatus"];
+export type CreateCredential = Schemas["CreateCredentialRequest"];
+export type UpdateCredential = Schemas["UpdateCredentialRequest"];
+export type SharedCredentialBinding = Schemas["SharedCredentialBindingRequest"];
+export type CredentialVerificationConfig = NonNullable<
+  CreateCredential["verify_config"]
+>;
+export type CredentialListResponse = Schemas["CredentialListResponse"];
+export type VerifyCandidateCredentialRequest =
+  Schemas["VerifyCandidateCredentialRequest"];
+export type VerifySavedCredentialRequest =
+  Schemas["VerifySavedCredentialRequest"];
+export type VerifyNodeSecretRequest = Schemas["VerifyNodeSecretRequest"];
 
 export type NodeSecretStatus = Schemas["NodeSecretStatusResponse"];
 export type ProjectNodeSecrets = Schemas["ProjectNodeSecretsResponse"];

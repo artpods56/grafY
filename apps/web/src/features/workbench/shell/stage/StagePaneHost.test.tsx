@@ -66,17 +66,17 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/report-client-error", () => ({ reportClientError: vi.fn() }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    callNodeTool: api.callNodeTool,
-    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
-    getArtifactTableSchema: api.getArtifactTableSchema,
-    getArtifactTablePage: api.getArtifactTablePage,
-    getRelatedArtifactLineage: api.getRelatedArtifactLineage,
-  };
-});
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  callNodeTool: api.callNodeTool,
+}));
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+  getArtifactTableSchema: api.getArtifactTableSchema,
+  getArtifactTablePage: api.getArtifactTablePage,
+  getRelatedArtifactLineage: api.getRelatedArtifactLineage,
+}));
 
 /** One macrotask, with React's effects and the mock's promise chain inside it. */
 async function flush(): Promise<void> {

@@ -60,9 +60,18 @@ vi.mock("@/hooks/use-api", () => ({
   useProjectSummaryRefresh: () => graphSummaryRefresh,
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
-  ...api,
+vi.mock("@/lib/api/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/projects")>()),
+  createProject: api.createProject,
+  deleteProject: api.deleteProject,
+  getCollaborativeHead: api.getCollaborativeHead,
+  submitProjectCommand: api.submitProjectCommand,
+  checkpointProject: api.checkpointProject,
+}));
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  listGraphInstances: api.listGraphInstances,
+  getInstanceResult: api.getInstanceResult,
 }));
 
 // The route, the room, and the head are all addressed by Project, so these are

@@ -5,11 +5,8 @@
  * the current one by source item id, falling back to position.
  */
 
-import type {
-  ArtifactOutputValue,
-  ArtifactRef,
-  InstanceHistoryEntry,
-} from "@/lib/api";
+import type { ArtifactOutputValue, ArtifactRef } from "@/lib/api";
+import type { InstanceHistoryEntry } from "@/lib/api/contract";
 import { formatDate, LOCALE, t } from "@/lib/i18n";
 
 import { itemIdentities } from "./checks-model";

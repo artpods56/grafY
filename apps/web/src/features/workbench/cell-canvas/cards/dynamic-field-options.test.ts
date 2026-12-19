@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeFieldOptions } from "@/lib/api";
+import type { NodeFieldOptions } from "@/lib/api/contract";
 
 import {
   cachedFieldOptions,

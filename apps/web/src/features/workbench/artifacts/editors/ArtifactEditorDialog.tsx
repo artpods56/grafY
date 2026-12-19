@@ -15,13 +15,12 @@ import {
 import { TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { type ArtifactRef, type ArtifactTypeSpec } from "@/lib/api";
 import {
   createArtifact,
   createdArtifactToRef,
   fetchArtifactJsonPayload,
-  type ArtifactRef,
-  type ArtifactTypeSpec,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { ArtifactRefSequence, InstanceHistoryEntry } from "@/lib/api";
+import type { ArtifactRefSequence } from "@/lib/api";
+import type { InstanceHistoryEntry } from "@/lib/api/contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { COMPARE_PREVIOUS } from "../review/compare-model";

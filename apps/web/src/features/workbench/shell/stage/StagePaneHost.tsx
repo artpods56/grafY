@@ -10,8 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 import {
-  getArtifactTableSchema,
-  getRelatedArtifactLineage,
   type ArtifactPreviewKind,
   type ArtifactRef,
   type ArtifactTypeSpec,
@@ -19,6 +17,10 @@ import {
   type RelatedLineageArtifact,
   type SavedGraphOrigin,
 } from "@/lib/api";
+import {
+  getArtifactTableSchema,
+  getRelatedArtifactLineage,
+} from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";

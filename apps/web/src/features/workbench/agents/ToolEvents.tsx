@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import type { components } from "@/lib/api/generated/grafy";
+import type {
+  AssistantThinkingPayload,
+  ConfirmationRequestedPayload,
+  ToolCallPayload,
+  ToolResultArtifact,
+  ToolResultPayload,
+} from "@/lib/api/contract";
 import { Button } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { ArtifactPicker, hasPickableParts } from "../artifacts/ArtifactPicker";
@@ -12,8 +18,6 @@ import {
   formatArtifactTypeSequence,
   type ArtifactTypeCatalog,
 } from "../artifacts/artifact-type-label";
-
-type S = components["schemas"];
 
 /** Cut to `limit` characters, marking a cut with a trailing ellipsis. */
 function clip(text: string, limit: number): string {
@@ -90,7 +94,7 @@ const s = stylex.create({
 export function ToolCallRow({
   payload,
 }: {
-  payload: S["ToolCallPayload"];
+  payload: ToolCallPayload;
 }): React.ReactElement {
   const pairs = Object.entries(payload.arguments ?? {}).map(([key, value]) =>
     // A string is what a person would have typed; anything else is shown as
@@ -138,7 +142,7 @@ export function ToolResultRow({
   payload,
   artifactTypes,
 }: {
-  payload: S["ToolResultPayload"];
+  payload: ToolResultPayload;
   artifactTypes: ArtifactTypeCatalog;
 }): React.ReactElement {
   if (!payload.ok) {
@@ -197,7 +201,7 @@ export function ArtifactChip({
   artifactTypes,
 }: {
   port: string;
-  artifact: S["ToolResultArtifact"]["artifact"];
+  artifact: ToolResultArtifact["artifact"];
   artifactTypes: ArtifactTypeCatalog;
 }): React.ReactElement {
   const artifactType = {
@@ -232,7 +236,7 @@ export function ConfirmationRow({
   onContinue,
   disabled,
 }: {
-  payload: S["ConfirmationRequestedPayload"];
+  payload: ConfirmationRequestedPayload;
   onContinue: () => void;
   disabled: boolean;
 }): React.ReactElement {
@@ -252,7 +256,7 @@ export function ConfirmationRow({
 export function ThinkingRow({
   payload,
 }: {
-  payload: S["AssistantThinkingPayload"];
+  payload: AssistantThinkingPayload;
 }): React.ReactElement {
   return (
     <details aria-label="Thought" {...stylex.props(s.disclosure)}>

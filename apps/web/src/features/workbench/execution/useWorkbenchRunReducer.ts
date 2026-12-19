@@ -2,7 +2,8 @@
 
 import * as React from "react";
 
-import { cancelRun, type ActiveRunSummary } from "@/lib/api";
+import { type ActiveRunSummary } from "@/lib/api";
+import { cancelRun } from "@/lib/api/runs";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import { instanceKeyText, type RoomInstanceState } from "../collaboration";

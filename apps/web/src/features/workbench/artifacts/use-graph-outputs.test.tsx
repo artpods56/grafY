@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   listGraphInstances: vi.fn(),
   getInstanceResult: vi.fn(),
 }));
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api/runs", () => api);
 
 import {
   instancesByNode,

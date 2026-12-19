@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import useSWR from "swr";
-import { getProjectNodeSecrets, type Credential } from "@/lib/api";
+import { type Credential } from "@/lib/api";
+import { getProjectNodeSecrets } from "@/lib/api/projects";
 import {
   nodeSecretInputs,
   reconciledNodeSecretStatuses,

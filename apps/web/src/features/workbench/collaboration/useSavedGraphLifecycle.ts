@@ -8,10 +8,6 @@ import {
   useWorkspaceProjects,
 } from "@/hooks/use-api";
 import {
-  createProject,
-  deleteProject,
-  getCollaborativeHead,
-  graphFromProjectHead,
   type CollaborativeHead,
   type SavedGraph,
   type NodeRegistry,
@@ -19,6 +15,12 @@ import {
   type SavedGraphNode,
   type SavedGraphSummary,
 } from "@/lib/api";
+import {
+  createProject,
+  deleteProject,
+  getCollaborativeHead,
+  graphFromProjectHead,
+} from "@/lib/api/projects";
 import { createUuid } from "../authoring/uuid";
 import { loadInstanceSnapshot } from "../execution/run-execution/state";
 import {

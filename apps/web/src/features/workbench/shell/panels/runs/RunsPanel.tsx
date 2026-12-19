@@ -19,7 +19,8 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { phoneTouch } from "@/components/ui/touch-target";
-import { getInstanceHistory, type RunList } from "@/lib/api";
+import { type RunList } from "@/lib/api";
+import { getInstanceHistory } from "@/lib/api/runs";
 import { formatDuration, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

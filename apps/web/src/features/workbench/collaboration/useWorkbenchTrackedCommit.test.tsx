@@ -30,8 +30,8 @@ vi.mock("@/hooks/use-api", () => ({
   }),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
+vi.mock("@/lib/api/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/projects")>();
   return {
     ...actual,
     getCollaborativeHead: mocks.getCollaborativeHead,
@@ -366,19 +366,21 @@ function useTrackedCommitHarness(props: { readonly projectId: string | null }) {
     setRunError,
   });
 
+  const { replaceDocument: replaceAuthoredDocument, applyAuthoringCommands } =
+    authoring;
   const replaceDocument = React.useCallback(
     (doc: AuthoredGraphDocument) => {
-      authoring.replaceDocument(doc);
+      replaceAuthoredDocument(doc);
     },
-    [authoring.replaceDocument],
+    [replaceAuthoredDocument],
   );
   const updateDocumentName = React.useCallback(
     (name: string) => {
-      authoring.applyAuthoringCommands([{ kind: "rename_graph", name }], {
+      applyAuthoringCommands([{ kind: "rename_graph", name }], {
         syncRoom: false,
       });
     },
-    [authoring.applyAuthoringCommands],
+    [applyAuthoringCommands],
   );
   const isExecutionRunning = React.useCallback(() => false, []);
   const noop = React.useCallback(() => undefined, []);
@@ -408,7 +410,7 @@ function useTrackedCommitHarness(props: { readonly projectId: string | null }) {
     closeNodeLibrary: noop,
     requestCanvasRefit: authoring.requestCanvasRefit,
     refreshNodeRegistry: noop,
-    applyAuthoringCommands: authoring.applyAuthoringCommands,
+    applyAuthoringCommands,
     setArtifactViewers,
     authoredDocumentRef: authoring.authoredDocumentRef,
     setRunError,

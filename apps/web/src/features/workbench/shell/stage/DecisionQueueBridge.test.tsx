@@ -5,7 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef, TablePage, TableQueryInput } from "@/lib/api";
+import type { ArtifactRef, TablePage } from "@/lib/api";
+import type { TableQueryInput } from "@/lib/api/artifacts";
 import {
   WorkspaceContextScope,
   type WorkspaceContextValue,
@@ -98,26 +99,29 @@ const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   listReviewDecisions: vi.fn(),
   submitReviewDecisions:
-    vi.fn<typeof import("@/lib/api").submitReviewDecisions>(),
+    vi.fn<typeof import("@/lib/api/reviews").submitReviewDecisions>(),
   callNodeTool: vi.fn(),
   callGraphTool: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
-    getArtifactTableSchema: api.getArtifactTableSchema,
-    getArtifactTablePage: api.getArtifactTablePage,
-    queryArtifactTablePage: api.queryArtifactTablePage,
-    createArtifact: api.createArtifact,
-    listReviewDecisions: api.listReviewDecisions,
-    submitReviewDecisions: api.submitReviewDecisions,
-    callNodeTool: api.callNodeTool,
-    callGraphTool: api.callGraphTool,
-  };
-});
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+  getArtifactTableSchema: api.getArtifactTableSchema,
+  getArtifactTablePage: api.getArtifactTablePage,
+  queryArtifactTablePage: api.queryArtifactTablePage,
+  createArtifact: api.createArtifact,
+}));
+vi.mock("@/lib/api/reviews", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/reviews")>()),
+  listReviewDecisions: api.listReviewDecisions,
+  submitReviewDecisions: api.submitReviewDecisions,
+}));
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  callNodeTool: api.callNodeTool,
+  callGraphTool: api.callGraphTool,
+}));
 
 const workspaceScope = {
   workspace: {

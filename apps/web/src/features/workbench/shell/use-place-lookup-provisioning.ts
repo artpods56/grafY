@@ -15,11 +15,11 @@ import * as React from "react";
 import { useSWRConfig } from "swr";
 
 import {
-  getProjectNodeSecrets,
   setSharedBinding,
   type GraphDefinition,
   type NodeSpec,
 } from "@/lib/api";
+import { getProjectNodeSecrets } from "@/lib/api/projects";
 import { ApiError } from "@/lib/api/client";
 
 import {

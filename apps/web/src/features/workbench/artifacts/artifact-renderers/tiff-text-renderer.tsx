@@ -3,11 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
-import {
-  createArtifact,
-  createdArtifactToRef,
-  type ArtifactRef,
-} from "@/lib/api";
+import { type ArtifactRef } from "@/lib/api";
+import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import {

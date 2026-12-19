@@ -20,7 +20,7 @@ vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
   }),
 }));
 
-import * as api from "@/lib/api";
+import * as api from "@/lib/api/artifacts";
 import {
   computeSequenceSpreadLayout,
   type OpenSequenceSpreadLayout,

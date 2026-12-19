@@ -3,11 +3,11 @@
  * lookup alike.
  */
 
+import { type ArtifactRef } from "@/lib/api";
 import {
   fetchArtifactJsonPayload,
   getArtifactTablePage,
-  type ArtifactRef,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 
 import { artifactTypeKey } from "../artifact-type-key";
 import {

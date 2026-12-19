@@ -4,7 +4,8 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import useSWR from "swr";
 
-import { fetchArtifactJsonPayload, type ArtifactRef } from "@/lib/api";
+import { type ArtifactRef } from "@/lib/api";
+import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 
 import {

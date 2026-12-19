@@ -31,8 +31,8 @@ const api = vi.hoisted(() => ({
   fetchPayload: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
   createArtifact: api.createArtifact,
   fetchArtifactJsonPayload: api.fetchPayload,
 }));

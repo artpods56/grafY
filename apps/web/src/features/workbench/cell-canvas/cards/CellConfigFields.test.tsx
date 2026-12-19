@@ -14,7 +14,7 @@ import {
   buildSchemaConfigEntries,
 } from "../cell-config-plan";
 import type { CellConfigFieldSpec } from "../cell-contracts";
-import type { NodeFieldOptions } from "@/lib/api";
+import type { NodeFieldOptions } from "@/lib/api/contract";
 import { CellConfigBand } from "./CellConfigFields";
 
 const listing: NodeFieldOptions = {

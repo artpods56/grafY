@@ -2,7 +2,7 @@ import {
   getInstanceResult,
   getInstanceResults,
   listGraphInstances,
-} from "@/lib/api";
+} from "@/lib/api/runs";
 import type {
   ArtifactOutputValue,
   ArtifactRefSequence,

@@ -9,7 +9,8 @@
  * older ones after the last Run read with `before` (B1).
  */
 
-import { listRuns, type RunList } from "@/lib/api";
+import { type RunList } from "@/lib/api";
+import { listRuns } from "@/lib/api/runs";
 
 /** How many Runs the route answers per page. */
 export const RUNS_PAGE_SIZE = 50;

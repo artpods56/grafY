@@ -4,7 +4,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { artifactInlineContentUrl, type ArtifactRef } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
+import { type ArtifactRef } from "@/lib/api";
 
 import { createWorkflowNodeData } from "../../authoring/types";
 import { PaneShell } from "../presentation/PaneShell";
@@ -20,14 +21,14 @@ const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    callNodeTool: api.callNodeTool,
-    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
-  };
-});
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  callNodeTool: api.callNodeTool,
+}));
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+}));
 
 const WORKSPACE = "ws";
 

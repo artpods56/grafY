@@ -1,18 +1,17 @@
 import { ApiError, request } from "./client";
-import type { components } from "./generated/grafy";
-
-type Schemas = components["schemas"];
-export type Credential = Schemas["CredentialResponse"];
-export type CredentialVerification = Schemas["CredentialVerificationResponse"];
-export type CredentialVerificationStatus =
-  Schemas["CredentialVerificationStatus"];
-export type CreateCredential = Schemas["CreateCredentialRequest"];
-export type UpdateCredential = Schemas["UpdateCredentialRequest"];
-export type SharedCredentialBinding = Schemas["SharedCredentialBindingRequest"];
-export type CredentialVerificationConfig = NonNullable<
-  CreateCredential["verify_config"]
->;
-export type NodeCredentialStatus = Schemas["NodeSecretStatusResponse"];
+import type {
+  CreateCredential,
+  Credential,
+  CredentialListResponse,
+  CredentialVerification,
+  NodeSecretStatus,
+  NodeFieldOptions,
+  SharedCredentialBinding,
+  UpdateCredential,
+  VerifyCandidateCredentialRequest,
+  VerifyNodeSecretRequest,
+  VerifySavedCredentialRequest,
+} from "./contract";
 
 function credentialsPath(workspaceId: string): string {
   return `/v1/workspaces/${encodeURIComponent(workspaceId)}/credentials`;
@@ -27,11 +26,9 @@ export async function listCredentials(
   const query = providerKind
     ? `?provider_kind=${encodeURIComponent(providerKind)}`
     : "";
-  const result = await request<Schemas["CredentialListResponse"]>(
-    "GET",
-    path + query,
-    { signal },
-  );
+  const result = await request<CredentialListResponse>("GET", path + query, {
+    signal,
+  });
   return result.credentials;
 }
 
@@ -56,7 +53,7 @@ export function listCredentialFieldOptions(
   id: string,
   fieldName: string,
 ) {
-  return request<Schemas["NodeFieldOptionsResponse"]>(
+  return request<NodeFieldOptions>(
     "GET",
     `${credentialsPath(workspaceId)}/${encodeURIComponent(id)}/field-options/${encodeURIComponent(fieldName)}`,
   );
@@ -65,9 +62,9 @@ export function listCredentialFieldOptions(
 export function listCandidateCredentialFieldOptions(
   workspaceId: string,
   fieldName: string,
-  body: Schemas["VerifyCandidateCredentialRequest"],
+  body: VerifyCandidateCredentialRequest,
 ) {
-  return request<Schemas["NodeFieldOptionsResponse"]>(
+  return request<NodeFieldOptions>(
     "POST",
     `${credentialsPath(workspaceId)}/field-options/${encodeURIComponent(fieldName)}`,
     { body },
@@ -83,7 +80,7 @@ export function deleteCredential(workspaceId: string, id: string) {
 
 export function verifyCredential(
   workspaceId: string,
-  body: Schemas["VerifyCandidateCredentialRequest"],
+  body: VerifyCandidateCredentialRequest,
 ) {
   return request<CredentialVerification>(
     "POST",
@@ -95,7 +92,7 @@ export function verifyCredential(
 export function reverifyCredential(
   workspaceId: string,
   id: string,
-  body?: Schemas["VerifySavedCredentialRequest"],
+  body?: VerifySavedCredentialRequest,
 ) {
   return request<Credential>(
     "POST",
@@ -121,7 +118,7 @@ export function setSharedBinding(
   address: NodeCredentialAddress,
   body: SharedCredentialBinding,
 ) {
-  return request<NodeCredentialStatus>(
+  return request<NodeSecretStatus>(
     "PUT",
     `${nodeSecretPath(address)}/shared-binding`,
     { body },
@@ -130,7 +127,7 @@ export function setSharedBinding(
 
 export function verifyNodeSecret(
   address: NodeCredentialAddress,
-  body?: Schemas["VerifyNodeSecretRequest"],
+  body?: VerifyNodeSecretRequest,
 ) {
   return request<CredentialVerification>(
     "POST",

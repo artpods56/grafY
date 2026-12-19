@@ -15,7 +15,7 @@ import {
   useProjectSummaryRefresh,
   useWorkspaceProjects,
 } from "@/hooks/use-api";
-import { markProjectOpened } from "@/lib/api";
+import { markProjectOpened } from "@/lib/api/projects";
 
 import {
   toRoomRenameProjectCommand,

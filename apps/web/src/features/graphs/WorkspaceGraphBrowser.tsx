@@ -34,11 +34,11 @@ import {
   useProjectSummaryRefresh,
 } from "@/hooks/use-api";
 import {
-  importProject,
   type ImportProjectRequest,
   type ProjectBrowserItem,
   type ProjectImportWarning,
 } from "@/lib/api";
+import { importProject } from "@/lib/api/projects";
 
 import { GraphViewToggle } from "./GraphViewToggle";
 import { browserStyles as s } from "./WorkspaceGraphBrowser.styles";

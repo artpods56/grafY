@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, X } from "lucide-react";
 import useSWR from "swr";
 
+import { type ArtifactSummary, type TablePage } from "@/lib/api";
 import {
   artifactContentUrl,
   artifactDownloadUrl,
@@ -12,10 +13,8 @@ import {
   getArtifactTablePage,
   getArtifactTableSchema,
   queryArtifactTablePage,
-  type ArtifactSummary,
-  type TablePage,
   type TableQueryInput,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button, IconButton } from "@/components/ui/button";
 import { TextArea } from "@/components/ui/field";

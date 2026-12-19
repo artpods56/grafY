@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
-import { artifactInlineContentUrl } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";

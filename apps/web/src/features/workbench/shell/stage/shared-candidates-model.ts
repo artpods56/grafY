@@ -8,12 +8,13 @@
  * directly.
  */
 
-import type { components } from "@/lib/api/generated/grafy";
+import type {
+  ViewSessionCandidate,
+  ViewSessionCandidates,
+} from "@/lib/api/contract";
 
 import type { PlaceCandidateRow } from "../../artifacts/presentation/place-candidates-model";
 import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
-
-export type SharedCandidates = components["schemas"]["ViewSessionCandidates"];
 
 /** The words the pane shows, supplied by the caller (i18n lives there). */
 export interface SharedCandidatesLabels {
@@ -29,7 +30,7 @@ export interface SharedCandidatesLabels {
 
 /** One shared row as the candidates table draws it. */
 function sharedRow(
-  row: components["schemas"]["ViewSessionCandidate"],
+  row: ViewSessionCandidate,
   index: number,
   pinIndex: number | null,
 ): PlaceCandidateRow {
@@ -64,7 +65,7 @@ export function sharedLiveToolModel({
   readonly toolNodeId: string | null;
   readonly targetKey: string;
   readonly toolTitle: string;
-  readonly candidates: SharedCandidates;
+  readonly candidates: ViewSessionCandidates;
   readonly labels: SharedCandidatesLabels;
 }): LiveToolPaneModel {
   const nodeId = toolNodeId ?? "";

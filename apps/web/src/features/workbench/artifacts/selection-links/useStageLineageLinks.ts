@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { resolveArtifactLineage } from "@/lib/api";
+import { resolveArtifactLineage } from "@/lib/api/artifacts";
 
 import {
   EMPTY_ARTIFACT_KEY_SELECTION,

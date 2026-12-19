@@ -10,16 +10,19 @@ import { SIDE_PANEL_MOTION_MS, type WorkbenchPanelState } from "./panel-state";
 
 const listTree = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/api", async () => {
-  const actual = await vi.importActual<Record<string, unknown>>("@/lib/api");
-  return {
-    ...actual,
-    libraryFoldersApi: { listTree },
-    listRuns: vi.fn(async () => ({ runs: [] })),
-    uploadFile: vi.fn(),
-    saveUploadedArtifactToLibrary: vi.fn(),
-  };
-});
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  libraryFoldersApi: { listTree },
+  saveUploadedArtifactToLibrary: vi.fn(),
+}));
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  listRuns: vi.fn(async () => ({ runs: [] })),
+}));
+vi.mock("@/lib/api/uploads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/uploads")>()),
+  uploadFile: vi.fn(),
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

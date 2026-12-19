@@ -1,8 +1,5 @@
-import type {
-  NodeCredentialStatus,
-  NodeFieldOption,
-  NodeFieldOptions,
-} from "@/lib/api";
+import type { NodeSecretStatus } from "@/lib/api";
+import type { NodeFieldOption, NodeFieldOptions } from "@/lib/api/contract";
 
 import type { CellSecretInputSpec } from "../cell-contracts";
 
@@ -84,7 +81,7 @@ export type FieldOptionSecretSlot = Pick<
 > & {
   vault?: {
     status: Pick<
-      NodeCredentialStatus,
+      NodeSecretStatus,
       "effective_credential_id" | "effective_source"
     >;
   };

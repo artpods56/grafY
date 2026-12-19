@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { NodeFieldOptions } from "@/lib/api";
+import type { NodeFieldOptions } from "@/lib/api/contract";
 
 import type { ScalarSchemaField } from "../../config-ui/config-schema";
 import { clearFieldOptionCache } from "./dynamic-field-options";

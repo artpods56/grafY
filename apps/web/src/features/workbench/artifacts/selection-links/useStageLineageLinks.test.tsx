@@ -18,8 +18,8 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const api = vi.hoisted(() => ({ resolveArtifactLineage: vi.fn() }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
+vi.mock("@/lib/api/artifacts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/artifacts")>();
   return { ...actual, resolveArtifactLineage: api.resolveArtifactLineage };
 });
 

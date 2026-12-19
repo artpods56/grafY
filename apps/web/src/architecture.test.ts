@@ -317,7 +317,12 @@ describe("module architecture", () => {
   });
 
   it("reaches the generated OpenAPI types only through lib/api/contract.ts", () => {
-    const generated = `${GENERATED}/grafy`;
+    const generated = `${GENERATED}/grafy.ts`;
+    // Resolve the real filename, including its extension. An empty match set
+    // would otherwise let every direct import pass.
+    expect(directImports(path.join(SRC_ROOT, "lib/api/contract.ts"))).toContain(
+      generated,
+    );
     const offenders = allSourceFiles(SRC_ROOT)
       .filter((file) => relative(file) !== "lib/api/contract.ts")
       .filter((file) => directImports(file).includes(generated))

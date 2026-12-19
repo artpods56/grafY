@@ -1,11 +1,11 @@
 import type maplibregl from "maplibre-gl";
 
 import {
-  artifactContentUrl,
   type GeoBounds,
   type GeoRenderDescriptor,
   type GeoRenderLayer,
 } from "@/lib/api";
+import { artifactContentUrl } from "@/lib/api/artifacts";
 
 import { categoryFilter, combinedOpacity, visible } from "./layer-filters";
 import { categoryLayerId, layerId, sourceId } from "./layer-identity";

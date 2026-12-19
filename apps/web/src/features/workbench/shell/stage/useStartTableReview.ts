@@ -16,13 +16,13 @@
 import * as React from "react";
 
 import {
-  getInstanceResult,
-  getArtifactTableSchema,
   type ArtifactRef,
   type NodeRegistry,
   type NodeSpec,
   type SavedGraphNode,
 } from "@/lib/api";
+import { getInstanceResult } from "@/lib/api/runs";
+import { getArtifactTableSchema } from "@/lib/api/artifacts";
 
 import { loadReviewSample } from "../../config-ui/review-sample";
 import type { GraphCommand } from "../../authoring/graph-document";

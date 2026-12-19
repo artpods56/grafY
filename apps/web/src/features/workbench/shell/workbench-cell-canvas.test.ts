@@ -3,6 +3,8 @@ import { assert, describe, expect, it } from "vitest";
 import {
   artifactInlineContentUrl,
   artifactThumbnailUrl,
+} from "@/lib/api/artifacts";
+import {
   type ArtifactTypeSpec,
   type NodeRegistry,
   type NodeSpec,

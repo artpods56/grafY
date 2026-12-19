@@ -19,12 +19,12 @@ import type { FeatureCollection } from "geojson";
 import maplibregl from "maplibre-gl";
 import useSWR from "swr";
 
+import { type GeoRenderDescriptor, type GeoRenderLayer } from "@/lib/api";
 import {
   getArtifactGeoExactFeature,
   queryArtifactGeoFeatures,
-  type GeoRenderDescriptor,
-  type GeoRenderLayer,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
+import type { ViewSessionMapViewport } from "@/lib/api/contract";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button, IconButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -37,10 +37,7 @@ import type {
 } from "../artifact-interactions";
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
-import {
-  useViewSessionPane,
-  type ViewSessionPane,
-} from "../presentation/view-session-context";
+import { useViewSessionPane } from "../presentation/view-session-context";
 
 import {
   EDIT_OVERLAY_LAYER_IDS,
@@ -100,12 +97,6 @@ import {
   MAP_FIT_OPTIONS,
   type SelectedGeoFeature,
 } from "./style-constants";
-
-/** The map half of a View Session pane's viewport. */
-export type ViewSessionMapViewport = Extract<
-  NonNullable<ViewSessionPane["viewport"]>,
-  { readonly kind: "map" }
->;
 
 /** A MapLibre camera a View Session viewport asks for, in MapLibre's units. */
 export interface ViewSessionMapCamera {

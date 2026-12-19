@@ -4,13 +4,12 @@ import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import useSWR from "swr";
 
+import { type ArtifactRef, type NodeSpec } from "@/lib/api";
 import {
   createArtifact,
   createdArtifactToRef,
   fetchArtifactJsonPayload,
-  type ArtifactRef,
-  type NodeSpec,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import {

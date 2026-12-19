@@ -1,12 +1,12 @@
 import Mustache from "mustache";
 import useSWR from "swr";
 
+import { type TablePage } from "@/lib/api";
 import {
   artifactInlineContentUrl,
   getArtifactTablePage,
   getArtifactTableSchema,
-  type TablePage,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 
 import { readTextHead } from "./text-head";
 

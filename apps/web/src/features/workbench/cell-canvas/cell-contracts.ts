@@ -4,9 +4,9 @@ import type {
   CreateCredential,
   Credential,
   CredentialVerification,
-  NodeCredentialStatus,
-  NodeFieldOptions,
+  NodeSecretStatus,
 } from "@/lib/api";
+import type { NodeFieldOptions } from "@/lib/api/contract";
 import type { CredentialProvider } from "@/features/credentials/CredentialForm";
 import type { NodeCredentialSelection } from "../authoring/node-secrets";
 import type {
@@ -303,7 +303,7 @@ export interface CellSecretInputSpec {
     /** Where the Workspace's keys are managed: its settings page. */
     settingsHref?: string;
     credentials: readonly Credential[];
-    status: NodeCredentialStatus;
+    status: NodeSecretStatus;
     provider: CredentialProvider;
     select: (selection: NodeCredentialSelection) => Promise<void>;
     verify: () => Promise<CredentialVerification>;

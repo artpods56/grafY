@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
-import { artifactInlineContentUrl } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

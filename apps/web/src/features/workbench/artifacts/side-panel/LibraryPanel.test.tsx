@@ -26,28 +26,31 @@ const uploadFile = vi.hoisted(() => vi.fn());
 const saveUploadedArtifactToLibrary = vi.hoisted(() => vi.fn());
 const renameLibraryArtifact = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/api", async () => {
-  const actual = await vi.importActual<Record<string, unknown>>("@/lib/api");
-  return {
-    ...actual,
-    libraryFoldersApi: {
-      listTree,
-      createFolder,
-      renameFolder,
-      deleteFolder,
-      moveFolder,
-      moveItems,
-    },
-    deleteLibraryArtifact,
-    uploadFile,
-    saveUploadedArtifactToLibrary,
-    renameLibraryArtifact,
-    artifactContentUrl: (
-      _workspaceId: string,
-      contentUrl: string | null | undefined,
-    ) => (contentUrl ? `/api/v1/${contentUrl}` : null),
-  };
-});
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  libraryFoldersApi: {
+    listTree,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    moveFolder,
+    moveItems,
+  },
+  deleteLibraryArtifact,
+  saveUploadedArtifactToLibrary,
+  renameLibraryArtifact,
+}));
+vi.mock("@/lib/api/uploads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/uploads")>()),
+  uploadFile,
+}));
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  artifactContentUrl: (
+    _workspaceId: string,
+    contentUrl: string | null | undefined,
+  ) => (contentUrl ? `/api/v1/${contentUrl}` : null),
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

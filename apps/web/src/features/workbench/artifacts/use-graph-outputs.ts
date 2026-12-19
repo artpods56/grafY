@@ -4,14 +4,13 @@ import * as React from "react";
 import useSWR from "swr";
 
 import {
-  getInstanceResult,
-  listGraphInstances,
   type ArtifactOutputValue,
   type ArtifactRef,
   type InstanceResult,
   type InstanceState,
   type InstanceStateList,
 } from "@/lib/api";
+import { getInstanceResult, listGraphInstances } from "@/lib/api/runs";
 
 /**
  * The stored outputs of one Graph's step instances (§7.5 Data), read the way

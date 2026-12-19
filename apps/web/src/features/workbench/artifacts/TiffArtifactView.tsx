@@ -25,8 +25,8 @@ import {
   imagePath,
   imageThumbnailUrl,
   imageTileUrl,
-  type ImageInfo,
 } from "@/lib/api/images";
+import type { ImageInfo } from "@/lib/api/contract";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   TiffWindowSelector,

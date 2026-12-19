@@ -3,10 +3,6 @@
 import * as React from "react";
 
 import {
-  cancelRun,
-  getRun,
-  listRuns,
-  startRun,
   type ActiveRunSummary,
   type InstanceState,
   type Run,
@@ -15,6 +11,7 @@ import {
   type RunTargetInput,
   type SavedGraphOrigin,
 } from "@/lib/api";
+import { cancelRun, getRun, listRuns, startRun } from "@/lib/api/runs";
 import { ApiError } from "@/lib/api/client";
 import {
   nodeSecretBindingReady,

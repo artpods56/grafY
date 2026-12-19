@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { ViewSnapshot } from "./view-follow";
+import type { ViewSnapshot } from "@/lib/api/contract";
 
 export const StageObservation = createContext<{
   snapshot: ViewSnapshot;

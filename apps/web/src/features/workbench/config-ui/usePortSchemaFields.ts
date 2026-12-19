@@ -3,7 +3,7 @@
 import * as React from "react";
 import useSWR from "swr";
 
-import { fetchArtifactJsonPayload } from "@/lib/api";
+import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import {

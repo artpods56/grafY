@@ -11,12 +11,11 @@ import * as React from "react";
 import useSWR from "swr";
 
 import {
-  listReviewDecisions,
   type SubmitReviewDecisionsResponse,
-  fetchArtifactJsonPayload,
-  submitReviewDecisions,
   type ArtifactRef,
 } from "@/lib/api";
+import { listReviewDecisions, submitReviewDecisions } from "@/lib/api/reviews";
+import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
 import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";

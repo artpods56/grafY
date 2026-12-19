@@ -27,7 +27,7 @@ const listGraphInstances = vi.fn();
 const getInstanceResults = vi.fn();
 const getInstanceResult = vi.fn();
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api/runs", () => ({
   listGraphInstances: (...args: unknown[]) => listGraphInstances(...args),
   getInstanceResults: (...args: unknown[]) => getInstanceResults(...args),
   getInstanceResult: (...args: unknown[]) => getInstanceResult(...args),

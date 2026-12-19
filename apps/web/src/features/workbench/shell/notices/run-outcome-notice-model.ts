@@ -1,4 +1,5 @@
-import type { InstanceHistoryEntry, RunStatus } from "@/lib/api";
+import type { RunStatus } from "@/lib/api";
+import type { InstanceHistoryEntry } from "@/lib/api/contract";
 import { t } from "@/lib/i18n";
 
 import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";

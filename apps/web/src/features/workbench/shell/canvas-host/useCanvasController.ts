@@ -4,12 +4,8 @@ import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
-import {
-  listNodeFieldOptions,
-  type ArtifactRef,
-  type NodeRegistry,
-  type NodeSpec,
-} from "@/lib/api";
+import { type ArtifactRef, type NodeRegistry, type NodeSpec } from "@/lib/api";
+import { listNodeFieldOptions } from "@/lib/api/node-fields";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type { ArtifactEditorSession } from "../../artifacts/editors/types";

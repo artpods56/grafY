@@ -27,14 +27,14 @@ const api = vi.hoisted(() => ({
   setSharedBinding: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    getProjectNodeSecrets: api.getProjectNodeSecrets,
-    setSharedBinding: api.setSharedBinding,
-  };
-});
+vi.mock("@/lib/api/projects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/projects")>()),
+  getProjectNodeSecrets: api.getProjectNodeSecrets,
+}));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  setSharedBinding: api.setSharedBinding,
+}));
 
 const address = {
   workspaceId: "ws",

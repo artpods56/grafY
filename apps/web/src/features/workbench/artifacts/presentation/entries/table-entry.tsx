@@ -1,6 +1,6 @@
 "use client";
 
-import { artifactInlineContentUrl } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import { TableArtifactRenderer } from "../../artifact-renderers/table-renderer";
 import type {

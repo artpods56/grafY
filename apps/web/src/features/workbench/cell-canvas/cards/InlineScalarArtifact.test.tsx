@@ -14,8 +14,8 @@ import {
 } from "./inline-artifact-test-helpers";
 
 const { createArtifact } = vi.hoisted(() => ({ createArtifact: vi.fn() }));
-vi.mock("@/lib/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/api")>()),
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
   createArtifact,
 }));
 

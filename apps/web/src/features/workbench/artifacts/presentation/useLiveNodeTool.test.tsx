@@ -48,16 +48,16 @@ const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    createArtifact: api.createArtifact,
-    callGraphTool: api.callGraphTool,
-    callNodeTool: api.callNodeTool,
-    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
-  };
-});
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  createArtifact: api.createArtifact,
+  fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+}));
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  callGraphTool: api.callGraphTool,
+  callNodeTool: api.callNodeTool,
+}));
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 

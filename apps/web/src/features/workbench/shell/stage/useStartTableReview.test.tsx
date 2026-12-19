@@ -24,13 +24,15 @@ const api = vi.hoisted(() => ({
   getInstanceResult: vi.fn(),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/api")>();
-  return {
-    ...actual,
-    ...api,
-  };
-});
+vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
+  getArtifactTableSchema: api.getArtifactTableSchema,
+  getArtifactTablePage: api.getArtifactTablePage,
+}));
+vi.mock("@/lib/api/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/runs")>()),
+  getInstanceResult: api.getInstanceResult,
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

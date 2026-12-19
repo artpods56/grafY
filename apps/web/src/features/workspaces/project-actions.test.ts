@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
   submitProjectCommand: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => api);
+vi.mock("@/lib/api/projects", () => api);
 vi.mock("@/features/workbench/authoring/uuid", () => {
   let next = 0;
   return { createUuid: () => `uuid-${(next += 1)}` };

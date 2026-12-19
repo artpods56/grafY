@@ -4,11 +4,11 @@ import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
+import { saveArtifactToLibrary } from "@/lib/api";
 import {
   artifactDownloadUrl,
   artifactInlineContentUrl,
-  saveArtifactToLibrary,
-} from "@/lib/api";
+} from "@/lib/api/artifacts";
 import { formatDate, t } from "@/lib/i18n";
 
 import { triggerArtifactDownload } from "../../artifacts/artifact-download";

@@ -6,7 +6,8 @@ import { Map as MapIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 
-import { getArtifactGeoRender, type ArtifactSummary } from "@/lib/api";
+import { type ArtifactSummary } from "@/lib/api";
+import { getArtifactGeoRender } from "@/lib/api/renders";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";

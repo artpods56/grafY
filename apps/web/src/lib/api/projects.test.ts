@@ -1,20 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CollaborativeHead } from "./contract";
+import { getViewSession } from "./view-sessions";
+import { listReviewDecisions, submitReviewDecisions } from "./reviews";
+import { renderGeoArtifacts } from "./renders";
 import {
   callGraphTool,
   cancelRun,
+  getInstanceResult,
+  listGraphInstances,
+  listRuns,
+  startRun,
+} from "./runs";
+import {
   checkpointProject,
   createProject,
   deleteProject,
   getCollaborativeHead,
-  getInstanceResult,
   getProjectNodeSecrets,
   graphFromProjectHead,
-  listGraphInstances,
-  listRuns,
   markProjectOpened,
-  startRun,
   submitProjectCommand,
 } from "./projects";
 
@@ -338,5 +343,53 @@ describe("markProjectOpened", () => {
     );
     expect(init.method).toBe("POST");
     expect(init.body).toBeUndefined();
+  });
+});
+
+describe("workspace-scoped requests", () => {
+  it("keeps the session address and cancellation signal when following a View", async () => {
+    json({ revision: 3 });
+    const { signal } = new AbortController();
+    const snapshot = await getViewSession(WORKSPACE_ID, "a/b", "one?#", signal);
+    const [url, init] = lastCall();
+    expect(url).toBe(
+      "/api/v1/workspaces/workspace%2F1/projects/a%2Fb/view-sessions/one%3F%23",
+    );
+    expect(init.method).toBe("GET");
+    expect(init.signal).toBe(signal);
+    expect(snapshot.revision).toBe(3);
+  });
+
+  it("reads and submits decisions at the same queue with all identifiers escaped", async () => {
+    const queue = [WORKSPACE_ID, "atlas east", "a/b", "node#2"] as const;
+    const endpoint =
+      "/api/v1/workspaces/workspace%2F1/projects/atlas%20east/graphs/a%2Fb/reviews/node%232/decisions";
+    json({});
+    await listReviewDecisions(...queue);
+    expect(lastCall()).toEqual([
+      endpoint,
+      expect.objectContaining({ method: "GET" }),
+    ]);
+    const changes = {
+      changes: [],
+      reset_keys: ["entry"],
+      expected_decisions_artifact_id: "prior",
+    };
+    json({});
+    await submitReviewDecisions(...queue, changes);
+    const [url, init] = lastCall();
+    expect(url).toBe(endpoint);
+    expect(init.method).toBe("POST");
+    expect(bodyOf(init)).toEqual(changes);
+  });
+
+  it("keeps render layer order and the explicit basemap", async () => {
+    const body = { artifact_ids: ["a", "b"], basemap: "none" } as const;
+    json({});
+    await renderGeoArtifacts(WORKSPACE_ID, body);
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/workspaces/workspace%2F1/artifacts/geo/render");
+    expect(init.method).toBe("POST");
+    expect(bodyOf(init)).toEqual(body);
   });
 });

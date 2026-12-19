@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ArtifactRefSequence, InstanceHistoryEntry } from "@/lib/api";
+import type { ArtifactRefSequence } from "@/lib/api";
+import type { InstanceHistoryEntry } from "@/lib/api/contract";
 
 import {
   COMPARE_PREVIOUS,

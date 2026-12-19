@@ -12,11 +12,8 @@ import {
 import { IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
-import {
-  artifactContentUrl,
-  artifactDownloadUrl,
-  type PlacedLibraryItem,
-} from "@/lib/api";
+import { type PlacedLibraryItem } from "@/lib/api";
+import { artifactContentUrl, artifactDownloadUrl } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 

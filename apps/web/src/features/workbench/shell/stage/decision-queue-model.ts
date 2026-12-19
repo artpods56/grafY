@@ -12,6 +12,7 @@ import type {
   SavedGraphNode,
   TableIdentityHint,
 } from "@/lib/api";
+import type { DecisionStatus } from "@/lib/api/contract";
 
 import { createUuid } from "../../authoring/uuid";
 import type { GraphCommand } from "../../authoring/graph-document";
@@ -25,7 +26,6 @@ import {
 import {
   effectiveDecisionForKey,
   isVerifiedDecisionStatus,
-  type DecisionStatus,
   type RecordDecision,
   type RecordDraft,
   type SharedEditState,

@@ -3,7 +3,7 @@
 import * as React from "react";
 import useSWR from "swr";
 
-import { artifactInlineContentUrl } from "@/lib/api";
+import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import { EvalArtifactRenderer } from "../../artifact-renderers/eval/eval-artifact-renderer";
 import {

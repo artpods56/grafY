@@ -6,10 +6,10 @@ import type { useSWRConfig } from "swr";
 import {
   libraryFoldersApi,
   saveUploadedArtifactToLibrary,
-  uploadFile,
   type NodeRegistry,
   type PlacedLibraryItem,
 } from "@/lib/api";
+import { uploadFile } from "@/lib/api/uploads";
 import { t } from "@/lib/i18n";
 
 import {

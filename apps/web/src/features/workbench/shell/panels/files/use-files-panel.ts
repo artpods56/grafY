@@ -5,13 +5,13 @@ import useSWR from "swr";
 
 import {
   libraryFoldersApi,
-  listGraphInstances,
   renameLibraryArtifact,
   type GraphDefinition,
   type NodeRegistry,
   type PlacedLibraryItem,
   type SavedGraphOrigin,
 } from "@/lib/api";
+import { listGraphInstances } from "@/lib/api/runs";
 import { t } from "@/lib/i18n";
 
 import {

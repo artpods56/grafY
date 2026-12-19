@@ -4,13 +4,12 @@ import * as React from "react";
 
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import {
-  createArtifact,
-  createdArtifactToRef,
   type NodeRegistry,
   type NodeSpec,
   type PlacedLibraryItem,
   type Port,
 } from "@/lib/api";
+import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 
 import {
   cardArtifactRefs,

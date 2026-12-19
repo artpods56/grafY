@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { ViewSnapshot } from "@/lib/api/contract";
 import {
   reduceViewFollow,
   type ViewFollowAction,
   type ViewFollowState,
   type ViewPointer,
-  type ViewSnapshot,
 } from "./view-follow";
 
 function run(state: ViewFollowState, action: ViewFollowAction) {

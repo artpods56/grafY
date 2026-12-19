@@ -4,11 +4,11 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 
 import {
-  getCollaborativeHead,
   type CollaborativeHead,
   type GraphDefinition,
   type NodeRegistry,
 } from "@/lib/api";
+import { getCollaborativeHead } from "@/lib/api/projects";
 import { useEffectReducer } from "@/lib/state";
 
 import {
