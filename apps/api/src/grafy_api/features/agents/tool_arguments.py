@@ -12,10 +12,7 @@ from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.runtime.artifact_values import EncodedArtifact, encode_inline_payload
 
-from grafy_api.features.agents.toolbox import (
-    ArgumentArtifacts,
-    JsonType,
-)
+from grafy_api.features.agents.tool_definitions import ArgumentArtifacts, JsonType
 
 
 class StoreArgument(Protocol):

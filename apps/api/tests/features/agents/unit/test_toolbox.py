@@ -5,13 +5,13 @@ from collections.abc import Mapping, Sequence
 from uuid import UUID, uuid5
 
 import pytest
-from grafy_api.features.agents.toolbox import (
+from grafy_api.features.agents.tool_definitions import (
     CREATE_ARTIFACT_TOOL,
     MAX_CREATED_ARTIFACT_CHARS,
-    AgentToolbox,
     JsonType,
     PortFacts,
 )
+from grafy_api.features.agents.toolbox import AgentToolbox
 from grafy_api.features.runs.contracts import (
     RunRejectedError,
     ToolCallFailedError,

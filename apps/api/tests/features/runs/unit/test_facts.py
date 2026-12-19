@@ -278,9 +278,7 @@ async def test_an_empty_nonempty_config_field_reports_cannot_be_empty() -> None:
     from grafy_api.features.runs.facts import (
         _config_validation_summary,  # pyright: ignore[reportPrivateUsage]
     )
-    from grafy_api.features.runs.router import (
-        _rejected,  # pyright: ignore[reportPrivateUsage]
-    )
+    from grafy_api.features.runs.http import rejected
     from pydantic import BaseModel, Field, ValidationError
 
     class RequiredFieldConfig(BaseModel):
@@ -293,7 +291,7 @@ async def test_an_empty_nonempty_config_field_reports_cannot_be_empty() -> None:
     assert field == "model"
     assert summary == "model: cannot be empty"
 
-    exc = _rejected(
+    exc = rejected(
         RunRejectedError(
             "invalid_document",
             "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",

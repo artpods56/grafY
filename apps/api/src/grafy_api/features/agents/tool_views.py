@@ -13,10 +13,7 @@ from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.table_storage import load_table_page
 
-from grafy_api.features.agents.toolbox import (
-    ModelViews,
-    json_media_type,
-)
+from grafy_api.features.agents.tool_definitions import ModelViews, json_media_type
 
 MAX_VIEW_CHARS = 20_000
 

@@ -3,13 +3,13 @@ from __future__ import annotations
 import ast
 import re
 import sys
+import tomllib
 from graphlib import TopologicalSorter
 from importlib.util import resolve_name
 from pathlib import Path
 from typing import cast
 
 import pytest
-import tomllib
 
 REPO_ROOT = next(
     p for p in Path(__file__).resolve().parents if (p / "uv.lock").is_file()
@@ -631,13 +631,17 @@ def _feature(module: str) -> str | None:
 def _transport(module: str) -> bool:
     if module in {
         "grafy_api.features.health",
+        "grafy_api.features.runs.calls",
+        "grafy_api.features.runs.instances",
         "grafy_api.features.projects.folders",
         "grafy_api.features.projects.checkpoints",
         "grafy_api.features.projects.transfer",
         "grafy_api.features.projects.output_checks",
     }:
         return True
-    return _feature(module) is not None and module.rsplit(".", 1)[-1] in TRANSPORT
+    return _feature(module) is not None and (
+        module.rsplit(".", 1)[-1] in TRANSPORT or module.endswith("_schemas")
+    )
 
 
 def _public(module: str) -> bool:

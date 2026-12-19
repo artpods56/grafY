@@ -1,8 +1,9 @@
+"""Resolve tile metadata and serve feature and raster requests."""
+
 import asyncio
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from hashlib import sha256
-from io import BytesIO
 from typing import Any, cast
 from uuid import UUID
 
@@ -22,15 +23,12 @@ from grafy_core.raster_masks import (
 )
 from grafy_core.raster_transforms import (
     RasterTransform,
-    RasterTransformStep,
-    apply_raster_steps,
     is_virtual_raster_artifact,
     resolve_raster_steps,
 )
 from grafy_core.spatial_contracts import GeoFeatureCollectionPayload
 from grafy_core.spatial_storage import load_feature_collection
 from grafy_shared.config.tiler import TilerConfig
-from PIL import Image
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.errors import (
@@ -45,9 +43,8 @@ from grafy_api.features.artifacts.geo.contracts import (
 )
 from grafy_api.features.artifacts.geo.raster_masks import (
     RasterMaskCache,
-    apply_alpha_mask_to_image,
 )
-from grafy_api.features.artifacts.geo.service import (
+from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
     RASTER_SOURCE_TYPES,
@@ -65,99 +62,23 @@ from grafy_api.features.artifacts.geo.tiff import (
     require_raster_tiler,
     tiff_title,
 )
-from grafy_api.ports.tiler import ImageProxyError, TiffSource, TilerPort
+from grafy_api.ports.tiler import ImageProxyError, TilerPort
 from grafy_api.ports.wms import GeoTileRead, WmsPort
 from grafy_api.shared.failures import (
     ArtifactContentUnavailableError,
     WorkbenchOperationError,
 )
 
+from .tile_rendering import (
+    in_xyz_grid,
+    render_geo_mosaic_tile,
+    render_geo_tile,
+    render_virtual_tile_image,
+)
+
 # The browser parses and draws a feature collection whole, so the map only
 # takes one it can hold comfortably. Larger collections need tiles.
 GEO_FEATURE_DRAW_MAX_BYTES = 16 * 1_024 * 1_024
-
-
-def _in_xyz_grid(z: int, x: int, y: int) -> bool:
-    return 0 <= z <= 24 and 0 <= x < (1 << z) and 0 <= y < (1 << z)
-
-
-def _alpha_channel(image: Image.Image) -> Image.Image | None:
-    if "A" in image.getbands():
-        return image.getchannel("A").copy()
-    if "transparency" in image.info:
-        return image.convert("RGBA").getchannel("A").copy()
-    return None
-
-
-def _rgb_over_white(image: Image.Image) -> Image.Image:
-    if "A" in image.getbands() or "transparency" in image.info:
-        rgba = image.convert("RGBA")
-        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        return Image.alpha_composite(white, rgba).convert("RGB")
-    if image.mode == "RGB":
-        return image.copy()
-    return image.convert("RGB")
-
-
-def _is_fully_transparent(image: Image.Image) -> bool:
-    alpha = _alpha_channel(image)
-    if alpha is None:
-        return False
-    return cast(tuple[int, int], alpha.getextrema())[1] == 0
-
-
-def _render_virtual_tile_image(
-    raw: bytes,
-    *,
-    steps: Sequence[RasterTransformStep],
-    transforms: Mapping[tuple[str, int], RasterTransform[Any]],
-    geo_mask: CompiledGeoMask | None,
-    z: int,
-    x: int,
-    y: int,
-    scale: float,
-) -> bytes | None:
-    try:
-        with Image.open(BytesIO(raw)) as opened:
-            alpha = _alpha_channel(opened)
-            width, height = opened.size
-            if steps:
-                rgb = _rgb_over_white(opened)
-                source = BytesIO()
-                rgb.save(source, format="PNG")
-                transformed = apply_raster_steps(
-                    source.getvalue(),
-                    steps,
-                    transforms,
-                    width=width,
-                    height=height,
-                    scale=scale,
-                )
-                with Image.open(BytesIO(transformed)) as transformed_image:
-                    image = transformed_image.copy()
-            else:
-                image = opened.copy()
-    except UserFacingNodeError:
-        raise
-    except (OSError, Image.DecompressionBombError) as exc:
-        raise WorkbenchOperationError("Could not decode the raster tile") from exc
-
-    if alpha is not None:
-        image = image.convert("RGBA")
-        image.putalpha(alpha)
-    if geo_mask is not None:
-        mask_alpha = geo_mask.rasterize_xyz_tile_alpha(z, x, y, size=width)
-        if mask_alpha.size != (width, height):
-            mask_alpha = mask_alpha.resize((width, height))
-        image = apply_alpha_mask_to_image(image, mask_alpha, fill=geo_mask.fill)
-    if _is_fully_transparent(image):
-        return None
-    output = BytesIO()
-    try:
-        image.save(output, format="PNG")
-    except (OSError, ValueError) as exc:
-        raise WorkbenchOperationError("Could not encode the raster tile") from exc
-    return output.getvalue()
 
 
 class ArtifactGeoTileService:
@@ -413,7 +334,7 @@ class ArtifactGeoTileService:
         x: int,
         y: int,
     ) -> GeoTileRead | None:
-        if not _in_xyz_grid(z, x, y):
+        if not in_xyz_grid(z, x, y):
             return None
         tiler = require_raster_tiler(self._tiler, self._tiler_config)
         resolved = await load_geo_raster_info(
@@ -445,7 +366,7 @@ class ArtifactGeoTileService:
             if relation == "disjoint":
                 return None
 
-        tile = await _render_geo_tile(
+        tile = await render_geo_tile(
             tiler,
             resolved.info.source,
             z=z,
@@ -458,7 +379,7 @@ class ArtifactGeoTileService:
             return tile
         try:
             out_bytes = await asyncio.to_thread(
-                _render_virtual_tile_image,
+                render_virtual_tile_image,
                 tile.content,
                 steps=resolved.steps,
                 transforms=self._raster_transforms,
@@ -504,7 +425,7 @@ class ArtifactGeoTileService:
             if artifact.artifact_type == TIFF_ARTIFACT_TYPE:
                 tiler = require_raster_tiler(self._tiler, self._tiler_config)
                 info = await load_geo_tiff(artifact, tiler)
-                return await _render_geo_tile(tiler, info.source, z=z, x=x, y=y)
+                return await render_geo_tile(tiler, info.source, z=z, x=x, y=y)
             if artifact.artifact_type != GEO_MAP_LAYER_ARTIFACT_TYPE:
                 raise WorkbenchOperationError(
                     f"Artifact {artifact.id} is not a supported raster source"
@@ -517,7 +438,7 @@ class ArtifactGeoTileService:
                     f"Map layer artifact {artifact.id} is not a raster layer"
                 )
             if layer.source.kind == "raster_mosaic":
-                if not _in_xyz_grid(z, x, y):
+                if not in_xyz_grid(z, x, y):
                     return None
                 tiler = require_raster_tiler(self._tiler, self._tiler_config)
                 infos = await load_mosaic_infos(
@@ -535,8 +456,8 @@ class ArtifactGeoTileService:
                 if not overlapping:
                     return None
                 if len(overlapping) == 1:
-                    return await _render_geo_tile(tiler, overlapping[0], z=z, x=x, y=y)
-                return await _render_geo_mosaic_tile(tiler, overlapping, z=z, x=x, y=y)
+                    return await render_geo_tile(tiler, overlapping[0], z=z, x=x, y=y)
+                return await render_geo_mosaic_tile(tiler, overlapping, z=z, x=x, y=y)
             if layer.source.kind == "raster_scan":
                 source_artifact = (
                     await resolve_exact_artifacts(
@@ -557,8 +478,8 @@ class ArtifactGeoTileService:
                     )
                 tiler = require_raster_tiler(self._tiler, self._tiler_config)
                 info = await load_geo_tiff(source_artifact, tiler)
-                return await _render_geo_tile(tiler, info.source, z=z, x=x, y=y)
-            if not _in_xyz_grid(z, x, y):
+                return await render_geo_tile(tiler, info.source, z=z, x=x, y=y)
+            if not in_xyz_grid(z, x, y):
                 raise GeoRasterTileNotFoundError("Raster tile not found")
             return await self._wms.fetch_tile(layer.source, z=z, x=x, y=y)
         except (ImageProxyError, WorkbenchOperationError):
@@ -569,43 +490,3 @@ class ArtifactGeoTileService:
             raise ArtifactContentUnavailableError(
                 f"Could not load raster tile {z}/{x}/{y} for artifact {artifact.id}"
             ) from exc
-
-
-async def _render_geo_tile(
-    tiler: TilerPort, source: TiffSource, *, z: int, x: int, y: int
-) -> GeoTileRead | None:
-    if not _in_xyz_grid(z, x, y):
-        return None
-    try:
-        tile = await tiler.geo_tile(source, z=z, x=x, y=y, extension="png")
-    except ImageProxyError as exc:
-        if exc.status == 404:
-            return None
-        raise
-    return GeoTileRead(
-        content=tile.body,
-        content_type=tile.content_type,
-        etag=f'"{sha256(tile.body).hexdigest()}"',
-    )
-
-
-async def _render_geo_mosaic_tile(
-    tiler: TilerPort, sources: Sequence[TiffSource], *, z: int, x: int, y: int
-) -> GeoTileRead | None:
-    try:
-        tile = await tiler.geo_mosaic_tile(sources, z=z, x=x, y=y, extension="png")
-    except ImageProxyError as exc:
-        if exc.status == 404:
-            return None
-        raise
-    return GeoTileRead(
-        content=tile.body,
-        content_type=tile.content_type,
-        etag=f'"{sha256(tile.body).hexdigest()}"',
-    )
-
-
-__all__ = [
-    "ArtifactGeoTileService",
-    "GEO_FEATURE_DRAW_MAX_BYTES",
-]

@@ -39,18 +39,20 @@ from .dependencies import (
     ProjectDependency,
     ViewProjectAccess,
 )
+from .document_schemas import (
+    ProjectCommandReceiptResponse,
+    SubmitProjectCommandRequest,
+    SubmitProjectCommandResponse,
+)
 from .folders import folder_router as folder_routes
 from .output_checks import router as output_checks_router
 from .schemas import (
     AssignProjectFolderRequest,
     CreateProjectRequest,
     ProjectBrowserListResponse,
-    ProjectCommandReceiptResponse,
     ProjectListResponse,
     ProjectOrganizationResponse,
     ProjectResponse,
-    SubmitProjectCommandRequest,
-    SubmitProjectCommandResponse,
     UserProjectStateResponse,
 )
 from .transfer import router as transfer_router

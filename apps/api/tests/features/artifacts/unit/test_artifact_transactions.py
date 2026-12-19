@@ -8,13 +8,14 @@ per-test schema.
 
 import asyncio
 import math
+from datetime import UTC, datetime, timedelta
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from contextvars import ContextVar
 from pathlib import Path
 from types import TracebackType
 from typing import Self, override
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from grafy_api.features.agents.tool_arguments import ContentAddressedArguments
@@ -30,9 +31,11 @@ from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeSpec, JsonObject
 from grafy_core.domain.errors import NotFoundError, ObjectAlreadyExistsError
+from grafy_core.domain.uploads import Upload
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.ports.artifacts import ArtifactRepositoryPort, UnitOfWorkPort
+from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
+from grafy_core.ports.uploads import UploadRepositoryPort, UploadUnitOfWorkPort
 from grafy_core.raster_transforms import RasterMask
 from grafy_core.runtime.artifact_values import ArtifactValues, encode_inline_payload
 from grafy_core.spatial_artifacts import (
@@ -72,14 +75,14 @@ class CommitFailedError(RuntimeError):
     pass
 
 
-class GuardedUnitOfWork(UnitOfWorkPort):
+class GuardedUnitOfWork(UploadUnitOfWorkPort):
     """A unit of work that `GuardedStorage` sees as active, and whose commit can fail."""
 
-    def __init__(self, inner: UnitOfWorkPort) -> None:
+    def __init__(self, inner: UploadUnitOfWorkPort) -> None:
         self._inner = inner
-        self._guard: ContextVar[AbstractAsyncContextManager[UnitOfWorkPort] | None] = (
-            ContextVar("guarded_unit_of_work", default=None)
-        )
+        self._guard: ContextVar[
+            AbstractAsyncContextManager[UploadUnitOfWorkPort] | None
+        ] = ContextVar("guarded_unit_of_work", default=None)
         self.commits = 0
         self.failing_commits = 0
 
@@ -87,6 +90,11 @@ class GuardedUnitOfWork(UnitOfWorkPort):
     @override
     def artifacts(self) -> ArtifactRepositoryPort:
         return self._inner.artifacts
+
+    @property
+    @override
+    def uploads(self) -> UploadRepositoryPort:
+        return self._inner.uploads
 
     @override
     async def __aenter__(self) -> Self:
@@ -472,11 +480,11 @@ async def test_register_and_delete_report_what_the_stored_object_still_serves(
     assert units.commits == 2
     assert await stored_ids(units, first.id) == {first.id}
 
+    # The last row naming an object releases nothing unless an upload stored it:
+    # a digest-addressed or registered object can gain a row after this commit.
     async with units as uow:
         assert await mutations.delete(uow, WORKSPACE_ONE, first) is None
-        assert await mutations.delete(uow, WORKSPACE_ONE, second) == ReleasedObject(
-            BUCKET, "shared.bin"
-        )
+        assert await mutations.delete(uow, WORKSPACE_ONE, second) is None
         await uow.commit()
     assert await stored_ids(units, first.id, second.id) == set()
 
@@ -487,11 +495,130 @@ async def test_register_and_delete_report_what_the_stored_object_still_serves(
     added_then_deleted = stored_object("brief.bin")
     async with units as uow:
         await mutations.add(uow, added_then_deleted)
-        assert await mutations.delete(
-            uow, WORKSPACE_ONE, added_then_deleted
-        ) == ReleasedObject(BUCKET, "brief.bin")
+        assert await mutations.delete(uow, WORKSPACE_ONE, added_then_deleted) is None
         await uow.commit()
     assert await stored_ids(units, added_then_deleted.id) == set()
+
+
+async def ready_upload(
+    units: GuardedUnitOfWork,
+    artifact: ArtifactObject,
+    *,
+    upload_id: UUID,
+    object_key: str | None = None,
+) -> None:
+    upload = Upload(
+        workspace_id=artifact.workspace_id,
+        upload_id=upload_id,
+        original_filename="scan.tif",
+        bucket=BUCKET,
+        object_key=object_key or f"objects/{upload_id}",
+        expected_size=4,
+    )
+    async with units as uow:
+        await uow.uploads.add(upload)
+        await uow.commit()
+    async with units as uow:
+        finalized = await uow.uploads.finalize_if_pending(
+            artifact.workspace_id,
+            upload_id,
+            actual_size=4,
+            sha256="b" * 64,
+            artifact_type=artifact.artifact_type,
+            artifact_schema_version=artifact.schema_version,
+            artifact_id=artifact.id,
+            completed_at=datetime.now(UTC),
+            not_older_than=datetime.now(UTC) - timedelta(hours=1),
+        )
+        assert finalized is not None
+        await uow.commit()
+
+
+async def test_only_an_uploads_own_object_is_released(
+    units: GuardedUnitOfWork,
+) -> None:
+    mutations = ArtifactMutations()
+
+    upload_id = uuid4()
+    uploaded = stored_object(f"objects/{upload_id}")
+    await commit_artifact(units, uploaded)
+    await ready_upload(units, uploaded, upload_id=upload_id)
+
+    # The key has the upload form, but no upload row names this artifact.
+    lookalike = stored_object(f"objects/{uuid4()}")
+    await commit_artifact(units, lookalike)
+
+    # The upload row names this key, but it completed into another artifact.
+    elsewhere_id = uuid4()
+    elsewhere = stored_object(f"objects/{elsewhere_id}")
+    await commit_artifact(units, elsewhere)
+    await ready_upload(units, uploaded, upload_id=elsewhere_id)
+
+    # A pending upload has not stored anything for this artifact yet.
+    pending_id = uuid4()
+    pending = stored_object(f"objects/{pending_id}")
+    await commit_artifact(units, pending)
+    async with units as uow:
+        await uow.uploads.add(
+            Upload(
+                workspace_id=WORKSPACE_ONE,
+                upload_id=pending_id,
+                original_filename="scan.tif",
+                bucket=BUCKET,
+                object_key=f"objects/{pending_id}",
+                expected_size=4,
+            )
+        )
+        await uow.commit()
+
+    async with units as uow:
+        assert await mutations.delete(uow, WORKSPACE_ONE, lookalike) is None
+        assert await mutations.delete(uow, WORKSPACE_ONE, elsewhere) is None
+        assert await mutations.delete(uow, WORKSPACE_ONE, pending) is None
+        assert await mutations.delete(uow, WORKSPACE_ONE, uploaded) == ReleasedObject(
+            BUCKET, f"objects/{upload_id}"
+        )
+        await uow.commit()
+    assert (
+        await stored_ids(units, uploaded.id, lookalike.id, elsewhere.id, pending.id)
+        == set()
+    )
+
+
+async def test_legacy_registration_in_another_workspace_keeps_upload_bytes(
+    units: GuardedUnitOfWork,
+) -> None:
+    mutations = ArtifactMutations()
+    upload_id = uuid4()
+    uploaded = stored_object(f"objects/{upload_id}")
+    other = stored_object(f"OBJECTS/{upload_id}", workspace_id=WORKSPACE_TWO)
+    await commit_artifact(units, uploaded)
+    await ready_upload(units, uploaded, upload_id=upload_id)
+    await commit_artifact(units, other)
+    async with units as uow:
+        assert await mutations.delete(uow, WORKSPACE_ONE, uploaded) is None
+        await uow.commit()
+    async with units as uow:
+        assert await uow.artifacts.get(WORKSPACE_TWO, other.id) is not None
+
+
+async def test_an_upload_object_another_row_still_names_is_kept(
+    units: GuardedUnitOfWork,
+) -> None:
+    """A registration from before upload keys were refused keeps the bytes."""
+
+    mutations = ArtifactMutations()
+    upload_id = uuid4()
+    uploaded = stored_object(f"objects/{upload_id}")
+    registered = stored_object(f"objects/{upload_id}")
+    await commit_artifact(units, uploaded)
+    await commit_artifact(units, registered)
+    await ready_upload(units, uploaded, upload_id=upload_id)
+
+    async with units as uow:
+        assert await mutations.delete(uow, WORKSPACE_ONE, uploaded) is None
+        await uow.commit()
+    assert await stored_ids(units, uploaded.id, registered.id) == {registered.id}
 
 
 async def test_raster_masks_read_features_after_the_transaction_closes(

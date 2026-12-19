@@ -16,7 +16,7 @@ from grafy_core.table_contracts import TABLE_DATA
 
 from grafy_api.features.artifacts.errors import ArtifactResponseTooLargeError
 from grafy_api.features.artifacts.geo.contracts import GeoFeatureManifestMetadata
-from grafy_api.features.artifacts.geo.service import (
+from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     feature_count,
 )

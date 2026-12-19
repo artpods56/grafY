@@ -344,7 +344,10 @@ type. An artifact has one placement in the Library, and moving it never changes
 its reference. Removing an artifact from the Library clears its placement and
 leaves the row and its bytes alone. Deleting a Library artifact is refused while
 any Project head or checkpoint references it, and the refusal names those
-Projects. A forced delete removes the origin from each referencing Project head and
+Projects. When deletion succeeds, the row is removed. Only an exclusively
+owned upload can release its bytes immediately after commit. Registered and
+digest-addressed objects remain available to concurrent writers.
+A forced delete removes the origin from each referencing Project head and
 leaves the input unsatisfied.
 _Avoid_: kept, saved asset, staged, library item, source
 

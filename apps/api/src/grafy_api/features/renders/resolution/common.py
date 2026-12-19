@@ -1,0 +1,62 @@
+"""Shared resolution protocols, results, and small lookup helpers."""
+
+from dataclasses import dataclass
+from typing import Protocol
+from uuid import UUID
+
+from grafy_core.artifacts import ArtifactRef
+from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.results import StoredResult
+
+from grafy_api.features.runs.contracts import InstanceStateSnapshot
+from grafy_api.features.view_sessions.contracts import ViewInspection, ViewSessionPane
+
+from ..draw import panes as draw
+
+
+class InstanceResultReader(Protocol):
+    """The one Run-service call a render needs: an instance's latest result."""
+
+    async def instance_result(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        key: InstanceKey,
+    ) -> tuple[InstanceStateSnapshot, StoredResult | None]: ...
+
+
+def first_ref(value: ArtifactOutputValue | None) -> ArtifactRef | None:
+    if value is None:
+        return None
+    if isinstance(value, ArtifactRef):
+        return value
+    # ArtifactRefSequence
+    return value.item_refs[0] if value.item_refs else None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPane:
+    title: str
+    source_kind: str
+    content_kind: str
+    body: draw.PaneBody
+    selected_count: int
+    filter_count: int
+    candidate_count: int
+    truncated: bool
+    summary: str
+
+
+def get_session_pane(
+    inspection: ViewInspection | None, pane_id: str
+) -> ViewSessionPane | None:
+    if inspection is None:
+        return None
+    return next(
+        (pane for pane in inspection.state.panes if pane.pane_id == pane_id), None
+    )
+
+
+__all__ = ["InstanceResultReader", "ResolvedPane"]

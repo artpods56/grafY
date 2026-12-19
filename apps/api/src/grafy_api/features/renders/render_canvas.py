@@ -6,15 +6,17 @@ from uuid import UUID
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import WorkspaceAccess
 
-from . import draw, layout
+from . import layout
 from .budget import RenderBudget, RenderSlot
+from .draw.canvas import CanvasSpec, draw_canvas
+from .draw.primitives import encode_png
 from .models import (
     MAX_FOCUS_NODE_IDS,
     CanvasRenderMeta,
     HeadlessRender,
     RenderError,
 )
-from .resolution import RenderResolution
+from .resolution.service import RenderResolution
 
 
 class RenderCanvas:
@@ -78,8 +80,8 @@ class RenderCanvas:
         return await self._budget.guarded(work)
 
 
-def _draw_canvas_png(spec: draw.CanvasSpec, width: int, height: int) -> bytes:
-    return draw.encode_png(draw.draw_canvas(spec, width, height))
+def _draw_canvas_png(spec: CanvasSpec, width: int, height: int) -> bytes:
+    return encode_png(draw_canvas(spec, width, height))
 
 
 __all__ = ["RenderCanvas"]

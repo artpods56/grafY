@@ -27,10 +27,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.bootstrap.workbench import build_workbench_components
-from grafy_api.features.projects.schemas import (
-    CreateProjectRequest,
-    SubmitProjectCommandRequest,
-)
+from grafy_api.features.projects.document_schemas import SubmitProjectCommandRequest
+from grafy_api.features.projects.schemas import CreateProjectRequest
 from grafy_api.features.reviews._engine.inspection import view_version
 from grafy_api.features.reviews.contracts import ProposalEvidence
 from grafy_api.shared.app_state import get_identity

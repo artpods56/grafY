@@ -31,7 +31,7 @@ from grafy_core.runtime.edge_transform import (
 )
 from grafy_core.runtime.materialization import write_transformed_output
 
-from grafy_api.features.runs._engine.contract import InputPortPlan, InputSlot
+from grafy_api.features.runs._engine.contract_types import InputPortPlan, InputSlot
 from grafy_api.features.runs.errors import NodeComputationError
 
 

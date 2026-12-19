@@ -9,12 +9,15 @@ from pydantic import BaseModel
 from grafy_api.features.view_sessions.contracts import (
     ViewInspection,
 )
-from grafy_api.realtime.presence import (
+from grafy_api.realtime.pat_presence import (
     DEFAULT_AGENT_FOCUS_SECONDS,
     DEFAULT_AGENT_PRESENCE_SECONDS,
+    AgentActivity,
+    AgentPresence,
+)
+from grafy_api.realtime.presence import (
     DEFAULT_PRESENCE_MAX_UPDATES_PER_SECOND,
     DEFAULT_PRESENCE_TTL_SECONDS,
-    AgentActivity,
     RoomPresence,
 )
 from grafy_api.realtime.progress import RoomProgress
@@ -55,13 +58,18 @@ class ProjectRoomHub:
         self._heartbeat_seconds = heartbeat_seconds
         self._sessions = RoomSessions(self._lock)
         self._sender = RoomSender(self._sessions)
+        self._agents = AgentPresence(
+            self._sessions,
+            self._sender,
+            agent_focus_seconds=agent_focus_seconds,
+            agent_presence_seconds=agent_presence_seconds,
+        )
         self._presence = RoomPresence(
             self._sessions,
             self._sender,
             presence_ttl_seconds=presence_ttl_seconds,
             presence_max_updates_per_second=presence_max_updates_per_second,
-            agent_focus_seconds=agent_focus_seconds,
-            agent_presence_seconds=agent_presence_seconds,
+            agents=self._agents,
         )
         self._progress = RoomProgress()
 
@@ -166,7 +174,7 @@ class ProjectRoomHub:
         activity: AgentActivity,
         inspection: ViewInspection | None = None,
     ) -> PresenceParticipant:
-        return await self._presence.apply_agent_activity(
+        return await self._agents.apply_agent_activity(
             workspace_id=workspace_id,
             project_id=project_id,
             actor=actor,
@@ -184,7 +192,7 @@ class ProjectRoomHub:
         *,
         credential_reference: str | None,
     ) -> ViewInspection:
-        return await self._presence.view_inspection(
+        return await self._agents.view_inspection(
             workspace_id,
             project_id,
             session_id,
@@ -199,7 +207,7 @@ class ProjectRoomHub:
         *,
         credential_reference: str,
     ) -> None:
-        return await self._presence.close_view_inspection(
+        return await self._agents.close_view_inspection(
             workspace_id,
             project_id,
             session_id,
@@ -213,7 +221,7 @@ class ProjectRoomHub:
         credential_reference: str | None = None,
         user_id: UUID | None = None,
     ) -> None:
-        return await self._presence.drop_agent_presence(
+        return await self._agents.drop_agent_presence(
             workspace_id=workspace_id,
             credential_reference=credential_reference,
             user_id=user_id,
@@ -371,7 +379,7 @@ class ProjectRoomHub:
     ) -> None:
         async with self._lock:
             self._progress.discard((workspace_id, project_id))
-            self._presence.discard_agents_locked((workspace_id, project_id))
+            self._agents.discard_agents_locked((workspace_id, project_id))
         for session in await self._sessions.sessions_for(workspace_id, project_id):
             await self._sender.close_session(session, code=code, reason=reason)
 
@@ -401,6 +409,6 @@ class ProjectRoomHub:
         async with self._lock:
             sessions = self._sessions.drain_locked()
             self._progress.clear()
-            self._presence.clear_locked()
+            self._agents.clear_locked()
         for session in sessions:
             await self._sender.close_session(session, code=1001, reason="shutdown")

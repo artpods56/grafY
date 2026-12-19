@@ -139,6 +139,19 @@ class SqlArtifactRepository(ArtifactRepositoryPort):
         )
         return list(result)
 
+    async def object_has_other_references(
+        self, *, bucket: str, object_key: str, except_artifact_id: UUID
+    ) -> bool:
+        """Protect legacy registrations across Workspaces, including case-insensitive stores."""
+        await self._session.flush()
+        objects = schema.artifact_objects
+        shared = select(objects.c.id).where(
+            objects.c.id != except_artifact_id,
+            func.lower(objects.c.bucket) == bucket.lower(),
+            func.lower(objects.c.object_key) == object_key.lower(),
+        )
+        return bool(await self._session.scalar(select(shared.exists())))
+
     @override
     async def count_artifacts_sharing_object(
         self,

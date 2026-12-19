@@ -7,9 +7,9 @@ from uuid import UUID
 
 import httpx
 import pytest
-from grafy_api.features.catalog.packs import CatalogPolicy
-from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.bootstrap.families import build_application_registry
+from grafy_api.features.catalog.packs import CatalogPolicy
+from grafy_api.features.node_secrets.resolution import NodeSecretDeploymentDefaults
 from grafy_core.artifact_contracts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.documents import PdfFile, RasterImage
@@ -23,7 +23,6 @@ from grafy_core.nodes import (
     bind_node_secrets,
 )
 from grafy_core.ports.node_secrets import (
-    NodeSecretUnitOfWorkPort,
     ResolvedNodeSecret,
 )
 from grafy_plugin_llm.declaration import LLM
@@ -44,15 +43,14 @@ from grafy_plugin_llm.plugin import LLM as LOADED_LLM
 from grafy_plugin_llm.reasoning import ReasoningEffortLevel
 from grafy_shared.config.catalog import CatalogOverrides
 from grafy_shared.config.providers import ProviderSecretsConfig
-from grafy_workbench.ocr.nodes import OcrConfig, OcrInput, OcrNode
-from PIL import Image
-from pydantic import SecretStr, ValidationError
-
 from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     trusted_loopback_destination,
 )
+from grafy_workbench.ocr.nodes import OcrConfig, OcrInput, OcrNode
+from PIL import Image
+from pydantic import SecretStr, ValidationError
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000931")
 API_KEY = "secret-provider-key"
@@ -841,13 +839,8 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
 
 def _deployment_service(
     key: str | None, endpoint: str = "https://api.openai.com/v1"
-) -> NodeSecretService:
-    def unused_uow() -> NodeSecretUnitOfWorkPort:
-        raise AssertionError("deployment default does not open a unit of work")
-
-    return NodeSecretService(
-        unit_of_work_factory=unused_uow,
-        plugin_registry=build_application_registry(),
+) -> NodeSecretDeploymentDefaults:
+    return NodeSecretDeploymentDefaults(
         provider_secrets=ProviderSecretsConfig(
             _env_file=None,  # pyright: ignore[reportCallIssue]
             openai_api_key=None if key is None else SecretStr(key),
@@ -857,14 +850,12 @@ def _deployment_service(
 
 
 def _deployment_default(
-    service: NodeSecretService,
+    service: NodeSecretDeploymentDefaults,
     operator_id: str,
     dependencies: Mapping[str, JsonValue],
     name: str = "api_key",
 ) -> ResolvedNodeSecret | None:
-    return service._deployment_default(  # pyright: ignore[reportPrivateUsage]
-        operator_id, name, dependencies
-    )
+    return service.get(operator_id, name, dependencies)
 
 
 def test_deployment_default_treats_vision_ocr_like_structured_extractor() -> None:

@@ -7,10 +7,20 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from . import draw, layout
+from . import layout
 from .budget import RenderBudget, RenderSlot
+from .draw.composition import (
+    VIEW_BAR_HEIGHT,
+    PaneFrame,
+    ViewCompositeSpec,
+    draw_view,
+)
+from .draw.geo import GeoPaneSpec
+from .draw.panes import TablePaneSpec
+from .draw.primitives import encode_png
 from .models import HeadlessRender, RenderedPaneSummary, RenderRect, ViewRenderMeta
-from .resolution import InstanceResultReader, RenderResolution
+from .resolution.common import InstanceResultReader
+from .resolution.service import RenderResolution
 
 
 class RenderView:
@@ -43,16 +53,16 @@ class RenderView:
         async def work(slot: RenderSlot) -> HeadlessRender:
             area = RenderRect(
                 x=0,
-                y=draw.VIEW_BAR_HEIGHT,
+                y=VIEW_BAR_HEIGHT,
                 width=width,
-                height=height - draw.VIEW_BAR_HEIGHT,
+                height=height - VIEW_BAR_HEIGHT,
             )
             rects = layout.layout_split_tree(view.root, area)
             visible_panes = [pane for pane in view.panes if pane.id in rects]
             card_artifacts = await self._resolution.card_artifacts_for_panes(
                 access, document, visible_panes
             )
-            frames: list[draw.PaneFrame] = []
+            frames: list[PaneFrame] = []
             summaries: list[RenderedPaneSummary] = []
             for pane in visible_panes:
                 rect = rects[pane.id]
@@ -72,7 +82,7 @@ class RenderView:
                     and inspection.state.active_pane_id == pane.id
                 )
                 frames.append(
-                    draw.PaneFrame(
+                    PaneFrame(
                         pane_id=pane.id,
                         title=resolved.title,
                         content_kind=resolved.content_kind,
@@ -95,7 +105,7 @@ class RenderView:
                         summary=resolved.summary,
                     )
                 )
-            spec = draw.ViewCompositeSpec(
+            spec = ViewCompositeSpec(
                 view_title=view.title,
                 session_revision=None
                 if inspection is None
@@ -123,7 +133,7 @@ class RenderView:
                 else inspection.state.active_pane_id,
                 panes=tuple(summaries),
                 truncated=any(
-                    isinstance(frame.body, (draw.GeoPaneSpec, draw.TablePaneSpec))
+                    isinstance(frame.body, (GeoPaneSpec, TablePaneSpec))
                     and frame.body.truncated
                     for frame in frames
                 ),
@@ -133,8 +143,8 @@ class RenderView:
         return await self._budget.guarded(work)
 
 
-def _draw_view_png(spec: draw.ViewCompositeSpec) -> bytes:
-    return draw.encode_png(draw.draw_view(spec))
+def _draw_view_png(spec: ViewCompositeSpec) -> bytes:
+    return encode_png(draw_view(spec))
 
 
 __all__ = ["RenderView"]

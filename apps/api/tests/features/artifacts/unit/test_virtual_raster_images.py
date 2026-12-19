@@ -23,7 +23,7 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.source.contracts import SourceRegionResponse
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
-from grafy_api.features.renders.resolution import content_kind_of
+from grafy_api.features.renders.resolution.content import content_kind_of
 from grafy_api.ports.tiler import (
     ImageInfoResponse,
     ImageProxyError,

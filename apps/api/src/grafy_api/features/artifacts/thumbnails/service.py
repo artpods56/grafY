@@ -31,10 +31,10 @@ from grafy_core.raster_transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from grafy_api.features.artifacts.images.contracts import ImageRead
+from grafy_api.features.artifacts.images.targeting import workspace_image
 from grafy_api.features.artifacts.images.service import (
     ArtifactImageService,
     matches_current_etag,
-    workspace_image,
 )
 from grafy_api.features.artifacts.pdfs.service import (
     PDF_MEDIA_TYPE,

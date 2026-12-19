@@ -24,6 +24,8 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_core.ports.transactions import TransactionPort
 from grafy_crypto.grants import is_safe_key
 
+from grafy_api.features.artifacts.contracts import upload_id_in_object_key
+
 from .contracts import ArtifactWriter
 from .errors import RegisterStoredArtifactError
 from .inspection import inspect_upload_async
@@ -139,6 +141,11 @@ async def register_stored(
     if not is_safe_key(object_key):
         raise RegisterStoredArtifactError(
             f"Object key {object_key!r} is not allowed by tiler grant rules"
+        )
+    # Deleting an upload's artifact deletes its object, so no second row may name it.
+    if upload_id_in_object_key(object_key) is not None:
+        raise RegisterStoredArtifactError(
+            f"Object key {object_key!r} is reserved for uploads"
         )
     original_filename = _validated_filename(filename)
     normalized_expected_sha256: str | None = None

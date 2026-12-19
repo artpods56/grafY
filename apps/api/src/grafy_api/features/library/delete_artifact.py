@@ -15,6 +15,13 @@ async def delete_artifact(
     artifact_removal: ArtifactRemoval,
     storage: FileStoragePort | None,
 ) -> None:
+    """Take an artifact out of the Library and the Workspace, unless work still uses it.
+
+    The row, its folder placement and its Library entry go in one transaction.
+    Stored bytes are deleted after the commit only when the artifact's own
+    upload stored them. Any other object can gain a new row while this runs,
+    from a Run, authoring, a Review or the operator CLI, so it stays in storage.
+    """
     async with uow:
         artifact = await uow.artifacts.get(workspace_id, artifact_id)
         if artifact is None or artifact.library_provenance is None:

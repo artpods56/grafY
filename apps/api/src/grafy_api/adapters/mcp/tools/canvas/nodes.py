@@ -1,0 +1,213 @@
+"""Add, duplicate, configure, and type canvas nodes."""
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from grafy_client import GraphBuilder
+from grafy_core.domain.collaboration import AddCallNodeCommand
+from grafy_core.domain.graph_documents import (
+    GraphArtifactTypeBinding,
+    GraphDocument,
+    GraphNode,
+    GraphPoint,
+)
+from pydantic import Field
+
+from grafy_api.adapters.mcp.context import grafy, graph_of, type_key
+from grafy_api.adapters.mcp.tools.authoring import NodeSpec, point
+
+from .editing import (
+    COLUMN_WIDTH,
+    commit,
+    edit,
+    free_point,
+    node_or_raise,
+    replace_node,
+    validate_config,
+)
+
+
+async def add_nodes(
+    project_id: UUID,
+    graph_id: str,
+    nodes: Annotated[
+        list[NodeSpec],
+        Field(
+            min_length=1,
+            description=(
+                "Nodes to drop on the canvas. Omit x/y to place them in a row "
+                "right of the existing Graph"
+            ),
+        ),
+    ],
+) -> dict[str, Any]:
+    """Drop catalog nodes onto a Graph, unwired, the way dragging from the node
+    list does. Operator, version, config schema and type bindings are checked
+    against the catalog; wire them afterwards with `connect`."""
+    async with grafy() as (client, workspace_id):
+        head = await client.projects.head(workspace_id, project_id)
+        catalog = await client.catalog.get(workspace_id)
+        before = graph_of(head, graph_id).document
+        builder = GraphBuilder.from_document(catalog, before)
+        anchor = free_point(before)
+        added: list[str] = []
+        for index, spec in enumerate(nodes):
+            position = point(spec.x, spec.y) or GraphPoint(
+                x=anchor.x + index * COLUMN_WIDTH, y=anchor.y
+            )
+            handle = builder.add_catalog_node(
+                spec.operator_id,
+                spec.config,
+                operator_version=spec.operator_version,
+                bindings={
+                    name: type_key(value) for name, value in spec.bindings.items()
+                },
+                position=position,
+                node_id=spec.id,
+            )
+            added.append(handle.node_id)
+        result = await commit(
+            client,
+            workspace_id,
+            project_id,
+            graph_id,
+            head,
+            builder.build(require_complete=False),
+        )
+    return {**result, "node_ids": added}
+
+
+async def duplicate_nodes(
+    project_id: UUID,
+    graph_id: str,
+    node_ids: Annotated[list[str], Field(min_length=1)],
+    dx: float = 40.0,
+    dy: float = 40.0,
+) -> dict[str, Any]:
+    """Copy nodes (config, size, type bindings; not their wiring), offset by
+    dx/dy, the Workbench's duplicate. Returns the new ids in the same order."""
+    created: list[str] = []
+
+    def transform(document: GraphDocument) -> GraphDocument:
+        taken = {node.id for node in document.nodes}
+        copies: list[GraphNode] = []
+        for node_id in node_ids:
+            source = node_or_raise(document, node_id)
+            number = 2
+            while f"{source.id}-copy-{number}" in taken:
+                number += 1
+            copy_id = f"{source.id}-copy-{number}"
+            taken.add(copy_id)
+            created.append(copy_id)
+            copies.append(
+                source.model_copy(
+                    update={
+                        "id": copy_id,
+                        "position": GraphPoint(
+                            x=source.position.x + dx, y=source.position.y + dy
+                        ),
+                        "input_plugs": (),
+                    }
+                )
+            )
+        return document.with_topology(nodes=(*document.nodes, *copies))
+
+    result = await edit(project_id, graph_id, transform)
+    return {**result, "node_ids": created}
+
+
+async def add_call_node(
+    project_id: UUID,
+    graph_id: str,
+    callee_graph_id: Annotated[
+        str, Field(description="The sibling Graph this node runs, like a function")
+    ],
+    node_id: str,
+    x: float | None = None,
+    y: float | None = None,
+) -> dict[str, Any]:
+    """Place another Graph of this Project as one node. Its `graph.input` and
+    `graph.output` boundary nodes become this node's ports."""
+    async with grafy() as (client, workspace_id):
+        head = await client.projects.head(workspace_id, project_id)
+        document = graph_of(head, graph_id).document
+        position = point(x, y) or free_point(document)
+        return await commit(
+            client,
+            workspace_id,
+            project_id,
+            graph_id,
+            head,
+            document,
+            extra=[
+                AddCallNodeCommand(
+                    graph_id=graph_id,
+                    node_id=node_id,
+                    callee_graph_id=callee_graph_id,
+                    position=position,
+                )
+            ],
+        )
+
+
+async def configure_node(
+    project_id: UUID,
+    graph_id: str,
+    node_id: str,
+    config: Annotated[
+        dict[str, Any],
+        Field(description="Fields to set; other fields keep their values"),
+    ],
+    unset: Annotated[
+        list[str] | None, Field(description="Fields to clear back to their default")
+    ] = None,
+) -> dict[str, Any]:
+    """Change a node's configuration, the fields of its side panel. The result is
+    checked against the node's config schema (see describe_node) before it is
+    sent; each changed field becomes one edit that fails if someone else changed
+    that field first."""
+    async with grafy() as (client, workspace_id):
+        head = await client.projects.head(workspace_id, project_id)
+        catalog = await client.catalog.get(workspace_id)
+        document = graph_of(head, graph_id).document
+        node = node_or_raise(document, node_id)
+        merged = {**node.config_dict(), **config}
+        for field in unset or []:
+            merged.pop(field, None)
+        validate_config(catalog, node, merged)
+        after = replace_node(document, node.model_copy(update={"config": merged}))
+        return await commit(client, workspace_id, project_id, graph_id, head, after)
+
+
+async def set_type_binding(
+    project_id: UUID,
+    graph_id: str,
+    node_id: str,
+    variable: Annotated[str, Field(description="The node's type variable, e.g. T")],
+    artifact_type: Annotated[
+        str | None,
+        Field(description="'type.id@1' to bind, or null to clear the binding"),
+    ],
+) -> dict[str, Any]:
+    """Bind (or clear) a generic node's artifact type variable, the type picker
+    on nodes such as Collect or Pick."""
+
+    def transform(document: GraphDocument) -> GraphDocument:
+        node = node_or_raise(document, node_id)
+        bindings = [
+            binding
+            for binding in node.artifact_type_bindings
+            if binding.variable != variable
+        ]
+        if artifact_type is not None:
+            bindings.append(
+                GraphArtifactTypeBinding(
+                    variable=variable, artifact_type=type_key(artifact_type)
+                )
+            )
+        return replace_node(
+            document,
+            node.model_copy(update={"artifact_type_bindings": tuple(bindings)}),
+        )
+
+    return await edit(project_id, graph_id, transform)

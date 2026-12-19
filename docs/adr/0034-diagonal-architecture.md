@@ -19,8 +19,12 @@ MCP still calls REST through the Python client (ADR 0023).
 The workflow that enters a write transaction decides when to commit. A helper
 using a borrowed unit of work may stage changes only. Read and validate inputs,
 perform slow external I/O outside the transaction, then recheck mutable
-preconditions before writing. Publish accepted changes and release unused
-objects after commit. For Review (ADR 0033), the artifact row, Project head
+preconditions before writing. Publish accepted changes after commit. Library deletion can then
+release the original object of a completed upload if no other artifact names it.
+The upload owns a reserved key. A row count alone cannot establish ownership
+of digest-addressed or registered bytes because a writer may have stored or
+read them before its metadata transaction starts. Defer their reclamation
+until all writers have stopped. For Review (ADR 0033), the artifact row, Project head
 and command receipt commit together. A rejection rolls back the staged work
 before a separate transaction records the denial. A digest-addressed file may
 already be shared, so rollback cannot safely delete it.

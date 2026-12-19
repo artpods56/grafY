@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from grafy_api.features.artifacts.images.service import ArtifactImageService
-from grafy_api.features.artifacts.source import service as source_views
+from grafy_api.features.artifacts.source import decoding as source_decoding
 from grafy_api.features.artifacts.source.contracts import (
     MAX_REGION_PIXELS,
     SourceRegionResponse,
@@ -316,7 +316,7 @@ async def test_raster_has_no_second_page() -> None:
 
 
 async def test_raster_pixel_limit_is_413(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(source_views, "MAX_SOURCE_PIXELS", 100)
+    monkeypatch.setattr(source_decoding, "MAX_SOURCE_PIXELS", 100)
     harness = await png_harness(20, 20)
     assert await status_of(harness.overview()) == 413
     assert await status_of(harness.region(0, 0, 2, 2)) == 413

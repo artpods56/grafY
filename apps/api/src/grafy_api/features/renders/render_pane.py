@@ -11,10 +11,12 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from . import draw
 from .budget import RenderBudget, RenderSlot
+from .draw.composition import PaneFrame, draw_pane
+from .draw.primitives import encode_png
 from .models import HeadlessRender, PaneRenderMeta, RenderRect
-from .resolution import InstanceResultReader, RenderResolution
+from .resolution.common import InstanceResultReader
+from .resolution.service import RenderResolution
 
 
 class RenderPane:
@@ -56,7 +58,7 @@ class RenderPane:
                 inspection=inspection,
                 instance_results=instance_results,
             )
-            frame = draw.PaneFrame(
+            frame = PaneFrame(
                 pane_id=pane.id,
                 title=resolved.title,
                 content_kind=resolved.content_kind,
@@ -91,8 +93,8 @@ class RenderPane:
         return await self._budget.guarded(work)
 
 
-def _draw_pane_png(frame: draw.PaneFrame) -> bytes:
-    return draw.encode_png(draw.draw_pane(frame))
+def _draw_pane_png(frame: PaneFrame) -> bytes:
+    return encode_png(draw_pane(frame))
 
 
 __all__ = ["RenderPane"]

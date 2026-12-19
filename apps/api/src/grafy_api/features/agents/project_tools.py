@@ -31,9 +31,10 @@ from grafy_core.ports.storage import FileStoragePort
 from grafy_api.features.runs.contracts import RunAccess, ToolCallResult
 
 from .tool_arguments import ContentAddressedArguments, StoreArgument
+from .tool_definitions import ToolComputation
 from .tool_ports import RegistryNodePorts
 from .tool_views import ArtifactModelViews
-from .toolbox import AgentToolbox, AgentToolboxFactory, ToolComputation
+from .toolbox import AgentToolbox, AgentToolboxFactory
 
 
 class ProjectToolComputation(ToolComputation):

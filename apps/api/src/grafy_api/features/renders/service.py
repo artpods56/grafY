@@ -30,7 +30,8 @@ from .models import (
 from .render_canvas import RenderCanvas
 from .render_pane import RenderPane
 from .render_view import RenderView
-from .resolution import InstanceResultReader, RenderResolution
+from .resolution.common import InstanceResultReader
+from .resolution.service import RenderResolution
 
 
 class HeadlessRenderService:

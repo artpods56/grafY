@@ -1,9 +1,8 @@
 """The catalog's deployment extension table: who owns each upload extension."""
 
 import pytest
-
+from grafy_api.features.catalog.artifact_schemas import ArtifactTypeSpecResponse
 from grafy_api.features.catalog.snapshot import CatalogSnapshot
-from grafy_api.features.catalog.schemas import ArtifactTypeSpecResponse
 from grafy_core.artifacts import (
     ArtifactPreviewKind,
     ArtifactTypeKey,

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactExportFormat, ArtifactObject, LibraryProvenance
 from grafy_core.domain.library import LibraryFolder
-from grafy_core.ports.artifacts import UnitOfWorkPort
+from grafy_core.ports.uploads import UploadUnitOfWorkPort
 
 from grafy_api.features.artifacts.contracts import (
     ArtifactSummaryResponse,
@@ -56,5 +56,5 @@ class ArtifactContent(Protocol):
 
 class ArtifactRemoval(Protocol):
     async def delete(
-        self, uow: UnitOfWorkPort, workspace_id: UUID, artifact: ArtifactObject
+        self, uow: UploadUnitOfWorkPort, workspace_id: UUID, artifact: ArtifactObject
     ) -> ReleasedObject | None: ...

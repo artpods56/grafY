@@ -4,13 +4,12 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from pydantic import SecretStr
-
-from grafy_api.features.catalog.packs import PACKS, TASKS, CatalogPolicy, TaskLink
-from grafy_api.main import create_app
 from grafy_api.bootstrap.families import build_application_registry
-from grafy_api.shared.settings import Settings
+from grafy_api.features.catalog.definitions import PACKS, TASKS, TaskLink
+from grafy_api.features.catalog.packs import CatalogPolicy
+from grafy_api.main import create_app
 from grafy_api.shared.auth_dependencies import workspace_actor
+from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
     ActorContext,
@@ -23,6 +22,7 @@ from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, CatalogConfig
 from grafy_shared.config.catalog import CatalogOverrides
+from grafy_testkit.api.app import client_with_overrides
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import (
     TEST_USER_ID,
@@ -31,7 +31,7 @@ from grafy_testkit.identity import (
     create_schema,
     workspace_api_path,
 )
-from grafy_testkit.api.app import client_with_overrides
+from pydantic import SecretStr
 
 
 @pytest.mark.parametrize(

@@ -23,7 +23,7 @@ from .dependencies import (
     ProjectDependency,
     ViewProjectAccess,
 )
-from .schemas import (
+from .document_schemas import (
     CheckpointProjectRequest,
     CheckpointProjectResponse,
     ProjectCheckpointListResponse,

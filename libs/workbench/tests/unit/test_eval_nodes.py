@@ -4,7 +4,7 @@ from typing import ClassVar
 from uuid import UUID
 
 import pytest
-from grafy_api.features.runs._engine.contract import BoundNode
+from grafy_api.features.runs._engine.contract_types import BoundNode
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE, MarkdownValue
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey

@@ -9,7 +9,7 @@ from grafy_core.application.collaboration import CollaborationService
 from grafy_api.features.view_sessions.contracts import ViewInspection
 from grafy_api.shared.app_state import get_resources, require_workbench
 
-from .resolution import InstanceResultReader
+from .resolution.common import InstanceResultReader
 from .service import HeadlessRenderService
 
 

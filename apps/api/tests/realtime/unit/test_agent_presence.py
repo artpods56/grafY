@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from grafy_api.realtime.agent_presence import agent_activity_of
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.realtime.presence import (
+from grafy_api.realtime.pat_presence import (
     MAX_AGENT_PRESENCE_PER_PROJECT,
     AgentActivity,
     agent_session_id,

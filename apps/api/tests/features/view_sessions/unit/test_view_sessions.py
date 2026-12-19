@@ -31,9 +31,9 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionSelection,
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
-from grafy_api.realtime import presence as presence_module
+from grafy_api.realtime import pat_presence as presence_module
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.realtime.presence import AgentActivity, agent_session_id
+from grafy_api.realtime.pat_presence import AgentActivity, agent_session_id
 from grafy_api.realtime.protocol import ActorPresentation
 from grafy_api.realtime.sessions import ProjectRoomSession
 from grafy_core.domain.graph_documents import (

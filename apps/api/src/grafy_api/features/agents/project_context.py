@@ -12,11 +12,9 @@ from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 
 from grafy_api.features.agents.context import AgentContextReader, ContextBlock
+from grafy_api.features.agents.tool_definitions import output_artifact_refs
 from grafy_api.features.agents.tool_ports import RegistryNodePorts
 from grafy_api.features.agents.tool_views import ArtifactModelViews
-from grafy_api.features.agents.toolbox import (
-    output_artifact_refs,
-)
 from grafy_api.features.runs.contracts import RunAccess
 
 logger = logging.getLogger("grafy_api.features.agents.project_tools")

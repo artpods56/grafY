@@ -357,7 +357,7 @@ def test_an_expired_session_is_dropped_on_the_next_read(
 ) -> None:
     # A zero TTL makes the deadline the moment of the open, so the sweep every
     # read runs is already past it: no timer wait, no sleep.
-    monkeypatch.setattr("grafy_api.realtime.presence.SESSION_TTL_SECONDS", 0.0)
+    monkeypatch.setattr("grafy_api.realtime.pat_presence.SESSION_TTL_SECONDS", 0.0)
     agent, _ = _issue(harness, AGENT_SCOPES)
     view_id = _save_view(harness, agent)
     with harness.open_room(harness.project_id) as room:

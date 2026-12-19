@@ -97,6 +97,24 @@ class InMemoryArtifactRepository(ArtifactRepositoryPort):
             and artifact.library_provenance is not None
         ]
 
+    async def object_has_other_references(
+        self, *, bucket: str, object_key: str, except_artifact_id: UUID
+    ) -> bool:
+        """Protect legacy registrations across Workspaces, including case-insensitive stores."""
+        for artifact in self._store.artifacts.values():
+            if (
+                artifact.id == except_artifact_id
+                or artifact.bucket is None
+                or artifact.object_key is None
+            ):
+                continue
+            if (
+                artifact.bucket.lower() == bucket.lower()
+                and artifact.object_key.lower() == object_key.lower()
+            ):
+                return True
+        return False
+
     @override
     async def count_artifacts_sharing_object(
         self,

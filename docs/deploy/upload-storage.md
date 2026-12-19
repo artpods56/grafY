@@ -169,6 +169,10 @@ or gateway:
 The command enforces the tiler's safe-key grammar, verifies file magic bytes
 (including classic TIFF and BigTIFF), streams the stored object to compute its
 authoritative SHA-256, rejects duplicate registrations for the same object key
-in that Workspace, and inserts a standard Library `ArtifactObject`. Removing the
-item from the Workspace Library deletes both the database row and the unreferenced
-object in MinIO, just like a browser upload.
+in that Workspace, and inserts a standard Library `ArtifactObject`. The command
+reserves `objects/<uuid>` for browser uploads, including during a dry run.
+
+Deleting a registered artifact from the Library removes its row and leaves the
+object in storage. A concurrent registration may already have read the bytes.
+Only reclaim pre-stored and digest-addressed files with all writers stopped and
+after checking references across Workspaces. There is no automatic sweep.

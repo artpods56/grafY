@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 from .contracts import CredentialApiModel, CredentialVerificationResponse
-from .service import MAX_CURATED_OPTIONS
+from .field_options import MAX_CURATED_OPTIONS
 
 _VERIFY_CONFIG = TypeAdapter(dict[str, JsonValue])
 

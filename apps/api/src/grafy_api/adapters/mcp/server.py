@@ -22,6 +22,7 @@ from fastmcp import FastMCP
 from fastmcp.prompts import Message
 
 from grafy_api.adapters.mcp.context import grafy
+from grafy_api.adapters.mcp.tools.canvas.read import canvas_view
 from grafy_api.adapters.mcp.tools import (
     agents,
     artifacts,
@@ -97,7 +98,7 @@ async def graph_canvas(project_id: str, graph_id: str) -> str:
     """One Graph's canvas, as get_canvas returns it."""
     async with grafy() as (client, workspace_id):
         head = await client.projects.head(workspace_id, UUID(project_id))
-    return json.dumps(canvas.canvas_view(head, graph_id))
+    return json.dumps(canvas_view(head, graph_id))
 
 
 def build_graph_prompt(goal: str) -> list[Message]:

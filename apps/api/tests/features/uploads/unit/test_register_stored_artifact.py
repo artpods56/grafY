@@ -131,13 +131,36 @@ async def test_register_bigtiff_by_slug_appears_in_library_and_deletes_cleanly(
         )
         assert items[0].name == "TIFF image"
 
-        # Reverse state: deleting the Library item removes the row and stored object.
+        # Reverse state: deleting the Library item removes the row and its Library
+        # entry and leaves the object as it was before it was registered. Another
+        # registration or a digest-addressed writer can name a registered key at
+        # any moment, so its bytes are never deleted online.
         await library.delete_artifact(
             workspace_id=WORKSPACE_ID,
             artifact_id=registered.artifact_id,
         )
         assert await library.list_items(WORKSPACE_ID) == []
-        assert await storage.stat(BUCKET, object_key) is None
+        async with uow_factory() as uow:
+            assert await uow.artifacts.get(WORKSPACE_ID, registered.artifact_id) is None
+        assert await storage.stat(BUCKET, object_key) is not None
+
+        again = await register_stored(
+            mutations=ArtifactMutations(),
+            uow_factory=uow_factory,
+            storage=storage,
+            storage_backend="local",
+            bucket=BUCKET,
+            artifact_types=ARTIFACT_TYPES,
+            extension_claims=EXTENSION_CLAIMS,
+            workspace="team",
+            object_key=object_key,
+            filename="Schubert_Trojwiorstowka_1860-1900_126k_COG.tif",
+            expected_sha256=expected_sha256,
+        )
+        assert again.artifact_id is not None
+        assert again.artifact_id != registered.artifact_id
+        items = await library.list_items(WORKSPACE_ID)
+        assert [item.artifact.artifact_id for item in items] == [again.artifact_id]
     finally:
         await database.dispose()
 
@@ -396,6 +419,48 @@ async def test_register_rejects_duplicate_and_validation_errors(
                 object_key=object_key,
                 filename="map.tif",
             )
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.parametrize(
+    "object_key",
+    [
+        f"objects/{uuid4()}",
+        f"Objects/{str(uuid4()).upper()}",
+        f"objects/{uuid4().hex}",
+    ],
+    ids=["canonical", "other-case", "undashed"],
+)
+async def test_register_refuses_an_upload_object_key(
+    tmp_path: Path, object_key: str
+) -> None:
+    database_url = await _prepare_db(tmp_path)
+    storage = LocalFileObjectStore(tmp_path / "objects")
+    await _seed_object(storage, object_key, BIGTIFF_LE_BYTES)
+
+    database = create_database(database_url)
+    try:
+
+        def uow_factory() -> SqlAlchemyUnitOfWork:
+            return SqlAlchemyUnitOfWork(database.sessions, cleanups=database.cleanups)
+
+        with pytest.raises(RegisterStoredArtifactError, match="reserved for uploads"):
+            await register_stored(
+                mutations=ArtifactMutations(),
+                uow_factory=uow_factory,
+                storage=storage,
+                storage_backend="local",
+                bucket=BUCKET,
+                artifact_types=ARTIFACT_TYPES,
+                extension_claims=EXTENSION_CLAIMS,
+                workspace="team",
+                object_key=object_key,
+                filename="map.tif",
+            )
+        async with uow_factory() as uow:
+            assert await uow.artifacts.list_library(WORKSPACE_ID) == []
+        assert await storage.stat(BUCKET, object_key) is not None
     finally:
         await database.dispose()
 

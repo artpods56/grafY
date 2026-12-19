@@ -6,7 +6,20 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from grafy_api.adapters.oidc import OidcProvider
+from grafy_api.features.auth.dependencies import AuthService
+from grafy_api.features.projects.document_schemas import (
+    CheckpointProjectRequest,
+    ImportProjectResponse,
+    ProjectExportResponse,
+    SubmitProjectCommandRequest,
+)
+from grafy_api.features.projects.schemas import CreateProjectRequest
+from grafy_api.features.workspaces.schemas import (
+    PersonalAccessTokenCreateRequest,
+    PersonalAccessTokenScope,
+)
+from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
@@ -37,32 +50,18 @@ from grafy_core.kernel.project import (
     GraphDefinition,
     ProjectDocument,
 )
-from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.features.auth.dependencies import AuthService
-from grafy_api.features.projects.schemas import (
-    CheckpointProjectRequest,
-    CreateProjectRequest,
-    ImportProjectResponse,
-    ProjectExportResponse,
-    SubmitProjectCommandRequest,
-)
-from grafy_api.shared.settings import Settings
-from grafy_api.features.workspaces.schemas import (
-    PersonalAccessTokenCreateRequest,
-    PersonalAccessTokenScope,
-)
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.factories.identity import IdentitySeeder
-from grafy_testkit.identity import WORKSPACE_ID
 from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,
     with_setting_values,
 )
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.factories.identity import IdentitySeeder
+from grafy_testkit.identity import WORKSPACE_ID
+from pydantic import SecretStr
 
 
 def _text_node(node_id: str, text: str = "hello") -> GraphNode:

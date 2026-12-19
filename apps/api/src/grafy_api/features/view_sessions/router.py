@@ -23,7 +23,7 @@ from grafy_api.features.view_sessions.dependencies import (
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.realtime.presence import AgentActivity
+from grafy_api.realtime.pat_presence import AgentActivity
 from grafy_api.realtime.publish import actor_presentation_for
 from grafy_api.shared.app_state import get_resources
 from grafy_api.shared.auth_dependencies import (

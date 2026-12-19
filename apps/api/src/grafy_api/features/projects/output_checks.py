@@ -12,17 +12,17 @@ from grafy_api.shared.auth_dependencies import IdentityUnitOfWorkFactoryDependen
 from grafy_api.shared.display_names import member_display_names
 from grafy_api.shared.project_scope import ProjectScopeDependency
 
+from .check_schemas import (
+    OutputCheckAuthorResponse,
+    OutputCheckListResponse,
+    OutputCheckResponse,
+    PutOutputChecksRequest,
+)
 from .dependencies import (
     EditProjectAccess,
     OutputCheckDependency,
     ViewProjectAccess,
     ViewRunsAccess,
-)
-from .schemas import (
-    OutputCheckAuthorResponse,
-    OutputCheckListResponse,
-    OutputCheckResponse,
-    PutOutputChecksRequest,
 )
 
 # The parent in router.py supplies the original prefix and tags.

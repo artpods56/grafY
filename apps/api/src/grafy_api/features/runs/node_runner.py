@@ -45,12 +45,8 @@ from grafy_core.runtime.execution import NodeRuntime, invalid_setting_detail
 from grafy_core.service_contracts import BoundServiceProvider
 from pydantic import ValidationError
 
-from grafy_api.features.runs._engine.contract import (
-    BoundNode,
-    NodeContractBinder,
-    ServiceFeed,
-    is_boundary,
-)
+from grafy_api.features.runs._engine.contract import NodeContractBinder, is_boundary
+from grafy_api.features.runs._engine.contract_types import BoundNode, ServiceFeed
 from grafy_api.features.runs._engine.edge_values import EdgeValueResolver
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs._engine.public_config import public_config

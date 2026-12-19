@@ -20,14 +20,10 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
 from grafy_api.bootstrap.resources import get_resources
-from grafy_api.features.projects.schemas import (
-    CreateProjectRequest,
-    SubmitProjectCommandRequest,
-)
 from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.projects.document_schemas import SubmitProjectCommandRequest
+from grafy_api.features.projects.schemas import CreateProjectRequest
 from grafy_api.shared.settings import Settings
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
@@ -39,12 +35,12 @@ from grafy_core.domain.graph_documents import GraphNode, GraphOrigin, GraphPoint
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-
+from grafy_testkit.api.app import client_with_overrides
 from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.identity import WORKSPACE_ID, create_schema
 from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
 from grafy_testkit.api.workbench import workbench_dependency_overrides
-from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.identity import WORKSPACE_ID, create_schema
+from pydantic import SecretStr
 
 TEXT = ArtifactTypeKey("scalar.text", 1)
 

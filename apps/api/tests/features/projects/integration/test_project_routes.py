@@ -4,9 +4,19 @@ import logging
 from collections.abc import Sequence
 from uuid import UUID, uuid4
 
-from fastapi.testclient import TestClient
 import pytest
-
+from fastapi.testclient import TestClient
+from grafy_api.features.projects.contracts import ProjectHeadResponse
+from grafy_api.features.projects.document_schemas import (
+    CheckpointProjectRequest,
+    CopyExactHeadRequest,
+    SubmitProjectCommandRequest,
+)
+from grafy_api.features.projects.schemas import (
+    AssignProjectFolderRequest,
+    CreateProjectRequest,
+    ProjectFolderWriteRequest,
+)
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
     AddNodeCommand,
@@ -18,16 +28,6 @@ from grafy_core.domain.collaboration import (
     ReplaceDocumentCommand,
 )
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
-from grafy_api.features.projects.schemas import (
-    AssignProjectFolderRequest,
-    CheckpointProjectRequest,
-    CopyExactHeadRequest,
-    CreateProjectRequest,
-    ProjectFolderWriteRequest,
-    SubmitProjectCommandRequest,
-)
-from grafy_api.features.projects.contracts import ProjectHeadResponse
-
 from grafy_testkit.api.clients import GrafyApi
 from grafy_testkit.identity import WORKSPACE_ID
 
@@ -755,7 +755,6 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
     from unittest.mock import AsyncMock, Mock
 
     from fastapi import FastAPI
-
     from grafy_api.bootstrap.resources import get_resources
 
     projects, created = _create(GrafyApi(builtin_client))

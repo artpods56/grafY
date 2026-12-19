@@ -35,8 +35,12 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
-from grafy_api.features.renders import draw, layout
+from grafy_api.features.renders import layout
 from grafy_api.features.renders.budget import RenderBudget, RenderSlot
+from grafy_api.features.renders.draw import canvas as canvas_draw
+from grafy_api.features.renders.draw import composition as draw_composition
+from grafy_api.features.renders.draw import geo as geo_draw
+from grafy_api.features.renders.draw import primitives as draw_primitives
 from grafy_api.features.renders.dependencies import (
     collaboration_service,
     project_room_hub,
@@ -55,7 +59,7 @@ from grafy_api.features.renders.models import (
     ViewRenderMeta,
     WorldBoundsResponse,
 )
-from grafy_api.features.renders.resolution import RenderResolution
+from grafy_api.features.renders.resolution.service import RenderResolution
 from grafy_api.features.renders.router import router as renders_router
 from grafy_api.features.renders.service import HeadlessRenderService
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
@@ -737,10 +741,10 @@ def test_split_tree_arbitrary_ratio_and_clamping() -> None:
 
 
 def test_overview_keeps_tiny_cards_without_drawing_an_inverted_body() -> None:
-    card = draw.CanvasCardSpec("tiny", "Map", None, 100, 100, 200, 150, None)
+    card = canvas_draw.CanvasCardSpec("tiny", "Map", None, 100, 100, 200, 150, None)
     bounds = WorldBoundsResponse(min_x=0, min_y=0, max_x=8000, max_y=5000)
-    spec = draw.CanvasSpec(bounds, (), (card,), (), (), ())
-    image = draw.draw_canvas(spec, 256, 256)
+    spec = canvas_draw.CanvasSpec(bounds, (), (card,), (), (), ())
+    image = canvas_draw.draw_canvas(spec, 256, 256)
     assert image.size == (256, 256)
     assert image.getbbox() is not None
 
@@ -1254,7 +1258,10 @@ async def test_view_composite_layout_active_pane_and_metadata(tmp_path: Path) ->
     assert meta.session_revision == inspection.state.revision
     assert meta.active_pane_id == "map-pane"
     area = RenderRect(
-        x=0, y=draw.VIEW_BAR_HEIGHT, width=width, height=height - draw.VIEW_BAR_HEIGHT
+        x=0,
+        y=draw_composition.VIEW_BAR_HEIGHT,
+        width=width,
+        height=height - draw_composition.VIEW_BAR_HEIGHT,
     )
     expected_rects = layout.layout_split_tree(view.root, area)
     assert {p.pane_id: p.rect for p in meta.panes} == expected_rects
@@ -1632,15 +1639,15 @@ def test_route_busy_503_with_retry_after_and_timeout_504(tmp_path: Path) -> None
 
 
 def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
-    spec = draw.GeoPaneSpec(
+    spec = geo_draw.GeoPaneSpec(
         layers=(
-            draw.GeoLayerSpec(
+            geo_draw.GeoLayerSpec(
                 title="points",
                 features=(
-                    draw.GeoFeatureSpec(
+                    geo_draw.GeoFeatureSpec(
                         index=0, kind="point", points=((2.0, 48.0),), rings=()
                     ),
-                    draw.GeoFeatureSpec(
+                    geo_draw.GeoFeatureSpec(
                         index=1,
                         kind="polygon",
                         points=(),
@@ -1651,16 +1658,18 @@ def test_geo_draw_with_raster_underlay_and_truncation_footer() -> None:
             ),
         ),
         raster=(
-            draw.RasterSpec(png=_png_bytes(60, 40), bounds=(2.0, 48.0, 2.2, 48.2)),
+            geo_draw.RasterSpec(png=_png_bytes(60, 40), bounds=(2.0, 48.0, 2.2, 48.2)),
         ),
         viewport=None,
         selected_indices=frozenset({0}),
-        candidates=(draw.CandidateSpec(label="c", lon=2.15, lat=48.15, score=None),),
+        candidates=(
+            draw_primitives.CandidateSpec(label="c", lon=2.15, lat=48.15, score=None),
+        ),
         feature_count=2,
         truncated=True,
         bounds_text="lon 2.00000..2.20000 lat 48.00000..48.20000",
     )
-    image = draw.draw_geo_pane(spec, 320, 256, draw.load_fonts())
+    image = geo_draw.draw_geo_pane(spec, 320, 256, draw_primitives.load_fonts())
     assert image.size == (320, 256)
     assert _non_uniform(image.convert("RGB"))
 

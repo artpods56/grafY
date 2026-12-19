@@ -3,11 +3,13 @@
 from collections.abc import Callable, Iterable
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from grafy_core.domain.runs import Run
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
 from grafy_api.shared.display_names import member_display_names
 
+from .contracts import RunRejectedError
 from .schemas import RunResponse, RunStarterResponse
 
 
@@ -64,3 +66,31 @@ async def run_response(
         uow_factory, workspace_id=run.workspace_id, runs=[run]
     )
     return response
+
+
+def rejection_detail(exc: RunRejectedError) -> dict[str, object]:
+    """The stable code, the human message, and the node or field when one is named."""
+
+    detail: dict[str, object] = {"code": exc.code, "message": str(exc)}
+    if exc.node_id is not None:
+        detail["node_id"] = exc.node_id
+    if exc.field is not None:
+        detail["field"] = exc.field
+    return detail
+
+
+def rejected(exc: RunRejectedError) -> HTTPException:
+    """A rejected Run as 422, with the machine-readable code the service chose.
+
+    ``code`` is the stable half: ``unknown_graph``, ``unknown_target``,
+    ``unknown_operator``, ``invalid_document``, ``invalid_config_override``. The
+    message is for a human and may be reworded, so a client branches on the code
+    alone. When a rejection points at one node (and optionally one config field),
+    ``node_id`` and ``field`` are included so the client can link directly to
+    that step.
+    """
+
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=rejection_detail(exc),
+    )

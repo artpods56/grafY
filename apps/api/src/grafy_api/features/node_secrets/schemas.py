@@ -8,10 +8,10 @@ from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
 
-from .service import NodeSecretResolutionReason, NodeSecretSource
+from .state import NodeSecretResolutionReason, NodeSecretSource
 
 if TYPE_CHECKING:
-    from .service import (
+    from .state import (
         GraphNodeSecretState,
         NodeSecretResolutionState,
         NodeSecretState,

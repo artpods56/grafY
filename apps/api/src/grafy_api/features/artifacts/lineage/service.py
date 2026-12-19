@@ -37,7 +37,7 @@ from grafy_api.features.artifacts.geo.contracts import (
     GeoMapDocumentPayload,
     GeoMapLayerPayload,
 )
-from grafy_api.features.artifacts.geo.service import (
+from grafy_api.features.artifacts.geo.sources import (
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,
 )

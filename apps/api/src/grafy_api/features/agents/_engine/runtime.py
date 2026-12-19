@@ -28,7 +28,8 @@ from grafy_api.ports import agent_model as agent_model_port
 from ..context import AgentContextReader
 from ..errors import AgentTurnStoppingError
 from ..history import history_messages
-from ..toolbox import AgentToolbox, AgentToolboxFactory, output_artifact_refs
+from ..tool_definitions import output_artifact_refs
+from ..toolbox import AgentToolbox, AgentToolboxFactory
 from .notifications import TurnNotifications, started
 from .receipts import TurnReceipts
 from .running import RunningTurn, TurnAdmission

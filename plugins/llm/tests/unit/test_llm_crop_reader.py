@@ -7,9 +7,10 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from grafy_api.features.catalog.packs import PACKS, CatalogPolicy
-from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.bootstrap.families import build_application_registry
+from grafy_api.features.catalog.definitions import PACKS
+from grafy_api.features.catalog.packs import CatalogPolicy
+from grafy_api.features.node_secrets.resolution import NodeSecretDeploymentDefaults
 from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.documents import TiffFile
 from grafy_core.domain.node_secrets import JsonValue
@@ -23,7 +24,6 @@ from grafy_core.nodes import (
     bind_node_secrets,
 )
 from grafy_core.ports.node_secrets import (
-    NodeSecretUnitOfWorkPort,
     ResolvedNodeSecret,
 )
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
@@ -56,14 +56,13 @@ from grafy_plugin_map_toponyms.tiff_recognition import (
 )
 from grafy_shared.config.catalog import CatalogOverrides
 from grafy_shared.config.providers import ProviderSecretsConfig
-from PIL import Image, ImageDraw
-from pydantic import SecretStr, ValidationError
-
 from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     trusted_loopback_destination,
 )
+from PIL import Image, ImageDraw
+from pydantic import SecretStr, ValidationError
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000932")
 API_KEY = "secret-crop-reader-key"
@@ -375,20 +374,15 @@ def test_node_contract_registration_pack_and_deployment_default() -> None:
     app_registration = registry.node_registration("llm.crop_reader.provider", 1)
     assert policy.pack_slugs_for(app_registration) == ("map_toponyms",)
 
-    def unused_uow() -> NodeSecretUnitOfWorkPort:
-        raise AssertionError("deployment default does not open a unit of work")
-
     endpoint = "https://llm.example/v1"
-    secret_service = NodeSecretService(
-        unit_of_work_factory=unused_uow,
-        plugin_registry=registry,
+    secret_service = NodeSecretDeploymentDefaults(
         provider_secrets=ProviderSecretsConfig(
             _env_file=None,  # pyright: ignore[reportCallIssue]
             openai_api_key=SecretStr("default-crop-key"),
             openai_base_url=endpoint,  # pyright: ignore[reportCallIssue]
         ),
     )
-    resolved = secret_service._deployment_default(  # pyright: ignore[reportPrivateUsage]
+    resolved = secret_service.get(
         "llm.crop_reader.provider",
         "api_key",
         {},

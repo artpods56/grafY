@@ -4,7 +4,8 @@ from uuid import UUID
 
 import pytest
 from grafy_api.features.credentials.service import CredentialService
-from grafy_api.features.node_secrets.service import NodeSecretService, NodeSecretState
+from grafy_api.features.node_secrets.service import NodeSecretService
+from grafy_api.features.node_secrets.state import NodeSecretState
 from grafy_core.domain.collaboration import (
     ProjectHead,
 )

@@ -7,10 +7,7 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.nodes import ArtifactTypeVariable, resolve_node_contracts
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 
-from grafy_api.features.agents.toolbox import (
-    NodePorts,
-    PortFacts,
-)
+from grafy_api.features.agents.tool_definitions import NodePorts, PortFacts
 
 
 class RegistryNodePorts(NodePorts):

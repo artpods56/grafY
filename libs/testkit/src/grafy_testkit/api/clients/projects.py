@@ -3,29 +3,31 @@ from __future__ import annotations
 from typing import Mapping
 from uuid import UUID
 
-from httpx2 import Response
-from starlette.testclient import TestClient
-
-from grafy_api.features.projects.schemas import (
-    AssignProjectFolderRequest,
+from grafy_api.features.projects.contracts import ProjectHeadResponse
+from grafy_api.features.projects.document_schemas import (
     CheckpointProjectRequest,
     CheckpointProjectResponse,
     CopyExactHeadRequest,
-    CreateProjectRequest,
-    ProjectBrowserListResponse,
     ProjectCheckpointListResponse,
     ProjectCheckpointResponse,
+    SubmitProjectCommandRequest,
+    SubmitProjectCommandResponse,
+)
+from grafy_api.features.projects.schemas import (
+    AssignProjectFolderRequest,
+    CreateProjectRequest,
+    ProjectBrowserListResponse,
     ProjectFolderListResponse,
     ProjectFolderResponse,
     ProjectFolderWriteRequest,
     ProjectListResponse,
     ProjectOrganizationResponse,
     ProjectResponse,
-    SubmitProjectCommandRequest,
-    SubmitProjectCommandResponse,
     UserProjectStateResponse,
 )
-from grafy_api.features.projects.contracts import ProjectHeadResponse
+from httpx2 import Response
+from starlette.testclient import TestClient
+
 from ._http import expect, parse, request
 
 

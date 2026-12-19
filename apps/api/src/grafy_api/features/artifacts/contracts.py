@@ -151,10 +151,31 @@ class ArtifactValueFilter(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class ReleasedObject:
-    """Stored bytes no artifact in the Workspace points at once the delete commits."""
+    """Stored bytes that no artifact can name again once the delete commits.
+
+    Only an upload's own object qualifies: see `ArtifactMutations.delete`.
+    """
 
     bucket: str
     object_key: str
+
+
+def upload_id_in_object_key(object_key: str) -> UUID | None:
+    """The upload id when a key has the form uploads store bytes at, ``objects/{id}``.
+
+    Deleting an artifact reclaims its object online only when the key has this
+    form and the upload row names both that key and the artifact. Registering an
+    already-stored object refuses a key of this form, so nothing else can name
+    an upload's object. Any spelling that parses as a UUID counts, because a
+    case-insensitive file system resolves them to the same file.
+    """
+    folder, _, name = object_key.partition("/")
+    if folder.lower() != "objects":
+        return None
+    try:
+        return UUID(name)
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)

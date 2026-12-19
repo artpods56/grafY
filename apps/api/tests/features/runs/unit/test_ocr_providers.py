@@ -503,7 +503,7 @@ async def _write_raster(values: ArtifactValues) -> ArtifactRef:
 
 
 def test_features_appear_on_provider_service_outputs() -> None:
-    from grafy_api.features.catalog.schemas import PortResponse
+    from grafy_api.features.catalog.port_schemas import PortResponse
     from grafy_plugin_mistral.ocr import MistralOcrProviderNode
     from grafy_plugin_reducto.ocr import ReductoOcrProviderNode
 

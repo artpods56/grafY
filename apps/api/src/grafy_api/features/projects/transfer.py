@@ -34,14 +34,14 @@ from .dependencies import (
     ProjectDependency,
     ViewProjectAccess,
 )
-from .schemas import (
+from .document_schemas import (
     CopyExactHeadRequest,
     ImportProjectRequest,
     ImportProjectResponse,
     ProjectExportResponse,
     ProjectImportWarning,
-    ProjectResponse,
 )
+from .schemas import ProjectResponse
 
 # The parent in router.py supplies the original prefix and tags.
 router = APIRouter()
