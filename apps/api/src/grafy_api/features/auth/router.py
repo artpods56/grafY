@@ -4,23 +4,22 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
-
 from grafy_core.domain.identity import ActorContext
 
+from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, SESSION_COOKIE
+from grafy_api.features.auth.dependencies import AuthService
+from grafy_api.features.auth.dev_login import DEV_LOGIN_DEFAULT_USER
+from grafy_api.features.auth.errors import OidcCallbackInternalError
+from grafy_api.features.auth.http import bounded_oidc_failure
+from grafy_api.features.auth.schemas import SessionResponse
+from grafy_api.ports.oidc import OidcProtocolError
 from grafy_api.shared.auth_dependencies import (
-    AuthServiceDependency,
     IdentityUnitOfWorkFactoryDependency,
+    auth_service,
     browser_actor,
 )
-from grafy_api.v1.routes.auth.models import SessionResponse
-from grafy_api.auth import (
-    OIDC_TRANSACTION_COOKIE,
-    SESSION_COOKIE,
-    OidcCallbackInternalError,
-    OidcProtocolError,
-    bounded_oidc_failure,
-)
-from grafy_api.auth.service import DEV_LOGIN_DEFAULT_USER
+
+AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)

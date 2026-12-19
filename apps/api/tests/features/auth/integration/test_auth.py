@@ -3,17 +3,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
-from fastapi.testclient import TestClient
-from pydantic import BaseModel, SecretStr, TypeAdapter
 import pytest
-from sqlalchemy import select
-
+from fastapi.testclient import TestClient
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.shared.settings import Settings
-from grafy_api.auth.abuse import (
-    BROWSER_ABUSE_COOKIE,
-    make_browser_abuse_cookie,
-)
+from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, IssuedSession
+from grafy_api.features.auth.dependencies import AuthService
+from grafy_api.features.auth.http import BROWSER_ABUSE_COOKIE, make_browser_abuse_cookie
 from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreatedResponse,
     PersonalAccessTokenCreateRequest,
@@ -21,12 +16,8 @@ from grafy_api.features.workspaces.schemas import (
     WorkspaceCreateRequest,
     WorkspaceInvitationCreateRequest,
 )
-from grafy_api.auth import (
-    OIDC_TRANSACTION_COOKIE,
-    AuthService,
-    IssuedSession,
-    OidcProtocolError,
-)
+from grafy_api.ports.oidc import OidcProtocolError
+from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import (
     OidcLoginTransaction,
@@ -41,8 +32,6 @@ from grafy_core.domain.security_audit import (
 from grafy_persistence import schema
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.api.app import (
     app_with_overrides,
     client_with_overrides,
@@ -51,6 +40,10 @@ from grafy_testkit.api.app import (
     seed,
     with_setting_values,
 )
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.factories.identity import IdentitySeeder
+from pydantic import BaseModel, SecretStr, TypeAdapter
+from sqlalchemy import select
 
 
 def _csrf_headers(issued: IssuedSession) -> dict[str, str]:

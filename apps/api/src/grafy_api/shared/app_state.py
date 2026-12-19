@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from grafy_api.realtime.hub import ProjectRoomHub
     from grafy_api.realtime.preview_stream import NodePreviewHub
     from grafy_api.runs.service import RunService
-    from grafy_api.auth import AuthService
+    from grafy_api.shared.auth_boundary import AuthBoundary
 
 
 @dataclass(slots=True)
@@ -29,7 +29,7 @@ class AppIdentity:
 
     identity_uow_factory: Callable[[], IdentityUnitOfWorkPort]
     identity_service: IdentityService
-    auth_service: AuthService
+    auth_service: AuthBoundary
 
 
 class RequestResources(ABC):

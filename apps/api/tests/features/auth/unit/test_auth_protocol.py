@@ -10,27 +10,17 @@ from uuid import UUID
 
 import httpx
 import pytest
-from sqlalchemy import text
 from authlib.jose import JsonWebKey, JsonWebToken
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException, Request
-from pydantic import SecretStr
-
-from grafy_shared.config import AppConfig, AuthConfig
-
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.shared.settings import Settings
-from grafy_api.auth import (
-    CSRF_COOKIE,
-    SESSION_COOKIE,
-    AuthService,
-    OidcCallbackInternalError,
-    OidcProtocolError,
-    ProviderMetadata,
-)
 from grafy_api.bootstrap.application import build_app_identity
-from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
+from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_api.features.auth.dependencies import AuthService
+from grafy_api.features.auth.errors import OidcCallbackInternalError
+from grafy_api.ports.oidc import OidcProtocolError, ProviderMetadata
+from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import OidcLoginTransaction, User
 from grafy_core.domain.security_audit import SecurityAuditEvent, SecurityAuditOutcome
@@ -39,9 +29,13 @@ from grafy_core.ports.identity import (
     IdentityUnitOfWorkPort,
     SecurityAuditRepositoryPort,
 )
+from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
 from grafy_persistence.database import create_database
 from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_shared.config import AppConfig, AuthConfig
+from pydantic import SecretStr
+from sqlalchemy import text
 
 
 def _auth_service() -> AuthService:
@@ -88,7 +82,7 @@ async def test_cookie_mutation_checks_trusted_origin_and_session_csrf(
     try:
         async with database.engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
-        identity = build_app_identity(settings, database)
+        identity = build_app_identity(settings, database, auth_factory=AuthService)
         user = User(id=UUID(int=1), email="owner@example.test", display_name="Owner")
         async with identity.identity_uow_factory() as uow:
             await uow.identity.add_user(user)

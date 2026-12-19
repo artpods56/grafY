@@ -594,7 +594,6 @@ def test_mcp_uses_rest_only(api_edges: Edges) -> None:
                 "grafy_api.shared.auth_dependencies",
                 "grafy_api.features.auth.contracts",
             )
-            and target != "grafy_api.auth"
         )
     ]
 

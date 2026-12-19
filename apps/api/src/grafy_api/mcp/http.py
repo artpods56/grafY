@@ -22,7 +22,7 @@ from starlette.responses import JSONResponse
 from starlette.types import Message, Receive, Scope, Send
 
 from grafy_api.shared.app_state import get_identity
-from grafy_api.auth import SESSION_COOKIE
+from grafy_api.features.auth.contracts import SESSION_COOKIE
 
 MCP_PATH: Final = "/mcp"
 PRINCIPAL_STATE_KEY: Final = "grafy_mcp_principal"

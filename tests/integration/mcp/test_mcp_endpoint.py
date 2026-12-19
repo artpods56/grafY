@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from PIL import Image
 
-from grafy_api.auth import CSRF_COOKIE, SESSION_COOKIE
+from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 
 from tests.integration.mcp.support import EDITOR_SCOPES, READER_SCOPES, stage_for
 

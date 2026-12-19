@@ -1,24 +1,35 @@
 """Single-use OIDC login transactions and their encrypted PKCE verifiers."""
 
-from collections.abc import Callable
-from datetime import UTC, datetime
 import hashlib
 import hmac
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from secrets import token_bytes
-from typing import NoReturn
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-
 from grafy_core.domain.identity import OidcLoginTransaction
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 from grafy_shared.config import AuthConfig
 
+from grafy_api.features.auth.errors import require_oidc_configuration
 from grafy_api.ports.oidc import OidcProtocolError, require_config_value
-from grafy_api.auth.errors import require_oidc_configuration
 from grafy_api.shared.secret_digest import digest_secret
+
+
+@dataclass(frozen=True, slots=True)
+class LoginProof:
+    code: str = field(repr=False)
+    verifier: str = field(repr=False)
+    nonce_digest: bytes = field(repr=False)
+    return_path: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class LoginRejection:
+    code: str
 
 
 class LoginTransactions:
@@ -84,89 +95,54 @@ class LoginTransactions:
     def client_id(self) -> str:
         return require_config_value(self._auth.oidc_client_id)
 
-    async def replace(
-        self,
-        unit_of_work_factory: Callable[[], IdentityUnitOfWorkPort],
-        value: str | None,
-    ) -> UUID | None:
-        if value is None:
-            return None
-        try:
-            transaction_id = UUID(value)
-        except ValueError:
-            return None
-        async with unit_of_work_factory() as uow:
-            transaction = await self._lock_live(uow, transaction_id)
-            if transaction is None:
-                return None
-            await self._consume(uow, transaction)
-            return transaction_id
-
     async def consume_for_callback(
         self,
-        unit_of_work_factory: Callable[[], IdentityUnitOfWorkPort],
         *,
+        uow: IdentityUnitOfWorkPort,
         transaction_id: UUID,
-        state: str,
-    ) -> tuple[OidcLoginTransaction, str, str]:
-        async with unit_of_work_factory() as uow:
-            transaction = await self._lock_live(uow, transaction_id)
-            if transaction is None:
-                raise OidcProtocolError("invalid_login_transaction")
-            if transaction.expires_at <= datetime.now(UTC):
-                await self._reject(uow, transaction, "expired_login_transaction")
-            if not hmac.compare_digest(transaction.state_digest, digest_secret(state)):
-                await self._reject(uow, transaction, "invalid_state")
-            try:
-                verifier = self.decrypt_verifier(transaction)
-            except OidcProtocolError:
-                await self._reject(uow, transaction, "invalid_pkce_verifier")
-            await self._consume(uow, transaction)
-            return transaction, verifier, transaction.return_path
-
-    async def consume_for_failure(
-        self,
-        unit_of_work_factory: Callable[[], IdentityUnitOfWorkPort],
-        transaction_id: UUID,
-        *,
         state: str | None,
-    ) -> bool:
-        async with unit_of_work_factory() as uow:
-            transaction = await self._lock_live(uow, transaction_id)
-            if transaction is None:
-                return False
-            state_rejected = state is not None and not hmac.compare_digest(
-                transaction.state_digest,
-                digest_secret(state),
-            )
-            await self._consume(uow, transaction)
-            if state_rejected:
-                raise OidcProtocolError("invalid_state", transaction_consumed=True)
-            return True
+        code: str | None,
+        error: str | None,
+    ) -> LoginProof | LoginRejection:
+        """Return a rejection for a live attempt so its owner can commit it.
 
-    async def _lock_live(
-        self,
-        unit_of_work: IdentityUnitOfWorkPort,
-        transaction_id: UUID,
-    ) -> OidcLoginTransaction | None:
-        transaction = await unit_of_work.identity.lock_login_transaction(transaction_id)
-        if transaction is None or transaction.is_consumed:
-            return None
-        return transaction
+        Unknown and replayed transactions are never consumed again. Their
+        exceptions leave any existing abuse reservation alone.
+        """
+        transaction = await self._consume(uow, transaction_id)
+        if error is not None or code is None or state is None:
+            if transaction is None:
+                raise OidcProtocolError("provider_callback_failed")
+            if state is not None and not hmac.compare_digest(
+                transaction.state_digest, digest_secret(state)
+            ):
+                return LoginRejection("invalid_state")
+            return LoginRejection("provider_callback_failed")
+        if transaction is None:
+            raise OidcProtocolError("invalid_login_transaction")
+        if transaction.expires_at <= datetime.now(UTC):
+            return LoginRejection("expired_login_transaction")
+        if not hmac.compare_digest(transaction.state_digest, digest_secret(state)):
+            return LoginRejection("invalid_state")
+        try:
+            verifier = self.decrypt_verifier(transaction)
+        except OidcProtocolError:
+            return LoginRejection("invalid_pkce_verifier")
+        return LoginProof(
+            code=code,
+            verifier=verifier,
+            nonce_digest=transaction.nonce_digest,
+            return_path=transaction.return_path,
+        )
+
+    async def replace(self, uow: IdentityUnitOfWorkPort, transaction_id: UUID) -> bool:
+        return await self._consume(uow, transaction_id) is not None
 
     async def _consume(
-        self,
-        unit_of_work: IdentityUnitOfWorkPort,
-        transaction: OidcLoginTransaction,
-    ) -> None:
+        self, uow: IdentityUnitOfWorkPort, transaction_id: UUID
+    ) -> OidcLoginTransaction | None:
+        transaction = await uow.identity.lock_login_transaction(transaction_id)
+        if transaction is None or transaction.is_consumed:
+            return None
         transaction.consume()
-        await unit_of_work.commit()
-
-    async def _reject(
-        self,
-        unit_of_work: IdentityUnitOfWorkPort,
-        transaction: OidcLoginTransaction,
-        code: str,
-    ) -> NoReturn:
-        await self._consume(unit_of_work, transaction)
-        raise OidcProtocolError(code, transaction_consumed=True)
+        return transaction

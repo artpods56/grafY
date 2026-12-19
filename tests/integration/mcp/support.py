@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.auth import AuthService
+from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import (

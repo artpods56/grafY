@@ -3,15 +3,13 @@
 from collections.abc import Callable
 from uuid import UUID
 
+import structlog
 from grafy_core.domain.security_audit import (
     SecurityAuditActorKind,
     SecurityAuditEvent,
     SecurityAuditOutcome,
 )
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
-
-import structlog
-
 
 logger = structlog.get_logger(__name__)
 

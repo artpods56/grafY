@@ -6,7 +6,7 @@ from uuid import UUID
 
 from starlette.testclient import TestClient
 
-from grafy_api.auth import IssuedSession
+from grafy_api.features.auth.contracts import IssuedSession
 from .auth import AuthApi
 from .projects import ProjectBrowserApi
 from .workspaces import WorkspaceApi, WorkspacesApi

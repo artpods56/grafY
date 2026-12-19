@@ -51,7 +51,7 @@ from grafy_core.domain.identity import (
 )
 
 from grafy_api.shared.app_state import get_identity, get_resources
-from grafy_api.auth.http import require_browser_origin
+from grafy_api.shared.auth_dependencies import require_browser_origin
 from grafy_api.project_contracts import ProjectHeadResponse
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import (
@@ -80,7 +80,7 @@ from grafy_api.realtime.run_events import instance_state_entry, run_summary
 from grafy_api.runs.ports import RunRejectedError
 from grafy_api.runs.service import RunService
 from grafy_api.shared.auth_dependencies import browser_actor
-from grafy_api.auth import SESSION_COOKIE
+from grafy_api.features.auth.contracts import SESSION_COOKIE
 from grafy_api.v1.routes.collaboration.dependencies import (
     AuthServiceWsDependency,
     CollaborationWsDependency,

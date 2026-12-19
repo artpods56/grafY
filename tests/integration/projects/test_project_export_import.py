@@ -38,7 +38,7 @@ from grafy_core.kernel.project import (
     ProjectDocument,
 )
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.auth import AuthService
+from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.project_contracts import (
     CheckpointProjectRequest,
     CreateProjectRequest,
@@ -450,7 +450,7 @@ def test_export_and_import_enforce_tenancy_and_pat_capabilities(
         workspace=tmp_path / "runtime",
     )
 
-    from grafy_api.auth.sessions import IssuedSession
+    from grafy_api.features.auth.contracts import IssuedSession
 
     async def seed() -> tuple[Workspace, Workspace, IssuedSession]:
         async with db(database_url) as database:

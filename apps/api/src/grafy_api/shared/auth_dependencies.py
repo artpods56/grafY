@@ -14,7 +14,6 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.errors import OperatorRequiredError
 from grafy_core.domain.identity import (
@@ -25,9 +24,9 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
+from grafy_api.features.auth.contracts import SESSION_COOKIE
 from grafy_api.shared.app_state import get_identity
-from grafy_api.auth import SESSION_COOKIE, AuthService
-
+from grafy_api.shared.auth_boundary import AuthBoundary
 
 session_cookie_scheme = APIKeyCookie(
     name=SESSION_COOKIE,
@@ -41,6 +40,13 @@ workspace_pat_scheme = HTTPBearer(
 )
 
 
+def require_browser_origin(
+    origin: str | None, trusted_browser_origins: frozenset[str]
+) -> None:
+    if origin is None or origin not in trusted_browser_origins:
+        raise HTTPException(status_code=403, detail="Origin validation failed")
+
+
 def identity_service(request: Request) -> IdentityService:
     return get_identity(request.app).identity_service
 
@@ -51,11 +57,11 @@ IdentityServiceDependency = Annotated[
 ]
 
 
-def auth_service(request: Request) -> AuthService:
+def auth_service(request: Request) -> AuthBoundary:
     return get_identity(request.app).auth_service
 
 
-AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
+AuthServiceDependency = Annotated[AuthBoundary, Depends(auth_service)]
 
 
 def identity_uow_factory(

@@ -4,6 +4,8 @@ from uuid import UUID
 
 import httpx
 import pytest
+from grafy_api.features.auth.abuse import AuthAbuseControl
+from grafy_api.features.auth.http import make_browser_abuse_cookie, request_browser_keys
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
@@ -11,12 +13,6 @@ from starlette.routing import Route
 from starlette.types import ASGIApp
 from uvicorn._types import ASGI3Application
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
-
-from grafy_api.auth.abuse import (
-    AuthAbuseControl,
-    make_browser_abuse_cookie,
-    request_browser_keys,
-)
 
 
 async def test_abuse_windows_and_outstanding_logins_are_deterministic() -> None:
@@ -63,7 +59,7 @@ async def test_outstanding_login_capacity_preserves_existing_browser_count() -> 
     abuse = AuthAbuseControl(outstanding_login_limit=2)
 
     assert await abuse.reserve_login("existing", UUID(int=1))
-    for index in range(abuse._max_tracked_keys - 1):
+    for index in range(abuse.max_tracked_keys - 1):
         assert await abuse.reserve_login(f"browser-{index}", UUID(int=index + 2))
 
     assert await abuse.reserve_login("existing", UUID(int=10000))
@@ -73,7 +69,7 @@ async def test_outstanding_login_capacity_preserves_existing_browser_count() -> 
 async def test_outstanding_login_capacity_rejects_new_browser_key() -> None:
     abuse = AuthAbuseControl(outstanding_login_limit=2)
 
-    for index in range(abuse._max_tracked_keys):
+    for index in range(abuse.max_tracked_keys):
         assert await abuse.reserve_login(f"browser-{index}", UUID(int=index + 1))
 
     assert not await abuse.reserve_login("new-browser", UUID(int=10000))

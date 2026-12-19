@@ -7,8 +7,8 @@ from uuid import UUID
 import pytest
 
 from grafy_api.shared.secret_digest import digest_secret
-from grafy_api.auth.service import DEV_LOGIN_DEFAULT_USER, DEV_LOGIN_ISSUER
-from grafy_api.auth.sessions import parse_personal_access_token
+from grafy_api.features.auth.dev_login import DEV_LOGIN_DEFAULT_USER, DEV_LOGIN_ISSUER
+from grafy_api.features.auth.sessions import parse_personal_access_token
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
 from grafy_persistence.database import create_database

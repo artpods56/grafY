@@ -3,7 +3,7 @@
 import importlib.util
 
 import pytest
-from grafy_api.v1.routes.auth import models as auth_models
+from grafy_api.features.auth import schemas as auth_models
 
 
 @pytest.mark.parametrize(

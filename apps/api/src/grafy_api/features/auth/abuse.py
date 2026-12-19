@@ -1,27 +1,11 @@
 """Small single-process abuse controls for the initial one-owner deployment."""
 
-from collections.abc import Callable
-from dataclasses import dataclass
-import base64
 import hashlib
-import hmac
 import time
 from asyncio import Lock
-from secrets import token_urlsafe
+from collections.abc import Callable
+from dataclasses import dataclass
 from uuid import UUID
-
-from fastapi import Response
-
-
-BROWSER_ABUSE_COOKIE = "grafy_browser_abuse"
-_BROWSER_ABUSE_COOKIE_MAX_AGE = 24 * 60 * 60
-_BROWSER_COOKIE_CONTEXT = b"grafy.browser-abuse.v1\x00"
-
-
-@dataclass(frozen=True, slots=True)
-class BrowserAbuseKeys:
-    browser_key: str
-    network_key: str
 
 
 @dataclass
@@ -38,7 +22,7 @@ class _LoginReservation:
 
 
 class AuthAbuseControl:
-    _max_tracked_keys = 4096
+    max_tracked_keys = 4096
 
     def __init__(
         self,
@@ -111,12 +95,12 @@ class AuthAbuseControl:
             )
             if (
                 browser_reservations is None
-                and len(self._browser_reservations) >= self._max_tracked_keys
+                and len(self._browser_reservations) >= self.max_tracked_keys
             ):
                 return False
             if (
                 network_reservations is None
-                and len(self._network_reservations) >= self._max_tracked_keys
+                and len(self._network_reservations) >= self.max_tracked_keys
             ):
                 return False
             if (
@@ -172,7 +156,7 @@ class AuthAbuseControl:
             missing_count = sum(
                 window_key not in self._windows for window_key in window_keys
             )
-            if len(self._windows) + missing_count > self._max_tracked_keys:
+            if len(self._windows) + missing_count > self.max_tracked_keys:
                 return False
             for window_key in window_keys:
                 window = self._windows.get(window_key)
@@ -218,119 +202,5 @@ class AuthAbuseControl:
                 del self._network_reservations[reservation.network_digest]
 
 
-def request_browser_keys(
-    request: object,
-    *,
-    secret: bytes,
-) -> BrowserAbuseKeys:
-    state = getattr(request, "state", None)
-    cached_browser_key = getattr(state, "auth_browser_key", None)
-    cached_network_key = getattr(state, "auth_network_key", None)
-    if isinstance(cached_browser_key, str) and isinstance(cached_network_key, str):
-        return BrowserAbuseKeys(
-            browser_key=cached_browser_key,
-            network_key=cached_network_key,
-        )
-    client = getattr(request, "client", None)
-    host = getattr(client, "host", None)
-    network_key = f"ip:{host}" if isinstance(host, str) and host else "ip:unknown"
-    cookies = getattr(request, "cookies", {})
-    supplied_cookie = cookies.get(BROWSER_ABUSE_COOKIE)
-    browser_key = _verify_browser_abuse_cookie(supplied_cookie, secret)
-    path = getattr(getattr(request, "url", None), "path", "")
-    if browser_key is None:
-        if isinstance(path, str) and "/auth/oidc/" not in path:
-            browser_key = network_key
-        else:
-            browser_key = token_urlsafe(32)
-    if state is not None:
-        state.auth_browser_key = browser_key
-        state.auth_network_key = network_key
-    return BrowserAbuseKeys(
-        browser_key=browser_key,
-        network_key=network_key,
-    )
-
-
-def make_browser_abuse_cookie(browser_key: str, *, secret: bytes) -> str:
-    payload = browser_key.encode("ascii")
-    encoded_payload = _encode(payload)
-    signature = hmac.new(
-        secret,
-        _BROWSER_COOKIE_CONTEXT + payload,
-        hashlib.sha256,
-    ).digest()
-    return f"{encoded_payload}.{_encode(signature)}"
-
-
-def set_browser_abuse_cookie(
-    response: Response,
-    browser_key: str,
-    *,
-    secret: bytes,
-    secure: bool,
-) -> None:
-    response.set_cookie(
-        BROWSER_ABUSE_COOKIE,
-        make_browser_abuse_cookie(browser_key, secret=secret),
-        max_age=_BROWSER_ABUSE_COOKIE_MAX_AGE,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path="/api/v1/auth/oidc",
-    )
-
-
-def _verify_browser_abuse_cookie(
-    value: object,
-    secret: bytes,
-) -> str | None:
-    if not isinstance(value, str) or len(value) > 256:
-        return None
-    parts = value.split(".")
-    if len(parts) != 2:
-        return None
-    try:
-        payload = _decode(parts[0])
-        supplied_signature = _decode(parts[1])
-        browser_key = payload.decode("ascii")
-    except (UnicodeDecodeError, ValueError):
-        return None
-    if not browser_key or len(browser_key) > 128:
-        return None
-    expected_signature = hmac.new(
-        secret,
-        _BROWSER_COOKIE_CONTEXT + payload,
-        hashlib.sha256,
-    ).digest()
-    if not hmac.compare_digest(supplied_signature, expected_signature):
-        return None
-    return browser_key
-
-
-def _encode(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _decode(value: str) -> bytes:
-    if not value or len(value) > 256:
-        raise ValueError("encoded value is too long")
-    return base64.b64decode(
-        value + "=" * (-len(value) % 4),
-        altchars=b"-_",
-        validate=True,
-    )
-
-
 def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode("utf-8")).digest()
-
-
-__all__ = [
-    "AuthAbuseControl",
-    "BROWSER_ABUSE_COOKIE",
-    "BrowserAbuseKeys",
-    "make_browser_abuse_cookie",
-    "request_browser_keys",
-    "set_browser_abuse_cookie",
-]

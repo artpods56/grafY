@@ -1,13 +1,15 @@
 """Browser sessions and personal access tokens, without an HTTP request."""
 
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 import hmac
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
 from uuid import UUID
 
+from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
+    ActorContext,
     AuthSession,
     PersonalAccessToken,
     WorkspaceCapability,
@@ -18,19 +20,13 @@ from grafy_core.domain.security_audit import (
     SecurityAuditOutcome,
 )
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
+from grafy_shared.config import AuthConfig
 
+from grafy_api.features.auth.contracts import IssuedSession
 from grafy_api.shared.secret_digest import digest_secret
-
 
 # Stored rows and clients address a token by this prefix. It is the wire format.
 PAT_PUBLIC_PREFIX = "nrt_"
-
-
-@dataclass(frozen=True, slots=True)
-class IssuedSession:
-    session: AuthSession
-    cookie_value: str = field(repr=False)
-    csrf_value: str = field(repr=False)
 
 
 def parse_session_cookie(value: str) -> tuple[UUID, str]:
@@ -209,3 +205,128 @@ def parse_personal_access_token(value: str) -> tuple[str, str]:
     ):
         raise ValueError("invalid personal access token")
     return public_prefix, secret
+
+
+class SessionService:
+    """Own session transactions, including login audit and replacement."""
+
+    def __init__(
+        self, auth: AuthConfig, uow_factory: Callable[[], IdentityUnitOfWorkPort]
+    ) -> None:
+        self._auth = auth
+        self._uow_factory = uow_factory
+
+    async def issue_session(
+        self,
+        user_id: UUID,
+        *,
+        replacing_cookie: str | None = None,
+        login_operation: str | None = None,
+    ) -> IssuedSession:
+        async with self._uow_factory() as uow:
+            issued = await issue_session_in_unit_of_work(
+                uow,
+                user_id,
+                replacing_cookie=replacing_cookie,
+                absolute_seconds=self._auth.auth_session_absolute_seconds,
+                idle_seconds=self._auth.auth_session_idle_seconds,
+            )
+            if login_operation is not None:
+                await uow.security_audit.add(
+                    session_audit_event(
+                        user_id=user_id,
+                        credential_reference=f"session:{issued.session.id}",
+                        operation=login_operation,
+                        session_id=issued.session.id,
+                    )
+                )
+            await uow.commit()
+        return issued
+
+    async def authenticate(
+        self, cookie: str | None, *, check_request: Callable[[AuthSession], None]
+    ) -> AuthSession | None:
+        """Check the request before refreshing activity on a valid session."""
+        if cookie is None:
+            return None
+        try:
+            session_id, secret = parse_session_cookie(cookie)
+        except ValueError:
+            return None
+        async with self._uow_factory() as uow:
+            session = await uow.identity.get_auth_session(session_id)
+            if session is None or not credential_matches(session, secret):
+                return None
+            now = datetime.now(UTC)
+            if session_is_expired(
+                session,
+                now=now,
+                idle_seconds=self._auth.auth_session_idle_seconds,
+            ):
+                session.revoke(revoked_at=now)
+                await uow.commit()
+                return None
+            user = await uow.identity.get_user(session.user_id)
+            if user is None or not user.active:
+                session.revoke(revoked_at=now)
+                await uow.commit()
+                return None
+            check_request(session)
+            session.last_used_at = now
+            await uow.commit()
+        return session
+
+    async def logout(self, session: AuthSession) -> None:
+        async with self._uow_factory() as uow:
+            stored = await uow.identity.get_auth_session(session.id)
+            if stored is not None:
+                stored.revoke()
+                await uow.security_audit.add(
+                    session_audit_event(
+                        user_id=session.user_id,
+                        credential_reference=f"session:{session.id}",
+                        operation="credential.session.revoke",
+                        session_id=session.id,
+                    )
+                )
+                await uow.commit()
+
+    async def list_sessions(self, *, actor: ActorContext) -> list[AuthSession]:
+        async with self._uow_factory() as uow:
+            return await uow.identity.list_auth_sessions_for_user(actor.user_id)
+
+    async def revoke_session(
+        self,
+        *,
+        actor: ActorContext,
+        session_id: UUID,
+    ) -> AuthSession:
+        async with self._uow_factory() as uow:
+            session = await uow.identity.get_auth_session_for_user(
+                session_id=session_id,
+                user_id=actor.user_id,
+            )
+            if session is None:
+                raise NotFoundError("Auth session", str(session_id))
+            session.revoke()
+            await uow.security_audit.add(
+                session_audit_event(
+                    user_id=actor.user_id,
+                    credential_reference=actor.credential_reference,
+                    operation="credential.session.revoke",
+                    session_id=session.id,
+                )
+            )
+            await uow.commit()
+            return session
+
+    async def cleanup_expired(
+        self, *, now: datetime | None = None
+    ) -> tuple[int, int, int]:
+        cutoff = now or datetime.now(UTC)
+        async with self._uow_factory() as uow:
+            transactions = await uow.identity.delete_expired_login_transactions(cutoff)
+            sessions = await uow.identity.delete_expired_sessions(cutoff)
+            tokens = await uow.identity.delete_expired_personal_access_tokens(cutoff)
+            await uow.commit()
+        return transactions, sessions, tokens

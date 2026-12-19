@@ -18,7 +18,7 @@ from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.auth import AuthService
+from grafy_api.shared.auth_boundary import AuthBoundary
 from grafy_api.v1.routes.runs.dependencies import (
     RunServiceWsDependency,
     run_service_ws,
@@ -41,7 +41,7 @@ def identity_service_ws(websocket: WebSocket) -> IdentityService:
     return get_identity(websocket.app).identity_service
 
 
-def auth_service_ws(websocket: WebSocket) -> AuthService:
+def auth_service_ws(websocket: WebSocket) -> AuthBoundary:
     return get_identity(websocket.app).auth_service
 
 
@@ -67,7 +67,7 @@ IdentityServiceWsDependency = Annotated[
     IdentityService,
     Depends(identity_service_ws),
 ]
-AuthServiceWsDependency = Annotated[AuthService, Depends(auth_service_ws)]
+AuthServiceWsDependency = Annotated[AuthBoundary, Depends(auth_service_ws)]
 IdentityUnitOfWorkFactoryWsDependency = Annotated[
     Callable[[], IdentityUnitOfWorkPort],
     Depends(identity_uow_factory_ws),
