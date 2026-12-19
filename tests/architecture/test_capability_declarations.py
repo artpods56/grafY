@@ -23,7 +23,7 @@ What the model covers, and what it admits it cannot see:
 * A service requirement is a `WorkspaceCapability` member named at a call that performs a
   check (`authorize`, `_authorize`, `authorize_workspace`, `require`, `grants`) inside a
   method of an application service under `libs/core/src/grafy_core/application`.
-* Routes are read from two places while the API moves to feature slices: every module
+* Routes are read from the app factory, bootstrap registration, health probes, every module
   under the legacy `grafy_api/v1/routes`, and under `grafy_api/features` every
   `router.py`, every module of a `router`, `routers` or `routes` package, and any module
   whose router one of those includes. A route is a function under a
@@ -40,7 +40,7 @@ What the model covers, and what it admits it cannot see:
   the route names. A router included along several paths declares only what every path
   declares.
 * The route body is followed into the API code it calls: module functions, imported
-  ones, handler classes injected as parameters or built inline, and their `self`
+  ones, handler classes injected as parameters or built inline or locally, and their `self`
   attributes, binding service arguments to unannotated parameters on the way. A call on
   a value typed as an application service class is a service call. Only the route dependencies
   can establish the PAT scope. A handler can only recheck a role.
@@ -50,7 +50,7 @@ What the model covers, and what it admits it cannot see:
   `websocket_browser_actor` has no scope to intersect, so the role check already is the
   effective permission and demanding a second declaration would be noise.
 * Requirements reached only through service-to-service delegation are not followed, nor
-  are inherited methods, values held in local variables, or service calls inside the
+  are inherited methods, arbitrary return values from factories, or service calls inside the
   Project room's frame handlers (`v1/routes/collaboration/views.py`), which dispatch on
   frame type from a session the room opened as a browser. All are named here so nobody
   reads the green suite as proof about them.
@@ -72,8 +72,11 @@ APPLICATION_ROOT = REPO_ROOT / "libs/core/src/grafy_core/application"
 LEGACY_ROUTES = Path("grafy_api/v1/routes")
 FEATURES = Path("grafy_api/features")
 ROUTER_PACKAGES = frozenset({"router", "routers", "routes"})
-# The app factory mounts the health probes itself with `add_api_route`.
-APPLICATION_MODULE = "grafy_api.main"
+APPLICATION_MODULES = (
+    "grafy_api.main",
+    "grafy_api.bootstrap.routers",
+    "grafy_api.features.health",
+)
 
 CAPABILITY_LITERAL = re.compile(r"WorkspaceCapability\.([A-Z][A-Z_]*)\b")
 CHECK_CALLS = frozenset(
@@ -143,7 +146,7 @@ Type = str | Symbol
 @dataclass
 class Expansion:
     expr: ast.expr
-    functions: list[Symbol]
+    functions: dict[int, Symbol]
     classes: dict[int, Symbol]
 
 
@@ -260,9 +263,15 @@ def _parameter_expressions(function: FunctionNode) -> list[ast.expr]:
         for argument in _parameters(function)
         if argument.annotation is not None
     ]
-    expressions.extend(function.args.defaults)
     expressions.extend(
-        default for default in function.args.kw_defaults if default is not None
+        default
+        for default in function.args.defaults
+        if not isinstance(default, ast.Constant)
+    )
+    expressions.extend(
+        default
+        for default in function.args.kw_defaults
+        if default is not None and not isinstance(default, ast.Constant)
     )
     return expressions
 
@@ -289,6 +298,19 @@ def _keyword(call: ast.Call, name: str) -> ast.expr | None:
         if keyword.arg == name:
             return keyword.value
     return None
+
+
+def _dependency_calls(node: ast.expr) -> Iterator[ast.Call]:
+    """Only FastAPI dependency positions count, never unrelated field metadata."""
+    if isinstance(node, ast.Call):
+        yield node
+    elif isinstance(node, (ast.List, ast.Tuple)):
+        for item in node.elts:
+            yield from _dependency_calls(item)
+    elif isinstance(node, ast.Subscript) and _head_name(node.value) == "Annotated":
+        if isinstance(node.slice, ast.Tuple):
+            for item in node.slice.elts:
+                yield from _dependency_calls(item)
 
 
 def _checked_capabilities(function: ast.AST) -> set[str]:
@@ -414,7 +436,7 @@ class SourceIndex:
         """`node` with every module-level alias it names replaced by its value."""
 
         index = self
-        functions: list[Symbol] = []
+        functions: dict[int, Symbol] = {}
         classes: dict[int, Symbol] = {}
 
         class Expander(ast.NodeTransformer):
@@ -426,14 +448,14 @@ class SourceIndex:
                     if depth >= MAX_ALIAS_DEPTH:
                         return current
                     inner = index.expand(symbol.module, symbol.node, depth + 1)
-                    functions.extend(inner.functions)
+                    functions.update(inner.functions)
                     classes.update(inner.classes)
                     return inner.expr
                 if symbol.kind not in {"function", "class"}:
                     return current
                 replacement = ast.Name(id=symbol.name, ctx=ast.Load())
                 if symbol.kind == "function":
-                    functions.append(symbol)
+                    functions[id(replacement)] = symbol
                 else:
                     classes[id(replacement)] = symbol
                 return replacement
@@ -475,13 +497,28 @@ class SourceIndex:
 
         seen = set() if seen is None else seen
         expansion = self.expand(module, node)
-        text = ast.unparse(expansion.expr)
-        if CAPABILITY_DEPENDENCY in text:
-            admission.admits_token = True
-            admission.capabilities.update(CAPABILITY_LITERAL.findall(text))
-        if any(name in text for name in BROWSER_ACTOR_DEPENDENCIES):
-            admission.browser_only = True
-        for symbol in expansion.functions:
+        for call in _dependency_calls(expansion.expr):
+            name = _callee_name(call)
+            if name in {
+                CAPABILITY_DEPENDENCY,
+                "require_workspace_capability_dependency",
+            }:
+                admission.admits_token = True
+                argument = call.args[0] if call.args else _keyword(call, "capability")
+                if (
+                    isinstance(argument, ast.Attribute)
+                    and _head_name(argument.value) == "WorkspaceCapability"
+                ):
+                    admission.capabilities.add(argument.attr)
+                continue
+            if name not in {"Depends", "Security"}:
+                continue
+            dependency = call.args[0] if call.args else _keyword(call, "dependency")
+            symbol = expansion.functions.get(id(dependency))
+            if symbol is None:
+                continue
+            if symbol.name in BROWSER_ACTOR_DEPENDENCIES:
+                admission.browser_only = True
             if id(symbol.node) in seen or not isinstance(
                 symbol.node, (ast.AsyncFunctionDef, ast.FunctionDef)
             ):
@@ -632,9 +669,27 @@ class _Reach:
         local = self.index.parameter_types(visit.module, visit.function)
         local |= dict(visit.bound)
         attributes = dict(visit.attributes)
+        instances: dict[str, list[tuple[Symbol, ast.Call]]] = {}
+        for statement in ast.walk(visit.function):
+            if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                continue
+            construction = statement.value
+            if not isinstance(construction, ast.Call):
+                continue
+            owner = self.index.resolve(visit.module, construction.func)
+            if owner is None or owner.kind != "class":
+                continue
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+            )
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    instances.setdefault(target.id, []).append((owner, construction))
         for node in ast.walk(visit.function):
             if isinstance(node, ast.Call):
-                self._call(visit, node, local, attributes)
+                self._call(visit, node, local, attributes, instances)
 
     def _call(
         self,
@@ -642,13 +697,21 @@ class _Reach:
         call: ast.Call,
         local: dict[str, Type],
         attributes: dict[str, Type],
+        instances: dict[str, list[tuple[Symbol, ast.Call]]],
     ) -> None:
         callee = call.func
         if isinstance(callee, ast.Attribute):
             receiver = callee.value
             receiver_type: Type | None = None
-            if isinstance(receiver, ast.Name) and receiver.id in local:
-                receiver_type = local[receiver.id]
+            if isinstance(receiver, ast.Name) and receiver.id != "self":
+                for owner, construction in instances.get(receiver.id, []):
+                    built_attributes = self._built_attributes(
+                        owner, construction, local, attributes
+                    )
+                    self._method(
+                        owner, callee.attr, call, built_attributes, local, attributes
+                    )
+                receiver_type = local.get(receiver.id)
             elif _is_self_attribute(receiver):
                 assert isinstance(receiver, ast.Attribute)
                 receiver_type = attributes.get(receiver.attr)
@@ -926,11 +989,10 @@ def _scan(index: SourceIndex, routers: Routers, report: Report) -> list[Route]:
     feature_routers = [
         m for m in index.modules.values() if _is_feature_router(m, features)
     ]
-    application = index.modules.get(APPLICATION_MODULE)
-
     scanned: dict[str, Module] = {m.name: m for m in legacy_modules + feature_routers}
-    if application is not None:
-        scanned[application.name] = application
+    for name in APPLICATION_MODULES:
+        if name in index.modules:
+            scanned[name] = index.modules[name]
     frontier = list(feature_routers)
     while frontier:
         for name in routers.included_modules(frontier.pop()):
@@ -968,7 +1030,7 @@ def _scan(index: SourceIndex, routers: Routers, report: Report) -> list[Route]:
         if module.name not in scanned and _registered_routes(index, module):
             report.blind_spots.append(
                 f"{module.name} defines routes outside {LEGACY_ROUTES}, "
-                f"{APPLICATION_MODULE} and the feature router modules, so no "
+                f"{', '.join(APPLICATION_MODULES)} and the feature router modules, so no "
                 "capability declaration there is checked; move them into a router "
                 "module or include its router from one"
             )
@@ -1316,6 +1378,11 @@ async def through_injected_handler(
 @router.post("/built")
 async def through_built_handler(projects: ProjectDependency, access: Edit):
     return await RestoreHandler(projects).run(access)
+
+@router.post("/local")
+async def through_local_handler(projects: ProjectDependency, access: Edit):
+    restorer = RestoreHandler(projects)
+    return await restorer.run(access)
 """
 
 HANDLER = """
@@ -1359,6 +1426,7 @@ def test_routes_are_followed_through_handlers_into_the_core(tmp_path: Path) -> N
         "through_imported_function",
         "through_injected_handler",
         "through_built_handler",
+        "through_local_handler",
     ]
     assert {name: report.edges[name] for name in routes} == {
         name: [{"ProjectService.restore"}] for name in routes
@@ -1366,6 +1434,49 @@ def test_routes_are_followed_through_handlers_into_the_core(tmp_path: Path) -> N
     assert sorted(m.split(" ")[0].split("::")[1] for m in report.mismatches) == sorted(
         routes
     )
+
+
+def test_local_constructor_binds_an_unannotated_service(tmp_path: Path) -> None:
+    report = _report(
+        tmp_path,
+        {
+            "api/grafy_api/features/projects/router.py": HANDLER_ROUTER.replace(
+                "restorer = RestoreHandler(projects)",
+                "restorer: RestoreHandler = RestoreHandler(projects)",
+            ),
+            "api/grafy_api/features/projects/handler.py": HANDLER.replace(
+                "projects: ProjectDependency", "projects"
+            ),
+        },
+    )
+    assert report.edges["through_local_handler"] == [{"ProjectService.restore"}]
+    assert any("through_local_handler" in error for error in report.mismatches)
+
+
+def test_unrelated_metadata_cannot_satisfy_a_pat_scope(tmp_path: Path) -> None:
+    router = LEGACY_ROUTE.replace(
+        "projects.read(access)", "projects.restore(access, 1)"
+    )
+    router = router.replace(
+        "access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT)",
+        "access: Annotated[require_workspace_capability(WorkspaceCapability.VIEW_PROJECT), "
+        'Doc("WorkspaceCapability.CHECKPOINT_PROJECT")]',
+    )
+    report = _report(tmp_path, {"api/grafy_api/v1/routes/legacy.py": router})
+    assert len(report.mismatches) == 1
+    assert "CHECKPOINT_PROJECT" in report.mismatches[0]
+
+
+def test_browser_actor_in_a_description_cannot_make_a_route_browser_only(
+    tmp_path: Path,
+) -> None:
+    router = LEGACY_ROUTE.replace(
+        "access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT)",
+        'access: Annotated[object, Depends(workspace_actor), Doc("browser_actor")]',
+    )
+    report = _report(tmp_path, {"api/grafy_api/v1/routes/legacy.py": router})
+    assert len(report.unclassified) == 1
+    assert "legacy_read" in report.unclassified[0]
 
 
 REGISTERED_ROUTER = """
@@ -1400,6 +1511,27 @@ def test_add_api_route_endpoints_in_other_modules_are_read(tmp_path: Path) -> No
     assert report.blind_spots == []
     assert [m.split(" ")[0] for m in report.mismatches] == [
         "grafy_api.features.projects.endpoints::restore_endpoint"
+    ]
+
+
+def test_bootstrap_main_and_health_registrations_are_all_scanned(
+    tmp_path: Path,
+) -> None:
+    report = _report(
+        tmp_path,
+        {
+            "api/grafy_api/main.py": LEGACY_ROUTE.replace("legacy_read", "main_probe"),
+            "api/grafy_api/bootstrap/routers.py": REGISTERED_ROUTER.replace(
+                "from .endpoints", "from grafy_api.features.health"
+            ),
+            "api/grafy_api/features/health.py": REGISTERED_ENDPOINT + STRAY_ROUTE,
+        },
+    )
+    assert report.blind_spots == []
+    assert report.edges["main_probe"] == [{"ProjectService.read"}]
+    assert report.edges["stray_route"] == [set()]
+    assert [m.split(" ")[0] for m in report.mismatches] == [
+        "grafy_api.features.health::restore_endpoint"
     ]
 
 
