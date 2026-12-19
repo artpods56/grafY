@@ -1,3 +1,4 @@
+from asyncio import Lock, Task
 from collections.abc import Collection
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -153,8 +154,18 @@ class InMemoryDataStore:
     )
     user_display_names: dict[UUID, str] = field(default_factory=dict[UUID, str])
 
+    # All transactions over this store must serialize their snapshot and commit.
+    transaction_lock: Lock = field(
+        default_factory=Lock, init=False, repr=False, compare=False
+    )
+    transaction_owner: Task[object] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
     def clone(self) -> Self:
-        return clone(self)
+        snapshot = type(self)()
+        snapshot.replace_with(self)
+        return snapshot
 
     def replace_with(self, other: Self) -> None:
         self.artifacts = clone(other.artifacts)

@@ -1,4 +1,5 @@
 from collections.abc import Collection
+from copy import deepcopy
 from dataclasses import replace
 from typing import final, override
 from uuid import UUID
@@ -27,6 +28,15 @@ class InMemoryArtifactRepository(ArtifactRepositoryPort):
         self._store.artifacts[artifact.id] = artifact
 
     @override
+    async def add_if_absent(self, artifact: ArtifactObject) -> bool:
+        # Units of work over one store take its transaction lock, so the check
+        # and the insert cannot interleave with another writer.
+        if artifact.id in self._store.artifacts:
+            return False
+        self._store.artifacts[artifact.id] = deepcopy(artifact)
+        return True
+
+    @override
     async def get(
         self,
         workspace_id: UUID,
@@ -51,12 +61,18 @@ class InMemoryArtifactRepository(ArtifactRepositoryPort):
         }
 
     @override
-    async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> None:
-        if artifact.workspace_id != workspace_id:
-            return
+    async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> bool:
         stored = self._store.artifacts.get(artifact.id)
-        if stored is not None and stored.workspace_id == workspace_id:
-            self._store.artifacts.pop(artifact.id, None)
+        if (
+            stored is None
+            or artifact.workspace_id != workspace_id
+            or stored.workspace_id != workspace_id
+            or stored.bucket != artifact.bucket
+            or stored.object_key != artifact.object_key
+        ):
+            return False
+        del self._store.artifacts[artifact.id]
+        return True
 
     @override
     async def list_by_type(

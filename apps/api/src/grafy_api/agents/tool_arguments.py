@@ -54,13 +54,15 @@ class ContentAddressedArguments(ArgumentArtifacts):
     ) -> ArtifactRef:
         payload: dict[str, object] = {"value": value}
         async with self._uow_factory() as uow:
-            return await store_tool_argument(
+            ref = await store_tool_argument(
                 uow,
                 workspace_id,
                 key,
                 encode_inline_payload(payload),
                 written_by="agent_tool_call",
             )
+            await uow.commit()
+        return ref
 
     async def page_for(
         self,
@@ -83,13 +85,15 @@ class ContentAddressedArguments(ArgumentArtifacts):
         key = HTML_PAGE.key
         payload = cast(dict[str, object], page.model_dump(mode="json"))
         async with self._uow_factory() as uow:
-            return await store_tool_argument(
+            ref = await store_tool_argument(
                 uow,
                 workspace_id,
                 key,
                 encode_inline_payload(payload),
                 written_by="agent_tool_call",
             )
+            await uow.commit()
+        return ref
 
     async def get_artifact(
         self, *, workspace_id: UUID, artifact_id: UUID

@@ -1,5 +1,7 @@
 import json
 from collections.abc import Callable, Mapping
+from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
 from uuid import UUID
@@ -26,6 +28,7 @@ from grafy_core.runtime.artifact_values import (
 )
 from grafy_core.runtime.resolvers import ResolutionError
 
+from grafy_api.artifacts.mutations import ArtifactMutations
 from grafy_api.artifacts.tool_arguments import store_tool_argument
 from grafy_api.features.artifacts.contracts import (
     artifact_payload_schema,
@@ -100,6 +103,21 @@ async def _check_references(
                 f"Reference to artifact {ref.artifact_id} does not "
                 "match its stored type or content hash"
             )
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedArtifact:
+    """An authored artifact whose content is encoded, and stored when it has files.
+
+    Appending it is the last step and happens in a transaction: `append` checks
+    its references again there, because a referenced artifact can be deleted
+    after `prepare` looked.
+    """
+
+    artifact: ArtifactObject
+    created_at: datetime
+    references: tuple[ArtifactRef, ...]
+    derived_from_artifact_id: UUID | None
 
 
 class ArtifactAuthoringService:
@@ -185,9 +203,11 @@ class ArtifactAuthoringService:
         encoded = await self._encode(spec, artifact, payload)
         async with self._uow as uow:
             await _check_references(uow, workspace_id, refs)
-            return await store_tool_argument(
+            ref = await store_tool_argument(
                 uow, workspace_id, spec.key, encoded, written_by="live_tool_call"
             )
+            await uow.commit()
+        return ref
 
     async def create(
         self,
@@ -201,7 +221,48 @@ class ArtifactAuthoringService:
         derived_from_artifact_id: UUID | None = None,
         title: str | None = None,
     ) -> tuple[ArtifactObject, datetime]:
+        prepared = await self.prepare(
+            workspace_id,
+            artifact_type=artifact_type,
+            schema_version=schema_version,
+            payload=payload,
+            author_id=author_id,
+            authored_by=authored_by,
+            derived_from_artifact_id=derived_from_artifact_id,
+            title=title,
+        )
+        # A failed commit leaves any files `prepare` stored. They are addressed
+        # by digest and another artifact may already point at the same object,
+        # so deleting them here could break that artifact.
+        async with self._uow as uow:
+            artifact = await self.append(uow, prepared)
+            await uow.commit()
+        return artifact, prepared.created_at
+
+    async def prepare(
+        self,
+        workspace_id: UUID,
+        *,
+        artifact_type: str,
+        schema_version: int,
+        payload: JsonObject,
+        author_id: UUID,
+        authored_by: Literal["user", "agent"],
+        derived_from_artifact_id: UUID | None = None,
+        title: str | None = None,
+    ) -> PreparedArtifact:
+        """Validate and encode an authored artifact, writing its files if it has any.
+
+        No unit of work is open while files are written. References are checked
+        before encoding, so a payload naming a missing artifact stores nothing.
+        """
+        payload = deepcopy(payload)
         spec, refs = self._validate_payload(artifact_type, schema_version, payload)
+        if refs or derived_from_artifact_id is not None:
+            async with self._uow as uow:
+                await _check_references(
+                    uow, workspace_id, refs, derived_from_artifact_id
+                )
 
         created_at = datetime.now(UTC)
         metadata: JsonObject = {
@@ -222,21 +283,40 @@ class ArtifactAuthoringService:
             content_type="application/json",
             metadata=metadata,
         )
-        async with self._uow as uow:
-            await _check_references(uow, workspace_id, refs, derived_from_artifact_id)
-            encoded = await self._encode(spec, artifact, payload)
-            if encoded.stored is not None:
-                artifact.storage_backend = self._storage_backend
-                artifact.bucket = encoded.stored.bucket
-                artifact.object_key = encoded.stored.path
-            artifact.inline_payload = encoded.inline_payload
-            artifact.content_type = encoded.content_type
-            artifact.byte_size = encoded.byte_size
-            artifact.sha256 = encoded.sha256
-            artifact.metadata.update(encoded.metadata)
-            await uow.artifacts.add(artifact)
-            await uow.commit()
-        return artifact, created_at
+        encoded = await self._encode(spec, artifact, payload)
+        if encoded.stored is not None:
+            artifact.storage_backend = self._storage_backend
+            artifact.bucket = encoded.stored.bucket
+            artifact.object_key = encoded.stored.path
+        artifact.inline_payload = encoded.inline_payload
+        artifact.content_type = encoded.content_type
+        artifact.byte_size = encoded.byte_size
+        artifact.sha256 = encoded.sha256
+        artifact.metadata.update(encoded.metadata)
+        return PreparedArtifact(
+            artifact=artifact,
+            created_at=created_at,
+            references=tuple(refs),
+            derived_from_artifact_id=derived_from_artifact_id,
+        )
+
+    async def append(
+        self, uow: UnitOfWorkPort, prepared: PreparedArtifact
+    ) -> ArtifactObject:
+        """Append a prepared artifact through the caller's entered unit of work.
+
+        Its references are checked again in this transaction. The caller commits;
+        after a failed commit the same prepared artifact can be appended again.
+        """
+        artifact = prepared.artifact
+        await _check_references(
+            uow,
+            artifact.workspace_id,
+            list(prepared.references),
+            prepared.derived_from_artifact_id,
+        )
+        await ArtifactMutations().add(uow, artifact)
+        return artifact
 
     async def _encode(
         self, spec: ArtifactTypeSpec, artifact: ArtifactObject, payload: JsonObject

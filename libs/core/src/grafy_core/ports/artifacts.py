@@ -9,6 +9,17 @@ from grafy_core.ports.transactions import TransactionPort
 class ArtifactRepositoryPort(Protocol):
     async def add(self, artifact: ArtifactObject) -> None: ...
 
+    async def add_if_absent(self, artifact: ArtifactObject) -> bool:
+        """Insert the artifact unless a row with its id already exists.
+
+        True when this call inserted it. Only a conflict on the id is absorbed,
+        whichever Workspace holds that id, and also when a concurrent
+        transaction inserted it first. Any other failure raises, including one
+        from writes already pending in the same transaction. The caller's object
+        is not attached to the transaction: it is a value, not a tracked row.
+        """
+        ...
+
     async def get(
         self,
         workspace_id: UUID,
@@ -21,7 +32,7 @@ class ArtifactRepositoryPort(Protocol):
         artifact_ids: Collection[UUID],
     ) -> dict[UUID, ArtifactObject]: ...
 
-    async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> None: ...
+    async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> bool: ...
 
     async def list_by_type(
         self,

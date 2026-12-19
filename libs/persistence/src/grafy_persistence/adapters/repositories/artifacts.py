@@ -16,6 +16,8 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from grafy_persistence import schema
@@ -28,6 +30,36 @@ class SqlArtifactRepository(ArtifactRepositoryPort):
     @override
     async def add(self, artifact: ArtifactObject) -> None:
         self._session.add(artifact)
+
+    @override
+    async def add_if_absent(self, artifact: ArtifactObject) -> bool:
+        dialect_name = self._session.get_bind().dialect.name
+        if dialect_name == "sqlite":
+            insert_statement = sqlite_insert(schema.artifact_objects)
+        elif dialect_name == "postgresql":
+            insert_statement = postgresql_insert(schema.artifact_objects)
+        else:
+            raise NotImplementedError(
+                "Artifact add_if_absent requires SQLite or PostgreSQL; "
+                f"received dialect {dialect_name!r}"
+            )
+        row = {
+            column.name: getattr(artifact, column.name)
+            for column in schema.artifact_objects.columns
+        }
+        # A Core insert does not autoflush. Flushing first puts pending ORM rows,
+        # this id included, ahead of the insert, and makes a failure among them
+        # raise here rather than pass for this id's conflict.
+        await self._session.flush()
+        result = cast(
+            CursorResult[tuple[object, ...]],
+            await self._session.execute(
+                insert_statement.values(row).on_conflict_do_nothing(
+                    index_elements=[schema.artifact_objects.c.id]
+                )
+            ),
+        )
+        return result.rowcount == 1
 
     @override
     async def get(
@@ -59,13 +91,24 @@ class SqlArtifactRepository(ArtifactRepositoryPort):
         return {artifact.id: artifact for artifact in result}
 
     @override
-    async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> None:
-        await self._session.execute(
-            delete(schema.artifact_objects).where(
-                schema.artifact_objects.c.workspace_id == workspace_id,
-                schema.artifact_objects.c.id == artifact.id,
+    async def remove(self, workspace_id: UUID, artifact: ArtifactObject) -> bool:
+        # Core statements do not autoflush: an artifact added earlier in this
+        # transaction must reach the table before it can be deleted from it.
+        await self._session.flush()
+        if artifact.workspace_id != workspace_id:
+            return False
+        table = schema.artifact_objects
+        deleted = await self._session.scalar(
+            delete(table)
+            .where(
+                table.c.workspace_id == workspace_id,
+                table.c.id == artifact.id,
+                table.c.bucket == artifact.bucket,
+                table.c.object_key == artifact.object_key,
             )
+            .returning(table.c.id)
         )
+        return deleted is not None
 
     @override
     async def list_by_type(
@@ -105,6 +148,8 @@ class SqlArtifactRepository(ArtifactRepositoryPort):
         object_key: str,
         except_artifact_id: UUID,
     ) -> int:
+        # Count artifacts added earlier in this transaction too.
+        await self._session.flush()
         counted = (
             select(func.count())
             .select_from(schema.artifact_objects)

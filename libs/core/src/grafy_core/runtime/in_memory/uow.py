@@ -1,4 +1,4 @@
-from asyncio import Lock
+from asyncio import current_task
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import TracebackType
@@ -56,7 +56,6 @@ class _InMemoryUnitOfWorkState:
 class InMemoryUnitOfWork(UnitOfWorkPort):
     def __init__(self, store: InMemoryDataStore | None = None) -> None:
         self._store = store or InMemoryDataStore()
-        self._transaction_lock = Lock()
         self._state: ContextVar[_InMemoryUnitOfWorkState | None] = ContextVar(
             "grafy_in_memory_unit_of_work_state",
             default=None,
@@ -78,22 +77,18 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
         return self._entered_state().library_folders
 
     @property
-    @override
     def projects(self) -> ProjectRepositoryPort:
         return self._entered_state().projects
 
     @property
-    @override
     def collaboration(self) -> CollaborationRepositoryPort:
         return self._entered_state().collaboration
 
     @property
-    @override
     def runs(self) -> RunRepositoryPort:
         return self._entered_state().runs
 
     @property
-    @override
     def results(self) -> ResultStoreRepositoryPort:
         return self._entered_state().results
 
@@ -115,10 +110,14 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
 
     @override
     async def __aenter__(self) -> Self:
-        if self._state.get() is not None:
+        if (
+            self._state.get() is not None
+            or self._store.transaction_owner is current_task()
+        ):
             raise RuntimeError("Unit of work is already entered in this task")
 
-        await self._transaction_lock.acquire()
+        await self._store.transaction_lock.acquire()
+        self._store.transaction_owner = current_task()
         try:
             working_store = self._store.clone()
             self._state.set(
@@ -140,7 +139,8 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
                 )
             )
         except BaseException:
-            self._transaction_lock.release()
+            self._store.transaction_owner = None
+            self._store.transaction_lock.release()
             raise
         return self
 
@@ -160,7 +160,8 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
                 await self.rollback()
         finally:
             self._state.set(None)
-            self._transaction_lock.release()
+            self._store.transaction_owner = None
+            self._store.transaction_lock.release()
 
     @override
     async def commit(self) -> None:

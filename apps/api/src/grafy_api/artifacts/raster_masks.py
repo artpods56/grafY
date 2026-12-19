@@ -11,6 +11,7 @@ from uuid import UUID
 
 from PIL import Image
 
+from grafy_core.artifacts import ArtifactObject
 from grafy_core.contracts.ocr import PixelAffine
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
@@ -135,15 +136,14 @@ def apply_alpha_mask_to_png(
         ) from None
 
 
-async def load_mask_layers(
+async def _mask_artifacts(
     uow: UnitOfWorkPort,
-    storage: FileStoragePort,
     workspace_id: UUID,
     masks: Sequence[RasterMask],
-) -> list[tuple[GeoFeatureCollection, RasterMask]]:
+) -> list[tuple[ArtifactObject, int]]:
     artifact_ids = {mask.features.artifact_id for mask in masks}
     artifacts = await uow.artifacts.get_many(workspace_id, artifact_ids)
-    layers: list[tuple[GeoFeatureCollection, RasterMask]] = []
+    found: list[tuple[ArtifactObject, int]] = []
     for mask in masks:
         artifact_id = mask.features.artifact_id
         artifact = artifacts.get(artifact_id)
@@ -171,6 +171,25 @@ async def load_mask_layers(
             raise UserFacingNodeError(
                 f"Raster mask artifact {artifact_id} has invalid feature_count metadata"
             )
+        found.append((artifact, feature_count))
+    return found
+
+
+async def load_mask_layers(
+    uow: UnitOfWorkPort,
+    storage: FileStoragePort,
+    workspace_id: UUID,
+    masks: Sequence[RasterMask],
+) -> list[tuple[GeoFeatureCollection, RasterMask]]:
+    """Read the masks' artifact rows, then their features from storage.
+
+    The rows are read in a unit of work entered here and left before any file
+    is read, so pass `uow` without entering it.
+    """
+    async with uow:
+        artifacts = await _mask_artifacts(uow, workspace_id, masks)
+    layers: list[tuple[GeoFeatureCollection, RasterMask]] = []
+    for mask, (artifact, feature_count) in zip(masks, artifacts, strict=True):
         try:
             loaded = await load_feature_collection(
                 artifact,
@@ -183,7 +202,7 @@ async def load_mask_layers(
             raise
         except Exception as exc:
             raise UserFacingNodeError(
-                f"Could not load raster mask artifact {artifact_id}"
+                f"Could not load raster mask artifact {artifact.id}"
             ) from exc
         layers.append((loaded.payload, mask))
     return layers
@@ -279,8 +298,7 @@ class RasterMaskCache:
         crs = origin.placement.crs
         if affine is None or crs is None:
             raise UserFacingNodeError("The raster is not georeferenced")
-        async with self._uow as uow:
-            layers = await load_mask_layers(uow, storage, workspace_id, masks)
+        layers = await load_mask_layers(self._uow, storage, workspace_id, masks)
         mask = await asyncio.to_thread(
             compiler.compile_pixel_mask,
             layers,
@@ -337,8 +355,7 @@ class RasterMaskCache:
         self, *, workspace_id: UUID, masks: Sequence[RasterMask]
     ) -> CompiledGeoMask:
         compiler, storage = self._dependencies()
-        async with self._uow as uow:
-            layers = await load_mask_layers(uow, storage, workspace_id, masks)
+        layers = await load_mask_layers(self._uow, storage, workspace_id, masks)
         return await asyncio.to_thread(compiler.compile_geo_mask, layers)
 
     async def geo_mask(
