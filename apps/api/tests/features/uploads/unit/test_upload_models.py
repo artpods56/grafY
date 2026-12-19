@@ -1,11 +1,10 @@
-import pytest
 from datetime import timedelta
 
-from pydantic import ValidationError
-
+import pytest
+from grafy_api.features.uploads.contracts import UploadServiceConfig
+from grafy_api.features.uploads.schemas import CreateUploadRequest
 from grafy_api.shared.settings import STAGED_UPLOAD_HARD_MAX_BYTES
-from grafy_api.uploads import UploadServiceConfig
-from grafy_api.v1.routes.uploads.models import CreateUploadRequest
+from pydantic import ValidationError
 
 
 def test_create_upload_request_strips_and_rejects_blank_filename() -> None:

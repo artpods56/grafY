@@ -4,7 +4,7 @@
 #   docker compose -f infra/docker/compose.storage-gateway-test.yaml up --detach --wait
 #   GRAFY_TEST_S3_GATEWAY_URL=http://127.0.0.1:18080/storage \
 #   GRAFY_TEST_S3_ENDPOINT_URL=http://127.0.0.1:19000 \
-#     uv run pytest tests/integration/uploads/test_storage_gateway.py
+#     uv run pytest apps/api/tests/features/uploads/integration/test_storage_gateway.py
 #
 # `just test-storage-gateway` runs the same sequence.
 name: grafy-storage-gateway-test

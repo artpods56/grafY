@@ -24,7 +24,7 @@ from grafy_api.features.auth.http import clear_transaction_cookie
 from grafy_api.features.credentials.errors import CredentialVerificationFailedError
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.runs.ports import RunRejectedError
-from grafy_api.uploads import UploadTooLargeError
+from grafy_api.features.uploads.errors import UploadTooLargeError
 from grafy_api.features.artifacts.http import image_response
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,

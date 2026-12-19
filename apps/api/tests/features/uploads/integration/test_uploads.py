@@ -9,27 +9,21 @@ from typing import cast, override
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from fastapi import FastAPI
-from grafy_persistence.database import create_database
-from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from pydantic import SecretStr
-
-from grafy_shared.config import AppConfig, UploadConfig
-
+from fastapi.testclient import TestClient
 from grafy_api.bootstrap.workbench import build_workbench_components
-from grafy_api.shared.settings import STAGED_UPLOAD_HARD_MAX_BYTES, Settings
-from grafy_api.uploads import (
+from grafy_api.features.artifacts.mutations import ArtifactMutations
+from grafy_api.features.uploads.contracts import UploadServiceConfig
+from grafy_api.features.uploads.dependencies import upload_config, upload_service
+from grafy_api.features.uploads.errors import (
     FileFormatMismatchError,
-    PresigningStorage,
     UploadExpiredError,
     UploadNotFoundError,
-    UploadService,
-    UploadServiceConfig,
     UploadStateError,
     UploadTransportUnsupportedError,
 )
-from grafy_api.v1.routes.uploads.dependencies import upload_config, upload_service
+from grafy_api.features.uploads.service import UploadService
+from grafy_api.shared.settings import STAGED_UPLOAD_HARD_MAX_BYTES, Settings
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey
 from grafy_core.domain.uploads import Upload, UploadStatus
 from grafy_core.file_contracts import (
@@ -39,19 +33,22 @@ from grafy_core.file_contracts import (
 )
 from grafy_core.ports.storage import (
     FileStreamProtocol,
+    PresigningStorage,
     SaveFileCommand,
     StoredFile,
     StoredObjectInfo,
 )
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_persistence.database import create_database
+from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_shared.config import AppConfig, UploadConfig
 from grafy_storage import LocalFileObjectStore
-from pydantic import ValidationError
-
+from grafy_testkit.api.app import client_with_overrides
 from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
 from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
 from grafy_testkit.api.workbench import workbench_dependency_overrides
-from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
+from pydantic import SecretStr, ValidationError
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nstaged payload"
 BUCKET = "workbench-artifacts"
@@ -74,6 +71,8 @@ def _upload_service(
     storage = LocalFileObjectStore(tmp_path / "objects")
     service = UploadService.from_config(
         UploadServiceConfig(max_upload_bytes=max_upload_bytes),
+        mutations=ArtifactMutations(),
+        stale_temp_cleanup=storage,
         storage=storage,
         unit_of_work_factory=lambda: resolved_unit_of_work,
         artifact_types=UPLOAD_FORMAT_TYPES,
@@ -682,8 +681,9 @@ class _PresigningStore:
         *,
         expires_in: timedelta,
     ):
-        from grafy_core.ports.storage import PresignedUploadTarget
         from datetime import UTC, datetime
+
+        from grafy_core.ports.storage import PresignedUploadTarget
 
         del expires_in
         return PresignedUploadTarget(

@@ -9,10 +9,11 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from importlib import import_module
+from typing import Protocol, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-import botocore.session
 import httpx
 import pytest
 import pytest_asyncio
@@ -41,11 +42,27 @@ def gateway_url() -> str:
     return os.environ["GRAFY_TEST_S3_GATEWAY_URL"].rstrip("/")
 
 
+class _BucketErrors(Protocol):
+    BucketAlreadyOwnedByYou: type[Exception]
+
+
+class _BucketClient(Protocol):
+    exceptions: _BucketErrors
+
+    def create_bucket(self, *, Bucket: str) -> object: ...
+
+
+class _Session(Protocol):
+    def create_client(self, service: str, **kwargs: str) -> _BucketClient: ...
+
+
 @pytest.fixture(scope="module")
 def store(gateway_url: str) -> S3ObjectStore:
     access, secret = _credentials()
     endpoint = os.environ["GRAFY_TEST_S3_ENDPOINT_URL"]
-    client = botocore.session.get_session().create_client(
+    # Botocore builds the client and its exceptions dynamically.
+    session = cast(_Session, import_module("botocore.session").get_session())
+    client = session.create_client(
         "s3",
         endpoint_url=endpoint,
         region_name="us-east-1",
@@ -53,7 +70,7 @@ def store(gateway_url: str) -> S3ObjectStore:
         aws_secret_access_key=secret,
     )
     try:
-        client.create_bucket(Bucket=BUCKET)
+        _ = client.create_bucket(Bucket=BUCKET)
     except client.exceptions.BucketAlreadyOwnedByYou:
         pass
     return S3ObjectStore(

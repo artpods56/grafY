@@ -1,14 +1,13 @@
-from typing import Annotated
 import asyncio
 from datetime import UTC, datetime
 from tempfile import SpooledTemporaryFile
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.shared.failures import WorkbenchOperationError
-from grafy_api.uploads import (
+from grafy_api.features.uploads.errors import (
     FileFormatMismatchError,
     UploadExpiredError,
     UploadNotFoundError,
@@ -18,9 +17,10 @@ from grafy_api.uploads import (
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
+from grafy_api.shared.failures import WorkbenchOperationError
 
 from .dependencies import UploadConfigDependency, UploadDependency
-from .models import (
+from .schemas import (
     CreateUploadRequest,
     ImageUploadItemResponse,
     UploadTargetResponse,

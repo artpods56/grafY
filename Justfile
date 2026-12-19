@@ -92,7 +92,7 @@ test-storage-gateway:
     "${stack[@]}" up --detach --wait
     GRAFY_TEST_S3_GATEWAY_URL=http://127.0.0.1:${GRAFY_TEST_GATEWAY_PORT:-18080}/storage \
     GRAFY_TEST_S3_ENDPOINT_URL=http://127.0.0.1:${GRAFY_TEST_MINIO_PORT:-19000} \
-        uv run pytest -q -o log_cli=false tests/integration/uploads/test_storage_gateway.py
+        uv run pytest -q -o log_cli=false apps/api/tests/features/uploads/integration/test_storage_gateway.py
 
 # Run Python and web linters.
 lint:

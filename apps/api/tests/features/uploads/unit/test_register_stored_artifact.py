@@ -10,25 +10,25 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.mutations import ArtifactMutations
+from grafy_api.features.uploads.errors import (
+    FileFormatMismatchError,
+    RegisterStoredArtifactError,
+)
+from grafy_api.features.uploads.register_stored import register_stored
+from grafy_api.library.service import LibraryService
+from grafy_api.register_stored_artifact import main
+from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import Workspace, WorkspaceKind
-from pydantic import SecretStr
 from grafy_core.file_contracts import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, StorageConfig
 from grafy_storage import LocalFileObjectStore
-
-from grafy_api.features.artifacts.content import ArtifactContentService
-from grafy_api.library.service import LibraryService
-from grafy_api.register_stored_artifact import (
-    RegisterStoredArtifactError,
-    main,
-    register_stored_artifact,
-)
-from grafy_api.shared.settings import Settings
-from grafy_api.upload_inspection import FileFormatMismatchError
 from grafy_testkit.identity import WORKSPACE_ID, create_schema
+from pydantic import SecretStr
 
 BUCKET = "workbench-artifacts"
 BIGTIFF_LE_BYTES = b"II+\x00" + b"\x08\x00\x00\x00" + b"\x00" * 64
@@ -75,7 +75,8 @@ async def test_register_bigtiff_by_slug_appears_in_library_and_deletes_cleanly(
         def uow_factory() -> SqlAlchemyUnitOfWork:
             return SqlAlchemyUnitOfWork(database.sessions, cleanups=database.cleanups)
 
-        registered = await register_stored_artifact(
+        registered = await register_stored(
+            mutations=ArtifactMutations(),
             uow_factory=uow_factory,
             storage=storage,
             storage_backend="local",
@@ -173,7 +174,8 @@ async def test_register_by_uuid_with_custom_library_name_and_workspace_slug_look
             assert found.id == ihpan_id
             assert missing is None
 
-        registered = await register_stored_artifact(
+        registered = await register_stored(
+            mutations=ArtifactMutations(),
             uow_factory=uow_factory,
             storage=storage,
             storage_backend="local",
@@ -212,7 +214,8 @@ async def test_dry_run_validates_without_persisting_artifact(tmp_path: Path) -> 
         def uow_factory() -> SqlAlchemyUnitOfWork:
             return SqlAlchemyUnitOfWork(database.sessions, cleanups=database.cleanups)
 
-        result = await register_stored_artifact(
+        result = await register_stored(
+            mutations=ArtifactMutations(),
             uow_factory=uow_factory,
             storage=storage,
             storage_backend="local",
@@ -252,7 +255,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             return SqlAlchemyUnitOfWork(database.sessions, cleanups=database.cleanups)
 
         with pytest.raises(RegisterStoredArtifactError, match="not allowed"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -265,7 +269,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(RegisterStoredArtifactError, match="directory separators"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -278,7 +283,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(RegisterStoredArtifactError, match="64-character"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -292,7 +298,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(RegisterStoredArtifactError, match="Workspace not found"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -305,7 +312,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(RegisterStoredArtifactError, match="does not exist"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -318,7 +326,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(RegisterStoredArtifactError, match="is empty"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -331,7 +340,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(FileFormatMismatchError):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -344,7 +354,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
             )
 
         with pytest.raises(RegisterStoredArtifactError, match="SHA-256 mismatch"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",
@@ -357,7 +368,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
                 expected_sha256="0" * 64,
             )
 
-        first = await register_stored_artifact(
+        first = await register_stored(
+            mutations=ArtifactMutations(),
             uow_factory=uow_factory,
             storage=storage,
             storage_backend="local",
@@ -371,7 +383,8 @@ async def test_register_rejects_duplicate_and_validation_errors(
         assert first.artifact_id is not None
 
         with pytest.raises(RegisterStoredArtifactError, match="already registered"):
-            await register_stored_artifact(
+            await register_stored(
+                mutations=ArtifactMutations(),
                 uow_factory=uow_factory,
                 storage=storage,
                 storage_backend="local",

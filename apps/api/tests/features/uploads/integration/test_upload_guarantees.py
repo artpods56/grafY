@@ -11,8 +11,14 @@ from urllib.parse import parse_qs, urlparse, urlsplit
 from uuid import uuid4
 
 import pytest
-from grafy_api.upload_inspection import FileFormatMismatchError, inspect_upload_async
-from grafy_api.uploads import UploadService, UploadServiceConfig, UploadTooLargeError
+from grafy_api.features.artifacts.mutations import ArtifactMutations
+from grafy_api.features.uploads.contracts import UploadServiceConfig
+from grafy_api.features.uploads.errors import (
+    FileFormatMismatchError,
+    UploadTooLargeError,
+)
+from grafy_api.features.uploads.inspection import inspect_upload_async
+from grafy_api.features.uploads.service import UploadService
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.domain.uploads import UploadStatus
@@ -21,7 +27,6 @@ from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 from grafy_storage.adapters.s3 import S3ObjectStore
-
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nstaged payload"
@@ -42,6 +47,8 @@ def _service(
     max_upload_bytes: int = kwargs.pop("max_upload_bytes", 1024 * 1024)
     service = UploadService.from_config(
         UploadServiceConfig(max_upload_bytes=max_upload_bytes),
+        mutations=ArtifactMutations(),
+        stale_temp_cleanup=storage,
         storage=storage,
         unit_of_work_factory=lambda: uow,
         artifact_types=UPLOAD_FORMAT_TYPES,
@@ -202,7 +209,7 @@ async def test_cleanup_keeps_tracking_when_storage_delete_fails(tmp_path: Path) 
 
 
 async def test_upload_target_repr_redacts_signed_capability() -> None:
-    from grafy_api.uploads import UploadTarget
+    from grafy_api.features.uploads.contracts import UploadTarget
 
     target = UploadTarget(
         upload_id=uuid4(),

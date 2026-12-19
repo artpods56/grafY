@@ -25,9 +25,11 @@ from grafy_shared.config import ExecutionConfig
 from grafy_shared.config.provider_cache import DEFAULT_TTL_SECONDS
 from grafy_storage import LocalFileObjectStore
 
+from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.runs.node_runner import NodeComputationRunnerFactory
-from grafy_api.uploads import UploadService, UploadServiceConfig
+from grafy_api.features.uploads.service import UploadService
+from grafy_api.features.uploads.contracts import UploadServiceConfig
 from grafy_core.ports.storage import PresigningStorage
 from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
@@ -137,6 +139,10 @@ def build_workbench_components(
     resolved_upload_config = upload_config or UploadServiceConfig()
     uploads = UploadService.from_config(
         resolved_upload_config,
+        mutations=ArtifactMutations(),
+        stale_temp_cleanup=resolved_storage
+        if isinstance(resolved_storage, LocalFileObjectStore)
+        else None,
         storage=resolved_storage,
         unit_of_work_factory=lambda: uow,
         presigning=(

@@ -6,33 +6,25 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol, cast
 
-import ijson
+import ijson  # pyright: ignore[reportMissingTypeStubs]
 from grafy_core.artifacts import ArtifactTypeKey, ArtifactTypeSpec
 from grafy_core.file_contracts import BLOB_FILE
 from grafy_core.ports.storage import ChunkReader, FileStoragePort
-from ijson import sendable_list
+from ijson import sendable_list  # pyright: ignore[reportMissingTypeStubs]
+
+from .errors import FileFormatMismatchError, UploadInspectionError
 
 _READ_CHUNK_BYTES = 1024 * 1024
 _JSON_MAX_DEPTH = 64
 _JSON_MAX_TOKEN_BYTES = 1024 * 1024
 
 
-class UploadInspectionError(Exception):
-    """Stored upload bytes failed inspection."""
+class _ChunkParser(Protocol):
+    def send(self, chunk: bytes) -> object: ...
 
-
-class FileFormatMismatchError(UploadInspectionError):
-    """A known extension's bytes disagree with the format that extension names."""
-
-    def __init__(self, filename: str, expected: str) -> None:
-        super().__init__(
-            f"{filename!r} does not look like a {expected} file. "
-            "Rename it or convert it, then try again."
-        )
-        self.filename = filename
-        self.expected = expected
+    def close(self) -> object: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,8 +98,10 @@ def _inspect_chunks(
     byte_size = 0
     prefix = bytearray()
     json_parser: _IncrementalJsonConfirmer | None = None
-    if spec is not None and spec.confirmation_rule.rule in {"json", "json_document"}:
-        json_parser = _IncrementalJsonConfirmer(spec.confirmation_rule.rule)
+    if spec is not None:
+        rule = spec.confirmation_rule.rule
+        if rule == "json" or rule == "json_document":
+            json_parser = _IncrementalJsonConfirmer(rule)
 
     while True:
         chunk = reader.read(_READ_CHUNK_BYTES)
@@ -172,8 +166,11 @@ class _IncrementalJsonConfirmer:
 
     def __init__(self, rule: Literal["json", "json_document"]) -> None:
         self._rule = rule
-        self._events = sendable_list()
-        self._coro = ijson.basic_parse_coro(self._events)
+        self._events = cast(list[tuple[str, object]], sendable_list())
+        self._coro = cast(
+            _ChunkParser,
+            ijson.basic_parse_coro(self._events),
+        )
         self._depth = 0
         self._root: type | None = None
         self._failed = False
@@ -236,3 +233,6 @@ class _IncrementalJsonConfirmer:
         if event == "number" and isinstance(value, (int, float)):
             if len(str(value).encode("utf-8")) > _JSON_MAX_TOKEN_BYTES:
                 raise ValueError("JSON token exceeds the configured limit")
+
+
+__all__ = ["UploadInspection", "inspect_upload_async"]

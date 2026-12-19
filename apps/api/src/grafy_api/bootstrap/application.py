@@ -61,7 +61,7 @@ from grafy_api.runs.service import RunService
 from grafy_api.shared.app_state import AppIdentity
 from grafy_api.shared.auth_boundary import AuthBoundary
 from grafy_api.shared.settings import Settings
-from grafy_api.uploads import UploadServiceConfig
+from grafy_api.features.uploads.contracts import UploadServiceConfig
 
 logger = logging.getLogger(__name__)
 

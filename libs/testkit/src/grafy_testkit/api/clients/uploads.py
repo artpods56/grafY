@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from typing import TypeAlias
 from uuid import UUID
 
-from grafy_api.v1.routes.uploads.models import (
+from grafy_api.features.uploads.schemas import (
     ApiUploadTargetResponse,
     ImageUploadItemResponse,
     StorageUploadTargetResponse,

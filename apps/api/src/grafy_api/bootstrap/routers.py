@@ -27,7 +27,7 @@ from grafy_api.v1.routes.projects.views import folder_router as project_folders_
 from grafy_api.v1.routes.projects.views import router as projects_router
 from grafy_api.v1.routes.collaboration.views import router as collaboration_router
 from grafy_api.v1.routes.runs.views import router as runs_router
-from grafy_api.v1.routes.uploads.views import router as uploads_router
+from grafy_api.features.uploads.router import router as uploads_router
 from grafy_api.features.workspaces.router import me_router
 from grafy_api.features.workspaces.router import router as workspaces_router
 

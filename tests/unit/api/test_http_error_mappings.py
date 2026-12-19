@@ -29,7 +29,7 @@ from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
 from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
 from grafy_api.shared.failures import failure_status
-from grafy_api.uploads import UploadTooLargeError
+from grafy_api.features.uploads.errors import UploadTooLargeError
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,

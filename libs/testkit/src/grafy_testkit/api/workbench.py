@@ -15,7 +15,7 @@ from grafy_api.v1.routes.library.dependencies import (
     library_folders_service,
     library_service,
 )
-from grafy_api.v1.routes.uploads.dependencies import upload_config, upload_service
+from grafy_api.features.uploads.dependencies import upload_config, upload_service
 
 from grafy_testkit.identity import browser_actor_override
 from grafy_testkit.api.app import AppDependency, DependencyOverride

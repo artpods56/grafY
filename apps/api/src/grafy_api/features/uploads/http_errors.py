@@ -2,8 +2,8 @@
 
 from fastapi import FastAPI
 
+from grafy_api.features.uploads.errors import UploadTooLargeError
 from grafy_api.shared.http_errors import register_http_error_handler
-from grafy_api.uploads import UploadTooLargeError
 
 
 def register_uploads_errors(app: FastAPI) -> None:

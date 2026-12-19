@@ -2,8 +2,9 @@ from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
+from grafy_api.features.uploads.contracts import UploadServiceConfig
+from grafy_api.features.uploads.service import UploadService
 from grafy_api.shared.app_state import require_workbench
-from grafy_api.uploads import UploadService, UploadServiceConfig
 
 
 @runtime_checkable
