@@ -119,7 +119,7 @@ describe("Schema Builder conversion on the canvas", () => {
     };
     const object = {
       type: "object",
-      properties: { label: { type: "string", enum: ["A", "B"] } },
+      properties: { label: { type: "string", description: "Customer label" } },
     };
     const listItem = {
       type: "object",

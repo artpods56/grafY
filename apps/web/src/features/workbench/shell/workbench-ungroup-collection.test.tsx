@@ -154,7 +154,7 @@ function viewers(): ArtifactViewerCanvasState {
   };
   return {
     views: [],
-    nodes: [card("card-fed-by-collection")],
+    nodes: [{ ...card("card-fed-by-collection"), selected: true }],
     edges: [edge],
     bindings: [],
     annotations: [],
@@ -382,6 +382,7 @@ describe("ungrouping a collection that feeds a card", () => {
   it("hands the selection to the cards and lets go of the collection it removed", async () => {
     const view = await mount();
     expect(view.read().selectedNodeIds).toEqual(["collection"]);
+    expect(view.read().viewers.nodes[0]?.selected).toBe(true);
 
     await view.ungroup();
 

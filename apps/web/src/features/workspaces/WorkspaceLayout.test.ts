@@ -274,10 +274,9 @@ describe("the Workspace rail", () => {
     expect(byLabel(container, "Switch workspace")).not.toBeNull();
     expect(container.textContent).toContain("Help");
     expect(container.textContent).toContain("Settings");
-    expect(
-      container.querySelector(".grafy-workspace-rail__account-email")
-        ?.textContent,
-    ).toBe("ada@example.test");
+    expect(byLabel(container, "Account menu")?.textContent).toContain(
+      "ada@example.test",
+    );
     for (const gone of [
       "Recent",
       "Invitations",
