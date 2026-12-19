@@ -40,6 +40,7 @@ from grafy_api.features.artifacts.source.contracts import (
 )
 from grafy_api.features.artifacts.tables.contracts import TableQueryPage
 from grafy_api.features.artifacts.thumbnails.contracts import THUMBNAIL_EDGES
+from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.view_sessions.contracts import (
     ViewInspection,
     ViewSessionImageViewport,
@@ -47,7 +48,6 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionPane,
     ViewSessionSelection,
 )
-from grafy_api.runs.ports import InstanceStateSnapshot
 
 from . import draw, layout
 from .contracts import (

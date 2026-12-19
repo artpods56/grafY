@@ -18,13 +18,14 @@ from grafy_core.node_context import (
 )
 from grafy_core.node_ports import Ref
 from grafy_core.plugins import NodeSecretInput
+from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
+from grafy_core.provider_http import ProviderRequest, post_json, serve_client
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,
     FilterTiffJevInput,
     FilterTiffJevNode,
 )
-from grafy_core.provider_http import ProviderRequest, post_json, serve_client
 from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
 from PIL import Image
 from pydantic import JsonValue, SecretStr
@@ -44,6 +45,28 @@ class _Secrets:
     ) -> SecretStr:
         assert name == "api_key"
         return SecretStr("test-key")
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
+        value = await self.resolve_secret(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return ResolvedNodeSecret(value=value)
 
     async def cache_revision(
         self,

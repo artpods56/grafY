@@ -15,15 +15,14 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-
 from grafy_api.shared.settings import Settings
-from tests.integration.runs.support import (
+from grafy_testkit.api.app import with_setting_values
+from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     Room,
     RoomHarness,
     room_harness,
 )
-from grafy_testkit.api.app import with_setting_values
 
 ACCEPT = "application/json, text/event-stream"
 EDIT_SCOPES = ("view_project", "edit_project")

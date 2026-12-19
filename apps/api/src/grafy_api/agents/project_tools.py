@@ -12,34 +12,13 @@ and the Run service, so the toolbox stays testable without any of them:
 * **Model views** are plain text a model can read: the value of a scalar or markdown, the
   compact JSON of a JSON artifact, a page of rows of a table, and for a file that is not
   JSON a one-line description that says it was not shown. Each artifact is shown with its id.
-* **The computation** is ``RunService.call_tool`` with the Project already chosen.
+* **The computation** is ``RunAccess.call_tool`` with the Project already chosen.
 """
 
 from collections.abc import Callable, Sequence
 from functools import partial
 from uuid import UUID
 
-from grafy_api.agents.project_context import (
-    ProjectContextReader as ProjectContextReader,
-)
-from grafy_api.agents.tool_arguments import (
-    ARGUMENT_ARTIFACT_NAMESPACE as ARGUMENT_ARTIFACT_NAMESPACE,
-    ContentAddressedArguments as ContentAddressedArguments,
-)
-from grafy_api.agents.tool_ports import RegistryNodePorts as RegistryNodePorts
-from grafy_api.agents.tool_views import (
-    MAX_VIEW_CHARS as MAX_VIEW_CHARS,
-    TABLE_VIEW_ROWS as TABLE_VIEW_ROWS,
-    SEQUENCE_VIEW_ITEMS as SEQUENCE_VIEW_ITEMS,
-    ArtifactModelViews as ArtifactModelViews,
-)
-from grafy_api.agents.toolbox import (
-    AgentToolbox,
-    ToolComputation,
-)
-from grafy_api.agents.turns import AgentToolboxFactory
-from grafy_api.runs.ports import ToolCallResult
-from grafy_api.runs.service import RunService
 from grafy_core.domain.graph_documents import (
     GraphAgent,
     GraphDocument,
@@ -49,12 +28,41 @@ from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 
+from grafy_api.agents.project_context import (
+    ProjectContextReader as ProjectContextReader,
+)
+from grafy_api.agents.tool_arguments import (
+    ARGUMENT_ARTIFACT_NAMESPACE as ARGUMENT_ARTIFACT_NAMESPACE,
+)
+from grafy_api.agents.tool_arguments import (
+    ContentAddressedArguments as ContentAddressedArguments,
+)
+from grafy_api.agents.tool_ports import RegistryNodePorts as RegistryNodePorts
+from grafy_api.agents.tool_views import (
+    MAX_VIEW_CHARS as MAX_VIEW_CHARS,
+)
+from grafy_api.agents.tool_views import (
+    SEQUENCE_VIEW_ITEMS as SEQUENCE_VIEW_ITEMS,
+)
+from grafy_api.agents.tool_views import (
+    TABLE_VIEW_ROWS as TABLE_VIEW_ROWS,
+)
+from grafy_api.agents.tool_views import (
+    ArtifactModelViews as ArtifactModelViews,
+)
+from grafy_api.agents.toolbox import (
+    AgentToolbox,
+    ToolComputation,
+)
+from grafy_api.agents.turns import AgentToolboxFactory
+from grafy_api.features.runs.contracts import RunAccess, ToolCallResult
+
 
 class ProjectToolComputation(ToolComputation):
-    """``RunService.call_tool`` for one Project, at the root call path."""
+    """``RunAccess.call_tool`` for one Project, at the root call path."""
 
     def __init__(
-        self, runs: RunService, *, workspace_id: UUID, project_id: UUID
+        self, runs: RunAccess, *, workspace_id: UUID, project_id: UUID
     ) -> None:
         self._runs = runs
         self._workspace_id = workspace_id
@@ -80,7 +88,7 @@ class ProjectToolComputation(ToolComputation):
 def build_toolbox_factory(
     *,
     registry: PluginRegistry,
-    runs: RunService,
+    runs: RunAccess,
     unit_of_work_factory: Callable[[], UnitOfWorkPort],
     storage: FileStoragePort,
 ) -> AgentToolboxFactory:
@@ -111,7 +119,7 @@ def _build_project_toolbox(
     *,
     ports: RegistryNodePorts,
     arguments: ContentAddressedArguments,
-    runs: RunService,
+    runs: RunAccess,
     registry: PluginRegistry,
     unit_of_work_factory: Callable[[], UnitOfWorkPort],
     storage: FileStoragePort,

@@ -4,13 +4,11 @@ from typing import ClassVar
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
-
-from grafy_api.runs.contract import BoundNode
-from grafy_api.runs.node_execution import NodeExecutionService
+from grafy_api.features.runs._engine.contract import BoundNode
+from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE, MarkdownValue
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.contracts.eval import TextScoreResult, TextScorer, TextScorerFeature
+from grafy_core.contracts.eval import TextScorer, TextScoreResult, TextScorerFeature
 from grafy_core.eval_contracts import (
     EVAL_SUMMARY,
     ConfusionMatrixAggregable,
@@ -76,6 +74,7 @@ from grafy_workbench.eval.scorers import (
     ScorerInput,
     TextNormalizationConfig,
 )
+from pydantic import ValidationError
 
 WORKSPACE_ID = UUID(int=7)
 

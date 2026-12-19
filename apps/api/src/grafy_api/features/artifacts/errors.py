@@ -31,7 +31,12 @@ class ArtifactResponseTooLargeError(WorkbenchOperationError):
         self.max_byte_size = max_byte_size
 
 
+class InvalidArtifactPayloadError(ValueError):
+    """The requested artifact does not satisfy an authorable contract."""
+
+
 __all__ = [
+    "InvalidArtifactPayloadError",
     "ArtifactResponseTooLargeError",
     "GeoRasterTileNotFoundError",
     "GeoRasterUnavailableError",

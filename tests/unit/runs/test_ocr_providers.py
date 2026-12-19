@@ -10,10 +10,10 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from grafy_api.runs.errors import NodeComputationError
-from grafy_api.runs.facts import ApplicationFactsFactory
-from grafy_api.runs.node_runner import NodeComputationRunnerFactory
-from grafy_api.runs.service import RunService
+from grafy_api.features.runs.errors import NodeComputationError
+from grafy_api.features.runs.facts import ApplicationFactsFactory
+from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
+from grafy_api.features.runs.service import RunService
 from grafy_core.artifact_contracts import (
     IMAGE_REGIONS,
     MARKDOWN,
@@ -90,14 +90,7 @@ from grafy_plugin_litellm_ocr.plugin import LITELLM_OCR
 from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.text_regions import TiffTextRegions
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.implementation_identity import RegistryImplementationDigests
-from grafy_workbench.ocr import OCR
-from grafy_workbench.table import TABLES
-from grafy_workbench.text import TEXT
-from PIL import Image
-from pydantic import Field, SecretStr
-
-from tests.unit.runs.fakes import (
+from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     USER_ID,
     WORKSPACE_ID,
@@ -106,6 +99,12 @@ from tests.unit.runs.fakes import (
     FakeSecretRevisionResolver,
     FakeUnitOfWorkFactory,
 )
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
+from grafy_workbench.ocr import OCR
+from grafy_workbench.table import TABLES
+from grafy_workbench.text import TEXT
+from PIL import Image
+from pydantic import Field, SecretStr
 
 UV_LOCK = Path(__file__).resolve().parents[3] / "uv.lock"
 

@@ -36,7 +36,7 @@ from grafy_core.kernel.project import (
     UnknownGraphError,
 )
 from grafy_core.kernel.scheduler import ComputationRequest, RunPlan, build_scheduler
-from tests.unit.kernel.builders import (
+from grafy_testkit.kernel.builders import (
     FakeFacts,
     make_artifact,
     make_edge,

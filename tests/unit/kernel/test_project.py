@@ -33,7 +33,7 @@ from grafy_core.kernel.project import (
     call_site_issues,
     graph_interface,
 )
-from tests.unit.kernel.builders import make_edge, make_node, make_origin
+from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
 
 # Graph and node builders
 

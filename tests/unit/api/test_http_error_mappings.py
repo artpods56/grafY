@@ -4,14 +4,12 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-
 from grafy_api.agents.conversations import AgentConversationForkRangeError
 from grafy_api.agents.keys import (
     AgentKeyConfigurationError,
     AgentKeyDeclarationError,
     AgentKeyValueError,
 )
-from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_api.agents.turns import (
     AgentTurnConflictError,
     AgentTurnRequestError,
@@ -25,11 +23,11 @@ from grafy_api.features.credentials.errors import (
     CredentialVerificationFailedError,
 )
 from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
-from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
-from grafy_api.shared.failures import ArtifactContentUnavailableError
-from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
-from grafy_api.shared.failures import failure_status
+from grafy_api.features.runs.contracts import RunNotFoundError, RunRejectedError
 from grafy_api.features.uploads.errors import UploadTooLargeError
+from grafy_api.ports.agent_model import AgentModelConfigurationError
+from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
+from grafy_api.shared.failures import ArtifactContentUnavailableError, failure_status
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,

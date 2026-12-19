@@ -18,20 +18,18 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from starlette.testclient import WebSocketDenialResponse
-from starlette.websockets import WebSocketDisconnect
-
 from grafy_api.shared.settings import Settings
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.identity import WorkspaceRole
-
-from tests.integration.runs.support import (
+from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     RoomHarness,
     accepted_head,
     command_batch,
     room_harness,
 )
+from starlette.testclient import WebSocketDenialResponse
+from starlette.websockets import WebSocketDisconnect
 
 FIRST = "first"
 SECOND = "second"

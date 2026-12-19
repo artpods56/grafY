@@ -14,6 +14,7 @@ from grafy_core.domain.identity import (
     ActorContext,
 )
 
+from grafy_api.features.runs.contracts import RunAccess
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
 from grafy_api.realtime.hub import (
     ProjectRoomHub,
@@ -26,7 +27,6 @@ from grafy_api.realtime.protocol import (
     command_receipt_outcome,
 )
 from grafy_api.realtime.publish import broadcast_committed_batch
-from grafy_api.runs.service import RunService
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ async def handle_command_submit(
     session: ProjectRoomSession,
     actor: ActorContext,
     collaboration: CollaborationService,
-    runs: RunService,
+    runs: RunAccess,
     hub: ProjectRoomHub,
     message: ProjectCommandSubmitMessage,
     auto_checkpointer: ProjectAutoCheckpointer,
@@ -118,7 +118,7 @@ async def handle_command_submit(
     await _document_moved(runs, session)
 
 
-async def _document_moved(runs: RunService, session: ProjectRoomSession) -> None:
+async def _document_moved(runs: RunAccess, session: ProjectRoomSession) -> None:
     """Re-derive instance state after an accepted batch, and say what changed.
 
     An edit moves fingerprints, not computations: what is in flight keeps running and

@@ -58,6 +58,7 @@ from grafy_api.features.renders.models import (
 from grafy_api.features.renders.resolution import RenderResolution
 from grafy_api.features.renders.router import router as renders_router
 from grafy_api.features.renders.service import HeadlessRenderService
+from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.view_sessions.contracts import (
     SessionMissing,
     ViewInspection,
@@ -72,7 +73,6 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionSelection,
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
-from grafy_api.runs.ports import InstanceStateSnapshot
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_core.artifact_collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,

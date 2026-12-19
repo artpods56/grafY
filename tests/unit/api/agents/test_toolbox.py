@@ -1,9 +1,11 @@
 """The toolbox: what a link offers a model, and what a call does (ADR 0021, issue #203)."""
 
+from asyncio import CancelledError
 from collections.abc import Mapping, Sequence
 from uuid import UUID, uuid5
 
 import pytest
+from pydantic import JsonValue
 
 from grafy_api.agents.toolbox import (
     CREATE_ARTIFACT_TOOL,
@@ -12,7 +14,11 @@ from grafy_api.agents.toolbox import (
     JsonType,
     PortFacts,
 )
-from grafy_api.runs.ports import RunRejectedError, ToolCallFailedError, ToolCallResult
+from grafy_api.features.runs.contracts import (
+    RunRejectedError,
+    ToolCallFailedError,
+    ToolCallResult,
+)
 from grafy_core.artifact_contracts import HTML_PAGE
 from grafy_core.artifacts import ArtifactObject, ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.agent_conversations import ToolCallPayload
@@ -24,7 +30,7 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphOrigin,
 )
-from tests.unit.kernel.builders import make_node
+from grafy_testkit.kernel.builders import make_node
 
 WORKSPACE = UUID(int=1)
 TEXT = ArtifactTypeKey("scalar.text", 1)
@@ -66,7 +72,8 @@ class FakeArtifacts:
         self.by_id: dict[UUID, ArtifactObject] = {}
 
     def json_type(self, key: ArtifactTypeKey) -> JsonType | None:
-        return {TEXT: "string", INTEGER: "integer"}.get(key)
+        types: dict[ArtifactTypeKey, JsonType] = {TEXT: "string", INTEGER: "integer"}
+        return types.get(key)
 
     async def ref_for(
         self, *, workspace_id: UUID, key: ArtifactTypeKey, value: str | int
@@ -104,7 +111,9 @@ class FakeArtifacts:
 class FakeComputation:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, list[GraphOrigin]]] = []
-        self.raises: Exception | None = None
+        self.raises: ToolCallFailedError | RunRejectedError | CancelledError | None = (
+            None
+        )
 
     async def __call__(
         self, *, graph_id: str, node_id: str, arguments: Sequence[GraphOrigin]
@@ -155,7 +164,7 @@ def link(**fields: object) -> AgentToolLink:
     return AgentToolLink.model_validate({**base, **fields})
 
 
-def call(**arguments: object) -> ToolCallPayload:
+def call(**arguments: JsonValue) -> ToolCallPayload:
     return ToolCallPayload(
         call_id="c1", tool_id="t1", tool_name="search_letters", arguments=arguments
     )
@@ -193,7 +202,9 @@ def test_the_links_own_description_wins() -> None:
         ({}, (make_node("search", operator_id="ghost"),), "does not have the node's"),
     ],
 )
-def test_a_link_the_toolbox_cannot_offer_says_why(fields, nodes, reason) -> None:
+def test_a_link_the_toolbox_cannot_offer_says_why(
+    fields: Mapping[str, str | tuple[str, ...]], nodes: Sequence[GraphNode], reason: str
+) -> None:
     toolbox, _, _ = build(link(**fields), nodes=nodes)
 
     assert toolbox.tools == ()
@@ -257,7 +268,7 @@ async def test_only_the_returned_ports_come_back() -> None:
     ],
 )
 async def test_bad_arguments_are_answered_and_never_computed(
-    arguments, expected
+    arguments: Mapping[str, JsonValue], expected: str
 ) -> None:
     toolbox, computation, artifacts = build(link())
 
@@ -288,7 +299,9 @@ async def test_an_unknown_tool_is_answered() -> None:
         RunRejectedError("unknown_operator", "this build has no such operator"),
     ],
 )
-async def test_a_failing_computation_is_answered_in_its_own_words(failure) -> None:
+async def test_a_failing_computation_is_answered_in_its_own_words(
+    failure: ToolCallFailedError | RunRejectedError,
+) -> None:
     computation = FakeComputation()
     computation.raises = failure
     toolbox, _, _ = build(link(), computation=computation)
@@ -310,7 +323,7 @@ async def test_cancellation_is_not_swallowed() -> None:
         await toolbox.execute(call(query="x"))
 
 
-def create(**arguments: object) -> ToolCallPayload:
+def create(**arguments: JsonValue) -> ToolCallPayload:
     return ToolCallPayload(
         call_id="c1",
         tool_id=CREATE_ARTIFACT_TOOL,
@@ -345,7 +358,9 @@ async def test_created_text_becomes_a_text_artifact_without_computing() -> None:
         {"content": "x" * (MAX_CREATED_ARTIFACT_CHARS + 1)},
     ],
 )
-async def test_created_text_that_cannot_be_saved_is_answered(arguments) -> None:
+async def test_created_text_that_cannot_be_saved_is_answered(
+    arguments: Mapping[str, JsonValue],
+) -> None:
     toolbox, _, artifacts = build()
 
     result = await toolbox.execute(create(**arguments))
@@ -391,7 +406,7 @@ def held(
     )
 
 
-def _page(content: str, sources: object) -> ToolCallPayload:
+def _page(content: str, sources: JsonValue) -> ToolCallPayload:
     return create(content=content, sources=sources)
 
 
@@ -415,7 +430,7 @@ def _page(content: str, sources: object) -> ToolCallPayload:
     ],
 )
 async def test_a_page_with_bad_sources_writes_nothing(
-    sources: object, expected: str
+    sources: JsonValue, expected: str
 ) -> None:
     toolbox, _, artifacts = build()
 

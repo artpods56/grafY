@@ -7,7 +7,7 @@ from typing import ClassVar, final, override
 from uuid import UUID
 
 import pytest
-from grafy_api.runs.node_runner import NodeComputationRunnerFactory
+from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
 from grafy_core.artifacts import ArtifactRef, NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.extract import (
     ExtractionRequest,
@@ -15,8 +15,6 @@ from grafy_core.contracts.extract import (
     StructuredExtractor,
     StructuredExtractorFeature,
 )
-from grafy_core.schema_contracts import JSON_SCHEMA
-from grafy_core.service_contracts import ServiceCacheIdentity
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphEdge,
@@ -47,6 +45,8 @@ from grafy_core.runtime.materialization import (
     MaterializationProvenance,
 )
 from grafy_core.runtime.persistence import ArtifactWriteContext, OutputPersister
+from grafy_core.schema_contracts import JSON_SCHEMA
+from grafy_core.service_contracts import ServiceCacheIdentity
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.extract.plugin import EXTRACT
 from grafy_workbench.schema.plugin import SCHEMAS

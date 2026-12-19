@@ -15,9 +15,12 @@ from typing import cast, final, override
 from uuid import UUID
 
 import pytest
-from grafy_api.runs.contract import BoundNode
-from grafy_api.runs.errors import NodeComputationError
-from grafy_api.runs.node_execution import MapItemStore, NodeExecutionService
+from grafy_api.features.runs._engine.contract import BoundNode
+from grafy_api.features.runs._engine.node_execution import (
+    MapItemStore,
+    NodeExecutionService,
+)
+from grafy_api.features.runs.errors import NodeComputationError
 from grafy_core.artifact_contracts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,

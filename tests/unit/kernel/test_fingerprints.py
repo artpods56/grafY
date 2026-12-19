@@ -29,7 +29,7 @@ from grafy_core.kernel.fingerprints import (
 )
 from grafy_core.kernel.instances import Connection, ExpandedGraph, InstanceKey
 from grafy_core.plugins import NodeCachePolicy
-from tests.unit.kernel.builders import (
+from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
     ARTIFACT_ID_TWO,
     ExpandedGraphBuilder,
@@ -1439,39 +1439,39 @@ def _base_moves(mutate: Callable[[Scenario], Scenario]) -> bool:
     return _read_base(mutate(scenario)) != _read_base(scenario)
 
 
-@pytest.mark.parametrize(
-    ("case", "mutate"),
-    [
-        ("config", lambda s: s.with_node(READ, config={"left": 1})),
-        (
-            "conversion path",
-            lambda s: s.with_edge(
-                "e-pages-read", conversion_path=make_conversions(("text.to.upper", 1))
-            ),
+_BASE_MUTATIONS: list[tuple[str, Callable[[Scenario], Scenario]]] = [
+    ("config", lambda s: s.with_node(READ, config={"left": 1})),
+    (
+        "conversion path",
+        lambda s: s.with_edge(
+            "e-pages-read", conversion_path=make_conversions(("text.to.upper", 1))
         ),
-        (
-            "projection",
-            lambda s: s.with_edge("e-pages-read", projection=make_projection(["a"])),
+    ),
+    (
+        "projection",
+        lambda s: s.with_edge("e-pages-read", projection=make_projection(["a"])),
+    ),
+    ("engine", lambda s: s.with_node(ENGINE, config={"value": 8})),
+    (
+        "secret revision",
+        lambda s: s.with_facts(s.facts.with_secrets(READ, {"api_key": "rev-2"})),
+    ),
+    (
+        "implementation",
+        lambda s: s.with_facts(
+            s.facts.with_implementation("test.arithmetic.add", "f" * 64)
         ),
-        ("engine", lambda s: s.with_node(ENGINE, config={"value": 8})),
-        (
-            "secret revision",
-            lambda s: s.with_facts(s.facts.with_secrets(READ, {"api_key": "rev-2"})),
-        ),
-        (
-            "implementation",
-            lambda s: s.with_facts(
-                s.facts.with_implementation("test.arithmetic.add", "f" * 64)
-            ),
-        ),
-        (
-            "refresh generation",
-            lambda s: s.with_facts(
-                s.facts.with_cache_policy(READ, NodeCachePolicy.NEVER)
-            ).with_refresh(READ, 1),
-        ),
-    ],
-)
+    ),
+    (
+        "refresh generation",
+        lambda s: s.with_facts(
+            s.facts.with_cache_policy(READ, NodeCachePolicy.NEVER)
+        ).with_refresh(READ, 1),
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "mutate"), _BASE_MUTATIONS)
 def test_everything_but_the_list_moves_the_base(
     case: str, mutate: Callable[[Scenario], Scenario]
 ) -> None:

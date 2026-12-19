@@ -4,13 +4,13 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 
-from grafy_api.features.artifacts.authoring import InvalidArtifactPayloadError
 from grafy_api.features.artifacts.dependencies import (
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
 )
 from grafy_api.features.artifacts.errors import (
     ArtifactResponseTooLargeError,
+    InvalidArtifactPayloadError,
 )
 from grafy_api.features.artifacts.geo.router import router as geo_router
 from grafy_api.features.artifacts.http import EditProject, ViewArtifacts

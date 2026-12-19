@@ -33,9 +33,6 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
 
-from pydantic import JsonValue
-
-from grafy_api.runs.ports import RunRejectedError, ToolCallFailedError, ToolCallResult
 from grafy_core.artifact_contracts import (
     HTML_PAGE,
     HTML_PAGE_SOURCE_NAME,
@@ -60,6 +57,13 @@ from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphNode,
     GraphOrigin,
+)
+from pydantic import JsonValue
+
+from grafy_api.features.runs.contracts import (
+    RunRejectedError,
+    ToolCallFailedError,
+    ToolCallResult,
 )
 
 type JsonType = Literal["string", "integer"]

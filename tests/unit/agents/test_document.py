@@ -1,3 +1,5 @@
+from typing import Literal, NotRequired, TypedDict, Unpack
+
 import pytest
 from pydantic import ValidationError
 
@@ -20,8 +22,9 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.fingerprints import compute_fingerprints
+from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
-from tests.unit.kernel.builders import FakeFacts, make_node
+from grafy_testkit.kernel.builders import FakeFacts, make_node
 
 
 def test_agent_does_not_change_expansion_or_fingerprints():
@@ -31,7 +34,7 @@ def test_agent_does_not_change_expansion_or_fingerprints():
         command=AddAgentCommand(agent=GraphAgent(id="a", name="Research")),
     )
 
-    def expand(document):
+    def expand(document: GraphDocument) -> ExpandedGraph:
         return expand_graph(
             ProjectDocument(
                 graphs=(GraphDefinition(id="g", name="Main", document=document),)
@@ -77,7 +80,7 @@ def test_agent_commands_and_roundtrip():
         "https://example.com?key=secret",
     ],
 )
-def test_custom_model_rejects_unsafe_endpoints(endpoint):
+def test_custom_model_rejects_unsafe_endpoints(endpoint: str) -> None:
     with pytest.raises(ValidationError):
         CustomAgentModel(endpoint=endpoint, model="chat")
 
@@ -110,7 +113,9 @@ def test_batch_rejects_duplicate_agent_without_mutating_original():
         RemoveAgentCommand(agent_id="missing"),
     ],
 )
-def test_missing_agent_is_rejected(command):
+def test_missing_agent_is_rejected(
+    command: ConfigureAgentCommand | RemoveAgentCommand,
+) -> None:
     from grafy_core.domain.errors import CollaborationCommandRejectedError
 
     with pytest.raises(CollaborationCommandRejectedError):
@@ -120,19 +125,35 @@ def test_missing_agent_is_rejected(command):
 # --- What is connected to an Agent (ADR 0021) --------------------------------
 
 
-def _tool(tool_id="t1", node_id="reader", name="read_text", **fields):
+class _ToolPorts(TypedDict, total=False):
+    filled_ports: tuple[str, ...]
+    returned_ports: tuple[str, ...]
+
+
+def _tool(
+    tool_id: str = "t1",
+    node_id: str = "reader",
+    name: str = "read_text",
+    **fields: Unpack[_ToolPorts],
+) -> AgentToolLink:
     return AgentToolLink(id=tool_id, node_id=node_id, name=name, **fields)
 
 
-def test_context_links_name_exactly_the_fields_their_kind_needs():
+class _IncompleteContext(TypedDict):
+    kind: Literal["node_output", "card", "library_item"]
+    node_id: NotRequired[str]
+
+
+def test_context_links_name_exactly_the_fields_their_kind_needs() -> None:
     AgentContextLink(id="c1", kind="node_output", node_id="reader", port="text")
     AgentContextLink(id="c2", kind="card", card_id="card-1")
     AgentContextLink(id="c3", kind="library_item", library_item_id=uuid4())
-    for incomplete in (
+    cases: tuple[_IncompleteContext, ...] = (
         {"kind": "node_output", "node_id": "reader"},
         {"kind": "card"},
         {"kind": "library_item"},
-    ):
+    )
+    for incomplete in cases:
         with pytest.raises(ValidationError):
             AgentContextLink(id="c", **incomplete)
     with pytest.raises(ValidationError):
@@ -140,7 +161,7 @@ def test_context_links_name_exactly_the_fields_their_kind_needs():
 
 
 @pytest.mark.parametrize("name", ["", "Read Text", "9lives", "a" * 49, "read-text"])
-def test_a_tool_name_is_a_short_lower_case_identifier(name):
+def test_a_tool_name_is_a_short_lower_case_identifier(name: str) -> None:
     with pytest.raises(ValidationError):
         _tool(name=name)
 

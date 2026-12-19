@@ -39,25 +39,19 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from httpx2 import Response
-from pydantic import SecretStr
-from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.function import AgentInfo, FunctionModel
-from starlette.testclient import WebSocketTestSession
-
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.bootstrap.resources import get_resources
-from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.agents.turns import AgentService
-from grafy_api.ports.agent_model import AgentTurnModel
-from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.agents.dependencies import agent_turn_service
-from grafy_api.features.auth.dependencies import AuthService
+from grafy_api.bootstrap.resources import get_resources
 from grafy_api.features.auth.contracts import IssuedSession
+from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenScope,
 )
+from grafy_api.ports.agent_model import AgentTurnModel
+from grafy_api.realtime.agent_events import ProjectAgentEvents
+from grafy_api.shared.settings import Settings
+from grafy_api.v1.routes.agents.dependencies import agent_turn_service
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.identity import IdentityService
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
@@ -76,16 +70,20 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import ActorContext, User, WorkspaceRole
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-
-from tests.integration.runs.support import Room
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,
     with_setting_values,
 )
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.runs import Room
+from grafy_testkit.factories.identity import IdentitySeeder
+from httpx2 import Response
+from pydantic import SecretStr
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from starlette.testclient import WebSocketTestSession
 
 MAIN = MAIN_GRAPH_ID
 NOTES = "notes"

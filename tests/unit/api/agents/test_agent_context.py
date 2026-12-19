@@ -24,7 +24,7 @@ from tests.unit.api.agents.turn_support import (
     agent as agent_with,
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
 )
-from tests.unit.kernel.builders import make_node
+from grafy_testkit.kernel.builders import make_node
 
 WORKSPACE = UUID(int=800)
 PROJECT = UUID(int=802)

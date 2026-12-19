@@ -1,11 +1,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from uuid import UUID
-from grafy_api.agents.context import AgentContextReader, ContextBlock
-from grafy_api.agents.toolbox import (
-    output_artifact_refs,
-)
-from grafy_api.runs.service import RunService
+
 from grafy_core.domain.graph_documents import (
     GraphAgent,
     GraphDocument,
@@ -14,9 +10,14 @@ from grafy_core.kernel.instances import InstanceKey
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
+
+from grafy_api.agents.context import AgentContextReader, ContextBlock
 from grafy_api.agents.tool_ports import RegistryNodePorts
 from grafy_api.agents.tool_views import ArtifactModelViews
-
+from grafy_api.agents.toolbox import (
+    output_artifact_refs,
+)
+from grafy_api.features.runs.contracts import RunAccess
 
 logger = logging.getLogger("grafy_api.agents.project_tools")
 
@@ -27,7 +28,7 @@ class ProjectContextReader(AgentContextReader):
     def __init__(
         self,
         *,
-        runs: RunService,
+        runs: RunAccess,
         registry: PluginRegistry,
         unit_of_work_factory: Callable[[], UnitOfWorkPort],
         storage: FileStoragePort,

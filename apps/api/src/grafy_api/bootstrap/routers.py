@@ -24,12 +24,12 @@ from grafy_api.features.projects.router import folder_router as project_folders_
 from grafy_api.features.projects.router import router as projects_router
 from grafy_api.features.renders.router import router as renders_router
 from grafy_api.features.reviews.router import router as reviews_router
+from grafy_api.features.runs.router import router as runs_router
 from grafy_api.features.uploads.router import router as uploads_router
 from grafy_api.features.view_sessions.router import router as view_sessions_router
 from grafy_api.features.workspaces.router import me_router
 from grafy_api.features.workspaces.router import router as workspaces_router
 from grafy_api.v1.routes.agents.views import router as agents_router
-from grafy_api.v1.routes.runs.views import router as runs_router
 
 
 def build_mcp_endpoint() -> McpEndpoint:

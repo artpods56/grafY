@@ -30,7 +30,7 @@ from grafy_core.kernel.scheduler import (
     build_scheduler,
 )
 from grafy_core.kernel.state import InstanceState, derive_instance_state
-from tests.unit.kernel.builders import (
+from grafy_testkit.kernel.builders import (
     DEFAULT_GRAPH_ID,
     DEFAULT_PROJECT_ID,
     FakeFacts,

@@ -3,11 +3,8 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-
-from grafy_api.features.artifacts.authoring import (
-    ArtifactAuthoringService,
-    InvalidArtifactPayloadError,
-)
+from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
+from grafy_api.features.artifacts.errors import InvalidArtifactPayloadError
 from grafy_api.features.catalog.snapshot import CatalogSnapshot
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, ArtifactTypeSpec

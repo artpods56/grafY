@@ -12,7 +12,7 @@ from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.planning import plan_run
 from grafy_core.kernel.results import FailureRecord
 from grafy_core.kernel.state import InstanceState, derive_instance_state
-from tests.unit.kernel.builders import (
+from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
     ARTIFACT_ID_TWO,
     ExpandedGraphBuilder,
@@ -32,6 +32,7 @@ class FakeInFlight:
 
     def in_flight(self, fingerprint: str) -> Literal["queued", "running"] | None:
         return self._phases.get(fingerprint)
+
 
 SERVICE_OPERATOR = ("test.provider", 1)
 CONSUMER_OPERATOR = ("test.consumer", 1)

@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
+from grafy_api.features.runs.contracts import RunNotFoundError, RunRejectedError
 from grafy_api.shared.http_errors import register_http_error_handler
 
 

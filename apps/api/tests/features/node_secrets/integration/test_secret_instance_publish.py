@@ -27,6 +27,7 @@ import pytest
 from fastapi import FastAPI
 from grafy_api.bootstrap.resources import AppResources, get_resources
 from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.collaboration.router import websocket_browser_actor
 from grafy_api.features.node_secrets.dependencies import (
     node_secret_service,
     run_service,
@@ -37,7 +38,6 @@ from grafy_api.features.node_secrets.schemas import (
 )
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
-from grafy_api.features.collaboration.router import websocket_browser_actor
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.graph_documents import (
@@ -70,13 +70,12 @@ from grafy_testkit.api.node_secrets import (
     secret_project,
     secret_service,
 )
+from grafy_testkit.api.runs import Room, install_gated_run_service
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import WORKSPACE_ID, browser_actor_override
 from grafy_workbench.catalog import BUILTIN_FAMILIES
 from grafy_workbench.text import TEXT
 from pydantic import SecretStr
-
-from tests.integration.runs.support import Room, install_gated_run_service
 
 PLAINTEXT = "rotate-me-once"
 

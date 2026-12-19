@@ -11,15 +11,17 @@ from fastapi import FastAPI
 from grafy_core.application.identity import IdentityService
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
+from grafy_api.features.runs.contracts import RunAccess
+
 if TYPE_CHECKING:
     from grafy_core.application.collaboration import CollaborationService
     from grafy_core.application.output_checks import OutputCheckService
     from grafy_core.application.projects import ProjectService
     from grafy_core.plugins import PluginRegistry
+
     from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
     from grafy_api.realtime.hub import ProjectRoomHub
     from grafy_api.realtime.preview_stream import NodePreviewHub
-    from grafy_api.runs.service import RunService
     from grafy_api.shared.auth_boundary import AuthBoundary
 
 
@@ -32,14 +34,14 @@ class AppIdentity:
     auth_service: AuthBoundary
 
 
-class RequestResources(ABC):
+class RequestResources[Runs: RunAccess = RunAccess](ABC):
     """The Project and realtime services used across HTTP and WS features."""
 
     __slots__ = ()
     projects: ProjectService
     collaboration: CollaborationService
     output_checks: OutputCheckService
-    runs: RunService
+    runs: Runs
     project_room_hub: ProjectRoomHub
     node_preview_hub: NodePreviewHub
     auto_checkpointer: ProjectAutoCheckpointer

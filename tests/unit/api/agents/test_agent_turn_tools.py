@@ -24,7 +24,7 @@ from pydantic_ai.models.function import (
 from grafy_api.agents.context import ContextBlock
 from grafy_api.agents.toolbox import AgentToolbox
 from grafy_api.agents.turns import MAX_AGENT_TURN_TOOL_CALLS
-from grafy_api.runs.ports import ToolCallFailedError, ToolCallResult
+from grafy_api.features.runs.contracts import ToolCallFailedError, ToolCallResult
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.domain.agent_conversations import (
     AgentConversationTurnOutcome,
@@ -36,6 +36,8 @@ from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.graph_documents import (
     AgentContextLink,
     AgentToolLink,
+    GraphAgent,
+    GraphDocument,
     GraphOrigin,
 )
 from tests.unit.api.agents.test_toolbox import (
@@ -54,7 +56,7 @@ from tests.unit.api.agents.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
     stored_outcome,
 )
-from tests.unit.kernel.builders import make_node
+from grafy_testkit.kernel.builders import make_node
 
 type Say = str
 type Call = tuple[str, dict[str, object]]
@@ -142,7 +144,13 @@ def harness(
 ) -> tuple[TurnHarness, RoundsModel]:
     model = RoundsModel(chunks=[], rounds=rounds)
 
-    def toolbox_factory(workspace, project, graph, agent, document):
+    def toolbox_factory(
+        workspace: UUID,
+        project: UUID,
+        graph: str,
+        agent: GraphAgent,
+        document: GraphDocument,
+    ) -> AgentToolbox:
         del project
         return AgentToolbox.build(
             agent=agent,
@@ -347,7 +355,13 @@ async def test_an_agent_with_nothing_connected_can_still_create_an_artifact() ->
         rounds=[[("create_artifact", {"content": "<h1>Hi</h1>"})], ["Done."]],
     )
 
-    def toolbox_factory(workspace, project, graph, agent, document):
+    def toolbox_factory(
+        workspace: UUID,
+        project: UUID,
+        graph: str,
+        agent: GraphAgent,
+        document: GraphDocument,
+    ) -> AgentToolbox:
         del project
         return AgentToolbox.build(
             agent=agent,
@@ -541,7 +555,13 @@ async def test_a_turn_writes_a_page_from_context_and_tool_results() -> None:
         ],
     )
 
-    def toolbox_factory(workspace, project, graph, agent, document):
+    def toolbox_factory(
+        workspace: UUID,
+        project: UUID,
+        graph: str,
+        agent: GraphAgent,
+        document: GraphDocument,
+    ) -> AgentToolbox:
         del project
         return AgentToolbox.build(
             agent=agent,

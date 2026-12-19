@@ -6,8 +6,8 @@ from typing import Protocol, final, override
 from uuid import UUID
 
 import pytest
-from grafy_api.runs.errors import NodeComputationError
-from grafy_api.runs.node_runner import NodeComputationRunnerFactory
+from grafy_api.features.runs.errors import NodeComputationError
+from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
@@ -23,7 +23,7 @@ from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
-from grafy_core.kernel.scheduler import ComputationRequest
+from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -35,7 +35,11 @@ from grafy_core.plugins import (
     PluginRegistry,
     PluginRuntimeContext,
 )
-from grafy_core.ports.node_secrets import NodeSecretUnavailableError
+from grafy_core.ports.node_secrets import (
+    NodeSecretResolverPort,
+    NodeSecretUnavailableError,
+    ResolvedNodeSecret,
+)
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -181,7 +185,7 @@ class ReaderConsumer(Node[ConsumerConfig, ConsumerInput, ConsumerOutput]):
         return ConsumerOutput(text=await inputs.reader.read())
 
 
-class RecordingNodeSecrets:
+class RecordingNodeSecrets(NodeSecretResolverPort):
     def __init__(self, keys: Mapping[str, str] | None = None) -> None:
         self.keys: dict[str, str] = dict(keys or {})
 
@@ -196,11 +200,33 @@ class RecordingNodeSecrets:
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
-        del workspace_id, project_id, graph_id, name, dependencies
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
+        del workspace_id, project_id, graph_id, name, dependencies, actor_user_id
         key = self.keys.get(str(node_id))
         if key is None:
             raise NodeSecretUnavailableError("Required node secret is not configured")
-        return SecretStr(key)
+        return ResolvedNodeSecret(value=SecretStr(key))
 
     async def cache_revision(
         self,
@@ -214,6 +240,14 @@ class RecordingNodeSecrets:
     ) -> str:
         del workspace_id, project_id, graph_id, node_id, name, dependencies
         return "revision"
+
+
+type ServiceHarness = tuple[
+    ComputationRunner,
+    RecordingNodeSecrets,
+    InMemoryUnitOfWork,
+    ArtifactValues,
+]
 
 
 def _node(
@@ -259,19 +293,12 @@ def _expand(
 
 
 @pytest.fixture(autouse=True)
-def _clear_builds() -> None:
+def clear_builds() -> None:
     PROVIDER_BUILDS.clear()
 
 
 @pytest.fixture
-def harness(
-    tmp_path: Path,
-) -> tuple[
-    ExpandedGraph,
-    object,
-    RecordingNodeSecrets,
-    InMemoryUnitOfWork,
-]:
+def harness(tmp_path: Path) -> ServiceHarness:
     uow = InMemoryUnitOfWork()
     storage = LocalFileObjectStore(tmp_path / "objects")
     registry = PluginRegistry()
@@ -314,7 +341,7 @@ def harness(
 
 
 async def _compute_consumer(
-    runner: object,
+    runner: ComputationRunner,
     graph: ExpandedGraph,
     consumer_id: str,
     provider_id: str,
@@ -322,7 +349,7 @@ async def _compute_consumer(
     keys = {key.node_id: key for key in graph.instances}
     consumer = graph.instances[keys[consumer_id]]
     provider = graph.instances[keys[provider_id]]
-    return await runner(  # type: ignore[operator]
+    return await runner(
         ComputationRequest(
             fingerprint=f"fingerprint-{consumer_id}",
             instance=consumer,
@@ -333,7 +360,7 @@ async def _compute_consumer(
 
 
 async def test_two_providers_each_supply_their_own_secret(
-    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+    harness: ServiceHarness,
 ) -> None:
     runner, secrets, uow, values = harness
     secrets.keys["alpha"] = "key-alpha"
@@ -358,7 +385,7 @@ async def test_two_providers_each_supply_their_own_secret(
 
 
 async def test_consumer_metadata_records_the_provider_without_the_secret(
-    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+    harness: ServiceHarness,
 ) -> None:
     runner, secrets, uow, _values = harness
     secrets.keys["alpha"] = "secret-value"
@@ -387,13 +414,13 @@ async def test_consumer_metadata_records_the_provider_without_the_secret(
 
 
 async def test_an_unfed_service_plug_is_refused(
-    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+    harness: ServiceHarness,
 ) -> None:
     runner, _secrets, _uow, _values = harness
     graph = _expand(_node("left", "test.reader_consumer"))
     keys = {key.node_id: key for key in graph.instances}
     with pytest.raises(NodeComputationError, match="no incoming connection") as failure:
-        await runner(  # type: ignore[operator]
+        await runner(
             ComputationRequest(
                 fingerprint="fingerprint-left",
                 instance=graph.instances[keys["left"]],
@@ -408,7 +435,7 @@ async def test_an_unfed_service_plug_is_refused(
 
 
 async def test_an_engine_without_its_key_is_missing_key_and_names_the_engine(
-    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+    harness: ServiceHarness,
 ) -> None:
     runner, _secrets, _uow, _values = harness
     graph = _expand(
@@ -430,7 +457,7 @@ async def test_an_engine_without_its_key_is_missing_key_and_names_the_engine(
 
 
 async def test_an_engine_setting_it_rejects_is_invalid_setting_on_the_engine(
-    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+    harness: ServiceHarness,
 ) -> None:
     runner, secrets, _uow, _values = harness
     secrets.keys["alpha"] = "key-alpha"

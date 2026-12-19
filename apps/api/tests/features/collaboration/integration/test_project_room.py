@@ -28,11 +28,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from pydantic import ValidationError
-from sqlalchemy.pool import QueuePool
-from starlette.testclient import WebSocketDenialResponse
-from starlette.websockets import WebSocketDisconnect, WebSocketState
-
 from grafy_api.realtime import hub as hub_module
 from grafy_api.realtime.hub import (
     CLOSE_SLOW_CONSUMER,
@@ -47,9 +42,7 @@ from grafy_api.realtime.protocol import (
     RoomHeartbeatMessage,
     RoomReadyMessage,
 )
-
 from grafy_api.shared.settings import Settings
-from grafy_persistence.adapters.repositories.projects import SqlCollaborationRepository
 from grafy_core.application.collaboration import CheckpointOutcome, CollaborationService
 from grafy_core.domain.collaboration import (
     InGraphCommand,
@@ -58,16 +51,19 @@ from grafy_core.domain.collaboration import (
     UpdateNodeConfigurationCommand,
 )
 from grafy_core.domain.identity import ActorContext, WorkspaceRole
-
+from grafy_persistence.adapters.repositories.projects import SqlCollaborationRepository
 from grafy_testkit.api.app import with_setting_values
-
-from tests.integration.runs.support import (
+from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     Room,
     RoomHarness,
     command_batch,
     room_harness,
 )
+from pydantic import ValidationError
+from sqlalchemy.pool import QueuePool
+from starlette.testclient import WebSocketDenialResponse
+from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 FIRST = "first"
 SECOND = "second"
@@ -1115,7 +1111,7 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     async def settle_and_look_around() -> tuple[int, list[str]]:
         # Publication outlives the departed room, so let its read finish and join
         # the service-owned task before asking whether its connection returned.
-        runtimes = harness.resources.runs._runtimes  # pyright: ignore[reportPrivateUsage]
+        runtimes = harness.resources.runs._projects.active  # pyright: ignore[reportPrivateUsage]
         runtime = runtimes[(harness.workspace_id, harness.project_id)]
         publishing = runtime.publish_task
         abandoned.set()

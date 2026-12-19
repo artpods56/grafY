@@ -1,7 +1,6 @@
 from uuid import uuid4
 
 import pytest
-
 from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE, MarkdownValue
 from grafy_core.artifacts import ArtifactTypeKey, NoConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import TextReading
@@ -203,8 +202,16 @@ def test_rejects_invalid_requires_input_and_exclusive_group_contracts() -> None:
             text: MarkdownValue
 
         class _SoloNode(Node[NoConfig, SoloGroupInput, SoloGroupOutput]):
-            async def run(self, context, config, inputs, /):  # type: ignore[override]
+            async def run(
+                self,
+                _context: NodeExecutionContext,
+                _config: NoConfig,
+                _inputs: SoloGroupInput,
+                /,
+            ) -> SoloGroupOutput:
                 raise NotImplementedError
+
+        _ = _SoloNode
 
     with pytest.raises(NodeContractError, match="not an artifact input"):
 
@@ -215,5 +222,13 @@ def test_rejects_invalid_requires_input_and_exclusive_group_contracts() -> None:
             text: Annotated[MarkdownValue | None, RequiresInput("missing")] = None
 
         class _BadGateNode(Node[NoConfig, EmptyInput, BadGateOutput]):
-            async def run(self, context, config, inputs, /):  # type: ignore[override]
+            async def run(
+                self,
+                _context: NodeExecutionContext,
+                _config: NoConfig,
+                _inputs: EmptyInput,
+                /,
+            ) -> BadGateOutput:
                 raise NotImplementedError
+
+        _ = _BadGateNode

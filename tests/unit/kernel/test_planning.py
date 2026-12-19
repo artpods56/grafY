@@ -32,7 +32,7 @@ from grafy_core.kernel.scheduler import (
     build_scheduler,
 )
 from grafy_core.domain.graph_documents import GraphNode
-from tests.unit.kernel.builders import (
+from grafy_testkit.kernel.builders import (
     ExpandedGraphBuilder,
     FakeFacts,
     make_key,

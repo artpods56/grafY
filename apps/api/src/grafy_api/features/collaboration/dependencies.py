@@ -8,17 +8,17 @@ from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.identity import IdentityService
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
+from grafy_api.features.runs.contracts import RunAccess
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.runs.service import RunService
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_boundary import AuthBoundary
 
 
-def run_service_ws(websocket: WebSocket) -> RunService:
+def run_service_ws(websocket: WebSocket) -> RunAccess:
     return get_resources(websocket.app).runs
 
 
-RunServiceWsDependency = Annotated[RunService, Depends(run_service_ws)]
+RunServiceWsDependency = Annotated[RunAccess, Depends(run_service_ws)]
 
 
 def project_room_hub_ws(websocket: WebSocket) -> ProjectRoomHub:

@@ -45,9 +45,9 @@ from grafy_api.features.library.folders import LibraryFoldersService
 from grafy_api.features.library.service import LibraryService
 from grafy_api.features.renders.service import HeadlessRenderService
 from grafy_api.features.reviews.service import ReviewService
+from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
 from grafy_api.features.uploads.contracts import UploadServiceConfig
 from grafy_api.features.uploads.service import UploadService
-from grafy_api.runs.node_runner import NodeComputationRunnerFactory
 
 _WORKBENCH_BUCKET = "workbench-artifacts"
 

@@ -6,20 +6,24 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
-from sqlalchemy import text
 from grafy_core.plugins import PluginRegistry
-from grafy_api.shared.app_state import RequestResources, require_resources
 from grafy_core.provider_http import aclose_provider_clients
+from sqlalchemy import text
+
+from grafy_api.features.runs.service import RunService
+from grafy_api.shared.app_state import RequestResources, require_resources
 
 if TYPE_CHECKING:
     from grafy_core.application.collaboration import CollaborationService
     from grafy_core.application.output_checks import OutputCheckService
     from grafy_core.application.projects import ProjectService
     from grafy_persistence.database import Database
+
     from grafy_api.agents.conversations import AgentConversationService
     from grafy_api.agents.keys import AgentKeyService
     from grafy_api.agents.models import AgentModelResolver
     from grafy_api.agents.turns import AgentService
+    from grafy_api.bootstrap.workbench import WorkbenchComponents
     from grafy_api.features.credentials.service import CredentialService
     from grafy_api.features.feedback.service import FeedbackService
     from grafy_api.features.node_fields.service import NodeFieldOptionsService
@@ -27,12 +31,10 @@ if TYPE_CHECKING:
     from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
     from grafy_api.realtime.hub import ProjectRoomHub
     from grafy_api.realtime.preview_stream import NodePreviewHub
-    from grafy_api.runs.service import RunService
-    from grafy_api.bootstrap.workbench import WorkbenchComponents
 
 
 @dataclass(slots=True)
-class AppResources(RequestResources):
+class AppResources(RequestResources[RunService]):
     """Application resources constructed during API lifespan and torn down once."""
 
     database: Database

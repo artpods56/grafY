@@ -9,12 +9,13 @@ no instance.
 import pytest
 
 from grafy_core.kernel.fingerprints import compute_fingerprints
+from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.tool_calls import (
     UnknownToolInstanceError,
     with_arguments,
     without_pointer,
 )
-from tests.unit.kernel.builders import (
+from grafy_testkit.kernel.builders import (
     FakeFacts,
     expand_document,
     make_artifact,
@@ -148,7 +149,7 @@ def test_the_plan_for_a_call_records_no_instance_for_the_call_alone() -> None:
     graph = _graph()
     representative = graph.instances[tool]
 
-    def plan_for(key, fingerprint):
+    def plan_for(key: InstanceKey, fingerprint: str) -> ComputationPlan:
         return ComputationPlan(
             fingerprint=fingerprint,
             representative=graph.instances[key],

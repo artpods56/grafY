@@ -11,19 +11,19 @@ from grafy_core.kernel.instances import InstanceKey
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 
+from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.realtime.publish import ActorLookup, actor_presentation_for
 from grafy_api.realtime.protocol import (
     ActiveRunSummary,
     InstanceKeyEntry,
-    InstanceStateEntry,
     InstancesChangedMessage,
+    InstanceStateEntry,
     NodeProgressMessage,
     RunFinishedMessage,
     RunStartedMessage,
     RunTargetSummary,
 )
-from grafy_api.runs.ports import InstanceStateSnapshot
+from grafy_api.realtime.publish import ActorLookup, actor_presentation_for
 
 logger = logging.getLogger(__name__)
 

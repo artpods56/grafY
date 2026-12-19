@@ -26,7 +26,7 @@ from grafy_workbench.table.decisions import (
 )
 from pydantic import ValidationError
 
-from grafy_api.runs.ports import InstanceStateSnapshot
+from grafy_api.features.runs.contracts import InstanceStateSnapshot
 
 from ..contracts import ArtifactTableReader, ReviewDecisionRecord
 from ..errors import ReviewConflictError

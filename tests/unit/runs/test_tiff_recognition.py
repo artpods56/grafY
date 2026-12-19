@@ -18,12 +18,12 @@ from grafy_core.documents import TiffFile
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
+from grafy_core.provider_http import serve_client
 from grafy_plugin_litellm_ocr.paddle_recognizer import (
     PADDLE_MODEL,
     PADDLE_URL,
     PaddleCyrillicRecognizer,
 )
-from grafy_core.provider_http import serve_client
 from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
 from grafy_plugin_map_toponyms.tiff_label_crop import NATIVE_CROP_PIXEL_LIMIT
 from grafy_plugin_map_toponyms.tiff_recognition import (
@@ -54,10 +54,10 @@ class ReadProgress:
 
 async def test_reads_rotated_polygons_without_losing_their_source_coordinates():
     workspace_id, artifact_id = uuid4(), uuid4()
-    polygon = [(10, 20), (86, 60), (80, 72), (4, 32)]
+    polygon: list[PixelPoint] = [(10, 20), (86, 60), (80, 72), (4, 32)]
     scan = Image.new("RGB", (100, 100), "blue")
     ImageDraw.Draw(scan).polygon(polygon, fill="black")
-    reads = []
+    reads: list[tuple[int, int, int, int]] = []
 
     async def read(*, col: int, row: int, width: int, height: int) -> bytes:
         reads.append((col, row, width, height))
@@ -65,9 +65,14 @@ async def test_reads_rotated_polygons_without_losing_their_source_coordinates():
         scan.crop((col, row, col + width, row + height)).save(buf, format="PNG")
         return buf.getvalue()
 
-    async def open_page(workspace: object, artifact: object, *, page: int) -> TiffPage:
+    async def open_page(workspace: UUID, artifact: UUID, *, page: int) -> TiffPage:
         assert (workspace, artifact, page) == (workspace_id, artifact_id, 2)
         return TiffPage(100, 100, read, source_sha256="0" * 64, page=page)
+
+    async def open_page_for_node(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        return await open_page(workspace_id, artifact_id, page=page)
 
     class Recognizer(CropTextReader):
         def cache_identity(self):
@@ -89,7 +94,7 @@ async def test_reads_rotated_polygons_without_losing_their_source_coordinates():
         TextRegion(polygon=polygon, score=0.62),
         TextRegion(polygon=[(5, 5), (6, 6), (7, 7)]),
     ]
-    result = await ReadTiffTextNode(open_page).run(
+    result = await ReadTiffTextNode(open_page_for_node).run(
         NodeExecutionContext(workspace_id=workspace_id),
         RecognizeConfig(),
         RecognizeInput(
@@ -113,7 +118,7 @@ async def test_reads_rotated_polygons_without_losing_their_source_coordinates():
 
 async def test_a_repeated_crop_does_not_call_the_recognizer_again():
     workspace_id, artifact_id = uuid4(), uuid4()
-    polygon = [(10, 20), (86, 60), (80, 72), (4, 32)]
+    polygon: list[PixelPoint] = [(10, 20), (86, 60), (80, 72), (4, 32)]
     scan = Image.new("RGB", (100, 100), "white")
     ImageDraw.Draw(scan).polygon(polygon, fill="black")
     calls = 0
@@ -123,8 +128,10 @@ async def test_a_repeated_crop_does_not_call_the_recognizer_again():
         scan.crop((col, row, col + width, row + height)).save(buf, format="PNG")
         return buf.getvalue()
 
-    async def open_page(workspace: object, artifact: object, *, page: int) -> TiffPage:
-        del workspace, artifact
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        del workspace_id, artifact_id
         return TiffPage(100, 100, read, source_sha256="ab" * 32, page=page)
 
     class Recognizer(CropTextReader):
@@ -166,7 +173,7 @@ async def test_a_repeated_crop_does_not_call_the_recognizer_again():
 
 async def test_distinct_misses_go_to_the_recognizer_in_one_call():
     workspace_id, artifact_id = uuid4(), uuid4()
-    polygons = [
+    polygons: list[list[PixelPoint]] = [
         [(10, 20), (86, 60), (80, 72), (4, 32)],
         [(8, 78), (70, 84), (66, 94), (4, 88)],
     ]
@@ -181,8 +188,10 @@ async def test_distinct_misses_go_to_the_recognizer_in_one_call():
         scan.crop((col, row, col + width, row + height)).save(buf, format="PNG")
         return buf.getvalue()
 
-    async def open_page(workspace: object, artifact: object, *, page: int) -> TiffPage:
-        del workspace, artifact
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        del workspace_id, artifact_id
         return TiffPage(100, 100, read, source_sha256="cd" * 32, page=page)
 
     class Recognizer(CropTextReader):
@@ -453,7 +462,7 @@ async def test_a_label_wider_than_one_native_read_is_stitched_from_several_reads
 async def test_paddle_passes_ordered_batches_to_the_scoped_route(
     invalid_revision: bool,
 ):
-    requests = []
+    requests: list[list[str]] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/ocr/cyrillic/recognize"
@@ -563,7 +572,9 @@ async def _run_identity_recognition(
         regions=[TextRegion(polygon=[(10, 10), (60, 10), (60, 30), (10, 30)])],
     )
     return await ReadTiffTextNode(open_page, cache=cache).run(
-        context, RecognizeConfig(), RecognizeInput(regions=regions, recognizer=recognizer)
+        context,
+        RecognizeConfig(),
+        RecognizeInput(regions=regions, recognizer=recognizer),
     )
 
 

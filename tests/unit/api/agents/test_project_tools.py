@@ -29,7 +29,7 @@ from tests.unit.api.agents.test_toolbox import (
     FakeViews,
     create,
 )
-from tests.unit.kernel.builders import make_node
+from grafy_testkit.kernel.builders import make_node
 
 WORKSPACE = UUID(int=900)
 OTHER_WORKSPACE = UUID(int=901)

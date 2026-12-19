@@ -31,14 +31,11 @@ from grafy_api.features.artifacts.contracts import (
     artifact_payload_schema,
     is_artifact_authorable,
 )
+from grafy_api.features.artifacts.errors import InvalidArtifactPayloadError
 from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.tool_arguments import store_tool_argument
 
 MAX_INLINE_TOOL_ARGUMENT_BYTES = 1_024 * 1_024
-
-
-class InvalidArtifactPayloadError(ValueError):
-    """The requested artifact does not satisfy an authorable contract."""
 
 
 _REFERENCE_LIST = TypeAdapter(list[ArtifactRef])
