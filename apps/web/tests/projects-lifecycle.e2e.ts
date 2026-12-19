@@ -37,7 +37,7 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
   await screen.getByRole("menuitem", { name: "Rename…" }).click();
   await screen.getByRole("textbox", { name: "Project name" }).fill("Atlas");
   await screen.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+  await expect(list.getByRole("link", { name: /^Atlas\b/ })).toBeVisible();
 
   // File it into a new folder.
   await screen.getByRole("button", { name: "Actions for Atlas" }).click();
@@ -54,12 +54,12 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
     screen.getByRole("button", { name: "Unstar Atlas" }),
   ).toBeVisible();
   await view.getByRole("radio", { name: "Starred" }).click();
-  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+  await expect(list.getByRole("link", { name: /^Atlas\b/ })).toBeVisible();
   await view.getByRole("radio", { name: "All" }).click();
   // The rename, folder and star are saved on the server, not only on screen.
   await app.open(projects);
   await view.getByRole("radio", { name: "All" }).click();
-  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+  await expect(list.getByRole("link", { name: /^Atlas Maps\b/ })).toBeVisible();
   await expect(
     screen.getByRole("button", { name: "Unstar Atlas" }),
   ).toBeVisible();
@@ -75,9 +75,7 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
   await screen.getByRole("menuitem", { name: "Archive" }).click();
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await view.getByRole("radio", { name: "Archived" }).click();
-  await expect(
-    screen.getByRole("link", { name: "Open Atlas copy" }),
-  ).toBeVisible();
+  await expect(list.getByRole("link", { name: /^Atlas copy\b/ })).toBeVisible();
   await screen.getByRole("button", { name: "Actions for Atlas copy" }).click();
   await screen.getByRole("menuitem", { name: "Restore from archive" }).click();
   await expect(screen.getByText("Nothing archived.")).toBeVisible();
@@ -92,5 +90,5 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(screen.getByText("Deleted “Atlas copy”.")).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(1);
-  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+  await expect(list.getByRole("link", { name: /^Atlas\b/ })).toBeVisible();
 });

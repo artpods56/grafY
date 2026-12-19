@@ -58,7 +58,7 @@ test("a long press on a card opens the action sheet with 48px rows", async ({
   const sheet = page.getByRole("dialog", { name: "Canvas menu" });
   await expect(sheet).toBeVisible();
   const rows = sheet.locator("button:not([aria-label])");
-  expect(await rows.count()).toBeGreaterThan(0);
+  await expect(rows.first()).toBeVisible();
   for (const row of await rows.all()) {
     const box = await row.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
@@ -75,8 +75,7 @@ test("the tab bar and the selection action bar keep 44px targets", async ({
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
   }
   await page
-    .locator('[data-cell-card="true"]')
-    .first()
+    .locator('[data-card-id="text-input"]')
     .getByText("Text input", { exact: true })
     .tap();
   const bar = page.getByRole("toolbar", { name: "Selection actions" });
@@ -96,12 +95,38 @@ test("a swipe on the sheet's handle snaps it, a swipe on the canvas pans", async
   await expect(sheet).toHaveAttribute("data-spike-snap", "0.5");
 
   const header = sheet.locator("[data-cell-canvas-chrome]");
+  // Wait for the opening transition before reading the handle's coordinates.
+  await header.tap({ trial: true });
   const box = await header.boundingBox();
   if (!box) throw new Error("No sheet header");
-  await page.mouse.move(box.x + box.width / 2, box.y + 10);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y - 300, { steps: 12 });
-  await page.mouse.up();
+  const x = box.x + box.width / 2;
+  const y = box.y + 10;
+  const client = await page
+    .context()
+    .newCDPSession(page)
+    .catch(() => null);
+  if (client) {
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let step = 1; step <= 12; step += 1) {
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x, y: y - 25 * step }],
+      });
+    }
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await client.detach();
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 300, { steps: 12 });
+    await page.mouse.up();
+  }
   await expect(sheet).toHaveAttribute("data-spike-snap", "1");
 
   await tabs.getByRole("button", { name: "Graphs" }).tap();

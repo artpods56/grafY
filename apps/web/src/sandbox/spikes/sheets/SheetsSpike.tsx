@@ -152,9 +152,13 @@ export function SheetsSpike() {
     setDiscovery(false);
     open();
   };
-  const trigger = useCanvasMenuTrigger((request) =>
-    openSheet(() => setMenu(request)),
-  );
+  const trigger = useCanvasMenuTrigger((request) => {
+    // Match Workbench. A long press targets the card before deriving commands.
+    if (request.target.kind === "node") {
+      setSelected(new Set([request.target.nodeId]));
+    }
+    openSheet(() => setMenu(request));
+  });
   const commands = buildCommands(spikeContext(selected.size), {
     "canvas.clearSelection": () => setSelected(new Set()),
   });

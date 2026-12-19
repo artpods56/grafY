@@ -30,6 +30,7 @@ test("restore an earlier version of a Project", async ({
   await openNewProject(handles);
   const first = await addStep(handles, "Text input");
   await first.getByRole("textbox").fill("first draft");
+  await first.getByRole("textbox").press("Tab");
   await expectDraftSaved(handles);
   await expectRoomCurrent(handles);
   const { workspaceId, projectId } = await currentProject(browser);
@@ -48,7 +49,10 @@ test("restore an earlier version of a Project", async ({
     );
   };
   const reopen = async (): Promise<void> => {
-    await screen.getByRole("link", { name: /^Open / }).click();
+    await screen
+      .getByRole("list", { name: "Projects" })
+      .getByRole("link", { name: /^Untitled project\b/ })
+      .click();
     await expect(browser).toHaveURL(new RegExp(`/projects/${projectId}`));
     await expectRoomCurrent(handles);
   };

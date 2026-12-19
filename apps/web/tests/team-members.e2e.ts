@@ -45,7 +45,7 @@ test("invite, accept, promote and remove a member of a Team", async ({
   await screen.getByRole("textbox", { name: "Team name" }).fill(teamName);
   // The toggle and the form's submit button share a name; the form's is last.
   await screen.getByRole("button", { name: "Create team" }).last().click();
-  await screen.getByRole("button", { name: `Open ${teamName}` }).click();
+  // Creation navigates directly to the new team’s Projects page.
   await expect(
     screen.getByRole("button", { name: `Workspace: ${teamName}` }),
   ).toBeVisible();
