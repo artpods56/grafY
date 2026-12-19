@@ -21,7 +21,7 @@ from grafy_api.artifacts.images import ImageRead
 from grafy_api.auth.abuse import BrowserAbuseKeys
 from grafy_api.auth.http import OIDC_TRANSACTION_COOKIE, clear_transaction_cookie
 from grafy_api.credentials import CredentialVerificationFailedError
-from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.runs.ports import RunRejectedError
 from grafy_api.uploads import UploadTooLargeError
 from grafy_api.v1.routes.artifacts.images import image_response

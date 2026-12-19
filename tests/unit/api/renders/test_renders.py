@@ -87,7 +87,7 @@ from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
 from grafy_api.adapters.tiler import HttpTiler
 from grafy_api.adapters.wms import WmsTileClient
-from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.realtime.view_sessions import (
     SessionMissing,
     ViewInspection,

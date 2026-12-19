@@ -1,8 +1,11 @@
+"""Global HTTP error transport and request logging."""
+
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import TypeVar
 from uuid import UUID, uuid4
-from dataclasses import asdict, dataclass
 
 import structlog
 from fastapi import FastAPI, HTTPException, Request
@@ -12,31 +15,13 @@ from fastapi.utils import is_body_allowed_for_status_code
 from starlette.routing import BaseRoute
 
 from grafy_api.app_state import get_identity
-from grafy_api.agents.conversations import AgentConversationForkRangeError
-from grafy_api.agents.keys import (
-    AgentKeyConfigurationError,
-    AgentKeyDeclarationError,
-    AgentKeyValueError,
+from grafy_api.shared.failures import (
+    HTTP_CAPACITY_SPEC,
+    REQUEST_VALIDATION_SPEC,
+    failure_from_exception,
+    failure_payload,
+    failure_status,
 )
-from grafy_api.ports.agent_model import AgentModelConfigurationError
-from grafy_api.agents.turns import (
-    AgentTurnConflictError,
-    AgentTurnRequestError,
-    AgentTurnStoppingError,
-)
-from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
-from grafy_api.credentials import (
-    CredentialChangedError,
-    CredentialRateLimitError,
-    CredentialValueError,
-    CredentialVerificationFailedError,
-)
-from grafy_api.node_secrets import NodeSecretDeclarationError
-from grafy_core.ports.node_secrets import NodeSecretUnavailableError
-from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
-from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
-from grafy_api.uploads import UploadTooLargeError
-from grafy_api.auth import AuthService
 from grafy_core.domain.errors import (
     CapabilityDeniedError,
     Failure,
@@ -47,32 +32,11 @@ from grafy_core.domain.errors import (
     NotFoundError,
     UserDisabledError,
 )
-from grafy_core.ports.agent_turns import AgentTurnBusyError
 
+# Keep the established logger name so moving the module does not change log routing.
+logger = structlog.get_logger("grafy_api.http_errors")
 
-logger = structlog.get_logger(__name__)
-
-_REQUEST_VALIDATION_SPEC = FailureSpec(
-    code="request.validation_failed",
-    kind=FailureKind.VALIDATION,
-    public_message="Request validation failed",
-)
-_HTTP_CAPACITY_SPEC = FailureSpec(
-    code="http.capacity_exceeded",
-    kind=FailureKind.CAPACITY,
-    public_message="Request capacity exceeded",
-)
-
-_FAILURE_STATUS = {
-    FailureKind.VALIDATION: 422,
-    FailureKind.UNAUTHENTICATED: 401,
-    FailureKind.FORBIDDEN: 403,
-    FailureKind.NOT_FOUND: 404,
-    FailureKind.CONFLICT: 409,
-    FailureKind.CAPACITY: 429,
-    FailureKind.UNAVAILABLE: 503,
-    FailureKind.INTERNAL: 500,
-}
+ErrorT = TypeVar("ErrorT", bound=Exception)
 
 
 def _http_failure(
@@ -81,10 +45,7 @@ def _http_failure(
     spec: FailureSpec,
     operation: str = "http.request.handle",
 ) -> Failure:
-    message = spec.public_message
-    if isinstance(exception, GrafyCoreError) and exception.public_message is not None:
-        message = exception.public_message
-    failure = Failure(error_id=uuid4(), code=spec.code, kind=spec.kind, message=message)
+    failure = failure_from_exception(exception, spec=spec)
     log = logger.bind(
         error_id=str(failure.error_id), code=spec.code, operation=operation
     )
@@ -94,18 +55,14 @@ def _http_failure(
             exc_info=(type(exception), exception, exception.__traceback__),
         )
     else:
-        log.info("http_request_rejected", detail=message)
+        log.info("http_request_rejected", detail=failure.message)
     return failure
 
 
 def _failure_response(failure: Failure, *, status_code: int) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
-        content={
-            "detail": failure.message,
-            "code": failure.code,
-            "error_id": str(failure.error_id),
-        },
+        content=failure_payload(failure),
     )
 
 
@@ -116,108 +73,112 @@ class WorkspaceFailureRoute:
     resource_path_param: str | None = None
 
 
-_WORKSPACE_FAILURE_ROUTES: dict[str, WorkspaceFailureRoute] = {
-    "list_workspaces": WorkspaceFailureRoute(
-        operation="workspace.list",
-        resource_type="workspace",
-    ),
-    "create_workspace": WorkspaceFailureRoute(
-        operation="workspace.create",
-        resource_type="workspace",
-    ),
-    "list_members": WorkspaceFailureRoute(
-        operation="workspace.membership.list",
-        resource_type="workspace_membership",
-    ),
-    "resolve_invitation_candidate": WorkspaceFailureRoute(
-        operation="workspace.invitation.candidate.resolve",
-        resource_type="user",
-    ),
-    "create_workspace_invitation": WorkspaceFailureRoute(
-        operation="workspace.invitation.create",
-        resource_type="workspace_invitation",
-    ),
-    "list_workspace_invitations": WorkspaceFailureRoute(
-        operation="workspace.invitation.list",
-        resource_type="workspace_invitation",
-    ),
-    "cancel_workspace_invitation": WorkspaceFailureRoute(
-        operation="workspace.invitation.cancel",
-        resource_type="workspace_invitation",
-        resource_path_param="invitation_id",
-    ),
-    "change_member_role": WorkspaceFailureRoute(
-        operation="workspace.membership.role_change",
-        resource_type="user",
-        resource_path_param="user_id",
-    ),
-    "remove_member": WorkspaceFailureRoute(
-        operation="workspace.membership.remove",
-        resource_type="user",
-        resource_path_param="user_id",
-    ),
-    "list_personal_access_tokens": WorkspaceFailureRoute(
-        operation="credential.pat.list",
-        resource_type="personal_access_token",
-    ),
-    "create_personal_access_token": WorkspaceFailureRoute(
-        operation="credential.pat.create",
-        resource_type="personal_access_token",
-    ),
-    "revoke_personal_access_token": WorkspaceFailureRoute(
-        operation="credential.pat.revoke",
-        resource_type="personal_access_token",
-        resource_path_param="token_id",
-    ),
-    "list_project_folders": WorkspaceFailureRoute(
-        operation="project.folder.list",
-        resource_type="project_folder",
-    ),
-    "create_project_folder": WorkspaceFailureRoute(
-        operation="project.folder.create",
-        resource_type="project_folder",
-    ),
-    "rename_project_folder": WorkspaceFailureRoute(
-        operation="project.folder.rename",
-        resource_type="project_folder",
-        resource_path_param="folder_id",
-    ),
-    "delete_project_folder": WorkspaceFailureRoute(
-        operation="project.folder.delete",
-        resource_type="project_folder",
-        resource_path_param="folder_id",
-    ),
-    "assign_project_folder": WorkspaceFailureRoute(
-        operation="project.folder.assign",
-        resource_type="saved_project",
-        resource_path_param="project_id",
-    ),
-    "archive_project": WorkspaceFailureRoute(
-        operation="project.archive",
-        resource_type="saved_project",
-        resource_path_param="project_id",
-    ),
-    "restore_project": WorkspaceFailureRoute(
-        operation="project.restore",
-        resource_type="saved_project",
-        resource_path_param="project_id",
-    ),
-    "star_project": WorkspaceFailureRoute(
-        operation="project.star",
-        resource_type="saved_project",
-        resource_path_param="project_id",
-    ),
-    "unstar_project": WorkspaceFailureRoute(
-        operation="project.unstar",
-        resource_type="saved_project",
-        resource_path_param="project_id",
-    ),
-    "record_project_open": WorkspaceFailureRoute(
-        operation="project.open.record",
-        resource_type="saved_project",
-        resource_path_param="project_id",
-    ),
-}
+# This fixed lookup table is immutable; feature exception handlers are registered
+# directly rather than collected in a mutable global registry.
+_WORKSPACE_FAILURE_ROUTES: Mapping[str, WorkspaceFailureRoute] = MappingProxyType(
+    {
+        "list_workspaces": WorkspaceFailureRoute(
+            operation="workspace.list",
+            resource_type="workspace",
+        ),
+        "create_workspace": WorkspaceFailureRoute(
+            operation="workspace.create",
+            resource_type="workspace",
+        ),
+        "list_members": WorkspaceFailureRoute(
+            operation="workspace.membership.list",
+            resource_type="workspace_membership",
+        ),
+        "resolve_invitation_candidate": WorkspaceFailureRoute(
+            operation="workspace.invitation.candidate.resolve",
+            resource_type="user",
+        ),
+        "create_workspace_invitation": WorkspaceFailureRoute(
+            operation="workspace.invitation.create",
+            resource_type="workspace_invitation",
+        ),
+        "list_workspace_invitations": WorkspaceFailureRoute(
+            operation="workspace.invitation.list",
+            resource_type="workspace_invitation",
+        ),
+        "cancel_workspace_invitation": WorkspaceFailureRoute(
+            operation="workspace.invitation.cancel",
+            resource_type="workspace_invitation",
+            resource_path_param="invitation_id",
+        ),
+        "change_member_role": WorkspaceFailureRoute(
+            operation="workspace.membership.role_change",
+            resource_type="user",
+            resource_path_param="user_id",
+        ),
+        "remove_member": WorkspaceFailureRoute(
+            operation="workspace.membership.remove",
+            resource_type="user",
+            resource_path_param="user_id",
+        ),
+        "list_personal_access_tokens": WorkspaceFailureRoute(
+            operation="credential.pat.list",
+            resource_type="personal_access_token",
+        ),
+        "create_personal_access_token": WorkspaceFailureRoute(
+            operation="credential.pat.create",
+            resource_type="personal_access_token",
+        ),
+        "revoke_personal_access_token": WorkspaceFailureRoute(
+            operation="credential.pat.revoke",
+            resource_type="personal_access_token",
+            resource_path_param="token_id",
+        ),
+        "list_project_folders": WorkspaceFailureRoute(
+            operation="project.folder.list",
+            resource_type="project_folder",
+        ),
+        "create_project_folder": WorkspaceFailureRoute(
+            operation="project.folder.create",
+            resource_type="project_folder",
+        ),
+        "rename_project_folder": WorkspaceFailureRoute(
+            operation="project.folder.rename",
+            resource_type="project_folder",
+            resource_path_param="folder_id",
+        ),
+        "delete_project_folder": WorkspaceFailureRoute(
+            operation="project.folder.delete",
+            resource_type="project_folder",
+            resource_path_param="folder_id",
+        ),
+        "assign_project_folder": WorkspaceFailureRoute(
+            operation="project.folder.assign",
+            resource_type="saved_project",
+            resource_path_param="project_id",
+        ),
+        "archive_project": WorkspaceFailureRoute(
+            operation="project.archive",
+            resource_type="saved_project",
+            resource_path_param="project_id",
+        ),
+        "restore_project": WorkspaceFailureRoute(
+            operation="project.restore",
+            resource_type="saved_project",
+            resource_path_param="project_id",
+        ),
+        "star_project": WorkspaceFailureRoute(
+            operation="project.star",
+            resource_type="saved_project",
+            resource_path_param="project_id",
+        ),
+        "unstar_project": WorkspaceFailureRoute(
+            operation="project.unstar",
+            resource_type="saved_project",
+            resource_path_param="project_id",
+        ),
+        "record_project_open": WorkspaceFailureRoute(
+            operation="project.open.record",
+            resource_type="saved_project",
+            resource_path_param="project_id",
+        ),
+    }
+)
 
 
 def workspace_failure_metadata(
@@ -300,13 +261,13 @@ async def _request_validation_error_handler(
     is_oidc_login = request.url.path.endswith("/auth/oidc/login")
 
     if is_oidc_login:
-        login_auth: AuthService = get_identity(request.app).auth_service
+        login_auth = get_identity(request.app).auth_service
         abuse_keys = login_auth.browser_abuse_keys(request)
         allowed = await login_auth.abuse.allow_login_start(
             abuse_keys.browser_key,
             abuse_keys.network_key,
         )
-        spec = _REQUEST_VALIDATION_SPEC if allowed else _HTTP_CAPACITY_SPEC
+        spec = REQUEST_VALIDATION_SPEC if allowed else HTTP_CAPACITY_SPEC
         failure = _http_failure(
             exception,
             operation="http.request.validate" if allowed else "http.request.limit",
@@ -327,9 +288,9 @@ async def _request_validation_error_handler(
         )
 
     if is_oidc_callback:
-        auth: AuthService = get_identity(request.app).auth_service
+        auth = get_identity(request.app).auth_service
         allowed = await auth.cleanup_malformed_callback(request)
-        spec = _REQUEST_VALIDATION_SPEC if allowed else _HTTP_CAPACITY_SPEC
+        spec = REQUEST_VALIDATION_SPEC if allowed else HTTP_CAPACITY_SPEC
         failure = _http_failure(
             exception,
             operation="http.request.validate" if allowed else "http.request.limit",
@@ -355,7 +316,7 @@ async def _request_validation_error_handler(
     failure = _http_failure(
         exception,
         operation="http.request.validate",
-        spec=_REQUEST_VALIDATION_SPEC,
+        spec=REQUEST_VALIDATION_SPEC,
     )
     await _audit_workspace_failure(request, "validation_failed")
 
@@ -400,7 +361,7 @@ async def _grafy_core_error_handler(
 
     return _failure_response(
         failure,
-        status_code=_FAILURE_STATUS[spec.kind],
+        status_code=failure_status(spec.kind),
     )
 
 
@@ -444,91 +405,28 @@ async def _http_error_handler(request: Request, exception: Exception) -> Respons
     )
 
 
-@dataclass(frozen=True)
-class _HttpMapping:
-    status_code: int
-    detail: Callable[[Any], object] = str
-    headers: Mapping[str, str] | None = None
+def register_http_error_handler(
+    app: FastAPI,
+    error_type: type[ErrorT],
+    *,
+    status_code: int,
+    detail: Callable[[ErrorT], object] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> None:
+    """Register one exception type with a detail renderer typed to that type."""
 
+    async def handle(request: Request, exception: Exception) -> Response:
+        if not isinstance(exception, error_type):
+            raise exception
+        return await _render_http_error(
+            request,
+            exception,
+            status_code=status_code,
+            detail=str(exception) if detail is None else detail(exception),
+            headers=headers,
+        )
 
-def _agent_conflict(detail: str, *, code: str, **extra: object) -> dict[str, object]:
-    """A refused Agent write, with the machine-readable half the client branches on.
-
-    The message is for a person and gets reworded; the code is stable, and the ids say which
-    turn the refusal was about so a retried send or a pressed twice does not have to guess.
-    """
-
-    return {"code": code, "message": detail, **extra}
-
-
-_HTTP_MAPPINGS: dict[type[Exception], _HttpMapping] = {
-    UploadTooLargeError: _HttpMapping(413),
-    ArtifactContentUnavailableError: _HttpMapping(500),
-    NodeSecretDeclarationError: _HttpMapping(404),
-    NodeSecretUnavailableError: _HttpMapping(422),
-    CredentialKeyConfigurationError: _HttpMapping(503),
-    CredentialChangedError: _HttpMapping(409),
-    CredentialRateLimitError: _HttpMapping(429),
-    CredentialValueError: _HttpMapping(422),
-    CredentialVerificationFailedError: _HttpMapping(
-        422,
-        lambda error: {
-            "verification": asdict(error.result),
-            "can_save_unverified": error.can_save_unverified,
-        },
-    ),
-    RunRejectedError: _HttpMapping(422),
-    RunNotFoundError: _HttpMapping(404),
-    # An Agent send that was not admitted. The distinction each one carries is the client's:
-    # a busy conversation means wait for the turn it names, a conflict means the caller's own
-    # id was reused for different text, and an unprocessable send will fail again if repeated.
-    AgentTurnBusyError: _HttpMapping(
-        409,
-        lambda error: _agent_conflict(
-            str(error),
-            code="agent_conversation_busy",
-            turn_id=(
-                None if error.running_turn_id is None else str(error.running_turn_id)
-            ),
-        ),
-    ),
-    AgentTurnConflictError: _HttpMapping(
-        409,
-        lambda error: _agent_conflict(
-            str(error), code="agent_turn_id_reused", turn_id=str(error.turn_id)
-        ),
-    ),
-    AgentTurnRequestError: _HttpMapping(
-        422,
-        lambda error: _agent_conflict(str(error), code="agent_turn_rejected"),
-    ),
-    AgentConversationForkRangeError: _HttpMapping(
-        422,
-        lambda error: _agent_conflict(str(error), code="agent_fork_sequence_unknown"),
-    ),
-    # Nothing can be dialed as configured, which is an operator's answer rather than the
-    # caller's: the same shape a node secret with no deployment key gives.
-    AgentModelConfigurationError: _HttpMapping(503),
-    AgentKeyConfigurationError: _HttpMapping(503),
-    AgentTurnStoppingError: _HttpMapping(503),
-    AgentKeyValueError: _HttpMapping(422),
-    AgentKeyDeclarationError: _HttpMapping(404),
-}
-
-
-async def _mapped_error_handler(request: Request, exception: Exception) -> Response:
-    mapping = next(
-        _HTTP_MAPPINGS[error_type]
-        for error_type in type(exception).__mro__
-        if error_type in _HTTP_MAPPINGS
-    )
-    return await _render_http_error(
-        request,
-        exception,
-        status_code=mapping.status_code,
-        detail=mapping.detail(exception),
-        headers=mapping.headers,
-    )
+    app.add_exception_handler(error_type, handle)
 
 
 def _route_template(request: Request) -> str:
@@ -562,16 +460,23 @@ async def _request_logging_middleware(
         return response
 
 
-def register_http_error_handlers(app: FastAPI) -> None:
+def register_global_http_error_handlers(app: FastAPI) -> None:
+    """Register handlers that do not belong to a feature implementation."""
     app.add_exception_handler(
         RequestValidationError,
         _request_validation_error_handler,
     )
     app.add_exception_handler(HTTPException, _http_error_handler)
     app.add_exception_handler(GrafyCoreError, _grafy_core_error_handler)
-    for error_type in _HTTP_MAPPINGS:
-        app.add_exception_handler(error_type, _mapped_error_handler)
+
+
+def register_request_logging_middleware(app: FastAPI) -> None:
+    """Install the request-id and completion-log middleware last."""
     app.middleware("http")(_request_logging_middleware)
 
 
-__all__ = ["register_http_error_handlers"]
+__all__ = [
+    "register_global_http_error_handlers",
+    "register_http_error_handler",
+    "register_request_logging_middleware",
+]

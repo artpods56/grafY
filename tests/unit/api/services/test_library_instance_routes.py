@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 from grafy_api.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.artifacts.content import ArtifactContentService
-from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.library.models import LibraryItemResponse
 from grafy_api.library.service import LibraryService
 from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
@@ -106,7 +106,10 @@ async def setup(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
         await uow.artifacts.add(artifact)
         await uow.collaboration.add_head(head)
         await uow.results.put_result_if_absent(
-            WORKSPACE, FINGERPRINT, {"value": artifact.ref()}, created_at=datetime.now(UTC)
+            WORKSPACE,
+            FINGERPRINT,
+            {"value": artifact.ref()},
+            created_at=datetime.now(UTC),
         )
         await uow.commit()
     storage = LocalFileObjectStore(tmp_path)

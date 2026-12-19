@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.v1.routes.auth.dependencies import (
     identity_service,
     identity_uow_factory,

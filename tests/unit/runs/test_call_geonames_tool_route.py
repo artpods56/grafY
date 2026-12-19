@@ -29,7 +29,7 @@ from fastapi import FastAPI
 
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
-from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import ProjectDocumentSource
 from grafy_api.runs.service import RunService

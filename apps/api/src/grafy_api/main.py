@@ -9,7 +9,7 @@ from grafy_api.app_state import get_identity
 from grafy_api.bootstrap.lifespan import create_lifespan
 from grafy_api.bootstrap.routers import register_routes
 from grafy_api.shared.logging_setup import configure_logging
-from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.mcp import McpEndpoint, build_mcp_server
 from grafy_api.bootstrap.application import build_app_identity
 from grafy_api.bootstrap.families import build_application_registry

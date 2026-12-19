@@ -469,6 +469,12 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
             source, "grafy_api.v1", "grafy_api.main", "grafy_api.bootstrap.routers"
         ) or _transport(source):
             continue
+        if (
+            source == "grafy_api.bootstrap.errors"
+            and _feature(target)
+            and target.endswith(".http_errors")
+        ):
+            continue
         if _under(target, "grafy_api.v1.routes") or _transport(target):
             offenders.append((source, target))
         if _under(
@@ -477,7 +483,6 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
             source,
             "grafy_api.health",
             "grafy_api.bootstrap.application",
-            "grafy_api.http_errors",
             "grafy_api.shared",
             "grafy_api.bootstrap",
             "grafy_api.mcp",
