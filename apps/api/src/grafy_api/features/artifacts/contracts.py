@@ -1,6 +1,7 @@
 """Artifact authoring policy, summaries and interaction contracts."""
 
 import re
+from dataclasses import dataclass
 from typing import Annotated, Literal, Self, cast
 from uuid import UUID
 
@@ -143,3 +144,11 @@ class ArtifactValueFilter(BaseModel):
         if self.op in {"lt", "lte", "gt", "gte"} and isinstance(self.value, bool):
             raise ValueError("Ordering needs a number or a string")
         return self
+
+
+@dataclass(frozen=True, slots=True)
+class ReleasedObject:
+    """Stored bytes no artifact in the Workspace points at once the delete commits."""
+
+    bucket: str
+    object_key: str

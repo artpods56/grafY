@@ -1,19 +1,12 @@
 """Artifact writes that join a unit of work the caller owns."""
 
-from dataclasses import dataclass
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.errors import NotFoundError, ObjectAlreadyExistsError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 
-
-@dataclass(frozen=True, slots=True)
-class ReleasedObject:
-    """Stored bytes no artifact in the Workspace points at once the delete commits."""
-
-    bucket: str
-    object_key: str
+from grafy_api.features.artifacts.contracts import ReleasedObject
 
 
 class ArtifactMutations:
@@ -100,4 +93,4 @@ class ArtifactMutations:
         return released
 
 
-__all__ = ["ArtifactMutations", "ReleasedObject"]
+__all__ = ["ArtifactMutations"]

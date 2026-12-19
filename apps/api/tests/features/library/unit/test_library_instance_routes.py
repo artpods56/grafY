@@ -10,11 +10,12 @@ from fastapi import FastAPI
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.features.artifacts.content import ArtifactContentService
 from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.library.models import LibraryItemResponse
-from grafy_api.library.service import LibraryService
+from grafy_api.features.library.contracts import LibraryItemResponse
+from grafy_api.features.library.service import LibraryService
+from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
-from grafy_api.v1.routes.library.dependencies import library_service
-from grafy_api.v1.routes.library.views import router
+from grafy_api.features.library.dependencies import library_service
+from grafy_api.features.library.router import router
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactRefSequence
 from grafy_core.domain.collaboration import ProjectHead
@@ -114,7 +115,12 @@ async def setup(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
         await uow.commit()
     storage = LocalFileObjectStore(tmp_path)
     specs = {(TEXT_VALUE.key.id, TEXT_VALUE.key.schema_version): TEXT_VALUE}
-    service = LibraryService(uow, ArtifactContentService(uow, storage, specs), specs)
+    service = LibraryService(
+        uow,
+        ArtifactContentService(uow, storage, specs),
+        specs,
+        artifact_removal=ArtifactMutations(),
+    )
     identity = Identity()
     app = FastAPI()
     app.include_router(router, prefix="/v1")

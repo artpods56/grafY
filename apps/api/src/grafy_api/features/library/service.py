@@ -1,17 +1,9 @@
-from datetime import UTC, datetime
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from uuid import UUID
 
-from grafy_core.artifacts import (
-    ArtifactRef,
-    ArtifactRefSequence,
-    ArtifactTypeSpec,
-    LibraryProvenance,
-)
-from grafy_core.domain.errors import LibraryArtifactInUseError, NotFoundError
-from grafy_core.kernel.expansion import expand_graph
-from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.project import ProjectDocumentError
+from grafy_core.artifacts import ArtifactTypeSpec, LibraryProvenance
+from grafy_core.domain.errors import NotFoundError
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 
@@ -19,10 +11,19 @@ from grafy_api.features.artifacts.contracts import (
     ArtifactExportFormatResponse,
     ArtifactSummaryResponse,
 )
-from grafy_api.features.artifacts.content import ArtifactContentService
-from grafy_api.shared.failures import WorkbenchOperationError
-from grafy_api.library.items import LibraryItem
-from grafy_api.library.models import LibraryItemResponse, LibraryProvenanceResponse
+from grafy_api.features.library.contracts import (
+    ArtifactContent,
+    ArtifactRemoval,
+    LibraryItemResponse,
+    LibraryProvenanceResponse,
+)
+from grafy_api.features.library.delete_artifact import (
+    delete_artifact as delete_artifact_workflow,
+)
+from grafy_api.features.library.items import LibraryItem
+from grafy_api.features.library.save_from_instance import (
+    save_from_instance as save_from_instance_workflow,
+)
 
 
 class LibraryService:
@@ -31,14 +32,17 @@ class LibraryService:
     def __init__(
         self,
         uow: LibraryUnitOfWorkPort,
-        artifacts: ArtifactContentService,
+        artifacts: ArtifactContent,
         artifact_types: Mapping[tuple[str, int], ArtifactTypeSpec],
         storage: FileStoragePort | None = None,
+        *,
+        artifact_removal: ArtifactRemoval,
     ) -> None:
         self._uow = uow
         self._artifacts = artifacts
         self._artifact_types = artifact_types
         self._storage = storage
+        self._artifact_removal = artifact_removal
 
     async def list_items(self, workspace_id: UUID) -> list[LibraryItemResponse]:
         async with self._uow as uow:
@@ -72,62 +76,20 @@ class LibraryService:
         map_index: int | None = None,
         item_index: int | None = None,
     ) -> LibraryItemResponse:
-        key = InstanceKey(str(project_id), graph_id, call_path, node_id, map_index)
-        async with self._uow as uow:
-            head = await uow.collaboration.get_head(workspace_id, project_id)
-            if head is None:
-                raise NotFoundError("Project", str(project_id))
-            try:
-                graph = head.document.get_graph(graph_id)
-            except ProjectDocumentError as exc:
-                raise NotFoundError("Graph", graph_id) from exc
-            instance = None
-            for root in head.document.graphs:
-                expanded = expand_graph(
-                    head.document, root.id, project_id=str(project_id)
-                )
-                instance = expanded.instances.get(key)
-                if instance is not None:
-                    break
-            if instance is None:
-                raise NotFoundError("Node instance", node_id)
-            result = await uow.results.get_result(workspace_id, result_fingerprint)
-            if result is None:
-                raise NotFoundError("Node result", result_fingerprint)
-            output = result.outputs.get(output_port)
-            if isinstance(output, ArtifactRefSequence):
-                if item_index is None or item_index >= len(output.item_refs):
-                    raise WorkbenchOperationError(
-                        "Select an existing sequence item to save"
-                    )
-                selected = output.item_refs[item_index]
-            elif isinstance(output, ArtifactRef):
-                if item_index is not None:
-                    raise WorkbenchOperationError(
-                        "A scalar output has no sequence item"
-                    )
-                selected = output
-            else:
-                raise WorkbenchOperationError(f"Result has no output {output_port!r}")
-            artifact = await uow.artifacts.get(workspace_id, selected.artifact_id)
-            if artifact is None or artifact.ref() != selected:
-                raise NotFoundError("Result artifact", str(selected.artifact_id))
-            provenance = LibraryProvenance.from_instance(
-                saved_at=datetime.now(UTC),
-                project_id=project_id,
-                project_title=head.name,
-                graph_id=graph_id,
-                graph_title=graph.name,
-                node_id=node_id,
-                node_title=instance.node.operator_id,
-                call_path=call_path,
-                map_index=map_index,
-                result_fingerprint=result.fingerprint,
-                output_port=output_port,
-                item_index=item_index,
-                name=name,
-            )
-        return await self._record(workspace_id, selected.artifact_id, provenance)
+        return await save_from_instance_workflow(
+            self._uow,
+            record=self._record,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            result_fingerprint=result_fingerprint,
+            output_port=output_port,
+            name=name,
+            call_path=call_path,
+            map_index=map_index,
+            item_index=item_index,
+        )
 
     async def save_uploaded(
         self, *, workspace_id: UUID, artifact_id: UUID, original_filename: str
@@ -188,41 +150,13 @@ class LibraryService:
             )
 
     async def delete_artifact(self, *, workspace_id: UUID, artifact_id: UUID) -> None:
-        async with self._uow as uow:
-            artifact = await uow.artifacts.get(workspace_id, artifact_id)
-            if artifact is None or artifact.library_provenance is None:
-                raise NotFoundError("Library artifact", str(artifact_id))
-            titles = await uow.projects.titles_referencing_artifact(
-                workspace_id, artifact_id
-            )
-            retained = await uow.results.artifact_is_referenced(
-                workspace_id, artifact_id
-            )
-            if titles or retained:
-                raise LibraryArtifactInUseError(
-                    artifact_id=artifact_id,
-                    project_ids=list(titles),
-                    project_titles=list(titles.values()),
-                    retained_result=retained,
-                )
-            shared = await uow.artifacts.count_artifacts_sharing_object(
-                workspace_id,
-                bucket=artifact.bucket or "",
-                object_key=artifact.object_key or "",
-                except_artifact_id=artifact_id,
-            )
-            await uow.library_folders.place(workspace_id, [artifact_id], None)
-            await uow.artifacts.remove(workspace_id, artifact)
-            await uow.commit()
-        if shared == 0 and (
-            self._storage is not None
-            and artifact.bucket is not None
-            and artifact.object_key is not None
-        ):
-            try:
-                await self._storage.delete(artifact.bucket, artifact.object_key)
-            except FileNotFoundError:
-                pass
+        await delete_artifact_workflow(
+            self._uow,
+            workspace_id=workspace_id,
+            artifact_id=artifact_id,
+            artifact_removal=self._artifact_removal,
+            storage=self._storage,
+        )
 
     def _present(
         self, item: LibraryItem, *, folder_id: UUID | None = None

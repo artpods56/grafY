@@ -20,7 +20,8 @@ import pytest
 
 from grafy_api.agents.tool_arguments import ContentAddressedArguments
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
-from grafy_api.features.artifacts.mutations import ArtifactMutations, ReleasedObject
+from grafy_api.features.artifacts.mutations import ArtifactMutations
+from grafy_api.features.artifacts.contracts import ReleasedObject
 from grafy_api.features.artifacts.geo.raster_masks import (
     RasterMaskCache,
     load_mask_layers,

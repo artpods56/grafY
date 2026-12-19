@@ -4,17 +4,17 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response, status
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.shared.failures import WorkbenchOperationError
-from grafy_api.shared.auth_dependencies import (
-    require_workspace_capability_dependency,
-)
-
-from .dependencies import LibraryDependency, LibraryFoldersDependency
-from grafy_api.library.models import (
-    CreateLibraryFolderRequest,
-    LibraryFolderListResponse,
+from grafy_api.features.library.contracts import (
     LibraryFolderResponse,
     LibraryItemResponse,
+)
+from grafy_api.features.library.dependencies import (
+    LibraryDependency,
+    LibraryFoldersDependency,
+)
+from grafy_api.features.library.schemas import (
+    CreateLibraryFolderRequest,
+    LibraryFolderListResponse,
     LibraryListResponse,
     MoveLibraryArtifactsRequest,
     MoveLibraryFolderRequest,
@@ -24,6 +24,10 @@ from grafy_api.library.models import (
     SaveInstanceArtifactRequest,
     SaveUploadedArtifactRequest,
 )
+from grafy_api.shared.auth_dependencies import (
+    require_workspace_capability_dependency,
+)
+from grafy_api.shared.failures import WorkbenchOperationError
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/library", tags=["library"])
 folders_router = APIRouter(

@@ -45,8 +45,8 @@ from grafy_api.features.artifacts.geo.raster_masks import RasterMaskCache
 from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
 from grafy_api.features.artifacts.tables.service import ArtifactTableService
 from grafy_api.adapters.wms import WmsTileClient
-from grafy_api.library.folders import LibraryFoldersService
-from grafy_api.library.service import LibraryService
+from grafy_api.features.library.folders import LibraryFoldersService
+from grafy_api.features.library.service import LibraryService
 from grafy_api.renders.service import HeadlessRenderService
 from grafy_api.reviews.service import ReviewService
 
@@ -234,6 +234,7 @@ def build_workbench_components(
     library = LibraryService(
         uow,
         artifact_content,
+        artifact_removal=ArtifactMutations(),
         artifact_types=artifact_types,
         storage=resolved_storage,
     )

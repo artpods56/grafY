@@ -15,8 +15,8 @@ from grafy_api.features.catalog.router import router as catalog_router
 from grafy_api.features.credentials.router import router as credentials_router
 from grafy_api.features.feedback.router import admin_router as feedback_admin_router
 from grafy_api.features.feedback.router import router as feedback_router
-from grafy_api.v1.routes.library.views import folders_router as library_folders_router
-from grafy_api.v1.routes.library.views import router as library_router
+from grafy_api.features.library.router import folders_router as library_folders_router
+from grafy_api.features.library.router import router as library_router
 from grafy_api.features.node_fields.router import router as node_fields_router
 from grafy_api.features.node_secrets.router import router as node_secrets_router
 from grafy_api.v1.routes.projects.renders import router as renders_router

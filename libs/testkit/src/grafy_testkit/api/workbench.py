@@ -11,7 +11,7 @@ from grafy_api.features.artifacts.dependencies import (
 )
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.features.catalog.dependencies import plugin_registry
-from grafy_api.v1.routes.library.dependencies import (
+from grafy_api.features.library.dependencies import (
     library_folders_service,
     library_service,
 )

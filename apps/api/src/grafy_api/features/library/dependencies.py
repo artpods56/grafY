@@ -2,10 +2,9 @@ from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
+from grafy_api.features.library.folders import LibraryFoldersService
+from grafy_api.features.library.service import LibraryService
 from grafy_api.shared.app_state import require_workbench
-
-from grafy_api.library.folders import LibraryFoldersService
-from grafy_api.library.service import LibraryService
 
 
 @runtime_checkable

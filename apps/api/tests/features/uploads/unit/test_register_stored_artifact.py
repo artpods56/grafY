@@ -17,7 +17,7 @@ from grafy_api.features.uploads.errors import (
     RegisterStoredArtifactError,
 )
 from grafy_api.features.uploads.register_stored import register_stored
-from grafy_api.library.service import LibraryService
+from grafy_api.features.library.service import LibraryService
 from grafy_api.register_stored_artifact import main
 from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import Workspace, WorkspaceKind
@@ -120,6 +120,7 @@ async def test_register_bigtiff_by_slug_appears_in_library_and_deletes_cleanly(
             uow_factory(),
             ArtifactContentService(uow_factory(), storage),
             ARTIFACT_TYPES,
+            artifact_removal=ArtifactMutations(),
             storage=storage,
         )
         items = await library.list_items(WORKSPACE_ID)
