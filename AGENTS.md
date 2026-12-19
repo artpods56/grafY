@@ -86,7 +86,7 @@ issues a scoped PAT after the `dev` user signs in once. See
 
 - Smallest proof first: `uv run pytest tests/unit/<area>/test_<thing>.py`, or
   `bun run --cwd apps/web --bun test <file>` for the web suite. Architecture
-  changes run `tests/unit/architecture/` locally; CI owns everything else.
+  changes run `tests/architecture/` locally; CI owns everything else.
 - **`apps/tiler` is a second uv project** (Python 3.13, own lock, excluded from
   the root workspace, which targets Python 3.14). Verify it with `just test-tiler`, `just lint-tiler`, and
   `just typecheck-tiler`, which run in `apps/tiler/.venv` the way the CI `tiler`
@@ -110,7 +110,7 @@ issues a scoped PAT after the `dev` user signs in once. See
 ## Taste
 
 - Boundaries are enforced by tests, not review comments:
-  `tests/unit/architecture/test_import_boundaries.py` fails when the
+  `tests/architecture/test_import_boundaries.py` fails when the
   application owners it lists (realtime, uploads, node secrets, ...) import
   route modules, or when execution and plugin hosting import HTTP, and
   `apps/web/src/architecture.test.ts` fails on module cycles or a feature

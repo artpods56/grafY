@@ -747,3 +747,36 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
     failures = _instance_publish_failures(caplog)
     assert len(failures) == 1, failures
     assert str(created.id) in failures[0]
+
+
+def test_http_command_publishes_once_even_when_rederivation_fails(
+    builtin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from fastapi import FastAPI
+
+    from grafy_api.app_state import get_resources
+
+    projects, created = _create(GrafyApi(builtin_client))
+    head = projects.get_head_ok(created.id)
+    payload = _batch_request(
+        [_rename("Recorded", head.name)], head.room_epoch, head.collaboration_sequence
+    )
+    assert isinstance(builtin_client.app, FastAPI)
+    resources = get_resources(builtin_client.app)
+    publish = AsyncMock(wraps=resources.project_room_hub.publish_accepted)
+    note = Mock(wraps=resources.auto_checkpointer.note_head_advanced)
+    rederive = AsyncMock(side_effect=RuntimeError("cannot refresh instances"))
+    monkeypatch.setattr(resources.project_room_hub, "publish_accepted", publish)
+    monkeypatch.setattr(resources.auto_checkpointer, "note_head_advanced", note)
+    monkeypatch.setattr(resources.runs, "project_changed", rederive)
+
+    accepted = projects.submit_commands_ok(created.id, payload)
+    assert projects.get_head_ok(created.id).name == "Recorded"
+    replay = projects.submit_commands_ok(created.id, payload)
+    assert replay.receipt.outcome == "idempotent_replay"
+    assert replay.head == accepted.head
+    publish.assert_awaited_once()
+    note.assert_called_once()
+    rederive.assert_awaited_once_with(workspace_id=WORKSPACE_ID, project_id=created.id)

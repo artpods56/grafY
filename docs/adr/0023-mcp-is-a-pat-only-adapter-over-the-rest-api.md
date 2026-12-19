@@ -41,7 +41,7 @@ through `grafy_client` over an ASGI transport, with the caller's bearer header. 
 that serves the call authorizes it again and does its post-commit work, so a tool can do
 exactly what the token could do over HTTP and nothing else. A missing capability is the
 route's `403`, relayed as a tool error. The Workspace comes from the token, never from a
-tool argument. `tests/unit/architecture/test_import_boundaries.py` forbids the adapter
+tool argument. `tests/architecture/test_import_boundaries.py` forbids the adapter
 from importing routes, services, runs, persistence or storage.
 
 **The tool set is what a person can do in the Workbench**, over the routes a PAT

@@ -12,6 +12,7 @@ COPY libs/client ./libs/client
 COPY libs/crypto ./libs/crypto
 COPY libs/core ./libs/core
 COPY libs/shared ./libs/shared
+COPY libs/testkit/pyproject.toml ./libs/testkit/
 COPY libs/persistence ./libs/persistence
 COPY libs/storage ./libs/storage
 COPY libs/workbench ./libs/workbench

@@ -19,6 +19,7 @@ members = [
     "grafy-plugin-table",
     "grafy-shared",
     "grafy-storage",
+    "grafy-testkit",
     "grafy-workbench",
     "grafy-workspace",
 ]
@@ -936,6 +937,11 @@ requires-dist = [
 ]
 
 [[package]]
+name = "grafy-testkit"
+version = "0.1.0"
+source = { editable = "libs/testkit" }
+
+[[package]]
 name = "grafy-workbench"
 version = "0.1.0"
 source = { editable = "libs/workbench" }
@@ -977,6 +983,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "asgi-lifespan" },
+    { name = "grafy-testkit" },
     { name = "httpx" },
     { name = "polyfactory" },
     { name = "prek" },
@@ -1012,6 +1019,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "asgi-lifespan", specifier = ">=2.1.0" },
+    { name = "grafy-testkit", editable = "libs/testkit" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "polyfactory", specifier = ">=3.3.0" },
     { name = "prek", specifier = "==0.5.4" },

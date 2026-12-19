@@ -21,7 +21,7 @@ import grafy_core.runtime.in_memory.uploads as uploads_module
 import grafy_core.runtime.in_memory.workspace_packs as workspace_packs_module
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "grafy_core.runtime.in_memory"
 PACKAGE_ROOT = REPO_ROOT / "libs/core/src/grafy_core/runtime/in_memory"
 MONOLITH = REPO_ROOT / "libs/core/src/grafy_core/runtime/in_memory.py"

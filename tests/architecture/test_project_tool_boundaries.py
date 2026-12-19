@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-AGENTS_ROOT = Path(__file__).resolve().parents[3] / "apps/api/src/grafy_api/agents"
+AGENTS_ROOT = Path(__file__).resolve().parents[2] / "apps/api/src/grafy_api/agents"
 DEPENDENCIES: dict[str, set[str]] = {
     "project_tools": {
         "project_context",

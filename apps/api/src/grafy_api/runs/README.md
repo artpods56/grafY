@@ -94,6 +94,6 @@ arguments must belong to that Workspace.
 
 ## Verify a change here
 
-Run `tests/unit/runs`, `tests/unit/kernel` and `tests/unit/architecture`. Concurrency
+Run `tests/unit/runs`, `tests/unit/kernel` and `tests/architecture`. Concurrency
 tests wait on `asyncio.Event`, never on sleeps. Persistence behaviour needs
 `GRAFY_TEST_POSTGRES_URL` for the relational path.
