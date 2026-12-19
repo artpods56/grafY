@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from tests.integration.mcp.support import stage_for
+from grafy_testkit.api.mcp import stage_for
 
 
 def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> None:

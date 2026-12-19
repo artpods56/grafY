@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from starlette.routing import Route
 
+from grafy_api.adapters.mcp import MCP_PATH, McpEndpoint, build_mcp_server
 from grafy_api.features.admin.router import router as admin_router
 from grafy_api.features.artifacts.images.router import router as images_router
 from grafy_api.features.artifacts.pdfs.router import router as pdfs_router
@@ -27,9 +28,12 @@ from grafy_api.features.uploads.router import router as uploads_router
 from grafy_api.features.view_sessions.router import router as view_sessions_router
 from grafy_api.features.workspaces.router import me_router
 from grafy_api.features.workspaces.router import router as workspaces_router
-from grafy_api.mcp import MCP_PATH, McpEndpoint
 from grafy_api.v1.routes.agents.views import router as agents_router
 from grafy_api.v1.routes.runs.views import router as runs_router
+
+
+def build_mcp_endpoint() -> McpEndpoint:
+    return McpEndpoint(build_mcp_server())
 
 
 def register_routes(application: FastAPI, mcp_endpoint: McpEndpoint) -> None:

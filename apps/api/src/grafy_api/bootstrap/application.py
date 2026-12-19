@@ -26,7 +26,7 @@ from grafy_core.provider_cache import ProviderCache
 from grafy_persistence.adapters.repositories.provider_operations import (
     SqlProviderOperationStore,
 )
-from grafy_persistence.database import Database
+from grafy_persistence.database import Database, create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AuthConfig, EgressConfig, ProviderCacheConfig
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
@@ -96,6 +96,10 @@ def acquire_api_owner_lease(workspace: Path, *, required: bool) -> ApiOwnerLease
 @dataclass(slots=True)
 class ConfiguredIdentity(AppIdentity):
     catalog_policy: CatalogPolicy
+
+
+def application_database(settings: Settings) -> Database:
+    return create_database(settings.app.resolved_database_url)
 
 
 class AuthFactory(Protocol):

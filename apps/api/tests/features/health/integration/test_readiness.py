@@ -3,14 +3,17 @@ from typing import cast
 
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-
-import grafy_api.main as main_module
+from grafy_api.bootstrap import application as application_module
 from grafy_api.shared.settings import Settings, get_settings
 from grafy_persistence.database import Database
-from grafy_testkit.api.app import client_with_overrides, create_db_url, db
-from grafy_testkit.api.app import with_setting_values
+from grafy_testkit.api.app import (
+    client_with_overrides,
+    create_db_url,
+    db,
+    with_setting_values,
+)
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 
 class _SwitchableReadinessEngine:
@@ -45,7 +48,7 @@ async def test_readiness_reports_database_failure_without_breaking_liveness(
         def build_database(_database_url: str) -> Database:
             return readiness_database
 
-        monkeypatch.setattr(main_module, "create_database", build_database)
+        monkeypatch.setattr(application_module, "create_database", build_database)
         app_settings = with_setting_values(
             settings, database_url=SecretStr(database_url)
         )

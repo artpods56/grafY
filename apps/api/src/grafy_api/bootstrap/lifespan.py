@@ -7,13 +7,13 @@ from grafy_core.plugins import PluginRegistry
 from grafy_persistence.database import Database
 from starlette.types import Lifespan
 
-from grafy_api.shared.app_state import AppIdentity
-from grafy_api.mcp import McpEndpoint
+from grafy_api.adapters.mcp import McpEndpoint
 from grafy_api.bootstrap.application import (
     acquire_api_owner_lease,
     build_app_resources,
     run_periodic_cleanup,
 )
+from grafy_api.shared.app_state import AppIdentity
 from grafy_api.shared.settings import Settings
 
 

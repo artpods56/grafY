@@ -3,15 +3,13 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from grafy_persistence.database import create_database
 
-from grafy_api.bootstrap.application import build_app_identity
+from grafy_api.bootstrap.application import application_database, build_app_identity
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.bootstrap.lifespan import create_lifespan
-from grafy_api.bootstrap.routers import register_routes
+from grafy_api.bootstrap.routers import build_mcp_endpoint, register_routes
 from grafy_api.features.auth.dependencies import AuthService
-from grafy_api.mcp import McpEndpoint, build_mcp_server
 from grafy_api.shared.app_state import get_identity
 from grafy_api.shared.logging_setup import configure_logging
 from grafy_api.shared.settings import Settings, get_settings
@@ -23,13 +21,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         level=resolved_settings.app.log_level,
         renderer=resolved_settings.app.log_renderer,
     )
-    database = create_database(resolved_settings.app.resolved_database_url)
+    database = application_database(resolved_settings)
     registry = build_application_registry()
     identity = build_app_identity(
         resolved_settings, database, auth_factory=AuthService, registry=registry
     )
     # Built after diagnostics so the SDK's logging setup finds handlers in place.
-    mcp_endpoint = McpEndpoint(build_mcp_server())
+    mcp_endpoint = build_mcp_endpoint()
     lifespan = create_lifespan(
         settings=resolved_settings,
         database=database,
