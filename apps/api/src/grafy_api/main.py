@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from grafy_persistence.database import create_database
 
-from grafy_api.app_state import get_identity
+from grafy_api.shared.app_state import get_identity
 from grafy_api.bootstrap.lifespan import create_lifespan
 from grafy_api.bootstrap.routers import register_routes
 from grafy_api.shared.logging_setup import configure_logging

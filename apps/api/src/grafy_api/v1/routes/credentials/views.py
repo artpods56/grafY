@@ -8,7 +8,7 @@ from grafy_core.domain.identity import (
     WorkspaceCapability,
 )
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources
 from grafy_api.realtime.publish import rederive_instances
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from asgi_lifespan import LifespanManager
-from grafy_api.app_state import get_resources
+from grafy_api.bootstrap.resources import get_resources
 from grafy_api.main import create_app
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.shared.settings import Settings

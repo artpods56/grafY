@@ -12,7 +12,7 @@ Graphs and a Graph many Agents, so a Workspace-scoped lookup proves only that th
 see *a* thread; the one this URL is about has to be the one at this Agent.
 """
 
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -28,23 +28,31 @@ from grafy_api.agents.conversations import AgentConversationService
 from grafy_api.agents.keys import AgentKeyService
 from grafy_api.agents.models import AgentModelResolver
 from grafy_api.agents.turns import AgentService
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources, require_resources
+
+
+@runtime_checkable
+class _Services(Protocol):
+    agent_conversations: AgentConversationService
+    agent_turns: AgentService
+    agent_keys: AgentKeyService
+    agent_models: AgentModelResolver
 
 
 def agent_conversation_service(request: Request) -> AgentConversationService:
-    return get_resources(request.app).agent_conversations
+    return require_resources(request.app, _Services).agent_conversations
 
 
 def agent_turn_service(request: Request) -> AgentService:
-    return get_resources(request.app).agent_turns
+    return require_resources(request.app, _Services).agent_turns
 
 
 def agent_key_service(request: Request) -> AgentKeyService:
-    return get_resources(request.app).agent_keys
+    return require_resources(request.app, _Services).agent_keys
 
 
 def agent_model_service(request: Request) -> AgentModelResolver:
-    return get_resources(request.app).agent_models
+    return require_resources(request.app, _Services).agent_models
 
 
 def agent_collaboration_service(request: Request) -> CollaborationService:

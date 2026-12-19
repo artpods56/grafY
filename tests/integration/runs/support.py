@@ -41,7 +41,8 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from starlette.testclient import WebSocketTestSession
 
-from grafy_api.app_state import AppResources, get_identity, get_resources
+from grafy_api.shared.app_state import get_identity
+from grafy_api.bootstrap.resources import AppResources, get_resources
 from grafy_api.realtime.run_events import ProjectRunEvents
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import (

@@ -1,13 +1,18 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import require_resources
 from grafy_api.feedback import FeedbackService
 
 
+@runtime_checkable
+class _Services(Protocol):
+    feedback: FeedbackService
+
+
 def feedback_service(request: Request) -> FeedbackService:
-    return get_resources(request.app).feedback
+    return require_resources(request.app, _Services).feedback
 
 
 FeedbackDependency = Annotated[FeedbackService, Depends(feedback_service)]

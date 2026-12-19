@@ -50,7 +50,7 @@ from grafy_core.domain.identity import (
     WorkspaceCapability,
 )
 
-from grafy_api.app_state import get_identity, get_resources
+from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.auth.http import require_browser_origin
 from grafy_api.project_contracts import ProjectHeadResponse
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer

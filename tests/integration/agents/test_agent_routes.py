@@ -46,7 +46,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from starlette.testclient import WebSocketTestSession
 
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.app_state import get_resources
+from grafy_api.bootstrap.resources import get_resources
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.agents.turns import AgentService
 from grafy_api.ports.agent_model import AgentTurnModel

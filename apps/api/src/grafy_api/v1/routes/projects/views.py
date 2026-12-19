@@ -57,7 +57,7 @@ from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 from grafy_core.application.output_checks import OutputCheckWrite
 from grafy_core.ports.output_checks import OutputPortRef
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources
 from grafy_api.member_names import member_display_names
 from grafy_api.project_contracts import (
     AssignProjectFolderRequest,
@@ -486,7 +486,7 @@ async def import_project(
         CollaborationIdempotencyMismatchError,
     ) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    registry = get_resources(http_request.app).workbench.plugin_registry
+    registry = get_resources(http_request.app).plugin_registry
     warnings = _collect_import_warnings(
         document=imported.head.document,
         sanitization=sanitization,

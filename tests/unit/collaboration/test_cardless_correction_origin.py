@@ -22,7 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from grafy_api.app_state import get_resources
+from grafy_api.bootstrap.resources import get_resources
 from grafy_api.project_contracts import (
     CreateProjectRequest,
     SubmitProjectCommandRequest,

@@ -27,7 +27,8 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import EgressConfig, ProviderCacheConfig
 
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.app_state import AppIdentity, AppResources
+from grafy_api.shared.app_state import AppIdentity
+from grafy_api.bootstrap.resources import AppResources
 from grafy_api.auth import AuthService
 from grafy_api.catalog_packs import CatalogPolicy
 from grafy_api.agents.conversations import AgentConversationService

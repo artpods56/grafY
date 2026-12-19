@@ -1,13 +1,18 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import require_resources
 from grafy_api.credentials import CredentialService
 
 
+@runtime_checkable
+class _Services(Protocol):
+    credentials: CredentialService
+
+
 def credential_service(request: Request) -> CredentialService:
-    return get_resources(request.app).credentials
+    return require_resources(request.app, _Services).credentials
 
 
 CredentialDependency = Annotated[CredentialService, Depends(credential_service)]

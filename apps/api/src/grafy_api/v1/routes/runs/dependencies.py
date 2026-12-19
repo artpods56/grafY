@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request, WebSocket
 
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources
 from grafy_api.realtime.preview_stream import NodePreviewHub
 from grafy_api.runs.service import RunService
 

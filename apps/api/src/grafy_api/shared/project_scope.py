@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import Depends, Request
 from grafy_core.domain.projects import Project
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources
 
 
 async def project_in_workspace(

@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
@@ -6,10 +6,16 @@ from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.output_checks import OutputCheckService
 from grafy_core.application.projects import ProjectService
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources, require_workbench
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.renders.service import HeadlessRenderService
 from grafy_api.reviews.service import ReviewService
+
+
+@runtime_checkable
+class _Services(Protocol):
+    renders: HeadlessRenderService
+    reviews: ReviewService
 
 
 def project_service(request: Request) -> ProjectService:
@@ -29,11 +35,11 @@ def project_room_hub(request: Request) -> ProjectRoomHub:
 
 
 def render_service(request: Request) -> HeadlessRenderService:
-    return get_resources(request.app).workbench.renders
+    return require_workbench(request.app, _Services).renders
 
 
 def review_service(request: Request) -> ReviewService:
-    return get_resources(request.app).workbench.reviews
+    return require_workbench(request.app, _Services).reviews
 
 
 ProjectDependency = Annotated[ProjectService, Depends(project_service)]

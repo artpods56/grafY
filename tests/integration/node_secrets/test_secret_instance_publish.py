@@ -43,7 +43,7 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 from grafy_workbench.text import TEXT
 
-from grafy_api.app_state import AppResources, get_resources
+from grafy_api.bootstrap.resources import AppResources, get_resources
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.shared.settings import Settings

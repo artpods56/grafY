@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.utils import is_body_allowed_for_status_code
 from starlette.routing import BaseRoute
 
-from grafy_api.app_state import get_identity
+from grafy_api.shared.app_state import get_identity
 from grafy_api.shared.failures import (
     HTTP_CAPACITY_SPEC,
     REQUEST_VALIDATION_SPEC,

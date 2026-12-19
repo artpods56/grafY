@@ -1,14 +1,14 @@
-"""Typed FastAPI application state for identity and workbench resources."""
+"""Concrete lifespan resources, health probe and ordered shutdown."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
-from grafy_core.application.identity import IdentityService
-from grafy_core.ports.identity import IdentityUnitOfWorkPort
+from sqlalchemy import text
+from grafy_core.plugins import PluginRegistry
+from grafy_api.shared.app_state import RequestResources, require_resources
 from grafy_core.provider_http import aclose_provider_clients
 
 if TYPE_CHECKING:
@@ -29,22 +29,10 @@ if TYPE_CHECKING:
     from grafy_api.realtime.preview_stream import NodePreviewHub
     from grafy_api.runs.service import RunService
     from grafy_api.bootstrap.workbench import WorkbenchComponents
-    from grafy_api.auth import AuthService
-    from grafy_api.catalog_packs import CatalogPolicy
 
 
 @dataclass(slots=True)
-class AppIdentity:
-    """Auth and workspace-identity services attached for the app lifetime."""
-
-    identity_uow_factory: Callable[[], IdentityUnitOfWorkPort]
-    identity_service: IdentityService
-    auth_service: AuthService
-    catalog_policy: CatalogPolicy
-
-
-@dataclass(slots=True)
-class AppResources:
+class AppResources(RequestResources):
     """Application resources constructed during API lifespan and torn down once."""
 
     database: Database
@@ -71,6 +59,14 @@ class AppResources:
     node_preview_hub: NodePreviewHub
     auto_checkpointer: ProjectAutoCheckpointer
 
+    @property
+    def plugin_registry(self) -> PluginRegistry:
+        return self.workbench.plugin_registry
+
+    async def check_database(self) -> None:
+        async with self.database.engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
     async def cleanup(self) -> None:
         # Turns first, while the room still exists: a turn's last act is to publish the
         # text it finished with, and a hub that has already shut down cannot carry it.
@@ -86,15 +82,6 @@ class AppResources:
         await aclose_provider_clients()
 
 
-def get_identity(app: FastAPI) -> AppIdentity:
-    identity = getattr(app.state, "identity", None)
-    if not isinstance(identity, AppIdentity):
-        raise RuntimeError("Application identity services are not initialized")
-    return identity
-
-
 def get_resources(app: FastAPI) -> AppResources:
-    resources = getattr(app.state, "resources", None)
-    if not isinstance(resources, AppResources):
-        raise RuntimeError("Application resources are not initialized")
-    return resources
+    """Inspect concrete resources in composition and full-app tests."""
+    return require_resources(app, AppResources)

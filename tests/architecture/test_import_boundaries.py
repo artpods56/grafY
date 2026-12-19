@@ -477,9 +477,7 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
             continue
         if _under(target, "grafy_api.v1.routes") or _transport(target):
             offenders.append((source, target))
-        if _under(
-            target, "grafy_api.app_state", "grafy_api.shared.app_state"
-        ) and not _under(
+        if _under(target, "grafy_api.shared.app_state") and not _under(
             source,
             "grafy_api.health",
             "grafy_api.bootstrap.application",
@@ -593,7 +591,6 @@ def test_mcp_uses_rest_only(api_edges: Edges) -> None:
                 target,
                 "grafy_api.mcp",
                 "grafy_api.adapters.mcp",
-                "grafy_api.app_state",
                 "grafy_api.shared.app_state",
                 "grafy_api.shared.auth_dependencies",
                 "grafy_api.features.auth.contracts",

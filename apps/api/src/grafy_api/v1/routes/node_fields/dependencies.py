@@ -1,13 +1,18 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import require_resources
 from grafy_api.field_options import NodeFieldOptionsService
 
 
+@runtime_checkable
+class _Services(Protocol):
+    node_field_options: NodeFieldOptionsService
+
+
 def node_field_options_service(request: Request) -> NodeFieldOptionsService:
-    return get_resources(request.app).node_field_options
+    return require_resources(request.app, _Services).node_field_options
 
 
 NodeFieldOptionsDependency = Annotated[

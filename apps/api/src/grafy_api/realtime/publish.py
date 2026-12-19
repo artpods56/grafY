@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from typing import Protocol
 from uuid import UUID
 
 from grafy_core.domain.collaboration import (
@@ -10,7 +11,8 @@ from grafy_core.domain.collaboration import (
     ProjectCommandReceipt,
 )
 from grafy_core.domain.identity import PAT_CREDENTIAL_PREFIX, ActorContext
-from grafy_core.ports.identity import IdentityUnitOfWorkPort
+from grafy_core.ports.identity import IdentityRepositoryPort
+from grafy_core.ports.transactions import TransactionPort
 
 from grafy_api.project_contracts import ProjectHeadResponse
 from grafy_api.realtime.hub import (
@@ -26,14 +28,24 @@ from grafy_api.realtime.protocol import (
     actor_display_color,
 )
 from grafy_api.shared.display_names import bounded_display_name
-from grafy_api.runs.service import RunService
 
 
 logger = logging.getLogger(__name__)
 
 
+class ActorLookup(TransactionPort, Protocol):
+    @property
+    def identity(self) -> IdentityRepositoryPort: ...
+
+
+class InstancePublisher(Protocol):
+    async def project_changed(
+        self, *, workspace_id: UUID, project_id: UUID
+    ) -> None: ...
+
+
 async def rederive_instances(
-    runs: RunService,
+    runs: InstancePublisher,
     *,
     workspace_id: UUID,
     project_id: UUID,
@@ -67,7 +79,7 @@ async def rederive_instances(
 
 
 async def actor_presentation_for(
-    uow_factory: Callable[[], IdentityUnitOfWorkPort],
+    uow_factory: Callable[[], ActorLookup],
     actor: ActorContext,
 ) -> ActorPresentation:
     async with uow_factory() as uow:
@@ -91,7 +103,7 @@ async def publish_accepted_command(
     commands: tuple[ProjectCommand, ...],
     receipt: ProjectCommandReceipt,
     project_room_session_id: UUID | None = None,
-    uow_factory: Callable[[], IdentityUnitOfWorkPort],
+    uow_factory: Callable[[], ActorLookup],
 ) -> ActorPresentation:
     """Fan an accepted batch out to the room, and say who the room was told made it."""
 

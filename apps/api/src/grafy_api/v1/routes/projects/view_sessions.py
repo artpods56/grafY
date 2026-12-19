@@ -9,7 +9,7 @@ from grafy_core.domain.errors import MissingProjectHeadError, NotFoundError
 from grafy_core.domain.graph_documents import GraphPresentationView
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources
 from grafy_api.realtime.hub import AgentActivity, ProjectRoomHub
 from grafy_api.realtime.publish import actor_presentation_for
 from grafy_api.realtime.view_sessions import (

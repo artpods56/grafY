@@ -14,9 +14,9 @@ from fastapi import Depends, Request, WebSocket
 
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.identity import IdentityService
-from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
-from grafy_api.app_state import get_identity, get_resources
+from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.auth import AuthService
 from grafy_api.v1.routes.runs.dependencies import (
@@ -47,7 +47,7 @@ def auth_service_ws(websocket: WebSocket) -> AuthService:
 
 def identity_uow_factory_ws(
     websocket: WebSocket,
-) -> Callable[[], SqlAlchemyUnitOfWork]:
+) -> Callable[[], IdentityUnitOfWorkPort]:
     return get_identity(websocket.app).identity_uow_factory
 
 
@@ -69,7 +69,7 @@ IdentityServiceWsDependency = Annotated[
 ]
 AuthServiceWsDependency = Annotated[AuthService, Depends(auth_service_ws)]
 IdentityUnitOfWorkFactoryWsDependency = Annotated[
-    Callable[[], SqlAlchemyUnitOfWork],
+    Callable[[], IdentityUnitOfWorkPort],
     Depends(identity_uow_factory_ws),
 ]
 

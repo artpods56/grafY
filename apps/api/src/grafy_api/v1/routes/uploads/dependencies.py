@@ -1,17 +1,23 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import require_workbench
 from grafy_api.uploads import UploadService, UploadServiceConfig
 
 
+@runtime_checkable
+class _Services(Protocol):
+    uploads: UploadService
+    upload_config: UploadServiceConfig
+
+
 def upload_service(request: Request) -> UploadService:
-    return get_resources(request.app).workbench.uploads
+    return require_workbench(request.app, _Services).uploads
 
 
 def upload_config(request: Request) -> UploadServiceConfig:
-    return get_resources(request.app).workbench.upload_config
+    return require_workbench(request.app, _Services).upload_config
 
 
 UploadDependency = Annotated[

@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import Message, Receive, Scope, Send
 
-from grafy_api.app_state import get_identity
+from grafy_api.shared.app_state import get_identity
 from grafy_api.auth import SESSION_COOKIE
 
 MCP_PATH: Final = "/mcp"

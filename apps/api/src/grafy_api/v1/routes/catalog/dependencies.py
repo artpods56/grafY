@@ -4,12 +4,12 @@ from fastapi import Depends, Request
 
 from grafy_core.plugins import PluginRegistry
 
-from grafy_api.app_state import get_identity, get_resources
+from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.catalog_packs import CatalogPolicy
 
 
 def plugin_registry(request: Request) -> PluginRegistry:
-    return get_resources(request.app).workbench.plugin_registry
+    return get_resources(request.app).plugin_registry
 
 
 PluginRegistryDependency = Annotated[

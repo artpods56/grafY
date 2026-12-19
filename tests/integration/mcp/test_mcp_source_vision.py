@@ -17,7 +17,7 @@ from uuid import uuid4
 import pytest
 from PIL import Image, ImageChops
 
-from grafy_api.app_state import get_resources
+from grafy_api.bootstrap.resources import get_resources
 from grafy_api.auth import CSRF_COOKIE, SESSION_COOKIE
 from tests.integration.mcp.support import Stage, stage_for
 from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler

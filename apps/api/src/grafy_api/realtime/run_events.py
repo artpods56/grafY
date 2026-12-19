@@ -12,7 +12,7 @@ from grafy_core.node_context import NodeExecutionContext
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 
 from grafy_api.realtime.hub import ProjectRoomHub
-from grafy_api.realtime.publish import actor_presentation_for
+from grafy_api.realtime.publish import ActorLookup, actor_presentation_for
 from grafy_api.realtime.protocol import (
     ActiveRunSummary,
     InstanceKeyEntry,
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 async def run_summary(
-    run: Run, uow_factory: Callable[[], CollaborationUnitOfWorkPort]
+    run: Run, uow_factory: Callable[[], ActorLookup]
 ) -> ActiveRunSummary:
     starter = None
     if run.started_by_user_id is not None:

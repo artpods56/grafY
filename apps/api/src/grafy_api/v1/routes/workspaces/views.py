@@ -15,7 +15,7 @@ from grafy_core.domain.identity import (
 )
 from pydantic import SecretStr
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import get_resources
 from grafy_api.realtime.publish import (
     close_user_rooms_for_permission_change,
     drop_token_presence,

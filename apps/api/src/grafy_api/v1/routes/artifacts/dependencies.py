@@ -1,8 +1,8 @@
-from typing import Annotated
+from typing import Annotated, Protocol, runtime_checkable
 
 from fastapi import Depends, Request
 
-from grafy_api.app_state import get_resources
+from grafy_api.shared.app_state import require_workbench
 from grafy_api.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.artifacts.images import ArtifactImageService
@@ -15,53 +15,65 @@ from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
 
 
+@runtime_checkable
+class _Services(Protocol):
+    artifact_content: ArtifactContentService
+    artifact_authoring: ArtifactAuthoringService
+    artifact_tables: ArtifactTableService
+    artifact_geo: ArtifactGeoService
+    artifact_lineage: ArtifactLineageService
+    artifact_geo_tiles: ArtifactGeoTileService
+    artifact_images: ArtifactImageService
+    artifact_pdfs: ArtifactPdfService
+    artifact_thumbnails: ArtifactThumbnailService
+    artifact_source_views: ArtifactSourceViewService
+
+
 def artifact_content_service(request: Request) -> ArtifactContentService:
-    return get_resources(request.app).workbench.artifact_content
+    return require_workbench(request.app, _Services).artifact_content
 
 
 def artifact_authoring_service(request: Request) -> ArtifactAuthoringService:
-    return get_resources(request.app).workbench.artifact_authoring
+    return require_workbench(request.app, _Services).artifact_authoring
 
 
 def artifact_table_service(request: Request) -> ArtifactTableService:
-    return get_resources(request.app).workbench.artifact_tables
+    return require_workbench(request.app, _Services).artifact_tables
 
 
 def artifact_geo_service(request: Request) -> ArtifactGeoService:
-    return get_resources(request.app).workbench.artifact_geo
+    return require_workbench(request.app, _Services).artifact_geo
 
 
 def artifact_lineage_service(request: Request) -> ArtifactLineageService:
-    return get_resources(request.app).workbench.artifact_lineage
+    return require_workbench(request.app, _Services).artifact_lineage
 
 
 def artifact_geo_tile_service(request: Request) -> ArtifactGeoTileService:
-    return get_resources(request.app).workbench.artifact_geo_tiles
+    return require_workbench(request.app, _Services).artifact_geo_tiles
 
 
 def artifact_image_service(request: Request) -> ArtifactImageService:
-    return get_resources(request.app).workbench.artifact_images
+    return require_workbench(request.app, _Services).artifact_images
 
 
 def artifact_pdf_service(request: Request) -> ArtifactPdfService:
-    return get_resources(request.app).workbench.artifact_pdfs
+    return require_workbench(request.app, _Services).artifact_pdfs
 
 
 def artifact_thumbnail_service(request: Request) -> ArtifactThumbnailService:
-    return get_resources(request.app).workbench.artifact_thumbnails
+    return require_workbench(request.app, _Services).artifact_thumbnails
 
 
 def artifact_source_view_service(request: Request) -> ArtifactSourceViewService:
-    return get_resources(request.app).workbench.artifact_source_views
+    return require_workbench(request.app, _Services).artifact_source_views
 
 
 ArtifactImageDependency = Annotated[
     ArtifactImageService, Depends(artifact_image_service)
 ]
 
-ArtifactPdfDependency = Annotated[
-    ArtifactPdfService, Depends(artifact_pdf_service)
-]
+ArtifactPdfDependency = Annotated[ArtifactPdfService, Depends(artifact_pdf_service)]
 
 ArtifactSourceViewDependency = Annotated[
     ArtifactSourceViewService, Depends(artifact_source_view_service)

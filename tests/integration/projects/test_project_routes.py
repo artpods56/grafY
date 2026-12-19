@@ -756,7 +756,7 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
 
     from fastapi import FastAPI
 
-    from grafy_api.app_state import get_resources
+    from grafy_api.bootstrap.resources import get_resources
 
     projects, created = _create(GrafyApi(builtin_client))
     head = projects.get_head_ok(created.id)
