@@ -37,9 +37,10 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   await mkdir(evidence, { recursive: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Continue with SSO" }).click();
-  await expect(
-    page.locator(".grafy-workspace-rail__account-email"),
-  ).toContainText("dev@grafy.local");
+  await page.getByRole("button", { name: "Account menu" }).click();
+  const account = page.getByRole("menu", { name: "Account menu" });
+  await expect(account).toContainText("dev@grafy.local");
+  await account.press("Escape");
   const response = await page.request.get("/api/v1/workspaces");
   expect(response.ok()).toBeTruthy();
   const workspaces: Schemas["WorkspaceResponse"][] = await response.json();
@@ -138,18 +139,33 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   });
   const url = `/workspaces/${workspace.slug}/projects/${project.id}`;
   await page.goto(url);
-  const views = page.locator("[data-tiff-viewport]");
-  await expect(views).toHaveCount(4);
-  await expect(page.getByText("Loading image…", { exact: true })).toHaveCount(
-    0,
-  );
-  await expect(
-    page.getByText("This file cannot be displayed.", { exact: true }),
-  ).toHaveCount(0);
-  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  // Idle cards render thumbnails. Only the selected card mounts a live scan.
+  const cards = page.locator('[data-artifact-preview="tiff"]');
+  await expect(cards).toHaveCount(4);
+  await page.getByRole("button", { name: "Fit to screen" }).click();
+  const selectScan = async (filename: string) => {
+    const card = cards.filter({
+      has: page.getByAltText(filename, { exact: true }),
+    });
+    await card.click();
+    const scan = page.getByRole("region", { name: filename + " scan" });
+    await expect(scan.locator("[data-tiff-viewport]")).toBeVisible();
+    await expect(
+      scan.getByRole("button", { name: "Zoom in", exact: true }),
+    ).toBeEnabled();
+    await expect(scan.getByText("Loading image…", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(
+      scan.getByText("This file cannot be displayed.", { exact: true }),
+    ).toHaveCount(0);
+    return scan;
+  };
+  await selectScan("register-gray16.tif");
+  await selectScan("register-alpha.tif");
+  const first = await selectScan("register-rgb.tif");
   const tileUrls = () => requests.filter((url) => url.includes("/tiles/"));
   const initial = requests.slice();
-  const first = page.getByRole("region", { name: "register-rgb.tif scan" });
   const zoomIn = first.getByRole("button", { name: "Zoom in", exact: true });
   // One step still shows tiles from the fitted view. Three steps reach a
   // level where a drag across the card has to fetch new tiles.
@@ -179,7 +195,8 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   await page.mouse.up();
   await expect.poll(() => tileUrls().length).toBeGreaterThan(tilesBeforePan);
   const pan = requests.slice(requestsBeforePan);
-  await page.getByRole("button", { name: "Next page", exact: true }).click();
+  const pages = await selectScan("register-pages.tif");
+  await pages.getByRole("button", { name: "Next page", exact: true }).click();
   await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
   await expect
     .poll(() =>
