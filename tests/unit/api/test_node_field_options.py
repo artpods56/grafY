@@ -1,19 +1,18 @@
 import base64
 import json
-from copy import deepcopy
-from datetime import datetime
+from collections.abc import Callable
+from typing import TypedDict
 from uuid import UUID
 
 import httpx
 import pytest
-from pydantic import SecretStr
-
 from grafy_api.credentials import CredentialService
 from grafy_api.field_options import NodeFieldOptionsService, unsupported_field_options
 from grafy_api.node_secrets import NodeSecretService
-from grafy_core.domain.collaboration import ProjectHead
+from grafy_core.domain.collaboration import (
+    ProjectHead,
+)
 from grafy_core.domain.credentials import (
-    EncryptedCredential,
     SharedCredentialBindingMode,
 )
 from grafy_core.domain.errors import NotFoundError
@@ -28,100 +27,62 @@ from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_plugin_llm import LLM
 from grafy_shared.config import ProviderSecretsConfig
+from grafy_testkit.fakes.node_secrets import NodeSecretsUnitOfWork
+from pydantic import SecretStr
 
 WORKSPACE = UUID(int=401)
 PROJECT = UUID(int=402)
 ACTOR = UUID(int=403)
-NODE_ADDRESS = dict(graph_id="main", node_id="llm")
 
 
-class FieldOptionsUow:
-    """The head, and the node's one shared-binding slot, held in memory."""
+class NodeAddress(TypedDict):
+    graph_id: str
+    node_id: str
 
+
+NODE_ADDRESS: NodeAddress = {"graph_id": "main", "node_id": "llm"}
+
+
+class FieldOptionsArguments(TypedDict):
+    field_name: str
+    actor_user_id: UUID
+    graph_id: str
+    node_id: str
+
+
+class FieldOptionsUow(NodeSecretsUnitOfWork):
     def __init__(self) -> None:
-        self.collaboration = self
-        self.node_credential_selections = self
-        self.credentials = self
-        self.records: dict[tuple[object, ...], object] = {}
-        self.saved_credentials: dict[UUID, EncryptedCredential] = {}
-        self.head = ProjectHead(
-            workspace_id=WORKSPACE,
-            project_id=PROJECT,
-            room_epoch=UUID(int=404),
-            collaboration_sequence=2,
-            checkpoint_sequence=0,
-            checkpoint_revision=1,
-            name="Options",
-            document=ProjectDocument(
-                graphs=(
-                    GraphDefinition(
-                        id="main",
-                        name="Main",
-                        document=GraphDocument(
-                            nodes=(
-                                GraphNode(
-                                    id="llm",
-                                    kind="builtin",
-                                    operator_id="llm.structured_extractor.provider",
-                                    operator_version=1,
-                                    position=GraphPoint(x=0, y=0),
-                                    config={},
-                                ),
-                            )
+        super().__init__(
+            ProjectHead(
+                workspace_id=WORKSPACE,
+                project_id=PROJECT,
+                room_epoch=UUID(int=404),
+                collaboration_sequence=2,
+                checkpoint_sequence=0,
+                checkpoint_revision=1,
+                name="Options",
+                document=ProjectDocument(
+                    graphs=(
+                        GraphDefinition(
+                            id="main",
+                            name="Main",
+                            document=GraphDocument(
+                                nodes=(
+                                    GraphNode(
+                                        id="llm",
+                                        kind="builtin",
+                                        operator_id="llm.structured_extractor.provider",
+                                        operator_version=1,
+                                        position=GraphPoint(x=0, y=0),
+                                        config={},
+                                    ),
+                                )
+                            ),
                         ),
-                    ),
-                )
-            ),
-        )
-
-    async def __aenter__(self):
-        self.before = deepcopy(self.records)
-        return self
-
-    async def __aexit__(self, exc_type, exc, traceback):
-        if exc_type is not None:
-            self.records = self.before
-
-    async def commit(self) -> None:
-        pass
-
-    async def get_head(self, workspace_id, project_id):
-        return self.head if (workspace_id, project_id) == (WORKSPACE, PROJECT) else None
-
-    lock_head = get_head
-
-    async def upsert_shared_binding(self, secret) -> None:
-        self.records[
-            (
-                secret.workspace_id,
-                secret.project_id,
-                secret.graph_id,
-                secret.node_id,
-                secret.name,
+                    )
+                ),
             )
-        ] = secret
-
-    async def get_shared_binding(
-        self, workspace_id, project_id, graph_id, node_id, name
-    ):
-        return self.records.get((workspace_id, project_id, graph_id, node_id, name))
-
-    async def list_shared(self, workspace_id):
-        return []
-
-    async def insert(self, record: EncryptedCredential) -> None:
-        self.saved_credentials[record.id] = record
-
-    async def get_by_id(self, credential_id: UUID) -> EncryptedCredential | None:
-        return self.saved_credentials.get(credential_id)
-
-    async def update(
-        self, record: EncryptedCredential, *, expected_updated_at: datetime
-    ) -> bool:
-        if self.saved_credentials[record.id].updated_at != expected_updated_at:
-            return False
-        self.saved_credentials[record.id] = record
-        return True
+        )
 
 
 def models_response(payload: object) -> httpx.Response:
@@ -129,7 +90,8 @@ def models_response(payload: object) -> httpx.Response:
 
 
 def build_service(
-    uow: FieldOptionsUow, handler
+    uow: FieldOptionsUow,
+    handler: Callable[[httpx.Request], httpx.Response],
 ) -> tuple[NodeSecretService, NodeFieldOptionsService]:
     registry = PluginRegistry()
     registry.install(LLM)
@@ -146,7 +108,7 @@ def build_service(
         plugin_registry=registry,
         credentials=credentials,
         provider_secrets=ProviderSecretsConfig(
-            _env_file=None,
+            _env_file=None,  # pyright: ignore[reportCallIssue]
             openai_api_key=SecretStr("server-key"),
             openai_base_url="https://llm.example/v1",
         ),
@@ -170,8 +132,13 @@ async def bind_default(node_secrets: NodeSecretService) -> None:
     )
 
 
-def ask(field_name: str = "model") -> dict[str, object]:
-    return dict(field_name=field_name, actor_user_id=ACTOR, **NODE_ADDRESS)
+def ask(field_name: str = "model", *, node_id: str = "llm") -> FieldOptionsArguments:
+    return {
+        "field_name": field_name,
+        "actor_user_id": ACTOR,
+        "graph_id": NODE_ADDRESS["graph_id"],
+        "node_id": node_id,
+    }
 
 
 async def test_options_use_the_bound_credential_and_hide_it_from_the_listing() -> None:
@@ -331,7 +298,7 @@ async def test_options_refuse_a_node_that_is_not_in_the_graph() -> None:
         await service.resolve_field_options(
             workspace_id=WORKSPACE,
             project_id=PROJECT,
-            **ask() | {"node_id": "absent"},
+            **ask(node_id="absent"),
         )
 
 
@@ -418,7 +385,7 @@ async def test_unsupported_field_does_not_spend_verify_rate_budget() -> None:
         plugin_registry=registry,
         credentials=credentials,
         provider_secrets=ProviderSecretsConfig(
-            _env_file=None,
+            _env_file=None,  # pyright: ignore[reportCallIssue]
             openai_api_key=SecretStr("server-key"),
             openai_base_url="https://llm.example/v1",
         ),
