@@ -940,6 +940,22 @@ requires-dist = [
 name = "grafy-testkit"
 version = "0.1.0"
 source = { editable = "libs/testkit" }
+dependencies = [
+    { name = "grafy-core" },
+    { name = "grafy-persistence" },
+    { name = "pydantic" },
+    { name = "pytest" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "grafy-core", editable = "libs/core" },
+    { name = "grafy-persistence", editable = "libs/persistence" },
+    { name = "pydantic" },
+    { name = "pytest" },
+    { name = "sqlalchemy" },
+]
 
 [[package]]
 name = "grafy-workbench"

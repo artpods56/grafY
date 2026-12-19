@@ -23,8 +23,8 @@ from grafy_core.ports.agent_turns import (
 )
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from tests.support.persistence import WORKSPACE_ONE, WORKSPACE_TWO
-from tests.support.persistence import database as _base_database_fixture
+from grafy_testkit.persistence.database import WORKSPACE_ONE, WORKSPACE_TWO
+from grafy_testkit.persistence.database import database as _base_database_fixture
 
 base_database = _base_database_fixture
 
@@ -65,10 +65,7 @@ async def conversation(
             )
         await uow.commit()
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        if (
-            await uow.agent_conversations.get(workspace_id, conversation_id)
-            is None
-        ):
+        if await uow.agent_conversations.get(workspace_id, conversation_id) is None:
             await uow.agent_conversations.add(
                 AgentConversation.new(
                     workspace_id=workspace_id,

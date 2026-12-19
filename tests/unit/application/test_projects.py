@@ -1,7 +1,7 @@
 """Focused tests for ``ProjectService``: browser, folders, archive, star, open (ADR 0020).
 
 Run with ``--noconftest``: this file builds its own fakes from
-``tests/unit/application/project_fakes.py`` and expects nothing from shared fixtures.
+``grafy_testkit.fakes.projects`` and expects nothing from shared fixtures.
 """
 
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from tests.unit.application.project_fakes import (
+from grafy_testkit.fakes.projects import (
     IdentityDirectory,
     ProjectStore,
     ProjectUnitOfWorkFactory,

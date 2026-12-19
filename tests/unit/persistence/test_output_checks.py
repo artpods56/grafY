@@ -16,7 +16,7 @@ from grafy_persistence import schema
 from grafy_persistence.adapters.repositories import SqlOutputCheckRepository
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from tests.support.persistence import database as _base_database_fixture
+from grafy_testkit.persistence.database import database as _base_database_fixture
 
 base_database = _base_database_fixture
 

@@ -37,11 +37,11 @@ from grafy_core.kernel.results import (
 from grafy_persistence import schema
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from tests.support.persistence import (
+from grafy_testkit.persistence.database import (
     WORKSPACE_ONE,
     WORKSPACE_TWO,
 )
-from tests.support.persistence import (
+from grafy_testkit.persistence.database import (
     database as _database_fixture,
 )
 
@@ -112,10 +112,7 @@ async def test_store_writes_through_its_own_transaction_and_reads_after_restart(
     reloaded = await restarted.get_result(fingerprint)
     assert reloaded is not None
     assert reloaded.created_at == stored.created_at
-    assert [ref.artifact_id for ref in reloaded.outputs.values()] == [  # type: ignore[union-attr]
-        ref.artifact_id
-        for ref in stored.outputs.values()  # type: ignore[union-attr]
-    ]
+    assert reloaded.outputs == stored.outputs
     pointer = await restarted.get_pointer(key)
     assert pointer is not None
     assert pointer.last_result_fingerprint == fingerprint
@@ -162,10 +159,7 @@ async def test_concurrent_appends_on_one_fingerprint_keep_a_single_original(
     gate.set()
     winner, loser = await asyncio.gather(one, two)
     assert winner.created_at == loser.created_at
-    assert [ref.artifact_id for ref in winner.outputs.values()] == [  # type: ignore[union-attr]
-        ref.artifact_id
-        for ref in loser.outputs.values()  # type: ignore[union-attr]
-    ]
+    assert winner.outputs == loser.outputs
     async with database.sessions() as session:
         rows = await session.scalar(
             select(func.count())
@@ -228,12 +222,9 @@ async def test_two_workspaces_share_neither_results_nor_pointers(
     assert one_again is not None and two_again is not None
     assert one_again.created_at == stored_one.created_at
     assert two_again.created_at == stored_two.created_at
-    assert (
-        list(one_again.outputs.values())[0].artifact_id
-        != list(  # type: ignore[union-attr]
-            two_again.outputs.values()
-        )[0].artifact_id
-    )  # type: ignore[union-attr]
+    assert one_again.outputs == stored_one.outputs
+    assert two_again.outputs == stored_two.outputs
+    assert one_again.outputs != two_again.outputs
     await one.record_success(key, fingerprint)
     # The pointer row belongs to Workspace one's project; Workspace two, which
     # never had this project at all, reads nothing.

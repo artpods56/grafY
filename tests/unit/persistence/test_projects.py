@@ -40,7 +40,7 @@ from grafy_persistence.adapters.repositories import (
 )
 from grafy_persistence.database import Database
 from grafy_persistence import schema
-from tests.support.persistence import database as _base_database_fixture
+from grafy_testkit.persistence.database import database as _base_database_fixture
 
 base_database = _base_database_fixture
 

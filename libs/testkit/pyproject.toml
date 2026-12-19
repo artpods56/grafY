@@ -6,7 +6,11 @@ build-backend = "setuptools.build_meta"
 name = "grafy-testkit"
 version = "0.1.0"
 requires-python = "==3.14.*"
-dependencies = []
+dependencies = ["grafy-core", "grafy-persistence", "pydantic", "pytest", "sqlalchemy"]
+
+[tool.uv.sources]
+grafy-core = { workspace = true }
+grafy-persistence = { workspace = true }
 
 [tool.basedpyright]
 extends = "../../pyproject.toml"

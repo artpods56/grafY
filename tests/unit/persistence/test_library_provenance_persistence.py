@@ -6,11 +6,11 @@ from grafy_core.artifacts import ArtifactObject, LibraryProvenance
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 
-from tests.support.persistence import (
+from grafy_testkit.persistence.database import (
     WORKSPACE_ONE,
     WORKSPACE_TWO,
 )
-from tests.support.persistence import (
+from grafy_testkit.persistence.database import (
     database as _database_fixture,
 )
 
@@ -66,6 +66,7 @@ async def test_library_provenance_round_trips_on_the_artifact_row(
 
     assert reloaded is not None
     assert reloaded.library_provenance == provenance
+    assert reloaded.library_provenance is not None
     assert reloaded.library_provenance.name == "Quarterly report"
     assert [candidate.id for candidate in listed] == [artifact.id]
 

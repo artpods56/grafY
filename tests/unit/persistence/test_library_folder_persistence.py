@@ -17,11 +17,11 @@ from grafy_persistence import schema
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 
-from tests.support.persistence import (
+from grafy_testkit.persistence.database import (
     WORKSPACE_ONE,
     WORKSPACE_TWO,
 )
-from tests.support.persistence import (
+from grafy_testkit.persistence.database import (
     database as _database_fixture,
 )
 
@@ -197,7 +197,12 @@ def test_the_stored_sibling_key_is_wide_enough_for_the_widest_casefold() -> None
 
     assert len(folder.name) == 160
     assert len(folder.name_key) == 160 * widest_fold
-    assert len(folder.name_key) <= schema.library_folders.c.name_key.type.length
+    from sqlalchemy import String
+
+    column_type = schema.library_folders.c.name_key.type
+    assert isinstance(column_type, String)
+    assert column_type.length is not None
+    assert len(folder.name_key) <= column_type.length
 
 
 @pytest.mark.asyncio

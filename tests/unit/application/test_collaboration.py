@@ -1,7 +1,7 @@
 """Focused tests for ``CollaborationService``: head, batches, checkpoints, copies.
 
 Run with ``--noconftest``: this file builds its own fakes from
-``tests/unit/application/project_fakes.py`` and expects nothing from shared fixtures.
+``grafy_testkit.fakes.projects`` and expects nothing from shared fixtures.
 """
 
 import asyncio
@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from tests.unit.application.project_fakes import (
+from grafy_testkit.fakes.projects import (
     IdentityDirectory,
     ProjectStore,
     ProjectUnitOfWorkFactory,
@@ -1501,9 +1501,7 @@ async def test_import_project_stages_multi_graph_document_and_sanitizes(
     assert imported_main.document.nodes[0].config_dict() == {"keep": "yes"}
     assert imported_main.refresh_generations == {}
     assert imported.head.document.get_graph("sub").refresh_generations == {}
-    assert (
-        harness.store.audit[-1].operation == "collaboration.project.import"
-    )
+    assert harness.store.audit[-1].operation == "collaboration.project.import"
 
 
 async def test_import_project_idempotent_replay_and_mismatch(

@@ -24,7 +24,7 @@ from grafy_persistence.adapters.repositories import (
 )
 from grafy_persistence.adapters.repositories.runs import instance_digest
 from grafy_persistence.database import Database
-from tests.support.persistence import database as _base_database_fixture
+from grafy_testkit.persistence.database import database as _base_database_fixture
 
 base_database = _base_database_fixture
 
@@ -150,7 +150,7 @@ async def test_result_is_appended_once_and_the_original_is_returned(
     assert first.created_at == T1
     assert second.fingerprint == first.fingerprint
     assert second.created_at == T1
-    assert [value.artifact_id for value in second.outputs.values()] == [ARTIFACT_ONE]
+    assert second.outputs == {"out": _ref(ARTIFACT_ONE)}
     async with database.sessions() as session:
         stored = await SqlResultStoreRepository(session).get_result(
             WORKSPACE_ONE, fingerprint
@@ -174,12 +174,10 @@ async def test_the_same_fingerprint_in_two_workspaces_never_shares_a_result(
         two = await results.put_result_if_absent(
             WORKSPACE_TWO, fingerprint, {"out": _ref(ARTIFACT_TWO)}, created_at=T2
         )
-        assert (await results.get_result(WORKSPACE_ONE, fingerprint)).outputs[
-            "out"
-        ].artifact_id == ARTIFACT_ONE  # type: ignore[union-attr]
-        assert (await results.get_result(WORKSPACE_TWO, fingerprint)).outputs[
-            "out"
-        ].artifact_id == ARTIFACT_TWO  # type: ignore[union-attr]
+        assert await results.get_result(WORKSPACE_ONE, fingerprint) == one
+        assert await results.get_result(WORKSPACE_TWO, fingerprint) == two
+    assert one.outputs == {"out": _ref(ARTIFACT_ONE)}
+    assert two.outputs == {"out": _ref(ARTIFACT_TWO)}
     assert one.created_at == T1 and two.created_at == T2
 
 
