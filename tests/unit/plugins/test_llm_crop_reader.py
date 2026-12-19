@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from grafy_api.features.catalog.packs import PACKS, CatalogPolicy
-from grafy_api.node_secrets import NodeSecretService
+from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.documents import TiffFile

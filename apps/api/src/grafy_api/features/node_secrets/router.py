@@ -14,12 +14,10 @@ from grafy_api.realtime.publish import rederive_instances
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
-from grafy_api.v1.routes.node_secrets.dependencies import (
-    NodeSecretDependency,
-    RunDependency,
-)
-from grafy_api.v1.routes.credentials.models import CredentialVerificationResponse
-from grafy_api.v1.routes.node_secrets.models import (
+from grafy_api.features.credentials.contracts import CredentialVerificationResponse
+
+from .dependencies import NodeSecretDependency, RunDependency
+from .schemas import (
     SharedCredentialBindingRequest,
     VerifyNodeSecretRequest,
     NodeSecretStatusResponse,

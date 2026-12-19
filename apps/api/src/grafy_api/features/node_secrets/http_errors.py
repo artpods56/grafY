@@ -2,9 +2,10 @@
 
 from fastapi import FastAPI
 
-from grafy_api.node_secrets import NodeSecretDeclarationError
 from grafy_api.shared.http_errors import register_http_error_handler
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
+
+from .errors import NodeSecretDeclarationError
 
 
 def register_node_secrets_errors(app: FastAPI) -> None:

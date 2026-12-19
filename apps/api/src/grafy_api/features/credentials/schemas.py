@@ -8,7 +8,6 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     SecretStr,
@@ -18,7 +17,8 @@ from pydantic import (
     WrapValidator,
 )
 
-from grafy_api.credentials import MAX_CURATED_OPTIONS
+from .contracts import CredentialApiModel, CredentialVerificationResponse
+from .service import MAX_CURATED_OPTIONS
 
 _VERIFY_CONFIG = TypeAdapter(dict[str, JsonValue])
 
@@ -51,10 +51,6 @@ def verification_config(value: dict[str, object]) -> dict[str, JsonValue]:
     return _VERIFY_CONFIG.validate_python(value)
 
 
-class CredentialApiModel(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-
 class CredentialResponse(CredentialApiModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
@@ -77,14 +73,6 @@ class CredentialResponse(CredentialApiModel):
 
 class CredentialListResponse(CredentialApiModel):
     credentials: list[CredentialResponse]
-
-
-class CredentialVerificationResponse(CredentialApiModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
-
-    status: CredentialVerificationStatus
-    message: str
-    account_hint: str | None
 
 
 class CredentialVerificationFailureDetail(CredentialApiModel):

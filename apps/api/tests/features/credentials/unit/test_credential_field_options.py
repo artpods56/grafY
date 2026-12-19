@@ -4,11 +4,14 @@ from uuid import UUID
 
 import httpx
 from fastapi.testclient import TestClient
-from grafy_api.credentials import MAX_CURATED_OPTIONS, CredentialService
+from grafy_api.features.credentials.service import (
+    MAX_CURATED_OPTIONS,
+    CredentialService,
+)
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.shared.settings import Settings
 from grafy_api.shared.auth_dependencies import workspace_actor
-from grafy_api.v1.routes.credentials.dependencies import credential_service
+from grafy_api.features.credentials.dependencies import credential_service
 from grafy_core.domain.identity import (
     ActorContext,
     User,

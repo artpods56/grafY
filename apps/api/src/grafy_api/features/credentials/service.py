@@ -52,31 +52,16 @@ from grafy_api.shared.credential_keys import (
     resolve_credential_encryption_key,
 )
 
+from .errors import (
+    CredentialChangedError,
+    CredentialRateLimitError,
+    CredentialValueError,
+    CredentialVerificationFailedError,
+)
+
 MAX_CURATED_OPTIONS = 200
 MAX_CURATED_OPTION_LENGTH = 512
 _FIELD_OPTION_FILTERS = "field_option_filters"
-
-
-class CredentialValueError(ValueError):
-    pass
-
-
-class CredentialRateLimitError(RuntimeError):
-    pass
-
-
-class CredentialChangedError(RuntimeError):
-    pass
-
-
-class CredentialVerificationFailedError(ValueError):
-    def __init__(self, result: CredentialVerificationResult) -> None:
-        super().__init__(result.message)
-        self.result = result
-        self.can_save_unverified = result.status in {
-            Status.UNREACHABLE,
-            Status.UNSUPPORTED,
-        }
 
 
 @dataclass(frozen=True, slots=True)

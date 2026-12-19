@@ -6,9 +6,12 @@ from uuid import UUID
 
 import httpx
 import pytest
-from grafy_api.credentials import CredentialService
-from grafy_api.field_options import NodeFieldOptionsService, unsupported_field_options
-from grafy_api.node_secrets import NodeSecretService
+from grafy_api.features.credentials.service import CredentialService
+from grafy_api.features.node_fields.service import (
+    NodeFieldOptionsService,
+    unsupported_field_options,
+)
+from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_core.domain.collaboration import (
     ProjectHead,
 )

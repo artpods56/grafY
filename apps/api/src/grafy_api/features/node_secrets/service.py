@@ -12,7 +12,7 @@ from pydantic import SecretStr, ValidationError
 
 from grafy_shared.config import ProviderSecretsConfig
 
-from grafy_api.credentials import CredentialService, CredentialValueError
+from grafy_api.features.credentials.errors import CredentialValueError
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
@@ -37,11 +37,11 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 
-logger = logging.getLogger(__name__)
+from .contracts import NodeSecretCredentialVault
+from .errors import NodeSecretDeclarationError
 
-
-class NodeSecretDeclarationError(LookupError):
-    pass
+# Keep the established logger name so moving the module does not change log routing.
+logger = logging.getLogger("grafy_api.node_secrets")
 
 
 class NodeSecretResolutionStatus(StrEnum):
@@ -147,7 +147,7 @@ class NodeSecretService(NodeSecretResolverPort):
         unit_of_work_factory: Callable[[], NodeSecretUnitOfWorkPort],
         plugin_registry: PluginRegistry,
         provider_secrets: ProviderSecretsConfig | None = None,
-        credentials: CredentialService | None = None,
+        credentials: NodeSecretCredentialVault | None = None,
     ) -> None:
         self._uow_factory = unit_of_work_factory
         self._plugin_registry = plugin_registry
@@ -398,7 +398,7 @@ class NodeSecretService(NodeSecretResolverPort):
             return False
         return row.workspace_id == binding.workspace_id
 
-    def _credential_service(self) -> CredentialService:
+    def _credential_service(self) -> NodeSecretCredentialVault:
         if self._credentials is None:
             raise NodeSecretUnavailableError("The credential vault is unavailable")
         return self._credentials

@@ -1,17 +1,18 @@
 import asyncio
-import base64
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import ClassVar, TypedDict, override
+from typing import TypedDict
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import SecretStr
-from sqlalchemy import text
-
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.node_secrets.dependencies import node_secret_service
+from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
+from grafy_api.features.node_secrets.schemas import SharedCredentialBindingRequest
+from grafy_api.features.node_secrets.service import NodeSecretService
+from grafy_api.shared.settings import Settings
 from grafy_core.application.collaboration import CollaborationService
-from grafy_core.application.project_creation import MAIN_GRAPH_ID, stage_project
-from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.collaboration import InGraphCommand, ReplaceDocumentCommand
 from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.errors import CollaborationHeadConflictError
@@ -20,206 +21,39 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphPoint,
 )
-from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.domain.projects import Project
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
-from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.plugins import Plugin, PluginRegistry, NodeSecretInput
+from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.node_secrets import JsonValue, NodeSecretUnavailableError
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-
 from grafy_persistence.database import Database, create_database
 from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-
 from grafy_shared.config import AppConfig, ProviderSecretsConfig
-from grafy_workbench.text import TEXT
-
-from grafy_api.bootstrap.workbench import build_workbench_components
-from grafy_api.credentials import CredentialService
-from grafy_api.v1.routes.node_secrets.models import SharedCredentialBindingRequest
-from grafy_api.node_secrets import (
-    NodeSecretDeclarationError,
-    NodeSecretService,
-)
-from grafy_api.shared.settings import Settings
-from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service
-
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.api.workbench import workbench_dependency_overrides
-from grafy_testkit.identity import (
-    TEST_COMMAND_HMAC_KEY,
-    TEST_USER_ID,
-    browser_actor_override,
-)
 from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,
     seed_shared_workspace,
 )
-
-
-class SecretTestConfig(NodeConfig):
-    base_url: str
-    model: str = "default-model"
-    temperature: float = 0.0
-
-
-class EmptyInput(NodeInput):
-    pass
-
-
-class EmptyOutput(NodeOutput):
-    pass
-
-
-SECRET_TEST_PLUGIN = Plugin(slug="test.node-secrets", title="Node secrets test")
-WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000007")
-
-
-@SECRET_TEST_PLUGIN.node(
-    operator_id="test.secret-node",
-    version=1,
-    title="Secret node",
-    secret_inputs=(
-        NodeSecretInput(
-            name="api_key",
-            config_dependencies=("base_url",),
-            title="API key",
-        ),
-    ),
-    required_capabilities=(PluginRuntimeCapability.NODE_SECRETS,),
+from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.node_secrets import (
+    SECRET_TEST_PLUGIN,
+    WORKSPACE_ID,
+    create_credential,
+    encryption_key,
+    secret_document,
+    secret_project,
+    secret_registry,
+    secret_service,
 )
-class SecretTestNode(Node[SecretTestConfig, EmptyInput, EmptyOutput]):
-    """Provide a test node."""
-
-    captured_contexts: ClassVar[list[NodeExecutionContext]] = []
-
-    @override
-    async def run(
-        self,
-        context: NodeExecutionContext,
-        _config: SecretTestConfig,
-        _inputs: EmptyInput,
-        /,
-    ) -> EmptyOutput:
-        self.captured_contexts.append(context)
-        return EmptyOutput()
-
-
-@SECRET_TEST_PLUGIN.node(
-    operator_id="test.plain-node",
-    version=1,
-    title="Plain node",
+from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.identity import (
+    TEST_COMMAND_HMAC_KEY,
+    TEST_USER_ID,
+    browser_actor_override,
 )
-class PlainTestNode(Node[NodeConfig, EmptyInput, EmptyOutput]):
-    """Provide a test node."""
-
-    captured_contexts: ClassVar[list[NodeExecutionContext]] = []
-
-    @override
-    async def run(
-        self,
-        context: NodeExecutionContext,
-        _config: NodeConfig,
-        _inputs: EmptyInput,
-        /,
-    ) -> EmptyOutput:
-        self.captured_contexts.append(context)
-        return EmptyOutput()
-
-
-def _encryption_key(fill: bytes = b"k") -> SecretStr:
-    return SecretStr(base64.b64encode(fill * 32).decode("ascii"))
-
-
-def _secret_document(
-    *,
-    base_url: str = "https://llm.example/v1",
-    model: str = "default-model",
-    temperature: float = 0.0,
-    position: GraphPoint | None = None,
-    operator_id: str = "test.secret-node",
-) -> GraphDocument:
-    return GraphDocument(
-        nodes=(
-            GraphNode(
-                kind="builtin",
-                id="llm",
-                operator_id=operator_id,
-                operator_version=1,
-                config={
-                    "base_url": base_url,
-                    "model": model,
-                    "temperature": temperature,
-                },
-                position=position or GraphPoint(x=0, y=0),
-            ),
-        )
-    )
-
-
-def _project_document(document: GraphDocument) -> ProjectDocument:
-    """One Graph under the id every Project route and run reads by default."""
-
-    return ProjectDocument(
-        graphs=(GraphDefinition(id=MAIN_GRAPH_ID, name="Main", document=document),)
-    )
-
-
-def _credential_service(
-    database: Database, registry: PluginRegistry, key: SecretStr | None = None
-) -> CredentialService:
-    return CredentialService(
-        unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions),
-        plugin_registry=registry,
-        encryption_key=_encryption_key() if key is None else key,
-    )
-
-
-def _secret_service(
-    database: Database,
-    registry: PluginRegistry,
-    *,
-    key: SecretStr | None = None,
-    providers: ProviderSecretsConfig | None = None,
-) -> NodeSecretService:
-    return NodeSecretService(
-        unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions),
-        plugin_registry=registry,
-        credentials=_credential_service(database, registry, key),
-        provider_secrets=providers,
-    )
-
-
-async def _create_credential(
-    database: Database,
-    registry: PluginRegistry,
-    value: str,
-    *,
-    provider_kind: str = "generic",
-    dependencies: dict[str, JsonValue] | None = None,
-) -> UUID:
-    credential = await _credential_service(database, registry).create_shared(
-        workspace_id=WORKSPACE_ID,
-        created_by_user_id=TEST_USER_ID,
-        label="Provider fixture",
-        provider_kind=provider_kind,
-        value=SecretStr(value),
-        verify=False,
-        verify_config=dependencies
-        if dependencies is not None
-        else {"base_url": "https://llm.example/v1"},
-    )
-    return credential.id
-
-
-def _secret_registry() -> PluginRegistry:
-    registry = PluginRegistry()
-    registry.install(SECRET_TEST_PLUGIN)
-    registry.freeze()
-    return registry
+from grafy_workbench.text import TEXT
+from pydantic import SecretStr
+from sqlalchemy import text
 
 
 @pytest.fixture
@@ -229,32 +63,8 @@ async def node_secret_setup(
     database_url = create_db_url(tmp_path, "node-secrets.sqlite3")
     async with db(database_url) as database:
         await seed_shared_workspace(database)
-        registry = _secret_registry()
-        yield database, _secret_service(database, registry), registry
-
-
-async def _secret_project(
-    database: Database,
-    *,
-    name: str = "Shared extraction",
-    document: GraphDocument | None = None,
-) -> UUID:
-    """A staged Project whose main Graph holds the document under test."""
-
-    project = Project(
-        workspace_id=WORKSPACE_ID,
-        name=name,
-        created_by_user_id=TEST_USER_ID,
-    )
-    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
-        await stage_project(
-            project,
-            _project_document(document if document is not None else _secret_document()),
-            projects=uow.projects,
-            collaboration=uow.collaboration,
-        )
-        await uow.commit()
-    return project.id
+        registry = secret_registry()
+        yield database, secret_service(database, registry), registry
 
 
 async def _replace_main_graph(
@@ -313,7 +123,7 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, service, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     plaintext = "provider-key-that-must-never-be-returned"
 
     configured = await service.set_shared_binding(
@@ -323,7 +133,7 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(database, registry, plaintext),
+        credential_id=await create_credential(database, registry, plaintext),
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
@@ -342,7 +152,7 @@ async def test_configured_secret_is_encrypted_and_resolves_only_for_binding(
     assert resolved.get_secret_value() == plaintext
     # A second server holding the same key reads the same binding: the secret is
     # portable, the plaintext is not.
-    visitor_service = _secret_service(database, registry)
+    visitor_service = secret_service(database, registry)
     visitor_resolved = await visitor_service.resolve_secret(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
@@ -377,7 +187,7 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, service, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     dependencies = {"base_url": "https://llm.example/v1"}
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
@@ -386,9 +196,7 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(
-            database, registry, "first-provider-key"
-        ),
+        credential_id=await create_credential(database, registry, "first-provider-key"),
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
@@ -417,7 +225,7 @@ async def test_secret_cache_revision_is_stable_and_changes_on_replacement(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(
+        credential_id=await create_credential(
             database, registry, "second-provider-key"
         ),
         actor_user_id=TEST_USER_ID,
@@ -445,7 +253,7 @@ async def test_unrelated_edits_retain_and_resolve_secret(
     """A secret belongs to the node, so moving the head does not move it."""
 
     database, service, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     plaintext = "retained-across-unrelated-edits"
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
@@ -454,7 +262,7 @@ async def test_unrelated_edits_retain_and_resolve_secret(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(database, registry, plaintext),
+        credential_id=await create_credential(database, registry, plaintext),
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
@@ -462,7 +270,7 @@ async def test_unrelated_edits_retain_and_resolve_secret(
     sequence = await _replace_main_graph(
         database,
         project_id,
-        document=_secret_document(
+        document=secret_document(
             model="different-model",
             temperature=0.8,
             position=GraphPoint(x=120, y=240),
@@ -491,7 +299,7 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, supported_secrets, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     await supported_secrets.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
@@ -499,7 +307,7 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(
+        credential_id=await create_credential(
             database, registry, "dormant-provider-key"
         ),
         actor_user_id=TEST_USER_ID,
@@ -507,12 +315,12 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
     )
     unavailable_registry = PluginRegistry()
     unavailable_registry.freeze()
-    unavailable_secrets = _secret_service(database, unavailable_registry)
+    unavailable_secrets = secret_service(database, unavailable_registry)
 
     sequence = await _replace_main_graph(
         database,
         project_id,
-        document=_secret_document(model="edited-while-dormant"),
+        document=secret_document(model="edited-while-dormant"),
         expected_sequence=0,
     )
 
@@ -553,7 +361,7 @@ async def test_secret_survives_a_head_move_because_only_writes_are_gated(
     """The head sequence guards a write; resolution reads the head that is there."""
 
     database, service, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
@@ -561,16 +369,14 @@ async def test_secret_survives_a_head_move_because_only_writes_are_gated(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(
-            database, registry, "head-moving-secret"
-        ),
+        credential_id=await create_credential(database, registry, "head-moving-secret"),
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
     await _replace_main_graph(
         database,
         project_id,
-        document=_secret_document(model="new-model"),
+        document=secret_document(model="new-model"),
         expected_sequence=0,
     )
 
@@ -590,7 +396,7 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, service, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
@@ -598,7 +404,7 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(database, registry, "withdrawn-key"),
+        credential_id=await create_credential(database, registry, "withdrawn-key"),
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
@@ -647,7 +453,7 @@ async def test_configure_rejects_stale_head_and_undeclared_slot(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, service, _ = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
 
     with pytest.raises(CollaborationHeadConflictError):
         await service.set_shared_binding(
@@ -679,7 +485,7 @@ async def test_status_is_false_and_resolution_fails_with_different_server_key(
     node_secret_setup: tuple[Database, NodeSecretService, PluginRegistry],
 ) -> None:
     database, service, registry = node_secret_setup
-    project_id = await _secret_project(database)
+    project_id = await secret_project(database)
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
@@ -687,11 +493,11 @@ async def test_status_is_false_and_resolution_fails_with_different_server_key(
         node_id="llm",
         name="api_key",
         mode=SharedCredentialBindingMode.CREDENTIAL,
-        credential_id=await _create_credential(database, registry, "secret"),
+        credential_id=await create_credential(database, registry, "secret"),
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
-    wrong_key_service = _secret_service(database, registry, key=_encryption_key(b"z"))
+    wrong_key_service = secret_service(database, registry, key=encryption_key(b"z"))
 
     status = await wrong_key_service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
 
@@ -732,11 +538,11 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
         async with database.engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
         await seed_shared_workspace(database)
-        project_id = await _secret_project(
+        project_id = await secret_project(
             database,
             document=GraphDocument(
                 nodes=(
-                    *_secret_document().nodes,
+                    *secret_document().nodes,
                     GraphNode(
                         kind="builtin",
                         id="invalid-text",
@@ -748,8 +554,8 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                 )
             ),
         )
-        service = _secret_service(database, registry)
-        credential_id = await _create_credential(database, registry, plaintext)
+        service = secret_service(database, registry)
+        credential_id = await create_credential(database, registry, plaintext)
         return service, project_id, credential_id
 
     service, project_id, credential_id = asyncio.run(prepare())
@@ -867,15 +673,15 @@ async def test_deployment_default_requires_binding(
     registry = PluginRegistry()
     registry.install(LLM)
     registry.freeze()
-    project_id = await _secret_project(
+    project_id = await secret_project(
         database,
-        document=_secret_document(operator_id="llm.structured_extractor.provider"),
+        document=secret_document(operator_id="llm.structured_extractor.provider"),
     )
 
     def service(
         key: str, endpoint: str = "https://llm.example/v1/"
     ) -> NodeSecretService:
-        return _secret_service(
+        return secret_service(
             database,
             registry,
             providers=ProviderSecretsConfig(
@@ -943,11 +749,3 @@ async def test_deployment_default_requires_binding(
         await current.resolve_secret(**args)
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await current.cache_revision(**args)
-
-
-# Fixtures shared with the instance publication suite.
-create_credential = _create_credential
-encryption_key = _encryption_key
-secret_document = _secret_document
-secret_project = _secret_project
-secret_service = _secret_service

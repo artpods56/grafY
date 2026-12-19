@@ -6,7 +6,7 @@ from uuid import UUID
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from grafy_api.v1.routes.node_secrets.models import (
+from grafy_api.features.node_secrets.schemas import (
     SharedCredentialBindingRequest,
     NodeSecretStatusResponse,
     ProjectNodeSecretsResponse,

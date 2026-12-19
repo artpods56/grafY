@@ -3,8 +3,8 @@ from typing import Literal, TypedDict, Unpack
 from uuid import UUID
 
 import pytest
-from grafy_api.credentials import CredentialService
-from grafy_api.node_secrets import NodeSecretService, NodeSecretState
+from grafy_api.features.credentials.service import CredentialService
+from grafy_api.features.node_secrets.service import NodeSecretService, NodeSecretState
 from grafy_core.domain.collaboration import (
     ProjectHead,
 )

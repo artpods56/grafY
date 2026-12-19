@@ -13,21 +13,23 @@ from grafy_api.realtime.publish import rederive_instances
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
-from grafy_api.v1.routes.credentials.dependencies import CredentialDependency
-from grafy_api.v1.routes.credentials.models import (
+from grafy_api.features.node_fields.contracts import NodeFieldOptionsResponse
+
+from .contracts import CredentialVerificationResponse
+from .dependencies import CredentialDependency
+from .schemas import (
     CreateCredentialRequest,
     CredentialListResponse,
     CredentialResponse,
     CredentialVerificationFailureResponse,
-    CredentialVerificationResponse,
     UpdateCredentialRequest,
     VerifyCandidateCredentialRequest,
     VerifySavedCredentialRequest,
     verification_config,
 )
-from grafy_api.v1.routes.node_fields.models import NodeFieldOptionsResponse
 
-logger = logging.getLogger(__name__)
+# Keep the established logger name so moving the module does not change log routing.
+logger = logging.getLogger("grafy_api.v1.routes.credentials.views")
 router = APIRouter(tags=["credentials"])
 _SHARED = "/workspaces/{workspace_id}/credentials"
 _VERIFICATION_FAILURE: dict[int | str, dict[str, object]] = {

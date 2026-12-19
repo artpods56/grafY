@@ -3,7 +3,8 @@ from typing import Annotated, Protocol, runtime_checkable
 from fastapi import Depends, Request
 
 from grafy_api.shared.app_state import require_resources
-from grafy_api.field_options import NodeFieldOptionsService
+
+from .service import NodeFieldOptionsService
 
 
 @runtime_checkable

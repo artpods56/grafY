@@ -5,13 +5,14 @@ from dataclasses import asdict
 from fastapi import FastAPI
 
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
-from grafy_api.credentials import (
+from grafy_api.shared.http_errors import register_http_error_handler
+
+from .errors import (
     CredentialChangedError,
     CredentialRateLimitError,
     CredentialValueError,
     CredentialVerificationFailedError,
 )
-from grafy_api.shared.http_errors import register_http_error_handler
 
 
 def _verification_detail(

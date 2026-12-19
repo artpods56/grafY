@@ -12,13 +12,13 @@ from grafy_api.v1.routes.artifacts.source import router as source_router
 from grafy_api.v1.routes.artifacts.thumbnails import router as thumbnails_router
 from grafy_api.features.auth.router import router as auth_router
 from grafy_api.features.catalog.router import router as catalog_router
-from grafy_api.v1.routes.credentials.views import router as credentials_router
+from grafy_api.features.credentials.router import router as credentials_router
 from grafy_api.features.feedback.router import admin_router as feedback_admin_router
 from grafy_api.features.feedback.router import router as feedback_router
 from grafy_api.v1.routes.library.views import folders_router as library_folders_router
 from grafy_api.v1.routes.library.views import router as library_router
-from grafy_api.v1.routes.node_fields.views import router as node_fields_router
-from grafy_api.v1.routes.node_secrets.views import router as node_secrets_router
+from grafy_api.features.node_fields.router import router as node_fields_router
+from grafy_api.features.node_secrets.router import router as node_secrets_router
 from grafy_api.v1.routes.projects.renders import router as renders_router
 from grafy_api.v1.routes.projects.reviews import router as reviews_router
 from grafy_api.v1.routes.projects.view_sessions import router as view_sessions_router

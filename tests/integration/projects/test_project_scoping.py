@@ -44,7 +44,7 @@ from grafy_api.project_contracts import (
 from grafy_api.shared.settings import Settings
 from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.contracts import IssuedSession
-from grafy_api.v1.routes.node_secrets.models import SharedCredentialBindingRequest
+from grafy_api.features.node_secrets.schemas import SharedCredentialBindingRequest
 from grafy_api.features.workspaces.schemas import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenScope,

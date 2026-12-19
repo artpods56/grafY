@@ -8,14 +8,15 @@ from uuid import UUID
 import httpx
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from grafy_api.shared.credential_keys import resolve_credential_encryption_key
-from grafy_api.credentials import CredentialRateLimitError, CredentialService
-from grafy_api.node_secrets import NodeSecretService
 from grafy_api.bootstrap import application
-from grafy_api.shared.settings import Settings
+from grafy_api.features.credentials.dependencies import credential_service
+from grafy_api.features.credentials.errors import CredentialRateLimitError
+from grafy_api.features.credentials.service import CredentialService
+from grafy_api.features.node_secrets.dependencies import node_secret_service
+from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
-from grafy_api.v1.routes.credentials.dependencies import credential_service
-from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service
+from grafy_api.shared.credential_keys import resolve_credential_encryption_key
+from grafy_api.shared.settings import Settings
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
@@ -35,18 +36,6 @@ from grafy_core.nodes import NodeExecutionContext
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-from pydantic import SecretStr
-
-from tests.integration.node_secrets.test_node_secrets import (
-    EmptyInput,
-    EmptyOutput,
-    SecretTestConfig,
-    SecretTestNode,
-    _encryption_key,  # pyright: ignore[reportPrivateUsage]
-    _secret_project,  # pyright: ignore[reportPrivateUsage]
-    _secret_registry,  # pyright: ignore[reportPrivateUsage]
-)
-from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, ActorSwitcher
 from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
@@ -54,6 +43,17 @@ from grafy_testkit.api.app import (
     seed_shared_workspace,
     with_setting_values,
 )
+from grafy_testkit.api.node_secrets import (
+    EmptyInput,
+    EmptyOutput,
+    SecretTestConfig,
+    SecretTestNode,
+    encryption_key,
+    secret_project,
+    secret_registry,
+)
+from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, ActorSwitcher
+from pydantic import SecretStr
 
 EDITOR = UUID(int=2)
 OTHER = UUID(int=8)
@@ -89,11 +89,11 @@ async def seed(database: Database) -> UUID:
             )
         )
         await uow.commit()
-    return await _secret_project(database)
+    return await secret_project(database)
 
 
 def services(database: Database) -> tuple[CredentialService, NodeSecretService]:
-    registry = _secret_registry()
+    registry = secret_registry()
 
     def uow_factory() -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(database.sessions)
@@ -101,7 +101,7 @@ def services(database: Database) -> tuple[CredentialService, NodeSecretService]:
     vault = CredentialService(
         unit_of_work_factory=uow_factory,
         plugin_registry=registry,
-        encryption_key=_encryption_key(),
+        encryption_key=encryption_key(),
     )
     secrets = NodeSecretService(
         unit_of_work_factory=uow_factory,
@@ -120,7 +120,7 @@ def settings_for(tmp_path: Path, database_url: str) -> Settings:
                 database_url=SecretStr(database_url),
             )
         ),
-        credential_encryption_key=_encryption_key(),
+        credential_encryption_key=encryption_key(),
     )
 
 
@@ -255,7 +255,7 @@ async def test_existing_shared_aad_ciphertext_remains_decryptable(
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             record = await uow.credentials.get_by_id(credential.id)
         assert record is not None
-        key, _ = resolve_credential_encryption_key(_encryption_key())
+        key, _ = resolve_credential_encryption_key(encryption_key())
         aad = json.dumps(
             {
                 "version": 1,
@@ -375,7 +375,7 @@ async def test_run_resolves_workspace_binding(
         return await read_key(context, config, inputs)
 
     monkeypatch.setattr(SecretTestNode, "run", run_node)
-    monkeypatch.setattr(application, "build_application_registry", _secret_registry)
+    monkeypatch.setattr(application, "build_application_registry", secret_registry)
 
     def digest_fixture(
         registry: object, *, uv_lock: Path
@@ -467,7 +467,7 @@ async def test_bearer_key_verifiers_return_sanitized_results(
     vault = CredentialService(
         unit_of_work_factory=unused_database,
         plugin_registry=registry,
-        encryption_key=_encryption_key(),
+        encryption_key=encryption_key(),
         http_client_factory=lambda: httpx.AsyncClient(
             transport=httpx.MockTransport(transport)
         ),
@@ -504,8 +504,8 @@ def test_verification_limit_expires_per_user() -> None:
 
     vault = CredentialService(
         unit_of_work_factory=unused_database,
-        plugin_registry=_secret_registry(),
-        encryption_key=_encryption_key(),
+        plugin_registry=secret_registry(),
+        encryption_key=encryption_key(),
         clock=clock,
         verify_limit=2,
     )

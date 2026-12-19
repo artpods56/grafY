@@ -3,14 +3,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from grafy_api.node_secrets import NodeSecretResolutionReason, NodeSecretSource
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     SharedCredentialBindingMode,
 )
 
+from .service import NodeSecretResolutionReason, NodeSecretSource
+
 if TYPE_CHECKING:
-    from grafy_api.node_secrets import (
+    from .service import (
         GraphNodeSecretState,
         NodeSecretResolutionState,
         NodeSecretState,

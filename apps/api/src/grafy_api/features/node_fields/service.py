@@ -14,8 +14,7 @@ from grafy_core.field_options import (
     FieldOptionsStatus,
 )
 
-from grafy_api.credentials import CredentialService
-from grafy_api.node_secrets import NodeSecretService
+from .contracts import NodeFieldCredentialProvider, NodeFieldSecretResolver
 
 UNSUPPORTED_MESSAGE = "This field does not provide dynamic options."
 
@@ -32,8 +31,8 @@ class NodeFieldOptionsService:
     def __init__(
         self,
         *,
-        node_secrets: NodeSecretService,
-        credentials: CredentialService,
+        node_secrets: NodeFieldSecretResolver,
+        credentials: NodeFieldCredentialProvider,
     ) -> None:
         self._node_secrets = node_secrets
         self._credentials = credentials

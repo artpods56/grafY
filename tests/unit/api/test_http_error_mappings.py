@@ -18,13 +18,13 @@ from grafy_api.agents.turns import (
     AgentTurnStoppingError,
 )
 from grafy_api.bootstrap.errors import register_http_error_handlers
-from grafy_api.credentials import (
+from grafy_api.features.credentials.errors import (
     CredentialChangedError,
     CredentialRateLimitError,
     CredentialValueError,
     CredentialVerificationFailedError,
 )
-from grafy_api.node_secrets import NodeSecretDeclarationError
+from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
 from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
 from grafy_api.shared.artifact_errors import ArtifactContentUnavailableError
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError

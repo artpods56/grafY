@@ -44,11 +44,11 @@ from grafy_api.bootstrap.resources import AppResources
 from grafy_api.bootstrap.single_owner import ApiOwnerLease
 from grafy_api.bootstrap.storage import configured_file_storage
 from grafy_api.bootstrap.workbench import ComputationLimits, build_workbench_components
-from grafy_api.credentials import CredentialService
+from grafy_api.features.credentials.service import CredentialService
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.feedback.service import FeedbackService
-from grafy_api.field_options import NodeFieldOptionsService
-from grafy_api.node_secrets import NodeSecretService
+from grafy_api.features.node_fields.service import NodeFieldOptionsService
+from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.ports.oidc import OidcFactory
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
