@@ -17,7 +17,7 @@ Measured on this tree:
 - `shape_field` is accepted by `InPort` and `OutPort`, copied onto port specs, and returned by `PortResponse`. No production node sets it.
 - Provenance metadata is built in `InlineModelOutputWriter.write` and again in `TableArtifactWriter.write`. The shapes match. The merge order does not. Inline applies `context.metadata` last. The table writer applies its own keys last.
 
-`Artifact` in `libs/core/src/grafy_core/artifacts.py` is already the registration object, with a spec plus resolver and writer factories. This issue replaces those factories with one class and two functions. Keep the name `Artifact`. `ArtifactValues` is a code name. It is not `CONTEXT.md` vocabulary.
+`Artifact` in `libs/core/src/grafy_core/artifacts/__init__.py` is already the registration object, with a spec plus resolver and writer factories. This issue replaces those factories with one class and two functions. Keep the name `Artifact`. `ArtifactValues` is a code name. It is not `CONTEXT.md` vocabulary.
 
 ## The declaration
 

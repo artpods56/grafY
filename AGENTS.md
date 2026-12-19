@@ -84,13 +84,37 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | --- | --- |
 | A route, its payload or error response | `features/<feature>/{router,schemas,http_errors}.py` and `apps/api/tests/features/<feature>/` |
 | Authentication, PAT scope or Project access | `features/auth/`, `shared/auth_dependencies.py`, `shared/project_scope.py` |
-| Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration.py` |
+| Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration/review.py` |
 | Run admission, cancellation or Agent turns | `features/runs/` or `features/agents/`, then the owner's `_engine/` |
 | Room state, backpressure or post-commit delivery | `realtime/` and `features/collaboration/` |
 | Adapters, router registration or startup | `ports/`, `adapters/`, `bootstrap/` |
+| MCP tool registration and tool behavior | `adapters/mcp/server.py`, then `adapters/mcp/tools/{canvas,views}/__init__.py` and the named tool module |
+| Image windows, masks, map rendering or source previews | `features/artifacts/{images,geo,source}/` and its service composition |
+| Resolve and draw a preview | `features/renders/resolution/service.py` and `features/renders/draw/composition.py` |
+| Credential records, verification, node binding or runtime selection | `features/credentials/{records,verification,workflow}.py` and `features/node_secrets/{binding,selection,resolution}.py` |
+| Bind inputs or execute a mapped Run | `features/runs/_engine/{contract,incoming_edges,service_inputs,node_execution,map_sequences}.py` |
+| Remove a Library item or register a stored object | `features/library/delete_artifact.py`, `features/artifacts/mutations.py`, `features/uploads/register_stored.py` |
 | A domain policy, SQL implementation or file store | `libs/core/`, `libs/persistence/`, `libs/storage/` |
 | Node behavior or implementation identity | `libs/workbench/` or `plugins/<family>/`, then `bootstrap/families.py` |
 | A test helper used across packages | `libs/testkit/src/grafy_testkit/`, with API fixtures under `api/` |
+
+Core paths below are relative to `libs/core/src/grafy_core/`. Each application
+package composes its service in `__init__.py`.
+
+| I want to change | Open first |
+| --- | --- |
+| Commands, denials, replay or room lifecycle | `application/collaboration/{commands,guard,receipts,rooms,checkpoints}.py` |
+| Workspace rights, invitations, PAT or provisioning | `application/identity/{authorization,memberships,invitations,tokens,provisioning,administration}.py` |
+| Project browser, folders, archive or favorites | `application/projects/{queries,folders,archive,user_state}.py` |
+| Artifact collections, file access or conversions | `artifacts/{collections,files,conversions}.py` |
+| Map metadata, styles or storage | `spatial/{maps,metadata,styles,storage}.py`, with shared declarations in `spatial_contracts.py` |
+| Node configuration or provider connection pools | `config_ui.py`, `nodes/{config_predicates,config_extensions}.py`, `providers/clients.py` |
+| SQL locks, filing, run results or history | `libs/persistence/src/grafy_persistence/adapters/repositories/{collaboration,workspace_memberships,project_filing,project_browser,results,result_pointers}.py` |
+
+Before moving an operator or changing its imports, compare registry digests.
+`grafy_workbench.implementation_identity` hashes module names and exact source
+bytes throughout each implementation's import closure. Function nodes whose
+generated class lives in `grafy_core.plugins` also make Core paths significant.
 
 Keep a change in its feature until a second owner needs a stable contract.
 Promote only the shared types, events or errors. Inject the implementation

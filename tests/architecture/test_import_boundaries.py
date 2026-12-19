@@ -56,10 +56,15 @@ LEGACY_NAMESPACE = "proto" + "type"
 
 
 def _imported_modules(
-    source: str, package: str, known: set[str] | None = None
+    source: str,
+    package: str,
+    known: set[str] | None = None,
+    *,
+    top_level_only: bool = False,
 ) -> list[str]:
     modules: list[str] = []
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    for node in tree.body if top_level_only else ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -936,3 +941,147 @@ def test_no_legacy_api_paths(
         if target.startswith("grafy_api.")
         and target.split(".")[1] not in packages | entrypoints
     ]
+
+
+def test_core_application_packages_only_share_authorization(
+    workspace_edges: Edges,
+) -> None:
+    base = "grafy_core.application."
+    owners = {"collaboration", "identity", "projects"}
+    graph = TopologicalSorter[str]()
+    for source, target in workspace_edges:
+        if not source.startswith(base) or not target.startswith(base):
+            continue
+        graph.add(source, target)
+        origin = source.removeprefix(base).partition(".")[0]
+        destination = target.removeprefix(base).partition(".")[0]
+        if destination in owners and destination != origin:
+            assert target == base + "identity.authorization", (source, target)
+    graph.prepare()
+
+
+def test_mcp_tool_groups_do_not_import_the_server_or_each_other(
+    api_edges: Edges,
+) -> None:
+    mcp = "grafy_api.adapters.mcp"
+    tools = mcp + ".tools"
+    groups = {tools + ".canvas", tools + ".views"}
+    for source, target in api_edges:
+        if not _under(source, tools):
+            continue
+        assert not _under(target, mcp + ".server", mcp + ".http"), (source, target)
+        for group in groups:
+            if _under(source, group):
+                assert not _under(target, *(groups - {group})), (source, target)
+                if source != group:
+                    assert target != group, (source, target)
+
+
+def test_core_domain_modules_do_not_reach_application_or_adapters(
+    workspace_edges: Edges,
+) -> None:
+    families = (
+        "grafy_core.nodes",
+        "grafy_core.providers",
+        "grafy_core.spatial",
+        "grafy_core.artifacts",
+    )
+    graph = TopologicalSorter[str]()
+    for source, target in workspace_edges:
+        if not _under(source, *families):
+            continue
+        assert not _under(
+            target,
+            "grafy_core.application",
+            "grafy_core.runtime.in_memory",
+            "grafy_persistence",
+            "grafy_api",
+        ), (source, target)
+        if _under(target, *families):
+            graph.add(source, target)
+    graph.prepare()
+
+
+def test_mcp_server_registers_each_tool_group_once(
+    workspace_modules: dict[str, Path],
+) -> None:
+    base = "grafy_api.adapters.mcp."
+    tools = base + "tools."
+    server = ast.parse(workspace_modules[base + "server"].read_text())
+    registries = [
+        node.value
+        for node in server.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "TOOL_MODULES"
+    ]
+    assert len(registries) == 1
+    registry = registries[0]
+    assert isinstance(registry, ast.Tuple)
+    imports = {
+        alias.asname or alias.name: alias.name
+        for node in server.body
+        if isinstance(node, ast.ImportFrom) and node.module == base + "tools"
+        for alias in node.names
+    }
+    registered: list[str] = []
+    for item in registry.elts:
+        assert isinstance(item, ast.Name)
+        registered.append(imports[item.id])
+
+    owners: set[str] = set()
+    registration_sites: list[str] = []
+    for module, path in workspace_modules.items():
+        if not module.startswith(base):
+            continue
+        group = module.removeprefix(tools)
+        for node in ast.walk(ast.parse(path.read_text())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add_tool"
+            ):
+                registration_sites.append(module)
+            if (
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Store)
+                and node.id == "TOOLS"
+            ):
+                assert (
+                    module.startswith(tools)
+                    and "." not in group
+                    and group not in owners
+                ), module
+                owners.add(group)
+    assert registration_sites == [base + "server"]
+    assert {"canvas", "views"} <= owners
+    assert sorted(registered) == sorted(owners)
+
+
+def test_api_and_persistence_import_graphs_have_no_cycles(
+    workspace_edges: Edges,
+) -> None:
+    graph = TopologicalSorter[str]()
+    for source, target in workspace_edges:
+        if _under(source, "grafy_api", "grafy_persistence"):
+            graph.add(source, target)
+    graph.prepare()
+
+
+def test_core_top_level_imports_have_no_cycles(
+    workspace_modules: dict[str, Path],
+) -> None:
+    # Core also has deferred imports in functions and under TYPE_CHECKING.
+    # Check direct module-level imports here and every edge in the new packages above.
+    known = set(workspace_modules)
+    graph = TopologicalSorter[str]()
+    for source, path in workspace_modules.items():
+        if not _under(source, "grafy_core"):
+            continue
+        package = source if path.name == "__init__.py" else source.rpartition(".")[0]
+        for target in _imported_modules(
+            path.read_text(), package, known, top_level_only=True
+        ):
+            if _under(target, "grafy_core"):
+                graph.add(source, target)
+    graph.prepare()

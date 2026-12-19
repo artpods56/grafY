@@ -47,7 +47,7 @@ One Project, one room, one command sequence, many Runs.
 1. A Project is the collaborative document. Its **head** is the durable state everyone
    edits. Its **checkpoints** are immutable snapshots used for history and restore.
    Both are owned by
-   [`CollaborationService`](../../libs/core/src/grafy_core/application/collaboration.py),
+   [`CollaborationService`](../../libs/core/src/grafy_core/application/collaboration/__init__.py),
    which is the only writer of a head.
 2. Clients submit **semantic command batches** over a workspace-and-project-scoped
    WebSocket. A batch is accepted or rejected as a whole; the server validates, orders,
@@ -167,11 +167,11 @@ revision:
 
 | Operation                                                                                  | Asserts                                                                                                 | On mismatch                                                                      | Ref                                                                                                                        |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Submit a batch                                                                             | `room_epoch`, `observed_sequence`                                                                       | head conflict, if the epoch differs or the head has already passed what you read | [`application/collaboration.py:360-385`](../../libs/core/src/grafy_core/application/collaboration.py)                      |
+| Submit a batch                                                                             | `room_epoch`, `observed_sequence`                                                                       | head conflict, if the epoch differs or the head has already passed what you read | [`application/collaboration/commands.py`](../../libs/core/src/grafy_core/application/collaboration/commands.py)                      |
 | Submit a batch containing `in_graph(replace_document)` or `in_graph(replace_presentation)` | the **exact** current sequence                                                                          | head conflict                                                                    | [`command_requires_exact_sequence`, `domain/collaboration.py:426`](../../libs/core/src/grafy_core/domain/collaboration.py) |
-| Checkpoint                                                                                 | exact `collaboration_sequence` and epoch                                                                | head conflict; already-checkpointed heads replay their revision                  | [`application/collaboration.py:419-470`](../../libs/core/src/grafy_core/application/collaboration.py)                      |
+| Checkpoint                                                                                 | exact `collaboration_sequence` and epoch                                                                | head conflict; already-checkpointed heads replay their revision                  | [`application/collaboration/checkpoints.py`](../../libs/core/src/grafy_core/application/collaboration/checkpoints.py)                      |
 | Set or clear a Workspace credential binding                                                          | exact `collaboration_sequence`                                                                          | `409` before secret storage is touched                                           | [`features/node_secrets/service.py`](../../apps/api/src/grafy_api/features/node_secrets/service.py)                                                  |
-| Delete or copy a Project                                                                   | exact `collaboration_sequence` and epoch when supplied; without them, an uncheckpointed head is refused | head conflict / uncheckpointed                                                   | [`application/collaboration.py:624-741,742-790`](../../libs/core/src/grafy_core/application/collaboration.py)              |
+| Delete or copy a Project                                                                   | exact `collaboration_sequence` and epoch when supplied; without them, an uncheckpointed head is refused | head conflict / uncheckpointed                                                   | [`application/collaboration/rooms.py`](../../libs/core/src/grafy_core/application/collaboration/rooms.py)              |
 | Start a Run                                                                                | nothing                                                                                                 | — a Run is planned against the live head document as it reads it                 | [`features/runs/service.py`](../../apps/api/src/grafy_api/features/runs/service.py)                                                      |
 
 **Why the number the canvas holds is not automatically the right one.** A batch is
@@ -306,7 +306,7 @@ signature, so the same commands in another order are a different batch
 The same id with the same signature replays the original receipt and moves nothing; the
 same id with a different signature is `idempotency_mismatch`. The receipt is re-read
 _under the head lock_ so two simultaneous submissions of one id cannot both insert a
-receipt ([`application/collaboration.py:340-365`](../../libs/core/src/grafy_core/application/collaboration.py)).
+receipt ([`application/collaboration/commands.py`](../../libs/core/src/grafy_core/application/collaboration/commands.py)).
 
 **Receipt and broadcast are separate.** Peers get `project.command.accepted`; the
 submitter additionally gets `project.command.receipt`. A replay of an already-committed
@@ -614,7 +614,7 @@ instance derivation after the binding is saved.
    not read a listing must send **nothing** rather than a plausible-looking `0`: with no
    pair supplied, the server refuses an uncheckpointed head instead of deleting what
    nobody looked at
-   ([`application/collaboration.py:742-790`](../../libs/core/src/grafy_core/application/collaboration.py)).
+   ([`application/collaboration/rooms.py`](../../libs/core/src/grafy_core/application/collaboration/rooms.py)).
    The web client encodes this by omitting both parameters unless it holds both
    ([`lib/api/projects.ts:84-102`](../../apps/web/src/lib/api/projects.ts)).
 4. **A secret listing's head sequence can go stale between reads and writes.**
@@ -671,7 +671,7 @@ collaboration:
   error text.
 - Audit records are metadata-only — operation, outcome, resource id, error code — and
   never copy a command body, a configuration value or a secret
-  ([`application/collaboration.py:_audit`](../../libs/core/src/grafy_core/application/collaboration.py)).
+  ([`application/collaboration/guard.py`](../../libs/core/src/grafy_core/application/collaboration/guard.py)).
   Logs carry ids, kind, sequence, outcome and safe error code, never a whole frame.
 - Secret values must never appear in a snapshot, an accepted batch, a presence frame, a
   protocol error or a captured log. The secret suite covers storage, binding, head
