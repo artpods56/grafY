@@ -72,12 +72,6 @@ async def store_with(head: ProjectHead) -> InMemoryDataStore:
     return store
 
 
-def service(store: InMemoryDataStore) -> AgentConversationService:
-    return AgentConversationService(
-        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
-    )
-
-
 async def run_one_turn(
     service: AgentConversationService, conversation_id: UUID, turn_id: UUID, text: str
 ) -> None:
@@ -105,7 +99,9 @@ async def run_one_turn(
 
 async def test_a_thread_starts_on_an_agent_that_is_on_the_canvas() -> None:
     store = await store_with(head_with_agents(AGENT_ID, "other"))
-    owner = service(store)
+    owner = AgentConversationService(
+        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
+    )
 
     thread = await owner.start(
         workspace_id=WORKSPACE,
@@ -155,7 +151,9 @@ async def test_a_thread_starts_on_an_agent_that_is_on_the_canvas() -> None:
 
 async def test_one_turn_writes_its_events_in_order_under_its_turn_id() -> None:
     store = await store_with(head_with_agents(AGENT_ID))
-    owner = service(store)
+    owner = AgentConversationService(
+        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
+    )
     thread = await owner.start(
         workspace_id=WORKSPACE,
         project_id=PROJECT,
@@ -192,7 +190,9 @@ async def test_history_outlives_the_agent_it_began_with() -> None:
 
     head = head_with_agents(AGENT_ID)
     store = await store_with(head)
-    owner = service(store)
+    owner = AgentConversationService(
+        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
+    )
     thread = await owner.start(
         workspace_id=WORKSPACE,
         project_id=PROJECT,
@@ -231,7 +231,9 @@ async def test_history_outlives_the_agent_it_began_with() -> None:
 
 async def test_forking_continues_without_touching_the_source() -> None:
     store = await store_with(head_with_agents(AGENT_ID))
-    owner = service(store)
+    owner = AgentConversationService(
+        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
+    )
     thread = await owner.start(
         workspace_id=WORKSPACE,
         project_id=PROJECT,
@@ -281,7 +283,9 @@ async def test_forking_continues_without_touching_the_source() -> None:
 
 async def test_a_resuming_reader_asks_for_what_it_does_not_have() -> None:
     store = await store_with(head_with_agents(AGENT_ID))
-    owner = service(store)
+    owner = AgentConversationService(
+        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
+    )
     thread = await owner.start(
         workspace_id=WORKSPACE,
         project_id=PROJECT,
@@ -309,7 +313,9 @@ async def test_an_append_the_conversation_cannot_see_is_refused_before_it_writes
     None
 ):
     store = await store_with(head_with_agents(AGENT_ID))
-    owner = service(store)
+    owner = AgentConversationService(
+        unit_of_work_factory=lambda: InMemoryUnitOfWork(store)
+    )
 
     with pytest.raises(NotFoundError, match="Agent conversation not found"):
         await owner.append(

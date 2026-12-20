@@ -113,17 +113,6 @@ class FakeRuns:
         return SimpleNamespace(state=state), result
 
 
-def text_object(text: str) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=WORKSPACE,
-        artifact_type="scalar.text",
-        schema_version=1,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload={"value": text},
-    )
-
-
 async def reader_over(store: InMemoryDataStore, runs: FakeRuns) -> ProjectContextReader:
     return ProjectContextReader(
         runs=runs,  # type: ignore[arg-type]
@@ -137,9 +126,30 @@ async def test_the_reader_tells_each_kind_what_it_holds_now() -> None:
     store = InMemoryDataStore()
     runs = FakeRuns()
     async with InMemoryUnitOfWork(store) as uow:
-        node_text = text_object("from the node")
-        card_text = text_object("from the card")
-        library_text = text_object("from the Library")
+        node_text = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "from the node"},
+        )
+        card_text = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "from the card"},
+        )
+        library_text = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "from the Library"},
+        )
         for artifact in (node_text, card_text, library_text):
             await uow.artifacts.add(artifact)
         await uow.commit()
@@ -268,8 +278,22 @@ async def test_a_node_output_sequence_is_flattened_onto_the_block() -> None:
     store = InMemoryDataStore()
     runs = FakeRuns()
     async with InMemoryUnitOfWork(store) as uow:
-        first = text_object("letter a")
-        second = text_object("letter b")
+        first = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "letter a"},
+        )
+        second = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "letter b"},
+        )
         for artifact in (first, second):
             await uow.artifacts.add(artifact)
         await uow.commit()
@@ -311,8 +335,22 @@ async def test_a_node_output_sequence_is_flattened_onto_the_block() -> None:
 async def test_a_card_sequence_is_flattened_onto_the_block() -> None:
     store = InMemoryDataStore()
     async with InMemoryUnitOfWork(store) as uow:
-        first = text_object("one")
-        second = text_object("two")
+        first = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "one"},
+        )
+        second = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "two"},
+        )
         for artifact in (first, second):
             await uow.artifacts.add(artifact)
         await uow.commit()

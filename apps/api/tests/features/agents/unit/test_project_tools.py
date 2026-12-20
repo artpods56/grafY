@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.agents.tool_arguments import ContentAddressedArguments
+from grafy_api.features.agents.tool_definitions import CREATE_ARTIFACT_TOOL
 from grafy_api.features.agents.tool_ports import RegistryNodePorts
 from grafy_api.features.agents.tool_views import MAX_VIEW_CHARS, ArtifactModelViews
 from grafy_api.features.agents.toolbox import AgentToolbox
@@ -17,6 +18,7 @@ from grafy_core.artifacts import (
     ArtifactRefSequence,
     ArtifactTypeKey,
 )
+from grafy_core.domain.agent_conversations import ToolCallPayload
 from grafy_core.domain.graph_documents import GraphAgent, GraphDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
@@ -26,7 +28,6 @@ from apps.api.tests.features.agents.unit.test_toolbox import (
     FakeComputation,
     FakePorts,
     FakeViews,
-    create,
 )
 
 WORKSPACE = UUID(int=900)
@@ -128,17 +129,6 @@ async def put(store: InMemoryDataStore, artifact: ArtifactObject) -> ArtifactRef
     return artifact.ref()
 
 
-def inline(key: ArtifactTypeKey, payload: dict[str, object]) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=WORKSPACE,
-        artifact_type=key.id,
-        schema_version=key.schema_version,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload=payload,
-    )
-
-
 class BytesStorage:
     """``load`` only. Model views read a bounded prefix and nothing else."""
 
@@ -166,7 +156,17 @@ async def test_a_model_is_shown_the_text_of_a_scalar(
     registry: PluginRegistry,
 ) -> None:
     store = InMemoryDataStore()
-    ref = await put(store, inline(TEXT, {"value": "dear sir, the water rose"}))
+    ref = await put(
+        store,
+        ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type=TEXT.id,
+            schema_version=TEXT.schema_version,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "dear sir, the water rose"},
+        ),
+    )
 
     seen = await views(registry, store).render(outputs={"text": ref})
 
@@ -179,7 +179,17 @@ async def test_a_long_value_is_clipped_and_says_so(
     registry: PluginRegistry,
 ) -> None:
     store = InMemoryDataStore()
-    ref = await put(store, inline(TEXT, {"value": "x" * 25_000}))
+    ref = await put(
+        store,
+        ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type=TEXT.id,
+            schema_version=TEXT.schema_version,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "x" * 25000},
+        ),
+    )
 
     seen = await views(registry, store).render(outputs={"text": ref})
 
@@ -199,7 +209,17 @@ async def test_a_table_is_shown_as_its_first_rows_with_the_total(
         ],
         "rows": [{"year": 1600 + n, "event": f"flood {n}"} for n in range(30)],
     }
-    ref = await put(store, inline(ArtifactTypeKey("table.data", 1), table))
+    ref = await put(
+        store,
+        ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="table.data",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload=table,
+        ),
+    )
 
     seen = await views(registry, store).render(outputs={"table": ref})
 
@@ -214,7 +234,20 @@ async def test_a_sequence_shows_its_first_items(
     registry: PluginRegistry,
 ) -> None:
     store = InMemoryDataStore()
-    refs = [await put(store, inline(TEXT, {"value": f"letter {n}"})) for n in range(7)]
+    refs = [
+        await put(
+            store,
+            ArtifactObject(
+                workspace_id=WORKSPACE,
+                artifact_type=TEXT.id,
+                schema_version=TEXT.schema_version,
+                content_type="application/json",
+                storage_backend="inline",
+                inline_payload={"value": f"letter {n}"},
+            ),
+        )
+        for n in range(7)
+    ]
     sequence = ArtifactRefSequence(
         artifact_type="scalar.text", schema_version=1, item_refs=refs
     )
@@ -261,15 +294,24 @@ async def test_a_vanished_artifact_is_named_and_a_tool_with_no_outputs_says_so(
     seen = await views(registry, store).render(outputs={"text": gone})
     assert f"Artifact id: {gone.artifact_id} (scalar.text)" in seen
     assert "no longer available" in seen
-    assert (
-        await views(registry, store).render(outputs={}) == "The tool returned nothing."
-    )
+
+    empty = await views(registry, store).render(outputs={})
+
+    assert empty == "The tool returned nothing."
 
 
 async def test_markdown_is_shown_as_its_text(registry: PluginRegistry) -> None:
     store = InMemoryDataStore()
     ref = await put(
-        store, inline(ArtifactTypeKey("text.markdown", 1), {"markdown": "## Hi"})
+        store,
+        ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="text.markdown",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"markdown": "## Hi"},
+        ),
     )
 
     seen = await views(registry, store).render(outputs={"note": ref})
@@ -284,16 +326,24 @@ async def test_inline_json_is_shown_compact_and_clipped(
     store = InMemoryDataStore()
     small = await put(
         store,
-        inline(
-            ArtifactTypeKey("record.entry", 1),
-            {"event": "flood", "year": 1667},
+        ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="record.entry",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"event": "flood", "year": 1667},
         ),
     )
     huge = await put(
         store,
-        inline(
-            ArtifactTypeKey("record.entry", 1),
-            {"note": "x" * 25_000, "year": 1667},
+        ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="record.entry",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"note": "x" * 25000, "year": 1667},
         ),
     )
 
@@ -309,21 +359,6 @@ async def test_inline_json_is_shown_compact_and_clipped(
     assert len(clipped) < 21_000
 
 
-def filed(
-    content_type: str, body: bytes, *, bucket: str | None = "artifacts"
-) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=WORKSPACE,
-        artifact_type="file.json",
-        schema_version=1,
-        content_type=content_type,
-        storage_backend="s3",
-        bucket=bucket,
-        object_key=None if bucket is None else "one.json",
-        byte_size=len(body),
-    )
-
-
 @pytest.mark.parametrize(
     "content_type",
     ["application/json; charset=utf-8", "application/geo+json"],
@@ -333,7 +368,16 @@ async def test_stored_json_is_shown_compact(
 ) -> None:
     body = b'{"year":1667,"event":"flood"}'
     store = InMemoryDataStore()
-    artifact = filed(content_type, body)
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type="file.json",
+        schema_version=1,
+        content_type=content_type,
+        storage_backend="s3",
+        bucket="artifacts",
+        object_key="one.json",
+        byte_size=len(body),
+    )
     ref = await put(store, artifact)
     storage = BytesStorage({("artifacts", "one.json"): body})
 
@@ -348,7 +392,16 @@ async def test_stored_json_that_is_too_long_is_clipped(
 ) -> None:
     body = json.dumps({"note": "x" * (MAX_VIEW_CHARS * 4)}).encode()
     store = InMemoryDataStore()
-    artifact = filed("application/json", body)
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type="file.json",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="s3",
+        bucket="artifacts",
+        object_key="one.json",
+        byte_size=len(body),
+    )
     ref = await put(store, artifact)
     storage = BytesStorage({("artifacts", "one.json"): body})
 
@@ -365,8 +418,26 @@ async def test_stored_json_that_cannot_be_read_says_so(
     registry: PluginRegistry,
 ) -> None:
     store = InMemoryDataStore()
-    broken = filed("application/json", b"not json")
-    missing = filed("application/json", b"{}", bucket=None)
+    broken = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type="file.json",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="s3",
+        bucket="artifacts",
+        object_key="one.json",
+        byte_size=len(b"not json"),
+    )
+    missing = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type="file.json",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="s3",
+        bucket=None,
+        object_key=None,
+        byte_size=len(b"{}"),
+    )
     broken_ref = await put(store, broken)
     missing_ref = await put(store, missing)
     storage = BytesStorage({("artifacts", "one.json"): b"not json"})
@@ -401,7 +472,12 @@ async def test_create_artifact_writes_one_html_page(
     )
     toolbox.allow((source,))
     html = "<p>{{baptisms}}</p>"
-    call = create(content=html, sources={"baptisms": str(source.artifact_id)})
+    call = ToolCallPayload(
+        call_id="c1",
+        tool_id=CREATE_ARTIFACT_TOOL,
+        tool_name=CREATE_ARTIFACT_TOOL,
+        arguments={"content": html, "sources": {"baptisms": str(source.artifact_id)}},
+    )
 
     result = await toolbox.execute(call)
     again = await toolbox.execute(call)
@@ -512,9 +588,17 @@ async def test_a_source_from_another_workspace_is_not_this_ones(
     )
     toolbox.allow((elsewhere,))
 
-    result = await toolbox.execute(
-        create(content="<p>{{x}}</p>", sources={"x": str(elsewhere.artifact_id)})
+    call = ToolCallPayload(
+        call_id="c1",
+        tool_id=CREATE_ARTIFACT_TOOL,
+        tool_name=CREATE_ARTIFACT_TOOL,
+        arguments={
+            "content": "<p>{{x}}</p>",
+            "sources": {"x": str(elsewhere.artifact_id)},
+        },
     )
+
+    result = await toolbox.execute(call)
 
     assert not result.ok
     assert "does not have" in (result.error or "")

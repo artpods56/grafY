@@ -20,13 +20,13 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.nodes.field_options import (
     FieldOption,
     FieldOptionsResult,
     FieldOptionsStatus,
     redact_secrets,
 )
-from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_plugin_llm import LLM
 from grafy_shared.config import ProviderSecretsConfig
@@ -88,10 +88,6 @@ class FieldOptionsUow(NodeSecretsUnitOfWork):
         )
 
 
-def models_response(payload: object) -> httpx.Response:
-    return httpx.Response(200, content=json.dumps(payload).encode())
-
-
 def build_service(
     uow: FieldOptionsUow,
     handler: Callable[[httpx.Request], httpx.Response],
@@ -149,14 +145,17 @@ async def test_options_use_the_bound_credential_and_hide_it_from_the_listing() -
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return models_response(
-            {
-                "data": [
-                    {"id": "alpha-vision", "created": 300},
-                    {"id": "server-key-echo", "created": 200},
-                    {"id": "beta-chat", "created": 100},
-                ]
-            }
+        return httpx.Response(
+            200,
+            content=json.dumps(
+                {
+                    "data": [
+                        {"id": "alpha-vision", "created": 300},
+                        {"id": "server-key-echo", "created": 200},
+                        {"id": "beta-chat", "created": 100},
+                    ]
+                }
+            ).encode(),
         )
 
     uow = FieldOptionsUow()
@@ -194,7 +193,9 @@ async def test_bound_shared_credential_options_can_be_bypassed_and_cleared() -> 
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return models_response({"data": [{"id": "live-model"}]})
+        return httpx.Response(
+            200, content=json.dumps({"data": [{"id": "live-model"}]}).encode()
+        )
 
     uow = FieldOptionsUow()
     registry = PluginRegistry()
@@ -295,7 +296,10 @@ async def test_a_field_without_declared_options_says_so() -> None:
 
 async def test_options_refuse_a_node_that_is_not_in_the_graph() -> None:
     uow = FieldOptionsUow()
-    _, service = build_service(uow, lambda _request: models_response({"data": []}))
+    _, service = build_service(
+        uow,
+        lambda _request: httpx.Response(200, content=json.dumps({"data": []}).encode()),
+    )
 
     with pytest.raises(NotFoundError):
         await service.resolve_field_options(
@@ -360,7 +364,10 @@ async def test_invalid_saved_config_is_not_reported_as_unsupported() -> None:
             )
         ),
     )
-    _, service = build_service(uow, lambda _request: models_response({"data": []}))
+    _, service = build_service(
+        uow,
+        lambda _request: httpx.Response(200, content=json.dumps({"data": []}).encode()),
+    )
 
     result = await service.resolve_field_options(
         workspace_id=WORKSPACE, project_id=PROJECT, **ask()
@@ -379,7 +386,9 @@ async def test_unsupported_field_does_not_spend_verify_rate_budget() -> None:
         verify_limit=1,
         http_client_factory=lambda: httpx.AsyncClient(
             transport=httpx.MockTransport(
-                lambda _request: models_response({"data": [{"id": "m1"}]})
+                lambda _request: httpx.Response(
+                    200, content=json.dumps({"data": [{"id": "m1"}]}).encode()
+                )
             )
         ),
     )

@@ -11,15 +11,21 @@ from grafy_api.ports.agent_model import AgentKeyReadScope, ResolvedAgentModel
 from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import AgentContextLink, GraphAgent
+from grafy_core.domain.identity import (
+    ActorContext,
+    WorkspaceAccess,
+    WorkspaceMembership,
+    WorkspaceRole,
+)
 
 from apps.api.tests.features.agents.unit.turn_support import (
+    AUTHOR,
+    OTHER_WORKSPACE,
     RESEARCH_AGENT,
     ScriptedModel,
     ScriptedResolver,
     TurnHarness,
     TurnUnitOfWork,
-    access,
-    other_workspace_access,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,
@@ -27,6 +33,13 @@ from apps.api.tests.features.agents.unit.turn_support import (
 
 
 async def test_live_turn_cannot_be_read_or_cancelled_from_another_workspace() -> None:
+    foreign_owner = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=OTHER_WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=OTHER_WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
+        ),
+    )
     model = ScriptedModel(chunks=["Only for this Workspace"], park_after=0)
     harness = TurnHarness(model)
     turn = await harness.send()
@@ -34,19 +47,19 @@ async def test_live_turn_cannot_be_read_or_cancelled_from_another_workspace() ->
 
     with pytest.raises(NotFoundError):
         await harness.service.active_turn_snapshot(
-            access=other_workspace_access(), conversation_id=turn.conversation_id
+            access=foreign_owner, conversation_id=turn.conversation_id
         )
     with pytest.raises(NotFoundError):
         await harness.service.cancel(
-            access=other_workspace_access(), conversation_id=turn.conversation_id
+            access=foreign_owner, conversation_id=turn.conversation_id
         )
     with pytest.raises(NotFoundError):
         await harness.service.wait_for_turn(
-            access=other_workspace_access(), conversation_id=turn.conversation_id
+            access=foreign_owner, conversation_id=turn.conversation_id
         )
 
     snapshot = await harness.service.active_turn_snapshot(
-        access=access(), conversation_id=turn.conversation_id
+        access=harness.editor, conversation_id=turn.conversation_id
     )
     assert snapshot is not None and snapshot.turn.id == turn.id
     assert (await harness.settle()).status is AgentTurnStatus.COMPLETED
@@ -99,7 +112,7 @@ async def test_shutdown_during_resolution_rolls_back_before_starting_a_turn() ->
     assert await harness.events() == []
     assert (
         await harness.service.list_turns(
-            access=access(), conversation_id=(await harness.thread()).id
+            access=harness.editor, conversation_id=(await harness.thread()).id
         )
         == []
     )

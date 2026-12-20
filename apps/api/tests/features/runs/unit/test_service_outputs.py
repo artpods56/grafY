@@ -8,8 +8,9 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
-from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.contracts.artifacts import TEXT_VALUE
+from grafy_core.contracts.services import implements_service_contract
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -45,7 +46,6 @@ from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
-from grafy_core.contracts.services import implements_service_contract
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.text import TEXT
 from pydantic import Field, SecretStr, StrictStr
@@ -250,35 +250,20 @@ type ServiceHarness = tuple[
 ]
 
 
-def _node(
-    node_id: str,
-    operator_id: str,
-    *,
-    config: Mapping[str, object] | None = None,
-) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=operator_id,
-        operator_version=1,
-        config=dict(config or {}),
-        position=GraphPoint(x=0, y=0),
-    )
-
-
-def _edge(
-    from_node: str,
-    from_port: str,
-    to_node: str,
-    to_port: str,
-) -> GraphEdge:
-    return GraphEdge(
-        id=f"{from_node}-{to_node}",
-        from_node=from_node,
-        from_port=from_port,
-        to_node=to_node,
-        to_port=to_port,
-    )
+LEFT_CONSUMER = GraphNode(
+    kind="builtin",
+    id="left",
+    operator_id="test.reader_consumer",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
+ALPHA_TO_LEFT = GraphEdge(
+    id="alpha-left",
+    from_node="alpha",
+    from_port="reader",
+    to_node="left",
+    to_port="reader",
+)
 
 
 def _expand(
@@ -366,13 +351,39 @@ async def test_two_providers_each_supply_their_own_secret(
     secrets.keys["alpha"] = "key-alpha"
     secrets.keys["beta"] = "key-beta"
     graph = _expand(
-        _node("alpha", "test.alpha_provider", config={"label": "shared"}),
-        _node("beta", "test.beta_provider", config={"label": "shared"}),
-        _node("left", "test.reader_consumer"),
-        _node("right", "test.reader_consumer"),
+        GraphNode(
+            kind="builtin",
+            id="alpha",
+            operator_id="test.alpha_provider",
+            operator_version=1,
+            config={"label": "shared"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="beta",
+            operator_id="test.beta_provider",
+            operator_version=1,
+            config={"label": "shared"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        LEFT_CONSUMER,
+        GraphNode(
+            kind="builtin",
+            id="right",
+            operator_id="test.reader_consumer",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
+        ),
         edges=(
-            _edge("alpha", "reader", "left", "reader"),
-            _edge("beta", "reader", "right", "reader"),
+            ALPHA_TO_LEFT,
+            GraphEdge(
+                id="beta-right",
+                from_node="beta",
+                from_port="reader",
+                to_node="right",
+                to_port="reader",
+            ),
         ),
     )
 
@@ -390,9 +401,16 @@ async def test_consumer_metadata_records_the_provider_without_the_secret(
     runner, secrets, uow, _values = harness
     secrets.keys["alpha"] = "secret-value"
     graph = _expand(
-        _node("alpha", "test.alpha_provider", config={"label": "lab"}),
-        _node("left", "test.reader_consumer"),
-        edges=(_edge("alpha", "reader", "left", "reader"),),
+        GraphNode(
+            kind="builtin",
+            id="alpha",
+            operator_id="test.alpha_provider",
+            operator_version=1,
+            config={"label": "lab"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        LEFT_CONSUMER,
+        edges=(ALPHA_TO_LEFT,),
     )
 
     outputs = await _compute_consumer(runner, graph, "left", "alpha")
@@ -417,7 +435,7 @@ async def test_an_unfed_service_plug_is_refused(
     harness: ServiceHarness,
 ) -> None:
     runner, _secrets, _uow, _values = harness
-    graph = _expand(_node("left", "test.reader_consumer"))
+    graph = _expand(LEFT_CONSUMER)
     keys = {key.node_id: key for key in graph.instances}
     with pytest.raises(NodeComputationError, match="no incoming connection") as failure:
         await runner(
@@ -439,9 +457,15 @@ async def test_an_engine_without_its_key_is_missing_key_and_names_the_engine(
 ) -> None:
     runner, _secrets, _uow, _values = harness
     graph = _expand(
-        _node("alpha", "test.alpha_provider"),
-        _node("left", "test.reader_consumer"),
-        edges=(_edge("alpha", "reader", "left", "reader"),),
+        GraphNode(
+            kind="builtin",
+            id="alpha",
+            operator_id="test.alpha_provider",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
+        ),
+        LEFT_CONSUMER,
+        edges=(ALPHA_TO_LEFT,),
     )
 
     with pytest.raises(NodeComputationError) as failure:
@@ -462,9 +486,16 @@ async def test_an_engine_setting_it_rejects_is_invalid_setting_on_the_engine(
     runner, secrets, _uow, _values = harness
     secrets.keys["alpha"] = "key-alpha"
     graph = _expand(
-        _node("alpha", "test.alpha_provider", config={"label": 7}),
-        _node("left", "test.reader_consumer"),
-        edges=(_edge("alpha", "reader", "left", "reader"),),
+        GraphNode(
+            kind="builtin",
+            id="alpha",
+            operator_id="test.alpha_provider",
+            operator_version=1,
+            config={"label": 7},
+            position=GraphPoint(x=0, y=0),
+        ),
+        LEFT_CONSUMER,
+        edges=(ALPHA_TO_LEFT,),
     )
 
     with pytest.raises(NodeComputationError) as failure:

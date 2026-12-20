@@ -1,19 +1,14 @@
 """What a step's output history records of its settings (spec B7): never a secret."""
 
 from grafy_api.features.runs._engine.public_config import public_config, step_settings
-from grafy_core.kernel.instances import Connection, ExpandedInstance
+from grafy_core.kernel.instances import Connection, ExpandedInstance, InstanceKey
+from grafy_testkit.kernel.builders import (
+    DEFAULT_GRAPH_ID,
+    DEFAULT_PROJECT_ID,
+    make_edge,
+    make_node,
+)
 from pydantic import SecretStr
-
-from grafy_testkit.kernel.builders import make_edge, make_key, make_node
-
-
-def _instance(node_id: str, *, operator_id: str, config: dict[str, object]):
-    return ExpandedInstance(
-        key=make_key(node_id),
-        node=make_node(node_id, operator_id=operator_id, config=config),
-        connections=(),
-        origins=(),
-    )
 
 
 def test_a_secret_value_never_reaches_the_public_config() -> None:
@@ -34,12 +29,39 @@ def test_a_secret_value_never_reaches_the_public_config() -> None:
 
 
 def test_the_settings_name_the_step_and_each_connected_engine() -> None:
-    engine = _instance(
-        "engine", operator_id="ocr.engine", config={"model": "fast", "credential": "p"}
+    engine = ExpandedInstance(
+        key=InstanceKey(
+            project_id=DEFAULT_PROJECT_ID,
+            graph_id=DEFAULT_GRAPH_ID,
+            call_path=(),
+            node_id="engine",
+        ),
+        node=make_node(
+            "engine",
+            operator_id="ocr.engine",
+            config={"model": "fast", "credential": "p"},
+        ),
+        connections=(),
+        origins=(),
     )
-    upstream = _instance("pages", operator_id="pdf.pages", config={"dpi": 300})
+    upstream = ExpandedInstance(
+        key=InstanceKey(
+            project_id=DEFAULT_PROJECT_ID,
+            graph_id=DEFAULT_GRAPH_ID,
+            call_path=(),
+            node_id="pages",
+        ),
+        node=make_node("pages", operator_id="pdf.pages", config={"dpi": 300}),
+        connections=(),
+        origins=(),
+    )
     step = ExpandedInstance(
-        key=make_key("read"),
+        key=InstanceKey(
+            project_id=DEFAULT_PROJECT_ID,
+            graph_id=DEFAULT_GRAPH_ID,
+            call_path=(),
+            node_id="read",
+        ),
         node=make_node("read", operator_id="ocr.read", config={"language": "pl"}),
         connections=(
             Connection(

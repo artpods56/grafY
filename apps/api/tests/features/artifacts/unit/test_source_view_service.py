@@ -37,18 +37,6 @@ OTHER_WS = UUID(int=2)
 USER = UUID(int=9)
 
 
-def access(
-    workspace_id: UUID = WS, role: WorkspaceRole = WorkspaceRole.VIEWER
-) -> WorkspaceAccess:
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=USER),
-        workspace_id=workspace_id,
-        membership=WorkspaceMembership(
-            workspace_id=workspace_id, user_id=USER, role=role
-        ),
-    )
-
-
 def encoded(image: Image.Image, format: str, **options: object) -> bytes:
     buffer = BytesIO()
     image.save(buffer, format=format, **options)
@@ -114,6 +102,13 @@ class Harness:
         self.storage = storage
         self.tiler = tiler
         self.artifact = artifact
+        self.viewer = WorkspaceAccess(
+            actor=ActorContext(user_id=USER),
+            workspace_id=WS,
+            membership=WorkspaceMembership(
+                workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+            ),
+        )
 
     async def region(
         self,
@@ -127,7 +122,7 @@ class Harness:
         caller: WorkspaceAccess | None = None,
     ) -> SourceView:
         return await self.service.region(
-            caller or access(),
+            caller or self.viewer,
             self.artifact.id,
             page=page,
             region=SourceRegionResponse(x=x, y=y, width=width, height=height),
@@ -136,7 +131,7 @@ class Harness:
 
     async def overview(self, *, page: int = 0, max_edge: int = 1024) -> SourceView:
         return await self.service.overview(
-            access(), self.artifact.id, page=page, max_edge=max_edge
+            self.viewer, self.artifact.id, page=page, max_edge=max_edge
         )
 
 
@@ -273,7 +268,7 @@ async def test_raster_coordinates_are_upright_after_exif_orientation() -> None:
     exif = Image.Exif()
     exif[0x0112] = 6  # stored sideways; displayed rotated 90 degrees clockwise
     harness = await make_harness(encoded(source, "PNG", exif=exif), "image/png")
-    info = await harness.service.info(access(), harness.artifact.id, page=0)
+    info = await harness.service.info(harness.viewer, harness.artifact.id, page=0)
     assert (info.width, info.height) == (200, 400)
     upright = source.transpose(Image.Transpose.ROTATE_270)
     view = await harness.region(20, 300, 50, 40)
@@ -282,7 +277,7 @@ async def test_raster_coordinates_are_upright_after_exif_orientation() -> None:
 
 async def test_raster_info_reports_the_pixel_space_and_limits() -> None:
     harness = await png_harness()
-    info = await harness.service.info(access(), harness.artifact.id, page=0)
+    info = await harness.service.info(harness.viewer, harness.artifact.id, page=0)
     assert (info.source_kind, info.page_count) == ("raster", 1)
     assert (info.width, info.height) == (1200, 900)
     assert info.max_region_pixels == MAX_REGION_PIXELS
@@ -339,7 +334,13 @@ async def test_unsupported_type_is_415(content_type: str) -> None:
 
 async def test_other_workspace_artifact_is_404() -> None:
     harness = await png_harness()
-    outsider = access(OTHER_WS)
+    outsider = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=OTHER_WS,
+        membership=WorkspaceMembership(
+            workspace_id=OTHER_WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     assert (
         await status_of(
             harness.service.overview(
@@ -353,7 +354,7 @@ async def test_other_workspace_artifact_is_404() -> None:
 
 async def test_unknown_artifact_is_404() -> None:
     harness = await png_harness()
-    call = harness.service.info(access(), uuid4(), page=0)
+    call = harness.service.info(harness.viewer, uuid4(), page=0)
     assert await status_of(call) == 404
 
 
@@ -412,7 +413,7 @@ async def pdf_harness(width: int = 61, height: int = 83) -> Harness:
 
 async def test_pdf_info_matches_the_pixels_a_crop_can_reach() -> None:
     harness = await pdf_harness()
-    info = await harness.service.info(access(), harness.artifact.id, page=1)
+    info = await harness.service.info(harness.viewer, harness.artifact.id, page=1)
     assert (info.source_kind, info.page_count, info.page) == ("pdf", 2, 1)
     assert (info.width, info.height) == (122, 166)
     last = await harness.region(info.width - 1, info.height - 1, 1, 1, page=1)

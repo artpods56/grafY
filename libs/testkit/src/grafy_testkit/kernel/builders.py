@@ -43,21 +43,6 @@ ARTIFACT_ID_TWO = UUID("00000000-0000-0000-0000-000000000402")
 type CollectionMode = Literal["direct", "map"]
 
 
-def make_artifact(
-    artifact_id: UUID = ARTIFACT_ID_ONE,
-    *,
-    artifact_type: str = "scalar.integer",
-    schema_version: int = 1,
-    content_hash: str | None = None,
-) -> ArtifactRef:
-    return ArtifactRef(
-        artifact_id=artifact_id,
-        artifact_type=artifact_type,
-        schema_version=schema_version,
-        content_hash=content_hash,
-    )
-
-
 def make_plugs(*slots: tuple[str, str]) -> tuple[GraphInputPlug, ...]:
     return tuple(GraphInputPlug(id=plug_id, port=port) for plug_id, port in slots)
 
@@ -158,26 +143,15 @@ def make_origin(
         to_node=to_node,
         to_port=to_port,
         to_plug=to_plug,
-        value=make_artifact() if value is None else value,
+        value=ArtifactRef(
+            artifact_id=ARTIFACT_ID_ONE,
+            artifact_type="scalar.integer",
+            schema_version=1,
+        )
+        if value is None
+        else value,
         collection_mode=collection_mode,
         conversion_path=make_conversions(*conversion),
-    )
-
-
-def make_key(
-    node_id: str,
-    *,
-    project_id: str = DEFAULT_PROJECT_ID,
-    graph_id: str = DEFAULT_GRAPH_ID,
-    call_path: tuple[str, ...] = (),
-    map_index: int | None = None,
-) -> InstanceKey:
-    return InstanceKey(
-        project_id=project_id,
-        graph_id=graph_id,
-        call_path=call_path,
-        node_id=node_id,
-        map_index=map_index,
     )
 
 
@@ -236,11 +210,11 @@ class ExpandedGraphBuilder:
         map_index: int | None = None,
         refresh_generation: int = 0,
     ) -> InstanceKey:
-        key = make_key(
-            node.id if node_id is None else node_id,
+        key = InstanceKey(
             project_id=self.project_id,
             graph_id=self.graph_id,
             call_path=call_path,
+            node_id=node.id if node_id is None else node_id,
             map_index=map_index,
         )
         if key in self.instances:
@@ -407,11 +381,9 @@ __all__ = [
     "CollectionMode",
     "expand_document",
     "incoming_order",
-    "make_artifact",
     "make_bindings",
     "make_conversions",
     "make_edge",
-    "make_key",
     "make_node",
     "make_origin",
     "make_plugs",

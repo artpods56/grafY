@@ -34,7 +34,7 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.domain.runs import RunStatus
+from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -42,7 +42,6 @@ from grafy_testkit.api.run_harness import (
     RunServiceHarness,
     harness,
     main_graph,
-    run_row,
 )
 from grafy_testkit.api.sdk import asgi_client
 
@@ -181,10 +180,16 @@ def _seed(
     started_by: UUID | None,
     graph_id: str = "main",
 ) -> str:
-    row = run_row(status=RunStatus.SUCCEEDED, graph_id=graph_id)
-    row.id = UUID(int=ident)
-    row.created_at = at
-    row.started_by_user_id = started_by
+    row = Run(
+        id=UUID(int=ident),
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=graph_id,
+        status=RunStatus.SUCCEEDED,
+        targets=(),
+        created_at=at,
+        started_by_user_id=started_by,
+    )
     service.rows.insert(row)
     return str(row.id)
 

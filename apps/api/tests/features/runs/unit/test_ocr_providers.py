@@ -14,6 +14,20 @@ from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
 from grafy_api.features.runs.service import RunService
+from grafy_core.artifacts import (
+    ArtifactRef,
+    ArtifactRefSequence,
+    NodeConfig,
+    NodeInput,
+    NodeOutput,
+)
+from grafy_core.artifacts.documents import (
+    FILE_ARTIFACTS,
+    RASTER_IMAGE_ARTIFACT,
+    PdfFile,
+    RasterImage,
+    TiffFile,
+)
 from grafy_core.contracts.artifacts import (
     IMAGE_REGIONS,
     MARKDOWN,
@@ -23,13 +37,7 @@ from grafy_core.contracts.artifacts import (
     ImageRegionSet,
     MarkdownValue,
 )
-from grafy_core.artifacts import (
-    ArtifactRef,
-    ArtifactRefSequence,
-    NodeConfig,
-    NodeInput,
-    NodeOutput,
-)
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.contracts.ocr import (
     DocumentOcr,
     DocumentOcrFeature,
@@ -37,12 +45,11 @@ from grafy_core.contracts.ocr import (
     TiffPage,
     TiffPageOpener,
 )
-from grafy_core.artifacts.documents import (
-    FILE_ARTIFACTS,
-    RASTER_IMAGE_ARTIFACT,
-    PdfFile,
-    RasterImage,
-    TiffFile,
+from grafy_core.contracts.table import (
+    TABLE_DATA,
+    Table,
+    TableColumn,
+    TableValueType,
 )
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -54,7 +61,6 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
@@ -79,12 +85,6 @@ from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
-from grafy_core.contracts.table import (
-    TABLE_DATA,
-    Table,
-    TableColumn,
-    TableValueType,
-)
 from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL
 from grafy_plugin_litellm_ocr.plugin import LITELLM_OCR
 from grafy_plugin_map_toponyms.plugin import MAP_TOPONYMS
@@ -122,22 +122,6 @@ FIXTURES.register(inline_model_artifact(IMAGE_REGIONS, ImageRegionSet))
 READ_KEYS: list[str] = []
 
 
-def _empty_blocks() -> Table:
-    return Table(
-        columns=[
-            TableColumn(id="page", title="page", value_type=TableValueType.INTEGER)
-        ],
-        rows=[],
-    )
-
-
-def _regions() -> ImageRegionSet:
-    return ImageRegionSet(
-        pages=[ImagePage(index=0, width=10, height=10)],
-        regions=[ImageRegion(page=0, x0=0, y0=0, x1=1, y1=1, kind="text", label="a")],
-    )
-
-
 class FullReader(DocumentOcr):
     features: ClassVar[frozenset[DocumentOcrFeature]] = frozenset(
         {DocumentOcrFeature.BLOCKS, DocumentOcrFeature.REGIONS}
@@ -154,8 +138,20 @@ class FullReader(DocumentOcr):
             markdown=MarkdownValue(
                 markdown=f"{self.label}:{self.api_key.get_secret_value()}"
             ),
-            blocks=_empty_blocks(),
-            regions=_regions(),
+            blocks=Table(
+                columns=[
+                    TableColumn(
+                        id="page", title="page", value_type=TableValueType.INTEGER
+                    )
+                ],
+                rows=[],
+            ),
+            regions=ImageRegionSet(
+                pages=[ImagePage(index=0, width=10, height=10)],
+                regions=[
+                    ImageRegion(page=0, x0=0, y0=0, x1=1, y1=1, kind="text", label="a")
+                ],
+            ),
         )
 
 
@@ -171,7 +167,14 @@ class BlocksOnlyReader(DocumentOcr):
         del document
         return DocumentOcrResult(
             markdown=MarkdownValue(markdown="blocks-only"),
-            blocks=_empty_blocks(),
+            blocks=Table(
+                columns=[
+                    TableColumn(
+                        id="page", title="page", value_type=TableValueType.INTEGER
+                    )
+                ],
+                rows=[],
+            ),
             regions=None,
         )
 
@@ -191,7 +194,12 @@ class UndeclaredRegionsReader(DocumentOcr):
     async def read(self, document: RasterImage | PdfFile) -> DocumentOcrResult:
         return DocumentOcrResult(
             markdown=MarkdownValue(markdown="undeclared regions"),
-            regions=_regions(),
+            regions=ImageRegionSet(
+                pages=[ImagePage(index=0, width=10, height=10)],
+                regions=[
+                    ImageRegion(page=0, x0=0, y0=0, x1=1, y1=1, kind="text", label="a")
+                ],
+            ),
         )
 
 
@@ -340,35 +348,20 @@ class RecordingNodeSecrets(NodeSecretResolverPort):
         return f"revision-{node_id}"
 
 
-def _node(
-    node_id: str,
-    operator_id: str,
-    *,
-    config: Mapping[str, object] | None = None,
-) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=operator_id,
-        operator_version=1,
-        config=dict(config or {}),
-        position=GraphPoint(x=0, y=0),
-    )
-
-
-def _edge(
-    from_node: str,
-    from_port: str,
-    to_node: str,
-    to_port: str,
-) -> GraphEdge:
-    return GraphEdge(
-        id=f"{from_node}-{from_port}-{to_node}-{to_port}",
-        from_node=from_node,
-        from_port=from_port,
-        to_node=to_node,
-        to_port=to_port,
-    )
+OCR_READER = GraphNode(
+    kind="builtin",
+    id="ocr",
+    operator_id="ocr.read_document",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
+PROVIDER_TO_OCR = GraphEdge(
+    id="provider-engine-ocr-engine",
+    from_node="provider",
+    from_port="engine",
+    to_node="ocr",
+    to_port="engine",
+)
 
 
 def _expand(
@@ -573,13 +566,51 @@ async def test_two_providers_each_supply_their_own_key(harness: Harness) -> None
     secrets.keys["right-provider"] = "key-right"
     raster = await _write_raster(values)
     graph = _expand(
-        _node("left-provider", "test.full_ocr_provider", config={"label": "shared"}),
-        _node("right-provider", "test.full_ocr_provider", config={"label": "shared"}),
-        _node("left", "ocr.read_document"),
-        _node("right", "ocr.read_document"),
+        GraphNode(
+            kind="builtin",
+            id="left-provider",
+            operator_id="test.full_ocr_provider",
+            operator_version=1,
+            config={"label": "shared"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="right-provider",
+            operator_id="test.full_ocr_provider",
+            operator_version=1,
+            config={"label": "shared"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="left",
+            operator_id="ocr.read_document",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="right",
+            operator_id="ocr.read_document",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
+        ),
         edges=(
-            _edge("left-provider", "engine", "left", "engine"),
-            _edge("right-provider", "engine", "right", "engine"),
+            GraphEdge(
+                id="left-provider-engine-left-engine",
+                from_node="left-provider",
+                from_port="engine",
+                to_node="left",
+                to_port="engine",
+            ),
+            GraphEdge(
+                id="right-provider-engine-right-engine",
+                from_node="right-provider",
+                from_port="engine",
+                to_node="right",
+                to_port="engine",
+            ),
         ),
         origins=(
             GraphOrigin(
@@ -634,12 +665,30 @@ async def test_reducto_style_provider_leaves_boxes_unsupported(
     secrets.keys["provider"] = "key"
     raster = await _write_raster(values)
     graph = _expand(
-        _node("provider", "test.blocks_ocr_provider"),
-        _node("ocr", "ocr.read_document"),
-        _node("draw", "test.draw_boxes"),
+        GraphNode(
+            kind="builtin",
+            id="provider",
+            operator_id="test.blocks_ocr_provider",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
+        ),
+        OCR_READER,
+        GraphNode(
+            kind="builtin",
+            id="draw",
+            operator_id="test.draw_boxes",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
+        ),
         edges=(
-            _edge("provider", "engine", "ocr", "engine"),
-            _edge("ocr", "regions", "draw", "regions"),
+            PROVIDER_TO_OCR,
+            GraphEdge(
+                id="ocr-regions-draw-regions",
+                from_node="ocr",
+                from_port="regions",
+                to_node="draw",
+                to_port="regions",
+            ),
         ),
         origins=(
             GraphOrigin(
@@ -704,7 +753,7 @@ async def test_an_unfed_reader_plug_is_refused(harness: Harness) -> None:
     runner, _secrets, _uow, values, _store, _registry = harness
     raster = await _write_raster(values)
     graph = _expand(
-        _node("ocr", "ocr.read_document"),
+        OCR_READER,
         origins=(
             GraphOrigin(
                 id="o-doc",
@@ -749,9 +798,16 @@ async def test_a_scan_and_a_pdf_both_reach_the_reader(harness: Harness) -> None:
     )
     for label, document in (("scan", raster), ("pdf", pdf)):
         graph = _expand(
-            _node("provider", "test.full_ocr_provider", config={"label": label}),
-            _node("ocr", "ocr.read_document"),
-            edges=(_edge("provider", "engine", "ocr", "engine"),),
+            GraphNode(
+                kind="builtin",
+                id="provider",
+                operator_id="test.full_ocr_provider",
+                operator_version=1,
+                config={"label": label},
+                position=GraphPoint(x=0, y=0),
+            ),
+            OCR_READER,
+            edges=(PROVIDER_TO_OCR,),
             origins=(
                 GraphOrigin(
                     id=f"o-{label}",
@@ -828,10 +884,16 @@ async def test_run_service_marks_ocr_stale_when_the_provider_changes(
                 name="Main",
                 document=GraphDocument(
                     nodes=(
-                        _node("provider", "test.full_ocr_provider"),
-                        _node("ocr", "ocr.read_document"),
+                        GraphNode(
+                            kind="builtin",
+                            id="provider",
+                            operator_id="test.full_ocr_provider",
+                            operator_version=1,
+                            position=GraphPoint(x=0, y=0),
+                        ),
+                        OCR_READER,
                     ),
-                    edges=(_edge("provider", "engine", "ocr", "engine"),),
+                    edges=(PROVIDER_TO_OCR,),
                     origins=(
                         GraphOrigin(
                             id="o-doc",
@@ -896,10 +958,24 @@ async def test_run_service_marks_ocr_stale_when_the_provider_changes(
                     name="Main",
                     document=GraphDocument(
                         nodes=(
-                            _node("other", "test.blocks_ocr_provider"),
-                            _node("ocr", "ocr.read_document"),
+                            GraphNode(
+                                kind="builtin",
+                                id="other",
+                                operator_id="test.blocks_ocr_provider",
+                                operator_version=1,
+                                position=GraphPoint(x=0, y=0),
+                            ),
+                            OCR_READER,
                         ),
-                        edges=(_edge("other", "engine", "ocr", "engine"),),
+                        edges=(
+                            GraphEdge(
+                                id="other-engine-ocr-engine",
+                                from_node="other",
+                                from_port="engine",
+                                to_node="ocr",
+                                to_port="engine",
+                            ),
+                        ),
                         origins=(
                             GraphOrigin(
                                 id="o-doc",
@@ -990,13 +1066,30 @@ async def test_craft_provider_persists_source_pixel_polygons(
     client = httpx.AsyncClient(transport=httpx.MockTransport(craft))
     window = {"page": 1, "col": 11, "row": 13, "width": 2, "height": 2}
     graph = _expand(
-        _node("craft", "ocr.craft_provider"),
-        _node(
-            "detect",
-            "ocr.detect_tiff_text",
-            config={**window, "strategy": "Single crop"},
+        GraphNode(
+            kind="builtin",
+            id="craft",
+            operator_id="ocr.craft_provider",
+            operator_version=1,
+            position=GraphPoint(x=0, y=0),
         ),
-        edges=(_edge("craft", "detector", "detect", "detector"),),
+        GraphNode(
+            kind="builtin",
+            id="detect",
+            operator_id="ocr.detect_tiff_text",
+            operator_version=1,
+            config={**window, "strategy": "Single crop"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        edges=(
+            GraphEdge(
+                id="craft-detector-detect-detector",
+                from_node="craft",
+                from_port="detector",
+                to_node="detect",
+                to_port="detector",
+            ),
+        ),
         origins=(GraphOrigin(id="scan", to_node="detect", to_port="tiff", value=tiff),),
     )
     keys = {key.node_id: key for key in graph.instances}

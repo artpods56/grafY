@@ -12,6 +12,7 @@ from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
 from grafy_core.contracts.schema import validate_json_schema_value
 from grafy_core.contracts.services import ServiceContractKey
+from grafy_core.providers.egress import EgressPolicy
 from grafy_plugin_llm.openai_client import list_openai_compatible_models
 from grafy_plugin_llm.plugin import LLM
 from grafy_plugin_llm.structured_extractor import (
@@ -27,7 +28,6 @@ from grafy_plugin_llm.structured_extractor_sdk import (
 )
 from grafy_testkit.egress import (
     loopback_http_listener,
-    no_grants,
     trusted_loopback_destination,
 )
 from jsonschema import Draft202012Validator
@@ -613,7 +613,7 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
         with pytest.raises(
             LlmStructuredExtractorProviderError, match="may not be dialed"
         ) as raised:
-            await read(no_grants())
+            await read(EgressPolicy())
         assert "127.0.0.1" in str(raised.value)
         assert API_KEY not in str(raised.value)
         assert len(listener.requests) == 1

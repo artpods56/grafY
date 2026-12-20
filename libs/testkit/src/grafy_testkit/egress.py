@@ -3,22 +3,21 @@
 `grafy_core.providers.egress` decides from the address a name resolves to, so a test that
 dials a real listener uses one on loopback together with the grant that names it.
 Every grant here is built for one test and handed to the caller under test; nothing
-widens a default, and `no_grants()` is what a deployment with an unset
+widens a default, and `EgressPolicy()` is what a deployment with an unset
 `GRAFY_EGRESS_TRUSTED_DESTINATIONS` actually runs with.
 """
 
 from __future__ import annotations
 
 import asyncio
+import socket
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-import socket
 from typing import AsyncIterator
 
 import httpx2
 import pytest
-
 from grafy_core.providers.egress import (
     TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE,
     EgressPolicy,
@@ -159,12 +158,6 @@ def trusted_loopback_network() -> EgressPolicy:
     return EgressPolicy.from_destinations(["127.0.0.0/8"])
 
 
-def no_grants() -> EgressPolicy:
-    """What a deployment with no `GRAFY_EGRESS_TRUSTED_DESTINATIONS` dials with."""
-
-    return EgressPolicy()
-
-
 def answer_httpx2_dials(
     monkeypatch: pytest.MonkeyPatch,
     respond: Callable[[httpx2.Request], httpx2.Response],
@@ -254,7 +247,6 @@ __all__ = [
     "TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE",
     "first_egress_rejection",
     "loopback_http_listener",
-    "no_grants",
     "resolve_loopback_host",
     "resolve_public_host",
     "trusted_loopback_destination",

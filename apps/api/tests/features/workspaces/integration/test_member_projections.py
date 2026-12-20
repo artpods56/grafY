@@ -6,10 +6,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
-from sqlalchemy import event
-from sqlalchemy.engine import Connection
-from sqlalchemy.engine.interfaces import DBAPICursor
-
 from grafy_api.shared.display_names import member_display_names
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.errors import CapabilityDeniedError
@@ -22,8 +18,11 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_persistence.database import Database
-from grafy_testkit.persistence.database import database as _database_fixture
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_testkit.persistence.database import database as _database_fixture
+from sqlalchemy import event
+from sqlalchemy.engine import Connection
+from sqlalchemy.engine.interfaces import DBAPICursor
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
@@ -52,23 +51,6 @@ def _workspace(identifier: int) -> Workspace:
     )
 
 
-def _membership(
-    workspace_id: UUID,
-    user_id: UUID,
-    *,
-    role: WorkspaceRole = WorkspaceRole.EDITOR,
-    revoked: bool = False,
-) -> WorkspaceMembership:
-    return WorkspaceMembership(
-        workspace_id=workspace_id,
-        user_id=user_id,
-        role=role,
-        revoked_at=NOW if revoked else None,
-        created_at=NOW,
-        updated_at=NOW,
-    )
-
-
 async def _seed(
     database: Database,
     *,
@@ -84,10 +66,6 @@ async def _seed(
         for membership in memberships:
             await uow.identity.add_membership(membership)
         await uow.commit()
-
-
-def _service(database: Database) -> IdentityService:
-    return IdentityService(lambda: SqlAlchemyUnitOfWork(database.sessions))
 
 
 class _SelectCounter:
@@ -130,12 +108,33 @@ async def test_owner_member_list_is_ordered_and_keeps_former_members(
         users=[owner, member, former],
         workspaces=[workspace],
         memberships=[
-            _membership(workspace.id, owner.id, role=WorkspaceRole.OWNER),
-            _membership(workspace.id, former.id, revoked=True),
-            _membership(workspace.id, member.id),
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=owner.id,
+                role=WorkspaceRole.OWNER,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=former.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=NOW,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=member.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
         ],
     )
-    service = _service(database)
+    service = IdentityService(lambda: SqlAlchemyUnitOfWork(database.sessions))
 
     with _count_selects(database) as queries:
         rows = await service.list_members(
@@ -183,17 +182,45 @@ async def test_workspace_list_is_ordered_and_excludes_revoked_memberships(
         users=[user, other],
         workspaces=[last, revoked, first],
         memberships=[
-            _membership(last.id, user.id),
-            _membership(revoked.id, user.id, revoked=True),
-            _membership(first.id, user.id),
-            _membership(revoked.id, other.id),
+            WorkspaceMembership(
+                workspace_id=last.id,
+                user_id=user.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=revoked.id,
+                user_id=user.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=NOW,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=first.id,
+                user_id=user.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=revoked.id,
+                user_id=other.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
         ],
     )
 
     with _count_selects(database) as queries:
-        rows = await _service(database).list_workspaces(
-            actor=ActorContext(user_id=user.id)
-        )
+        rows = await IdentityService(
+            lambda: SqlAlchemyUnitOfWork(database.sessions)
+        ).list_workspaces(actor=ActorContext(user_id=user.id))
 
     assert len(queries.statements) == 2
     assert [workspace.id for workspace, _membership in rows] == [
@@ -217,10 +244,38 @@ async def test_public_names_hide_former_members_and_nonmembers_in_one_query(
         users=[member, former, outsider],
         workspaces=[workspace, other],
         memberships=[
-            _membership(other.id, former.id),
-            _membership(other.id, outsider.id),
-            _membership(workspace.id, member.id),
-            _membership(workspace.id, former.id, revoked=True),
+            WorkspaceMembership(
+                workspace_id=other.id,
+                user_id=former.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=other.id,
+                user_id=outsider.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=member.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=None,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=former.id,
+                role=WorkspaceRole.EDITOR,
+                revoked_at=NOW,
+                created_at=NOW,
+                updated_at=NOW,
+            ),
         ],
     )
 

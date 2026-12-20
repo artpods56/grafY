@@ -30,7 +30,6 @@ from apps.api.tests.features.agents.unit.turn_support import (
     PROJECT,
     ScriptedModel,
     TurnHarness,
-    access,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture, imported to register
@@ -60,7 +59,7 @@ def with_real_key_owner(harness: TurnHarness) -> AgentKeyService:
 async def seal_agent_key(harness: TurnHarness, keys: AgentKeyService) -> None:
     await harness.thread()
     await keys.set_key(
-        access=access(),
+        access=harness.editor,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
         agent_id=AGENT_ID,
@@ -136,7 +135,7 @@ async def test_a_send_whose_key_cannot_be_resolved_writes_nothing_and_holds_noth
     assert await harness.events() == []
     assert (
         await harness.service.list_turns(
-            access=access(), conversation_id=conversation.id
+            access=harness.editor, conversation_id=conversation.id
         )
         == []
     )
@@ -169,6 +168,6 @@ async def test_a_send_refused_by_another_owners_running_turn_is_answered_as_busy
     kinds = await harness.kinds()
     assert kinds == ["user_message"]
     running = await harness.service.list_turns(
-        access=access(), conversation_id=first.conversation_id
+        access=harness.editor, conversation_id=first.conversation_id
     )
     assert [turn.id for turn in running] == [first.id]

@@ -1,24 +1,23 @@
 import asyncio
-from pathlib import Path
 import socket
+from pathlib import Path
 from typing import Literal
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
-
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.availability import ArtifactAvailability
-from grafy_api.shared.failures import ArtifactContentUnavailableError
+from grafy_api.features.artifacts.geo.contracts import GeoRasterStyle
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
-from grafy_api.features.artifacts.geo.contracts import GeoRasterStyle
-from grafy_api.adapters.wms import WmsTileClient
+from grafy_api.shared.failures import ArtifactContentUnavailableError
 from grafy_core.artifacts import ArtifactObject
+from grafy_core.providers.egress import EgressPolicy
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.egress import (
     loopback_http_listener,
-    no_grants,
     resolve_loopback_host,
     trusted_loopback_network,
 )
@@ -195,7 +194,7 @@ async def test_wms_tile_is_dialed_from_a_trusted_destination_only(
         assert request.headers["host"] == f"maps.internal:{listener.port}"
 
         with pytest.raises(ArtifactContentUnavailableError):
-            await fetch_tile(no_grants())
+            await fetch_tile(EgressPolicy())
 
         assert len(listener.requests) == 1
 

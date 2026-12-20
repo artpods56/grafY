@@ -7,7 +7,6 @@ edit was expressed as the fine-grained command the Workbench uses rather than a
 wholesale document swap.
 """
 
-from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from grafy_client import graph_commands
@@ -36,138 +35,25 @@ ARTIFACT_ID = UUID("11111111-1111-1111-1111-111111111111")
 CSV = ArtifactTypeKey(id="file.csv", schema_version=1)
 
 
-def _plug(plug_id: str, port: str = "items") -> GraphInputPlug:
-    return GraphInputPlug(id=plug_id, port=port)
+NODE_A = GraphNode(
+    kind="builtin",
+    id="node-a",
+    operator_id="value.integer",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
+NODE_B = GraphNode(
+    kind="builtin",
+    id="node-b",
+    operator_id="value.integer",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
 
 
-def _binding(
-    artifact_type: ArtifactTypeKey, variable: str = "T"
-) -> GraphArtifactTypeBinding:
-    return GraphArtifactTypeBinding(variable=variable, artifact_type=artifact_type)
-
-
-def _node(
-    node_id: str,
-    *,
-    operator_id: str = "value.integer",
-    config: Mapping[str, object] | None = None,
-    x: float = 0.0,
-    y: float = 0.0,
-    layout: GraphNodeLayout | None = None,
-    input_plugs: Sequence[GraphInputPlug] = (),
-    artifact_type_bindings: Sequence[GraphArtifactTypeBinding] = (),
-) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=operator_id,
-        operator_version=1,
-        config=dict(config or {}),
-        position=GraphPoint(x=x, y=y),
-        layout=layout,
-        input_plugs=tuple(input_plugs),
-        artifact_type_bindings=tuple(artifact_type_bindings),
-    )
-
-
-def _edge(
-    edge_id: str,
-    *,
-    from_node: str,
-    to_node: str,
-    to_port: str = "value",
-    to_plug: str | None = None,
-    enabled: bool = True,
-) -> GraphEdge:
-    return GraphEdge(
-        id=edge_id,
-        from_node=from_node,
-        from_port="out",
-        to_node=to_node,
-        to_port=to_port,
-        to_plug=to_plug,
-        enabled=enabled,
-    )
-
-
-def _origin(
-    origin_id: str,
-    *,
-    to_node: str,
-    to_port: str,
-    artifact_type: ArtifactTypeKey = CSV,
-) -> GraphOrigin:
-    return GraphOrigin(
-        id=origin_id,
-        to_node=to_node,
-        to_port=to_port,
-        value=ArtifactRef.from_key(artifact_id=ARTIFACT_ID, key=artifact_type),
-    )
-
-
-def _viewer(
-    viewer_id: str = "artifact-viewer-0001",
-    *,
-    x: float = 0.0,
-    y: float = 0.0,
-) -> GraphPresentationViewer:
-    return GraphPresentationViewer(
-        id=viewer_id, position=GraphPoint(x=x, y=y), mode="artifact"
-    )
-
-
-def _link(
-    *,
-    source_node_id: str,
-    target_viewer_id: str = "artifact-viewer-0001",
-) -> GraphPresentationLink:
-    return GraphPresentationLink(
-        id="artifact-viewer-edge-0001",
-        source_node_id=source_node_id,
-        source_port_name="out",
-        target_viewer_id=target_viewer_id,
-    )
-
-
-def _annotation(
-    *,
-    x: float = 0.0,
-    y: float = 0.0,
-    text: str = "notes",
-) -> GraphPresentationAnnotation:
-    return GraphPresentationAnnotation(
-        id="annotation-1",
-        kind="text",
-        position=GraphPoint(x=x, y=y),
-        layout=GraphAnnotationLayout(width=200, height=80),
-        text=text,
-    )
-
-
-def _presentation(
-    viewers: Sequence[GraphPresentationViewer] = (),
-    links: Sequence[GraphPresentationLink] = (),
-    annotations: Sequence[GraphPresentationAnnotation] = (),
-) -> GraphPresentationDocument:
-    return GraphPresentationDocument(
-        viewers=tuple(viewers),
-        links=tuple(links),
-        annotations=tuple(annotations),
-    )
-
-
-def _document(
-    nodes: Sequence[GraphNode] = (),
-    edges: Sequence[GraphEdge] = (),
-    origins: Sequence[GraphOrigin] = (),
-    presentation: GraphPresentationDocument | None = None,
-) -> GraphDocument:
-    return GraphDocument(
-        nodes=tuple(nodes),
-        edges=tuple(edges),
-        origins=tuple(origins),
-        presentation=presentation or GraphPresentationDocument(),
-    )
+EDGE_A_TO_B = GraphEdge(
+    id="edge-1", from_node="node-a", from_port="out", to_node="node-b", to_port="value"
+)
 
 
 def _replay(before: GraphDocument, after: GraphDocument) -> list[str]:
@@ -180,28 +66,101 @@ def _replay(before: GraphDocument, after: GraphDocument) -> list[str]:
 
 
 def test_equal_documents_produce_no_commands() -> None:
-    document = _document(
-        nodes=[_node("node-a", config={"value": 1}, x=10, y=20)],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-a")],
+    document = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=10, y=20),
+                config={"value": 1},
+            ),
+        ),
+        edges=(
+            GraphEdge(
+                id="edge-1",
+                from_node="node-a",
+                from_port="out",
+                to_node="node-a",
+                to_port="value",
+                to_plug=None,
+                enabled=True,
+            ),
+        ),
     )
 
-    assert _replay(document, document) == []
+    kinds = _replay(document, document)
+
+    assert kinds == []
 
 
 def test_moving_two_nodes_is_one_move_nodes_command() -> None:
-    before = _document(nodes=[_node("node-a"), _node("node-b", x=400, y=40)])
-    after = _document(
-        nodes=[_node("node-a", x=100, y=100), _node("node-b", x=420, y=60)]
+    before = GraphDocument(
+        nodes=(
+            NODE_A,
+            GraphNode(
+                kind="builtin",
+                id="node-b",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=400, y=40),
+            ),
+        )
+    )
+    after = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=100, y=100),
+            ),
+            GraphNode(
+                kind="builtin",
+                id="node-b",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=420, y=60),
+            ),
+        )
     )
 
-    assert _replay(before, after) == ["move_nodes"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["move_nodes"]
 
 
 def test_changing_one_config_field_carries_the_expected_value() -> None:
-    before = _document(nodes=[_node("node-a", config={"value": 3, "label": "a"})])
-    after = _document(nodes=[_node("node-a", config={"value": 4, "label": "a"})])
+    before = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                config={"value": 3, "label": "a"},
+            ),
+        )
+    )
+    after = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                config={"value": 4, "label": "a"},
+            ),
+        )
+    )
 
-    assert _replay(before, after) == ["update_node_configuration"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["update_node_configuration"]
 
     command = graph_commands(before, after)[0]
     assert isinstance(command, UpdateNodeConfigurationCommand)
@@ -211,149 +170,406 @@ def test_changing_one_config_field_carries_the_expected_value() -> None:
 
 
 def test_removing_a_config_key_is_one_compound_command() -> None:
-    before = _document(nodes=[_node("node-a", config={"value": 3, "label": "a"})])
-    after = _document(nodes=[_node("node-a", config={"value": 3})])
+    before = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                config={"value": 3, "label": "a"},
+            ),
+        )
+    )
+    after = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                config={"value": 3},
+            ),
+        )
+    )
 
-    assert _replay(before, after) == ["update_node_configuration_and_input_plugs"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["update_node_configuration_and_input_plugs"]
 
 
 def test_adding_a_node_and_its_edge_appends_add_then_wire() -> None:
-    before = _document(nodes=[_node("node-a")])
-    after = _document(
-        nodes=[_node("node-a"), _node("node-b", operator_id="sequence.count")],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b")],
+    before = GraphDocument(nodes=(NODE_A,))
+    # Remove then add leaves the rebuilt node at the end of the tuple.
+    after = GraphDocument(
+        nodes=(
+            NODE_A,
+            GraphNode(
+                kind="builtin",
+                id="node-b",
+                operator_id="sequence.count",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+            ),
+        ),
+        edges=(EDGE_A_TO_B,),
     )
 
-    assert _replay(before, after) == ["add_node", "add_edge"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["add_node", "add_edge"]
 
 
 def test_removing_a_node_takes_its_edge_and_origin_without_extra_commands() -> None:
-    before = _document(
-        nodes=[_node("node-a"), _node("node-b", input_plugs=[_plug("plug-0001")])],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b", to_port="items")],
-        origins=[_origin("origin-1", to_node="node-b", to_port="spare")],
+    before = GraphDocument(
+        nodes=(
+            NODE_A,
+            GraphNode(
+                kind="builtin",
+                id="node-b",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                input_plugs=(GraphInputPlug(id="plug-0001", port="items"),),
+            ),
+        ),
+        edges=(
+            GraphEdge(
+                id="edge-1",
+                from_node="node-a",
+                from_port="out",
+                to_node="node-b",
+                to_port="items",
+                to_plug=None,
+                enabled=True,
+            ),
+        ),
+        origins=(
+            GraphOrigin(
+                id="origin-1",
+                to_node="node-b",
+                to_port="spare",
+                value=ArtifactRef.from_key(artifact_id=ARTIFACT_ID, key=CSV),
+            ),
+        ),
     )
-    after = _document(nodes=[_node("node-a")])
+    after = GraphDocument(nodes=(NODE_A,))
 
-    assert _replay(before, after) == ["remove_nodes"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["remove_nodes"]
 
 
 def test_removing_only_an_edge_is_a_removal_not_a_document_swap() -> None:
-    before = _document(
-        nodes=[_node("node-a"), _node("node-b")],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b")],
-    )
-    after = _document(nodes=[_node("node-a"), _node("node-b")])
+    before = GraphDocument(nodes=(NODE_A, NODE_B), edges=(EDGE_A_TO_B,))
+    after = GraphDocument(nodes=(NODE_A, NODE_B))
 
-    assert _replay(before, after) == ["remove_edges"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["remove_edges"]
 
 
 def test_disabling_an_edge_updates_it_in_place() -> None:
-    before = _document(
-        nodes=[_node("node-a"), _node("node-b")],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b")],
-    )
-    after = _document(
-        nodes=[_node("node-a"), _node("node-b")],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b", enabled=False)],
+    before = GraphDocument(nodes=(NODE_A, NODE_B), edges=(EDGE_A_TO_B,))
+    after = GraphDocument(
+        nodes=(NODE_A, NODE_B),
+        edges=(
+            GraphEdge(
+                id="edge-1",
+                from_node="node-a",
+                from_port="out",
+                to_node="node-b",
+                to_port="value",
+                to_plug=None,
+                enabled=False,
+            ),
+        ),
     )
 
-    assert _replay(before, after) == ["update_edge"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["update_edge"]
 
 
 def test_swapping_the_operator_under_a_kept_id_rebuilds_the_node() -> None:
-    before = _document(
-        nodes=[_node("node-a"), _node("node-b", operator_id="value.integer")],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b")],
+    before = GraphDocument(
+        nodes=(
+            NODE_A,
+            GraphNode(
+                kind="builtin",
+                id="node-b",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+            ),
+        ),
+        edges=(EDGE_A_TO_B,),
     )
-    after = _document(
-        # Remove then add leaves the rebuilt node at the end of the tuple.
-        nodes=[_node("node-a"), _node("node-b", operator_id="sequence.count")],
-        edges=[_edge("edge-1", from_node="node-a", to_node="node-b")],
+    after = GraphDocument(
+        nodes=(
+            NODE_A,
+            GraphNode(
+                kind="builtin",
+                id="node-b",
+                operator_id="sequence.count",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+            ),
+        ),
+        edges=(EDGE_A_TO_B,),
     )
 
-    assert _replay(before, after) == ["remove_nodes", "add_node", "add_edge"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["remove_nodes", "add_node", "add_edge"]
 
 
 def test_resizing_a_node_is_one_update_node_layout_command() -> None:
-    before = _document(nodes=[_node("node-a", layout=GraphNodeLayout(width=300))])
-    after = _document(nodes=[_node("node-a", layout=GraphNodeLayout(width=420))])
+    before = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                layout=GraphNodeLayout(width=300),
+            ),
+        )
+    )
+    after = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                layout=GraphNodeLayout(width=420),
+            ),
+        )
+    )
 
-    assert _replay(before, after) == ["update_node_layout"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["update_node_layout"]
 
 
 def test_adding_an_artifact_type_binding_is_its_own_command() -> None:
-    before = _document(nodes=[_node("node-a")])
-    after = _document(nodes=[_node("node-a", artifact_type_bindings=[_binding(CSV)])])
+    before = GraphDocument(nodes=(NODE_A,))
+    after = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                artifact_type_bindings=(
+                    GraphArtifactTypeBinding(variable="T", artifact_type=CSV),
+                ),
+            ),
+        )
+    )
 
-    assert _replay(before, after) == ["set_node_artifact_type_binding"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["set_node_artifact_type_binding"]
 
 
 def test_clearing_an_artifact_type_binding_is_its_own_command() -> None:
-    before = _document(nodes=[_node("node-a", artifact_type_bindings=[_binding(CSV)])])
-    after = _document(nodes=[_node("node-a")])
+    before = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                artifact_type_bindings=(
+                    GraphArtifactTypeBinding(variable="T", artifact_type=CSV),
+                ),
+            ),
+        )
+    )
+    after = GraphDocument(nodes=(NODE_A,))
 
-    assert _replay(before, after) == ["clear_node_artifact_type_binding"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["clear_node_artifact_type_binding"]
 
 
 def test_changing_only_input_plugs_is_one_set_command() -> None:
-    before = _document(nodes=[_node("node-a", input_plugs=[_plug("plug-0001")])])
-    after = _document(
-        nodes=[_node("node-a", input_plugs=[_plug("plug-0001"), _plug("plug-0002")])]
+    before = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                input_plugs=(GraphInputPlug(id="plug-0001", port="items"),),
+            ),
+        )
+    )
+    after = GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="node-a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                input_plugs=(
+                    GraphInputPlug(id="plug-0001", port="items"),
+                    GraphInputPlug(id="plug-0002", port="items"),
+                ),
+            ),
+        )
     )
 
-    assert _replay(before, after) == ["set_node_input_plugs"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["set_node_input_plugs"]
 
 
 def test_moving_only_a_card_is_a_viewer_move_not_a_presentation_swap() -> None:
-    before = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(viewers=[_viewer()]),
+    before = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            viewers=(
+                GraphPresentationViewer(
+                    id="artifact-viewer-0001",
+                    position=GraphPoint(x=0.0, y=0.0),
+                    mode="artifact",
+                ),
+            )
+        ),
     )
-    after = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(viewers=[_viewer(x=640, y=120)]),
+    after = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            viewers=(
+                GraphPresentationViewer(
+                    id="artifact-viewer-0001",
+                    position=GraphPoint(x=640, y=120),
+                    mode="artifact",
+                ),
+            )
+        ),
     )
 
-    assert _replay(before, after) == ["move_artifact_viewers"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["move_artifact_viewers"]
 
 
 def test_moving_only_an_annotation_is_an_annotation_move() -> None:
-    before = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(annotations=[_annotation()]),
+    before = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            annotations=(
+                GraphPresentationAnnotation(
+                    id="annotation-1",
+                    kind="text",
+                    position=GraphPoint(x=0.0, y=0.0),
+                    layout=GraphAnnotationLayout(width=200, height=80),
+                    text="notes",
+                ),
+            )
+        ),
     )
-    after = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(annotations=[_annotation(x=90, y=30)]),
+    after = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            annotations=(
+                GraphPresentationAnnotation(
+                    id="annotation-1",
+                    kind="text",
+                    position=GraphPoint(x=90, y=30),
+                    layout=GraphAnnotationLayout(width=200, height=80),
+                    text="notes",
+                ),
+            )
+        ),
     )
 
-    assert _replay(before, after) == ["move_annotations"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["move_annotations"]
 
 
 def test_editing_annotation_text_has_to_replace_the_presentation() -> None:
-    before = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(annotations=[_annotation()]),
+    before = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            annotations=(
+                GraphPresentationAnnotation(
+                    id="annotation-1",
+                    kind="text",
+                    position=GraphPoint(x=0.0, y=0.0),
+                    layout=GraphAnnotationLayout(width=200, height=80),
+                    text="notes",
+                ),
+            )
+        ),
     )
-    after = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(annotations=[_annotation(text="done")]),
+    after = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            annotations=(
+                GraphPresentationAnnotation(
+                    id="annotation-1",
+                    kind="text",
+                    position=GraphPoint(x=0.0, y=0.0),
+                    layout=GraphAnnotationLayout(width=200, height=80),
+                    text="done",
+                ),
+            )
+        ),
     )
 
-    assert _replay(before, after) == ["replace_presentation"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["replace_presentation"]
 
 
 def test_removing_a_card_followed_node_prunes_the_link_on_the_server() -> None:
-    before = _document(
-        nodes=[_node("node-a"), _node("node-b")],
-        presentation=_presentation(
-            viewers=[_viewer()], links=[_link(source_node_id="node-b")]
+    before = GraphDocument(
+        nodes=(NODE_A, NODE_B),
+        presentation=GraphPresentationDocument(
+            viewers=(
+                GraphPresentationViewer(
+                    id="artifact-viewer-0001",
+                    position=GraphPoint(x=0.0, y=0.0),
+                    mode="artifact",
+                ),
+            ),
+            links=(
+                GraphPresentationLink(
+                    id="artifact-viewer-edge-0001",
+                    source_node_id="node-b",
+                    source_port_name="out",
+                    target_viewer_id="artifact-viewer-0001",
+                ),
+            ),
         ),
     )
-    after = _document(
-        nodes=[_node("node-a")],
-        presentation=_presentation(viewers=[_viewer()]),
+    after = GraphDocument(
+        nodes=(NODE_A,),
+        presentation=GraphPresentationDocument(
+            viewers=(
+                GraphPresentationViewer(
+                    id="artifact-viewer-0001",
+                    position=GraphPoint(x=0.0, y=0.0),
+                    mode="artifact",
+                ),
+            )
+        ),
     )
 
-    assert _replay(before, after) == ["remove_nodes"]
+    kinds = _replay(before, after)
+
+    assert kinds == ["remove_nodes"]

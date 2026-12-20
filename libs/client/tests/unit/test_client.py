@@ -326,14 +326,6 @@ def _run_payload(status: str) -> dict[str, object]:
     }
 
 
-def _client(handler: httpx.MockTransport) -> GrafyClient:
-    return GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=handler,
-    )
-
-
 async def test_create_artifact_returns_an_exact_typed_reference() -> None:
     prior = UUID(int=10)
     artifact_id = UUID(int=11)
@@ -361,7 +353,11 @@ async def test_create_artifact_returns_an_exact_typed_reference() -> None:
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         created = await client.artifacts.create_artifact(
             WORKSPACE_ID,
             artifact_type="scalar.text",
@@ -422,7 +418,11 @@ async def test_project_create_and_commands_use_the_project_contract() -> None:
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         project = await client.projects.create(WORKSPACE_ID, name="Vision E2E")
         head = await client.projects.head(WORKSPACE_ID, project.id)
         submitted = await client.projects.submit_commands(
@@ -442,7 +442,11 @@ async def test_empty_command_batch_is_refused_before_the_request() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         raise AssertionError("no request expected")
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         with pytest.raises(ValueError, match="must not be empty"):
             await client.projects.submit_commands(
                 WORKSPACE_ID,
@@ -501,7 +505,11 @@ async def test_upload_streams_a_file_to_the_api_target_then_completes(
             return httpx.Response(204)
         return httpx.Response(200, json=_upload_item())
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         upload = await client.uploads.upload(WORKSPACE_ID, source, chunk_bytes=4)
 
     assert seen == [
@@ -536,7 +544,11 @@ async def test_upload_to_signed_storage_never_sends_the_bearer_token() -> None:
             )
         return httpx.Response(200, json={**_upload_item(), "filename": "t.csv"})
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         upload = await client.uploads.upload(
             WORKSPACE_ID, b"a,b\n1,2\n", filename="t.csv"
         )
@@ -559,7 +571,11 @@ async def test_a_token_resolves_its_one_workspace() -> None:
         assert request.url.path == "/v1/workspaces"
         return httpx.Response(200, json=[workspace])
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         current = await client.workspaces.current()
 
     assert current.id == WORKSPACE_ID
@@ -614,7 +630,11 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints() -> None:
             ),
         )
     )
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         head = await client.projects.upsert_graph(
             WORKSPACE_ID,
             PROJECT_ID,
@@ -675,7 +695,11 @@ async def test_table_query_and_geo_render_use_the_artifact_routes() -> None:
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         page = await client.artifacts.table_query(
             WORKSPACE_ID, UUID(ARTIFACT_ID), filter_rows=[{"column_2": "roman"}]
         )
@@ -705,7 +729,11 @@ async def test_secret_verification_error_keeps_context_and_redacts_secrets() -> 
             json={"detail": "Provider rejected sk-test-sensitive"},
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         with pytest.raises(GrafyClientError) as caught:
             await client.projects.verify_secret(
                 WORKSPACE_ID,
@@ -741,7 +769,11 @@ async def test_run_start_wait_and_cancel() -> None:
         assert request.url.path == f"{runs}/{RUN_ID}"
         return httpx.Response(200, json=_run_payload(next(polls)))
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         run = await client.runs.start(
             WORKSPACE_ID,
             PROJECT_ID,
@@ -762,7 +794,11 @@ async def test_run_wait_reports_id_and_last_status_on_timeout() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_run_payload("running"))
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         with pytest.raises(ExecutionTimeoutError) as caught:
             await client.runs.wait(
                 WORKSPACE_ID, PROJECT_ID, RUN_ID, timeout=0.01, poll_interval=0
@@ -804,7 +840,11 @@ async def test_run_cancel_and_instance_states() -> None:
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         cancelled = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
         states = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
 
@@ -852,7 +892,11 @@ async def test_failed_runs_and_instances_say_why() -> None:
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         run = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
         (state,) = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
 
@@ -881,7 +925,11 @@ async def test_runs_page_back_through_one_graph_and_name_their_starter() -> None
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
         (run,) = await client.runs.list(
             WORKSPACE_ID, PROJECT_ID, graph_id="main", before=RUN_ID
         )

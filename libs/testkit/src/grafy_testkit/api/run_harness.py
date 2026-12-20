@@ -19,7 +19,7 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, Self
 from uuid import UUID
@@ -1250,25 +1250,6 @@ def harness(
     )
 
 
-def run_row(
-    *,
-    status: RunStatus = RunStatus.RUNNING,
-    workspace_id: UUID = WORKSPACE_ID,
-    project_id: UUID = PROJECT_ID,
-    graph_id: str = "main",
-) -> Run:
-    """A Run row for seeding the table directly."""
-    return Run(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id=graph_id,
-        targets=(),
-        started_by_user_id=USER_ID,
-        status=status,
-        created_at=datetime.now(UTC),
-    )
-
-
 def node_ids(snapshots: Iterable[InstanceStateSnapshot]) -> set[str]:
     return {snapshot.key.node_id for snapshot in snapshots}
 
@@ -1314,7 +1295,6 @@ __all__ = [
     "never_node",
     "node_ids",
     "output_node",
-    "run_row",
     "secret_node",
     "value_node",
 ]

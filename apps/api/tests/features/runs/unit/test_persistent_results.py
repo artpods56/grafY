@@ -58,12 +58,6 @@ def _store(database: Database, workspace_id: UUID) -> PersistentResultStore:
     return PersistentResultStore(workspace_id=workspace_id, uow_factory=factory)
 
 
-def _documents(database: Database) -> RepositoryProjectDocuments:
-    return RepositoryProjectDocuments(
-        uow_factory=lambda: SqlAlchemyUnitOfWork(database.sessions)
-    )
-
-
 ROOT_INSTANCE = InstanceKey(
     project_id=str(PROJECT_ID), graph_id="root", call_path=(), node_id="node-1"
 )
@@ -358,7 +352,9 @@ async def test_head_document_reads_the_live_project_document(
         )
         await uow.commit()
 
-    source = _documents(database)
+    source = RepositoryProjectDocuments(
+        uow_factory=lambda: SqlAlchemyUnitOfWork(database.sessions)
+    )
     loaded = await source.head_document(WORKSPACE_ONE, PROJECT_ID)
     assert loaded == document
     assert loaded.get_graph("root").name == "Root"
@@ -368,7 +364,9 @@ async def test_head_document_reads_the_live_project_document(
 async def test_head_document_of_an_unknown_project_or_workspace_is_not_found(
     database: Database,
 ) -> None:
-    source = _documents(database)
+    source = RepositoryProjectDocuments(
+        uow_factory=lambda: SqlAlchemyUnitOfWork(database.sessions)
+    )
     with pytest.raises(NotFoundError) as raised:
         await source.head_document(WORKSPACE_ONE, PROJECT_ID)
     assert raised.value.resource == "Project"

@@ -46,7 +46,7 @@ from grafy_shared.config import AppConfig, UploadConfig
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.app import sdk_with_overrides
 from grafy_testkit.api.sdk import TestSDK
-from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
+from grafy_testkit.api.system_plugins import build_explicit_plugin_registry
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
 from pydantic import SecretStr, ValidationError
@@ -735,9 +735,8 @@ def test_a_stalled_upload_body_is_dropped_rather_than_held_open(
 
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
     asyncio.run(create_schema(database_url))
-    deployment = build_selected_system_plugin_deployment()
     components = build_workbench_components(
-        plugin_registry=deployment.registry,
+        plugin_registry=build_explicit_plugin_registry(),
         workspace=tmp_path / "workbench",
         unit_of_work=SqlAlchemyUnitOfWork(create_database(database_url).sessions),
     )

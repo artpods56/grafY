@@ -7,24 +7,25 @@ no instance.
 """
 
 import pytest
-
+from grafy_core.artifacts import ArtifactRef
 from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.scheduler import ComputationPlan, RunPlan
 from grafy_core.kernel.tool_calls import (
     UnknownToolInstanceError,
     with_arguments,
     without_pointer,
 )
 from grafy_testkit.kernel.builders import (
+    ARTIFACT_ID_ONE,
+    DEFAULT_GRAPH_ID,
+    DEFAULT_PROJECT_ID,
     FakeFacts,
     expand_document,
-    make_artifact,
     make_edge,
-    make_key,
     make_node,
     make_origin,
 )
-from grafy_core.kernel.scheduler import ComputationPlan, RunPlan
 
 
 def _graph():
@@ -43,13 +44,23 @@ def _argument(mark: int, *, port: str = "value"):
         f"arg-{port}",
         "tool",
         to_port=port,
-        value=make_artifact(content_hash=f"hash-{mark}"),
+        value=ArtifactRef(
+            artifact_id=ARTIFACT_ID_ONE,
+            artifact_type="scalar.integer",
+            schema_version=1,
+            content_hash=f"hash-{mark}",
+        ),
     )
 
 
 def test_an_argument_replaces_what_fed_its_slot_and_nothing_else() -> None:
     graph = _graph()
-    tool = make_key("tool")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
 
     called = with_arguments(graph, tool, [_argument(1)])
 
@@ -66,10 +77,23 @@ def test_an_argument_replaces_what_fed_its_slot_and_nothing_else() -> None:
 
 def test_an_argument_replaces_an_origin_the_document_held() -> None:
     held = make_origin(
-        "held", "tool", to_port="value", value=make_artifact(content_hash="hash-7")
+        "held",
+        "tool",
+        to_port="value",
+        value=ArtifactRef(
+            artifact_id=ARTIFACT_ID_ONE,
+            artifact_type="scalar.integer",
+            schema_version=1,
+            content_hash="hash-7",
+        ),
     )
     graph = expand_document([make_node("tool")], [], [held])
-    tool = make_key("tool")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
 
     called = with_arguments(graph, tool, [_argument(8)])
 
@@ -78,7 +102,12 @@ def test_an_argument_replaces_an_origin_the_document_held() -> None:
 
 def test_equal_arguments_share_a_fingerprint_and_different_ones_do_not() -> None:
     facts = FakeFacts()
-    tool = make_key("tool")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
 
     same_a = compute_fingerprints(with_arguments(_graph(), tool, [_argument(1)]), facts)
     same_b = compute_fingerprints(with_arguments(_graph(), tool, [_argument(1)]), facts)
@@ -92,7 +121,12 @@ def test_equal_arguments_share_a_fingerprint_and_different_ones_do_not() -> None
 
 def test_config_overrides_merge_into_a_copy_and_leave_the_graph_node() -> None:
     graph = expand_document([make_node("tool", config={"page": 1, "scope": "local"})])
-    tool = make_key("tool")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
     original = graph.instances[tool].node
 
     called = with_arguments(
@@ -112,7 +146,12 @@ def test_config_overrides_merge_into_a_copy_and_leave_the_graph_node() -> None:
 
 def test_empty_config_overrides_keep_the_same_node() -> None:
     graph = expand_document([make_node("tool", config={"page": 1})])
-    tool = make_key("tool")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
 
     called = with_arguments(graph, tool, [_argument(1)], config_overrides={})
 
@@ -121,7 +160,12 @@ def test_empty_config_overrides_keep_the_same_node() -> None:
 
 def test_a_config_override_changes_the_fingerprint() -> None:
     facts = FakeFacts()
-    tool = make_key("tool")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
     graph = expand_document([make_node("tool", config={"page": 1})])
 
     same = compute_fingerprints(
@@ -140,12 +184,31 @@ def test_a_config_override_changes_the_fingerprint() -> None:
 
 def test_an_instance_the_graph_does_not_hold_is_refused() -> None:
     with pytest.raises(UnknownToolInstanceError):
-        with_arguments(_graph(), make_key("ghost"), [_argument(1)])
+        with_arguments(
+            _graph(),
+            InstanceKey(
+                project_id=DEFAULT_PROJECT_ID,
+                graph_id=DEFAULT_GRAPH_ID,
+                call_path=(),
+                node_id="ghost",
+            ),
+            [_argument(1)],
+        )
 
 
 def test_the_plan_for_a_call_records_no_instance_for_the_call_alone() -> None:
-    tool = make_key("tool")
-    source = make_key("source")
+    tool = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="tool",
+    )
+    source = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="source",
+    )
     graph = _graph()
     representative = graph.instances[tool]
 

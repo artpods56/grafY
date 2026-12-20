@@ -20,7 +20,6 @@ from grafy_api.features.agents.errors import (
     AgentKeyValueError,
 )
 from grafy_api.features.agents.keys import AgentKeyService
-from grafy_api.ports.agent_model import AgentKeyReadScope
 from grafy_core.domain.agent_keys import AGENT_KEY_AAD_VERSION, EncryptedAgentKey
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.errors import NotFoundError
@@ -139,41 +138,6 @@ class KeyUnitOfWork(ProjectTestUnitOfWork):
         self.records.pop((workspace_id, project_id, graph_id, agent_id), None)
 
 
-def access(role: WorkspaceRole, user_id: UUID = AUTHOR) -> WorkspaceAccess:
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=user_id),
-        workspace_id=WORKSPACE,
-        membership=WorkspaceMembership(
-            workspace_id=WORKSPACE, user_id=user_id, role=role
-        ),
-    )
-
-
-def lent(unit_of_work: KeyUnitOfWork) -> AgentKeyReadScope:
-    """Lend the existing transaction through the resolver's read-only interface."""
-    return unit_of_work
-
-
-def service(
-    unit_of_work: KeyUnitOfWork, encryption_key: SecretStr | None = ENCRYPTION_KEY
-) -> AgentKeyService:
-    return AgentKeyService(
-        unit_of_work_factory=lambda: unit_of_work, encryption_key=encryption_key
-    )
-
-
-async def set_and_read(
-    unit_of_work: KeyUnitOfWork, *, role: WorkspaceRole = WorkspaceRole.EDITOR
-) -> None:
-    await service(unit_of_work).set_key(
-        access=access(role),
-        project_id=PROJECT,
-        graph_id=GRAPH_ID,
-        agent_id=AGENT_ID,
-        value=SecretStr(SECRET),
-    )
-
-
 def test_the_sealed_record_is_only_material_and_coordinates() -> None:
     """The row cannot be built into something that reads as a credential.
 
@@ -230,16 +194,32 @@ async def test_an_editor_without_manage_secrets_can_give_an_agent_its_key() -> N
     node secret, is exactly the person ADR 0021 says may set this one.
     """
 
-    editor = access(WorkspaceRole.EDITOR)
+    editor = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.EDITOR
+        ),
+    )
     assert editor.membership.grants(WorkspaceCapability.EDIT_PROJECT)
     assert not editor.membership.grants(WorkspaceCapability.MANAGE_SECRETS)
 
     uow = KeyUnitOfWork()
-    await set_and_read(uow)
+    keys = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
+
+    await keys.set_key(
+        access=editor,
+        project_id=PROJECT,
+        graph_id=GRAPH_ID,
+        agent_id=AGENT_ID,
+        value=SecretStr(SECRET),
+    )
     assert uow.commits == 1
 
-    resolved = await service(uow).resolve_key(
-        uow=lent(uow),
+    resolved = await keys.resolve_key(
+        uow=uow,
         workspace_id=WORKSPACE,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
@@ -250,17 +230,33 @@ async def test_an_editor_without_manage_secrets_can_give_an_agent_its_key() -> N
 
 @pytest.mark.asyncio
 async def test_a_viewer_cannot_set_or_clear_an_agents_key() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
+        ),
+    )
     uow = KeyUnitOfWork()
+    keys = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
 
     with pytest.raises(CapabilityDeniedError) as denied:
-        await set_and_read(uow, role=WorkspaceRole.VIEWER)
+        await keys.set_key(
+            access=viewer_access,
+            project_id=PROJECT,
+            graph_id=GRAPH_ID,
+            agent_id=AGENT_ID,
+            value=SecretStr(SECRET),
+        )
     assert denied.value.capability == "edit_project"
     assert uow.records == {}
     assert uow.commits == 0
 
     with pytest.raises(CapabilityDeniedError):
-        await service(uow).clear_key(
-            access=access(WorkspaceRole.VIEWER),
+        await keys.clear_key(
+            access=viewer_access,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
             agent_id=AGENT_ID,
@@ -273,10 +269,19 @@ async def test_the_configuration_surface_never_shows_the_key(
 ) -> None:
     """State, repr, the stored record and the log all say a key exists, none says what it is."""
 
+    owner_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
+        ),
+    )
     uow = KeyUnitOfWork()
-    owner = service(uow)
+    owner = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
     state = await owner.set_key(
-        access=access(WorkspaceRole.OWNER),
+        access=owner_access,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
         agent_id=AGENT_ID,
@@ -296,20 +301,46 @@ async def test_the_configuration_surface_never_shows_the_key(
 async def test_state_reports_what_this_server_can_actually_use() -> None:
     """A row sealed under another deployment key is not a configured Agent."""
 
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
+        ),
+    )
+    editor = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.EDITOR
+        ),
+    )
     uow = KeyUnitOfWork()
-    await set_and_read(uow)
-    assert (
-        await service(uow).state(
-            access=access(WorkspaceRole.VIEWER),
-            project_id=PROJECT,
-            graph_id=GRAPH_ID,
-            agent_id=AGENT_ID,
-        )
-    ).configured is True
+    keys = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
 
-    rotated = service(uow, encryption_key=OTHER_ENCRYPTION_KEY)
+    await keys.set_key(
+        access=editor,
+        project_id=PROJECT,
+        graph_id=GRAPH_ID,
+        agent_id=AGENT_ID,
+        value=SecretStr(SECRET),
+    )
+
+    initial = await keys.state(
+        access=viewer_access,
+        project_id=PROJECT,
+        graph_id=GRAPH_ID,
+        agent_id=AGENT_ID,
+    )
+    assert initial.configured is True
+
+    rotated = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=OTHER_ENCRYPTION_KEY
+    )
     state = await rotated.state(
-        access=access(WorkspaceRole.VIEWER),
+        access=viewer_access,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
         agent_id=AGENT_ID,
@@ -317,7 +348,7 @@ async def test_state_reports_what_this_server_can_actually_use() -> None:
     assert state.configured is False
     with pytest.raises(AgentKeyUnavailableError, match="cannot be decrypted"):
         await rotated.resolve_key(
-            uow=lent(uow),
+            uow=uow,
             workspace_id=WORKSPACE,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
@@ -329,12 +360,27 @@ async def test_state_reports_what_this_server_can_actually_use() -> None:
 async def test_clearing_an_agents_key_leaves_the_deployment_default_as_the_only_way_to_answer() -> (
     None
 ):
+    editor_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.EDITOR
+        ),
+    )
     uow = KeyUnitOfWork()
-    owner = service(uow)
-    await set_and_read(uow)
+    owner = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
+    await owner.set_key(
+        access=editor_access,
+        project_id=PROJECT,
+        graph_id=GRAPH_ID,
+        agent_id=AGENT_ID,
+        value=SecretStr(SECRET),
+    )
 
     cleared = await owner.clear_key(
-        access=access(WorkspaceRole.EDITOR),
+        access=editor_access,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
         agent_id=AGENT_ID,
@@ -343,7 +389,7 @@ async def test_clearing_an_agents_key_leaves_the_deployment_default_as_the_only_
     assert uow.records == {}
     with pytest.raises(AgentKeyUnavailableError, match="no configured model key"):
         await owner.resolve_key(
-            uow=lent(uow),
+            uow=uow,
             workspace_id=WORKSPACE,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
@@ -355,14 +401,31 @@ async def test_clearing_an_agents_key_leaves_the_deployment_default_as_the_only_
 async def test_a_seal_copied_beside_another_agent_does_not_open() -> None:
     """The binding is the Agent's coordinates, so a copied row is a foreign row."""
 
+    editor = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.EDITOR
+        ),
+    )
     uow = KeyUnitOfWork()
-    await set_and_read(uow)
+    keys = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
+
+    await keys.set_key(
+        access=editor,
+        project_id=PROJECT,
+        graph_id=GRAPH_ID,
+        agent_id=AGENT_ID,
+        value=SecretStr(SECRET),
+    )
     ((key, record),) = uow.records.items()
     uow.records[(*key[:3], OTHER_AGENT_ID)] = replace(record, agent_id=OTHER_AGENT_ID)
 
     with pytest.raises(AgentKeyUnavailableError, match="cannot be decrypted"):
-        await service(uow).resolve_key(
-            uow=lent(uow),
+        await keys.resolve_key(
+            uow=uow,
             workspace_id=WORKSPACE,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
@@ -372,12 +435,21 @@ async def test_a_seal_copied_beside_another_agent_does_not_open() -> None:
 
 @pytest.mark.asyncio
 async def test_a_key_belongs_to_an_agent_that_is_on_the_canvas() -> None:
+    owner_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
+        ),
+    )
     uow = KeyUnitOfWork()
-    owner = service(uow)
+    owner = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+    )
 
     with pytest.raises(AgentKeyDeclarationError, match="is not on graph"):
         await owner.set_key(
-            access=access(WorkspaceRole.OWNER),
+            access=owner_access,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
             agent_id="removed-agent",
@@ -388,7 +460,7 @@ async def test_a_key_belongs_to_an_agent_that_is_on_the_canvas() -> None:
 
     with pytest.raises(NotFoundError, match="Graph not found"):
         await owner.set_key(
-            access=access(WorkspaceRole.OWNER),
+            access=owner_access,
             project_id=PROJECT,
             graph_id="other-graph",
             agent_id=AGENT_ID,
@@ -397,7 +469,7 @@ async def test_a_key_belongs_to_an_agent_that_is_on_the_canvas() -> None:
 
     with pytest.raises(NotFoundError, match="Project not found"):
         await owner.state(
-            access=access(WorkspaceRole.OWNER),
+            access=owner_access,
             project_id=UUID(int=509),
             graph_id=GRAPH_ID,
             agent_id=AGENT_ID,
@@ -412,11 +484,20 @@ async def test_a_key_belongs_to_an_agent_that_is_on_the_canvas() -> None:
 async def test_only_a_credential_worth_sealing_is_sealed(
     value: str, message: str
 ) -> None:
+    owner_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
+        ),
+    )
     uow = KeyUnitOfWork()
 
     with pytest.raises(AgentKeyValueError, match=message):
-        await service(uow).set_key(
-            access=access(WorkspaceRole.OWNER),
+        await AgentKeyService(
+            unit_of_work_factory=lambda: uow, encryption_key=ENCRYPTION_KEY
+        ).set_key(
+            access=owner_access,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
             agent_id=AGENT_ID,
@@ -429,14 +510,30 @@ async def test_only_a_credential_worth_sealing_is_sealed(
 async def test_without_a_deployment_key_the_owner_says_so_instead_of_failing_later() -> (
     None
 ):
+    owner_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
+        ),
+    )
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
+        ),
+    )
     uow = KeyUnitOfWork()
-    unconfigured = service(uow, encryption_key=None)
+    unconfigured = AgentKeyService(
+        unit_of_work_factory=lambda: uow, encryption_key=None
+    )
 
     with pytest.raises(
         AgentKeyConfigurationError, match="GRAFY_CREDENTIAL_ENCRYPTION_KEY"
     ):
         await unconfigured.set_key(
-            access=access(WorkspaceRole.OWNER),
+            access=owner_access,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
             agent_id=AGENT_ID,
@@ -444,7 +541,7 @@ async def test_without_a_deployment_key_the_owner_says_so_instead_of_failing_lat
         )
 
     state = await unconfigured.state(
-        access=access(WorkspaceRole.VIEWER),
+        access=viewer_access,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
         agent_id=AGENT_ID,

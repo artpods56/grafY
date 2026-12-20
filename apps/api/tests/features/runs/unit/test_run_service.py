@@ -61,7 +61,6 @@ from grafy_testkit.api.run_harness import (
     node_ids,
     origin,
     output_node,
-    run_row,
     side_graph,
     value_node,
 )
@@ -1173,7 +1172,15 @@ async def test_a_restart_interrupts_the_unfinished_and_keeps_the_results(
     done_before = await service.start(targets=[value_target])
     await service.started()
     await service.complete("value")
-    abandoned = run_row()
+    abandoned = Run(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        targets=(),
+        started_by_user_id=USER_ID,
+        status=RunStatus.RUNNING,
+        created_at=datetime.now(UTC),
+    )
     service.rows.insert(abandoned)
     await service.close()
 
@@ -1270,7 +1277,15 @@ async def test_list_runs_narrows_to_the_active_ones_and_respects_the_limit(
 def _seeded_run(
     service: RunServiceHarness, *, graph_id: str, at: datetime, ident: int
 ) -> UUID:
-    row = run_row(status=RunStatus.SUCCEEDED, graph_id=graph_id)
+    row = Run(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=graph_id,
+        targets=(),
+        started_by_user_id=USER_ID,
+        status=RunStatus.SUCCEEDED,
+        created_at=datetime.now(UTC),
+    )
     row.id = UUID(int=ident)
     row.created_at = at
     service.rows.insert(row)
@@ -1327,7 +1342,15 @@ async def test_paging_from_a_run_the_project_does_not_hold_is_not_found(
     service = harness(
         tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
     )
-    foreign = run_row(workspace_id=OTHER_WORKSPACE_ID, project_id=OTHER_PROJECT_ID)
+    foreign = Run(
+        workspace_id=OTHER_WORKSPACE_ID,
+        project_id=OTHER_PROJECT_ID,
+        graph_id="main",
+        targets=(),
+        started_by_user_id=USER_ID,
+        status=RunStatus.RUNNING,
+        created_at=datetime.now(UTC),
+    )
     service.rows.insert(foreign)
 
     for cursor in (foreign.id, UUID(int=404)):

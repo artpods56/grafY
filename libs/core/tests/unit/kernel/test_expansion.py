@@ -12,7 +12,7 @@ logs every call. No I/O, no clocks, no sleeps.
 from collections.abc import Mapping, Sequence
 
 import pytest
-
+from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -37,8 +37,8 @@ from grafy_core.kernel.project import (
 )
 from grafy_core.kernel.scheduler import ComputationRequest, RunPlan, build_scheduler
 from grafy_testkit.kernel.builders import (
+    ARTIFACT_ID_ONE,
     FakeFacts,
-    make_artifact,
     make_edge,
     make_node,
     make_origin,
@@ -481,7 +481,14 @@ class RecordingRunner:
         self, request: ComputationRequest
     ) -> Mapping[str, ArtifactOutputValue]:
         self.calls.append((request.instance.node.id, request.fingerprint))
-        return {"value": make_artifact(content_hash=request.fingerprint)}
+        return {
+            "value": ArtifactRef(
+                artifact_id=ARTIFACT_ID_ONE,
+                artifact_type="scalar.integer",
+                schema_version=1,
+                content_hash=request.fingerprint,
+            )
+        }
 
     @property
     def nodes(self) -> list[str]:

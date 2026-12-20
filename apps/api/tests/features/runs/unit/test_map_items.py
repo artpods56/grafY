@@ -19,7 +19,6 @@ from grafy_api.features.runs._engine.contract_types import BoundNode
 from grafy_api.features.runs._engine.map_memo import MapItemStore
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
-from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -30,6 +29,7 @@ from grafy_core.artifacts import (
     NodeOutput,
 )
 from grafy_core.artifacts.conversions import INTEGER_TO_TEXT
+from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.run_failures import FailureCode
 from grafy_core.kernel.memory_results import InMemoryResultStore
@@ -218,16 +218,6 @@ class Harness:
     runtime: NodeRuntime
     progress: RecordingProgress
 
-    def service(
-        self, *, concurrency: int = 1, interval: float = 0.0
-    ) -> NodeExecutionService:
-        return NodeExecutionService(
-            runtime=self.runtime,
-            max_map_concurrency=concurrency,
-            items_progress_interval=interval,
-            clock=lambda: NOW[0],
-        )
-
     async def write(self, key: ArtifactTypeKey, value: object) -> ArtifactRef:
         return await self.values.write(
             key,
@@ -253,14 +243,21 @@ class Harness:
 
     async def run(
         self,
-        service: NodeExecutionService,
         sequence: ArtifactRefSequence,
         *,
+        concurrency: int = 1,
+        interval: float = 0.0,
         transforms: Mapping[str, Sequence[EdgeTransform]] | None = None,
         item_store: MapItemStore | None = None,
         base: str | None = BASE,
         indexed: bool = False,
     ) -> Mapping[str, object]:
+        service = NodeExecutionService(
+            runtime=self.runtime,
+            max_map_concurrency=concurrency,
+            items_progress_interval=interval,
+            clock=lambda: NOW[0],
+        )
         node = IndexedGateTextNode() if indexed else GateTextNode()
         invocation = NodeInvocation(mode=InvocationMode.MAP, map_inputs=("text",))
         validate_invocation(node, invocation)
@@ -348,7 +345,7 @@ PAGES = ["p0", "p1", "p2", "p3", "p4"]
 async def test_a_mapped_step_counts_its_finished_items(harness: Harness) -> None:
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
 
-    outputs = await harness.run(harness.service(), sequence)
+    outputs = await harness.run(sequence)
 
     mapped = outputs["text"]
     assert isinstance(mapped, ArtifactRefSequence)
@@ -375,7 +372,7 @@ async def test_the_count_is_coalesced_and_the_last_one_always_goes_out(
     # The clock stands still until p2 starts, then jumps a whole interval.
     script().clock_at_start["p2"] = 10.0
 
-    await harness.run(harness.service(interval=10.0), sequence)
+    await harness.run(sequence, interval=10.0)
 
     assert harness.progress.counts() == [(0, 5), (3, 5), (5, 5)]
 
@@ -389,7 +386,7 @@ async def test_every_item_runs_to_the_end_and_the_step_names_the_failed_ones(
     script().failures["p3"] = ("key_rejected", long_reason.strip())
 
     with pytest.raises(NodeComputationError) as failure:
-        await harness.run(harness.service(concurrency=2), sequence)
+        await harness.run(sequence, concurrency=2)
 
     assert script().started == PAGES
     assert failure.value.code == "items_failed"
@@ -433,7 +430,7 @@ async def test_five_failures_in_a_row_stop_the_step_while_others_finish(
                 f"The key was refused for {page}",
             )
 
-    step = asyncio.create_task(harness.run(harness.service(concurrency=2), sequence))
+    step = asyncio.create_task(harness.run(sequence, concurrency=2))
     await script().started_event("p5").wait()
     script().release("p1")
     with pytest.raises(NodeComputationError) as failure:
@@ -464,7 +461,7 @@ async def test_a_success_between_failures_starts_the_count_again(
             )
 
     with pytest.raises(NodeComputationError) as failure:
-        await harness.run(harness.service(), sequence)
+        await harness.run(sequence)
 
     assert script().started == pages
     detail = failure.value.detail
@@ -487,7 +484,7 @@ async def test_failures_for_different_reasons_never_stop_the_step(
         script().failures[page] = (code, f"Cannot read {page}")
 
     with pytest.raises(NodeComputationError) as failure:
-        await harness.run(harness.service(concurrency=4), sequence)
+        await harness.run(sequence, concurrency=4)
 
     detail = failure.value.detail
     assert detail is not None
@@ -507,7 +504,7 @@ async def test_items_that_all_fail_for_one_reason_fail_the_step_for_it(
         script().failures[page] = ("key_rejected", "The provider refused the key")
 
     with pytest.raises(NodeComputationError) as failure:
-        await harness.run(harness.service(), sequence)
+        await harness.run(sequence)
 
     assert failure.value.code == "key_rejected"
     assert failure.value.detail == {"item_index": 0}
@@ -528,8 +525,8 @@ async def test_a_conversion_failure_is_recorded_for_its_item(
 
     with pytest.raises(NodeComputationError) as failure:
         await harness.run(
-            harness.service(concurrency=2),
             sequence,
+            concurrency=2,
             transforms={
                 "text": (
                     EdgeTransform(
@@ -559,7 +556,7 @@ async def test_cancelling_the_step_cancels_the_items_in_flight_and_starts_no_mor
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
     script().held.update({"p0", "p1"})
 
-    step = asyncio.create_task(harness.run(harness.service(concurrency=2), sequence))
+    step = asyncio.create_task(harness.run(sequence, concurrency=2))
     await script().started_event("p0").wait()
     await script().started_event("p1").wait()
     _ = step.cancel()
@@ -579,7 +576,6 @@ async def test_a_mapped_output_names_the_item_each_result_came_from(
     numbers = await harness.sequence(INTEGER_VALUE.key, [1, 2, 3])
 
     outputs = await harness.run(
-        harness.service(),
         numbers,
         transforms={
             "text": (
@@ -646,9 +642,7 @@ async def test_after_a_stop_only_the_unfinished_items_are_read(
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
     script().held.add("p2")
-    stopped = asyncio.create_task(
-        harness.run(harness.service(), sequence, item_store=store)
-    )
+    stopped = asyncio.create_task(harness.run(sequence, item_store=store))
     await script().started_event("p2").wait()
     _ = stopped.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -657,7 +651,7 @@ async def test_after_a_stop_only_the_unfinished_items_are_read(
 
     SCRIPTS[0] = Script()
     harness.progress.frames.clear()
-    outputs = await harness.run(harness.service(), sequence, item_store=store)
+    outputs = await harness.run(sequence, item_store=store)
 
     assert script().started == ["p2", "p3", "p4"]
     assert await _texts(harness, outputs) == ["P0", "P1", "P2", "P3", "P4"]
@@ -676,12 +670,12 @@ async def test_retrying_reads_only_the_failed_and_the_not_attempted_items(
         {page: ("key_rejected", "The key was refused.") for page in pages[1:6]}
     )
     with pytest.raises(NodeComputationError) as stopped:
-        await harness.run(harness.service(), sequence, item_store=store)
+        await harness.run(sequence, item_store=store)
     assert stopped.value.code == "items_failed"
     assert script().started == pages[:6]
 
     SCRIPTS[0] = Script()
-    outputs = await harness.run(harness.service(), sequence, item_store=store)
+    outputs = await harness.run(sequence, item_store=store)
 
     assert script().started == pages[1:]
     assert await _texts(harness, outputs) == [page.upper() for page in pages]
@@ -690,11 +684,11 @@ async def test_retrying_reads_only_the_failed_and_the_not_attempted_items(
 async def test_a_finished_run_is_not_read_again(harness: Harness) -> None:
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
-    first = await harness.run(harness.service(), sequence, item_store=store)
+    first = await harness.run(sequence, item_store=store)
 
     SCRIPTS[0] = Script()
     harness.progress.frames.clear()
-    again = await harness.run(harness.service(), sequence, item_store=store)
+    again = await harness.run(sequence, item_store=store)
 
     assert script().started == []
     assert again == first
@@ -706,14 +700,14 @@ async def test_removing_an_item_reads_nothing_for_a_step_that_ignores_position(
 ) -> None:
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
-    await harness.run(harness.service(), sequence, item_store=store)
+    await harness.run(sequence, item_store=store)
     shorter = ArtifactRefSequence.from_key(
         key=TEXT_VALUE.key,
         item_refs=[ref for index, ref in enumerate(sequence.item_refs) if index != 2],
     )
 
     SCRIPTS[0] = Script()
-    outputs = await harness.run(harness.service(), shorter, item_store=store)
+    outputs = await harness.run(shorter, item_store=store)
 
     assert script().started == []
     assert await _texts(harness, outputs) == ["P0", "P1", "P3", "P4"]
@@ -724,16 +718,14 @@ async def test_removing_an_item_rereads_the_items_after_it_for_an_index_sensitiv
 ) -> None:
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
-    await harness.run(harness.service(), sequence, item_store=store, indexed=True)
+    await harness.run(sequence, item_store=store, indexed=True)
     shorter = ArtifactRefSequence.from_key(
         key=TEXT_VALUE.key,
         item_refs=[ref for index, ref in enumerate(sequence.item_refs) if index != 2],
     )
 
     SCRIPTS[0] = Script()
-    outputs = await harness.run(
-        harness.service(), shorter, item_store=store, indexed=True
-    )
+    outputs = await harness.run(shorter, item_store=store, indexed=True)
 
     assert script().started == ["p3", "p4"]
     assert await _texts(harness, outputs) == ["P0", "P1", "P3", "P4"]
@@ -746,10 +738,10 @@ async def test_a_step_whose_base_moved_reads_every_item_again(
 
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
-    await harness.run(harness.service(), sequence, item_store=store)
+    await harness.run(sequence, item_store=store)
 
     SCRIPTS[0] = Script()
-    await harness.run(harness.service(), sequence, item_store=store, base="c" * 64)
+    await harness.run(sequence, item_store=store, base="c" * 64)
 
     assert script().started == PAGES
 
@@ -760,10 +752,10 @@ async def test_a_remembered_item_brings_back_the_metadata_it_recorded(
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
     script().record_metadata = True
-    first = await harness.run(harness.service(), sequence, item_store=store)
+    first = await harness.run(sequence, item_store=store)
 
     SCRIPTS[0] = Script()
-    again = await harness.run(harness.service(), sequence, item_store=store)
+    again = await harness.run(sequence, item_store=store)
 
     assert script().started == []
     mapped = again["text"]
@@ -780,12 +772,12 @@ async def test_without_a_store_no_item_is_remembered_and_every_item_is_read(
 
     store = CountingItemStore()
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
-    await harness.run(harness.service(), sequence, item_store=store)
+    await harness.run(sequence, item_store=store)
     reads, writes = store.reads, store.writes
 
     SCRIPTS[0] = Script()
     harness.progress.frames.clear()
-    await harness.run(harness.service(), sequence, item_store=None)
+    await harness.run(sequence, item_store=None)
 
     assert script().started == PAGES
     assert (store.reads, store.writes) == (reads, writes)
@@ -807,6 +799,6 @@ async def test_a_store_that_cannot_keep_an_item_still_lets_the_step_succeed(
 
     sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
 
-    outputs = await harness.run(harness.service(), sequence, item_store=FailingWrites())
+    outputs = await harness.run(sequence, item_store=FailingWrites())
 
     assert await _texts(harness, outputs) == ["P0", "P1", "P2", "P3", "P4"]

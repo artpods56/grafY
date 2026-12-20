@@ -19,7 +19,7 @@ from grafy_testkit.api.app import client_with_overrides
 from grafy_testkit.api.runs import RoomHarness, room_harness
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.system_plugins import (
-    build_selected_system_plugin_deployment,
+    build_explicit_plugin_registry,
 )
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import create_schema
@@ -29,9 +29,8 @@ from grafy_testkit.identity import create_schema
 def builtin_client(tmp_path: Path) -> Iterator[TestClient]:
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
     asyncio.run(create_schema(database_url))
-    deployment = build_selected_system_plugin_deployment()
     components = build_workbench_components(
-        plugin_registry=deployment.registry,
+        plugin_registry=build_explicit_plugin_registry(),
         workspace=tmp_path / "workbench",
         unit_of_work=SqlAlchemyUnitOfWork(create_database(database_url).sessions),
     )
