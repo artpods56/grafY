@@ -83,6 +83,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | I want to change | Open first |
 | --- | --- |
 | A route, its payload or error response | `features/<feature>/{router,schemas,http_errors}.py` and `apps/api/tests/features/<feature>/` |
+| The Python REST SDK, wire types or a test actor | `libs/client/src/grafy_client/{client,transport}.py`, `scripts/generate_sdk.py`, `libs/testkit/src/grafy_testkit/api/sdk.py` and [ADR 0035](docs/adr/0035-typed-sdk-client-and-testkit.md) |
 | Authentication, PAT scope or Project access | `features/auth/`, `shared/auth_dependencies.py`, `shared/project_scope.py` |
 | Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration/review.py` |
 | Run admission, cancellation or Agent turns | `features/runs/` or `features/agents/`, then the owner's `_engine/` |
@@ -137,6 +138,19 @@ issues a scoped PAT after the `dev` user signs in once. See
 [local development](docs/how-to-run-local.md) for setup and token revocation.
 
 ## Verifying
+
+- Write API setup and successful REST calls with the typed `GrafyClient`.
+  Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
+  `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.
+  For blocking tests use `builtin_sdk` or `sdk(browser)` and call `api.<domain>`.
+  Build requests with `grafy_client.wire` and assert on `result.data` attributes.
+  Use `.raw` for invalid payloads and expected HTTP errors, with `error_body`
+  from `grafy_client.errors` for the common envelope. Keep WebSockets on the
+  browser and check `result.response` for exact wire shape.
+- After regenerating the web contract run `uv run python -m scripts.generate_sdk`
+  from the root and commit the regenerated Python files. Verify with
+  `uv run python -m scripts.generate_sdk --check`. Keep server and testkit
+  imports out of the SDK.
 
 - Start with `uv run pytest -c pytest.ini apps/api/tests/features/<feature>`
   or `uv run pytest -c pytest.ini libs/<owner>/tests`. For a web change use
