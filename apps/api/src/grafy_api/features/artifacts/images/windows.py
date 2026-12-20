@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.raster_transforms import RasterTransform, total_halo_px
+from grafy_core.raster.transforms import RasterTransform, total_halo_px
 
 from grafy_api.features.artifacts.geo.raster_masks import (
     CompiledPixelMaskEntry,

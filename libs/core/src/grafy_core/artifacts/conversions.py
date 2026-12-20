@@ -43,9 +43,8 @@ from grafy_core.runtime.artifact_values import (
     inline_model_artifact,
     scalar_artifact,
 )
-from grafy_core.spatial_artifacts import FEATURE_COLLECTION_ARTIFACT
-from grafy_core.spatial_contracts import GeoFeatureCollection
-
+from grafy_core.spatial.artifacts import FEATURE_COLLECTION_ARTIFACT
+from grafy_core.spatial.contracts import GeoFeatureCollection
 
 type CanonicalArtifactConversionMap = Mapping[
     ArtifactConversionKey,

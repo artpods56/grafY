@@ -9,7 +9,7 @@ from pydantic import (
     StrictStr,
 )
 
-from grafy_core.spatial_bounds import Bounds, GeoBounds
+from grafy_core.spatial.bounds import Bounds, GeoBounds
 
 
 class GeoFeatureCollectionMetadata(BaseModel):

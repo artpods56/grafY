@@ -107,16 +107,16 @@ package composes its service in `__init__.py`.
 | Workspace rights, invitations, PAT or provisioning | `application/identity/{authorization,memberships,invitations,tokens,provisioning,administration}.py` |
 | Project browser, folders, archive or favorites | `application/projects/{queries,folders,archive,user_state}.py` |
 | Artifact collections, file access or conversions | `artifacts/{collections,files,conversions}.py` |
-| Map metadata, styles or storage | `spatial/{maps,metadata,styles,storage}.py`, with shared declarations in `spatial_contracts.py` |
+| Map metadata, styles or storage | `spatial/{maps,metadata,styles,storage}.py`, with shared declarations in `spatial/contracts.py` |
 | Node configuration or provider connection pools | `config_ui.py`, `nodes/{config_predicates,config_extensions}.py`, `providers/clients.py` |
 | SQL locks, filing, run results or history | `libs/persistence/src/grafy_persistence/adapters/repositories/{collaboration,workspace_memberships,project_filing,project_browser,results,result_pointers}.py` |
 
 Before moving an operator or changing its imports, compare registry digests.
 `grafy_workbench.implementation_identity` hashes module names and exact source
 bytes throughout each implementation's import closure. For a function node the
-adapter identifies the decorated function's module. Compare the raw registry
-and the result keys in `features/runs/published_results.py` separately. The
-latter only cover reviewed source digests from the transition in ADR 0020.
+adapter identifies the decorated function's module. Runs use the raw registry digest
+directly. Record affected operators when structural changes invalidate cached
+results (ADR 0020).
 
 Keep a change in its feature until a second owner needs a stable contract.
 Promote only the shared types, events or errors. Inject the implementation

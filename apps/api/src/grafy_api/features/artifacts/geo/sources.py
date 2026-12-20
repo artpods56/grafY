@@ -9,14 +9,14 @@ from uuid import UUID
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     VIRTUAL_RASTER,
     RasterMask,
     RasterTransformStep,
     VirtualRaster,
     is_virtual_raster_artifact,
 )
-from grafy_core.spatial_contracts import GeoBounds
+from grafy_core.spatial.contracts import GeoBounds
 from pydantic import ValidationError
 
 from grafy_api.features.artifacts.availability import (

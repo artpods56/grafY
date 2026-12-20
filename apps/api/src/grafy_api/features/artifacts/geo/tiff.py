@@ -5,7 +5,7 @@ from typing import Final
 from weakref import WeakKeyDictionary
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.spatial_bounds import GeoBounds
+from grafy_core.spatial.bounds import GeoBounds
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.errors import GeoRasterUnavailableError

@@ -6,8 +6,6 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import AnyHttpUrl
-
 from grafy_core.artifact_contracts import (
     HTML_PAGE,
     IMAGE_REGIONS,
@@ -30,23 +28,23 @@ from grafy_core.artifacts import (
 )
 from grafy_core.documents import FILE_ARTIFACTS, PngFile
 from grafy_core.file_contracts import PNG_FILE
+from grafy_core.node_ports import Ref
+from grafy_core.nodes import NodeExecutionContext
+from grafy_core.plugins import Plugin, PluginRegistry
+from grafy_core.ports.artifacts import UnitOfWorkPort
+from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.runtime.artifact_values import (
     ArtifactValues,
     StoredArtifact,
     inline_model_artifact,
     scalar_artifact,
 )
-from grafy_core.node_ports import Ref
-from grafy_core.nodes import NodeExecutionContext
-from grafy_core.plugins import Plugin, PluginRegistry
-from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ArtifactContractError
 from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA, JsonData
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoMapDocument,
     GeoMapLayer,
@@ -67,6 +65,7 @@ from grafy_workbench.schema import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_workbench.text import TEXT
 from grafy_workbench.value import VALUE
+from pydantic import AnyHttpUrl
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000001")
 

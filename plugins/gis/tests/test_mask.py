@@ -7,14 +7,12 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from PIL import Image
-
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.contracts.ocr import PixelAffine, TiffPage
 from grafy_core.documents import TiffFile
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.node_ports import Ref
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_MASKS,
     VIRTUAL_RASTER,
     VIRTUAL_RASTER_ARTIFACT,
@@ -26,7 +24,7 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
-from grafy_core.spatial_contracts import GeoFeatureCollection
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from grafy_plugin_gis.artifacts import GEO_FEATURE_COLLECTION
 from grafy_plugin_gis.mask import (
     MaskRasterConfig,
@@ -36,6 +34,7 @@ from grafy_plugin_gis.mask import (
 )
 from grafy_plugin_gis.persistence import feature_collection_artifact
 from grafy_storage import LocalFileObjectStore
+from PIL import Image
 
 _WS = UUID(int=1)
 _SHA = "b" * 64

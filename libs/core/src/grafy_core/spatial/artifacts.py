@@ -33,13 +33,13 @@ from grafy_core.runtime.portable_metadata import (
     PortableArtifactFile,
 )
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError
-from grafy_core.spatial.storage import load_feature_collection
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoFeaturePropertyMetadata,
     GeoPropertyValueType,
     GeoStoredFeatureCollectionMetadata,
 )
+from grafy_core.spatial.storage import load_feature_collection
 
 GEO_FEATURE_COLLECTION = ArtifactTypeSpec(
     key=ArtifactTypeKey("geo.feature_collection", 1),

@@ -7,7 +7,7 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.artifacts.collections import load_json_collections_page
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.spatial_contracts import GeoBounds
+from grafy_core.spatial.contracts import GeoBounds
 
 from grafy_api.features.artifacts.availability import (
     ArtifactAvailability,

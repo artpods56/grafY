@@ -35,19 +35,19 @@ from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
-from grafy_core.raster_masks import (
+from grafy_core.raster.masks import (
     CompiledGeoMask,
     CompiledPixelMask,
     MaskRelation,
 )
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_MASKS,
     VIRTUAL_RASTER,
     RasterMask,
     VirtualRaster,
 )
-from grafy_core.spatial_bounds import GeoBounds
-from grafy_core.spatial_contracts import GeoFeatureCollection
+from grafy_core.spatial.bounds import GeoBounds
+from grafy_core.spatial.contracts import GeoFeatureCollection
 
 from grafy_plugin_gis.declaration import GIS
 

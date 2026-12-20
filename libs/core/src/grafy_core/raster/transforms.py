@@ -6,10 +6,10 @@ into ``PluginRegistry`` so neither core, API, nor the storage tiler depends on
 specific filters or GIS libraries.
 """
 
-from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
 import hashlib
 import json
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, ClassVar, Self, cast
 
 from pydantic import (

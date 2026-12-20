@@ -14,7 +14,7 @@ from pydantic import (
 )
 
 from grafy_core.artifacts import JsonObject
-from grafy_core.spatial_bounds import Bounds, GeoBounds
+from grafy_core.spatial.bounds import Bounds, GeoBounds
 
 
 class GeoFeatureCollectionPayload(BaseModel):

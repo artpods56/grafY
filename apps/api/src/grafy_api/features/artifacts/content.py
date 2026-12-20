@@ -10,8 +10,8 @@ from grafy_core.artifacts.collections import JSON_COLLECTIONS_STORAGE_FORMAT
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import ChunkReader, FileStoragePort, FileStreamProtocol
 from grafy_core.runtime.table_storage import iter_table_csv, load_table_artifact
+from grafy_core.spatial.contracts import GeoFeatureCollectionPayload
 from grafy_core.spatial.storage import load_feature_collection
-from grafy_core.spatial_contracts import GeoFeatureCollectionPayload
 from grafy_core.table_contracts import TABLE_DATA
 
 from grafy_api.features.artifacts.errors import ArtifactResponseTooLargeError

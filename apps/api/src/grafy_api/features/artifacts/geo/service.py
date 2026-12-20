@@ -5,11 +5,11 @@ from uuid import UUID
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster_masks import RasterMaskCompiler
-from grafy_core.raster_transforms import (
+from grafy_core.raster.masks import RasterMaskCompiler
+from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
 )
-from grafy_core.spatial_contracts import BasemapKind, GeoBounds
+from grafy_core.spatial.contracts import BasemapKind, GeoBounds
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import (

@@ -11,12 +11,12 @@ from grafy_core.egress import validated_public_destination
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster_masks import (
+from grafy_core.raster.masks import (
     CompiledGeoMask,
     MaskRelation,
     RasterMaskCompiler,
 )
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     RasterTransform,
     is_virtual_raster_artifact,
     resolve_raster_steps,

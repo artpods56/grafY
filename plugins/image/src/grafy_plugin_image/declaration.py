@@ -1,5 +1,4 @@
 from grafy_core.artifact_contracts import RASTER_IMAGE
-from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.file_contracts import (
     BMP_FILE,
     JPEG_FILE,
@@ -8,7 +7,7 @@ from grafy_core.file_contracts import (
     WEBP_FILE,
 )
 from grafy_core.plugins import Plugin
-
+from grafy_core.raster.transforms import VIRTUAL_RASTER
 
 IMAGES = Plugin(
     slug="external.image",

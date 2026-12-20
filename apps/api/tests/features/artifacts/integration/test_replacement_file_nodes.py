@@ -11,7 +11,6 @@ from uuid import UUID
 
 import pytest
 from grafy_core.artifact_contracts import RASTER_IMAGE, TEXT_VALUE
-from grafy_core.raster_transforms import VIRTUAL_RASTER
 from grafy_core.artifacts import (
     ArtifactObject,
 )
@@ -38,6 +37,7 @@ from grafy_core.file_contracts import (
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.resolvers import ArtifactContractError
@@ -52,20 +52,19 @@ from grafy_plugin_gis.nodes import (
     ParseGeoJsonNode,
 )
 from grafy_plugin_gis.plugin import GIS
-from grafy_storage import LocalFileObjectStore
 from grafy_plugin_image import IMAGES
-from grafy_workbench.image import IMAGES as IMAGE_ARTIFACTS
 from grafy_plugin_table import TABLES
-from grafy_workbench.table import TABLES as TABLE_ARTIFACTS
 from grafy_plugin_table.nodes import (
     ImportTableNode,
     TableFileImportError,
     TableImportConfig,
     TableImportInput,
 )
-from openpyxl import Workbook
-
+from grafy_storage import LocalFileObjectStore
 from grafy_testkit.file_artifacts import seed_file_artifact
+from grafy_workbench.image import IMAGES as IMAGE_ARTIFACTS
+from grafy_workbench.table import TABLES as TABLE_ARTIFACTS
+from openpyxl import Workbook
 
 TEST_WORKSPACE_ID = UUID("00000000-0000-4000-8000-000000000930")
 

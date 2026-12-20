@@ -3,8 +3,6 @@ from typing import cast
 from uuid import UUID
 
 import pytest
-from pyproj import Geod
-
 from grafy_core.artifacts import JsonObject
 from grafy_core.contracts.eval import GeoPointRecord
 from grafy_core.eval_contracts import (
@@ -13,22 +11,23 @@ from grafy_core.eval_contracts import (
 )
 from grafy_core.node_ports import ServiceContractKey
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
-from grafy_core.spatial_contracts import GeoFeatureCollection
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
 from grafy_plugin_gis.eval_nodes import (
     EvalGeoPointsConfig,
     EvalGeoPointsInput,
     EvalGeoPointsNode,
-    GeoDistanceScorerConfig,
-    GeoDistanceScorerInput,
     GeodesicPointScorer,
     GeodesicPointScorerNode,
+    GeoDistanceScorerConfig,
+    GeoDistanceScorerInput,
 )
 from grafy_workbench.eval.nodes import (
     AggregateEvalConfig,
     AggregateEvalInput,
     AggregateEvalNode,
 )
+from pyproj import Geod
 
 _CONTEXT = NodeExecutionContext(workspace_id=UUID(int=1))
 _GEOD = Geod(ellps="WGS84")

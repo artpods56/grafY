@@ -44,8 +44,8 @@ from grafy_core.documents import (
 from grafy_core.file_contracts import GEOJSON_FILE, TXT_FILE
 from grafy_core.node_ports import Ref
 from grafy_core.runtime.artifact_values import scalar_artifact
-from grafy_core.spatial_artifacts import GEO_FEATURE_COLLECTION
-from grafy_core.spatial_contracts import GeoFeatureCollection
+from grafy_core.spatial.artifacts import GEO_FEATURE_COLLECTION
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from PIL import Image
 
 

@@ -5,13 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from grafy_core.artifacts import ArtifactObject, JsonObject
-from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_core.spatial_contracts import GeoRasterStyle
-from grafy_shared.config.tiler import TilerConfig
-from grafy_storage import LocalFileObjectStore
-from pydantic import HttpUrl, SecretStr
-
+from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.availability import ArtifactAvailability
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiff import bounds_intersect_tile, fit_min_zoom
@@ -25,8 +19,13 @@ from grafy_api.ports.tiler import (
     TilerPort,
     TilerWindow,
 )
-from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.shared.failures import ArtifactContentUnavailableError
+from grafy_core.artifacts import ArtifactObject, JsonObject
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.spatial.contracts import GeoRasterStyle
+from grafy_shared.config.tiler import TilerConfig
+from grafy_storage import LocalFileObjectStore
+from pydantic import HttpUrl, SecretStr
 
 WS = UUID(int=7)
 OTHER_WS = UUID(int=8)

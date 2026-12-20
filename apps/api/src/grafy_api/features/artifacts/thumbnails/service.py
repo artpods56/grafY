@@ -27,15 +27,15 @@ import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster_transforms import is_virtual_raster_artifact
+from grafy_core.raster.transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from grafy_api.features.artifacts.images.contracts import ImageRead
-from grafy_api.features.artifacts.images.targeting import workspace_image
 from grafy_api.features.artifacts.images.service import (
     ArtifactImageService,
     matches_current_etag,
 )
+from grafy_api.features.artifacts.images.targeting import workspace_image
 from grafy_api.features.artifacts.pdfs.service import (
     PDF_MEDIA_TYPE,
     pdf_source,

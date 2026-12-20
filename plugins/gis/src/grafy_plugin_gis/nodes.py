@@ -3,6 +3,8 @@ from collections.abc import Callable
 from typing import Annotated, Self, cast, final, override
 from uuid import uuid4
 
+import grafy_core.documents as _documents
+import grafy_workbench.table.plugin as _table_plugin
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -12,10 +14,10 @@ from grafy_core.artifacts import (
     NodeOutput,
 )
 from grafy_core.config_ui import field_ui
+from grafy_core.documents import GeoJsonFile, JsonFile, TiffFile
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.egress import validated_public_destination
 from grafy_core.lineage import PortIdentityLineage
-from grafy_core.documents import GeoJsonFile, JsonFile, TiffFile
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -29,8 +31,25 @@ from grafy_core.plugins import (
     NodeHttpEgressContract,
     NodeHttpEgressInput,
 )
+from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.runtime.artifact_values import inline_model_artifact
-from grafy_core.raster_transforms import VirtualRaster
+from grafy_core.spatial.contracts import (
+    MAX_RASTER_MOSAIC_SOURCES,
+    BasemapKind,
+    Bounds,
+    GeoFeatureArtifactSource,
+    GeoFeatureCollection,
+    GeoFeatureStyle,
+    GeoMapDocument,
+    GeoMapLayer,
+    GeoRasterArtifactSource,
+    GeoRasterMosaicSource,
+    GeoRasterStyle,
+    GeoVectorStyle,
+    GeoWmsSource,
+    WmsImageFormat,
+    WmsVersion,
+)
 from grafy_core.table_contracts import (
     Table,
     TableColumn,
@@ -66,31 +85,11 @@ from grafy_plugin_gis.artifacts import (
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_gis.persistence import feature_collection_artifact
 from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
-from grafy_core.spatial_contracts import (
-    MAX_RASTER_MOSAIC_SOURCES,
-    BasemapKind,
-    Bounds,
-    GeoFeatureArtifactSource,
-    GeoFeatureCollection,
-    GeoFeatureStyle,
-    GeoMapDocument,
-    GeoMapLayer,
-    GeoRasterArtifactSource,
-    GeoRasterMosaicSource,
-    GeoRasterStyle,
-    GeoVectorStyle,
-    GeoWmsSource,
-    WmsImageFormat,
-    WmsVersion,
-)
 from grafy_plugin_gis.wfs import (
     WFS_IMPORT_MAX_FEATURES,
     WFS_IMPORT_TOTAL_RESPONSE_MAX_BYTES,
     WfsClient,
 )
-
-import grafy_core.documents as _documents
-import grafy_workbench.table.plugin as _table_plugin
 
 _ = (_documents.__name__, _table_plugin.__name__)  # notes classes before these ports
 

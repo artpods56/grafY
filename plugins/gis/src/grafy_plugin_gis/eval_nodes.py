@@ -5,18 +5,14 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Literal, cast, final, override
 
-from pydantic import Field, StrictStr
-from pyproj import Geod
-from shapely import from_geojson  # pyright: ignore[reportUnknownVariableType]
-from shapely.geometry.base import BaseGeometry
-
+import grafy_workbench.table.plugin as _table_plugin
 from grafy_core.artifacts import JsonObject, NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui, when_field_eq
 from grafy_core.contracts.eval import (
     GeoPointMatchRecord,
     GeoPointRecord,
-    GeoPointScoreResult,
     GeoPointScorer,
+    GeoPointScoreResult,
 )
 from grafy_core.declared_values import note_declaration
 from grafy_core.eval_contracts import (
@@ -29,7 +25,7 @@ from grafy_core.eval_contracts import (
     evaluation_item_key,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.spatial_contracts import GeoFeatureCollection
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from grafy_core.table_contracts import (
     Table,
     TableColumn,
@@ -38,9 +34,12 @@ from grafy_core.table_contracts import (
     TableValueType,
     resolve_table_column,
 )
+from pydantic import Field, StrictStr
+from pyproj import Geod
+from shapely import from_geojson  # pyright: ignore[reportUnknownVariableType]
+from shapely.geometry.base import BaseGeometry
 
 import grafy_plugin_gis.nodes as _gis_nodes
-import grafy_workbench.table.plugin as _table_plugin
 from grafy_plugin_gis.declaration import GIS
 
 # Note Table, GeoFeatureCollection, and EvalItemResult before port derivation.

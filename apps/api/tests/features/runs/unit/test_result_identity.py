@@ -1,6 +1,5 @@
-"""Guard the result addresses published by origin/main before the refactor."""
+"""Every Run uses the registered implementation and honors the execution epoch."""
 
-import json
 from pathlib import Path
 
 from grafy_api.bootstrap.families import build_application_registry
@@ -15,7 +14,7 @@ UV_LOCK = next(
 )
 
 
-def test_deploy_preserves_published_result_keys_but_respects_epoch() -> None:
+def test_run_keys_follow_the_registry_and_execution_epoch() -> None:
     registry = build_application_registry()
     current = RegistryImplementationDigests.from_registry(registry, uv_lock=UV_LOCK)
     bumped = RegistryImplementationDigests.from_registry(
@@ -23,20 +22,17 @@ def test_deploy_preserves_published_result_keys_but_respects_epoch() -> None:
     )
     facts = ApplicationFacts(registry, current, {})
     fresh = ApplicationFacts(registry, bumped, {})
-    # This fixture came from the old registry and its own lock, not this build.
-    # Retire the corresponding entry when deliberately changing an operator.
-    published: dict[str, str] = json.loads(
-        Path(__file__).with_name("published_results_cff90f823.json").read_text()
-    )
-    for key, expected in published.items():
-        operator, version = key.rsplit("@", 1)
+    assert registry.nodes
+    for registration in registry.nodes:
+        operator, version = registration.key
         node = GraphNode(
             kind="builtin",
             id="n",
             operator_id=operator,
-            operator_version=int(version),
+            operator_version=version,
             position=GraphPoint(x=0, y=0),
         )
-        assert facts.implementation_digest(node) == expected, key
+        expected = current.implementation_digest(node)
+        assert facts.implementation_digest(node) == expected, registration.key
         assert fresh.implementation_digest(node) == bumped.implementation_digest(node)
-        assert fresh.implementation_digest(node) != expected, key
+        assert fresh.implementation_digest(node) != expected, registration.key

@@ -7,9 +7,6 @@ from typing import cast, override
 from uuid import uuid4
 
 import pytest
-from PIL import Image
-from pydantic import BaseModel, ValidationError
-
 from grafy_core.artifacts import ArtifactRef, JsonObject
 from grafy_core.documents import RasterImage, TiffFile
 from grafy_core.file_contracts import TIFF_FILE
@@ -17,7 +14,7 @@ from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.plugins import Plugin, PluginRegistrationError, PluginRegistry
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_STEPS,
     VIRTUAL_RASTER,
     VIRTUAL_RASTER_ARTIFACT,
@@ -34,7 +31,6 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
-
 from grafy_plugin_image.plugin import IMAGES
 from grafy_plugin_image.preprocess import (
     PreprocessImageConfig,
@@ -54,6 +50,8 @@ from grafy_plugin_image.transforms import (
     UnsharpMaskTransform,
     decode_transform_png,
 )
+from PIL import Image
+from pydantic import BaseModel, ValidationError
 
 _SOURCE = "ab" * 32
 _TRANSFORM_IDS = (

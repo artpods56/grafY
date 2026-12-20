@@ -14,17 +14,17 @@ from grafy_core.contracts.ocr import PixelAffine
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster_masks import (
+from grafy_core.raster.masks import (
     CompiledGeoMask,
     CompiledPixelMask,
     RasterMaskCompiler,
 )
-from grafy_core.raster_transforms import RasterMask, masks_digest
-from grafy_core.spatial.storage import load_feature_collection
-from grafy_core.spatial_contracts import (
+from grafy_core.raster.transforms import RasterMask, masks_digest
+from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoStoredFeatureCollectionMetadata,
 )
+from grafy_core.spatial.storage import load_feature_collection
 from PIL import Image
 
 

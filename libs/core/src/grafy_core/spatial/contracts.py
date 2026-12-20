@@ -1,5 +1,12 @@
 """Producer-neutral stored spatial payloads shared by API readers and GIS writers."""
 
+from grafy_core.spatial.bounds import Bounds as Bounds
+from grafy_core.spatial.bounds import GeoBounds as GeoBounds
+from grafy_core.spatial.bounds import validated_bounds as validated_bounds
+from grafy_core.spatial.features import GeoFeatureCollection as GeoFeatureCollection
+from grafy_core.spatial.features import (
+    GeoFeatureCollectionPayload as GeoFeatureCollectionPayload,
+)
 from grafy_core.spatial.maps import (
     MAX_RASTER_MOSAIC_SOURCES as MAX_RASTER_MOSAIC_SOURCES,
 )
@@ -50,10 +57,3 @@ from grafy_core.spatial.styles import GeoRasterStyle as GeoRasterStyle
 from grafy_core.spatial.styles import GeoVectorStyle as GeoVectorStyle
 from grafy_core.spatial.styles import HexColor as HexColor
 from grafy_core.spatial.styles import RasterResampling as RasterResampling
-from grafy_core.spatial_bounds import Bounds as Bounds
-from grafy_core.spatial_bounds import GeoBounds as GeoBounds
-from grafy_core.spatial_bounds import validated_bounds as validated_bounds
-from grafy_core.spatial_features import GeoFeatureCollection as GeoFeatureCollection
-from grafy_core.spatial_features import (
-    GeoFeatureCollectionPayload as GeoFeatureCollectionPayload,
-)

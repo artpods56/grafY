@@ -7,7 +7,7 @@ from uuid import UUID
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.egress import validated_public_destination
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.spatial_contracts import GeoBounds
+from grafy_core.spatial.contracts import GeoBounds
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.availability import ArtifactAvailability

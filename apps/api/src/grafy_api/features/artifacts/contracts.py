@@ -13,7 +13,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
-from grafy_core.spatial_contracts import GeoFeatureCollection
+from grafy_core.spatial.contracts import GeoFeatureCollection
 from grafy_core.table_contracts import TABLE_DATA
 from pydantic import (
     BaseModel,

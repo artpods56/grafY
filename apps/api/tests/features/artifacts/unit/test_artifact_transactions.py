@@ -8,10 +8,10 @@ per-test schema.
 
 import asyncio
 import math
-from datetime import UTC, datetime, timedelta
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from contextvars import ContextVar
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
 from typing import Self, override
@@ -36,9 +36,9 @@ from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.ports.uploads import UploadRepositoryPort, UploadUnitOfWorkPort
-from grafy_core.raster_transforms import RasterMask
+from grafy_core.raster.transforms import RasterMask
 from grafy_core.runtime.artifact_values import ArtifactValues, encode_inline_payload
-from grafy_core.spatial_artifacts import (
+from grafy_core.spatial.artifacts import (
     FEATURE_COLLECTION_ARTIFACT,
     GEO_FEATURE_COLLECTION,
 )

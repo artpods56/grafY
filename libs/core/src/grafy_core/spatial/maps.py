@@ -15,8 +15,8 @@ from pydantic import (
 
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.egress import validated_public_destination
+from grafy_core.spatial.bounds import Bounds, validated_bounds
 from grafy_core.spatial.styles import GeoLayerStyle
-from grafy_core.spatial_bounds import Bounds, validated_bounds
 
 WmsVersion = Literal["1.1.1", "1.3.0"]
 

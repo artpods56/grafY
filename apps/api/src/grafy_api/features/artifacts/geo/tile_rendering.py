@@ -6,10 +6,10 @@ from io import BytesIO
 from typing import Any, cast
 
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.raster_masks import (
+from grafy_core.raster.masks import (
     CompiledGeoMask,
 )
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     RasterTransform,
     RasterTransformStep,
     apply_raster_steps,

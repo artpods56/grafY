@@ -7,9 +7,6 @@ from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self, cast, final, override
 from uuid import UUID
 
-from PIL import Image
-from pydantic import Field, model_validator
-
 from grafy_core.artifacts import (
     ArtifactRef,
     JsonObject,
@@ -29,13 +26,15 @@ from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import ExclusiveGroup, Ref, RequiresInput
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_STEPS,
     VIRTUAL_RASTER,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
 )
+from PIL import Image
+from pydantic import Field, model_validator
 
 from grafy_plugin_image.declaration import IMAGES
 from grafy_plugin_image.transforms import (

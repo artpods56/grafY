@@ -2,17 +2,17 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from grafy_core.artifacts import JsonObject
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     MAX_RASTER_MOSAIC_SOURCES,
     BasemapKind,
     GeoBounds,
     GeoFeatureCollectionMetadata,
     GeoPropertyValueType,
 )
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     GeoRasterStyle as StoredGeoRasterStyle,
 )
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     GeoVectorStyle as StoredGeoVectorStyle,
 )
 from pydantic import (

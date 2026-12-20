@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 from uuid import UUID
 
-from grafy_core.spatial_contracts import GeoBounds
+from grafy_core.spatial.contracts import GeoBounds
 from pydantic import BaseModel, Field
 
 type SourceKind = Literal["tiff", "raster", "pdf"]

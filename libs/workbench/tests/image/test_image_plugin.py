@@ -1,6 +1,6 @@
 from grafy_core.artifact_contracts import RASTER_IMAGE
 from grafy_core.plugins import PluginRegistry
-from grafy_core.raster_transforms import VIRTUAL_RASTER
+from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_workbench.image.plugin import IMAGES
 
 

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     RasterTransform,
     total_halo_px,
 )

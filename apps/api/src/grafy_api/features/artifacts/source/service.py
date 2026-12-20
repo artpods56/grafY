@@ -32,7 +32,7 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster_transforms import is_virtual_raster_artifact
+from grafy_core.raster.transforms import is_virtual_raster_artifact
 
 from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.images.targeting import workspace_image
@@ -48,11 +48,13 @@ from grafy_api.features.artifacts.source.decoding import SourceDecoder
 from grafy_api.features.artifacts.source.views import (
     SourcePage,
     build_source_view,
-    check_region_bounds as check_source_region_bounds,
     finish_tiler_image,
     source_media_type,
     source_placement,
     whole_page,
+)
+from grafy_api.features.artifacts.source.views import (
+    check_region_bounds as check_source_region_bounds,
 )
 from grafy_api.features.artifacts.thumbnails.contracts import THUMBNAIL_EDGES
 from grafy_api.ports.tiler import ImageInfoResponse, ImageProxyError

@@ -1,7 +1,20 @@
-from hashlib import sha256
 import ssl
+from hashlib import sha256
 
 import httpx
+import truststore
+from grafy_core.artifacts import JsonObject
+from grafy_core.egress import (
+    EgressPolicy,
+    EgressRejectedError,
+    dial_port,
+    resolved_dial_addresses,
+    validated_public_destination,
+)
+from grafy_core.spatial.contracts import (
+    Bounds,
+    GeoFeatureCollection,
+)
 from pydantic import (
     AnyHttpUrl,
     BaseModel,
@@ -12,22 +25,6 @@ from pydantic import (
     TypeAdapter,
     field_validator,
 )
-import truststore
-
-from grafy_core.artifacts import JsonObject
-from grafy_core.egress import (
-    EgressPolicy,
-    EgressRejectedError,
-    dial_port,
-    resolved_dial_addresses,
-    validated_public_destination,
-)
-
-from grafy_core.spatial_contracts import (
-    Bounds,
-    GeoFeatureCollection,
-)
-
 
 _HTTP_URL_ADAPTER = TypeAdapter(AnyHttpUrl)
 # Bound both compact wire data and the much larger Python object graph produced

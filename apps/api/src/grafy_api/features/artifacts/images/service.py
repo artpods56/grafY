@@ -10,8 +10,8 @@ from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster_masks import RasterMaskCompiler
-from grafy_core.raster_transforms import RasterTransform, derived_raster_digest
+from grafy_core.raster.masks import RasterMaskCompiler
+from grafy_core.raster.transforms import RasterTransform, derived_raster_digest
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.geo.raster_masks import (

@@ -12,9 +12,9 @@ from typing import Literal, Protocol
 from PIL import Image
 
 from grafy_core.contracts.ocr import PixelAffine
-from grafy_core.raster_transforms import RasterMask
-from grafy_core.spatial_bounds import GeoBounds
-from grafy_core.spatial_features import GeoFeatureCollection
+from grafy_core.raster.transforms import RasterMask
+from grafy_core.spatial.bounds import GeoBounds
+from grafy_core.spatial.features import GeoFeatureCollection
 
 MaskRelation = Literal["disjoint", "inside", "intersects"]
 

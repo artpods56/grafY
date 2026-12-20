@@ -51,7 +51,7 @@ from grafy_core.ports.storage import (
     StoredFile,
     StoredObjectInfo,
 )
-from grafy_core.raster_transforms import (
+from grafy_core.raster.transforms import (
     VIRTUAL_RASTER,
     RasterMask,
     RasterTransform,
@@ -64,8 +64,8 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
-from grafy_core.spatial_artifacts import GEO_FEATURE_COLLECTION
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.artifacts import GEO_FEATURE_COLLECTION
+from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoMapLayer,
     GeoRasterArtifactSource,

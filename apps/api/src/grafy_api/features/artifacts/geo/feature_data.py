@@ -9,8 +9,8 @@ from grafy_core.artifacts.collections import (
     load_json_collections_page,
 )
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.spatial.contracts import GeoFeatureCollectionPayload
 from grafy_core.spatial.storage import load_feature_collection
-from grafy_core.spatial_contracts import GeoFeatureCollectionPayload
 
 from grafy_api.features.artifacts.errors import ArtifactResponseTooLargeError
 from grafy_api.features.artifacts.geo.contracts import (

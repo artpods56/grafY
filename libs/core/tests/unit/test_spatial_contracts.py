@@ -1,12 +1,11 @@
 """Stored spatial compatibility across API readers and GIS producers."""
 
 import pytest
-from pydantic import ValidationError
-
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoFeatureCollectionPayload,
 )
+from pydantic import ValidationError
 
 
 def test_feature_reader_accepts_an_unbounded_payload_while_producer_checks_geometry() -> (

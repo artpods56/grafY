@@ -9,8 +9,8 @@ import grafy_plugin_gis.wfs as wfs_module
 import httpx
 import pytest
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeSpec
-from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.documents import TiffFile
+from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.file_contracts import BLOB_FILE, TIFF_FILE
 from grafy_core.nodes import (
     NodeExecutionContext,
@@ -24,6 +24,7 @@ from grafy_core.plugins import (
     NodeHttpEgressInput,
     PluginRegistry,
 )
+from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
@@ -32,7 +33,15 @@ from grafy_core.runtime.portable_metadata import (
     PORTABLE_BUNDLE_METADATA_KEY,
     PortableArtifactBundleMetadata,
 )
-from grafy_core.raster_transforms import VIRTUAL_RASTER
+from grafy_core.spatial.contracts import (
+    GeoCategorizedPointStyle,
+    GeoFeatureArtifactSource,
+    GeoFeatureCollection,
+    GeoMapLayer,
+    GeoRasterMosaicSource,
+    GeoRasterStyle,
+    GeoVectorStyle,
+)
 from grafy_core.table_contracts import (
     TABLE_DATA,
     Table,
@@ -45,15 +54,6 @@ from grafy_plugin_gis.artifacts import (
     GEO_MAP_LAYER,
     GEO_PLACE_CANDIDATES,
     GEO_POINT,
-)
-from grafy_core.spatial_contracts import (
-    GeoCategorizedPointStyle,
-    GeoFeatureArtifactSource,
-    GeoFeatureCollection,
-    GeoMapLayer,
-    GeoRasterMosaicSource,
-    GeoRasterStyle,
-    GeoVectorStyle,
 )
 from grafy_plugin_gis.nodes import (
     ComposeMapConfig,
@@ -91,15 +91,14 @@ from grafy_plugin_gis.persistence import (
 from grafy_plugin_gis.plugin import GIS
 from grafy_plugin_gis.wfs import WFS_IMPORT_MAX_FEATURES, WfsClient, WfsImportError
 from grafy_storage import LocalFileObjectStore
-from grafy_workbench.table import TABLES
-from pydantic import ValidationError
-
 from grafy_testkit.egress import (
     loopback_http_listener,
     no_grants,
     resolve_loopback_host,
     trusted_loopback_network,
 )
+from grafy_workbench.table import TABLES
+from pydantic import ValidationError
 
 # These tests call the legacy two-argument form, not the context-aware alternative
 # exposed by function_node's union type.

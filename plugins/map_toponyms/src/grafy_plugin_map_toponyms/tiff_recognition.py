@@ -30,7 +30,7 @@ from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.provider_cache import CacheSpec, ProviderCache
-from grafy_core.raster_transforms import VIRTUAL_RASTER, VirtualRaster
+from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.runtime.artifact_values import inline_model_artifact
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 

@@ -1,6 +1,6 @@
 """Spatial contract modules keep their use-case boundaries.
 
-The facade `grafy_core.spatial_contracts` re-exports the public definitions of
+The facade `grafy_core.spatial.contracts` re-exports the public definitions of
 the five split modules; the leaves never import the facade and only use the
 allowed dependency edges between each other.
 """
@@ -15,26 +15,26 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_DIR = REPO_ROOT / "libs" / "core" / "src" / "grafy_core"
 
-FACADE = "spatial_contracts"
+FACADE = "spatial.contracts"
 SPLIT_MODULES = (
-    "spatial_bounds",
+    "spatial.bounds",
     "spatial.styles",
-    "spatial_features",
+    "spatial.features",
     "spatial.maps",
     "spatial.metadata",
 )
 GRAFY_CORE_PREFIX = "grafy_core."
 ALLOWED_EDGES: dict[str, frozenset[str]] = {
-    "spatial_bounds": frozenset(),
+    "spatial.bounds": frozenset(),
     "spatial.styles": frozenset(),
-    "spatial_features": frozenset({"spatial_bounds"}),
-    "spatial.maps": frozenset({"spatial_bounds", "spatial.styles"}),
-    "spatial.metadata": frozenset({"spatial_bounds"}),
+    "spatial.features": frozenset({"spatial.bounds"}),
+    "spatial.maps": frozenset({"spatial.bounds", "spatial.styles"}),
+    "spatial.metadata": frozenset({"spatial.bounds"}),
 }
 EXPECTED_PRIVATE_DEFINITIONS: dict[str, frozenset[str]] = {
-    "spatial_bounds": frozenset(),
+    "spatial.bounds": frozenset(),
     "spatial.styles": frozenset(),
-    "spatial_features": frozenset(
+    "spatial.features": frozenset(
         {"_UploadedFeatureCollection", "_validate_geometry", "_collect_positions"}
     ),
     "spatial.maps": frozenset({"_validate_ref"}),
@@ -201,7 +201,7 @@ def test_facade_exports_are_the_same_objects_as_the_leaf_definitions() -> None:
 
 def test_producer_and_reader_feature_models_stay_distinct_objects() -> None:
     facade = importlib.import_module(f"{GRAFY_CORE_PREFIX}{FACADE}")
-    spatial_features = importlib.import_module(f"{GRAFY_CORE_PREFIX}spatial_features")
+    spatial_features = importlib.import_module(f"{GRAFY_CORE_PREFIX}spatial.features")
     reader = getattr(facade, "GeoFeatureCollectionPayload")
     producer = getattr(facade, "GeoFeatureCollection")
     assert reader is getattr(spatial_features, "GeoFeatureCollectionPayload")
@@ -212,8 +212,8 @@ def test_producer_and_reader_feature_models_stay_distinct_objects() -> None:
 def test_facade_reexports_the_shared_aliases_as_the_same_objects() -> None:
     facade = importlib.import_module(f"{GRAFY_CORE_PREFIX}{FACADE}")
     alias_owners = {
-        "GeoBounds": "spatial_bounds",
-        "Bounds": "spatial_bounds",
+        "GeoBounds": "spatial.bounds",
+        "Bounds": "spatial.bounds",
         "GeoCategoryValue": "spatial.styles",
         "GeoFeatureStyle": "spatial.styles",
         "GeoLayerStyle": "spatial.styles",
@@ -233,17 +233,17 @@ def test_facade_reexports_the_shared_aliases_as_the_same_objects() -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("from .spatial_contracts import GeoBounds", {"spatial_contracts"}),
-        ("from .spatial import maps as maps", {"spatial.maps"}),
+        ("from .contracts import GeoBounds", {"spatial.contracts"}),
+        ("from . import maps as maps", {"spatial.maps"}),
         ("from grafy_core.spatial import maps as maps", {"spatial.maps"}),
         (
-            "import grafy_core.spatial_bounds, grafy_core.spatial.maps",
-            {"spatial_bounds", "spatial.maps"},
+            "import grafy_core.spatial.bounds, grafy_core.spatial.maps",
+            {"spatial.bounds", "spatial.maps"},
         ),
-        ("from grafy_core.spatial_bounds import Bounds", {"spatial_bounds"}),
-        ("from .spatial_features import _validate_geometry", {"spatial_features"}),
+        ("from grafy_core.spatial.bounds import Bounds", {"spatial.bounds"}),
+        ("from .features import _validate_geometry", {"spatial.features"}),
         ("from other_package import maps", set[str]()),
-        ("from ..spatial.maps import GeoMapLayer", set[str]()),
+        ("from ...spatial.maps import GeoMapLayer", set[str]()),
     ],
 )
 def test_import_detection_covers_python_import_forms(
@@ -253,5 +253,5 @@ def test_import_detection_covers_python_import_forms(
 
 
 def test_relative_imports_resolve_from_the_nested_spatial_package() -> None:
-    tree = ast.parse("from . import styles\nfrom ..spatial_contracts import GeoBounds")
+    tree = ast.parse("from . import styles\nfrom ..spatial.contracts import GeoBounds")
     assert _imported_split_modules(tree, "spatial.maps") == {"spatial.styles", FACADE}

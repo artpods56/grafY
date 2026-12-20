@@ -6,8 +6,6 @@ from collections.abc import Sequence
 from io import BytesIO
 from uuid import UUID
 
-from PIL import Image
-
 from grafy_core.artifacts import NoConfig
 from grafy_core.contracts.ocr import (
     CropTextReader,
@@ -22,7 +20,7 @@ from grafy_core.documents import TiffFile
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.node_ports import Ref
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
-from grafy_core.raster_transforms import VirtualRaster
+from grafy_core.raster.transforms import VirtualRaster
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,
     FilterTiffJevInput,
@@ -66,6 +64,7 @@ from grafy_plugin_map_toponyms.transliteration import (
     TransliterateCyrillicTextNode,
     TransliterateTextInput,
 )
+from PIL import Image
 
 ROOT_ID = UUID(int=11)
 VIRTUAL_ID = UUID(int=22)

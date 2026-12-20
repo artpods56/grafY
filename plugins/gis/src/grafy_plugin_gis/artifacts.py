@@ -6,17 +6,15 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     JsonObject,
 )
-from grafy_core.spatial_artifacts import (
+from grafy_core.spatial.artifacts import (
     GEO_FEATURE_COLLECTION as GEO_FEATURE_COLLECTION,
 )
-
-from grafy_core.spatial_contracts import (
+from grafy_core.spatial.contracts import (
     GeoMapDocument,
     GeoMapLayer,
 )
 
 from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
-
 
 GEO_MAP_LAYER = ArtifactTypeSpec(
     key=ArtifactTypeKey("geo.map_layer", 1),

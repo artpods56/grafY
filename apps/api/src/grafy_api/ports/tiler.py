@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, Self
 
-from grafy_core.spatial_contracts import GeoBounds
+from grafy_core.spatial.contracts import GeoBounds
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 TileExtension = Literal["png", "jpg"]

@@ -12,7 +12,7 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.raster_transforms import is_virtual_raster_artifact
+from grafy_core.raster.transforms import is_virtual_raster_artifact
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.features.artifacts.images.contracts import ImageRead

@@ -16,10 +16,10 @@ from grafy_core.contracts.eval import (
 )
 from grafy_core.contracts.extract import StructuredExtractor
 from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetector
-from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA
 from grafy_core.eval_contracts import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
 from grafy_core.plugins import PluginRegistry
-from grafy_core.raster_transforms import VIRTUAL_RASTER
+from grafy_core.raster.transforms import VIRTUAL_RASTER
+from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA
 from grafy_core.table_contracts import TABLE_DATA
 from grafy_plugin_image import IMAGES
 from grafy_plugin_table import TABLES
