@@ -117,7 +117,7 @@ async function render(
         <CellArtifactCard
           card={CARD}
           surface={surface}
-          selected={previewMode === "live"}
+          selected={previewMode === "live" || previewMode === "selected"}
           dragging={false}
           connectedPortIds={new Set()}
           previewMode={previewMode}
@@ -134,6 +134,30 @@ async function flush() {
 }
 
 describe("a settled recognized-text card", () => {
+  it("keeps a selected scan draggable until activated and resets on deselection", async () => {
+    const cache: Cache = new Map();
+    const surface = surfaceOf({ url: CONTENT_URL, recognized: true });
+    const toggle = () =>
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Pan and zoom"]',
+      );
+    const viewport = () =>
+      container.querySelector("[data-cell-interactive-viewport]");
+    await render(surface, "selected", cache);
+    await flush();
+    expect(viewport()).toBeNull();
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    await React.act(async () => toggle()?.click());
+    expect(viewport()).not.toBeNull();
+    await React.act(async () => toggle()?.click());
+    expect(viewport()).toBeNull();
+    await React.act(async () => toggle()?.click());
+    await render(surface, "settled", cache);
+    expect(toggle()).toBeNull();
+    await render(surface, "selected", cache);
+    expect(viewport()).toBeNull();
+  });
+
   it("reads nothing offscreen, once on screen, and nothing more going live", async () => {
     const cache: Cache = new Map();
     const surface = surfaceOf({ url: CONTENT_URL, recognized: true });

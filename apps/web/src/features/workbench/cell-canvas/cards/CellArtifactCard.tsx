@@ -8,6 +8,7 @@ import {
   CopyPlus,
   Download,
   FileText,
+  Hand,
   Layers,
   Link,
   Link2,
@@ -358,6 +359,15 @@ const s = stylex.create({
     position: "absolute",
     inset: 0,
     overflow: "hidden",
+  },
+  viewerToggle: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    zIndex: 5,
+    borderRadius: 6,
+    backgroundColor: tokens.colorSurfaceRaised,
+    boxShadow: IMAGE_HAIRLINE,
   },
   // Non-interactive faces (spread side stacks, transition clones) never capture pointers.
   previewStatic: {
@@ -862,8 +872,7 @@ export interface CellArtifactCardProps
   /**
    * How much of the preview runs (see `CardPreviewMode`): only a `live` card
    * mounts its heavy viewer (an interactive map, a tile-served scan); a
-   * settled or offscreen one draws its static picture. Defaults to live; a
-   * spread face always renders live.
+   * settled or offscreen one draws its static picture. Selected cards can activate their viewer explicitly.
    */
   previewMode?: CardPreviewMode;
 }
@@ -2288,6 +2297,16 @@ export function ArtifactPlatePreview({
   ) => void;
   textEditHeader?: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
+  const canActivate =
+    interactive &&
+    selected &&
+    previewMode === "selected" &&
+    (surface.previewKind === "map" ||
+      surface.previewKind === "tiff" ||
+      surface.previewKind === "tiff-text");
+  const [activated, setActivated] = React.useState(false);
+  if (!canActivate && activated) setActivated(false);
+  const mode = canActivate && activated ? "live" : previewMode;
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
@@ -2352,7 +2371,7 @@ export function ArtifactPlatePreview({
           resetKeys={[
             surface.artifact?.artifact_id,
             surface.previewKind,
-            previewMode === "live",
+            mode === "live",
             interactive,
           ]}
           fallback={({ error, reset }) => (
@@ -2373,7 +2392,7 @@ export function ArtifactPlatePreview({
             focused={interactive && focused}
             punched={punched}
             interactive={interactive}
-            previewMode={previewMode}
+            previewMode={mode}
             interaction={interaction}
             onImageLoad={onImageLoad}
             inlineEditingCardId={inlineEditingCardId}
@@ -2385,6 +2404,24 @@ export function ArtifactPlatePreview({
             textEditHeader={textEditHeader}
           />
         </ErrorBoundary>
+        {canActivate ? (
+          <span {...stylex.props(s.viewerToggle)}>
+            <IconButton
+              size="xs"
+              label="Pan and zoom"
+              title={activated ? "Return to moving the card" : "Pan and zoom"}
+              pressed={activated}
+              onPointerDown={stopCardDrag}
+              onKeyDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setActivated(!activated);
+              }}
+            >
+              <Hand size={14} />
+            </IconButton>
+          </span>
+        ) : null}
       </div>
       {shining && !reveal ? <PlateShine ref={shineRef} /> : null}
       {reveal ? (

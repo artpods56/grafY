@@ -139,7 +139,7 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   });
   const url = `/workspaces/${workspace.slug}/projects/${project.id}`;
   await page.goto(url);
-  // Idle cards render thumbnails. Only the selected card mounts a live scan.
+  // Selection leaves the thumbnail draggable until the hand tool is pressed.
   const cards = page.locator('[data-artifact-preview="tiff"]');
   await expect(cards).toHaveCount(4);
   await page.getByRole("button", { name: "Fit to screen" }).click();
@@ -148,6 +148,8 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
       has: page.getByAltText(filename, { exact: true }),
     });
     await card.click();
+    await expect(card.locator("[data-tiff-viewport]")).toHaveCount(0);
+    await card.getByRole("button", { name: "Pan and zoom" }).click();
     const scan = page.getByRole("region", { name: filename + " scan" });
     await expect(scan.locator("[data-tiff-viewport]")).toBeVisible();
     await expect(

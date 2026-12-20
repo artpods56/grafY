@@ -1634,6 +1634,19 @@ describe("artifact card live preview gating", () => {
     );
   }
 
+  it("offers pan and zoom without capturing gestures on selected map and scan cards", () => {
+    const selected = { selected: true, previewMode: "selected" } as const;
+    for (const html of [
+      renderMapArtifact(selected),
+      renderArtifact(liveTiff, selected),
+      renderArtifact(liveTiffText, selected),
+    ]) {
+      expect(html).toContain('aria-label="Pan and zoom"');
+      expect(html).not.toContain('data-cell-interactive-viewport="true"');
+      expect(html).not.toContain("data-tiff-viewport");
+    }
+  });
+
   it("mounts the live scan and map viewers on a card allowed to go live", () => {
     const tiff = renderArtifact(liveTiff);
     expect(tiff).toContain("data-tiff-viewport");

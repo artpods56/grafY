@@ -303,10 +303,11 @@ export function cardNearViewport(
  *   static picture of its real content (a thumbnail, a scan crop with its
  *   regions, a map frame), so zooming and panning only scale pictures. The
  *   wheel always zooms the canvas, and a press selects the card.
+ * - `selected`: keeps the static picture until the user activates the viewer.
  * - `live`: mounts the heavy viewer (OpenSeadragon, MapLibre) and takes the
  *   wheel and presses itself.
  */
-export type CardPreviewMode = "offscreen" | "settled" | "live";
+export type CardPreviewMode = "offscreen" | "settled" | "selected" | "live";
 
 /**
  * The reasons a card mounts its live viewer: a closed list, so a new feature
@@ -340,14 +341,10 @@ export function cardPreviewMode(
   viewport: { x: number; y: number; zoom: number },
   viewSize: { width: number; height: number },
 ): CardPreviewMode {
-  if (
-    engagement.focused ||
-    engagement.soleSelected ||
-    engagement.editing ||
-    engagement.linked
-  ) {
+  if (engagement.focused || engagement.editing || engagement.linked) {
     return "live";
   }
+  if (engagement.soleSelected) return "selected";
   if (viewSize.width <= 0 || viewSize.height <= 0) return "offscreen";
   return cardNearViewport(card, viewport, viewSize) ? "settled" : "offscreen";
 }
