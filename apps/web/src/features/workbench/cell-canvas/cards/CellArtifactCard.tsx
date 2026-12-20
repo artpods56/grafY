@@ -2551,13 +2551,18 @@ function ArtifactPreview({
       }
       if (
         artifact?.artifact_type === "image.virtual_raster" &&
+        workspaceId &&
         surface.imageUrl &&
         previewMode !== "offscreen"
       ) {
         return (
           <TiffWindowPreview
             key={surface.imageUrl}
-            source={{ url: surface.imageUrl }}
+            source={{
+              url: surface.imageUrl,
+              path: imagePath(workspaceId, artifact.artifact_id),
+              page: 0,
+            }}
             alt={alt}
           />
         );
