@@ -64,21 +64,9 @@ def _documents(database: Database) -> RepositoryProjectDocuments:
     )
 
 
-def _ref(artifact_id: UUID) -> ArtifactRef:
-    return ArtifactRef(
-        artifact_id=artifact_id,
-        artifact_type="scalar.text",
-        schema_version=1,
-    )
-
-
-def _key(*, call_path: tuple[str, ...] = ()) -> InstanceKey:
-    return InstanceKey(
-        project_id=str(PROJECT_ID),
-        graph_id="root",
-        call_path=call_path,
-        node_id="node-1",
-    )
+ROOT_INSTANCE = InstanceKey(
+    project_id=str(PROJECT_ID), graph_id="root", call_path=(), node_id="node-1"
+)
 
 
 async def _seed_project(database: Database, workspace_id: UUID = WORKSPACE_ONE) -> None:
@@ -101,9 +89,16 @@ async def test_store_writes_through_its_own_transaction_and_reads_after_restart(
 ) -> None:
     await _seed_project(database)
     fingerprint = "a" * 64
-    key = _key()
+    key = ROOT_INSTANCE
     store = _store(database, WORKSPACE_ONE)
-    stored = await store.put_result(fingerprint, {"out": _ref(uuid4())})
+    stored = await store.put_result(
+        fingerprint,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     await store.record_success(key, fingerprint)
 
     # A restart: a new store over a new unit of work and a new session.
@@ -117,7 +112,14 @@ async def test_store_writes_through_its_own_transaction_and_reads_after_restart(
     assert pointer.last_result_fingerprint == fingerprint
     assert pointer.last_failure is None
     # Append-once holds across the restart too.
-    again = await restarted.put_result(fingerprint, {"out": _ref(uuid4())})
+    again = await restarted.put_result(
+        fingerprint,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     assert again.created_at == stored.created_at
 
 
@@ -126,7 +128,9 @@ async def test_a_map_item_survives_a_restart_and_stays_in_its_workspace(
     database: Database,
 ) -> None:
     item = "c" * 64
-    ref = _ref(uuid4())
+    ref = ArtifactRef(
+        artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+    )
     store = _store(database, WORKSPACE_ONE)
     stored = await store.put_item_result(item, {"text": ref}, {"page": 3})
 
@@ -151,7 +155,16 @@ async def test_concurrent_appends_on_one_fingerprint_keep_a_single_original(
 
     async def put(store: PersistentResultStore, artifact_id: UUID):
         await gate.wait()
-        return await store.put_result(fingerprint, {"out": _ref(artifact_id)})
+        return await store.put_result(
+            fingerprint,
+            {
+                "out": ArtifactRef(
+                    artifact_id=artifact_id,
+                    artifact_type="scalar.text",
+                    schema_version=1,
+                )
+            },
+        )
 
     one = asyncio.create_task(put(first, artifact_one))
     two = asyncio.create_task(put(second, artifact_two))
@@ -173,7 +186,7 @@ async def test_record_success_requires_a_stored_result(database: Database) -> No
     await _seed_project(database)
     store = _store(database, WORKSPACE_ONE)
     with pytest.raises(KeyError):
-        await store.record_success(_key(), "c" * 64)
+        await store.record_success(ROOT_INSTANCE, "c" * 64)
 
 
 @pytest.mark.asyncio
@@ -182,9 +195,16 @@ async def test_failure_keeps_the_stale_result_across_a_restart(
 ) -> None:
     await _seed_project(database)
     good, bad = "d" * 64, "e" * 64
-    key = _key()
+    key = ROOT_INSTANCE
     store = _store(database, WORKSPACE_ONE)
-    await store.put_result(good, {"out": _ref(uuid4())})
+    await store.put_result(
+        good,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     await store.record_success(key, good)
     await store.record_failure(
         key, FailureRecord(fingerprint=bad, message="boom", failed_at=T1)
@@ -197,7 +217,14 @@ async def test_failure_keeps_the_stale_result_across_a_restart(
     assert pointer.last_failure is not None
     assert pointer.last_failure.message == "boom"
 
-    await restarted.put_result(bad, {"out": _ref(uuid4())})
+    await restarted.put_result(
+        bad,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     await restarted.record_success(key, bad)
     pointer = await restarted.get_pointer(key)
     assert pointer is not None
@@ -211,11 +238,25 @@ async def test_two_workspaces_share_neither_results_nor_pointers(
 ) -> None:
     await _seed_project(database, WORKSPACE_ONE)
     fingerprint = "f" * 64
-    key = _key()
+    key = ROOT_INSTANCE
     one = _store(database, WORKSPACE_ONE)
     two = _store(database, WORKSPACE_TWO)
-    stored_one = await one.put_result(fingerprint, {"out": _ref(uuid4())})
-    stored_two = await two.put_result(fingerprint, {"out": _ref(uuid4())})
+    stored_one = await one.put_result(
+        fingerprint,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
+    stored_two = await two.put_result(
+        fingerprint,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     one_again = await one.get_result(fingerprint)
     two_again = await two.get_result(fingerprint)
     assert one_again is not None and two_again is not None
@@ -237,9 +278,16 @@ async def test_restart_interrupts_running_runs_without_disturbing_results(
 ) -> None:
     await _seed_project(database)
     fingerprint = "0" * 64
-    key = _key()
+    key = ROOT_INSTANCE
     store = _store(database, WORKSPACE_ONE)
-    stored = await store.put_result(fingerprint, {"out": _ref(uuid4())})
+    stored = await store.put_result(
+        fingerprint,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     await store.record_success(key, fingerprint)
     run = Run(
         workspace_id=WORKSPACE_ONE,
@@ -360,7 +408,14 @@ async def test_history_records_each_new_result_once_and_survives_a_restart(
     first, second = "1" * 64, "2" * 64
     run_one, run_two = uuid4(), uuid4()
     for fingerprint in (first, second):
-        await store.put_result(fingerprint, {"out": _ref(uuid4())})
+        await store.put_result(
+            fingerprint,
+            {
+                "out": ArtifactRef(
+                    artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+                )
+            },
+        )
     settings: dict[str, object] = {
         "operator_id": "example.read",
         "operator_version": 1,
@@ -369,19 +424,23 @@ async def test_history_records_each_new_result_once_and_survives_a_restart(
     }
 
     await store.record_success(
-        _key(),
+        ROOT_INSTANCE,
         first,
         context=SuccessContext(
             run_id=run_one, started_by_user_id=ANNA, settings=settings
         ),
     )
-    await store.record_success(_key(), second, context=SuccessContext(run_id=run_two))
+    await store.record_success(
+        ROOT_INSTANCE, second, context=SuccessContext(run_id=run_two)
+    )
     # An Undo points back at the first result: no computation, so no entry.
-    await store.record_success(_key(), first)
-    await store.record_success(_key(), first, context=SuccessContext(run_id=uuid4()))
+    await store.record_success(ROOT_INSTANCE, first)
+    await store.record_success(
+        ROOT_INSTANCE, first, context=SuccessContext(run_id=uuid4())
+    )
 
     restarted = _store(database, WORKSPACE_ONE)
-    newest, oldest = await restarted.get_history(_key())
+    newest, oldest = await restarted.get_history(ROOT_INSTANCE)
     assert (newest.fingerprint, newest.run_id, newest.settings) == (
         second,
         run_two,
@@ -389,13 +448,23 @@ async def test_history_records_each_new_result_once_and_survives_a_restart(
     )
     assert (oldest.fingerprint, oldest.run_id) == (first, run_one)
     assert (oldest.started_by_user_id, oldest.settings) == (ANNA, settings)
-    assert oldest.instance == _key()
+    assert oldest.instance == ROOT_INSTANCE
     assert newest.recorded_at > oldest.recorded_at
-    pointer = await restarted.get_pointer(_key())
+    pointer = await restarted.get_pointer(ROOT_INSTANCE)
     assert pointer is not None and pointer.last_result_fingerprint == first
     # Another instance, and another Workspace, read no history.
-    assert await restarted.get_history(_key(call_path=("call-1",))) == []
-    assert await _store(database, WORKSPACE_TWO).get_history(_key()) == []
+    assert (
+        await restarted.get_history(
+            InstanceKey(
+                project_id=str(PROJECT_ID),
+                graph_id="root",
+                call_path=("call-1",),
+                node_id="node-1",
+            )
+        )
+        == []
+    )
+    assert await _store(database, WORKSPACE_TWO).get_history(ROOT_INSTANCE) == []
 
 
 @pytest.mark.asyncio
@@ -406,16 +475,23 @@ async def test_history_keeps_the_newest_entries_in_the_same_write(
     store = _store(database, WORKSPACE_ONE)
     fingerprints = [f"{index:064x}" for index in range(INSTANCE_HISTORY_LIMIT + 2)]
     for fingerprint in fingerprints:
-        await store.put_result(fingerprint, {"out": _ref(uuid4())})
-        await store.record_success(_key(), fingerprint)
+        await store.put_result(
+            fingerprint,
+            {
+                "out": ArtifactRef(
+                    artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+                )
+            },
+        )
+        await store.record_success(ROOT_INSTANCE, fingerprint)
 
-    history = await store.get_history(_key())
+    history = await store.get_history(ROOT_INSTANCE)
 
     assert [entry.fingerprint for entry in history] == list(
         reversed(fingerprints[-INSTANCE_HISTORY_LIMIT:])
     )
     assert [
-        entry.fingerprint for entry in await store.get_history(_key(), limit=1)
+        entry.fingerprint for entry in await store.get_history(ROOT_INSTANCE, limit=1)
     ] == [fingerprints[-1]]
     async with database.sessions() as session:
         rows = await session.scalar(
@@ -432,14 +508,21 @@ async def test_history_outlives_its_starter_and_not_its_project(
     await _seed_anna(database)
     store = _store(database, WORKSPACE_ONE)
     fingerprint = "e" * 64
-    await store.put_result(fingerprint, {"out": _ref(uuid4())})
+    await store.put_result(
+        fingerprint,
+        {
+            "out": ArtifactRef(
+                artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
+            )
+        },
+    )
     await store.record_success(
-        _key(), fingerprint, context=SuccessContext(started_by_user_id=ANNA)
+        ROOT_INSTANCE, fingerprint, context=SuccessContext(started_by_user_id=ANNA)
     )
 
     async with database.engine.begin() as connection:
         await connection.execute(delete(schema.users).where(schema.users.c.id == ANNA))
-    [entry] = await store.get_history(_key())
+    [entry] = await store.get_history(ROOT_INSTANCE)
     assert entry.started_by_user_id is None
 
     async with database.engine.begin() as connection:

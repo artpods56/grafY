@@ -4,7 +4,7 @@ from pathlib import Path
 
 from grafy_client import wire
 from grafy_testkit.api.mcp import stage_for
-from grafy_testkit.api.sdk import sdk
+from grafy_testkit.api.sdk import TestSDK
 
 
 def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> None:
@@ -33,7 +33,7 @@ def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> Non
             {"column": "n", "op": "gte", "value": 3},
             {"column": "n", "op": "in", "value": [1, 3, 5, 7, 9, 10]},
         ]
-        api = sdk(stage.client)
+        api = TestSDK(stage.client)
         response = api.artifacts.query_table_artifact_page(
             workspace_id=stage.workspace.id,
             artifact_id=table["artifact_id"],

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 from grafy_client import wire
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
 from PIL import Image
 
@@ -17,7 +17,7 @@ def png_bytes(width: int, height: int) -> bytes:
 def upload_png(
     client: TestClient, width: int = 600, height: int = 300
 ) -> tuple[TestSDK, UUID, bytes]:
-    api = sdk(client)
+    api = TestSDK(client)
     content = png_bytes(width, height)
     reserved = api.uploads.create_upload(
         workspace_id=WORKSPACE_ID,

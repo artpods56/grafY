@@ -54,7 +54,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_crypto.grants import Grant
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from pydantic import HttpUrl, SecretStr, ValidationError
 
 FEATURE_KEY = ArtifactTypeKey("geo.feature_collection", 1)
@@ -231,7 +231,7 @@ def geo_artifact_client(
     )
     application.include_router(artifacts_router, prefix="/v1")
     with TestClient(application) as client:
-        yield sdk(client), uow, storage
+        yield TestSDK(client), uow, storage
     asyncio.run(wms.close())
     if tiler is not None:
         asyncio.run(tiler.close())

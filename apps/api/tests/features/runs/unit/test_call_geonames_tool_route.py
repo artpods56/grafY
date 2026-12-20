@@ -79,7 +79,6 @@ from grafy_testkit.api.run_harness import (
     FakeResultStoreFactory,
     FakeRunEvents,
     FakeUnitOfWorkFactory,
-    document,
     graph,
 )
 from grafy_testkit.api.sdk import asgi_client
@@ -343,16 +342,7 @@ def lookup_project(fed_by: ArtifactRef | None) -> ProjectDocument:
             ),
         )
     )
-    return document(graph(GRAPH_ID, [lookup_node()], origins=origins))
-
-
-def _key(node_id: str = NODE_ID) -> InstanceKey:
-    return InstanceKey(
-        project_id=str(PROJECT_ID),
-        graph_id=GRAPH_ID,
-        call_path=(),
-        node_id=node_id,
-    )
+    return ProjectDocument(graphs=(graph(GRAPH_ID, [lookup_node()], origins=origins),))
 
 
 # --- The route, wired to the real workbench ----------------------------------
@@ -752,7 +742,11 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     run_name = await route.author("scalar.text", {"value": "Олихів"})
     route.feed_the_graph(run_name)
     run = await route.run_once()
-    pointer = await route.store.get_pointer(_key())
+    pointer = await route.store.get_pointer(
+        InstanceKey(
+            project_id=str(PROJECT_ID), graph_id=GRAPH_ID, call_path=(), node_id=NODE_ID
+        )
+    )
     assert pointer is not None
 
     name = await route.author("scalar.text", {"value": NAME})
@@ -822,7 +816,11 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     # A call is not a Run, and it does not replace what the node last computed.
     assert [row.id for row in route.run_rows] == [run.id]
 
-    current_pointer = await route.store.get_pointer(_key())
+    current_pointer = await route.store.get_pointer(
+        InstanceKey(
+            project_id=str(PROJECT_ID), graph_id=GRAPH_ID, call_path=(), node_id=NODE_ID
+        )
+    )
 
     assert current_pointer == pointer
     assert first.data.fingerprint != pointer.last_result_fingerprint
@@ -978,9 +976,11 @@ def _lookup_interface(*, multiple: bool = False) -> ProjectDocument:
             )
         )
         edges.append(make_edge("original", "query", "echo", from_port="value"))
-    return document(
-        graph(GRAPH_ID, nodes, edges),
-        graph("caller", [make_node("placed", kind="call", operator_id=GRAPH_ID)]),
+    return ProjectDocument(
+        graphs=(
+            graph(GRAPH_ID, nodes, edges),
+            graph("caller", [make_node("placed", kind="call", operator_id=GRAPH_ID)]),
+        )
     )
 
 
@@ -1035,7 +1035,11 @@ async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
         "Олихів",
     ]
 
-    pointer = await route.store.get_pointer(_key())
+    pointer = await route.store.get_pointer(
+        InstanceKey(
+            project_id=str(PROJECT_ID), graph_id=GRAPH_ID, call_path=(), node_id=NODE_ID
+        )
+    )
 
     assert pointer is None
 
@@ -1196,22 +1200,24 @@ async def test_inline_json_data_reaches_a_graph_output_with_its_content_identity
     route: ToolCallRoute,
 ) -> None:
     route.documents.edit(
-        document(
-            graph(
-                GRAPH_ID,
-                [
-                    make_node(
-                        "input",
-                        operator_id="graph.input",
-                        config={"public_name": "data"},
-                    ),
-                    make_node(
-                        "output",
-                        operator_id="graph.output",
-                        config={"public_name": "echo"},
-                    ),
-                ],
-                [make_edge("pass", "input", "output", from_port="value")],
+        ProjectDocument(
+            graphs=(
+                graph(
+                    GRAPH_ID,
+                    [
+                        make_node(
+                            "input",
+                            operator_id="graph.input",
+                            config={"public_name": "data"},
+                        ),
+                        make_node(
+                            "output",
+                            operator_id="graph.output",
+                            config={"public_name": "echo"},
+                        ),
+                    ],
+                    [make_edge("pass", "input", "output", from_port="value")],
+                ),
             )
         )
     )
@@ -1263,22 +1269,24 @@ async def test_an_omitted_optional_input_does_not_make_an_output_optional(
     route: ToolCallRoute,
 ) -> None:
     route.documents.edit(
-        document(
-            graph(
-                GRAPH_ID,
-                [
-                    make_node(
-                        "input",
-                        operator_id="graph.input",
-                        config={"public_name": "data", "required": False},
-                    ),
-                    make_node(
-                        "output",
-                        operator_id="graph.output",
-                        config={"public_name": "echo"},
-                    ),
-                ],
-                [make_edge("pass", "input", "output", from_port="value")],
+        ProjectDocument(
+            graphs=(
+                graph(
+                    GRAPH_ID,
+                    [
+                        make_node(
+                            "input",
+                            operator_id="graph.input",
+                            config={"public_name": "data", "required": False},
+                        ),
+                        make_node(
+                            "output",
+                            operator_id="graph.output",
+                            config={"public_name": "echo"},
+                        ),
+                    ],
+                    [make_edge("pass", "input", "output", from_port="value")],
+                ),
             )
         )
     )

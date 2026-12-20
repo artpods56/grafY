@@ -64,7 +64,7 @@ from grafy_testkit.api.node_secrets import (
     secret_service,
 )
 from grafy_testkit.api.runs import Room, install_gated_run_service
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import WORKSPACE_ID, browser_actor_override
 from grafy_workbench.catalog import BUILTIN_FAMILIES
@@ -109,20 +109,6 @@ class Stage:
     runs: _RecordingRuns | None
     resources: AppResources
     room: Room | None = None
-
-    def secret_status(self) -> wire.ProjectNodeSecretsResponse:
-        response = self.api.node_secrets.get_node_secret_status(
-            workspace_id=WORKSPACE_ID, project_id=self.project_id
-        )
-        assert response.status_code == 200, response.text
-        return response.data
-
-    def project_head(self) -> wire.ProjectHeadResponse:
-        response = self.api.projects.get_project_head(
-            workspace_id=WORKSPACE_ID, project_id=self.project_id
-        )
-        assert response.status_code == 200, response.text
-        return response.data
 
 
 @contextmanager
@@ -177,7 +163,7 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
         assert isinstance(client.app, FastAPI)
         try:
             yield Stage(
-                api=sdk(client),
+                api=TestSDK(client),
                 project_id=project_id,
                 credential_id=credential_id,
                 runs=recorder,
@@ -276,7 +262,11 @@ def test_a_failing_recompute_leaves_a_configured_secret_answered_as_configured(
 
         assert configured.data.effective_credential_id == stage.credential_id
 
-        current_status = stage.secret_status()
+        current_status_response = stage.api.node_secrets.get_node_secret_status(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert current_status_response.status_code == 200, current_status_response.text
+        current_status = current_status_response.data
 
         assert current_status.secrets[0].configured
         assert _publish_failures(caplog) == 1
@@ -323,7 +313,11 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
 
         assert not removed.data.configured
 
-        current_status = stage.secret_status()
+        current_status_response = stage.api.node_secrets.get_node_secret_status(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert current_status_response.status_code == 200, current_status_response.text
+        current_status = current_status_response.data
 
         assert current_status.secrets[0].configured is False
         assert _publish_failures(caplog) == 1
@@ -340,7 +334,11 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
     """
 
     with _stage(tmp_path, "head.sqlite3", announce=False) as stage:
-        before = stage.project_head()
+        before_response = stage.api.projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert before_response.status_code == 200, before_response.text
+        before = before_response.data
 
         configured = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
@@ -356,7 +354,11 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
         )
 
         assert configured.status_code == 200, configured.text
-        mid = stage.project_head()
+        mid_response = stage.api.projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert mid_response.status_code == 200, mid_response.text
+        mid = mid_response.data
         removed = stage.api.node_secrets.set_shared_binding(
             workspace_id=WORKSPACE_ID,
             project_id=stage.project_id,
@@ -374,7 +376,11 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
 
         assert configured.data.configured is True
         assert not removed.data.configured
-        after = stage.project_head()
+        after_response = stage.api.projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert after_response.status_code == 200, after_response.text
+        after = after_response.data
         for head in (mid, after):
             assert head.collaboration_sequence == before.collaboration_sequence == 0
             assert head.room_epoch == before.room_epoch
@@ -510,7 +516,7 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
                 try:
                     room.until("room.ready", limit=6, timeout=5)
                     yield Stage(
-                        api=sdk(client),
+                        api=TestSDK(client),
                         project_id=project_id,
                         credential_id=credential_id,
                         runs=None,
@@ -532,7 +538,11 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
     """
 
     with _room_stage(tmp_path, "announce-room.sqlite3") as stage:
-        head = stage.project_head()
+        head_response = stage.api.projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert head_response.status_code == 200, head_response.text
+        head = head_response.data
         assert head.collaboration_sequence == 0
 
         configured = stage.api.node_secrets.set_shared_binding(
@@ -573,7 +583,11 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
 
         # Announcing is not editing: no sequence moved, no room reopened, and every other
         # writer's expected-sequence token still names the state it read.
-        after = stage.project_head()
+        after_response = stage.api.projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=stage.project_id
+        )
+        assert after_response.status_code == 200, after_response.text
+        after = after_response.data
         assert configured.data.configured is True
         assert after.collaboration_sequence == 0
         assert after.room_epoch == head.room_epoch

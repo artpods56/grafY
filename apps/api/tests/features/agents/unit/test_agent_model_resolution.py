@@ -20,7 +20,6 @@ from grafy_api.ports.agent_model import (
     AgentModelConfigurationError,
     ResolvedAgentModel,
 )
-from grafy_core.providers import egress as egress_module
 from grafy_core.domain.graph_documents import (
     CustomAgentModel,
     DeploymentAgentModel,
@@ -32,9 +31,10 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.providers.egress import EgressPolicy
 from grafy_core.ports.agent_keys import AgentKeyRepositoryPort
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
+from grafy_core.providers import egress as egress_module
+from grafy_core.providers.egress import EgressPolicy
 from grafy_shared.config import AgentsConfig
 from grafy_testkit.egress import loopback_http_listener, trusted_loopback_destination
 from pydantic import SecretStr
@@ -58,20 +58,6 @@ def deployment_config(**overrides: object) -> AgentsConfig:
     }
     values.update(overrides)
     return AgentsConfig.model_validate(values)
-
-
-def viewer_access() -> WorkspaceAccess:
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=AUTHOR),
-        workspace_id=WORKSPACE,
-        membership=WorkspaceMembership(
-            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
-        ),
-    )
-
-
-def agent(model: object = DeploymentAgentModel()) -> GraphAgent:
-    return GraphAgent(id=AGENT_ID, name="Research", model=model)  # type: ignore[arg-type]
 
 
 class LentTransaction:
@@ -140,7 +126,7 @@ async def test_the_deployment_default_is_the_answer_an_agent_gets_when_it_asks_f
         workspace_id=WORKSPACE,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
-        agent=agent(),
+        agent=GraphAgent(id=AGENT_ID, name="Research", model=DeploymentAgentModel()),
     )
 
     assert resolved.source == "deployment"
@@ -161,7 +147,7 @@ async def test_an_agent_that_chose_its_own_endpoint_spends_its_own_key() -> None
         workspace_id=WORKSPACE,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
-        agent=agent(CUSTOM),
+        agent=GraphAgent(id=AGENT_ID, name="Research", model=CUSTOM),
     )
 
     assert resolved.source == "agent"
@@ -194,7 +180,7 @@ async def test_an_agent_on_its_own_endpoint_without_a_key_cannot_be_run() -> Non
             workspace_id=WORKSPACE,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
-            agent=agent(CUSTOM),
+            agent=GraphAgent(id=AGENT_ID, name="Research", model=CUSTOM),
         )
     assert DEPLOYMENT_KEY not in str(error.value)
     assert AGENT_KEY not in str(error.value)
@@ -220,7 +206,9 @@ async def test_a_half_a_default_refuses_to_answer_and_says_what_is_missing(
             workspace_id=WORKSPACE,
             project_id=PROJECT,
             graph_id=GRAPH_ID,
-            agent=agent(),
+            agent=GraphAgent(
+                id=AGENT_ID, name="Research", model=DeploymentAgentModel()
+            ),
         )
     assert keys.resolve_calls == []
 
@@ -229,10 +217,16 @@ async def test_description_says_which_model_without_saying_what_the_key_is() -> 
     resolver = AgentModelResolver(settings=deployment_config(), keys=StubKeyService())
 
     described = await resolver.describe(
-        access=viewer_access(),
+        access=WorkspaceAccess(
+            actor=ActorContext(user_id=AUTHOR),
+            workspace_id=WORKSPACE,
+            membership=WorkspaceMembership(
+                workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
+            ),
+        ),
         project_id=PROJECT,
         graph_id=GRAPH_ID,
-        agent=agent(CUSTOM),
+        agent=GraphAgent(id=AGENT_ID, name="Research", model=CUSTOM),
     )
     assert described.source == "agent"
     assert described.model_name == "gpt-5-mini"
@@ -241,10 +235,16 @@ async def test_description_says_which_model_without_saying_what_the_key_is() -> 
     assert not hasattr(described, "api_key")
 
     deployment_side = await resolver.describe(
-        access=viewer_access(),
+        access=WorkspaceAccess(
+            actor=ActorContext(user_id=AUTHOR),
+            workspace_id=WORKSPACE,
+            membership=WorkspaceMembership(
+                workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
+            ),
+        ),
         project_id=PROJECT,
         graph_id=GRAPH_ID,
-        agent=agent(),
+        agent=GraphAgent(id=AGENT_ID, name="Research", model=DeploymentAgentModel()),
     )
     assert deployment_side.source == "deployment"
     assert deployment_side.model_name == "llama-4"

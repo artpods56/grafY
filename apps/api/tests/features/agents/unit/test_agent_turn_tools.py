@@ -50,13 +50,11 @@ from apps.api.tests.features.agents.unit.test_toolbox import (
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     GRAPH_ID,
+    RESEARCH_AGENT,
     WORKSPACE,
     ScriptedModel,
     TurnHarness,
     stored_outcome,
-)
-from apps.api.tests.features.agents.unit.turn_support import (
-    agent as agent_with,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
@@ -137,12 +135,6 @@ class Computation:
         )
 
 
-def tool_link() -> AgentToolLink:
-    return AgentToolLink(
-        id="t1", node_id="search", name="search_letters", filled_ports=("query",)
-    )
-
-
 def harness(
     rounds: Sequence[Round], computation: Computation
 ) -> tuple[TurnHarness, RoundsModel]:
@@ -167,8 +159,18 @@ def harness(
             views=FakeViews(),
         )
 
-    configured = agent_with()
-    configured = configured.model_copy(update={"tools": (tool_link(),)})
+    configured = RESEARCH_AGENT.model_copy(
+        update={
+            "tools": (
+                AgentToolLink(
+                    id="t1",
+                    node_id="search",
+                    name="search_letters",
+                    filled_ports=("query",),
+                ),
+            )
+        }
+    )
     return (
         TurnHarness(
             model,
@@ -578,9 +580,16 @@ async def test_a_turn_writes_a_page_from_context_and_tool_results() -> None:
             views=FakeViews(),
         )
 
-    configured = agent_with().model_copy(
+    configured = RESEARCH_AGENT.model_copy(
         update={
-            "tools": (tool_link(),),
+            "tools": (
+                AgentToolLink(
+                    id="t1",
+                    node_id="search",
+                    name="search_letters",
+                    filled_ports=("query",),
+                ),
+            ),
             "context": (
                 AgentContextLink(
                     id="c1", kind="card", card_id="artifact-viewer-card-1"

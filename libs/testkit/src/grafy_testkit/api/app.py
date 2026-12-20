@@ -42,7 +42,7 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, seed_default_packs
 
@@ -126,7 +126,7 @@ def sdk_with_overrides(
 ) -> Iterator[TestSDK]:
     """Run the app lifespan and share one SDK session with its browser."""
     with client_with_overrides(settings=settings, overrides=overrides) as browser:
-        yield sdk(browser)
+        yield TestSDK(browser)
 
 
 async def seed(

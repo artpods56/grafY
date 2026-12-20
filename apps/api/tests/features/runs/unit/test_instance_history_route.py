@@ -133,29 +133,6 @@ async def _project_in_workspace(workspace_id: UUID, project_id: UUID) -> Project
     return PROJECT
 
 
-def _key(node_id: str = "read", call_path: tuple[str, ...] = ()) -> InstanceKey:
-    return InstanceKey(
-        project_id=str(PROJECT.id),
-        graph_id="main",
-        call_path=call_path,
-        node_id=node_id,
-    )
-
-
-def _result(fingerprint: str, artifact: int) -> StoredResult:
-    return StoredResult(
-        fingerprint=fingerprint,
-        outputs={
-            "text": ArtifactRef(
-                artifact_id=UUID(int=artifact),
-                artifact_type="scalar.text",
-                schema_version=1,
-            )
-        },
-        created_at=T1,
-    )
-
-
 @dataclass
 class _Runs:
     """The two outputs of ``read``: ``NEW`` by Anna, then ``OLD`` by a former member."""
@@ -208,7 +185,36 @@ class _Runs:
             started_by_user_id=FORMER.id,
             settings=None,
         )
-        return snapshot, [(newest, _result(NEW, 0xC2)), (oldest, _result(OLD, 0xC1))]
+        return snapshot, [
+            (
+                newest,
+                StoredResult(
+                    fingerprint=NEW,
+                    outputs={
+                        "text": ArtifactRef(
+                            artifact_id=UUID(int=194),
+                            artifact_type="scalar.text",
+                            schema_version=1,
+                        )
+                    },
+                    created_at=T1,
+                ),
+            ),
+            (
+                oldest,
+                StoredResult(
+                    fingerprint=OLD,
+                    outputs={
+                        "text": ArtifactRef(
+                            artifact_id=UUID(int=193),
+                            artifact_type="scalar.text",
+                            schema_version=1,
+                        )
+                    },
+                    created_at=T1,
+                ),
+            ),
+        ]
 
 
 @dataclass
@@ -278,7 +284,17 @@ async def test_entries_come_newest_first_with_who_ran_them_and_their_output(
     assert oldest.started_by.display_name is None
     assert oldest.settings is None
     assert oldest.current is False
-    assert history.runs.asked == [(_key(), 20)]
+    assert history.runs.asked == [
+        (
+            InstanceKey(
+                project_id=str(PROJECT.id),
+                graph_id="main",
+                call_path=(),
+                node_id="read",
+            ),
+            20,
+        )
+    ]
 
 
 async def test_current_follows_the_output_shown_not_the_newest_entry(
@@ -312,7 +328,17 @@ async def test_a_callee_instance_and_a_limit_reach_the_service(
     )
 
     assert response.status_code == 200, response.text
-    assert history.runs.asked == [(_key(call_path=("call-1", "call-2")), 5)]
+    assert history.runs.asked == [
+        (
+            InstanceKey(
+                project_id=str(PROJECT.id),
+                graph_id="main",
+                call_path=("call-1", "call-2"),
+                node_id="read",
+            ),
+            5,
+        )
+    ]
 
 
 @pytest.mark.parametrize("limit", [0, 21])

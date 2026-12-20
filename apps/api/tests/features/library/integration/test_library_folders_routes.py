@@ -7,7 +7,7 @@ reading the tree asks a smaller permission than changing it.
 """
 
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from grafy_client import wire
 from grafy_client.errors import error_body
@@ -18,32 +18,6 @@ from grafy_testkit.api.app import override_workspace_pat
 from grafy_testkit.api.library import save_csv_to_library, upload_csv
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
-
-
-def _existing_folder(
-    api: TestSDK,
-    name: str,
-    parent_id: UUID | None = None,
-) -> wire.LibraryFolderResponse:
-    response = api.library.create_library_folder(
-        workspace_id=WORKSPACE_ID,
-        body=wire.CreateLibraryFolderRequest(name=name, parent_id=parent_id),
-    )
-    assert response.status_code == 201, response.text
-    return response.data
-
-
-def _folder_ids(api: TestSDK) -> set[UUID]:
-    response = api.library.list_library_folders(workspace_id=WORKSPACE_ID)
-    assert response.status_code == 200, response.text
-    return {folder.folder_id for folder in response.data.folders}
-
-
-def _library_items(api: TestSDK) -> list[wire.LibraryItemResponse]:
-    response = api.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
-    assert response.status_code == 200, response.text
-    assert all("folder_id" in item for item in response.response.json()["items"])
-    return response.data.items
 
 
 def test_the_tree_is_empty_before_the_user_makes_a_folder(
@@ -73,7 +47,12 @@ def test_a_folder_without_a_parent_is_a_root_folder(
 
 
 def test_a_named_parent_makes_a_subfolder(builtin_sdk: TestSDK) -> None:
-    parent = _existing_folder(builtin_sdk, "Fieldwork")
+    parent_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert parent_response.status_code == 201, parent_response.text
+    parent = parent_response.data
 
     child_response = builtin_sdk.library.create_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -87,7 +66,11 @@ def test_a_named_parent_makes_a_subfolder(builtin_sdk: TestSDK) -> None:
 
     assert child.parent_id == parent.folder_id
 
-    folder_ids = _folder_ids(builtin_sdk)
+    folder_ids_response = builtin_sdk.library.list_library_folders(
+        workspace_id=WORKSPACE_ID
+    )
+    assert folder_ids_response.status_code == 200, folder_ids_response.text
+    folder_ids = {folder.folder_id for folder in folder_ids_response.data.folders}
 
     assert {parent.folder_id, child.folder_id} == folder_ids
 
@@ -95,8 +78,20 @@ def test_a_named_parent_makes_a_subfolder(builtin_sdk: TestSDK) -> None:
 def test_a_folder_nests_as_deep_as_the_user_keeps_clicking(
     builtin_sdk: TestSDK,
 ) -> None:
-    first = _existing_folder(builtin_sdk, "Fieldwork")
-    second = _existing_folder(builtin_sdk, "September", parent_id=first.folder_id)
+    first_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert first_response.status_code == 201, first_response.text
+    first = first_response.data
+    second_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(
+            name="September", parent_id=first.folder_id
+        ),
+    )
+    assert second_response.status_code == 201, second_response.text
+    second = second_response.data
 
     third_response = builtin_sdk.library.create_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -110,7 +105,11 @@ def test_a_folder_nests_as_deep_as_the_user_keeps_clicking(
 
     assert third.parent_id == second.folder_id
 
-    folder_ids = _folder_ids(builtin_sdk)
+    folder_ids_response = builtin_sdk.library.list_library_folders(
+        workspace_id=WORKSPACE_ID
+    )
+    assert folder_ids_response.status_code == 200, folder_ids_response.text
+    folder_ids = {folder.folder_id for folder in folder_ids_response.data.folders}
 
     assert len(folder_ids) == 3
 
@@ -130,7 +129,11 @@ def test_a_folder_inside_a_folder_that_does_not_exist_is_not_found(
 def test_two_root_folders_cannot_share_a_name_whatever_its_case(
     builtin_sdk: TestSDK,
 ) -> None:
-    _existing_folder(builtin_sdk, "Fieldwork")
+    existing_folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert existing_folder_response.status_code == 201, existing_folder_response.text
 
     response = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/library/folders",
@@ -144,8 +147,18 @@ def test_two_root_folders_cannot_share_a_name_whatever_its_case(
 def test_the_same_name_in_two_different_parents_is_two_folders(
     builtin_sdk: TestSDK,
 ) -> None:
-    fieldwork = _existing_folder(builtin_sdk, "Fieldwork")
-    reports = _existing_folder(builtin_sdk, "Reports")
+    fieldwork_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert fieldwork_response.status_code == 201, fieldwork_response.text
+    fieldwork = fieldwork_response.data
+    reports_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Reports", parent_id=None),
+    )
+    assert reports_response.status_code == 201, reports_response.text
+    reports = reports_response.data
 
     nested_response = builtin_sdk.library.create_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -172,8 +185,18 @@ def test_the_same_name_in_two_different_parents_is_two_folders(
 def test_renaming_a_folder_keeps_its_place_in_the_tree(
     builtin_sdk: TestSDK,
 ) -> None:
-    parent = _existing_folder(builtin_sdk, "Fieldwork")
-    child = _existing_folder(builtin_sdk, "Sept", parent_id=parent.folder_id)
+    parent_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert parent_response.status_code == 201, parent_response.text
+    parent = parent_response.data
+    child_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Sept", parent_id=parent.folder_id),
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.data
 
     response = builtin_sdk.library.rename_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -190,8 +213,17 @@ def test_renaming_a_folder_keeps_its_place_in_the_tree(
 def test_a_rename_onto_a_siblings_name_is_refused_with_that_name(
     builtin_sdk: TestSDK,
 ) -> None:
-    _existing_folder(builtin_sdk, "Fieldwork")
-    reports = _existing_folder(builtin_sdk, "Reports")
+    existing_folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert existing_folder_response.status_code == 201, existing_folder_response.text
+    reports_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Reports", parent_id=None),
+    )
+    assert reports_response.status_code == 201, reports_response.text
+    reports = reports_response.data
 
     response = builtin_sdk.raw.patch(
         f"/v1/workspaces/{WORKSPACE_ID}/library/folders/{reports.folder_id}",
@@ -205,13 +237,28 @@ def test_a_rename_onto_a_siblings_name_is_refused_with_that_name(
 def test_a_folder_never_moves_inside_itself_or_its_own_descendants(
     builtin_sdk: TestSDK,
 ) -> None:
-    parent = _existing_folder(builtin_sdk, "Fieldwork")
-    child = _existing_folder(builtin_sdk, "September", parent_id=parent.folder_id)
-    grandchild = _existing_folder(
-        builtin_sdk,
-        "Raw photos",
-        parent_id=child.folder_id,
+    parent_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
     )
+    assert parent_response.status_code == 201, parent_response.text
+    parent = parent_response.data
+    child_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(
+            name="September", parent_id=parent.folder_id
+        ),
+    )
+    assert child_response.status_code == 201, child_response.text
+    child = child_response.data
+    grandchild_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(
+            name="Raw photos", parent_id=child.folder_id
+        ),
+    )
+    assert grandchild_response.status_code == 201, grandchild_response.text
+    grandchild = grandchild_response.data
 
     inside_itself = builtin_sdk.raw.put(
         f"/v1/workspaces/{WORKSPACE_ID}/library/folders/{parent.folder_id}/parent",
@@ -231,8 +278,18 @@ def test_a_folder_never_moves_inside_itself_or_its_own_descendants(
 def test_a_folder_moves_between_parents_and_back_to_the_root(
     builtin_sdk: TestSDK,
 ) -> None:
-    fieldwork = _existing_folder(builtin_sdk, "Fieldwork")
-    loose = _existing_folder(builtin_sdk, "September")
+    fieldwork_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert fieldwork_response.status_code == 201, fieldwork_response.text
+    fieldwork = fieldwork_response.data
+    loose_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="September", parent_id=None),
+    )
+    assert loose_response.status_code == 201, loose_response.text
+    loose = loose_response.data
 
     filed = builtin_sdk.library.move_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -253,10 +310,33 @@ def test_a_folder_moves_between_parents_and_back_to_the_root(
 def test_moving_into_a_parent_that_already_has_the_name_is_refused(
     builtin_sdk: TestSDK,
 ) -> None:
-    fieldwork = _existing_folder(builtin_sdk, "Fieldwork")
-    _existing_folder(builtin_sdk, "September", parent_id=fieldwork.folder_id)
-    reports = _existing_folder(builtin_sdk, "Reports")
-    other = _existing_folder(builtin_sdk, "September", parent_id=reports.folder_id)
+    fieldwork_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert fieldwork_response.status_code == 201, fieldwork_response.text
+    fieldwork = fieldwork_response.data
+    existing_folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(
+            name="September", parent_id=fieldwork.folder_id
+        ),
+    )
+    assert existing_folder_response.status_code == 201, existing_folder_response.text
+    reports_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Reports", parent_id=None),
+    )
+    assert reports_response.status_code == 201, reports_response.text
+    reports = reports_response.data
+    other_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(
+            name="September", parent_id=reports.folder_id
+        ),
+    )
+    assert other_response.status_code == 201, other_response.text
+    other = other_response.data
 
     response = builtin_sdk.raw.put(
         f"/v1/workspaces/{WORKSPACE_ID}/library/folders/{other.folder_id}/parent",
@@ -270,7 +350,12 @@ def test_moving_into_a_parent_that_already_has_the_name_is_refused(
 def test_an_empty_folder_deletes_and_the_tree_goes_back_to_empty(
     builtin_sdk: TestSDK,
 ) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
 
     response = builtin_sdk.library.delete_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -280,7 +365,15 @@ def test_an_empty_folder_deletes_and_the_tree_goes_back_to_empty(
     assert response.status_code == 204
     assert response.content == b""
 
-    remaining_folders = _folder_ids(builtin_sdk)
+    remaining_folders_response = builtin_sdk.library.list_library_folders(
+        workspace_id=WORKSPACE_ID
+    )
+    assert remaining_folders_response.status_code == 200, (
+        remaining_folders_response.text
+    )
+    remaining_folders = {
+        folder.folder_id for folder in remaining_folders_response.data.folders
+    }
 
     assert remaining_folders == set()
 
@@ -288,8 +381,19 @@ def test_an_empty_folder_deletes_and_the_tree_goes_back_to_empty(
 def test_a_folder_with_a_child_refuses_deletion_and_says_what_is_inside(
     builtin_sdk: TestSDK,
 ) -> None:
-    parent = _existing_folder(builtin_sdk, "Fieldwork")
-    _existing_folder(builtin_sdk, "September", parent_id=parent.folder_id)
+    parent_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert parent_response.status_code == 201, parent_response.text
+    parent = parent_response.data
+    existing_folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(
+            name="September", parent_id=parent.folder_id
+        ),
+    )
+    assert existing_folder_response.status_code == 201, existing_folder_response.text
 
     response = builtin_sdk.raw.delete(
         f"/v1/workspaces/{WORKSPACE_ID}/library/folders/{parent.folder_id}"
@@ -302,7 +406,12 @@ def test_a_folder_with_a_child_refuses_deletion_and_says_what_is_inside(
 def test_a_folder_holding_an_artifact_refuses_deletion(
     builtin_sdk: TestSDK,
 ) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
     artifact_id = save_csv_to_library(builtin_sdk, "measurements.csv")
 
     move = builtin_sdk.library.move_library_artifacts(
@@ -323,7 +432,12 @@ def test_a_folder_holding_an_artifact_refuses_deletion(
 
 
 def test_emptying_a_folder_is_what_lets_it_delete(builtin_sdk: TestSDK) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
     artifact_id = save_csv_to_library(builtin_sdk, "measurements.csv")
     builtin_sdk.library.move_library_artifacts(
         workspace_id=WORKSPACE_ID,
@@ -349,10 +463,25 @@ def test_emptying_a_folder_is_what_lets_it_delete(builtin_sdk: TestSDK) -> None:
 def test_a_library_artifact_starts_unfiled_and_remembers_its_folder(
     builtin_sdk: TestSDK,
 ) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
     artifact_id = save_csv_to_library(builtin_sdk, "measurements.csv")
 
-    initial_items = _library_items(builtin_sdk)
+    initial_items_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert initial_items_response.status_code == 200, initial_items_response.text
+    assert all(
+        (
+            "folder_id" in item
+            for item in initial_items_response.response.json()["items"]
+        )
+    )
+    initial_items = initial_items_response.data.items
 
     assert initial_items[0].folder_id is None
 
@@ -366,7 +495,14 @@ def test_a_library_artifact_starts_unfiled_and_remembers_its_folder(
     assert moved.status_code == 204
     assert moved.content == b""
 
-    filed_items = _library_items(builtin_sdk)
+    filed_items_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert filed_items_response.status_code == 200, filed_items_response.text
+    assert all(
+        ("folder_id" in item for item in filed_items_response.response.json()["items"])
+    )
+    filed_items = filed_items_response.data.items
 
     assert filed_items[0].folder_id == folder.folder_id
 
@@ -374,8 +510,18 @@ def test_a_library_artifact_starts_unfiled_and_remembers_its_folder(
 def test_filing_an_artifact_moves_it_rather_than_copying_it(
     builtin_sdk: TestSDK,
 ) -> None:
-    fieldwork = _existing_folder(builtin_sdk, "Fieldwork")
-    reports = _existing_folder(builtin_sdk, "Reports")
+    fieldwork_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert fieldwork_response.status_code == 201, fieldwork_response.text
+    fieldwork = fieldwork_response.data
+    reports_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Reports", parent_id=None),
+    )
+    assert reports_response.status_code == 201, reports_response.text
+    reports = reports_response.data
     artifact_id = save_csv_to_library(builtin_sdk, "measurements.csv")
 
     builtin_sdk.library.move_library_artifacts(
@@ -391,13 +537,25 @@ def test_filing_an_artifact_moves_it_rather_than_copying_it(
         ),
     )
 
-    items = _library_items(builtin_sdk)
+    items_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert items_response.status_code == 200, items_response.text
+    assert all(
+        ("folder_id" in item for item in items_response.response.json()["items"])
+    )
+    items = items_response.data.items
     assert len(items) == 1
     assert items[0].folder_id == reports.folder_id
 
 
 def test_one_drop_files_every_artifact_it_carries(builtin_sdk: TestSDK) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
     first = save_csv_to_library(builtin_sdk, "first.csv")
     second = save_csv_to_library(builtin_sdk, "second.csv")
 
@@ -410,7 +568,14 @@ def test_one_drop_files_every_artifact_it_carries(builtin_sdk: TestSDK) -> None:
 
     assert response.status_code == 204
 
-    moved_items = _library_items(builtin_sdk)
+    moved_items_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert moved_items_response.status_code == 200, moved_items_response.text
+    assert all(
+        ("folder_id" in item for item in moved_items_response.response.json()["items"])
+    )
+    moved_items = moved_items_response.data.items
 
     assert [item.folder_id for item in moved_items] == [
         folder.folder_id,
@@ -421,7 +586,12 @@ def test_one_drop_files_every_artifact_it_carries(builtin_sdk: TestSDK) -> None:
 def test_filing_an_artifact_the_workspace_does_not_have_is_not_found(
     builtin_sdk: TestSDK,
 ) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
 
     response = builtin_sdk.raw.put(
         f"/v1/workspaces/{WORKSPACE_ID}/library/placements",
@@ -438,7 +608,12 @@ def test_filing_an_artifact_the_workspace_does_not_have_is_not_found(
 def test_something_that_is_not_in_the_library_is_not_filed_anywhere(
     builtin_sdk: TestSDK,
 ) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
     uploaded = upload_csv(builtin_sdk, "not-saved.csv")
     artifact_id = uploaded.artifact_id
     assert artifact_id is not None
@@ -450,7 +625,15 @@ def test_something_that_is_not_in_the_library_is_not_filed_anywhere(
 
     assert response.status_code == 404
 
-    remaining_folders = _folder_ids(builtin_sdk)
+    remaining_folders_response = builtin_sdk.library.list_library_folders(
+        workspace_id=WORKSPACE_ID
+    )
+    assert remaining_folders_response.status_code == 200, (
+        remaining_folders_response.text
+    )
+    remaining_folders = {
+        folder.folder_id for folder in remaining_folders_response.data.folders
+    }
 
     assert remaining_folders == {folder.folder_id}
 
@@ -467,7 +650,19 @@ def test_filing_into_a_folder_that_does_not_exist_is_not_found(
 
     assert response.status_code == 404
 
-    items_after_delete = _library_items(builtin_sdk)
+    items_after_delete_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert items_after_delete_response.status_code == 200, (
+        items_after_delete_response.text
+    )
+    assert all(
+        (
+            "folder_id" in item
+            for item in items_after_delete_response.response.json()["items"]
+        )
+    )
+    items_after_delete = items_after_delete_response.data.items
 
     assert items_after_delete[0].folder_id is None
 
@@ -475,7 +670,12 @@ def test_filing_into_a_folder_that_does_not_exist_is_not_found(
 def test_a_placement_request_must_name_at_least_one_artifact(
     builtin_sdk: TestSDK,
 ) -> None:
-    folder = _existing_folder(builtin_sdk, "Fieldwork")
+    folder_response = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.data
 
     response = builtin_sdk.raw.put(
         f"/v1/workspaces/{WORKSPACE_ID}/library/placements",
@@ -540,8 +740,18 @@ def test_a_member_without_the_edit_capability_is_refused_every_folder_write(
     builtin_sdk: TestSDK,
 ) -> None:
     api = builtin_sdk
-    fieldwork = _existing_folder(api, "Fieldwork")
-    reports = _existing_folder(api, "Reports")
+    fieldwork_response = api.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert fieldwork_response.status_code == 201, fieldwork_response.text
+    fieldwork = fieldwork_response.data
+    reports_response = api.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Reports", parent_id=None),
+    )
+    assert reports_response.status_code == 201, reports_response.text
+    reports = reports_response.data
     artifact_id = save_csv_to_library(api, "measurements.csv")
 
     override_workspace_pat(api, {WorkspaceCapability.VIEW_ARTIFACTS})
@@ -582,8 +792,26 @@ def test_a_member_without_the_edit_capability_is_refused_every_folder_write(
         )
     # The gate answers before the service opens a transaction, so a refused
     # writer leaves the tree and the filing exactly as it found them.
-    remaining_folders = _folder_ids(api)
-    remaining_items = _library_items(api)
+    remaining_folders_response = api.library.list_library_folders(
+        workspace_id=WORKSPACE_ID
+    )
+    assert remaining_folders_response.status_code == 200, (
+        remaining_folders_response.text
+    )
+    remaining_folders = {
+        folder.folder_id for folder in remaining_folders_response.data.folders
+    }
+    remaining_items_response = api.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert remaining_items_response.status_code == 200, remaining_items_response.text
+    assert all(
+        (
+            "folder_id" in item
+            for item in remaining_items_response.response.json()["items"]
+        )
+    )
+    remaining_items = remaining_items_response.data.items
 
     assert remaining_folders == {fieldwork.folder_id, reports.folder_id}
     assert remaining_items[0].folder_id is None
@@ -593,7 +821,12 @@ def test_the_folder_listing_is_the_one_route_that_asks_for_the_artifact_read(
     builtin_sdk: TestSDK,
 ) -> None:
     api = builtin_sdk
-    fieldwork = _existing_folder(api, "Fieldwork")
+    fieldwork_response = api.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert fieldwork_response.status_code == 201, fieldwork_response.text
+    fieldwork = fieldwork_response.data
     artifact_id = save_csv_to_library(api, "measurements.csv")
 
     override_workspace_pat(api, {WorkspaceCapability.EDIT_PROJECT})

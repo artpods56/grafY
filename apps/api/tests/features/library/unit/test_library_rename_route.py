@@ -65,19 +65,6 @@ class Identity:
         return access
 
 
-def _text(workspace_id: UUID, provenance: LibraryProvenance | None) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=workspace_id,
-        artifact_type=TEXT_VALUE.key.id,
-        schema_version=TEXT_VALUE.key.schema_version,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload={"value": "Minutes of the meeting"},
-        metadata={"download_name": "minutes.json"},
-        library_provenance=provenance,
-    )
-
-
 @dataclass
 class Library:
     client: GrafyClient
@@ -91,31 +78,56 @@ class Library:
     def path(self, artifact: ArtifactObject) -> str:
         return f"/v1/workspaces/{WORKSPACE}/library/artifacts/{artifact.id}"
 
-    async def names(self) -> dict[UUID, str]:
-        response = await self.client.endpoints.library.list_library_artifacts(
-            workspace_id=WORKSPACE
-        )
-        assert response.status_code == 200, response.text
-        return {item.artifact.artifact_id: item.name for item in response.data.items}
-
 
 @pytest.fixture
 async def library(tmp_path: Path) -> AsyncIterator[Library]:
     uow = InMemoryUnitOfWork()
-    authored = _text(
-        WORKSPACE, LibraryProvenance.from_authored(saved_at=SAVED_AT, name="Draft")
+    authored = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type=TEXT_VALUE.key.id,
+        schema_version=TEXT_VALUE.key.schema_version,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload={"value": "Minutes of the meeting"},
+        metadata={"download_name": "minutes.json"},
+        library_provenance=LibraryProvenance.from_authored(
+            saved_at=SAVED_AT, name="Draft"
+        ),
     )
-    uploaded = _text(
-        WORKSPACE,
-        LibraryProvenance.from_upload(
+    uploaded = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type=TEXT_VALUE.key.id,
+        schema_version=TEXT_VALUE.key.schema_version,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload={"value": "Minutes of the meeting"},
+        metadata={"download_name": "minutes.json"},
+        library_provenance=LibraryProvenance.from_upload(
             saved_at=SAVED_AT, original_filename="scan-0001.json"
         ),
     )
-    foreign = _text(
-        OTHER_WORKSPACE,
-        LibraryProvenance.from_authored(saved_at=SAVED_AT, name="Theirs"),
+    foreign = ArtifactObject(
+        workspace_id=OTHER_WORKSPACE,
+        artifact_type=TEXT_VALUE.key.id,
+        schema_version=TEXT_VALUE.key.schema_version,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload={"value": "Minutes of the meeting"},
+        metadata={"download_name": "minutes.json"},
+        library_provenance=LibraryProvenance.from_authored(
+            saved_at=SAVED_AT, name="Theirs"
+        ),
     )
-    unsaved = _text(WORKSPACE, None)
+    unsaved = ArtifactObject(
+        workspace_id=WORKSPACE,
+        artifact_type=TEXT_VALUE.key.id,
+        schema_version=TEXT_VALUE.key.schema_version,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload={"value": "Minutes of the meeting"},
+        metadata={"download_name": "minutes.json"},
+        library_provenance=None,
+    )
     async with uow as entered:
         for artifact in (authored, uploaded, foreign, unsaved):
             await entered.artifacts.add(artifact)
@@ -155,7 +167,11 @@ async def test_a_rename_shows_in_the_library_and_keeps_the_provenance(
     # The provenance is what the item was saved as, and a rename is not that.
     assert item.provenance.name == "Draft"
     assert item.provenance.source == "authored"
-    names = await library.names()
+    names_response = await library.client.endpoints.library.list_library_artifacts(
+        workspace_id=WORKSPACE
+    )
+    assert names_response.status_code == 200, names_response.text
+    names = {item.artifact.artifact_id: item.name for item in names_response.data.items}
     assert names[library.authored.id] == "Board minutes"
     assert names[library.uploaded.id] == "minutes.json"
 
@@ -172,7 +188,11 @@ async def test_an_uploaded_file_can_be_renamed_and_names_may_repeat(
         )
         assert response.status_code == 200, response.text
 
-    names = await library.names()
+    names_response = await library.client.endpoints.library.list_library_artifacts(
+        workspace_id=WORKSPACE
+    )
+    assert names_response.status_code == 200, names_response.text
+    names = {item.artifact.artifact_id: item.name for item in names_response.data.items}
     assert names[library.uploaded.id] == "Scan"
     assert names[library.authored.id] == "Scan"
 
@@ -186,7 +206,16 @@ async def test_renaming_again_replaces_the_name(library: Library) -> None:
         )
         assert response.status_code == 200, response.text
 
-    updated_names = await library.names()
+    updated_names_response = (
+        await library.client.endpoints.library.list_library_artifacts(
+            workspace_id=WORKSPACE
+        )
+    )
+    assert updated_names_response.status_code == 200, updated_names_response.text
+    updated_names = {
+        item.artifact.artifact_id: item.name
+        for item in updated_names_response.data.items
+    }
 
     assert updated_names[library.authored.id] == "Second"
 

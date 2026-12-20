@@ -45,7 +45,7 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, UploadConfig
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.app import sdk_with_overrides
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, create_schema
@@ -520,23 +520,6 @@ async def test_a_failed_completion_leaves_the_upload_for_the_cleanup_sweep(
     assert remaining_object is None
 
 
-def _reserve_upload(
-    api: TestSDK,
-    filename: str,
-    byte_size: int,
-    *,
-    content_type: str | None = None,
-) -> wire.UploadTargetResponse:
-    response = api.uploads.create_upload(
-        workspace_id=WORKSPACE_ID,
-        body=wire.CreateUploadRequest(
-            filename=filename, byte_size=byte_size, content_type=content_type
-        ),
-    )
-    assert response.status_code == 201, response.text
-    return response.data
-
-
 def _upload_ok(
     api: TestSDK,
     filename: str,
@@ -544,7 +527,14 @@ def _upload_ok(
     *,
     content_type: str | None = None,
 ) -> wire.ImageUploadItemResponse:
-    target = _reserve_upload(api, filename, len(content), content_type=content_type)
+    target_response = api.uploads.create_upload(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateUploadRequest(
+            filename=filename, byte_size=len(content), content_type=content_type
+        ),
+    )
+    assert target_response.status_code == 201, target_response.text
+    target = target_response.data
     sent = api.uploads.receive_upload_content(
         workspace_id=WORKSPACE_ID,
         upload_id=target.upload_id,
@@ -613,7 +603,7 @@ def test_upload_endpoint_rejects_an_oversize_reservation(
     application = cast(FastAPI, builtin_client.app)
     application.dependency_overrides[upload_service] = lambda: service
 
-    api = sdk(builtin_client)
+    api = TestSDK(builtin_client)
     response = api.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/uploads",
         json={
@@ -638,7 +628,14 @@ def test_upload_endpoint_rejects_an_oversize_reservation(
 def test_upload_endpoint_rejects_an_unparseable_content_length(
     builtin_sdk: TestSDK,
 ) -> None:
-    target = _reserve_upload(builtin_sdk, "page.png", len(PNG_BYTES))
+    target_response = builtin_sdk.uploads.create_upload(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateUploadRequest(
+            filename="page.png", byte_size=len(PNG_BYTES), content_type=None
+        ),
+    )
+    assert target_response.status_code == 201, target_response.text
+    target = target_response.data
 
     # A chunked body keeps the test client from recomputing the one header the
     # route reads before it touches a single byte.
@@ -656,7 +653,14 @@ def test_upload_endpoint_reports_a_file_format_mismatch(
     builtin_sdk: TestSDK,
 ) -> None:
     content = b"not a png"
-    target = _reserve_upload(builtin_sdk, "scan.png", len(content))
+    target_response = builtin_sdk.uploads.create_upload(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateUploadRequest(
+            filename="scan.png", byte_size=len(content), content_type=None
+        ),
+    )
+    assert target_response.status_code == 201, target_response.text
+    target = target_response.data
     sent = builtin_sdk.uploads.receive_upload_content(
         workspace_id=WORKSPACE_ID,
         upload_id=target.upload_id,
@@ -701,7 +705,14 @@ def test_upload_endpoint_shows_the_blob_informational_line(
 def test_upload_endpoint_requires_content_only_on_the_local_backend(
     builtin_sdk: TestSDK,
 ) -> None:
-    target = _reserve_upload(builtin_sdk, "page.png", len(PNG_BYTES))
+    target_response = builtin_sdk.uploads.create_upload(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateUploadRequest(
+            filename="page.png", byte_size=len(PNG_BYTES), content_type=None
+        ),
+    )
+    assert target_response.status_code == 201, target_response.text
+    target = target_response.data
 
     sent = builtin_sdk.uploads.receive_upload_content(
         workspace_id=WORKSPACE_ID,
@@ -745,7 +756,14 @@ def test_a_stalled_upload_body_is_dropped_rather_than_held_open(
             upload_config: lambda: stalled,
         },
     ) as api:
-        target = _reserve_upload(api, "page.png", len(PNG_BYTES))
+        target_response = api.uploads.create_upload(
+            workspace_id=WORKSPACE_ID,
+            body=wire.CreateUploadRequest(
+                filename="page.png", byte_size=len(PNG_BYTES), content_type=None
+            ),
+        )
+        assert target_response.status_code == 201, target_response.text
+        target = target_response.data
         response = api.raw.request(
             target.method,
             target.url,

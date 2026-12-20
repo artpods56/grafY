@@ -14,8 +14,8 @@ import pytest
 from grafy_core.artifacts.documents import PdfFile
 from grafy_core.domain.run_failures import failure_code_of, failure_detail_of
 from grafy_core.nodes.context import UserFacingNodeError
-from grafy_core.providers.http import ProviderRequest, post_json
 from grafy_core.providers.clients import serve_client
+from grafy_core.providers.http import ProviderRequest, post_json
 from grafy_plugin_mistral.ocr import MistralOcrConfig, MistralOcrProviderError
 from grafy_plugin_mistral.ocr_sdk import MistralOcrSdkProvider
 from pydantic import SecretStr
@@ -126,12 +126,6 @@ async def test_a_request_the_provider_refused_is_the_steps_own_sentence() -> Non
     assert failure_detail_of(error) == {"message": "CRAFT returned HTTP 400"}
 
 
-def _pdf() -> PdfFile:
-    return PdfFile.from_content(
-        b"%PDF-example", content_type="application/pdf", filename="report.pdf"
-    )
-
-
 def _mistral_answers(
     monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response | Exception
 ) -> None:
@@ -159,7 +153,9 @@ def _mistral_answers(
 async def _mistral_failure() -> MistralOcrProviderError:
     with pytest.raises(MistralOcrProviderError) as raised:
         await MistralOcrSdkProvider().process(
-            image=_pdf(),
+            image=PdfFile.from_content(
+                b"%PDF-example", content_type="application/pdf", filename="report.pdf"
+            ),
             config=MistralOcrConfig(max_retries=0),
             api_key=SecretStr("secret-provider-key"),
             workspace_id=WORKSPACE_ID,

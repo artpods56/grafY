@@ -14,12 +14,14 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 import pytest
-
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.graph_documents import (
     GraphEdge,
     GraphNode,
+    GraphNodeLayout,
     GraphOrigin,
+    GraphPoint,
+    GraphProjection,
 )
 from grafy_core.kernel.fingerprints import (
     compute_fingerprints,
@@ -40,12 +42,9 @@ from grafy_testkit.kernel.builders import (
     make_conversions,
     make_edge,
     make_key,
-    make_layout,
     make_node,
     make_origin,
     make_plugs,
-    make_point,
-    make_projection,
 )
 
 FINGERPRINT_SHAPE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -366,7 +365,7 @@ INVALIDATIONS: tuple[Invalidation, ...] = (
         setup=_unchanged,
         mutate=lambda s: s.with_edge(
             "e-source-target",
-            projection=make_projection(("payload", "amount")),
+            projection=GraphProjection(path=("payload", "amount")),
         ),
         changed=TARGET_AND_DESCENDANTS,
     ),
@@ -876,8 +875,8 @@ def test_two_origins_on_one_slot_keep_the_order_they_were_written_in() -> None:
 def test_canvas_position_and_layout_never_enter_a_fingerprint() -> None:
     base = _chain()
     before = base.fingerprints()
-    moved = base.with_node(SOURCE, position=make_point(1_240.0, -880.0))
-    resized = moved.with_node(TARGET, layout=make_layout(512.0))
+    moved = base.with_node(SOURCE, position=GraphPoint(x=1_240.0, y=-880.0))
+    resized = moved.with_node(TARGET, layout=GraphNodeLayout(width=512.0))
 
     assert resized.fingerprints() == before
 
@@ -897,12 +896,12 @@ def test_canvas_position_and_layout_never_enter_a_fingerprint() -> None:
         ),
         pytest.param(
             "e-source-target",
-            {"route_offset": make_point(40.0, -18.0)},
+            {"route_offset": GraphPoint(x=40.0, y=-18.0)},
             id="route offset on the first connection",
         ),
         pytest.param(
             "e-target-downstream",
-            {"route_offset": make_point(40.0, -18.0)},
+            {"route_offset": GraphPoint(x=40.0, y=-18.0)},
             id="route offset on the last connection",
         ),
         pytest.param(
@@ -1449,7 +1448,7 @@ _BASE_MUTATIONS: list[tuple[str, Callable[[Scenario], Scenario]]] = [
     ),
     (
         "projection",
-        lambda s: s.with_edge("e-pages-read", projection=make_projection(["a"])),
+        lambda s: s.with_edge("e-pages-read", projection=GraphProjection(path=("a",))),
     ),
     ("engine", lambda s: s.with_node(ENGINE, config={"value": 8})),
     (

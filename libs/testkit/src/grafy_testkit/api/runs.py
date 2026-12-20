@@ -30,7 +30,6 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 from queue import Empty, Queue
@@ -51,7 +50,6 @@ from grafy_api.realtime.run_events import ProjectRunEvents
 from grafy_api.shared.app_state import get_identity
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.shared.settings import Settings
-from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
@@ -79,7 +77,7 @@ from grafy_testkit.api.app import (
     db,
     with_setting_values,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import ActorSwitcher
 
@@ -182,17 +180,6 @@ class GatedRunnerFactory:
         return self.runner.run
 
 
-def integer_node(node_id: str, *, value: int = 1) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=OPERATOR_ID,
-        operator_version=OPERATOR_VERSION,
-        config={"value": value},
-        position=GraphPoint(x=0.0, y=0.0),
-    )
-
-
 def flow_document(node_ids: Sequence[str] = ("first", "second")) -> GraphDocument:
     """One Graph with an independent node per name: each is its own computation.
 
@@ -204,7 +191,14 @@ def flow_document(node_ids: Sequence[str] = ("first", "second")) -> GraphDocumen
 
     return GraphDocument(
         nodes=tuple(
-            integer_node(node_id, value=index + 1)
+            GraphNode(
+                kind="builtin",
+                id=node_id,
+                operator_id=OPERATOR_ID,
+                operator_version=OPERATOR_VERSION,
+                config={"value": index + 1},
+                position=GraphPoint(x=0.0, y=0.0),
+            )
             for index, node_id in enumerate(node_ids)
         ),
     )
@@ -316,7 +310,7 @@ class RoomHarness:
 
     @cached_property
     def api(self) -> TestSDK:
-        return sdk(self.client)
+        return TestSDK(self.client)
 
     @property
     def app(self) -> FastAPI:
@@ -420,24 +414,6 @@ class RoomHarness:
                 yield room
             finally:
                 room.close()
-
-    def issue_token(
-        self,
-        scopes: Sequence[wire.PersonalAccessTokenScope],
-        *,
-        label: str = "run-route-scope",
-    ) -> wire.PersonalAccessTokenCreatedResponse:
-        """Issue a real Workspace PAT for a room participant."""
-        response = self.api.workspaces.create_personal_access_token(
-            workspace_id=self.workspace_id,
-            body=wire.PersonalAccessTokenCreateRequest(
-                label=label,
-                scopes=list(scopes),
-                expires_at=datetime.now(UTC) + timedelta(hours=1),
-            ),
-        )
-        assert response.status_code == 201, response.text
-        return response.data
 
     def bearer(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}
@@ -722,6 +698,5 @@ __all__ = [
     "accepted_head",
     "command_batch",
     "flow_document",
-    "integer_node",
     "room_harness",
 ]

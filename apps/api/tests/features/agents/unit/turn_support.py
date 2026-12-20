@@ -53,7 +53,6 @@ from grafy_core.domain.agent_keys import EncryptedAgentKey
 from grafy_core.domain.agent_turns import AgentTurn
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.graph_documents import (
-    CustomAgentModel,
     DeploymentAgentModel,
     GraphAgent,
     GraphDocument,
@@ -111,22 +110,12 @@ def other_workspace_access() -> WorkspaceAccess:
     )
 
 
-def agent(
-    *,
-    agent_id: str = AGENT_ID,
-    instructions: str = INSTRUCTIONS,
-    model: object | None = None,
-) -> GraphAgent:
-    return GraphAgent(
-        id=agent_id,
-        name=agent_id.title(),
-        instructions=instructions,
-        model=DeploymentAgentModel() if model is None else model,  # type: ignore[arg-type]
-    )
-
-
-def custom_agent_model() -> CustomAgentModel:
-    return CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini")
+RESEARCH_AGENT = GraphAgent(
+    id=AGENT_ID,
+    name=AGENT_ID.title(),
+    instructions=INSTRUCTIONS,
+    model=DeploymentAgentModel(),
+)
 
 
 def head(
@@ -148,7 +137,9 @@ def head(
                     id=GRAPH_ID,
                     name="Main",
                     document=GraphDocument(
-                        agents=tuple(agents if agents is not None else (agent(),)),
+                        agents=tuple(
+                            agents if agents is not None else (RESEARCH_AGENT,)
+                        ),
                         nodes=tuple(nodes),
                     ),
                 ),
@@ -746,8 +737,8 @@ __all__ = [
     "TurnHarness",
     "TurnUnitOfWork",
     "access",
-    "agent",
-    "custom_agent_model",
+    "RESEARCH_AGENT",
+    "CUSTOM_ENDPOINT",
     "head",
     "no_dangling_turns",
     "other_workspace_access",

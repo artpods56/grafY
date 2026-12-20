@@ -45,17 +45,6 @@ def _error(result: dict[str, Any]) -> str:
     return cast(str, result["content"][0]["text"])
 
 
-def _boundary(node_id: str, operator_id: str, public_name: str) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=operator_id,
-        operator_version=1,
-        position=GraphPoint(x=0, y=0),
-        config={"public_name": public_name},
-    )
-
-
 def _build_project(stage: Stage, token: str) -> str:
     """A `main` Graph with a card and a note, and a `lookup` Graph that echoes its input."""
     project = cast(
@@ -93,8 +82,22 @@ def _build_project(stage: Stage, token: str) -> str:
         name="Lookup",
         document=GraphDocument(
             nodes=(
-                _boundary("query", "graph.input", "places"),
-                _boundary("result", "graph.output", "candidates"),
+                GraphNode(
+                    kind="builtin",
+                    id="query",
+                    operator_id="graph.input",
+                    operator_version=1,
+                    position=GraphPoint(x=0, y=0),
+                    config={"public_name": "places"},
+                ),
+                GraphNode(
+                    kind="builtin",
+                    id="result",
+                    operator_id="graph.output",
+                    operator_version=1,
+                    position=GraphPoint(x=0, y=0),
+                    config={"public_name": "candidates"},
+                ),
             ),
             edges=(
                 GraphEdge(

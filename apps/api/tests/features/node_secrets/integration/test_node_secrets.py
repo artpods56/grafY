@@ -44,7 +44,7 @@ from grafy_testkit.api.node_secrets import (
     secret_registry,
     secret_service,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import (
     TEST_COMMAND_HMAC_KEY,
@@ -590,7 +590,7 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             ),
             overrides=overrides,
         ) as client:
-            api: TestSDK = sdk(client)
+            api = TestSDK(client)
             initial_response = api.node_secrets.get_node_secret_status(
                 workspace_id=WORKSPACE_ID, project_id=project_id
             )

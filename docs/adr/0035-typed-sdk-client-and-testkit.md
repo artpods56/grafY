@@ -27,7 +27,7 @@ Keep independent examples for protocol details that OpenAPI cannot express,
 including streamed bytes, redirects and omitted fields versus explicit null.
 
 In API tests use `grafy_testkit.api.sdk.asgi_client` for an isolated async
-actor. For synchronous tests use `builtin_sdk` or `sdk(browser)`. The blocking
+actor. For synchronous tests use `builtin_sdk` or `TestSDK(browser)`. The blocking
 adapter calls the same async operations on the browser's lifespan portal and
 shares its cookie jar with WebSocket setup. Keep frame-level assertions on the
 browser. Check the original response when the precise JSON shape, omitted

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from grafy_api.features.auth.contracts import IssuedSession
 from grafy_client.errors import AuthenticationError, error_body
 from grafy_core.domain.identity import AuthSession
-from grafy_testkit.api.sdk import asgi_client, sdk
+from grafy_testkit.api.sdk import TestSDK, asgi_client
 from pydantic import SecretStr
 
 
@@ -48,7 +48,7 @@ def test_blocking_calls_use_browser_cookies_and_share_the_lifespan(
 
     app.add_api_route("/browser", workspaces)
     with TestClient(app) as browser:
-        api = sdk(browser)
+        api = TestSDK(browser)
         api.authenticate(session)
 
         browser_response = api.browser.get("/browser")

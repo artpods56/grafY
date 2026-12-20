@@ -148,10 +148,12 @@ issues a scoped PAT after the `dev` user signs in once. See
   revoking access together when the transition is the behavior under test.
   Give each step its own Act and Assert when an intermediate outcome matters.
 - Keep the inputs that explain the expected result and the operation under
-  test visible together. Construct short wire requests directly in the test,
-  even when a few lines repeat. Reuse a local value for repeated calls in
-  the same scenario. Avoid helpers that merely wrap a constructor or SDK
-  call, hide significant defaults or normalize the value being tested.
+  test visible together. Construct Pydantic models and SDK requests directly
+  in the test, even when a few lines repeat. Reuse a local value for repeated
+  calls in the same scenario. Do not wrap a constructor or a single SDK call
+  just to shorten it. Check the call sites when extracting setup. Readers
+  should still see the relevant defaults, inputs and assertions there.
+  Never normalize a value in setup when testing the application's normalization.
 - Share setup that has its own lifecycle or several steps, such as signing
   in, opening a room or seeding an existing Project. If the test checks
   Project creation, call `create_project` directly. A reader should be able
@@ -159,7 +161,7 @@ issues a scoped PAT after the `dev` user signs in once. See
 - Write API setup and successful REST calls with the typed `GrafyClient`.
   Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
   `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.
-  For blocking tests use `builtin_sdk` or `sdk(browser)` and call `api.<domain>`.
+  For blocking tests use `builtin_sdk` or `TestSDK(browser)` and call `api.<domain>`.
   For custom dependencies use `sdk_with_overrides` from `grafy_testkit.api.app`.
   Build requests with `grafy_client.wire`. Use `api.browser` for WebSockets and
   portal calls. The `project_room` fixture shares its browser with `project_room.api`.

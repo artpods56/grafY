@@ -73,7 +73,7 @@ from grafy_testkit.api.app import (
     with_setting_values,
 )
 from grafy_testkit.api.runs import Room
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from pydantic import SecretStr
 from pydantic_ai.messages import ModelMessage
@@ -278,26 +278,6 @@ async def _seed(database_url: str) -> Cast:
         )
 
 
-def _agent(agent_id: str, *, custom: bool = False) -> GraphAgent:
-    """One Agent as the canvas would carry it.
-
-    A custom-model Agent is included because that is the configuration whose key is its own,
-    which is what the key routes and the `describe` answer are about. The endpoint is one the
-    document schema accepts and no test ever dials: the turn runtime is given a script.
-    """
-
-    return GraphAgent(
-        id=agent_id,
-        name=agent_id.title(),
-        instructions="Answer from the sources on the canvas.",
-        model=(
-            CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini")
-            if custom
-            else DeploymentAgentModel()
-        ),
-    )
-
-
 async def _open_project(
     database_url: str,
     *,
@@ -386,6 +366,18 @@ def stage(tmp_path: Path, name: str = "agents") -> Iterator[Stage]:
         return cast, await _sessions(settings, database_url, cast)
 
     cast, sessions = asyncio.run(prepare())
+    research = GraphAgent(
+        id=RESEARCH,
+        name=RESEARCH.title(),
+        instructions="Answer from the sources on the canvas.",
+        model=DeploymentAgentModel(),
+    )
+    scribe = GraphAgent(
+        id=SCRIBE,
+        name=SCRIBE.title(),
+        instructions="Answer from the sources on the canvas.",
+        model=CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini"),
+    )
     project = asyncio.run(
         _open_project(
             database_url,
@@ -393,7 +385,7 @@ def stage(tmp_path: Path, name: str = "agents") -> Iterator[Stage]:
             cast=cast,
             workspace_id=cast.workspace,
             name="Sources",
-            agents={MAIN: _agent(RESEARCH), NOTES: _agent(SCRIBE, custom=True)},
+            agents={MAIN: research, NOTES: scribe},
         )
     )
     other_project = asyncio.run(
@@ -403,7 +395,7 @@ def stage(tmp_path: Path, name: str = "agents") -> Iterator[Stage]:
             cast=cast,
             workspace_id=cast.workspace,
             name="Other sources",
-            agents={MAIN: _agent(RESEARCH)},
+            agents={MAIN: research},
         )
     )
     foreign_project = asyncio.run(
@@ -413,7 +405,7 @@ def stage(tmp_path: Path, name: str = "agents") -> Iterator[Stage]:
             cast=cast,
             workspace_id=cast.other_workspace,
             name="Elsewhere",
-            agents={MAIN: _agent(RESEARCH)},
+            agents={MAIN: research},
         )
     )
 
@@ -449,7 +441,7 @@ def stage(tmp_path: Path, name: str = "agents") -> Iterator[Stage]:
         settings=settings,
         overrides={agent_turn_service: scripted_turn_service},
     ) as client:
-        api = sdk(client)
+        api = TestSDK(client)
         api.authenticate(sessions["owner"])
         live = Stage(
             client=client,
@@ -487,29 +479,6 @@ def stage(tmp_path: Path, name: str = "agents") -> Iterator[Stage]:
 async def _stop(service: AgentService) -> None:
     await service.close(timeout_seconds=0.5)
     await service.aclose()
-
-
-def opened(
-    stage: Stage,
-    *,
-    who: str = "editor",
-    agent: str = RESEARCH,
-    graph: str = MAIN,
-    project: UUID | None = None,
-    title: str = "",
-) -> wire.AgentConversationResponse:
-    """Open a thread and fail the test with the response body if the route refused."""
-
-    response = stage.api.agents.start_agent_conversation(
-        workspace_id=stage.workspace,
-        project_id=project or stage.project,
-        graph_id=graph,
-        agent_id=agent,
-        body=wire.StartAgentConversationRequest(title=title),
-        headers=stage.as_(who),
-    )
-    assert response.status_code == 201, response.text
-    return response.data
 
 
 def settled(script: Script) -> Script:
@@ -624,7 +593,16 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
     """
 
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["An answer."]))
         sent = live.api.agents.send_agent_turn(
             workspace_id=live.workspace,
@@ -701,7 +679,16 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
         # The write that a body could aim somewhere else: a Stop carrying another thread's
         # turn id is refused rather than stopping that turn. Both threads are the same Agent,
         # so the only difference between them is the conversation in the path.
-        elsewhere = opened(live).id
+        elsewhere_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert elsewhere_response.status_code == 201, elsewhere_response.text
+        elsewhere = elsewhere_response.data.id
         script_two = live.scripted.add(Script(["Half."], park_after=0))
         running = live.api.agents.send_agent_turn(
             workspace_id=live.workspace,
@@ -786,7 +773,16 @@ def test_a_send_answers_a_receipt_and_the_answer_arrives_in_the_events(
 
     with stage(tmp_path) as live:
         room = live.room()
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["The diary says ", "it rained."]))
 
         sent = live.api.agents.send_agent_turn(
@@ -853,7 +849,16 @@ def test_a_repeated_send_answers_the_turn_it_already_made(tmp_path: Path) -> Non
     """One client turn id is one turn: no second question, no second event, no second call."""
 
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["One answer."]))
         first = live.api.agents.send_agent_turn(
             workspace_id=live.workspace,
@@ -903,7 +908,16 @@ def test_a_repeated_send_answers_the_turn_it_already_made(tmp_path: Path) -> Non
 
 def test_the_same_turn_id_with_different_text_is_a_conflict(tmp_path: Path) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["An answer."]))
         first = live.api.agents.send_agent_turn(
             workspace_id=live.workspace,
@@ -946,7 +960,16 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
     tmp_path: Path,
 ) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         parked = live.scripted.add(Script(["Half an answer."], park_after=0))
         first = live.api.agents.send_agent_turn(
             workspace_id=live.workspace,
@@ -1011,7 +1034,16 @@ def test_a_stop_is_a_request_and_answering_twice_changes_nothing(
     tmp_path: Path,
 ) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["Half."], park_after=0))
         sent = live.api.agents.send_agent_turn(
             workspace_id=live.workspace,
@@ -1086,7 +1118,16 @@ def test_a_stop_is_a_request_and_answering_twice_changes_nothing(
 
 def test_the_events_route_resumes_where_a_reader_stopped(tmp_path: Path) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["An answer."]))
 
         sent = live.api.agents.send_agent_turn(
@@ -1152,7 +1193,16 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
     tmp_path: Path,
 ) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["First answer."]))
 
         first_send = live.api.agents.send_agent_turn(
@@ -1372,7 +1422,16 @@ def test_an_agent_that_needs_a_key_it_does_not_have_says_so(tmp_path: Path) -> N
     """
 
     with stage(tmp_path) as live:
-        thread = opened(live, graph=NOTES, agent=SCRIBE).id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("editor"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         refused = live.api.raw.post(
             live.path(live.scoped(SCRIBE, NOTES) + f"/conversations/{thread}/turns"),
             json={"client_turn_id": "client-1", "text": "Ask the custom model"},
@@ -1444,7 +1503,16 @@ def test_reading_a_thread_is_view_project_and_sending_one_is_start_run(
     tmp_path: Path,
 ) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live, who="owner").id
+        thread_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("owner"),
+        )
+        assert thread_response.status_code == 201, thread_response.text
+        thread = thread_response.data.id
         script = live.scripted.add(Script(["An answer."]))
 
         sent = live.api.agents.send_agent_turn(
@@ -1576,7 +1644,16 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
     """
 
     with stage(tmp_path) as live:
-        opened_id = opened(live, who="owner").id
+        opened_id_response = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.StartAgentConversationRequest(title=""),
+            headers=live.as_("owner"),
+        )
+        assert opened_id_response.status_code == 201, opened_id_response.text
+        opened_id = opened_id_response.data.id
         script = live.scripted.add(Script(["An answer."]))
 
         sent = live.api.agents.send_agent_turn(

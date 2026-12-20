@@ -34,7 +34,7 @@ from grafy_testkit.api.app import (
     seed,
     with_setting_values,
 )
-from grafy_testkit.api.sdk import sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from pydantic import SecretStr
 from sqlalchemy import select
@@ -343,7 +343,7 @@ async def test_expired_callback_consumes_transaction_and_releases_reservation(
         await auth.abuse.reserve_login("expired-browser", transaction_id)
 
         with TestClient(application) as client:
-            api = sdk(client)
+            api = TestSDK(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -412,7 +412,7 @@ async def test_callback_failure_before_consumption_preserves_transaction_and_slo
         )
 
         with TestClient(application, raise_server_exceptions=False) as client:
-            api = sdk(client)
+            api = TestSDK(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -479,7 +479,7 @@ async def test_callback_failure_after_consumption_clears_transaction_and_release
         monkeypatch.setattr(auth.provider, "exchange_code", fail_after_consumption)
 
         with TestClient(application, raise_server_exceptions=False) as client:
-            api = sdk(client)
+            api = TestSDK(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -889,7 +889,7 @@ async def test_callback_validation_is_bounded_and_consumes_transaction(
         state_sentinel = "S" * 513
 
         with TestClient(application) as client:
-            api = sdk(client)
+            api = TestSDK(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -1013,7 +1013,7 @@ async def test_oidc_query_sentinels_are_absent_from_request_logs(
         monkeypatch.setattr(auth.provider, "discover", unavailable_provider)
 
         with TestClient(application) as client:
-            api = sdk(client)
+            api = TestSDK(client)
             api.raw.get("/v1/auth/oidc/login", params={"return_path": return_path})
             api.raw.get(
                 "/v1/auth/oidc/callback",

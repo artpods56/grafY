@@ -47,7 +47,7 @@ from grafy_core.domain.identity import (
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000e1")
 OTHER_WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000e2")
@@ -456,7 +456,7 @@ def lineage_client(
     )
     application.include_router(artifacts_router, prefix="/v1")
     with TestClient(application) as client:
-        yield sdk(client), seeded
+        yield TestSDK(client), seeded
 
 
 def _resolve_url(workspace_id: UUID = WORKSPACE_ID) -> str:

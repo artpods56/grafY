@@ -40,7 +40,7 @@ from grafy_testkit.api.app import (
     db,
     with_setting_values,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from httpx import Response
 from pydantic import SecretStr
@@ -173,7 +173,7 @@ def _stage(
     # No identity override here: the routes have to answer to the session or token the
     # caller actually presented.
     with client_with_overrides(settings=settings) as client:
-        api = sdk(client)
+        api = TestSDK(client)
         api.authenticate(sessions["owner_a"])
         project_a = api.projects.create_project(
             workspace_id=matrix.workspace_a.id,

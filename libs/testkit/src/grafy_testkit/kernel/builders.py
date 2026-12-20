@@ -14,7 +14,6 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
-    GraphPoint,
     GraphArtifactTypeBinding,
     GraphConversion,
     GraphEdge,
@@ -23,6 +22,7 @@ from grafy_core.domain.graph_documents import (
     GraphNodeKind,
     GraphNodeLayout,
     GraphOrigin,
+    GraphPoint,
     GraphProjection,
 )
 from grafy_core.kernel.facts import FingerprintFacts
@@ -85,18 +85,6 @@ def make_conversions(
     )
 
 
-def make_point(x: float, y: float) -> GraphPoint:
-    return GraphPoint(x=x, y=y)
-
-
-def make_layout(width: float) -> GraphNodeLayout:
-    return GraphNodeLayout(width=width)
-
-
-def make_projection(path: Sequence[str]) -> GraphProjection:
-    return GraphProjection(path=tuple(path))
-
-
 def make_node(
     node_id: str,
     *,
@@ -115,7 +103,7 @@ def make_node(
         operator_id=operator_id,
         operator_version=operator_version,
         config={} if config is None else dict(config),
-        position=make_point(position[0], position[1]),
+        position=GraphPoint(x=position[0], y=position[1]),
         layout=None if width is None else GraphNodeLayout(width=width),
         input_plugs=make_plugs(*plugs),
         artifact_type_bindings=make_bindings(*bindings),
@@ -149,7 +137,9 @@ def make_edge(
         ),
         conversion_path=make_conversions(*conversion),
         enabled=enabled,
-        route_offset=None if route_offset is None else make_point(*route_offset),
+        route_offset=None
+        if route_offset is None
+        else GraphPoint(x=route_offset[0], y=route_offset[1]),
     )
 
 
@@ -422,10 +412,7 @@ __all__ = [
     "make_conversions",
     "make_edge",
     "make_key",
-    "make_layout",
     "make_node",
     "make_origin",
     "make_plugs",
-    "make_point",
-    "make_projection",
 ]

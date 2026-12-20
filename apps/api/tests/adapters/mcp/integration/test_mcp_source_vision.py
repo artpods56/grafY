@@ -20,7 +20,7 @@ from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 from grafy_client import wire
 from grafy_testkit.api.mcp import Stage, stage_for
 from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
-from grafy_testkit.api.sdk import sdk
+from grafy_testkit.api.sdk import TestSDK
 from PIL import Image, ImageChops
 
 SOURCE_TOOLS = {"get_source_info", "view_source_image", "view_source_region"}
@@ -340,7 +340,7 @@ def browser_upload(stage: Stage, workspace_id: str, filename: str, body: bytes) 
     stage.client.cookies.set(CSRF_COOKIE, stage.csrf_value)
     headers = {"Origin": "http://testserver", "X-CSRF-Token": stage.csrf_value}
     try:
-        api = sdk(stage.client)
+        api = TestSDK(stage.client)
         reserved = api.uploads.create_upload(
             workspace_id=workspace_id,
             headers=headers,
@@ -383,7 +383,7 @@ def test_another_workspaces_image_is_invisible(tmp_path: Path) -> None:
         )
         token = stage.editor_token
         # The artifact really is there: its own Workspace renders it.
-        api = sdk(stage.client)
+        api = TestSDK(stage.client)
         own = api.artifacts.source_view(
             workspace_id=stage.workspace.id,
             artifact_id=mine,

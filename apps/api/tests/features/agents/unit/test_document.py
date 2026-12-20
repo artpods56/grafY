@@ -1,4 +1,4 @@
-from typing import Literal, NotRequired, TypedDict, Unpack
+from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
 
 import pytest
@@ -123,20 +123,6 @@ def test_missing_agent_is_rejected(
 # --- What is connected to an Agent (ADR 0021) --------------------------------
 
 
-class _ToolPorts(TypedDict, total=False):
-    filled_ports: tuple[str, ...]
-    returned_ports: tuple[str, ...]
-
-
-def _tool(
-    tool_id: str = "t1",
-    node_id: str = "reader",
-    name: str = "read_text",
-    **fields: Unpack[_ToolPorts],
-) -> AgentToolLink:
-    return AgentToolLink(id=tool_id, node_id=node_id, name=name, **fields)
-
-
 class _IncompleteContext(TypedDict):
     kind: Literal["node_output", "card", "library_item"]
     node_id: NotRequired[str]
@@ -161,32 +147,54 @@ def test_context_links_name_exactly_the_fields_their_kind_needs() -> None:
 @pytest.mark.parametrize("name", ["", "Read Text", "9lives", "a" * 49, "read-text"])
 def test_a_tool_name_is_a_short_lower_case_identifier(name: str) -> None:
     with pytest.raises(ValidationError):
-        _tool(name=name)
+        AgentToolLink(id="t1", node_id="reader", name=name)
 
 
 def test_a_tool_names_each_port_once():
     with pytest.raises(ValidationError):
-        _tool(filled_ports=("query", "query"))
+        AgentToolLink(
+            id="t1", node_id="reader", name="read_text", filled_ports=("query", "query")
+        )
     with pytest.raises(ValidationError):
-        _tool(returned_ports=("text", "text"))
+        AgentToolLink(
+            id="t1", node_id="reader", name="read_text", returned_ports=("text", "text")
+        )
 
 
 def test_an_agents_links_and_tool_names_are_unique():
     with pytest.raises(ValidationError):
-        GraphAgent(id="a", name="A", tools=(_tool("t1"), _tool("t1", name="other")))
-    with pytest.raises(ValidationError):
-        GraphAgent(id="a", name="A", tools=(_tool("t1"), _tool("t2")))
+        GraphAgent(
+            id="a",
+            name="A",
+            tools=(
+                AgentToolLink(id="t1", node_id="reader", name="read_text"),
+                AgentToolLink(id="t1", node_id="reader", name="other"),
+            ),
+        )
     with pytest.raises(ValidationError):
         GraphAgent(
             id="a",
             name="A",
-            tools=(_tool("same"),),
+            tools=(
+                AgentToolLink(id="t1", node_id="reader", name="read_text"),
+                AgentToolLink(id="t2", node_id="reader", name="read_text"),
+            ),
+        )
+    with pytest.raises(ValidationError):
+        GraphAgent(
+            id="a",
+            name="A",
+            tools=(AgentToolLink(id="same", node_id="reader", name="read_text"),),
             context=(AgentContextLink(id="same", kind="card", card_id="x"),),
         )
 
 
 def test_a_document_refuses_a_link_to_a_node_it_does_not_hold():
-    tooled = GraphAgent(id="a", name="A", tools=(_tool(),))
+    tooled = GraphAgent(
+        id="a",
+        name="A",
+        tools=(AgentToolLink(id="t1", node_id="reader", name="read_text"),),
+    )
     with pytest.raises(ValidationError):
         GraphDocument(agents=(tooled,), nodes=(make_node("other"),))
     GraphDocument(agents=(tooled,), nodes=(make_node("reader"),))
@@ -217,7 +225,10 @@ def test_removing_a_node_removes_the_links_to_it_and_no_others():
     agent = GraphAgent(
         id="a",
         name="A",
-        tools=(_tool("t1", "reader"), _tool("t2", "writer", name="write_text")),
+        tools=(
+            AgentToolLink(id="t1", node_id="reader", name="read_text"),
+            AgentToolLink(id="t2", node_id="writer", name="write_text"),
+        ),
         context=(
             AgentContextLink(
                 id="c1", kind="node_output", node_id="reader", port="text"
@@ -257,7 +268,15 @@ def test_links_survive_a_json_round_trip():
     agent = GraphAgent(
         id="a",
         name="A",
-        tools=(_tool(filled_ports=("query",), returned_ports=("text",)),),
+        tools=(
+            AgentToolLink(
+                id="t1",
+                node_id="reader",
+                name="read_text",
+                filled_ports=("query",),
+                returned_ports=("text",),
+            ),
+        ),
     )
     document = GraphDocument(agents=(agent,), nodes=(make_node("reader"),))
 

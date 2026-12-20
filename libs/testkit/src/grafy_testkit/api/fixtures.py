@@ -17,7 +17,7 @@ from pydantic import SecretStr
 
 from grafy_testkit.api.app import client_with_overrides
 from grafy_testkit.api.runs import RoomHarness, room_harness
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.system_plugins import (
     build_selected_system_plugin_deployment,
 )
@@ -50,7 +50,7 @@ def builtin_client(tmp_path: Path) -> Iterator[TestClient]:
 @pytest.fixture
 def builtin_sdk(builtin_client: TestClient) -> TestSDK:
     """A typed browser actor on the builtin workbench, scoped to this test."""
-    return sdk(builtin_client)
+    return TestSDK(builtin_client)
 
 
 @pytest.fixture

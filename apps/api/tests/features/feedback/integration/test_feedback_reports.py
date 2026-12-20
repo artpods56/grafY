@@ -43,16 +43,13 @@ ELEMENT = {
 }
 
 
-def _report(**overrides: object) -> str:
-    body: dict[str, object] = {
-        "kind": "bug",
-        "message": "The run button does nothing",
-        "page_path": "/workspaces/demo/projects/1",
-        "element": ELEMENT,
-        "client": CLIENT,
-    }
-    body.update(overrides)
-    return json.dumps(body)
+BUG_REPORT: dict[str, object] = {
+    "kind": "bug",
+    "message": "The run button does nothing",
+    "page_path": "/workspaces/demo/projects/1",
+    "element": ELEMENT,
+    "client": CLIENT,
+}
 
 
 def _csrf_headers(issued: IssuedSession) -> dict[str, str]:
@@ -88,7 +85,11 @@ async def test_a_member_sends_feedback_and_an_operator_triages_it(
         with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(member_session)
             sent = api.feedback.submit_feedback(
-                data={"report": _report(workspace_id=str(workspace.id))},
+                data={
+                    "report": json.dumps(
+                        {**BUG_REPORT, "workspace_id": str(workspace.id)}
+                    )
+                },
                 files={"screenshot": ("shot.png", PNG, "image/png")},
                 headers=_csrf_headers(member_session),
             )
@@ -205,13 +206,13 @@ async def test_feedback_refuses_bad_screenshots_strangers_workspaces_and_floods(
             mismatched = api.raw.post(
                 "/v1/feedback",
                 headers=headers,
-                data={"report": _report()},
+                data={"report": json.dumps(BUG_REPORT)},
                 files={"screenshot": ("shot.png", JPEG, "image/png")},
             )
             unsupported = api.raw.post(
                 "/v1/feedback",
                 headers=headers,
-                data={"report": _report()},
+                data={"report": json.dumps(BUG_REPORT)},
                 files={"screenshot": ("shot.gif", b"GIF89a", "image/gif")},
             )
 
@@ -222,16 +223,22 @@ async def test_feedback_refuses_bad_screenshots_strangers_workspaces_and_floods(
             oversized = api.raw.post(
                 "/v1/feedback",
                 headers=headers,
-                data={"report": _report()},
+                data={"report": json.dumps(BUG_REPORT)},
                 files={"screenshot": ("shot.png", too_large, "image/png")},
             )
             foreign = api.raw.post(
                 "/v1/feedback",
                 headers=headers,
-                data={"report": _report(workspace_id=str(elsewhere.id))},
+                data={
+                    "report": json.dumps(
+                        {**BUG_REPORT, "workspace_id": str(elsewhere.id)}
+                    )
+                },
             )
             blank = api.raw.post(
-                "/v1/feedback", headers=headers, data={"report": _report(message="   ")}
+                "/v1/feedback",
+                headers=headers,
+                data={"report": json.dumps({**BUG_REPORT, "message": "   "})},
             )
             malformed = api.raw.post(
                 "/v1/feedback", headers=headers, data={"report": "not json"}
@@ -244,12 +251,12 @@ async def test_feedback_refuses_bad_screenshots_strangers_workspaces_and_floods(
 
             for _ in range(20):
                 submitted = api.feedback.submit_feedback(
-                    data={"report": _report()}, headers=headers
+                    data={"report": json.dumps(BUG_REPORT)}, headers=headers
                 )
                 assert submitted.status_code == 201
 
             throttled = api.raw.post(
-                "/v1/feedback", headers=headers, data={"report": _report()}
+                "/v1/feedback", headers=headers, data={"report": json.dumps(BUG_REPORT)}
             )
 
             assert throttled.status_code == 429
@@ -270,7 +277,9 @@ async def test_operator_routes_refuse_everyone_else_and_page_newest_first(
 
         with sdk_with_overrides(settings=app_settings) as api:
             anonymous_listing = api.raw.get("/v1/admin/feedback")
-            anonymous_submit = api.raw.post("/v1/feedback", data={"report": _report()})
+            anonymous_submit = api.raw.post(
+                "/v1/feedback", data={"report": json.dumps(BUG_REPORT)}
+            )
 
             assert anonymous_listing.status_code == 401
             assert anonymous_submit.status_code in {401, 403}
@@ -279,7 +288,11 @@ async def test_operator_routes_refuse_everyone_else_and_page_newest_first(
             headers = _csrf_headers(member_session)
             sent = [
                 api.feedback.submit_feedback(
-                    data={"report": _report(message=f"report {index}")},
+                    data={
+                        "report": json.dumps(
+                            {**BUG_REPORT, "message": f"report {index}"}
+                        )
+                    },
                     headers=headers,
                 ).data.id
                 for index in range(3)
@@ -338,7 +351,7 @@ async def test_the_issue_tracker_route_is_operator_only_and_409_when_unconfigure
         with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(member_session)
             sent = api.feedback.submit_feedback(
-                data={"report": _report()},
+                data={"report": json.dumps(BUG_REPORT)},
                 files={"screenshot": ("shot.png", PNG, "image/png")},
                 headers=_csrf_headers(member_session),
             )
@@ -404,7 +417,7 @@ async def test_a_configured_tracker_files_the_issue_and_the_route_links_the_repo
         with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(member_session)
             sent = api.feedback.submit_feedback(
-                data={"report": _report()},
+                data={"report": json.dumps(BUG_REPORT)},
                 files={"screenshot": ("shot.png", PNG, "image/png")},
                 headers=_csrf_headers(member_session),
             )

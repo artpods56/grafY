@@ -40,10 +40,6 @@ OWNER_ID = UUID(int=11)
 FRAME_WAIT_SECONDS = 5.0
 
 
-def _presentation(actor_id: UUID = OWNER_ID) -> ActorPresentation:
-    return ActorPresentation(actor_id=actor_id, display_name="Owner", color="indigo")
-
-
 def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSession:
     websocket = AsyncMock()
     websocket.application_state = WebSocketState.CONNECTED
@@ -54,7 +50,9 @@ def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSessi
         actor_user_id=actor_id,
         credential_reference=f"session:{uuid4()}",
         authorization_version=1,
-        actor_presentation=_presentation(actor_id),
+        actor_presentation=ActorPresentation(
+            actor_id=actor_id, display_name="Owner", color="indigo"
+        ),
         websocket=websocket,
     )
 
@@ -85,7 +83,7 @@ async def _act(
     return await hub.apply_agent_activity(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        actor=_presentation(user_id),
+        actor=ActorPresentation(actor_id=user_id, display_name="Owner", color="indigo"),
         user_id=user_id,
         credential_reference=token,
         activity=activity
@@ -94,16 +92,6 @@ async def _act(
             node_ids=("first",),
             activity=PresenceActivityKind.EDITING_NODE,
         ),
-    )
-
-
-def _edge(edge_id: str, source: str, target: str) -> GraphEdge:
-    return GraphEdge(
-        id=edge_id,
-        from_node=source,
-        from_port="value",
-        to_node=target,
-        to_port="items",
     )
 
 
@@ -135,7 +123,16 @@ def test_a_wire_focuses_both_ends_and_names_the_edge() -> None:
     activity = agent_activity_of(
         [
             InGraphCommand(
-                graph_id="flow", command=AddEdgeCommand(edge=_edge("e1", "a", "b"))
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
             )
         ]
     )
@@ -172,7 +169,16 @@ def test_a_wire_the_batch_removed_is_not_left_selected() -> None:
     activity = agent_activity_of(
         [
             InGraphCommand(
-                graph_id="flow", command=AddEdgeCommand(edge=_edge("e1", "a", "b"))
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
             ),
             InGraphCommand(
                 graph_id="flow", command=RemoveEdgesCommand(edge_ids=("e1",))
@@ -188,10 +194,28 @@ def test_removing_a_node_takes_its_wires_and_the_connecting_activity_with_it() -
     activity = agent_activity_of(
         [
             InGraphCommand(
-                graph_id="flow", command=AddEdgeCommand(edge=_edge("e1", "a", "b"))
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
             ),
             InGraphCommand(
-                graph_id="flow", command=AddEdgeCommand(edge=_edge("e2", "b", "c"))
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e2",
+                        from_node="b",
+                        from_port="value",
+                        to_node="c",
+                        to_port="items",
+                    )
+                ),
             ),
             InGraphCommand(
                 graph_id="flow", command=RemoveNodesCommand(node_ids=("a",))
@@ -205,7 +229,16 @@ def test_removing_a_node_takes_its_wires_and_the_connecting_activity_with_it() -
     activity = agent_activity_of(
         [
             InGraphCommand(
-                graph_id="flow", command=AddEdgeCommand(edge=_edge("e1", "a", "b"))
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
             ),
             InGraphCommand(
                 graph_id="flow", command=RemoveNodesCommand(node_ids=("a", "b"))

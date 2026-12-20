@@ -100,12 +100,6 @@ def test_an_instance_save_needs_a_bounded_name_and_a_fingerprint(
     assert bad_fingerprint.status_code == 422
 
 
-def _library_ids(api: TestSDK) -> set[str]:
-    response = api.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
-    assert response.status_code == 200, response.text
-    return {str(item.artifact.artifact_id) for item in response.data.items}
-
-
 def _project_showing_artifact(
     api: TestSDK,
     *,
@@ -171,7 +165,13 @@ def _project_showing_artifact(
 def test_deleting_a_library_artifact_removes_it(builtin_sdk: TestSDK) -> None:
     artifact_id = save_csv_to_library(builtin_sdk)
 
-    saved_ids = _library_ids(builtin_sdk)
+    saved_ids_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert saved_ids_response.status_code == 200, saved_ids_response.text
+    saved_ids = {
+        str(item.artifact.artifact_id) for item in saved_ids_response.data.items
+    }
 
     assert str(artifact_id) in saved_ids
 
@@ -183,7 +183,13 @@ def test_deleting_a_library_artifact_removes_it(builtin_sdk: TestSDK) -> None:
     assert response.status_code == 204, response.text
     assert response.content == b""
 
-    remaining_ids = _library_ids(builtin_sdk)
+    remaining_ids_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert remaining_ids_response.status_code == 200, remaining_ids_response.text
+    remaining_ids = {
+        str(item.artifact.artifact_id) for item in remaining_ids_response.data.items
+    }
 
     assert str(artifact_id) not in remaining_ids
     # The artifact row is gone, not merely unfiled.
@@ -249,7 +255,13 @@ def test_deleting_an_artifact_a_project_shows_is_refused(
     assert body["code"] == "library.artifact_in_use"
     assert "Salinity study" in body["detail"]
     # The refusal is the whole response: the artifact stays where it was.
-    saved_ids = _library_ids(builtin_sdk)
+    saved_ids_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert saved_ids_response.status_code == 200, saved_ids_response.text
+    saved_ids = {
+        str(item.artifact.artifact_id) for item in saved_ids_response.data.items
+    }
 
     assert str(artifact_id) in saved_ids
 
@@ -301,7 +313,13 @@ def test_deleting_an_artifact_after_its_project_is_gone_succeeds(
 
     assert deleted.status_code == 204, deleted.text
 
-    remaining_ids = _library_ids(builtin_sdk)
+    remaining_ids_response = builtin_sdk.library.list_library_artifacts(
+        workspace_id=WORKSPACE_ID
+    )
+    assert remaining_ids_response.status_code == 200, remaining_ids_response.text
+    remaining_ids = {
+        str(item.artifact.artifact_id) for item in remaining_ids_response.data.items
+    }
 
     assert str(artifact_id) not in remaining_ids
 
@@ -323,6 +341,10 @@ def test_deleting_a_library_artifact_needs_graph_edit_right(
     assert refused.status_code == 403
     assert error_body(refused).code == "identity.capability_denied"
 
-    visible_ids = _library_ids(api)
+    visible_ids_response = api.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
+    assert visible_ids_response.status_code == 200, visible_ids_response.text
+    visible_ids = {
+        str(item.artifact.artifact_id) for item in visible_ids_response.data.items
+    }
 
     assert str(artifact_id) in visible_ids

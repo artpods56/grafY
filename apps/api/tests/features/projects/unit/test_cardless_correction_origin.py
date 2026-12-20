@@ -16,7 +16,7 @@ import logging
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from grafy_api.bootstrap.resources import get_resources
@@ -65,27 +65,6 @@ def api(tmp_path: Path) -> Iterator[TestSDK]:
         yield test_api
 
 
-def _create_text(
-    api: TestSDK, value: str, *, derived_from: UUID | None = None
-) -> ArtifactRef:
-    response = api.artifacts.create_artifact(
-        workspace_id=WORKSPACE_ID,
-        body=wire.CreateArtifactRequest.model_validate(
-            {
-                "artifact_type": TEXT.id,
-                "schema_version": TEXT.schema_version,
-                "payload": {"value": value},
-                "derived_from_artifact_id": derived_from,
-                "title": "Letter · page 1 (corrected)",
-            }
-        ),
-    )
-    assert response.status_code == 201, response.text
-    body = response.data
-    assert body.derived_from_artifact_id == derived_from
-    return ArtifactRef.from_key(artifact_id=body.artifact_id, key=TEXT)
-
-
 def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     api: TestSDK, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -96,8 +75,38 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     head = api.projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=project.id
     ).data
-    reading = _create_text(api, "Machine readng")
-    corrected = _create_text(api, "Machine reading", derived_from=reading.artifact_id)
+    reading_response = api.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TEXT.id,
+                "schema_version": TEXT.schema_version,
+                "payload": {"value": "Machine readng"},
+                "derived_from_artifact_id": None,
+                "title": "Letter · page 1 (corrected)",
+            }
+        ),
+    )
+    assert reading_response.status_code == 201, reading_response.text
+    reading_body = reading_response.data
+    assert reading_body.derived_from_artifact_id is None
+    reading = ArtifactRef.from_key(artifact_id=reading_body.artifact_id, key=TEXT)
+    corrected_response = api.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TEXT.id,
+                "schema_version": TEXT.schema_version,
+                "payload": {"value": "Machine reading"},
+                "derived_from_artifact_id": reading.artifact_id,
+                "title": "Letter · page 1 (corrected)",
+            }
+        ),
+    )
+    assert corrected_response.status_code == 201, corrected_response.text
+    corrected_body = corrected_response.data
+    assert corrected_body.derived_from_artifact_id == reading.artifact_id
+    corrected = ArtifactRef.from_key(artifact_id=corrected_body.artifact_id, key=TEXT)
     origin = GraphOrigin(
         id="corrections-corrected",
         to_node="corrected-pages",

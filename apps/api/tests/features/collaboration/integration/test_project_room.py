@@ -657,7 +657,14 @@ def test_a_role_change_closes_the_room_with_permissions_changed(
     with project_room.open_room(project_id) as editor_room:
         editor_room.expect("room.ready")
         project_room.as_user(project_room.cast.owner.id)
-        _change_role(project_room, project_room.cast.editor.id, WorkspaceRole.VIEWER)
+        change_role_response = project_room.api.workspaces.change_member_role(
+            workspace_id=project_room.workspace_id,
+            user_id=project_room.cast.editor.id,
+            body=wire.WorkspaceMemberRoleRequest.model_validate(
+                {"role": WorkspaceRole.VIEWER.value}
+            ),
+        )
+        assert change_role_response.status_code == 200, change_role_response.text
 
         with pytest.raises(WebSocketDisconnect) as closed:
             editor_room.next()
@@ -694,7 +701,14 @@ def test_a_heartbeat_revalidates_membership_when_invalidation_was_lost(
 
         assert frame["type"] == "room.ready"
         harness.as_user(harness.cast.owner.id)
-        _change_role(harness, harness.cast.editor.id, WorkspaceRole.VIEWER)
+        change_role_response = harness.api.workspaces.change_member_role(
+            workspace_id=harness.workspace_id,
+            user_id=harness.cast.editor.id,
+            body=wire.WorkspaceMemberRoleRequest.model_validate(
+                {"role": WorkspaceRole.VIEWER.value}
+            ),
+        )
+        assert change_role_response.status_code == 200, change_role_response.text
 
         message = session.receive()
         while message["type"] == "websocket.send":
@@ -1670,16 +1684,6 @@ def _instances(
     )
     assert response.status_code == 200, response.text
     return {item.key.node_id: item for item in response.data.instances}
-
-
-def _change_role(harness: RoomHarness, user_id: UUID, role: WorkspaceRole):
-    response = harness.api.workspaces.change_member_role(
-        workspace_id=harness.workspace_id,
-        user_id=user_id,
-        body=wire.WorkspaceMemberRoleRequest.model_validate({"role": role.value}),
-    )
-    assert response.status_code == 200, response.text
-    return response
 
 
 def _next_command_frame(room: Room, *, named: str, limit: int = 20) -> dict[str, Any]:

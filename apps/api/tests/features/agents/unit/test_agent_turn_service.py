@@ -39,10 +39,13 @@ from grafy_core.domain.agent_conversations import (
 )
 from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.errors import CapabilityDeniedError, NotFoundError
+from grafy_core.domain.graph_documents import CustomAgentModel, GraphAgent
 from grafy_core.domain.identity import WorkspaceRole
 from grafy_core.ports.agent_turns import AgentTurnBusyError
 
 from apps.api.tests.features.agents.unit.turn_support import (
+    AGENT_ID,
+    CUSTOM_ENDPOINT,
     DEFAULT_INTERVAL,
     DIAL_KEY,
     INSTRUCTIONS,
@@ -54,8 +57,6 @@ from apps.api.tests.features.agents.unit.turn_support import (
     ScriptedResolver,
     TurnHarness,
     access,
-    agent,
-    custom_agent_model,
     other_workspace_access,
     stored_outcome,
     stored_text,
@@ -285,9 +286,11 @@ async def test_the_snapshot_a_turn_runs_on_is_the_one_it_was_accepted_with() -> 
     await moving.parked.wait()
     # The canvas moves while the turn is in flight: renamed, re-instructed, re-pointed.
     await harness.edit_canvas(
-        agent(
+        GraphAgent(
+            id=AGENT_ID,
+            name=AGENT_ID.title(),
             instructions="Be exhaustive and cite every folio.",
-            model=custom_agent_model(),
+            model=CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini"),
         )
     )
     moving.release()

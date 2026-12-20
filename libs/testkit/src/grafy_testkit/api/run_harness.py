@@ -28,7 +28,6 @@ import pytest
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.service import RunService
-from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -37,7 +36,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.nodes.config_ui import field_ui
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -67,8 +66,9 @@ from grafy_core.kernel.results import (
 )
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.kernel.state import InstanceState
-from grafy_core.nodes.ports import InputContract, InputPortSpec
 from grafy_core.nodes import Node
+from grafy_core.nodes.config_ui import field_ui
+from grafy_core.nodes.ports import InputContract, InputPortSpec
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeHttpEgressContract,
@@ -223,10 +223,6 @@ def graph(
         ),
         refresh_generations=dict(refresh or {}),
     )
-
-
-def document(*graphs: GraphDefinition) -> ProjectDocument:
-    return ProjectDocument(graphs=graphs)
 
 
 def main_graph(*, value: int = 1, with_sink: bool = True) -> GraphDefinition:
@@ -1308,7 +1304,6 @@ __all__ = [
     "live_node",
     "caller_graph",
     "child_graph",
-    "document",
     "edge",
     "facts_factory",
     "graph",

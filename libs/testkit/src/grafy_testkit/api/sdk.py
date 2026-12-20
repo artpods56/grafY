@@ -80,7 +80,3 @@ class TestSDK(Calls):
     def authenticate(self, issued: IssuedSession) -> None:
         self.raw.cookies.set(SESSION_COOKIE, issued.cookie_value)
         self.raw.cookies.set(CSRF_COOKIE, issued.csrf_value)
-
-
-def sdk(client: TestClient) -> TestSDK:
-    return TestSDK(client)

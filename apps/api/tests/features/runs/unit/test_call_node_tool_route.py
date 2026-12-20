@@ -35,6 +35,7 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     ARTIFACT_ID,
     LIVE_OPERATOR,
@@ -44,7 +45,6 @@ from grafy_testkit.api.run_harness import (
     RunServiceHarness,
     caller_graph,
     child_graph,
-    document,
     graph,
     harness,
     live_node,
@@ -161,7 +161,7 @@ async def setup(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=document(graph("main", [live_node("detect")])),
+        project=ProjectDocument(graphs=(graph("main", [live_node("detect")]),)),
         registers=(LIVE_OPERATOR,),
     )
     async for item in _client_for(service):
@@ -175,21 +175,15 @@ async def calls(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=document(caller_graph("call-a"), child_graph()),
+        project=ProjectDocument(
+            graphs=(
+                caller_graph("call-a"),
+                child_graph(),
+            )
+        ),
     )
     async for item in _client_for(service):
         yield item
-
-
-def _key(
-    node_id: str, *, graph_id: str = "main", call_path: tuple[str, ...] = ()
-) -> InstanceKey:
-    return InstanceKey(
-        project_id=str(PROJECT_ID),
-        graph_id=graph_id,
-        call_path=call_path,
-        node_id=node_id,
-    )
 
 
 def _detail(response: httpx.Response) -> dict[str, object]:
@@ -208,7 +202,9 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
     await service.running("detect")
     service.release("detect")
     await service.finished(run.id)
-    key = _key("detect")
+    key = InstanceKey(
+        project_id=str(PROJECT_ID), graph_id="main", call_path=(), node_id="detect"
+    )
     pointer = await service.store.get_pointer(key)
     assert pointer is not None
     saved = service.documents.document.graphs[0].document.nodes[0].config_dict()
@@ -489,7 +485,12 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     service.release("out")
     await service.complete("seen-by-call-a", run_id=run.id)
     keys = [
-        _key(node_id, graph_id="child", call_path=("call-a",))
+        InstanceKey(
+            project_id=str(PROJECT_ID),
+            graph_id="child",
+            call_path=("call-a",),
+            node_id=node_id,
+        )
         for node_id in ("in", "f", "out")
     ]
     pointers = [await service.store.get_pointer(key) for key in keys]

@@ -31,14 +31,6 @@ _INSTANCES_PER_PROJECT = 128
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
-def _key(project_id: UUID, node_id: str) -> InstanceKeyEntry:
-    return InstanceKeyEntry(
-        project_id=project_id,
-        graph_id="graph",
-        node_id=node_id,
-    )
-
-
 def _progress(
     project_id: UUID,
     node_id: str,
@@ -49,7 +41,9 @@ def _progress(
     message: str = "Scanning",
 ) -> NodeProgressMessage:
     return NodeProgressMessage(
-        instance=_key(project_id, node_id),
+        instance=InstanceKeyEntry(
+            project_id=project_id, graph_id="graph", node_id=node_id
+        ),
         fingerprint=fingerprint,
         computation_id=computation_id,
         sequence=sequence,
@@ -273,7 +267,9 @@ async def test_a_mapped_step_keeps_its_items_count_past_the_inner_frames() -> No
             workspace_id,
             project_id,
             NodeProgressMessage(
-                instance=_key(project_id, "ocr"),
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -318,7 +314,9 @@ async def test_an_items_unit_inside_an_item_is_an_inner_frame() -> None:
             workspace_id,
             project_id,
             NodeProgressMessage(
-                instance=_key(project_id, "ocr"),
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -418,7 +416,11 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
         project_id=project_id,
         message=InstancesChangedMessage(
             changed=(),
-            removed=(_key(project_id, "gone"),),
+            removed=(
+                InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="gone"
+                ),
+            ),
             head_sequence=4,
         ),
     )

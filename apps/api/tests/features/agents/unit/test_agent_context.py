@@ -21,11 +21,9 @@ from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 from grafy_testkit.kernel.builders import make_node
 
 from apps.api.tests.features.agents.unit.turn_support import (
+    RESEARCH_AGENT,
     ScriptedModel,
     TurnHarness,
-)
-from apps.api.tests.features.agents.unit.turn_support import (
-    agent as agent_with,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
@@ -74,7 +72,7 @@ async def test_a_turn_tells_the_model_its_context_and_reads_it_for_that_turn() -
     model = ScriptedModel(chunks=["Understood."])
     harness = TurnHarness(
         model,
-        agents=[agent_with().model_copy(update={"context": (link,)})],
+        agents=[RESEARCH_AGENT.model_copy(update={"context": (link,)})],
         context_reader=reader,
     )
 

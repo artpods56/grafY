@@ -30,7 +30,7 @@ from grafy_testkit.api.app import (
     seed_editor_and_second_workspace,
     seed_shared_workspace,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID, browser_actor_override
 from pydantic import SecretStr
 
@@ -100,7 +100,7 @@ async def catalog(tmp_path: Path) -> AsyncIterator[Catalog]:
             },
         )
         with TestClient(app) as client:
-            yield Catalog(app, sdk(client), seen, uow_factory)
+            yield Catalog(app, TestSDK(client), seen, uow_factory)
 
 
 async def test_saving_a_credential_normalizes_and_persists_model_choices(

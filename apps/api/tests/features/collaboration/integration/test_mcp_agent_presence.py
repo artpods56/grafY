@@ -8,6 +8,7 @@ clears itself with nobody acting.
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -55,7 +56,16 @@ def _leave_of(room: Room, participant_id: str) -> None:
 def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
     harness: RoomHarness,
 ) -> None:
-    issued = harness.issue_token(EDIT_SCOPES, label="presence-test")
+    issued_response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="presence-test",
+            scopes=list(EDIT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert issued_response.status_code == 201, issued_response.text
+    issued = issued_response.data
     token = issued.token
     with harness.open_room(harness.project_id) as owner_room:
         ready = owner_room.expect("room.ready")
@@ -96,7 +106,16 @@ def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
 def test_the_agent_clears_its_focus_and_leaves_on_its_own(
     harness: RoomHarness,
 ) -> None:
-    token = harness.issue_token(EDIT_SCOPES, label="presence-test").token
+    token_response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="presence-test",
+            scopes=list(EDIT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert token_response.status_code == 201, token_response.text
+    token = token_response.data.token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
 
@@ -131,7 +150,16 @@ def test_the_agent_clears_its_focus_and_leaves_on_its_own(
 def test_a_late_joiner_sees_the_live_agent_and_not_an_expired_one(
     harness: RoomHarness,
 ) -> None:
-    token = harness.issue_token(EDIT_SCOPES, label="presence-test").token
+    token_response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="presence-test",
+            scopes=list(EDIT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert token_response.status_code == 201, token_response.text
+    token = token_response.data.token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
 
@@ -165,7 +193,16 @@ def test_a_late_joiner_sees_the_live_agent_and_not_an_expired_one(
 
 
 def test_a_token_without_edit_scope_shows_nobody(harness: RoomHarness) -> None:
-    reader = harness.issue_token(["view_project"], label="presence-test").token
+    reader_response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="presence-test",
+            scopes=["view_project"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert reader_response.status_code == 201, reader_response.text
+    reader = reader_response.data.token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
         refused = call_mcp_tool(
@@ -232,7 +269,16 @@ def test_a_browser_command_by_the_same_owner_is_not_an_agent(
 def test_an_agent_is_scoped_to_its_project_and_workspace(
     harness: RoomHarness,
 ) -> None:
-    token = harness.issue_token(EDIT_SCOPES, label="presence-test").token
+    token_response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="presence-test",
+            scopes=list(EDIT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert token_response.status_code == 201, token_response.text
+    token = token_response.data.token
     foreign = harness.projects["elsewhere"]
     with harness.open_room(
         foreign, workspace_id=harness.foreign_workspace_id
@@ -278,7 +324,16 @@ def test_an_agent_is_scoped_to_its_project_and_workspace(
 
 
 def test_revoking_the_token_removes_its_agent_at_once(harness: RoomHarness) -> None:
-    issued = harness.issue_token(EDIT_SCOPES, label="presence-test")
+    issued_response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="presence-test",
+            scopes=list(EDIT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert issued_response.status_code == 201, issued_response.text
+    issued = issued_response.data
     token = issued.token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")

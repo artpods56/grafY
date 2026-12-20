@@ -15,7 +15,7 @@ from uuid import uuid4
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
 from grafy_client import wire
 from grafy_testkit.api.mcp import EDITOR_SCOPES, READER_SCOPES, stage_for
-from grafy_testkit.api.sdk import sdk
+from grafy_testkit.api.sdk import TestSDK
 from PIL import Image
 
 
@@ -60,7 +60,7 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
     with stage_for(tmp_path, "author-artifacts.sqlite3") as stage:
         token = stage.editor_token
         headers = {"Authorization": f"Bearer {token}"}
-        api = sdk(stage.client)
+        api = TestSDK(stage.client)
         url = f"/v1/workspaces/{stage.workspace.id}/artifacts"
         with BytesIO() as image, Image.new("L", (4, 4)) as tiff:
             tiff.save(image, "TIFF")
@@ -466,7 +466,7 @@ def test_an_agent_uploads_a_small_file_into_the_library(tmp_path: Path) -> None:
 def test_a_token_lists_only_its_own_workspace(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-workspaces.sqlite3") as stage:
         stage.client.cookies.clear()
-        api = sdk(stage.client)
+        api = TestSDK(stage.client)
         listed = api.workspaces.list_workspaces(
             headers={"Authorization": f"Bearer {stage.reader_token}"},
         )

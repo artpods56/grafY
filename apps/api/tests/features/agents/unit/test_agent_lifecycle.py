@@ -13,12 +13,12 @@ from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import AgentContextLink, GraphAgent
 
 from apps.api.tests.features.agents.unit.turn_support import (
+    RESEARCH_AGENT,
     ScriptedModel,
     ScriptedResolver,
     TurnHarness,
     TurnUnitOfWork,
     access,
-    agent,
     other_workspace_access,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
@@ -145,7 +145,7 @@ async def test_forced_stop_reaps_notifications_created_by_the_last_outcome() -> 
     link = AgentContextLink(id="c1", kind="card", card_id="artifact-viewer-card-1")
     harness = TurnHarness(
         ScriptedModel(chunks=["unused"]),
-        agents=[agent().model_copy(update={"context": (link,)})],
+        agents=[RESEARCH_AGENT.model_copy(update={"context": (link,)})],
         context_reader=PausedContext(),
     )
     await harness.send()

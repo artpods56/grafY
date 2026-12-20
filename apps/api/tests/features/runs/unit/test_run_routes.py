@@ -35,11 +35,11 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.domain.runs import RunStatus
+from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     WORKSPACE_ID,
     RunServiceHarness,
-    document,
     harness,
     main_graph,
     run_row,
@@ -152,7 +152,9 @@ type RouteSetup = tuple[GrafyClient, RunServiceHarness, People]
 async def setup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[RouteSetup]:
-    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    service = harness(
+        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
+    )
     people = _people()
     app = FastAPI()
     app.include_router(router, prefix="/v1")
