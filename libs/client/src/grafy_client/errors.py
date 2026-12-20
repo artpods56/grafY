@@ -1,3 +1,9 @@
+from uuid import UUID
+
+import httpx
+from pydantic import BaseModel, JsonValue
+
+
 class GrafyClientError(RuntimeError):
     def __init__(
         self,
@@ -56,3 +62,18 @@ class TransportError(GrafyClientError):
 
 class InvalidResponseError(GrafyClientError):
     pass
+
+
+class ErrorBody(BaseModel):
+    """The common failure envelope. Legacy HTTPException responses only carry detail."""
+
+    detail: JsonValue
+    code: str | None = None
+    error_id: UUID | None = None
+
+
+def error_body(response: httpx.Response) -> ErrorBody:
+    """Parse a raw 4xx or 5xx without changing how the response can be inspected."""
+    if not response.is_error:
+        raise ValueError("Expected an HTTP error response")
+    return ErrorBody.model_validate_json(response.content)

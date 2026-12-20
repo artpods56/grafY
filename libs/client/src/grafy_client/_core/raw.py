@@ -1,6 +1,6 @@
 """Explicit, unchecked access to the same API origin and credentials."""
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterable, Mapping
 from typing import TypedDict, Unpack
 
 import httpx
@@ -10,9 +10,11 @@ from grafy_client.errors import GrafyClientError
 
 
 class Options(TypedDict, total=False):
-    headers: Mapping[str, str]
-    params: httpx.QueryParams | Mapping[str, str | int | list[str]]
-    content: bytes | str
+    headers: Mapping[str, str] | None
+    params: (
+        httpx.QueryParams | Mapping[str, str | int | float | None | list[str]] | None
+    )
+    content: bytes | str | AsyncIterable[bytes]
     json: object
     files: Mapping[str, tuple[str, bytes, str]]
     data: Mapping[str, str]

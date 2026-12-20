@@ -5,25 +5,23 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from grafy_persistence.database import create_database
-from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
-
-from grafy_shared.config import AppConfig
-
 from grafy_api.bootstrap.workbench import (
     build_workbench_components,
 )
 from grafy_api.shared.settings import Settings
+from grafy_persistence.database import create_database
+from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_shared.config import AppConfig
+from pydantic import SecretStr
 
-from grafy_testkit.identity import create_schema
+from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.api.system_plugins import (
     build_selected_system_plugin_deployment,
 )
 from grafy_testkit.api.workbench import workbench_dependency_overrides
-from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.identity import create_schema
 
 
 @pytest.fixture
@@ -46,3 +44,9 @@ def builtin_client(tmp_path: Path) -> Iterator[TestClient]:
         overrides=workbench_dependency_overrides(components),
     ) as client:
         yield client
+
+
+@pytest.fixture
+def builtin_sdk(builtin_client: TestClient) -> TestSDK:
+    """A typed browser actor on the builtin workbench, scoped to this test."""
+    return sdk(builtin_client)

@@ -1,0 +1,106 @@
+"""One SDK transport covers anonymous, session and PAT actors in tests."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+from grafy_api.features.auth.contracts import IssuedSession
+from grafy_client.errors import AuthenticationError, error_body
+from grafy_core.domain.identity import AuthSession
+from grafy_testkit.api.sdk import asgi_client, sdk
+from pydantic import SecretStr
+
+
+@pytest.fixture
+def session() -> IssuedSession:
+    return IssuedSession(
+        session=AuthSession(
+            user_id=UUID(int=1),
+            secret_digest=b"a",
+            csrf_digest=b"b",
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        ),
+        cookie_value="member",
+        csrf_value="session-csrf",
+    )
+
+
+def test_blocking_calls_use_browser_cookies_and_share_the_lifespan(
+    session: IssuedSession,
+) -> None:
+    app = FastAPI()
+
+    @app.get("/v1/workspaces")
+    async def workspaces(request: Request) -> list[dict[str, object]]:
+        assert request.cookies["grafy_session"] == "member"
+        return [
+            {
+                "id": str(UUID(int=2)),
+                "role": "viewer",
+                "kind": "shared",
+                "name": "Archive",
+                "slug": "archive",
+                "capabilities": [],
+            }
+        ]
+
+    app.add_api_route("/browser", workspaces)
+    with TestClient(app) as browser:
+        api = sdk(browser)
+        api.authenticate(session)
+        assert browser.get("/browser").status_code == 200
+        assert api.workspaces.list_workspaces().data[0].role == "viewer"
+        assert api.raw.get("/v1/workspaces").status_code == 200
+        api.raw.cookies.clear()
+        assert "grafy_session" not in browser.cookies
+
+
+async def test_isolated_actors_and_checked_and_raw_errors(
+    session: IssuedSession,
+) -> None:
+    app = FastAPI()
+
+    async def who(request: Request) -> dict[str, str | None]:
+        return {
+            "session": request.cookies.get("grafy_session"),
+            "csrf": request.headers.get("x-csrf-token"),
+            "pat": request.headers.get("authorization"),
+        }
+
+    app.add_api_route("/who", who)
+    async with (
+        asgi_client(app, session=session) as member,
+        asgi_client(app, token=SecretStr("example")) as agent,
+    ):
+        assert (await member.raw.get("/who")).json() == {
+            "session": "member",
+            "csrf": "session-csrf",
+            "pat": None,
+        }
+        assert (await agent.raw.get("/who")).json() == {
+            "session": None,
+            "csrf": None,
+            "pat": "Bearer example",
+        }
+    with pytest.raises(ValueError):
+        asgi_client(app, session=session, token=SecretStr("example"))
+
+    from fastapi.responses import JSONResponse
+
+    async def denied() -> JSONResponse:
+        return JSONResponse(
+            {"code": "identity.login_required", "detail": "Login needed"},
+            status_code=401,
+        )
+
+    app.add_api_route("/v1/workspaces", denied)
+    async with asgi_client(app) as anonymous:
+        with pytest.raises(AuthenticationError):
+            await anonymous.endpoints.workspaces.list_workspaces()
+        refusal = await anonymous.raw.get("/v1/workspaces")
+        assert error_body(refusal).code == "identity.login_required"
+        assert error_body(refusal).detail == "Login needed"
+        with pytest.raises(ValueError):
+            error_body(await anonymous.raw.get("/who"))

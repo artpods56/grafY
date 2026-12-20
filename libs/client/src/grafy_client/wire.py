@@ -1,0 +1,2863 @@
+# Generated from grafY OpenAPI. Regenerate with scripts/generate_sdk.py.
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, JsonValue
+
+
+def _non_null(value: object) -> object:
+    # Some optional properties have a server-side default but do not allow null.
+    if value is None:
+        raise ValueError("Omit this property to use the server default")
+    return value
+
+
+class ActiveAgentTurnResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: UUID | None
+    partial_offset: int
+    partial_text: str
+    turn: AgentTurnResponse
+
+
+class AddAgentCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent: GraphAgent
+    kind: Literal["add_agent"] = "add_agent"
+
+
+class AddCallNodeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    callee_graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["add_call_node"] = "add_call_node"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    position: GraphPoint
+
+
+class AddEdgeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    edge: GraphEdge
+    kind: Literal["add_edge"] = "add_edge"
+
+
+class AddGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: Annotated[GraphDocument | None, BeforeValidator(_non_null)] = None
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["add_graph"] = "add_graph"
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class AddNodeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["add_node"] = "add_node"
+    node: GraphNode
+
+
+class AddOriginCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["add_origin"] = "add_origin"
+    origin: GraphOrigin
+
+
+class AdminOperatorStatusResponse(BaseModel):
+    is_operator: bool
+
+
+class AdminUserResponse(BaseModel):
+    active: bool
+    display_name: str | None
+    email: str | None
+    id: UUID
+    updated_at: datetime
+
+
+class AgentContextLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    card_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["node_output", "card", "library_item"]
+    library_item_id: UUID | None = None
+    node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    port: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+
+
+class AgentConversationEventListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    events: list[AgentConversationEventResponse]
+    last_sequence: int
+    next_sequence: int
+
+
+class AgentConversationEventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    payload: Annotated[
+        UserMessagePayload
+        | AssistantMessagePayload
+        | AssistantThinkingPayload
+        | ToolCallPayload
+        | ToolResultPayload
+        | ConfirmationRequestedPayload
+        | TurnOutcomePayload,
+        Field(discriminator="kind"),
+    ]
+    sequence: int
+    turn_id: UUID
+
+
+class AgentConversationListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversations: list[AgentConversationResponse]
+
+
+class AgentConversationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: str
+    author_user_id: UUID
+    created_at: datetime
+    graph_id: str
+    id: UUID
+    last_sequence: int
+    project_id: UUID
+    source_conversation_id: UUID | None
+    source_sequence: int | None
+    title: str
+    updated_at: datetime
+    workspace_id: UUID
+
+
+type AgentConversationTurnOutcome = Literal[
+    "completed", "cancelled", "failed", "interrupted"
+]
+
+
+class AgentKeyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: str
+    configured: bool
+
+
+class AgentModelResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_url: str
+    key_configured: bool
+    model_name: str
+    source: str
+
+
+class AgentToolLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    description: Annotated[str, Field(max_length=2000)] = ""
+    filled_ports: list[Annotated[str, Field(min_length=1, max_length=128)]] = []
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    name: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,47}$")]
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    returned_ports: list[Annotated[str, Field(min_length=1, max_length=128)]] = []
+
+
+class AgentTurnResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    client_turn_id: str
+    conversation_id: UUID
+    created_at: datetime
+    finished_at: datetime | None
+    id: UUID
+    model_name: str
+    model_source: str
+    outcome_detail: str | None
+    requested_by_user_id: UUID
+    status: AgentTurnStatus
+    user_message_sequence: int
+
+
+type AgentTurnStatus = Literal[
+    "running", "completed", "cancelled", "failed", "interrupted"
+]
+
+
+class ApiUploadTargetResponse(BaseModel):
+    expires_at: datetime
+    headers: dict[str, str] = Field(default_factory=dict)
+    kind: Literal["api"] = "api"
+    method: str
+    upload_id: str
+    url: str
+
+
+class ArtifactBundleContractResponse(BaseModel):
+    format: Literal["inline-json", "table-bundle", "binary-file", "object-set"]
+    version: Annotated[int, Field(ge=1.0)]
+
+
+class ArtifactConversionKeyResponse(BaseModel):
+    id: str
+    version: int
+
+
+class ArtifactConversionSpecResponse(BaseModel):
+    key: ArtifactConversionKeyResponse
+    source_artifact_type: ArtifactTypeKeyResponse
+    target_artifact_type: ArtifactTypeKeyResponse
+    title: str
+
+
+class ArtifactExactMatchRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    values: Annotated[
+        dict[str, ArtifactInteractionScalar], Field(min_length=1, max_length=8)
+    ]
+
+
+class ArtifactExportFormatResponse(BaseModel):
+    content_type: str
+    filename: str
+    format: str
+
+
+type ArtifactInteractionScalar = str | int | float | bool | None
+
+type ArtifactOutputValue = ArtifactRef | ArtifactRefSequence
+
+type ArtifactPreviewKind = Literal[
+    "image",
+    "tiff",
+    "tiff-text",
+    "pdf",
+    "table",
+    "map",
+    "html-page",
+    "markdown",
+    "text",
+    "file",
+    "eval-result",
+    "eval-summary",
+    "eval-comparison",
+]
+
+
+class ArtifactRef(BaseModel):
+    artifact_id: UUID
+    artifact_type: str
+    content_hash: str | None = None
+    schema_version: int
+
+
+class ArtifactRefSequence(BaseModel):
+    artifact_type: str
+    index_key: str = "order_index"
+    item_refs: list[ArtifactRef]
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
+    ordered: bool = True
+    schema_version: int
+    sequence_id: Annotated[UUID | None, BeforeValidator(_non_null)] = None
+
+
+class ArtifactSummaryResponse(BaseModel):
+    artifact_id: UUID
+    artifact_type: str
+    byte_size: int | None = None
+    content_type: str
+    content_url: str | None = None
+    download_formats: list[ArtifactExportFormatResponse] = Field(default_factory=list)
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
+    schema_version: int
+    sha256: str | None = None
+    text: str | None = None
+
+
+class ArtifactTypeKey(BaseModel):
+    id: str
+    schema_version: int
+
+
+class ArtifactTypeKeyResponse(BaseModel):
+    id: str
+    schema_version: Annotated[int, Field(ge=1.0)]
+
+
+class ArtifactTypeSpecResponse(BaseModel):
+    authorable: Annotated[bool | None, BeforeValidator(_non_null)] = None
+    bundle: ArtifactBundleContractResponse
+    confirmation_rule: Annotated[
+        ConfirmationRuleResponse | None, BeforeValidator(_non_null)
+    ] = None
+    export_formats: list[ArtifactExportFormatResponse] = Field(default_factory=list)
+    extensions: list[str] = Field(default_factory=list)
+    field_projections: list[FieldProjectionResponse]
+    key: ArtifactTypeKeyResponse
+    materialized_json_type: Literal["string", "integer", "number", "boolean"] | None = (
+        None
+    )
+    payload_schema: dict[str, JsonValue]
+    preview_kind: ArtifactPreviewKind = "file"
+    title: str
+
+
+class ArtifactValueFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    column: Annotated[str, Field(min_length=1, max_length=255)]
+    op: Literal["eq", "ne", "contains", "lt", "lte", "gt", "gte", "in"]
+    value: (
+        FilterScalar | Annotated[list[FilterScalar], Field(min_length=1, max_length=64)]
+    )
+
+
+class AssignProjectFolderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    folder_id: UUID | None
+
+
+class AssistantMessagePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["assistant_message"] = "assistant_message"
+    text: Annotated[str, Field(min_length=1, max_length=1000000)]
+
+
+class AssistantThinkingPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["assistant_thinking"] = "assistant_thinking"
+    text: Annotated[str, Field(min_length=1, max_length=1000000)]
+
+
+class Body_submit_feedback_v1_feedback_post(BaseModel):
+    report: str
+    screenshot: str | None = None
+
+
+class CallGraphToolRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arguments: list[CallNodeToolArgument] = []
+
+
+class CallNodeToolArgument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    inline: InlineToolArgument | None = None
+    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    to_port: Annotated[str, Field(min_length=1, max_length=255)]
+    value: ArtifactRef | ArtifactRefSequence | None = None
+
+
+class CallNodeToolRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arguments: list[CallNodeToolArgument] = []
+    call_path: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
+    config_overrides: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class CallNodeToolResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fingerprint: str
+    output_fingerprints: dict[str, str] | None = None
+    outputs: dict[str, ArtifactOutputValue]
+
+
+class CancelAgentTurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    turn_id: UUID | None = None
+
+
+type CatalogArea = Literal[
+    "documents", "ai", "maps", "tables", "images", "quality", "graph"
+]
+
+
+class CatalogAreaResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slug: CatalogArea
+    title: str
+
+
+class CatalogPackResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    always_on: bool
+    description: str
+    includes_project_graphs: bool
+    operator_count: int
+    provider_count: int
+    slug: str
+    subscribed: bool
+    title: str
+
+
+class CatalogTaskLinkResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str
+    source_port: str
+    target: str
+    target_port: str
+
+
+class CatalogTaskResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    area: CatalogArea
+    assembly: list[str]
+    catalog_visible: bool
+    description: str
+    engine_contracts: list[ServiceContractKeyResponse]
+    includes_project_graphs: bool
+    links: list[CatalogTaskLinkResponse]
+    operator_ids: list[str]
+    pack_slugs: list[str]
+    slug: str
+    title: str
+
+
+class CheckpointProjectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_room_epoch: UUID
+    expected_sequence: Annotated[int, Field(ge=0.0)]
+
+
+class CheckpointProjectResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checkpoint_revision: int
+    head: ProjectHeadResponse
+
+
+class ClearNodeArtifactTypeBindingCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_binding: GraphArtifactTypeBinding
+    kind: Literal["clear_node_artifact_type_binding"] = (
+        "clear_node_artifact_type_binding"
+    )
+    node_id: str
+    variable: str
+
+
+type CommandReceiptOutcome = Literal["accepted", "idempotent_replay"]
+
+
+class ConfigureAgentCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent: GraphAgent
+    kind: Literal["configure_agent"] = "configure_agent"
+
+
+class ConfirmationRequestedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["confirmation_requested"] = "confirmation_requested"
+    limit: Annotated[int, Field(ge=1.0)]
+    tool_calls: Annotated[int, Field(ge=1.0)]
+
+
+class ConfirmationRuleResponse(BaseModel):
+    rule: Literal["magic", "json", "json_document", "none"] = "none"
+    signatures: list[list[MagicSegmentResponse]] = Field(default_factory=list)
+
+
+class CopyExactHeadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: UUID
+    expected_room_epoch: UUID
+    expected_sequence: Annotated[int, Field(ge=0.0)]
+    name: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    project_id: UUID
+    source_project_id: UUID
+    source_workspace_id: UUID
+
+
+class CreateArtifactRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type: str
+    derived_from_artifact_id: UUID | None = None
+    payload: dict[str, JsonValue]
+    schema_version: Annotated[int, Field(ge=1.0)] = 1
+    title: str | None = None
+
+
+class CreateArtifactResponse(BaseModel):
+    artifact_id: UUID
+    artifact_type: str
+    content_hash: str | None = None
+    created_at: datetime
+    derived_from_artifact_id: UUID | None
+    schema_version: int
+
+
+class CreateCredentialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field_option_filters: FieldOptionFilters | None = None
+    label: Annotated[str, Field(min_length=1, max_length=160)]
+    provider_kind: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,127}$")]
+    save_if_unverified: bool = False
+    value: Annotated[str, Field(repr=False)]
+    verify: bool = True
+    verify_config: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class CreateLibraryFolderRequest(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    parent_id: UUID | None
+
+
+class CreateProjectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: UUID | None = None
+    graph_document: GraphDocument | None = None
+    graph_id: Annotated[str, Field(min_length=1)] = "main"
+    graph_name: Annotated[str, Field(min_length=1)] = "Main"
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    project_id: UUID | None = None
+
+
+class CreateUploadRequest(BaseModel):
+    byte_size: Annotated[int, Field(ge=0.0, le=2147483648.0)]
+    content_type: Annotated[str, Field(max_length=255)] | None = None
+    filename: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class CredentialListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    credentials: list[CredentialResponse]
+
+
+class CredentialResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_url: str | None = None
+    created_at: datetime
+    curatable_fields: list[str] = Field(default_factory=list)
+    field_option_filters: dict[str, list[str]] = Field(default_factory=dict)
+    id: UUID
+    key_hint: str | None
+    label: str
+    provider_kind: str
+    supports_verification: bool
+    updated_at: datetime
+    usable: bool
+    verification_hint: str | None
+    verification_message: str | None
+    verification_status: CredentialVerificationStatus
+    verified_at: datetime | None
+
+
+class CredentialVerificationFailureDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    can_save_unverified: bool
+    verification: CredentialVerificationResponse
+
+
+class CredentialVerificationFailureResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    detail: CredentialVerificationFailureDetail
+
+
+class CredentialVerificationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_hint: str | None
+    message: str
+    status: CredentialVerificationStatus
+
+
+type CredentialVerificationStatus = Literal[
+    "unverified", "valid", "invalid", "unreachable", "egress_blocked", "unsupported"
+]
+
+
+class CustomAgentModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    endpoint: Annotated[str, Field(min_length=1, max_length=2048)]
+    kind: Literal["custom"] = "custom"
+    model: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+type DecisionStatus = Literal[
+    "approved", "picked", "manual_pin", "edited", "rejected", "proposed", "handback"
+]
+
+
+class DeploymentAgentModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["deployment"] = "deployment"
+
+
+class DuplicateNodeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["duplicate_node"] = "duplicate_node"
+    node: GraphNode
+    source_node_id: str
+
+
+class EvidenceSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: UUID | None = None
+    candidate_id: Annotated[str, Field(max_length=255)] | None = None
+    content_hash: Annotated[str, Field(max_length=128)] | None = None
+    kind: Literal["source_region", "candidate", "table_row", "artifact", "external"]
+    label: Annotated[str, Field(min_length=1, max_length=255)]
+    page: Annotated[int, Field(ge=0.0, le=1023.0)] | None = None
+    quote: Annotated[str, Field(max_length=2000)] | None = None
+    region: EvidenceSourceRegion | None = None
+    row_index: Annotated[int, Field(ge=0.0)] | None = None
+    url: Annotated[str, Field(max_length=2048)] | None = None
+
+
+class EvidenceSourceRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    height: Annotated[int, Field(ge=1.0)]
+    width: Annotated[int, Field(ge=1.0)]
+    x: Annotated[int, Field(ge=0.0)]
+    y: Annotated[int, Field(ge=0.0)]
+
+
+type FailureCode = Literal[
+    "missing_key",
+    "key_rejected",
+    "missing_engine",
+    "missing_input",
+    "items_failed",
+    "provider_unavailable",
+    "invalid_setting",
+    "conversion_failed",
+    "step_reported",
+    "interrupted",
+    "internal",
+]
+
+
+class FeedbackClient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color_scheme: Literal["light", "dark"]
+    device_pixel_ratio: Annotated[float, Field(le=16.0, gt=0.0)]
+    user_agent: Annotated[str, Field(max_length=512)]
+    viewport_height: Annotated[int, Field(ge=1.0, le=100000.0)]
+    viewport_width: Annotated[int, Field(ge=1.0, le=100000.0)]
+
+
+class FeedbackElement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    canvas_item_id: Annotated[str, Field(max_length=200)] | None = None
+    label: Annotated[str, Field(max_length=200)] | None = None
+    rect: FeedbackRect
+    role: Annotated[str, Field(max_length=64)] | None = None
+    selector: Annotated[str, Field(min_length=1, max_length=1000)]
+    tag: Annotated[str, Field(min_length=1, max_length=32)]
+    test_id: Annotated[str, Field(max_length=200)] | None = None
+    text: Annotated[str, Field(max_length=500)] | None = None
+
+
+class FeedbackIssueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: Annotated[str, Field(min_length=1, max_length=20000)]
+    include_screenshot: bool
+    operator_instructions: Annotated[str, Field(max_length=4000)] = ""
+    title: Annotated[str, Field(min_length=1, max_length=256)]
+
+
+type FeedbackKind = Literal["bug", "idea", "other"]
+
+
+class FeedbackReceiptResponse(BaseModel):
+    created_at: datetime
+    id: UUID
+
+
+class FeedbackRect(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    height: Annotated[float, Field(ge=0.0)]
+    width: Annotated[float, Field(ge=0.0)]
+    x: float
+    y: float
+
+
+class FeedbackReportListResponse(BaseModel):
+    issue_repository: str | None
+    items: list[FeedbackReportResponse]
+    next_before: datetime | None
+
+
+class FeedbackReportResponse(BaseModel):
+    client: FeedbackClient
+    created_at: datetime
+    element: FeedbackElement | None
+    github_issue_url: str | None
+    id: UUID
+    kind: FeedbackKind
+    message: str
+    page_path: str
+    reporter: FeedbackReporterResponse | None
+    resolved_at: datetime | None
+    screenshot: FeedbackScreenshotResponse | None
+    status: FeedbackStatus
+    workspace: FeedbackWorkspaceResponse | None
+
+
+class FeedbackReportUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    github_issue_url: (
+        Annotated[str, Field(max_length=500, pattern="^https://github\\.com/\\S+$")]
+        | None
+    ) = None
+    status: FeedbackStatus | None = None
+
+
+class FeedbackReporterResponse(BaseModel):
+    display_name: str | None
+    email: str | None
+    id: UUID
+
+
+class FeedbackScreenshotResponse(BaseModel):
+    byte_size: int
+    content_type: str
+
+
+type FeedbackStatus = Literal["open", "resolved"]
+
+
+class FeedbackWorkspaceResponse(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+
+
+type FieldOptionFilters = dict[str, Annotated[list[str], Field(max_length=200)]]
+
+type FieldOptionsStatus = Literal[
+    "ok",
+    "unconfigured",
+    "invalid_credential",
+    "unreachable",
+    "egress_blocked",
+    "unsupported",
+]
+
+
+class FieldProjectionResponse(BaseModel):
+    path: list[str]
+    target_artifact_type: ArtifactTypeKeyResponse
+    title: str
+
+
+type FilterScalar = Annotated[str, Field(max_length=1024)] | int | float | bool
+
+
+class ForkAgentConversationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    at_sequence: Annotated[int, Field(ge=1.0)]
+    title: Annotated[str, Field(max_length=500)] | None = None
+
+
+type GeoArtifactKind = Literal[
+    "feature_collection", "raster_scan", "map_layer", "map_document"
+]
+
+type GeoBounds = Annotated[
+    tuple[float, float, float, float], Field(min_length=4, max_length=4)
+]
+
+
+class GeoCategorizedPointStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    categories: Annotated[list[GeoPointCategory], Field(min_length=1, max_length=128)]
+    category_property: Annotated[str, Field(min_length=1, max_length=1024)]
+    kind: Literal["categorized_points"]
+    label: GeoLabelStyle | None
+
+
+type GeoCategoryValue = str | int | float | bool
+
+
+class GeoExactFeatureResponse(BaseModel):
+    feature: dict[str, JsonValue]
+    feature_index: Annotated[int, Field(ge=0.0)]
+    source_artifact_id: UUID
+
+
+class GeoFeatureQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: Annotated[list[ArtifactExactMatchRow], Field(min_length=1, max_length=50)]
+
+
+class GeoFeatureQueryResponse(BaseModel):
+    artifact_id: UUID
+    bounds: GeoBounds | None
+    matched_feature_count: Annotated[int, Field(ge=0.0)]
+    source_artifact_ids: list[UUID]
+
+
+class GeoFillStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+    enabled: bool
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class GeoJsonRenderSourceResponse(BaseModel):
+    artifact_id: UUID
+    bounds: GeoBounds | None
+    data_url: str
+    feature_count: Annotated[int, Field(ge=0.0)]
+    fields: list[GeoPropertyFieldResponse] = Field(default_factory=list)
+    kind: Literal["geojson"] = "geojson"
+
+
+class GeoLabelStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+    halo_color: Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+    halo_width: Annotated[float, Field(ge=0.0, le=16.0)]
+    property: Annotated[str, Field(min_length=1, max_length=1024)]
+    size: Annotated[float, Field(ge=6.0, le=72.0)]
+
+
+class GeoLineStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+    enabled: bool
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+    width: Annotated[float, Field(ge=0.0, le=64.0)]
+
+
+class GeoPointCategory(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[
+        str, Field(min_length=1, max_length=64, pattern="^[A-Za-z][A-Za-z0-9_-]*$")
+    ]
+    max_zoom: Annotated[int, Field(ge=0.0, le=24.0)]
+    min_zoom: Annotated[int, Field(ge=0.0, le=24.0)]
+    point: GeoPointStyle
+    title: Annotated[str, Field(min_length=1, max_length=1024)]
+    values: Annotated[list[GeoCategoryValue], Field(min_length=1, max_length=128)]
+
+
+class GeoPointStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+    enabled: bool
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+    radius: Annotated[float, Field(ge=0.0, le=128.0)]
+    stroke_color: Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
+    stroke_width: Annotated[float, Field(ge=0.0, le=32.0)]
+
+
+class GeoPropertyFieldResponse(BaseModel):
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    title: Annotated[str, Field(min_length=1, max_length=1024)]
+    value_type: GeoPropertyValueType
+
+
+type GeoPropertyValueType = Literal[
+    "text", "integer", "number", "boolean", "null", "mixed", "unknown"
+]
+
+
+class GeoRasterRenderSourceResponse(BaseModel):
+    artifact_id: UUID | None
+    attribution: str | None = None
+    bounds: GeoBounds
+    kind: Literal["raster"] = "raster"
+    tilejson_url: str
+
+
+class GeoRasterStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    brightness_max: Annotated[float, Field(ge=0.0, le=1.0)]
+    brightness_min: Annotated[float, Field(ge=0.0, le=1.0)]
+    contrast: Annotated[float, Field(ge=-1.0, le=1.0)]
+    hue: Annotated[float, Field(ge=0.0, le=359.0)]
+    kind: Literal["raster"]
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+    resampling: Literal["linear", "nearest"]
+    saturation: Annotated[float, Field(ge=-1.0, le=1.0)]
+
+
+class GeoRasterTileJsonResponse(BaseModel):
+    attribution: str | None = None
+    bounds: GeoBounds
+    maxzoom: Annotated[int, Field(ge=0.0, le=24.0)]
+    minzoom: Annotated[int, Field(ge=0.0, le=24.0)]
+    name: str
+    scheme: Literal["xyz"] = "xyz"
+    tilejson: Literal["3.0.0"] = "3.0.0"
+    tiles: Annotated[list[str], Field(min_length=1)]
+
+
+class GeoRenderLayerResponse(BaseModel):
+    id: str
+    max_zoom: Annotated[int, Field(ge=0.0, le=24.0)]
+    min_zoom: Annotated[int, Field(ge=0.0, le=24.0)]
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+    source: Annotated[
+        GeoJsonRenderSourceResponse | GeoRasterRenderSourceResponse,
+        Field(discriminator="kind"),
+    ]
+    style: Annotated[
+        GeoVectorStyle | GeoCategorizedPointStyle | GeoRasterStyle,
+        Field(discriminator="kind"),
+    ]
+    title: str
+    visible: bool
+
+
+class GeoRenderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_ids: Annotated[list[UUID], Field(min_length=1, max_length=64)]
+    basemap: Literal["openstreetmap", "none"] = "openstreetmap"
+
+
+class GeoRenderResponse(BaseModel):
+    artifact_id: UUID
+    basemap: Literal["openstreetmap", "none"]
+    initial_bounds: GeoBounds | None
+    kind: GeoArtifactKind
+    layers: list[GeoRenderLayerResponse]
+
+
+class GeoVectorStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fill: GeoFillStyle
+    kind: Literal["vector"]
+    label: GeoLabelStyle | None
+    line: GeoLineStyle
+    outline: GeoLineStyle
+    point: GeoPointStyle
+
+
+class GraphAgent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    context: list[AgentContextLink] = []
+    height: Annotated[float, Field(ge=96.0, le=16384.0)] = 480
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    instructions: Annotated[str, Field(max_length=100000)] = ""
+    model: Annotated[
+        Annotated[DeploymentAgentModel | CustomAgentModel, Field(discriminator="kind")]
+        | None,
+        BeforeValidator(_non_null),
+    ] = None
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    position: Annotated[GraphPoint | None, BeforeValidator(_non_null)] = None
+    tools: list[AgentToolLink] = []
+    width: Annotated[float, Field(ge=260.0, le=16384.0)] = 360
+
+
+class GraphAnnotationLayout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    height: Annotated[float, Field(ge=24.0, le=16384.0)]
+    width: Annotated[float, Field(ge=24.0, le=16384.0)]
+
+
+class GraphArtifactTypeBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type: ArtifactTypeKey
+    variable: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphConversion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    version: Annotated[int, Field(ge=1.0)]
+
+
+class GraphDefinition_Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: GraphDocument
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    refresh_generations: dict[str, Annotated[int, Field(ge=0.0)]] = Field(
+        default_factory=dict
+    )
+
+
+class GraphDefinition_Output(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: GraphDocument
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    refresh_generations: dict[str, int] = Field(default_factory=dict)
+
+
+class GraphDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agents: list[GraphAgent] = []
+    edges: list[GraphEdge] = []
+    nodes: list[GraphNode] = []
+    origins: list[GraphOrigin] = []
+    presentation: Annotated[
+        GraphPresentationDocument | None, BeforeValidator(_non_null)
+    ] = None
+    schema_version: Literal[7] = 7
+
+
+class GraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collection_mode: Literal["direct", "map"] = "direct"
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    enabled: bool = True
+    from_node: Annotated[str, Field(min_length=1, max_length=255)]
+    from_port: Annotated[str, Field(min_length=1, max_length=255)]
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    projection: GraphProjection | None = None
+    route_offset: GraphPoint | None = None
+    to_node: Annotated[str, Field(min_length=1, max_length=255)]
+    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    to_port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphInputPlug(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type_bindings: list[GraphArtifactTypeBinding] = []
+    config: dict[str, JsonValue] = Field(default_factory=dict)
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    input_plugs: list[GraphInputPlug] = []
+    kind: Literal["builtin", "module", "call"]
+    layout: GraphNodeLayout | None = None
+    operator_id: Annotated[str, Field(min_length=1, max_length=255)]
+    operator_version: Annotated[int, Field(ge=1.0)]
+    position: GraphPoint
+
+
+class GraphNodeLayout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    appendix_height: Annotated[float, Field(ge=120.0, le=16384.0)] | None = None
+    body_height: Annotated[float, Field(ge=96.0, le=16384.0)] | None = None
+    width: Annotated[float, Field(ge=260.0, le=16384.0)] | None = None
+
+
+class GraphOrigin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collection_mode: Literal["direct", "map"] = "direct"
+    conversion_path: Annotated[list[GraphConversion], Field(max_length=8)] = []
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    source_card_ids: (
+        list[Annotated[str, Field(min_length=1, max_length=255)] | None] | None
+    ) = None
+    to_node: Annotated[str, Field(min_length=1, max_length=255)]
+    to_plug: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    to_port: Annotated[str, Field(min_length=1, max_length=255)]
+    value: ArtifactRef | ArtifactRefSequence
+
+
+class GraphPoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    x: float
+    y: float
+
+
+class GraphPresentationAnnotation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    color: Annotated[str, Field(pattern="^#[0-9A-Fa-f]{6}$")] = "#475569"
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["text", "section"]
+    layout: GraphAnnotationLayout
+    member_ids: list[Annotated[str, Field(min_length=1, max_length=255)]] | None = None
+    position: GraphPoint
+    text: Annotated[str, Field(max_length=8000)] = ""
+    title: Annotated[str, Field(max_length=200)] = ""
+
+
+class GraphPresentationBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    effects: Annotated[
+        list[Literal["filter", "highlight", "focus"]], Field(min_length=1, max_length=3)
+    ]
+    empty_selection: Literal["show_all"] = "show_all"
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    mappings: Annotated[list[GraphPresentationBindingMapping], Field(max_length=8)]
+    source_viewer_id: Annotated[str, Field(min_length=1, max_length=255)]
+    target_viewer_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationBindingMapping(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_field: Annotated[str, Field(min_length=1, max_length=255)]
+    target_field: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    annotations: list[GraphPresentationAnnotation] = []
+    bindings: list[GraphPresentationBinding] = []
+    links: list[GraphPresentationLink] = []
+    viewers: list[GraphPresentationViewer] = []
+    views: Annotated[list[GraphPresentationView], Field(max_length=20)] = []
+
+
+class GraphPresentationLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    projection: GraphProjection | None = None
+    route_offset: GraphPoint | None = None
+    source_node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    source_port_name: Annotated[str, Field(min_length=1, max_length=255)]
+    target_viewer_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationView(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    coordinator_kind: Literal["none", "sequence-review", "decision-queue"] = "none"
+    coordinator_node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = (
+        None
+    )
+    coordinator_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    panes: Annotated[list[GraphPresentationViewPane], Field(min_length=1, max_length=8)]
+    root: Annotated[
+        GraphPresentationViewSplitLeaf | GraphPresentationViewSplitBranch,
+        Field(discriminator="kind"),
+    ]
+    title: Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class GraphPresentationViewPane(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    mode: Annotated[str, Field(max_length=64)] | None = None
+    source: Annotated[
+        GraphPresentationViewPaneSourceOutput
+        | GraphPresentationViewPaneSourceCard
+        | GraphPresentationViewPaneSourceNode
+        | GraphPresentationViewPaneSourceDecisionQueue
+        | GraphPresentationViewPaneSourceLiveTool
+        | GraphPresentationViewPaneSourceReviewSlot
+        | GraphPresentationViewPaneSourceFlow,
+        Field(discriminator="kind"),
+    ]
+    sync_mode: Literal["follow", "filter", "off"] | None = None
+    visible_columns: (
+        Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=255)]],
+            Field(max_length=100),
+        ]
+        | None
+    ) = None
+
+
+class GraphPresentationViewPaneSourceCard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    card_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["card"] = "card"
+
+
+class GraphPresentationViewPaneSourceDecisionQueue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["decision-queue"] = "decision-queue"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationViewPaneSourceFlow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["flow"] = "flow"
+
+
+class GraphPresentationViewPaneSourceLiveTool(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    kind: Literal["live-tool"] = "live-tool"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    output_id_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    output_label_column: Annotated[str, Field(min_length=1, max_length=255)] | None = (
+        None
+    )
+    output_lat_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    output_lon_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    output_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    paused: Annotated[bool | None, BeforeValidator(_non_null)] = None
+    query_lat_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    query_lon_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    query_name_column: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    target_map_pane_ids: (
+        Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=255)]],
+            Field(max_length=8),
+        ]
+        | None
+    ) = None
+
+
+class GraphPresentationViewPaneSourceNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["node"] = "node"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationViewPaneSourceOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["output"] = "output"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationViewPaneSourceReviewSlot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["review-slot"] = "review-slot"
+    role: Literal["source", "output"]
+
+
+class GraphPresentationViewSplitBranch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    axis: Literal["row", "col"]
+    first: Annotated[
+        GraphPresentationViewSplitLeaf | GraphPresentationViewSplitBranch,
+        Field(discriminator="kind"),
+    ]
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["split"] = "split"
+    ratio: Annotated[float, Field(ge=0.2, le=0.8)] = 0.5
+    second: Annotated[
+        GraphPresentationViewSplitLeaf | GraphPresentationViewSplitBranch,
+        Field(discriminator="kind"),
+    ]
+
+
+class GraphPresentationViewSplitLeaf(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["leaf"] = "leaf"
+    pane_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class GraphPresentationViewer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
+    id: Annotated[str, Field(min_length=1, max_length=255)]
+    layout: GraphPresentationViewerLayout | None = None
+    mode: Annotated[str, Field(max_length=255)] | None = None
+    position: GraphPoint
+    title: Annotated[str, Field(max_length=160)] | None = None
+
+
+class GraphPresentationViewerLayout(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    appendix_height: Annotated[float, Field(ge=120.0, le=16384.0)] | None = None
+    body_height: Annotated[float, Field(ge=75.0, le=16384.0)] | None = None
+    width: Annotated[float, Field(ge=150.0, le=16384.0)] | None = None
+
+
+class GraphProjection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=255)]], Field(min_length=1)
+    ]
+
+
+class HTTPValidationError(BaseModel):
+    detail: list[ValidationError] = Field(default_factory=list)
+
+
+type Identifier = Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ImageInfoResponse(BaseModel):
+    bounds_wgs84: GeoBounds | None = None
+    georeferenced: bool = False
+    has_alpha: bool
+    height: Annotated[int, Field(gt=0.0)]
+    max_level: Annotated[int, Field(ge=0.0, le=31.0)]
+    min_level: Annotated[int, Field(ge=0.0)]
+    page_count: Annotated[int, Field(ge=1.0, le=1024.0)]
+    tile_format: Literal["jpg", "png"]
+    tile_size: Literal[256, 512]
+    width: Annotated[int, Field(gt=0.0)]
+
+
+class ImageUploadItemResponse(BaseModel):
+    artifact_id: UUID | None = None
+    artifact_type: str | None = None
+    byte_size: int
+    filename: str
+    notice: str | None = None
+    upload_key: str
+
+
+class ImportProjectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: UUID | None = None
+    document: ProjectDocument_Input
+    format: Literal["grafy.project"]
+    format_version: Literal[1]
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    project_id: UUID | None = None
+
+
+class ImportProjectResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project: ProjectResponse
+    warnings: list[ProjectImportWarning] = Field(default_factory=list)
+
+
+class InGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command: Annotated[
+        AddAgentCommand
+        | ConfigureAgentCommand
+        | RemoveAgentCommand
+        | AddNodeCommand
+        | DuplicateNodeCommand
+        | RemoveNodesCommand
+        | MoveNodesCommand
+        | UpdateNodeConfigurationCommand
+        | UpdateNodeLayoutCommand
+        | SetNodeInputPlugsCommand
+        | UpdateNodeConfigurationAndInputPlugsCommand
+        | SetNodeArtifactTypeBindingCommand
+        | ClearNodeArtifactTypeBindingCommand
+        | AddEdgeCommand
+        | UpdateEdgeCommand
+        | RemoveEdgesCommand
+        | AddOriginCommand
+        | UpdateOriginCommand
+        | RemoveOriginsCommand
+        | ReplaceDocumentCommand
+        | ReplacePresentationCommand
+        | MoveArtifactViewersCommand
+        | MoveAnnotationsCommand,
+        Field(discriminator="kind"),
+    ]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["in_graph"] = "in_graph"
+
+
+class InlineToolArgument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_type: str
+    payload: dict[str, JsonValue]
+    schema_version: int = 1
+
+
+class InspectionContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_pane_id: Annotated[str, Field(max_length=255)] | None = None
+    captured_at: Annotated[str, Field(max_length=64)] | None = None
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    panes: Annotated[list[ViewSessionPane], Field(max_length=8)] = []
+    view_id: Annotated[str, Field(min_length=1, max_length=255)]
+    view_title: Annotated[str, Field(max_length=255)] | None = None
+    view_version: Annotated[str, Field(max_length=128)] | None = None
+
+
+class InstanceHistoryEntryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current: bool
+    fingerprint: str
+    id: UUID
+    outputs: dict[str, ArtifactOutputValue] | None
+    recorded_at: datetime
+    run_id: UUID | None
+    settings: dict[str, JsonValue] | None
+    started_by: RunStarterResponse | None
+
+
+class InstanceHistoryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entries: list[InstanceHistoryEntryResponse]
+
+
+class InstanceKeyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    call_path: list[str]
+    graph_id: str
+    map_index: Annotated[int, Field(ge=0.0)] | None = None
+    node_id: str
+    project_id: UUID
+
+
+class InstanceResultResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime | None
+    instance: InstanceStateResponse
+    outputs: dict[str, ArtifactOutputValue] | None
+    result_fingerprint: str | None
+
+
+class InstanceResultsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    node_ids: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=255)]],
+        Field(min_length=1, max_length=100),
+    ]
+
+
+type InstanceState = Literal["fresh", "stale", "queued", "running", "failed"]
+
+
+class InstanceStateListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    instances: list[InstanceStateResponse]
+
+
+class InstanceStateResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    error: str | None
+    error_code: FailureCode | None
+    error_detail: dict[str, JsonValue] | None
+    fingerprint: str
+    key: InstanceKeyResponse
+    last_result_fingerprint: str | None
+    state: InstanceState
+
+
+type Label = Annotated[str, Field(max_length=1024)]
+
+
+class LibraryFolderListResponse(BaseModel):
+    folders: list[LibraryFolderResponse]
+
+
+class LibraryFolderResponse(BaseModel):
+    created_at: datetime
+    folder_id: UUID
+    name: str
+    parent_id: UUID | None
+    updated_at: datetime
+    workspace_id: UUID
+
+
+class LibraryItemResponse(BaseModel):
+    artifact: ArtifactSummaryResponse
+    folder_id: UUID | None = None
+    name: str
+    provenance: LibraryProvenanceResponse
+
+
+class LibraryListResponse(BaseModel):
+    items: list[LibraryItemResponse]
+
+
+class LibraryProvenanceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    call_path: list[str] = []
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    graph_title: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    item_index: Annotated[int, Field(ge=0.0)] | None = None
+    map_index: Annotated[int, Field(ge=0.0)] | None = None
+    name: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    node_id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    node_title: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    original_filename: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    output_port: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    project_id: UUID | None = None
+    project_title: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    result_fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")] | None = None
+    saved_at: datetime
+    source: LibrarySource
+
+
+type LibrarySource = Literal["instance", "upload", "authored"]
+
+
+class LineageItemLocatorModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    index: Annotated[int, Field(ge=0.0)] | None = None
+    kind: Literal["row", "feature", "region", "page", "item"]
+
+
+class MagicSegmentResponse(BaseModel):
+    offset: int
+    value: str
+
+
+class MoveAnnotationPosition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    annotation_id: str
+    x: float
+    y: float
+
+
+class MoveAnnotationsCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["move_annotations"] = "move_annotations"
+    positions: Annotated[list[MoveAnnotationPosition], Field(min_length=1)]
+
+
+class MoveArtifactViewerPosition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    viewer_id: str
+    x: float
+    y: float
+
+
+class MoveArtifactViewersCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["move_artifact_viewers"] = "move_artifact_viewers"
+    positions: Annotated[list[MoveArtifactViewerPosition], Field(min_length=1)]
+
+
+class MoveLibraryArtifactsRequest(BaseModel):
+    artifact_ids: Annotated[list[UUID], Field(min_length=1, max_length=200)]
+    folder_id: UUID | None
+
+
+class MoveLibraryFolderRequest(BaseModel):
+    parent_id: UUID | None
+
+
+class MoveNodePosition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    x: float
+    y: float
+
+
+class MoveNodesCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["move_nodes"] = "move_nodes"
+    positions: Annotated[list[MoveNodePosition], Field(min_length=1)]
+
+
+class NodeFieldOptionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str | None = None
+    value: str
+
+
+class NodeFieldOptionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    curated: bool = False
+    message: str | None = None
+    options: list[NodeFieldOptionResponse]
+    status: FieldOptionsStatus
+    total_count: int
+    truncated: bool
+
+
+class NodeRegistryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    areas: list[CatalogAreaResponse]
+    artifact_conversions: list[ArtifactConversionSpecResponse]
+    artifact_types: list[ArtifactTypeSpecResponse]
+    nodes: list[NodeSpecResponse]
+    packs: list[CatalogPackResponse]
+    plugins: list[PluginSpecResponse]
+    service_contracts: list[ServiceContractResponse] = Field(default_factory=list)
+    tasks: list[CatalogTaskResponse]
+
+
+class NodeSecretInputResponse(BaseModel):
+    config_dependencies: list[str]
+    curatable_fields: list[str] = Field(default_factory=list)
+    description: str | None = None
+    name: str
+    provider_kind: str
+    supports_verification: bool
+    title: str
+
+
+type NodeSecretResolutionReason = Literal[
+    "contract_unavailable", "invalid_configuration"
+]
+
+
+class NodeSecretResolutionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    reason: NodeSecretResolutionReason
+    status: Literal["unresolved"]
+
+
+type NodeSecretSource = Literal["shared_credential", "deployment_default", "none"]
+
+
+class NodeSecretStatusResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    configured: bool
+    deployment_default_available: bool = False
+    effective_credential_id: UUID | None = None
+    effective_credential_label: str | None = None
+    effective_source: NodeSecretSource = "none"
+    effective_verification_status: CredentialVerificationStatus | None = None
+    name: str
+    node_id: str
+    provider_kind: str = "generic"
+    shared_binding_mode: SharedCredentialBindingMode | Literal["none"] = "none"
+    shared_credential_id: UUID | None = None
+    shared_credential_label: str | None = None
+    shared_credential_missing: bool = False
+    supports_verification: bool = False
+
+
+class NodeSpecResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    catalog_visible: bool = True
+    config_input_ports: list[PortResponse] = Field(default_factory=list)
+    config_schema: dict[str, JsonValue]
+    description: str
+    has_http_egress: Annotated[bool | None, BeforeValidator(_non_null)] = None
+    input_schema: dict[str, JsonValue]
+    inputs: list[PortResponse]
+    operator_id: str
+    operator_version: int
+    origin: Literal["builtin"] = "builtin"
+    output_schema: dict[str, JsonValue]
+    outputs: list[PortResponse]
+    pack_slugs: list[str]
+    plugin_slug: str
+    role: Literal["operator", "provider"] = "operator"
+    runnable: bool = True
+    secret_inputs: list[NodeSecretInputResponse] = Field(default_factory=list)
+    task_slugs: list[str]
+    title: str
+
+
+class OutputCheckAuthorResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None
+    id: UUID
+
+
+class OutputCheckListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checks: list[OutputCheckResponse]
+
+
+class OutputCheckResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checked_at: datetime
+    checked_by: OutputCheckAuthorResponse | None
+    item_key: str
+    seen_artifact_id: UUID
+    source_sequence_id: str | None
+
+
+class OutputCheckWriteItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_key: Annotated[str, Field(min_length=1, max_length=80)]
+    seen_artifact_id: UUID | None
+    source_sequence_id: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+
+
+class PdfInfoResponse(BaseModel):
+    page_count: Annotated[int, Field(ge=1.0, le=1024.0)]
+
+
+class PersonalAccessTokenCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expires_at: datetime
+    label: Annotated[str, Field(min_length=1, max_length=160)]
+    scopes: Annotated[list[PersonalAccessTokenScope], Field(min_length=1, max_length=9)]
+
+
+class PersonalAccessTokenCreatedResponse(BaseModel):
+    created_at: datetime
+    expires_at: datetime
+    id: UUID
+    label: str
+    last_used_at: datetime | None
+    public_prefix: str
+    revoked_at: datetime | None
+    scopes: list[WorkspaceCapability]
+    token: Annotated[str, Field(repr=False)]
+    workspace_id: UUID
+
+
+class PersonalAccessTokenResponse(BaseModel):
+    created_at: datetime
+    expires_at: datetime
+    id: UUID
+    label: str
+    last_used_at: datetime | None
+    public_prefix: str
+    revoked_at: datetime | None
+    scopes: list[WorkspaceCapability]
+    workspace_id: UUID
+
+
+type PersonalAccessTokenScope = Literal[
+    "view_project",
+    "view_artifacts",
+    "view_runs",
+    "create_project",
+    "edit_project",
+    "checkpoint_project",
+    "start_run",
+    "cancel_run",
+    "manage_secrets",
+]
+
+
+class PluginSpecResponse(BaseModel):
+    entry_kind: Literal["plugin"] = "plugin"
+    origin: Literal["builtin"] = "builtin"
+    slug: str
+    title: str
+
+
+class PortResponse(BaseModel):
+    accepted_shapes: list[PortShape]
+    agent_default: Literal["hidden"] | None = None
+    also_accepts: list[ArtifactTypeKeyResponse] = Field(default_factory=list)
+    artifact_type: ArtifactTypeKeyResponse | None = None
+    artifact_type_variable: (
+        Annotated[str, Field(min_length=1, max_length=255)] | None
+    ) = None
+    config_field: str | None = None
+    description: str | None = None
+    direction: Literal["input", "output"]
+    exclusive_group: str | None = None
+    instance_plugs: bool = False
+    kind: Literal["artifact", "service"] = "artifact"
+    name: str
+    required: bool = True
+    requires_input: str | None = None
+    requires_service_feature: RequiresServiceFeatureResponse | None = None
+    review: TableReviewHints | None = None
+    service_contracts: list[ServiceContractKeyResponse] = Field(default_factory=list)
+    service_features: list[ServiceContractFeaturesResponse] = Field(
+        default_factory=list
+    )
+    shape: PortShape
+    shape_field: str | None = None
+    title: str | None = None
+    variadic: bool = False
+
+
+type PortShape = Literal["one", "many"]
+
+
+class ProjectBrowserCreatorResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None
+    id: UUID
+
+
+class ProjectBrowserFolderResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    name: str
+
+
+class ProjectBrowserItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    archived: bool
+    archived_at: datetime | None
+    creator: ProjectBrowserCreatorResponse | None
+    draft_pending: bool
+    edge_count: int
+    folder: ProjectBrowserFolderResponse | None
+    graph_count: int
+    id: UUID
+    last_opened_at: datetime | None
+    location: ProjectBrowserLocationResponse
+    name: str
+    node_count: int
+    revision: int
+    starred: bool
+    updated_at: datetime
+
+
+class ProjectBrowserListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    projects: list[ProjectBrowserItemResponse]
+
+
+class ProjectBrowserLocationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    kind: WorkspaceKind
+    name: str
+    slug: str
+
+
+class ProjectCheckpointListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checkpoints: list[ProjectCheckpointSummaryResponse]
+
+
+class ProjectCheckpointResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    document: ProjectDocument_Output
+    name: str
+    revision: int
+
+
+class ProjectCheckpointSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    name: str
+    revision: int
+
+
+class ProjectCommandReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accepted_sequence: int
+    command_id: UUID
+    deduplicated: bool
+    outcome: CommandReceiptOutcome
+    room_epoch: UUID
+
+
+class ProjectDocument_Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graphs: list[GraphDefinition_Input] = []
+
+
+class ProjectDocument_Output(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graphs: list[GraphDefinition_Output] = []
+
+
+class ProjectExportResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: ProjectDocument_Output
+    format: Literal["grafy.project"] = "grafy.project"
+    format_version: Literal[1] = 1
+    name: str
+
+
+class ProjectFolderListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    folders: list[ProjectFolderResponse]
+
+
+class ProjectFolderResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    id: UUID
+    name: str
+    updated_at: datetime
+
+
+class ProjectFolderWriteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class ProjectHeadResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checkpoint_revision: int
+    checkpoint_sequence: int
+    collaboration_sequence: int
+    document: ProjectDocument_Output
+    name: str
+    project_id: UUID
+    room_epoch: UUID
+    updated_at: datetime
+
+
+class ProjectImportWarning(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: str | None = None
+    code: Literal[
+        "unknown_operator",
+        "stripped_origins",
+        "stripped_artifact_cards",
+        "stripped_library_context_links",
+        "stripped_card_context_links",
+        "stripped_legacy_config_keys",
+        "stripped_corrections",
+        "credentials_required",
+        "custom_agent_model",
+    ]
+    graph_id: str | None = None
+    message: str
+    node_id: str | None = None
+    operator_id: str | None = None
+    operator_version: int | None = None
+
+
+class ProjectListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    projects: list[ProjectSummaryResponse]
+
+
+class ProjectNodeSecretsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: str
+    head_sequence: int
+    project_id: UUID
+    secrets: list[NodeSecretStatusResponse]
+    unresolved_nodes: list[NodeSecretResolutionResponse]
+
+
+class ProjectOrganizationResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    archived: bool
+    archived_at: datetime | None
+    folder_id: UUID | None
+    updated_at: datetime
+
+
+class ProjectResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    id: UUID
+    name: str
+    updated_at: datetime
+
+
+class ProjectSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft_pending: bool
+    edge_count: int
+    graph_count: int
+    id: UUID
+    name: str
+    node_count: int
+    revision: int
+    updated_at: datetime
+
+
+class ProposalEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+    sources: Annotated[list[EvidenceSource], Field(max_length=16)] = []
+    summary: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class ProposeReviewDecisionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    proposals: Annotated[list[ReviewProposalItem], Field(min_length=1, max_length=50)]
+    session_id: UUID | None = None
+
+
+class ProposeReviewDecisionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content_hash: str
+    counts: ReviewQueueCountsResponse
+    decisions_artifact_id: UUID
+    proposed_keys: list[str]
+
+
+class PutOutputChecksRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    items: Annotated[list[OutputCheckWriteItem], Field(min_length=1, max_length=500)]
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class RefreshNodeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_generation: Annotated[int, Field(ge=0.0)]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["refresh_node"] = "refresh_node"
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class RelatedLineageArtifactResponse(BaseModel):
+    artifact_id: UUID
+    artifact_type: str
+    has_record_lineage: bool
+    hops: int
+    relationship: Literal["downstream", "upstream", "sibling"]
+    roles: list[str] = Field(default_factory=list)
+    via_input_ports: list[str] = Field(default_factory=list)
+
+
+class RelatedLineageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: UUID
+    candidate_artifact_ids: Annotated[list[UUID], Field(max_length=256)] = Field(
+        default_factory=list
+    )
+    max_hops: Annotated[int, Field(ge=1.0, le=16.0)] = 8
+
+
+class RelatedLineageResponse(BaseModel):
+    artifact_id: UUID
+    related: list[RelatedLineageArtifactResponse]
+
+
+class RemoveAgentCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["remove_agent"] = "remove_agent"
+
+
+class RemoveEdgesCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    edge_ids: Annotated[list[str], Field(min_length=1)]
+    kind: Literal["remove_edges"] = "remove_edges"
+
+
+class RemoveGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["remove_graph"] = "remove_graph"
+
+
+class RemoveNodesCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["remove_nodes"] = "remove_nodes"
+    node_ids: Annotated[list[str], Field(min_length=1)]
+
+
+class RemoveOriginsCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["remove_origins"] = "remove_origins"
+    origin_ids: Annotated[list[str], Field(min_length=1)]
+
+
+class RenameGraphCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_name: Annotated[str, Field(min_length=1, max_length=160)]
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["rename_graph"] = "rename_graph"
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class RenameLibraryArtifactRequest(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class RenameLibraryFolderRequest(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class RenameProjectCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_name: str
+    kind: Literal["rename_project"] = "rename_project"
+    name: str
+
+
+class ReplaceDocumentCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: GraphDocument
+    kind: Literal["replace_document"] = "replace_document"
+
+
+class ReplacePresentationCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["replace_presentation"] = "replace_presentation"
+    presentation: GraphPresentationDocument
+
+
+class RequiresServiceFeatureResponse(BaseModel):
+    feature: str
+    input_port: str
+
+
+class ResolveLineageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_artifact_ids: Annotated[list[UUID], Field(max_length=256)] = Field(
+        default_factory=list
+    )
+    items: Annotated[list[LineageItemLocatorModel], Field(min_length=1, max_length=500)]
+    max_hops: Annotated[int, Field(ge=1.0, le=16.0)] = 8
+    source_artifact_id: UUID
+    target_artifact_ids: Annotated[list[UUID], Field(min_length=1, max_length=64)]
+
+
+class ResolveLineageResponse(BaseModel):
+    source_artifact_id: UUID
+    targets: dict[str, ResolvedLineageTargetResponse]
+
+
+class ResolvedLineageMatchResponse(BaseModel):
+    artifact_id: UUID
+    id: str | None = None
+    index: int | None = None
+    kind: Literal["row", "feature", "region", "page", "item"]
+    layer_id: str | None = None
+    roles: list[str] = Field(default_factory=list)
+
+
+class ResolvedLineageTargetResponse(BaseModel):
+    artifact_id: UUID
+    artifact_type: str
+    hops: int | None = None
+    matches: list[ResolvedLineageMatchResponse] = Field(default_factory=list)
+    relationship: Literal["self", "downstream", "upstream", "sibling", "unrelated"]
+    status: Literal["resolved", "artifact_only", "unrelated"]
+
+
+class ReviewDecisionChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    based_on_hash: Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
+    decision_lat: Annotated[float, Field(ge=-90.0, le=90.0)] | None = None
+    decision_lon: Annotated[float, Field(ge=-180.0, le=180.0)] | None = None
+    decision_note: Annotated[str, Field(max_length=4000)] | None = None
+    decision_status: DecisionStatus
+    field_overrides: dict[str, JsonValue] = Field(default_factory=dict)
+    picked_candidate: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    picked_candidate_source: Literal["group", "related"] | None = None
+    record_key: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ReviewDecisionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    based_on_hash: Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
+    decided_at: str = ""
+    decided_by: str | None = None
+    decision_lat: float | None = None
+    decision_lon: float | None = None
+    decision_note: str | None = None
+    decision_status: DecisionStatus
+    evidence: ProposalEvidence | None = None
+    field_overrides: dict[str, JsonValue] = Field(default_factory=dict)
+    inspection_context: InspectionContext | None = None
+    needs_review: bool = False
+    picked_candidate: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    picked_candidate_source: Literal["group", "related"] | None = None
+    record_key: str
+
+
+class ReviewDecisionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidates_artifact_id: UUID | None
+    counts: ReviewQueueCountsResponse
+    decisions: list[ReviewDecisionRecord]
+    decisions_artifact_id: UUID | None
+    evidence_hashes: dict[str, ReviewEvidenceHashes]
+    graph_id: str
+    group_candidate_ids: list[str]
+    item_keys: list[str]
+    items_artifact_id: UUID | None
+    node_id: str
+    project_id: UUID
+    related_candidate_keys: list[
+        Annotated[tuple[str | None, str | None], Field(min_length=2, max_length=2)]
+    ]
+
+
+class ReviewEvidenceHashes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item: Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
+    related: dict[str, Annotated[str, Field(pattern="^[a-f0-9]{64}$")]]
+
+
+class ReviewHandbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: Annotated[str, Field(min_length=1, max_length=4000)]
+    record_key: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ReviewHandbackResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content_hash: str
+    decision: ReviewDecisionRecord
+    decisions_artifact_id: UUID
+
+
+class ReviewProposalItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    based_on_hash: Annotated[str, Field(pattern="^[a-f0-9]{64}$")] | None = None
+    evidence: ProposalEvidence | None = None
+    field_overrides: dict[str, JsonValue] = Field(default_factory=dict)
+    inspection_context: InspectionContext | None = None
+    lat: Annotated[float, Field(ge=-90.0, le=90.0)] | None = None
+    lon: Annotated[float, Field(ge=-180.0, le=180.0)] | None = None
+    note: Annotated[str, Field(max_length=4000)] | None = None
+    picked_candidate: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    picked_candidate_source: Literal["group", "related"] | None = None
+    record_key: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ReviewQueueCountsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    handback: int
+    pending: int
+    proposed: int
+    rejected: int
+    total: int
+    verified: int
+
+
+class RunListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    runs: list[RunResponse]
+
+
+class RunResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    created_at: datetime
+    error: str | None
+    error_code: FailureCode | None
+    error_detail: dict[str, JsonValue] | None
+    finished_at: datetime | None
+    graph_id: str
+    id: UUID
+    project_id: UUID
+    started_by: RunStarterResponse | None
+    started_by_user_id: UUID | None
+    status: RunStatus
+    targets: list[RunTargetRequest]
+    workspace_id: UUID
+
+
+class RunStarterResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None
+    id: UUID
+
+
+type RunStatus = Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
+
+
+class RunTargetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    call_path: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class SaveArtifactRequest(BaseModel):
+    artifact_id: UUID
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class SaveInstanceArtifactRequest(BaseModel):
+    call_path: list[Annotated[str, Field(min_length=1, max_length=255)]] = []
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    item_index: Annotated[int, Field(ge=0.0)] | None = None
+    map_index: Annotated[int, Field(ge=0.0)] | None = None
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    node_id: Annotated[str, Field(min_length=1, max_length=255)]
+    output_port: Annotated[str, Field(min_length=1, max_length=255)]
+    project_id: UUID
+    result_fingerprint: Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
+
+
+class SaveUploadedArtifactRequest(BaseModel):
+    artifact_id: UUID
+    original_filename: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class SendAgentTurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    client_turn_id: Annotated[str, Field(min_length=1, max_length=200)]
+    text: Annotated[str, Field(min_length=1, max_length=1000000)]
+
+
+class ServiceContractFeaturesResponse(BaseModel):
+    contract: ServiceContractKeyResponse
+    features: list[str]
+
+
+class ServiceContractKeyResponse(BaseModel):
+    id: str
+    version: Annotated[int, Field(ge=1.0)]
+
+
+class ServiceContractResponse(BaseModel):
+    id: str
+    title: str
+    version: Annotated[int, Field(ge=1.0)]
+
+
+class SessionResponse(BaseModel):
+    created_at: datetime
+    current: bool
+    display_name: str | None
+    email: str | None
+    expires_at: datetime
+    id: UUID
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+    user_id: UUID
+
+
+class SetAgentKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: Annotated[str, Field(repr=False)]
+
+
+class SetNodeArtifactTypeBindingCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    binding: GraphArtifactTypeBinding
+    expected_binding: GraphArtifactTypeBinding | None = None
+    kind: Literal["set_node_artifact_type_binding"] = "set_node_artifact_type_binding"
+    node_id: str
+
+
+class SetNodeInputPlugsCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_plug_ids: list[str]
+    input_plugs: list[GraphInputPlug]
+    kind: Literal["set_node_input_plugs"] = "set_node_input_plugs"
+    node_id: str
+
+
+class SetPackSubscriptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subscribed: bool
+
+
+type SharedCredentialBindingMode = Literal["credential", "deployment_default"]
+
+
+class SharedCredentialBindingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    credential_id: UUID | None = None
+    expected_head_sequence: Annotated[int, Field(ge=0.0)]
+    mode: SharedCredentialBindingMode | Literal["none"]
+
+
+class SourceInfoResponse(BaseModel):
+    bounds_wgs84: GeoBounds | None = None
+    georeferenced: bool = False
+    height: Annotated[int, Field(gt=0.0)]
+    max_output_edge: Annotated[int, Field(gt=0.0)]
+    max_region_pixels: Annotated[int, Field(gt=0.0)]
+    media_type: str
+    page: Annotated[int, Field(ge=0.0)]
+    page_count: Annotated[int, Field(ge=1.0, le=1024.0)]
+    source_kind: SourceKind
+    width: Annotated[int, Field(gt=0.0)]
+
+
+type SourceKind = Literal["tiff", "raster", "pdf"]
+
+
+class StartAgentConversationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Annotated[str, Field(max_length=500)] = ""
+
+
+class StartRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    graph_id: Annotated[str, Field(min_length=1, max_length=255)]
+    targets: list[RunTargetRequest] = []
+
+
+type StatusFilter = Literal[
+    "pending",
+    "proposed",
+    "handback",
+    "verified",
+    "rejected",
+    "approved",
+    "picked",
+    "manual_pin",
+    "edited",
+]
+
+
+class StorageUploadTargetResponse(BaseModel):
+    expires_at: datetime
+    headers: Annotated[dict[str, str], Field(repr=False)]
+    kind: Literal["storage"] = "storage"
+    method: str
+    upload_id: str
+    url: Annotated[str, Field(repr=False)]
+
+
+class SubmitProjectCommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command_id: UUID
+    commands: Annotated[
+        list[
+            Annotated[
+                RenameProjectCommand
+                | AddGraphCommand
+                | RenameGraphCommand
+                | RemoveGraphCommand
+                | RefreshNodeCommand
+                | AddCallNodeCommand
+                | InGraphCommand,
+                Field(discriminator="kind"),
+            ]
+        ],
+        Field(min_length=1),
+    ]
+    observed_sequence: Annotated[int, Field(ge=0.0)]
+    room_epoch: UUID
+
+
+class SubmitProjectCommandResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    head: ProjectHeadResponse
+    receipt: ProjectCommandReceiptResponse
+
+
+class SubmitReviewDecisionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: list[ReviewDecisionChange]
+    expected_decisions_artifact_id: UUID | None
+    reset_keys: list[str]
+
+
+class SubmitReviewDecisionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    collaboration_sequence: int
+    content_hash: str
+    decisions: list[ReviewDecisionRecord]
+    decisions_artifact_id: UUID
+    room_epoch: UUID
+
+
+class TableCellPreviewResponse(BaseModel):
+    display: str | float | bool | None
+    original_length: Annotated[int, Field(ge=0.0)] | None = None
+    truncated: bool
+
+
+class TableCellResponse(BaseModel):
+    column_id: str
+    encoding: Literal["native", "integer", "json"] = "native"
+    row_index: Annotated[int, Field(ge=0.0)]
+    value: str | float | bool | None
+
+
+class TableColumnResponse(BaseModel):
+    id: str
+    identity_hint: TableIdentityHint | None = None
+    title: str
+    value_type: TableValueType
+
+
+class TableExactMatchGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: Annotated[list[ArtifactExactMatchRow], Field(min_length=1, max_length=50)]
+
+
+type TableIdentityHint = Literal[
+    "natural_key", "content_hash", "ordinal", "run_metadata"
+]
+
+
+class TablePageResponse(BaseModel):
+    column_limit: Annotated[int, Field(ge=1.0)]
+    column_offset: Annotated[int, Field(ge=0.0)]
+    columns: list[TableColumnResponse]
+    highlighted_row_indices: list[int] = Field(default_factory=list)
+    limit: Annotated[int, Field(ge=1.0)]
+    offset: Annotated[int, Field(ge=0.0)]
+    row_indices: list[int] = Field(default_factory=list)
+    rows: list[dict[str, TableCellPreviewResponse]]
+    total_columns: Annotated[int, Field(ge=0.0)]
+    total_rows: Annotated[int, Field(ge=0.0)]
+
+
+class TableQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    column_ids: (
+        Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=255)]],
+            Field(min_length=1, max_length=100),
+        ]
+        | None
+    ) = None
+    column_limit: Annotated[int, Field(ge=1.0, le=100.0)] = 25
+    column_offset: Annotated[int, Field(ge=0.0)] = 0
+    filter_groups: Annotated[list[TableExactMatchGroup], Field(max_length=8)] = Field(
+        default_factory=list
+    )
+    filter_row_indices: (
+        Annotated[list[Annotated[int, Field(ge=0.0)]], Field(max_length=5000)] | None
+    ) = None
+    focus_row_index: Annotated[int, Field(ge=0.0)] | None = None
+    highlight_groups: Annotated[list[TableExactMatchGroup], Field(max_length=8)] = (
+        Field(default_factory=list)
+    )
+    highlight_row_indices: (
+        Annotated[list[Annotated[int, Field(ge=0.0)]], Field(max_length=5000)] | None
+    ) = None
+    limit: Annotated[int, Field(ge=1.0, le=100.0)] = 50
+    max_cell_characters: Annotated[int, Field(ge=32.0, le=2000.0)] = 256
+    offset: Annotated[int, Field(ge=0.0)] = 0
+    value_filters: Annotated[list[ArtifactValueFilter], Field(max_length=8)] = Field(
+        default_factory=list
+    )
+
+
+class TableReviewHints(BaseModel):
+    candidate_id_column: str | None = None
+    candidate_key_column: str | None = None
+    candidate_port: str | None = None
+    ignored_candidate_columns: list[str] = []
+    ignored_item_columns: list[str] = []
+    key_column: str
+
+
+class TableRowTextArtifact(BaseModel):
+    artifact: ArtifactRef | None
+    row_index: Annotated[int, Field(ge=0.0)]
+
+
+class TableSchemaResponse(BaseModel):
+    columns: list[TableColumnResponse]
+    total_rows: Annotated[int, Field(ge=0.0)]
+
+
+class TableTextArtifactsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    column_id: Annotated[str, Field(min_length=1)]
+    limit: Annotated[int, Field(ge=1.0, le=100.0)] = 100
+    offset: Annotated[int, Field(ge=0.0)] = 0
+
+
+class TableTextArtifactsResponse(BaseModel):
+    rows: list[TableRowTextArtifact]
+    total_rows: Annotated[int, Field(ge=0.0)]
+
+
+type TableValueType = Literal[
+    "text",
+    "integer",
+    "number",
+    "decimal",
+    "boolean",
+    "date",
+    "datetime",
+    "json",
+    "binary",
+    "unknown",
+    "mixed",
+]
+
+
+class ToolCallPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arguments: dict[str, JsonValue] = Field(default_factory=dict)
+    call_id: Annotated[str, Field(min_length=1, max_length=255)]
+    kind: Literal["tool_call"] = "tool_call"
+    tool_id: Annotated[str, Field(min_length=1, max_length=255)]
+    tool_name: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ToolResultArtifact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact: ArtifactOutputValue
+    port: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ToolResultPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifacts: list[ToolResultArtifact] = []
+    call_id: Annotated[str, Field(min_length=1, max_length=255)]
+    error: Annotated[str, Field(max_length=2000)] | None = None
+    fingerprint: str | None = None
+    kind: Literal["tool_result"] = "tool_result"
+    model_view: Annotated[str, Field(max_length=100000)] = ""
+    ok: bool
+    tool_id: Annotated[str, Field(min_length=1, max_length=255)]
+    tool_name: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class TurnOutcomePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    detail: Annotated[str, Field(max_length=2000)] | None = None
+    kind: Literal["turn_outcome"] = "turn_outcome"
+    outcome: AgentConversationTurnOutcome
+
+
+class UpdateCredentialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field_option_filters: FieldOptionFilters | None = None
+    label: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    save_if_unverified: bool = False
+    value: Annotated[str | None, Field(repr=False)] = None
+    verify: bool = True
+    verify_config: dict[str, JsonValue] | None = None
+
+
+class UpdateEdgeCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    edge: GraphEdge
+    expected_edge: GraphEdge
+    kind: Literal["update_edge"] = "update_edge"
+
+
+class UpdateNodeConfigurationAndInputPlugsCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    config: dict[str, JsonValue]
+    expected_config: dict[str, JsonValue]
+    expected_plug_ids: list[str]
+    input_plugs: list[GraphInputPlug]
+    kind: Literal["update_node_configuration_and_input_plugs"] = (
+        "update_node_configuration_and_input_plugs"
+    )
+    node_id: str
+
+
+class UpdateNodeConfigurationCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_value: JsonValue | None = None
+    field: str
+    kind: Literal["update_node_configuration"] = "update_node_configuration"
+    node_id: str
+    value: JsonValue
+
+
+class UpdateNodeLayoutCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_layout: GraphNodeLayout | None = None
+    kind: Literal["update_node_layout"] = "update_node_layout"
+    layout: GraphNodeLayout | None
+    node_id: str
+
+
+class UpdateOriginCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_origin: GraphOrigin
+    kind: Literal["update_origin"] = "update_origin"
+    origin: GraphOrigin
+
+
+type UploadTargetResponse = Annotated[
+    ApiUploadTargetResponse | StorageUploadTargetResponse, Field(discriminator="kind")
+]
+
+
+class UserMessagePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["user_message"] = "user_message"
+    text: Annotated[str, Field(min_length=1, max_length=1000000)]
+
+
+class UserProjectStateResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    last_opened_at: datetime | None
+    starred: bool
+
+
+class UserResponse(BaseModel):
+    active: bool
+    display_name: str | None
+    email: str | None
+    id: UUID
+
+
+class ValidationError(BaseModel):
+    ctx: dict[str, JsonValue] = Field(default_factory=dict)
+    input: JsonValue = None
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class VerifyCandidateCredentialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    config: dict[str, JsonValue] = Field(default_factory=dict)
+    provider_kind: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,127}$")]
+    value: Annotated[str, Field(repr=False)]
+
+
+class VerifyNodeSecretRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: Annotated[str | None, Field(repr=False)] = None
+
+
+class VerifySavedCredentialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    config: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class ViewSessionCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    label: Label
+    lat: Annotated[float, Field(ge=-90.0, le=90.0)] | None = None
+    lon: Annotated[float, Field(ge=-180.0, le=180.0)] | None = None
+    score: float | None = None
+
+
+class ViewSessionCandidates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: UUID | None = None
+    error: Annotated[str, Field(max_length=512)] | None = None
+    fingerprint: Identifier | None = None
+    output_port: Identifier | None = None
+    revision: int
+    rows: Annotated[list[ViewSessionCandidate], Field(max_length=100)] = []
+    status: Literal["pending", "ready", "failed"]
+
+
+class ViewSessionCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_pane_id: Identifier | None = None
+    graph_id: Identifier
+    view_id: Identifier
+
+
+class ViewSessionImageViewport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    height: Annotated[float, Field(le=1.0, gt=0.0)]
+    kind: Literal["image"]
+    page: Annotated[int, Field(ge=0.0, le=1023.0)] = 0
+    width: Annotated[float, Field(le=1.0, gt=0.0)]
+    x: Annotated[float, Field(ge=0.0, le=1.0)]
+    y: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class ViewSessionItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier | None = None
+    index: Annotated[int, Field(ge=0.0)] | None = None
+    kind: Literal["row", "feature", "region", "page", "item"]
+    label: Label | None = None
+
+
+class ViewSessionMapViewport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bearing: Annotated[float, Field(ge=-360.0, le=360.0)] = 0
+    center: Annotated[
+        tuple[
+            Annotated[float, Field(ge=-180.0, le=180.0)],
+            Annotated[float, Field(ge=-90.0, le=90.0)],
+        ],
+        Field(min_length=2, max_length=2),
+    ]
+    kind: Literal["map"]
+    zoom: Annotated[float, Field(ge=0.0, le=24.0)]
+
+
+class ViewSessionPane(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidates: ViewSessionCandidates | None
+    filters: list[ArtifactValueFilter]
+    pane_id: Identifier
+    selection: ViewSessionSelection | None
+    viewport: Viewport | None
+
+
+class ViewSessionPanePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidates: ViewSessionResult | None = None
+    filters: Annotated[list[ArtifactValueFilter], Field(max_length=8)] | None = None
+    pane_id: Identifier
+    selection: ViewSessionSelection | None = None
+    viewport: Viewport | None = None
+
+
+class ViewSessionPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_pane_id: Identifier | None = None
+    expected_revision: Annotated[int, Field(ge=1.0)]
+    panes: Annotated[list[ViewSessionPanePatch], Field(max_length=8)] = []
+
+
+class ViewSessionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_pane_id: str | None
+    expires_at: datetime
+    graph_id: str
+    panes: list[ViewSessionPane]
+    revision: int
+    session_id: UUID
+    view_id: str
+    view_title: str
+
+
+class ViewSessionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: UUID | None = None
+    error: Annotated[str, Field(max_length=512)] | None = None
+    fingerprint: Identifier | None = None
+    output_port: Identifier | None = None
+    rows: Annotated[list[ViewSessionCandidate], Field(max_length=100)] = []
+    status: Literal["pending", "ready", "failed"]
+
+
+class ViewSessionSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: UUID | None = None
+    items: Annotated[list[ViewSessionItem], Field(min_length=1, max_length=64)]
+
+
+type Viewport = Annotated[
+    ViewSessionMapViewport | ViewSessionImageViewport, Field(discriminator="kind")
+]
+
+
+class WorkbenchErrorResponse(BaseModel):
+    detail: str
+
+
+type WorkspaceCapability = Literal[
+    "view_project",
+    "view_artifacts",
+    "view_runs",
+    "join_project_room",
+    "publish_presence",
+    "create_project",
+    "edit_project",
+    "submit_decisions",
+    "checkpoint_project",
+    "start_run",
+    "cancel_run",
+    "manage_secrets",
+    "delete_project",
+    "manage_packs",
+    "manage_members",
+    "rename_workspace",
+]
+
+
+class WorkspaceCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    slug: Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class WorkspaceInvitationCandidateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: Annotated[str, Field(min_length=3, max_length=320)]
+
+
+class WorkspaceInvitationCandidateResponse(BaseModel):
+    recipient: WorkspaceInvitationPersonResponse
+
+
+class WorkspaceInvitationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: Annotated[str, Field(min_length=3, max_length=320)]
+    role: WorkspaceRole
+
+
+class WorkspaceInvitationOwnerResponse(BaseModel):
+    created_at: datetime
+    expires_at: datetime
+    id: UUID
+    recipient: WorkspaceInvitationPersonResponse
+    role: WorkspaceRole
+    status: WorkspaceInvitationStatus
+
+
+class WorkspaceInvitationPersonResponse(BaseModel):
+    display_name: str | None
+    email: str | None
+
+
+class WorkspaceInvitationRecipientResponse(BaseModel):
+    created_at: datetime
+    expires_at: datetime
+    id: UUID
+    invited_by: WorkspaceInvitationPersonResponse
+    role: WorkspaceRole
+    status: WorkspaceInvitationStatus
+    workspace: WorkspaceInvitationWorkspaceResponse
+
+
+type WorkspaceInvitationStatus = Literal[
+    "pending", "accepted", "declined", "cancelled", "expired"
+]
+
+
+class WorkspaceInvitationWorkspaceResponse(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+
+
+type WorkspaceKind = Literal["personal", "shared"]
+
+
+class WorkspaceMemberResponse(BaseModel):
+    authorization_version: int
+    can_submit_decisions: bool
+    revoked_at: datetime | None
+    role: WorkspaceRole
+    user: UserResponse
+
+
+class WorkspaceMemberRoleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    can_submit_decisions: bool | None = None
+    role: WorkspaceRole
+
+
+class WorkspaceResponse(BaseModel):
+    capabilities: list[WorkspaceCapability]
+    id: UUID
+    kind: WorkspaceKind
+    name: str
+    role: WorkspaceRole
+    slug: str
+
+
+type WorkspaceRole = Literal["viewer", "editor", "owner"]

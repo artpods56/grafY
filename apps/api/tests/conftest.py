@@ -1,3 +1,4 @@
-"""Fixtures shared by API integration tests during feature migration."""
+"""Shared fixtures for the API integration suites."""
 
 from grafy_testkit.api.fixtures import builtin_client as builtin_client
+from grafy_testkit.api.fixtures import builtin_sdk as builtin_sdk

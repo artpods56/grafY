@@ -15,7 +15,7 @@ from grafy_client import (
     PaneSelection,
     SelectionItem,
 )
-from grafy_client.client import ProjectClient
+from grafy_client.projects import ProjectClient
 from grafy_client.view_sessions import ViewSessionClient
 from grafy_core.domain.collaboration import AddGraphCommand
 from grafy_core.domain.graph_documents import (

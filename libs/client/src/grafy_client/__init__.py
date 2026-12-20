@@ -1,16 +1,9 @@
+from grafy_client._endpoints.base import ApiResponse
 from grafy_client.agents import AgentClient
-from grafy_client.client import (
-    ArtifactClient,
-    CatalogClient,
-    GrafyClient,
-    ProjectClient,
-    RunClient,
-    UploadClient,
-    WorkspaceClient,
-)
-from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
+from grafy_client.artifacts import ArtifactClient
+from grafy_client.client import GrafyClient
+from grafy_client.discovery import CatalogClient, WorkspaceClient
 from grafy_client.errors import ExecutionTimeoutError, GrafyClientError
-from grafy_client.graph_diff import graph_commands
 from grafy_client.graph_builder import (
     CardHandle,
     GraphBuilder,
@@ -19,26 +12,23 @@ from grafy_client.graph_builder import (
     NodeHandle,
     OutputHandle,
 )
+from grafy_client.graph_diff import graph_commands
+from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
 from grafy_client.models import (
-    SourceImage,
-    SourceInfo,
-    SourcePlacement,
-    SourceRegion,
-    SourceViewMeta,
     ActiveAgentTurn,
     AgentConversation,
     AgentConversationEvent,
     AgentConversationEvents,
     AgentModel,
     AgentTurn,
+    CatalogArea,
     CatalogConversion,
     CatalogConversionKey,
     CatalogNode,
-    CatalogArea,
     CatalogPack,
+    CatalogPort,
     CatalogTask,
     CatalogTaskLink,
-    CatalogPort,
     CommandReceipt,
     CreatedArtifact,
     CredentialVerification,
@@ -46,6 +36,7 @@ from grafy_client.models import (
     GeoRender,
     ImageInfo,
     ImportedProject,
+    InlineToolArgument,
     InstanceHistory,
     InstanceHistoryEntry,
     InstanceKey,
@@ -68,13 +59,17 @@ from grafy_client.models import (
     Run,
     RunStarter,
     RunTarget,
+    SourceImage,
+    SourceInfo,
+    SourcePlacement,
+    SourceRegion,
+    SourceViewMeta,
     SubmittedCommands,
     TableCell,
     TableCellValue,
     TableColumn,
     TablePage,
     TableSchema,
-    InlineToolArgument,
     ToolCallArgument,
     ToolCallResult,
     UploadItem,
@@ -82,7 +77,7 @@ from grafy_client.models import (
     UserProjectState,
     Workspace,
 )
-
+from grafy_client.projects import ProjectClient
 from grafy_client.renders import (
     CanvasRender,
     CanvasRenderMeta,
@@ -104,15 +99,17 @@ from grafy_client.reviews import (
     ProposeReviewDecisionsRequest,
     ProposeReviewDecisionsResponse,
     ReviewDecisionRecord,
-    ReviewDecisionStatus,
     ReviewDecisionsResponse,
+    ReviewDecisionStatus,
     ReviewEvidenceHashes,
     ReviewHandbackResponse,
     ReviewProposalItem,
     ReviewQueueCounts,
-    ReviewStatusFilter,
     ReviewsClient,
+    ReviewStatusFilter,
 )
+from grafy_client.runs import RunClient
+from grafy_client.uploads import UploadClient
 from grafy_client.view_sessions import (
     CandidatePatch,
     CandidateRow,
@@ -130,6 +127,7 @@ from grafy_client.view_sessions import (
 )
 
 __all__ = [
+    "ApiResponse",
     "EvidenceSource",
     "EvidenceSourceRegion",
     "InspectionContext",
