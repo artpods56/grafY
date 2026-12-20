@@ -20,23 +20,16 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
 from grafy_api.features.artifacts.dependencies import artifact_lineage_service
+from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
 from grafy_api.features.artifacts.router import router as artifacts_router
 from grafy_api.shared.auth_dependencies import (
     browser_actor,
     identity_service,
     workspace_actor,
 )
+from grafy_client import wire
 from grafy_core.artifacts import ArtifactObject, JsonObject
-from grafy_core.domain.identity import (
-    ActorContext,
-    WorkspaceAccess,
-    WorkspaceCapability,
-    WorkspaceMembership,
-    WorkspaceRole,
-)
 from grafy_core.artifacts.lineage import (
     ExplicitLineageMapping,
     IdentityLineageMapping,
@@ -44,9 +37,17 @@ from grafy_core.artifacts.lineage import (
     RecordLineageDescriptor,
     RecordLineageDocument,
 )
+from grafy_core.domain.identity import (
+    ActorContext,
+    WorkspaceAccess,
+    WorkspaceCapability,
+    WorkspaceMembership,
+    WorkspaceRole,
+)
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
+from grafy_testkit.api.sdk import sdk
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000e1")
 OTHER_WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000e2")
@@ -470,35 +471,41 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
     lineage_client: tuple[TestClient, _SeededLineage],
 ) -> None:
     client, seeded = lineage_client
-    response = client.post(
-        _resolve_url(),
-        json={
-            "source_artifact_id": str(seeded.matched.id),
-            "items": [{"kind": "row", "index": 2}],
-            "target_artifact_ids": [
-                str(seeded.document.id),
-                str(seeded.register.id),
-                str(seeded.ocr.id),
-                str(seeded.matched.id),
-            ],
-            "graph_artifact_ids": [
-                str(seeded.resolved.id),
-                str(seeded.features.id),
-                str(seeded.layer.id),
-            ],
-        },
+    api = sdk(client)
+    response = api.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.ResolveLineageRequest.model_validate(
+            {
+                "source_artifact_id": str(seeded.matched.id),
+                "items": [{"kind": "row", "index": 2}],
+                "target_artifact_ids": [
+                    str(seeded.document.id),
+                    str(seeded.register.id),
+                    str(seeded.ocr.id),
+                    str(seeded.matched.id),
+                ],
+                "graph_artifact_ids": [
+                    str(seeded.resolved.id),
+                    str(seeded.features.id),
+                    str(seeded.layer.id),
+                ],
+            }
+        ),
     )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["source_artifact_id"] == str(seeded.matched.id)
-    targets = body["targets"]
+    assert response.status_code == 200 and response.data is not None
+    body = response.data
+    assert body.source_artifact_id == seeded.matched.id
+    targets = body.targets
 
     map_target = targets[str(seeded.document.id)]
-    assert map_target["artifact_type"] == "geo.map_document"
-    assert map_target["status"] == "resolved"
-    assert map_target["relationship"] == "downstream"
-    assert map_target["hops"] == 2
-    assert map_target["matches"] == [
+    assert map_target.artifact_type == "geo.map_document"
+    assert map_target.status == "resolved"
+    assert map_target.relationship == "downstream"
+    assert map_target.hops == 2
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in map_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.features.id),
             "layer_id": str(seeded.layer.id),
@@ -510,10 +517,13 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
     ]
 
     register_target = targets[str(seeded.register.id)]
-    assert register_target["status"] == "resolved"
-    assert register_target["relationship"] == "upstream"
-    assert register_target["hops"] == 1
-    assert register_target["matches"] == [
+    assert register_target.status == "resolved"
+    assert register_target.relationship == "upstream"
+    assert register_target.hops == 1
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in register_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.register.id),
             "layer_id": None,
@@ -525,10 +535,13 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
     ]
 
     ocr_target = targets[str(seeded.ocr.id)]
-    assert ocr_target["status"] == "resolved"
-    assert ocr_target["relationship"] == "upstream"
-    assert ocr_target["hops"] == 1
-    assert ocr_target["matches"] == [
+    assert ocr_target.status == "resolved"
+    assert ocr_target.relationship == "upstream"
+    assert ocr_target.hops == 1
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in ocr_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.ocr.id),
             "layer_id": None,
@@ -540,38 +553,44 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
     ]
 
     self_target = targets[str(seeded.matched.id)]
-    assert self_target["status"] == "resolved"
-    assert self_target["relationship"] == "self"
-    assert self_target["hops"] == 0
-    assert self_target["matches"][0]["index"] == 2
+    assert self_target.status == "resolved"
+    assert self_target.relationship == "self"
+    assert self_target.hops == 0
+    assert self_target.matches[0].index == 2
 
 
 def test_feature_click_resolves_back_to_every_source_row(
     lineage_client: tuple[TestClient, _SeededLineage],
 ) -> None:
     client, seeded = lineage_client
-    response = client.post(
-        _resolve_url(),
-        json={
-            "source_artifact_id": str(seeded.features.id),
-            "items": [{"kind": "feature", "index": 2}],
-            "target_artifact_ids": [
-                str(seeded.resolved.id),
-                str(seeded.matched.id),
-                str(seeded.register.id),
-                str(seeded.ocr.id),
-            ],
-            "graph_artifact_ids": [],
-        },
+    api = sdk(client)
+    response = api.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.ResolveLineageRequest.model_validate(
+            {
+                "source_artifact_id": str(seeded.features.id),
+                "items": [{"kind": "feature", "index": 2}],
+                "target_artifact_ids": [
+                    str(seeded.resolved.id),
+                    str(seeded.matched.id),
+                    str(seeded.register.id),
+                    str(seeded.ocr.id),
+                ],
+                "graph_artifact_ids": [],
+            }
+        ),
     )
-    assert response.status_code == 200
-    targets = response.json()["targets"]
+    assert response.status_code == 200 and response.data is not None
+    targets = response.data.targets
 
     resolved_target = targets[str(seeded.resolved.id)]
-    assert resolved_target["status"] == "resolved"
-    assert resolved_target["relationship"] == "upstream"
-    assert resolved_target["hops"] == 1
-    assert resolved_target["matches"] == [
+    assert resolved_target.status == "resolved"
+    assert resolved_target.relationship == "upstream"
+    assert resolved_target.hops == 1
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in resolved_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.resolved.id),
             "layer_id": None,
@@ -583,17 +602,20 @@ def test_feature_click_resolves_back_to_every_source_row(
     ]
 
     matched_target = targets[str(seeded.matched.id)]
-    assert matched_target["status"] == "resolved"
-    assert matched_target["relationship"] == "upstream"
-    assert matched_target["hops"] == 2
-    assert matched_target["matches"][0]["kind"] == "row"
-    assert matched_target["matches"][0]["index"] == 2
+    assert matched_target.status == "resolved"
+    assert matched_target.relationship == "upstream"
+    assert matched_target.hops == 2
+    assert matched_target.matches[0].kind == "row"
+    assert matched_target.matches[0].index == 2
 
     register_target = targets[str(seeded.register.id)]
-    assert register_target["status"] == "resolved"
-    assert register_target["relationship"] == "upstream"
-    assert register_target["hops"] == 3
-    assert register_target["matches"] == [
+    assert register_target.status == "resolved"
+    assert register_target.relationship == "upstream"
+    assert register_target.hops == 3
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in register_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.register.id),
             "layer_id": None,
@@ -605,10 +627,13 @@ def test_feature_click_resolves_back_to_every_source_row(
     ]
 
     ocr_target = targets[str(seeded.ocr.id)]
-    assert ocr_target["status"] == "resolved"
-    assert ocr_target["relationship"] == "upstream"
-    assert ocr_target["hops"] == 3
-    assert ocr_target["matches"] == [
+    assert ocr_target.status == "resolved"
+    assert ocr_target.relationship == "upstream"
+    assert ocr_target.hops == 3
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in ocr_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.ocr.id),
             "layer_id": None,
@@ -624,27 +649,32 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
     lineage_client: tuple[TestClient, _SeededLineage],
 ) -> None:
     client, seeded = lineage_client
-    response = client.post(
-        _related_url(),
-        json={
-            "artifact_id": str(seeded.matched.id),
-            "candidate_artifact_ids": [
-                str(seeded.register.id),
-                str(seeded.ocr.id),
-                str(seeded.resolved.id),
-                str(seeded.features.id),
-                str(seeded.document.id),
-                str(seeded.island.id),
-            ],
-        },
+    api = sdk(client)
+    response = api.artifacts.get_related_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.RelatedLineageRequest.model_validate(
+            {
+                "artifact_id": str(seeded.matched.id),
+                "candidate_artifact_ids": [
+                    str(seeded.register.id),
+                    str(seeded.ocr.id),
+                    str(seeded.resolved.id),
+                    str(seeded.features.id),
+                    str(seeded.document.id),
+                    str(seeded.island.id),
+                ],
+            }
+        ),
     )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["artifact_id"] == str(seeded.matched.id)
-    related = {entry["artifact_id"]: entry for entry in body["related"]}
+    assert response.status_code == 200 and response.data is not None
+    body = response.data
+    assert body.artifact_id == seeded.matched.id
+    related = {str(entry.artifact_id): entry for entry in body.related}
     assert str(seeded.island.id) not in related
 
-    assert related[str(seeded.register.id)] == {
+    assert related[str(seeded.register.id)].model_dump(
+        mode="json", exclude_unset=True
+    ) == {
         "artifact_id": str(seeded.register.id),
         "artifact_type": "table.data",
         "relationship": "upstream",
@@ -653,7 +683,7 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
         "roles": ["reference"],
         "via_input_ports": ["register"],
     }
-    assert related[str(seeded.ocr.id)] == {
+    assert related[str(seeded.ocr.id)].model_dump(mode="json", exclude_unset=True) == {
         "artifact_id": str(seeded.ocr.id),
         "artifact_type": "table.data",
         "relationship": "upstream",
@@ -662,7 +692,9 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
         "roles": ["candidate"],
         "via_input_ports": ["places"],
     }
-    assert related[str(seeded.resolved.id)] == {
+    assert related[str(seeded.resolved.id)].model_dump(
+        mode="json", exclude_unset=True
+    ) == {
         "artifact_id": str(seeded.resolved.id),
         "artifact_type": "table.resolved",
         "relationship": "downstream",
@@ -671,7 +703,9 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
         "roles": [],
         "via_input_ports": ["matches"],
     }
-    assert related[str(seeded.features.id)] == {
+    assert related[str(seeded.features.id)].model_dump(
+        mode="json", exclude_unset=True
+    ) == {
         "artifact_id": str(seeded.features.id),
         "artifact_type": "geo.feature_collection",
         "relationship": "downstream",
@@ -683,7 +717,9 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
     # The map document is a container: it relates through the feature
     # collection one of its layers draws, so it surfaces as downstream with
     # record lineage even though it carries no sidecar of its own.
-    assert related[str(seeded.document.id)] == {
+    assert related[str(seeded.document.id)].model_dump(
+        mode="json", exclude_unset=True
+    ) == {
         "artifact_id": str(seeded.document.id),
         "artifact_type": "geo.map_document",
         "relationship": "downstream",
@@ -700,36 +736,40 @@ def test_map_document_is_downstream_of_its_own_feature_collection(
     """The spec's container edge case: the map holding the active collection."""
 
     client, seeded = lineage_client
-    response = client.post(
-        _related_url(),
-        json={
-            "artifact_id": str(seeded.features.id),
-            "candidate_artifact_ids": [
-                str(seeded.document.id),
-                str(seeded.layer.id),
-                str(seeded.register.id),
-            ],
-        },
+    api = sdk(client)
+    response = api.artifacts.get_related_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.RelatedLineageRequest.model_validate(
+            {
+                "artifact_id": str(seeded.features.id),
+                "candidate_artifact_ids": [
+                    str(seeded.document.id),
+                    str(seeded.layer.id),
+                    str(seeded.register.id),
+                ],
+            }
+        ),
     )
-    assert response.status_code == 200
-    related = {entry["artifact_id"]: entry for entry in response.json()["related"]}
+    assert response.status_code == 200 and response.data is not None
+    body = response.data
+    related = {str(entry.artifact_id): entry for entry in body.related}
     # The core ranks a container through its layer sources; the winning
     # endpoint is the feature collection itself, so the route to it is zero
     # hops long and carries record lineage.
     document_entry = related[str(seeded.document.id)]
-    assert document_entry["relationship"] == "downstream"
-    assert document_entry["has_record_lineage"] is True
-    assert document_entry["hops"] == 0
+    assert document_entry.relationship == "downstream"
+    assert document_entry.has_record_lineage is True
+    assert document_entry.hops == 0
     layer_entry = related[str(seeded.layer.id)]
-    assert layer_entry["relationship"] == "downstream"
-    assert layer_entry["has_record_lineage"] is True
-    assert layer_entry["hops"] == 0
+    assert layer_entry.relationship == "downstream"
+    assert layer_entry.has_record_lineage is True
+    assert layer_entry.hops == 0
     register_entry = related[str(seeded.register.id)]
-    assert register_entry["relationship"] == "upstream"
-    assert register_entry["has_record_lineage"] is True
-    assert register_entry["hops"] == 3
-    assert register_entry["roles"] == ["reference"]
-    assert register_entry["via_input_ports"] == [
+    assert register_entry.relationship == "upstream"
+    assert register_entry.has_record_lineage is True
+    assert register_entry.hops == 3
+    assert register_entry.roles == ["reference"]
+    assert register_entry.via_input_ports == [
         "decisions",
         "matches",
         "register",
@@ -740,8 +780,9 @@ def test_lineage_never_leaks_across_workspaces(
     lineage_client: tuple[TestClient, _SeededLineage],
 ) -> None:
     client, seeded = lineage_client
+    api = sdk(client)
 
-    resolve_from_foreign = client.post(
+    resolve_from_foreign = api.raw.post(
         _resolve_url(),
         json={
             "source_artifact_id": str(seeded.foreign.id),
@@ -751,21 +792,28 @@ def test_lineage_never_leaks_across_workspaces(
     )
     assert resolve_from_foreign.status_code == 404
 
-    resolve_with_foreign_target = client.post(
-        _resolve_url(),
-        json={
-            "source_artifact_id": str(seeded.matched.id),
-            "items": [{"kind": "row", "index": 2}],
-            "target_artifact_ids": [
-                str(seeded.register.id),
-                str(seeded.foreign.id),
-            ],
-        },
+    resolve_with_foreign_target = api.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.ResolveLineageRequest.model_validate(
+            {
+                "source_artifact_id": str(seeded.matched.id),
+                "items": [{"kind": "row", "index": 2}],
+                "target_artifact_ids": [
+                    str(seeded.register.id),
+                    str(seeded.foreign.id),
+                ],
+            }
+        ),
     )
-    assert resolve_with_foreign_target.status_code == 200
-    targets = resolve_with_foreign_target.json()["targets"]
-    assert targets[str(seeded.register.id)]["status"] == "resolved"
-    assert targets[str(seeded.foreign.id)] == {
+    assert (
+        resolve_with_foreign_target.status_code == 200
+        and resolve_with_foreign_target.data is not None
+    )
+    targets = resolve_with_foreign_target.data.targets
+    assert targets[str(seeded.register.id)].status == "resolved"
+    assert resolve_with_foreign_target.response.json()["targets"][
+        str(seeded.foreign.id)
+    ] == {
         "artifact_id": str(seeded.foreign.id),
         "artifact_type": "unknown",
         "status": "unrelated",
@@ -774,7 +822,7 @@ def test_lineage_never_leaks_across_workspaces(
         "matches": [],
     }
 
-    related_from_foreign = client.post(
+    related_from_foreign = api.raw.post(
         _related_url(),
         json={
             "artifact_id": str(seeded.foreign.id),
@@ -783,21 +831,24 @@ def test_lineage_never_leaks_across_workspaces(
     )
     assert related_from_foreign.status_code == 404
 
-    related_with_foreign_candidate = client.post(
-        _related_url(),
-        json={
-            "artifact_id": str(seeded.matched.id),
-            "candidate_artifact_ids": [
-                str(seeded.register.id),
-                str(seeded.foreign.id),
-            ],
-        },
+    related_with_foreign_candidate = api.artifacts.get_related_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.RelatedLineageRequest.model_validate(
+            {
+                "artifact_id": str(seeded.matched.id),
+                "candidate_artifact_ids": [
+                    str(seeded.register.id),
+                    str(seeded.foreign.id),
+                ],
+            }
+        ),
     )
-    assert related_with_foreign_candidate.status_code == 200
-    related_ids = {
-        entry["artifact_id"]
-        for entry in related_with_foreign_candidate.json()["related"]
-    }
+    assert (
+        related_with_foreign_candidate.status_code == 200
+        and related_with_foreign_candidate.data is not None
+    )
+    related_body = related_with_foreign_candidate.data
+    related_ids = {str(entry.artifact_id) for entry in related_body.related}
     assert str(seeded.register.id) in related_ids
     assert str(seeded.foreign.id) not in related_ids
 
@@ -806,31 +857,37 @@ def test_legacy_artifact_reports_artifact_only_lineage(
     lineage_client: tuple[TestClient, _SeededLineage],
 ) -> None:
     client, seeded = lineage_client
+    api = sdk(client)
 
-    resolve = client.post(
-        _resolve_url(),
-        json={
-            "source_artifact_id": str(seeded.register.id),
-            "items": [{"kind": "row", "index": 2}],
-            "target_artifact_ids": [
-                str(seeded.legacy.id),
-                str(seeded.matched.id),
-            ],
-        },
+    resolve = api.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.ResolveLineageRequest.model_validate(
+            {
+                "source_artifact_id": str(seeded.register.id),
+                "items": [{"kind": "row", "index": 2}],
+                "target_artifact_ids": [
+                    str(seeded.legacy.id),
+                    str(seeded.matched.id),
+                ],
+            }
+        ),
     )
-    assert resolve.status_code == 200
-    targets = resolve.json()["targets"]
+    assert resolve.status_code == 200 and resolve.data is not None
+    targets = resolve.data.targets
     legacy_target = targets[str(seeded.legacy.id)]
-    assert legacy_target["status"] == "artifact_only"
-    assert legacy_target["relationship"] == "downstream"
-    assert legacy_target["hops"] == 1
-    assert legacy_target["matches"] == []
+    assert legacy_target.status == "artifact_only"
+    assert legacy_target.relationship == "downstream"
+    assert legacy_target.hops == 1
+    assert legacy_target.matches == []
     matched_target = targets[str(seeded.matched.id)]
-    assert matched_target["status"] == "resolved"
-    assert matched_target["relationship"] == "downstream"
+    assert matched_target.status == "resolved"
+    assert matched_target.relationship == "downstream"
     # Register row 2 produced two matches (outputs 2 and 3), so the
     # downstream step reports both.
-    assert matched_target["matches"] == [
+    assert [
+        match.model_dump(mode="json", exclude_unset=True)
+        for match in matched_target.matches
+    ] == [
         {
             "artifact_id": str(seeded.matched.id),
             "layer_id": None,
@@ -849,33 +906,37 @@ def test_legacy_artifact_reports_artifact_only_lineage(
         },
     ]
 
-    related = client.post(
-        _related_url(),
-        json={
-            "artifact_id": str(seeded.register.id),
-            "candidate_artifact_ids": [
-                str(seeded.legacy.id),
-                str(seeded.matched.id),
-            ],
-        },
+    related = api.artifacts.get_related_artifact_lineage(
+        workspace_id=WORKSPACE_ID,
+        body=wire.RelatedLineageRequest.model_validate(
+            {
+                "artifact_id": str(seeded.register.id),
+                "candidate_artifact_ids": [
+                    str(seeded.legacy.id),
+                    str(seeded.matched.id),
+                ],
+            }
+        ),
     )
-    assert related.status_code == 200
-    related_by_id = {entry["artifact_id"]: entry for entry in related.json()["related"]}
+    assert related.status_code == 200 and related.data is not None
+    related_body = related.data
+    related_by_id = {str(entry.artifact_id): entry for entry in related_body.related}
     legacy_entry = related_by_id[str(seeded.legacy.id)]
-    assert legacy_entry["relationship"] == "downstream"
-    assert legacy_entry["hops"] == 1
-    assert legacy_entry["has_record_lineage"] is False
+    assert legacy_entry.relationship == "downstream"
+    assert legacy_entry.hops == 1
+    assert legacy_entry.has_record_lineage is False
     matched_entry = related_by_id[str(seeded.matched.id)]
-    assert matched_entry["relationship"] == "downstream"
-    assert matched_entry["hops"] == 1
-    assert matched_entry["has_record_lineage"] is True
+    assert matched_entry.relationship == "downstream"
+    assert matched_entry.hops == 1
+    assert matched_entry.has_record_lineage is True
 
 
 def test_lineage_requests_validate_strictly(
     lineage_client: tuple[TestClient, _SeededLineage],
 ) -> None:
     client, seeded = lineage_client
-    ambiguous_locator = client.post(
+    api = sdk(client)
+    ambiguous_locator = api.raw.post(
         _resolve_url(),
         json={
             "source_artifact_id": str(seeded.matched.id),
@@ -884,7 +945,7 @@ def test_lineage_requests_validate_strictly(
         },
     )
     assert ambiguous_locator.status_code == 422
-    unknown_field = client.post(
+    unknown_field = api.raw.post(
         _related_url(),
         json={
             "artifact_id": str(seeded.matched.id),

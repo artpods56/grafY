@@ -78,6 +78,7 @@ from grafy_api.features.view_sessions.contracts import (
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
+from grafy_client.errors import error_body
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
@@ -130,6 +131,7 @@ from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
+from grafy_testkit.api.sdk import sdk
 from PIL import Image
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000a1")
@@ -1458,7 +1460,14 @@ def _pane_url(view_id: str, pane_id: str) -> str:
 def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     client = _route_client(tmp_path, harness)
-    response = client.get(_canvas_url(), params={"width": 320, "height": 256})
+    api = sdk(client)
+    response = api.renders.render_canvas(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        width=320,
+        height=256,
+    )
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "image/png"
     assert response.headers["cache-control"] == "private, no-store"
@@ -1468,8 +1477,13 @@ def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
     assert meta.node_count == 2
     assert _non_uniform(_decode(response.content))
 
-    focused = client.get(
-        _canvas_url(), params=[("width", 320), ("height", 256), ("node_ids", "a")]
+    focused = api.renders.render_canvas(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        width=320,
+        height=256,
+        node_ids=["a"],
     )
     assert focused.status_code == 200
     meta = CanvasRenderMeta.model_validate_json(focused.headers[RENDER_HEADER])
@@ -1479,15 +1493,18 @@ def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
 def test_route_pixel_budget_413_and_invalid_edges_422(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     client = _route_client(tmp_path, harness)
-    too_big = client.get(_canvas_url(), params={"width": 1600, "height": 1300})
+    api = sdk(client)
+    too_big = api.raw.get(_canvas_url(), params={"width": 1600, "height": 1300})
     assert too_big.status_code == 413
-    assert "pixel budget" in too_big.json()["detail"].lower()
+    detail = error_body(too_big).detail
+    assert isinstance(detail, str)
+    assert "pixel budget" in detail.lower()
     for params in ({"width": 100}, {"width": 1700}, {"height": 255}):
-        response = client.get(_canvas_url(), params=params)
+        response = api.raw.get(_canvas_url(), params=params)
         assert response.status_code == 422, params
-    too_many = client.get(
+    too_many = api.raw.get(
         _canvas_url(),
-        params=[("node_ids", f"n{i}") for i in range(65)],
+        params={"node_ids": [f"n{i}" for i in range(65)]},
     )
     assert too_many.status_code == 422
 
@@ -1500,7 +1517,8 @@ def test_route_authorization_and_tenancy_errors(tmp_path: Path) -> None:
         harness,
         identity=_FakeIdentity(frozenset({WorkspaceCapability.VIEW_PROJECT})),
     )
-    response = client.get(_canvas_url())
+    api = sdk(client)
+    response = api.raw.get(_canvas_url())
     assert response.status_code == 403
     # A PAT scoped without view_artifacts -> 403 at the scope intersection.
     pat_client = _route_client(
@@ -1508,17 +1526,18 @@ def test_route_authorization_and_tenancy_errors(tmp_path: Path) -> None:
         harness,
         actor=_pat_principal(frozenset({WorkspaceCapability.VIEW_PROJECT})),
     )
-    assert pat_client.get(_canvas_url()).status_code == 403
+    assert sdk(pat_client).raw.get(_canvas_url()).status_code == 403
     # Cross-workspace and unknown ids -> 404, never a hint.
     client = _route_client(tmp_path, harness)
-    assert client.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID)).status_code == 404
-    assert client.get(_canvas_url(project_id=uuid4())).status_code == 404
+    api = sdk(client)
+    assert api.raw.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID)).status_code == 404
+    assert api.raw.get(_canvas_url(project_id=uuid4())).status_code == 404
     unknown_graph = (
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/nope/render"
     )
-    assert client.get(unknown_graph).status_code == 404
-    assert client.get(_view_url("view-nope")).status_code == 404
-    assert client.get(_pane_url("view-main", "nope")).status_code == 404
+    assert api.raw.get(unknown_graph).status_code == 404
+    assert api.raw.get(_view_url("view-nope")).status_code == 404
+    assert api.raw.get(_pane_url("view-main", "nope")).status_code == 404
 
 
 def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
@@ -1533,13 +1552,15 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     inspection = _inspection(view, active_pane_id="table-pane")
     hub.inspections[inspection.state.session_id] = (None, inspection)
     client = _route_client(tmp_path, harness, hub=hub)
-    response = client.get(
-        _view_url(),
-        params={
-            "width": 320,
-            "height": 256,
-            "session_id": str(inspection.state.session_id),
-        },
+    api = sdk(client)
+    response = api.renders.render_view(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        width=320,
+        height=256,
+        session_id=inspection.state.session_id,
     )
     assert response.status_code == 200, response.text
     meta = ViewRenderMeta.model_validate_json(response.headers[RENDER_HEADER])
@@ -1548,13 +1569,15 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     assert meta.active_pane_id == "table-pane"
     assert len(meta.panes) == 3
 
-    pane_response = client.get(
-        _pane_url("view-main", "table-pane"),
-        params={
-            "width": 320,
-            "height": 256,
-            "session_id": str(inspection.state.session_id),
-        },
+    pane_response = api.renders.render_pane(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        pane_id="table-pane",
+        width=320,
+        height=256,
+        session_id=inspection.state.session_id,
     )
     assert pane_response.status_code == 200
     pane_meta = PaneRenderMeta.model_validate_json(pane_response.headers[RENDER_HEADER])
@@ -1577,16 +1600,21 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     hub.inspections[changed.state.session_id] = (None, changed)
 
     client = _route_client(tmp_path, harness, hub=hub)
+    api = sdk(client)
     session_id = inspection.state.session_id
     # Unknown session -> 404.
     assert (
-        client.get(_view_url(), params={"session_id": str(uuid4())}).status_code == 404
+        api.raw.get(_view_url(), params={"session_id": str(uuid4())}).status_code == 404
     )
     # Browser (no credential) may follow its own workspace session here.
-    assert (
-        client.get(_view_url(), params={"session_id": str(session_id)}).status_code
-        == 200
+    browser = api.renders.render_view(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        session_id=session_id,
     )
+    assert browser.status_code == 200
     # A foreign PAT sees nothing of the session -> 404.
     foreign = WorkspacePatPrincipal(
         actor=ActorContext(
@@ -1598,24 +1626,26 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     )
     foreign_client = _route_client(tmp_path, harness, hub=hub, actor=foreign)
     assert (
-        foreign_client.get(
-            _view_url(), params={"session_id": str(session_id)}
-        ).status_code
+        sdk(foreign_client)
+        .raw.get(_view_url(), params={"session_id": str(session_id)})
+        .status_code
         == 404
     )
     # The owning PAT reads it.
     owner_client = _route_client(
         tmp_path, harness, hub=hub, actor=_pat_principal(ALL_CAPS)
     )
-    assert (
-        owner_client.get(
-            _view_url(), params={"session_id": str(session_id)}
-        ).status_code
-        == 200
+    owner = sdk(owner_client).renders.render_view(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        session_id=session_id,
     )
+    assert owner.status_code == 200
     # A session whose saved View changed -> 409.
     assert (
-        client.get(
+        api.raw.get(
             _view_url(), params={"session_id": str(changed.state.session_id)}
         ).status_code
         == 409
@@ -1625,13 +1655,15 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
 def test_route_busy_503_with_retry_after_and_timeout_504(tmp_path: Path) -> None:
     harness = _make_service(tmp_path, acquire_timeout=0.0, slots=asyncio.Semaphore(0))
     client = _route_client(tmp_path, harness)
-    response = client.get(_canvas_url(), params={"width": 320, "height": 256})
+    response = sdk(client).raw.get(_canvas_url(), params={"width": 320, "height": 256})
     assert response.status_code == 503
     assert response.headers["retry-after"] == "2"
 
     fast = _make_service(tmp_path / "fast", timeout=0.0)
     timeout_client = _route_client(tmp_path / "fast", fast)
-    response = timeout_client.get(_canvas_url(), params={"width": 320, "height": 256})
+    response = sdk(timeout_client).raw.get(
+        _canvas_url(), params={"width": 320, "height": 256}
+    )
     assert response.status_code == 504
 
 

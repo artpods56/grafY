@@ -14,13 +14,11 @@ from fastapi.testclient import TestClient
 from grafy_api.adapters.tiler import HttpTiler
 from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.availability import ArtifactAvailability
-from grafy_api.features.artifacts.contracts import ArtifactExactMatchRow
 from grafy_api.features.artifacts.dependencies import (
     artifact_geo_service,
     artifact_geo_tile_service,
 )
 from grafy_api.features.artifacts.geo import feature_data as geo_feature_data
-from grafy_api.features.artifacts.geo.contracts import GeoFeatureQueryRequest
 from grafy_api.features.artifacts.geo.service import ArtifactGeoService
 from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
 from grafy_api.features.artifacts.router import router as artifacts_router
@@ -29,6 +27,8 @@ from grafy_api.shared.auth_dependencies import (
     identity_service,
     workspace_actor,
 )
+from grafy_client import wire
+from grafy_client.errors import error_body
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, JsonObject
 from grafy_core.artifacts.collections import (
     JSON_COLLECTIONS_STORAGE_FORMAT,
@@ -54,7 +54,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_crypto.grants import Grant
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
-from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.sdk import sdk
 from pydantic import HttpUrl, SecretStr, ValidationError
 
 FEATURE_KEY = ArtifactTypeKey("geo.feature_collection", 1)
@@ -486,7 +486,8 @@ def test_feature_collection_renders_as_one_geojson_layer(
 ) -> None:
     """The descriptor names the collection; its features stay readable one by one."""
     client, uow, storage = geo_artifact_client
-    artifacts = GrafyApi(client).workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
+    artifacts = api.artifacts
     features = [
         _point_feature(index, float(index), float(index)) for index in range(65)
     ]
@@ -501,16 +502,18 @@ def test_feature_collection_renders_as_one_geojson_layer(
     )
 
     storage.loaded_paths.clear()
-    descriptor = artifacts.geo_render(artifact.id)
-    assert descriptor.status_code == 200
-    body = descriptor.json()
-    assert body["kind"] == "feature_collection"
-    assert body["initial_bounds"] == [0.0, 0.0, 64.0, 64.0]
-    [layer] = body["layers"]
-    assert layer["id"] == str(artifact.id)
-    assert layer["title"] == "Observation points"
-    assert layer["style"]["kind"] == "vector"
-    assert layer["source"] == {
+    descriptor = artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=artifact.id
+    )
+    assert descriptor.status_code == 200 and descriptor.data is not None
+    body = descriptor.data
+    assert body.kind == "feature_collection"
+    assert body.initial_bounds == (0.0, 0.0, 64.0, 64.0)
+    [layer] = body.layers
+    assert layer.id == str(artifact.id)
+    assert layer.title == "Observation points"
+    assert layer.style.kind == "vector"
+    assert descriptor.response.json()["layers"][0]["source"] == {
         "kind": "geojson",
         "artifact_id": str(artifact.id),
         "data_url": _features_url(artifact),
@@ -522,25 +525,36 @@ def test_feature_collection_renders_as_one_geojson_layer(
     assert storage.loaded_paths == []
 
     storage.loaded_paths.clear()
-    exact = artifacts.geo_exact_feature(artifact.id, 55)
-    assert exact.status_code == 200
-    assert exact.json()["feature_index"] == 55
-    assert exact.json()["feature"]["properties"]["name"] == "point-55"
+    exact = artifacts.get_geo_exact_feature(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id, feature_index=55
+    )
+    assert exact.status_code == 200 and exact.data is not None
+    exact_body = exact.data
+    assert exact_body.feature_index == 55
+    properties = exact_body.feature["properties"]
+    assert isinstance(properties, dict)
+    assert properties["name"] == "point-55"
     assert len(storage.loaded_paths) == 2
     assert sum("/chunks/" in path for path in storage.loaded_paths) == 1
-    assert artifacts.geo_exact_feature(artifact.id, 65).status_code == 404
+    assert (
+        api.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/features/65"
+        ).status_code
+        == 404
+    )
 
     query = artifacts.query_geo_features(
-        artifact.id,
-        GeoFeatureQueryRequest(
+        workspace_id=WORKSPACE_ID,
+        artifact_id=artifact.id,
+        body=wire.GeoFeatureQueryRequest(
             rows=[
-                ArtifactExactMatchRow(values={"name": "point-55"}),
-                ArtifactExactMatchRow(values={"name": "point-2"}),
+                wire.ArtifactExactMatchRow(values={"name": "point-55"}),
+                wire.ArtifactExactMatchRow(values={"name": "point-2"}),
             ]
         ),
     )
-    assert query.status_code == 200
-    assert query.json() == {
+    assert query.status_code == 200 and query.data is not None
+    assert query.response.json() == {
         "artifact_id": str(artifact.id),
         "bounds": [2.0, 2.0, 55.0, 55.0],
         "matched_feature_count": 2,
@@ -548,14 +562,15 @@ def test_feature_collection_renders_as_one_geojson_layer(
     }
 
     missing = artifacts.query_geo_features(
-        artifact.id,
-        GeoFeatureQueryRequest(
-            rows=[ArtifactExactMatchRow(values={"name": "not-present"})]
+        workspace_id=WORKSPACE_ID,
+        artifact_id=artifact.id,
+        body=wire.GeoFeatureQueryRequest(
+            rows=[wire.ArtifactExactMatchRow(values={"name": "not-present"})]
         ),
     )
-    assert missing.status_code == 200
-    assert missing.json()["bounds"] is None
-    assert missing.json()["matched_feature_count"] == 0
+    assert missing.status_code == 200 and missing.data is not None
+    assert missing.data.bounds is None
+    assert missing.data.matched_feature_count == 0
 
 
 def test_features_geojson_serves_the_stored_collection(
@@ -563,7 +578,8 @@ def test_features_geojson_serves_the_stored_collection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, uow, storage = geo_artifact_client
-    artifacts = GrafyApi(client).workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
+    artifacts = api.artifacts
     features = [_point_feature(1, 5.0, 25.0), _point_feature(2, 6.0, 26.0)]
     collection = asyncio.run(
         _feature_artifact(
@@ -575,26 +591,42 @@ def test_features_geojson_serves_the_stored_collection(
         )
     )
 
-    response = artifacts.geo_features_geojson(collection.id)
+    response = artifacts.get_geo_features_geojson(
+        workspace_id=WORKSPACE_ID, source_id=collection.id
+    )
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/geo+json"
     assert response.headers["etag"] == f'"{collection.sha256}"'
     assert sha256(response.content).hexdigest() == collection.sha256
-    document = response.json()
+    document = response.response.json()
     assert document["type"] == "FeatureCollection"
     assert document["features"] == features
 
-    other_workspace = GrafyApi(client).workspace(UUID(int=90)).artifacts
-    assert other_workspace.geo_features_geojson(collection.id).status_code == 404
-    assert artifacts.geo_features_geojson(UUID(int=91)).status_code == 404
+    other_workspace = api.raw.get(
+        f"/v1/workspaces/{UUID(int=90)}/artifacts/{collection.id}/geo/features.geojson"
+    )
+    assert other_workspace.status_code == 404
+    assert (
+        api.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{UUID(int=91)}/geo/features.geojson"
+        ).status_code
+        == 404
+    )
     tiff = asyncio.run(_tiff_artifact(uow))
-    assert artifacts.geo_features_geojson(tiff.id).status_code == 400
+    assert (
+        api.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/features.geojson"
+        ).status_code
+        == 400
+    )
 
     # A collection too large to draw whole is refused before a chunk is read.
     monkeypatch.setattr(geo_feature_data, "GEO_FEATURE_DRAW_MAX_BYTES", 10)
     storage.loaded_paths.clear()
-    too_large = artifacts.geo_features_geojson(collection.id)
+    too_large = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{collection.id}/geo/features.geojson"
+    )
     assert too_large.status_code == 413
     assert storage.loaded_paths == []
 
@@ -604,7 +636,8 @@ def test_vector_layers_render_from_their_collection_geojson(
 ) -> None:
     """A layer draws the collection it references, styled by the layer."""
     client, uow, storage = geo_artifact_client
-    artifacts = GrafyApi(client).workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
+    artifacts = api.artifacts
     vector = asyncio.run(
         _feature_artifact(
             uow,
@@ -646,15 +679,19 @@ def test_vector_layers_render_from_their_collection_geojson(
         )
     )
 
-    vector_descriptor = artifacts.geo_render(vector_layer.id)
-    assert vector_descriptor.status_code == 200
-    [drawn] = vector_descriptor.json()["layers"]
-    assert drawn["id"] == str(vector_layer.id)
-    assert drawn["title"] == "Points as a layer"
-    assert drawn["style"] == _vector_style()
-    assert drawn["source"]["artifact_id"] == str(vector.id)
-    assert drawn["source"]["data_url"] == _features_url(vector)
-    assert vector_descriptor.json()["initial_bounds"] == [5.0, 25.0, 5.0, 25.0]
+    vector_descriptor = artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=vector_layer.id
+    )
+    assert vector_descriptor.status_code == 200 and vector_descriptor.data is not None
+    vector_body = vector_descriptor.data
+    [drawn] = vector_body.layers
+    assert drawn.id == str(vector_layer.id)
+    assert drawn.title == "Points as a layer"
+    assert vector_descriptor.response.json()["layers"][0]["style"] == _vector_style()
+    assert drawn.source.artifact_id == vector.id
+    assert drawn.source.kind == "geojson"
+    assert drawn.source.data_url == _features_url(vector)
+    assert vector_body.initial_bounds == (5.0, 25.0, 5.0, 25.0)
 
     document = asyncio.run(
         _inline_artifact(
@@ -667,13 +704,16 @@ def test_vector_layers_render_from_their_collection_geojson(
             },
         )
     )
-    mixed = artifacts.geo_render(document.id)
-    assert mixed.status_code == 200
-    assert [layer["title"] for layer in mixed.json()["layers"]] == [
+    mixed = artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=document.id
+    )
+    assert mixed.status_code == 200 and mixed.data is not None
+    mixed_body = mixed.data
+    assert [layer.title for layer in mixed_body.layers] == [
         "Points as a layer",
         "Sheet",
     ]
-    assert [layer["source"]["kind"] for layer in mixed.json()["layers"]] == [
+    assert [layer.source.kind for layer in mixed_body.layers] == [
         "geojson",
         "raster",
     ]
@@ -683,8 +723,8 @@ def test_empty_feature_collection_draws_an_empty_layer(
     geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     client, uow, storage = geo_artifact_client
-    api = GrafyApi(client)
-    artifacts = api.workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
+    artifacts = api.artifacts
     artifact = asyncio.run(
         _feature_artifact(
             uow,
@@ -695,25 +735,31 @@ def test_empty_feature_collection_draws_an_empty_layer(
         )
     )
 
-    response = artifacts.geo_render(artifact.id)
+    response = artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=artifact.id
+    )
 
-    assert response.status_code == 200
-    assert response.json()["initial_bounds"] is None
-    [layer] = response.json()["layers"]
-    assert layer["source"]["feature_count"] == 0
-    assert layer["source"]["bounds"] is None
-    assert layer["source"]["fields"] == []
-    geojson = artifacts.geo_features_geojson(artifact.id)
+    assert response.status_code == 200 and response.data is not None
+    body = response.data
+    assert body.initial_bounds is None
+    [layer] = body.layers
+    assert layer.source.kind == "geojson"
+    assert layer.source.feature_count == 0
+    assert layer.source.bounds is None
+    assert layer.source.fields == []
+    geojson = artifacts.get_geo_features_geojson(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id
+    )
     assert geojson.status_code == 200
-    assert geojson.json()["features"] == []
+    assert geojson.response.json()["features"] == []
 
 
 def test_map_document_resolves_ordered_vector_raster_and_wms_layers(
     geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     client, uow, storage = geo_artifact_client
-    api = GrafyApi(client)
-    artifacts = api.workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
+    artifacts = api.artifacts
     first_source = asyncio.run(
         _feature_artifact(
             uow,
@@ -828,37 +874,42 @@ def test_map_document_resolves_ordered_vector_raster_and_wms_layers(
         )
     )
 
-    response = artifacts.geo_render(document.id)
+    response = artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=document.id
+    )
 
-    assert response.status_code == 200
-    descriptor = response.json()
-    assert descriptor["kind"] == "map_document"
-    assert descriptor["initial_bounds"] == [-10.0, -8.0, 30.0, 25.0]
-    assert [layer["title"] for layer in descriptor["layers"]] == [
+    assert response.status_code == 200 and response.data is not None
+    descriptor = response.data
+    assert descriptor.kind == "map_document"
+    assert descriptor.initial_bounds == (-10.0, -8.0, 30.0, 25.0)
+    assert [layer.title for layer in descriptor.layers] == [
         "First observations",
         "Historical scan",
         "Second observations",
         "Atlas Fontium",
     ]
-    assert [layer["source"]["kind"] for layer in descriptor["layers"]] == [
+    assert [layer.source.kind for layer in descriptor.layers] == [
         "geojson",
         "raster",
         "geojson",
         "raster",
     ]
-    first, scan, second, atlas = descriptor["layers"]
-    assert first["source"]["data_url"] == _features_url(first_source)
-    assert (first["opacity"], first["min_zoom"], first["max_zoom"]) == (0.8, 1, 18)
-    assert second["visible"] is False
-    assert second["style"] == _categorized_point_style()
-    assert second["source"]["data_url"] == _features_url(second_source)
-    assert scan["source"]["artifact_id"] == str(raster_source.id)
-    assert atlas["source"]["artifact_id"] is None
-    assert atlas["source"]["attribution"] == "Atlas Fontium"
+    first, scan, second, atlas = descriptor.layers
+    assert first.source.kind == "geojson"
+    assert first.source.data_url == _features_url(first_source)
+    assert (first.opacity, first.min_zoom, first.max_zoom) == (0.8, 1, 18)
+    assert second.visible is False
+    assert response.response.json()["layers"][2]["style"] == _categorized_point_style()
+    assert second.source.kind == "geojson"
+    assert second.source.data_url == _features_url(second_source)
+    assert scan.source.artifact_id == raster_source.id
+    assert atlas.source.artifact_id is None
+    assert atlas.source.kind == "raster"
+    assert atlas.source.attribution == "Atlas Fontium"
 
     # The `url` query param is not declared by the route (it must be ignored),
     # so the typed client cannot express this request; use the raw client.
-    tilejson = client.get(
+    tilejson = api.raw.get(
         f"/v1/workspaces/00000000-0000-0000-0000-000000000007/artifacts/{wms_layer.id}/geo/raster/tilejson.json",
         params={"url": "http://127.0.0.1/private"},
     )
@@ -974,7 +1025,8 @@ def test_dynamic_raster_tiles_use_signed_stored_source(
     kind: str,
 ) -> None:
     client, uow, storage = geo_artifact_client
-    artifacts = GrafyApi(client).workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
+    artifacts = api.artifacts
     source = asyncio.run(_tiff_artifact(uow))
     artifact = source
     if kind == "tiff_layer":
@@ -993,16 +1045,31 @@ def test_dynamic_raster_tiles_use_signed_stored_source(
                 },
             )
         )
-    descriptor = artifacts.geo_render(artifact.id)
-    tilejson = artifacts.raster_tilejson(artifact.id)
-    tile = artifacts.raster_tile(artifact.id, z=2, x=2, y=1)
-    blank = artifacts.raster_tile(artifact.id, z=2, x=1, y=1)
-    busy = artifacts.raster_tile(artifact.id, z=2, x=2, y=2)
+    descriptor = artifacts.get_geo_render_descriptor(
+        workspace_id=WORKSPACE_ID, artifact_id=artifact.id
+    )
+    tilejson = artifacts.get_geo_raster_tilejson(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id
+    )
+    tile = artifacts.get_geo_raster_tile(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id, z=2, x=2, y=1
+    )
+    blank = artifacts.get_geo_raster_tile(
+        workspace_id=WORKSPACE_ID, source_id=artifact.id, z=2, x=1, y=1
+    )
+    busy = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/raster/2/2/2.png"
+    )
 
-    assert descriptor.status_code == tilejson.status_code == 200
-    assert descriptor.json()["initial_bounds"] == [10, 10, 20, 20]
-    assert descriptor.json()["layers"][0]["source"]["artifact_id"] == str(source.id)
-    assert (tilejson.json()["minzoom"], tilejson.json()["maxzoom"]) == (3, 7)
+    assert (
+        descriptor.status_code == tilejson.status_code == 200
+        and descriptor.data is not None
+        and tilejson.data is not None
+    )
+    descriptor_body = descriptor.data
+    assert descriptor_body.initial_bounds == (10, 10, 20, 20)
+    assert descriptor_body.layers[0].source.artifact_id == source.id
+    assert (tilejson.data.minzoom, tilejson.data.maxzoom) == (3, 7)
     assert tile.status_code == 200
     assert tile.content == b"dynamic tile"
     assert tile.headers["etag"] == f'"{sha256(tile.content).hexdigest()}"'
@@ -1019,18 +1086,34 @@ def test_plain_tiff_cannot_be_rendered_on_a_map(
     geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     client, uow, _ = geo_artifact_client
-    artifacts = GrafyApi(client).workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
     tiff = asyncio.run(_tiff_artifact(uow, key="plain.tif"))
 
-    assert artifacts.geo_render(tiff.id).status_code == 422
-    assert artifacts.raster_tilejson(tiff.id).status_code == 422
-    assert artifacts.raster_tile(tiff.id, z=2, x=2, y=1).status_code == 422
+    assert (
+        api.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/render"
+        ).status_code
+        == 422
+    )
+    assert (
+        api.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/raster/tilejson.json"
+        ).status_code
+        == 422
+    )
+    assert (
+        api.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/raster/2/2/1.png"
+        ).status_code
+        == 422
+    )
 
 
 def test_combined_render_preserves_layer_order_and_workspace_scope(
     geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     client, uow, storage = geo_artifact_client
+    api = sdk(client)
     vector = asyncio.run(
         _feature_artifact(
             uow,
@@ -1042,28 +1125,29 @@ def test_combined_render_preserves_layer_order_and_workspace_scope(
     )
     tiff = asyncio.run(_tiff_artifact(uow))
     url = f"/v1/workspaces/{WORKSPACE_ID}/artifacts/geo/render"
-    response = client.post(
-        url, json={"artifact_ids": [str(tiff.id), str(vector.id)], "basemap": "none"}
+    response = api.artifacts.render_geo_artifacts(
+        workspace_id=WORKSPACE_ID,
+        body=wire.GeoRenderRequest(artifact_ids=[tiff.id, vector.id], basemap="none"),
     )
 
-    assert response.status_code == 200
-    descriptor = response.json()
-    assert descriptor["artifact_id"] == str(tiff.id)
-    assert descriptor["kind"] == "map_document"
-    assert descriptor["basemap"] == "none"
-    assert descriptor["initial_bounds"] == [5, 10, 20, 25]
-    assert [layer["title"] for layer in descriptor["layers"]] == [
+    assert response.status_code == 200 and response.data is not None
+    descriptor = response.data
+    assert descriptor.artifact_id == tiff.id
+    assert descriptor.kind == "map_document"
+    assert descriptor.basemap == "none"
+    assert descriptor.initial_bounds == (5, 10, 20, 25)
+    assert [layer.title for layer in descriptor.layers] == [
         "georeferenced.tif",
         "Points",
     ]
     other_workspace = f"/v1/workspaces/{UUID(int=90)}/artifacts/geo/render"
     assert (
-        client.post(other_workspace, json={"artifact_ids": [str(tiff.id)]}).status_code
+        api.raw.post(other_workspace, json={"artifact_ids": [str(tiff.id)]}).status_code
         == 404
     )
-    assert client.post(url, json={"artifact_ids": []}).status_code == 422
+    assert api.raw.post(url, json={"artifact_ids": []}).status_code == 422
     assert (
-        client.post(url, json={"artifact_ids": [str(tiff.id)] * 65}).status_code == 422
+        api.raw.post(url, json={"artifact_ids": [str(tiff.id)] * 65}).status_code == 422
     )
 
 
@@ -1071,8 +1155,7 @@ def test_render_rejects_stale_refs_and_private_wms_hosts(
     geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     client, uow, storage = geo_artifact_client
-    api = GrafyApi(client)
-    artifacts = api.workspace(WORKSPACE_ID).artifacts
+    api = sdk(client)
     source = asyncio.run(
         _feature_artifact(
             uow,
@@ -1127,21 +1210,30 @@ def test_render_rejects_stale_refs_and_private_wms_hosts(
         )
     )
 
-    stale = artifacts.geo_render(stale_layer.id)
-    private = artifacts.geo_render(private_wms.id)
+    stale = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{stale_layer.id}/geo/render"
+    )
+    private = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{private_wms.id}/geo/render"
+    )
 
     assert stale.status_code == 500
-    assert "does not match" in stale.json()["detail"]
+    detail = error_body(stale).detail
+    assert isinstance(detail, str)
+    assert "does not match" in detail
     assert private.status_code == 500
-    assert "render descriptor" in private.json()["detail"]
+    detail = error_body(private).detail
+    assert isinstance(detail, str)
+    assert "render descriptor" in detail
 
 
 def test_geo_page_route_is_removed(
     geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     client, _, _ = geo_artifact_client
+    api = sdk(client)
 
-    response = client.get(
+    response = api.raw.get(
         "/v1/workspaces/00000000-0000-0000-0000-000000000007/artifacts/00000000-0000-0000-0000-000000000000/geo/page"
     )
 

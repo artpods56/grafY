@@ -10,14 +10,13 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import HttpUrl, SecretStr, ValidationError
-
-from grafy_api.features.artifacts.images.service import ArtifactImageService
-from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.adapters.tiler import IMAGE_RESPONSE_MAX_BYTES, HttpTiler
 from grafy_api.features.artifacts.dependencies import artifact_image_service
 from grafy_api.features.artifacts.images.router import router
+from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
+from grafy_client import GrafyClient
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.errors import CapabilityDeniedError
 from grafy_core.domain.identity import (
@@ -31,6 +30,8 @@ from grafy_core.domain.identity import (
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_crypto.grants import Grant, GrantSource, MosaicGrant
 from grafy_shared.config.tiler import TilerConfig
+from grafy_testkit.api.sdk import asgi_client
+from pydantic import HttpUrl, SecretStr, ValidationError
 
 WS = UUID(int=1)
 USER = UUID(int=2)
@@ -63,7 +64,7 @@ class Identity:
 
 @dataclass
 class Harness:
-    client: httpx.AsyncClient
+    client: GrafyClient
     uow: InMemoryUnitOfWork
     artifact: ArtifactObject
     requests: list[httpx.Request]
@@ -106,9 +107,7 @@ async def proxy() -> AsyncIterator[Harness]:
         tiler_shared_key=SecretStr(KEY),
     )
     identity = Identity()
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://api"
-    ) as client:
+    async with asgi_client(app) as client:
         harness = Harness(client, uow, artifact, [], app, identity, config)
 
         def upstream(request: httpx.Request) -> httpx.Response:
@@ -289,7 +288,15 @@ async def test_invalid_window_does_not_send_a_grant(
 async def test_tile_signs_source_and_returns_only_image_and_cache_headers(
     proxy: Harness,
 ) -> None:
-    response = await proxy.client.get(proxy.path + "/tiles/11/2/1.jpg?page=2")
+    response = await proxy.client.endpoints.artifacts.image_tile(
+        z=11,
+        x=2,
+        y=1,
+        extension="jpg",
+        page=2,
+        workspace_id=WS,
+        artifact_id=proxy.artifact.id,
+    )
     assert response.status_code == 200
     assert response.content == b"tile bytes"
     assert response.headers["content-type"] == "image/jpeg"
@@ -320,20 +327,20 @@ async def test_conditional_get_checks_access_before_skipping_upstream(
     proxy: Harness,
 ) -> None:
     url = proxy.path + "/tiles/11/2/1.jpg"
-    first = await proxy.client.get(url)
+    first = await proxy.client.raw.get(url)
     headers = {"If-None-Match": '"other", W/' + first.headers["etag"]}
-    response = await proxy.client.get(url, headers=headers)
+    response = await proxy.client.raw.get(url, headers=headers)
     assert response.status_code == 304 and response.content == b""
     assert len(proxy.requests) == 1
     proxy.identity.allowed = False
-    assert (await proxy.client.get(url, headers=headers)).status_code == 403
+    assert (await proxy.client.raw.get(url, headers=headers)).status_code == 403
     assert len(proxy.requests) == 1
 
 
 async def test_other_workspace_cannot_read_or_get_304(proxy: Harness) -> None:
     url = proxy.path.replace(str(WS), str(UUID(int=9))) + "/tiles/0/0/0.jpg"
     assert (
-        await proxy.client.get(url, headers={"If-None-Match": "*"})
+        await proxy.client.raw.get(url, headers={"If-None-Match": "*"})
     ).status_code == 404
     assert not proxy.requests
 
@@ -345,7 +352,7 @@ async def test_pat_without_view_scope_is_denied(proxy: Harness) -> None:
         capabilities=frozenset(),
         token_id=UUID(int=8),
     )
-    assert (await proxy.client.get(proxy.path + "/info")).status_code == 403
+    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 403
     assert not proxy.requests
 
 
@@ -354,7 +361,7 @@ async def test_no_actor_cannot_read(proxy: Harness) -> None:
         raise HTTPException(401, "Authentication required")
 
     proxy.app.dependency_overrides[workspace_actor] = unauthenticated
-    assert (await proxy.client.get(proxy.path + "/info")).status_code == 401
+    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 401
     assert not proxy.requests
 
 
@@ -370,7 +377,7 @@ async def test_no_actor_cannot_read(proxy: Harness) -> None:
     ],
 )
 async def test_invalid_parameters_never_call_tiler(proxy: Harness, suffix: str) -> None:
-    assert (await proxy.client.get(proxy.path + suffix)).status_code == 422
+    assert (await proxy.client.raw.get(proxy.path + suffix)).status_code == 422
     assert not proxy.requests
 
 
@@ -393,7 +400,7 @@ async def test_upstream_errors_are_sanitized(
 ) -> None:
     proxy.status = status
     proxy.body = b"internal details"
-    response = await proxy.client.get(proxy.path + "/tiles/0/0/0.jpg")
+    response = await proxy.client.raw.get(proxy.path + "/tiles/0/0/0.jpg")
     assert response.status_code == expected
     assert b"internal details" not in response.content
     assert len(proxy.requests) == 1
@@ -403,14 +410,14 @@ async def test_upstream_errors_are_sanitized(
 
 async def test_unexpected_upstream_status_is_visible(proxy: Harness) -> None:
     proxy.status = 500
-    response = await proxy.client.get(proxy.path + "/info")
+    response = await proxy.client.raw.get(proxy.path + "/info")
     assert response.status_code == 502
     assert response.json() == {"detail": "Tiler returned HTTP 500"}
 
 
 async def test_connection_failure_is_retryable(proxy: Harness) -> None:
     proxy.fail = True
-    response = await proxy.client.get(proxy.path + "/info")
+    response = await proxy.client.raw.get(proxy.path + "/info")
     assert response.status_code == 503
     assert response.headers["retry-after"] == "2"
 
@@ -430,18 +437,20 @@ async def test_invalid_upstream_success_is_rejected(proxy: Harness, fault: str) 
         suffix = "/info"
         proxy.content_type = "application/json"
         proxy.body = b"{}"
-    assert (await proxy.client.get(proxy.path + suffix)).status_code == 502
+    assert (await proxy.client.raw.get(proxy.path + suffix)).status_code == 502
 
 
 async def test_thumbnail_forwards_edge_and_page(proxy: Harness) -> None:
-    response = await proxy.client.get(proxy.path + "/thumbnail?edge=512&page=1")
+    response = await proxy.client.endpoints.artifacts.image_thumbnail(
+        edge=512, page=1, workspace_id=WS, artifact_id=proxy.artifact.id
+    )
     assert response.status_code == 200
     assert proxy.requests[0].url.params["edge"] == "512"
 
 
 async def test_disabled_proxy_returns_501(proxy: Harness) -> None:
     proxy.config.tiler_url = None
-    assert (await proxy.client.get(proxy.path + "/info")).status_code == 501
+    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 501
     assert not proxy.requests
 
 
@@ -454,7 +463,7 @@ async def test_non_tiff_is_rejected(proxy: Harness, content_type: str) -> None:
         proxy.artifact = artifact
         await proxy.uow.artifacts.add(artifact)
         await proxy.uow.commit()
-    assert (await proxy.client.get(proxy.path + "/info")).status_code == 415
+    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 415
     assert not proxy.requests
 
 
@@ -493,9 +502,11 @@ async def test_info_returns_a_typed_descriptor(proxy: Harness) -> None:
     }
     proxy.body = json.dumps(info).encode()
     proxy.content_type = "application/json"
-    response = await proxy.client.get(proxy.path + "/info")
+    response = await proxy.client.endpoints.artifacts.image_info(
+        workspace_id=WS, artifact_id=proxy.artifact.id
+    )
     assert response.status_code == 200
-    assert response.json() == {
+    assert response.response.json() == {
         key: info[key]
         for key in (
             "width",
@@ -525,11 +536,11 @@ async def test_etags_distinguish_page_coordinates_edge_and_renderer(
     ]
     tags: set[str] = set()
     for suffix in urls:
-        response = await proxy.client.get(proxy.path + suffix)
+        response = await proxy.client.raw.get(proxy.path + suffix)
         assert response.status_code == 200
         tags.add(response.headers["etag"])
     proxy.config.tiler_renderer_version = proxy.renderer = "2"
-    response = await proxy.client.get(proxy.path + urls[0])
+    response = await proxy.client.raw.get(proxy.path + urls[0])
     assert response.status_code == 200
     tags.add(response.headers["etag"])
     assert len(tags) == len(urls) + 1
@@ -538,7 +549,9 @@ async def test_etags_distinguish_page_coordinates_edge_and_renderer(
 async def test_rotation_signs_with_current_key(proxy: Harness) -> None:
     previous = "previous-key-" * 4
     proxy.config.tiler_shared_key = SecretStr(f" {KEY} , {previous} ")
-    response = await proxy.client.get(proxy.path + "/tiles/10/0/0.jpg")
+    response = await proxy.client.endpoints.artifacts.image_tile(
+        z=10, x=0, y=0, extension="jpg", workspace_id=WS, artifact_id=proxy.artifact.id
+    )
     assert response.status_code == 200
     grant = Grant.verify_grant(
         proxy.requests[0].headers["X-Grafy-Grant"],
@@ -564,9 +577,11 @@ def test_rotation_rejects_invalid_key_lists(keys: str) -> None:
 
 
 async def test_operation_timeouts(proxy: Harness) -> None:
-    await proxy.client.get(proxy.path + "/thumbnail")
+    await proxy.client.endpoints.artifacts.image_thumbnail(
+        workspace_id=WS, artifact_id=proxy.artifact.id
+    )
     assert proxy.requests[-1].extensions["timeout"]["read"] == 10
-    await proxy.client.get(proxy.path + "/info")
+    await proxy.client.raw.get(proxy.path + "/info")
     assert proxy.requests[-1].extensions["timeout"]["read"] == 30
 
 
@@ -642,6 +657,7 @@ async def test_a_closed_tiler_is_not_called_a_timeout(proxy: Harness) -> None:
 
 async def test_whole_request_deadline_releases_stalled_upstream(proxy: Harness) -> None:
     import asyncio
+
     from grafy_api.ports.tiler import ImageProxyError, TiffSource
 
     entered = asyncio.Event()
