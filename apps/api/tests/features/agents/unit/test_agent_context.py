@@ -20,14 +20,14 @@ from grafy_core.kernel.results import StoredResult
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 from grafy_testkit.kernel.builders import make_node
 
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     ScriptedModel,
     TurnHarness,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     agent as agent_with,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
 )
 

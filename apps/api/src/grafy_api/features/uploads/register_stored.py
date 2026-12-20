@@ -26,9 +26,9 @@ from grafy_crypto.grants import is_safe_key
 
 from grafy_api.features.artifacts.contracts import upload_id_in_object_key
 
-from .contracts import ArtifactWriter
-from .errors import RegisterStoredArtifactError
-from .inspection import inspect_upload_async
+from grafy_api.features.uploads.contracts import ArtifactWriter
+from grafy_api.features.uploads.errors import RegisterStoredArtifactError
+from grafy_api.features.uploads.inspection import inspect_upload_async
 
 
 class _RegistrationUnitOfWorkPort(TransactionPort, Protocol):

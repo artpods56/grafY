@@ -18,7 +18,7 @@ from grafy_api.adapters.mcp.tools.authoring import (
     needs_library_hashes,
 )
 
-from .editing import commit, edit
+from grafy_api.adapters.mcp.tools.canvas.editing import commit, edit
 
 
 async def connect(

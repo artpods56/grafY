@@ -16,7 +16,7 @@ from pydantic import Field
 from grafy_api.adapters.mcp.context import grafy, graph_of, type_key
 from grafy_api.adapters.mcp.tools.authoring import NodeSpec, point
 
-from .editing import (
+from grafy_api.adapters.mcp.tools.canvas.editing import (
     COLUMN_WIDTH,
     commit,
     edit,

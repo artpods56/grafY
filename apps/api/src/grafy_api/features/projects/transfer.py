@@ -27,21 +27,21 @@ from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 
 from grafy_api.shared.app_state import get_resources
 
-from .dependencies import (
+from grafy_api.features.projects.dependencies import (
     CheckpointProjectAccess,
     CollaborationDependency,
     CreateProjectAccess,
     ProjectDependency,
     ViewProjectAccess,
 )
-from .document_schemas import (
+from grafy_api.features.projects.document_schemas import (
     CopyExactHeadRequest,
     ImportProjectRequest,
     ImportProjectResponse,
     ProjectExportResponse,
     ProjectImportWarning,
 )
-from .schemas import ProjectResponse
+from grafy_api.features.projects.schemas import ProjectResponse
 
 # The parent in router.py supplies the original prefix and tags.
 router = APIRouter()

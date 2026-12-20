@@ -17,18 +17,18 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.kernel.project import GraphDefinition
 from pydantic import Field, ValidationError
 
-from .inspection import (
+from grafy_api.adapters.mcp.tools.views.inspection import (
     pane_or_raise,
     view_or_raise,
     view_problems,
 )
-from .layout import (
+from grafy_api.adapters.mcp.tools.views.layout import (
     build_root,
     revalidated,
     validation_message,
     view_version,
 )
-from .models import (
+from grafy_api.adapters.mcp.tools.views.models import (
     AddPane,
     LiveToolPatch,
     RemovePane,
@@ -39,7 +39,7 @@ from .models import (
     SetTitle,
     UpdatePane,
 )
-from .mutations import (
+from grafy_api.adapters.mcp.tools.views.mutations import (
     replacing,
     stale,
     write_views,

@@ -9,8 +9,8 @@ from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
-from .contracts import NodeFieldOptionsResponse
-from .dependencies import NodeFieldOptionsDependency
+from grafy_api.features.node_fields.contracts import NodeFieldOptionsResponse
+from grafy_api.features.node_fields.dependencies import NodeFieldOptionsDependency
 
 router = APIRouter(
     prefix="/workspaces/{workspace_id}/projects/{project_id}",

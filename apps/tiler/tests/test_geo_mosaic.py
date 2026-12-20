@@ -9,14 +9,14 @@ import pytest
 import rasterio
 from fastapi import FastAPI
 from grafy_crypto.grants import Grant, GrantSource, MosaicGrant, mosaic_digest
+from grafy_tiler import service
+from grafy_tiler.raster import RENDERER_VERSION
 from morecantile import Tile
 from numpy.typing import NDArray
 from PIL import Image
 from rasterio.transform import from_bounds
 from rio_tiler.constants import WEB_MERCATOR_TMS
 
-from grafy_tiler import service
-from grafy_tiler.raster import RENDERER_VERSION
 from tests.conftest import BUCKET, GRANT_HEADER, SIGNING_KEY
 
 _TILE = "/geo/mosaic/tiles/3/4/3"

@@ -22,7 +22,7 @@ from grafy_api.adapters.mcp.tools.authoring import (
     point,
 )
 
-from .editing import (
+from grafy_api.adapters.mcp.tools.canvas.editing import (
     CARD_OFFSET,
     commit,
     edit,

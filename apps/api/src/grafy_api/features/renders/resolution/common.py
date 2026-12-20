@@ -12,7 +12,7 @@ from grafy_core.kernel.results import StoredResult
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.view_sessions.contracts import ViewInspection, ViewSessionPane
 
-from ..draw import panes as draw
+from grafy_api.features.renders.draw import panes as draw
 
 
 class InstanceResultReader(Protocol):

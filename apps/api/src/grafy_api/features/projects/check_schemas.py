@@ -6,7 +6,7 @@ from uuid import UUID
 from grafy_core.domain.graph_documents import GraphIdentifier
 from pydantic import Field, model_validator
 
-from .contracts import ProjectApiModel
+from grafy_api.features.projects.contracts import ProjectApiModel
 
 
 class OutputCheckAuthorResponse(ProjectApiModel):

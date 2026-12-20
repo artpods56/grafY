@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from grafy_persistence import schema
 
-from . import result_pointers
+from grafy_persistence.adapters.repositories import result_pointers
 
 
 class SqlResultStoreRepository(ResultStoreRepositoryPort):

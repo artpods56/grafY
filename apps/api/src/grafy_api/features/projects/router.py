@@ -28,9 +28,9 @@ from grafy_api.shared.auth_dependencies import (
     browser_actor,
 )
 
-from .checkpoints import router as checkpoints_router
-from .contracts import ProjectHeadResponse
-from .dependencies import (
+from grafy_api.features.projects.checkpoints import router as checkpoints_router
+from grafy_api.features.projects.contracts import ProjectHeadResponse
+from grafy_api.features.projects.dependencies import (
     CheckpointProjectAccess,
     CollaborationDependency,
     CreateProjectAccess,
@@ -39,14 +39,14 @@ from .dependencies import (
     ProjectDependency,
     ViewProjectAccess,
 )
-from .document_schemas import (
+from grafy_api.features.projects.document_schemas import (
     ProjectCommandReceiptResponse,
     SubmitProjectCommandRequest,
     SubmitProjectCommandResponse,
 )
-from .folders import folder_router as folder_routes
-from .output_checks import router as output_checks_router
-from .schemas import (
+from grafy_api.features.projects.folders import folder_router as folder_routes
+from grafy_api.features.projects.output_checks import router as output_checks_router
+from grafy_api.features.projects.schemas import (
     AssignProjectFolderRequest,
     CreateProjectRequest,
     ProjectBrowserListResponse,
@@ -55,7 +55,7 @@ from .schemas import (
     ProjectResponse,
     UserProjectStateResponse,
 )
-from .transfer import router as transfer_router
+from grafy_api.features.projects.transfer import router as transfer_router
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/projects", tags=["projects"])
 browser_router = APIRouter(prefix="/me/projects", tags=["project browser"])

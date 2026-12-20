@@ -10,8 +10,11 @@ from uuid import UUID
 from grafy_core.domain.uploads import Upload
 from grafy_core.ports.storage import FileStoragePort, ReadableStream, SaveFileCommand
 
-from .contracts import ByteReader, UploadLifecycleContext
-from .errors import UploadTooLargeError, UploadTransportUnsupportedError
+from grafy_api.features.uploads.contracts import ByteReader, UploadLifecycleContext
+from grafy_api.features.uploads.errors import (
+    UploadTooLargeError,
+    UploadTransportUnsupportedError,
+)
 
 
 @final

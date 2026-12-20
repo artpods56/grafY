@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from grafy_tiler.cache import DiskCache
 
 

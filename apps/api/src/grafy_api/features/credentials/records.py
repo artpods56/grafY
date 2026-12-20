@@ -20,7 +20,7 @@ from grafy_api.shared.credential_keys import (
     resolve_credential_encryption_key,
 )
 
-from .errors import CredentialValueError
+from grafy_api.features.credentials.errors import CredentialValueError
 
 
 class CredentialRecordCodec:

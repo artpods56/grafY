@@ -23,7 +23,15 @@ from grafy_api.adapters.mcp.context import (
     tool,
 )
 
-from . import agents, cards, connections, editing, layout, nodes, read
+from grafy_api.adapters.mcp.tools.canvas import (
+    agents,
+    cards,
+    connections,
+    editing,
+    layout,
+    nodes,
+    read,
+)
 
 TOOLS: Final = (
     tool(read.get_canvas, READ, tags={"canvas"}),

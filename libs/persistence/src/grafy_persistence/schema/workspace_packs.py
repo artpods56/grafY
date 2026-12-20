@@ -1,6 +1,6 @@
 from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Uuid
 
-from .base import metadata
+from grafy_persistence.schema.base import metadata
 
 
 workspace_packs = Table(

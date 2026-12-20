@@ -14,11 +14,11 @@ from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.ports.agent_turns import AgentTurnUnitOfWorkPort
 
-from ._engine.notifications import TurnNotifications
-from ._engine.outcomes import close_orphan
-from ._engine.receipts import TurnReceipts
-from ._engine.runtime import TurnEngine
-from .contracts import ORPHANED_CANCEL_DETAIL, AgentTurnScope
+from grafy_api.features.agents._engine.notifications import TurnNotifications
+from grafy_api.features.agents._engine.outcomes import close_orphan
+from grafy_api.features.agents._engine.receipts import TurnReceipts
+from grafy_api.features.agents._engine.runtime import TurnEngine
+from grafy_api.features.agents.contracts import ORPHANED_CANCEL_DETAIL, AgentTurnScope
 
 
 @dataclass(frozen=True, slots=True)

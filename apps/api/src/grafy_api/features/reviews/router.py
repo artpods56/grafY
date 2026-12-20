@@ -40,7 +40,7 @@ from grafy_api.shared.auth_dependencies import (
 )
 from grafy_api.shared.display_names import member_display_names
 
-from .contracts import (
+from grafy_api.features.reviews.contracts import (
     AcceptedReviewWrite,
     ProposeReviewDecisionsRequest,
     ProposeReviewDecisionsResponse,
@@ -49,14 +49,14 @@ from .contracts import (
     SubmitReviewDecisionsRequest,
     SubmitReviewDecisionsResponse,
 )
-from .dependencies import (
+from grafy_api.features.reviews.dependencies import (
     CollaborationDependency,
     ProjectRoomHubDependency,
     ReviewServiceDependency,
     RunServiceDependency,
 )
-from .errors import ReviewError
-from .schemas import ReviewHandbackRequest, StatusFilter
+from grafy_api.features.reviews.errors import ReviewError
+from grafy_api.features.reviews.schemas import ReviewHandbackRequest, StatusFilter
 
 logger = logging.getLogger(__name__)
 

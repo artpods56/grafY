@@ -1,14 +1,14 @@
 from typing import cast
 from uuid import UUID, uuid4
 
-from .models import (
+from grafy_client.models import (
     ActiveAgentTurn,
     AgentConversation,
     AgentConversationEvents,
     AgentModel,
     AgentTurn,
 )
-from .transport import HttpTransport
+from grafy_client.transport import HttpTransport
 
 
 def _items(payload: object) -> list[object]:

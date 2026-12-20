@@ -47,8 +47,8 @@ from grafy_api.shared.credential_keys import (
     resolve_credential_encryption_key,
 )
 
-from .contracts import AgentKeyState
-from .errors import (
+from grafy_api.features.agents.contracts import AgentKeyState
+from grafy_api.features.agents.errors import (
     AgentKeyConfigurationError,
     AgentKeyDeclarationError,
     AgentKeyUnavailableError,

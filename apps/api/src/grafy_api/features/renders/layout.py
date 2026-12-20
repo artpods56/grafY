@@ -25,7 +25,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewSplitNode,
 )
 
-from .models import RenderRect, WorldBoundsResponse
+from grafy_api.features.renders.models import RenderRect, WorldBoundsResponse
 
 #: Bounds of an empty canvas, matching the Workbench's initial viewport.
 EMPTY_WORLD_BOUNDS = (0.0, 0.0, 800.0, 500.0)

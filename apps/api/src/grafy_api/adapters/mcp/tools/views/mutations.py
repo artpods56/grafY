@@ -16,17 +16,17 @@ from pydantic import Field, ValidationError
 
 from grafy_api.adapters.mcp.context import grafy, graph_of
 
-from .inspection import (
+from grafy_api.adapters.mcp.tools.views.inspection import (
     view_or_raise,
     view_problems,
 )
-from .layout import (
+from grafy_api.adapters.mcp.tools.views.layout import (
     make_view,
     validation_message,
     render_view,
     view_version,
 )
-from .models import ViewSpec
+from grafy_api.adapters.mcp.tools.views.models import ViewSpec
 
 _WRITE_ATTEMPTS: Final = 4
 

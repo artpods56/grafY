@@ -12,15 +12,19 @@ from grafy_core.domain.uploads import UploadStatus
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.ports.uploads import UploadUnitOfWorkPort
 
-from .contracts import ArtifactWriter, UploadLifecycleContext, UploadResult
-from .errors import (
+from grafy_api.features.uploads.contracts import (
+    ArtifactWriter,
+    UploadLifecycleContext,
+    UploadResult,
+)
+from grafy_api.features.uploads.errors import (
     FileFormatMismatchError,
     UploadExpiredError,
     UploadInspectionError,
     UploadStateError,
     UploadTooLargeError,
 )
-from .inspection import inspect_upload_async
+from grafy_api.features.uploads.inspection import inspect_upload_async
 
 
 @dataclass(frozen=True, slots=True)

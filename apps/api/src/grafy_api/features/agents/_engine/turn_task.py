@@ -32,16 +32,23 @@ from pydantic_ai import (
 from grafy_api.features.agents.events import AgentTextPartial
 from grafy_api.features.agents.publishing import AgentTextPartialCoalescer
 
-from ..context import AgentContextReader
-from ..contracts import INTERRUPTED_DETAIL, MAX_AGENT_TURN_TOOL_CALLS
-from ..errors import redact_agent_turn_error
-from ..toolbox import (
+from grafy_api.features.agents.context import AgentContextReader
+from grafy_api.features.agents.contracts import (
+    INTERRUPTED_DETAIL,
+    MAX_AGENT_TURN_TOOL_CALLS,
+)
+from grafy_api.features.agents.errors import redact_agent_turn_error
+from grafy_api.features.agents.toolbox import (
     AgentToolbox,
 )
-from .notifications import TurnNotifications, announce
-from .outcomes import finished, record_outcome, thinking_payload
-from .running import RunningTurn
-from .stream import stream_turn
+from grafy_api.features.agents._engine.notifications import TurnNotifications, announce
+from grafy_api.features.agents._engine.outcomes import (
+    finished,
+    record_outcome,
+    thinking_payload,
+)
+from grafy_api.features.agents._engine.running import RunningTurn
+from grafy_api.features.agents._engine.stream import stream_turn
 
 logger = logging.getLogger(__name__)
 

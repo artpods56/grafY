@@ -1,5 +1,5 @@
-from .agents import AgentClient
-from .client import (
+from grafy_client.agents import AgentClient
+from grafy_client.client import (
     ArtifactClient,
     CatalogClient,
     GrafyClient,
@@ -8,10 +8,10 @@ from .client import (
     UploadClient,
     WorkspaceClient,
 )
-from .library import LibraryClient, LibraryFolder, LibraryItem
-from .errors import ExecutionTimeoutError, GrafyClientError
-from .graph_diff import graph_commands
-from .graph_builder import (
+from grafy_client.library import LibraryClient, LibraryFolder, LibraryItem
+from grafy_client.errors import ExecutionTimeoutError, GrafyClientError
+from grafy_client.graph_diff import graph_commands
+from grafy_client.graph_builder import (
     CardHandle,
     GraphBuilder,
     GraphBuilderError,
@@ -19,7 +19,7 @@ from .graph_builder import (
     NodeHandle,
     OutputHandle,
 )
-from .models import (
+from grafy_client.models import (
     SourceImage,
     SourceInfo,
     SourcePlacement,
@@ -83,7 +83,7 @@ from .models import (
     Workspace,
 )
 
-from .renders import (
+from grafy_client.renders import (
     CanvasRender,
     CanvasRenderMeta,
     PaneRender,
@@ -96,7 +96,7 @@ from .renders import (
     ViewRenderMeta,
     WorldBounds,
 )
-from .reviews import (
+from grafy_client.reviews import (
     EvidenceSource,
     EvidenceSourceRegion,
     InspectionContext,
@@ -113,7 +113,7 @@ from .reviews import (
     ReviewStatusFilter,
     ReviewsClient,
 )
-from .view_sessions import (
+from grafy_client.view_sessions import (
     CandidatePatch,
     CandidateRow,
     ImageViewport,

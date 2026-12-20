@@ -39,8 +39,8 @@ from pydantic import SecretStr
 
 from grafy_api.ports import agent_model as agent_model_port
 
-from .contracts import AgentKeyState, AgentModelDescription
-from .errors import AgentKeyUnavailableError
+from grafy_api.features.agents.contracts import AgentKeyState, AgentModelDescription
+from grafy_api.features.agents.errors import AgentKeyUnavailableError
 
 
 class AgentKeyReader(Protocol):

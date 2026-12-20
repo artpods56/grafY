@@ -38,7 +38,7 @@ from grafy_core.domain.agent_conversations import (
 )
 from grafy_core.domain.agent_turns import AgentTurn
 
-from .events import AgentConversationNotice, AgentTextPartial
+from grafy_api.features.agents.events import AgentConversationNotice, AgentTextPartial
 
 logger = logging.getLogger(__name__)
 

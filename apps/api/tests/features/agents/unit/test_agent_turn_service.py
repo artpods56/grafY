@@ -42,7 +42,7 @@ from grafy_core.domain.errors import CapabilityDeniedError, NotFoundError
 from grafy_core.domain.identity import WorkspaceRole
 from grafy_core.ports.agent_turns import AgentTurnBusyError
 
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     DEFAULT_INTERVAL,
     DIAL_KEY,
     INSTRUCTIONS,
@@ -60,7 +60,7 @@ from .turn_support import (
     stored_outcome,
     stored_text,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture, imported to register
 )
 

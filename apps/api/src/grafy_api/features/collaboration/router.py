@@ -68,8 +68,15 @@ from grafy_api.realtime.sessions import CLOSE_PROTOCOL_ERROR, ProjectRoomSession
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_dependencies import browser_actor, require_browser_origin
 
-from .commands import bounded_detail, handle_command_submit
-from .presence import authorize_room, handle_presence_update, heartbeat_loop
+from grafy_api.features.collaboration.commands import (
+    bounded_detail,
+    handle_command_submit,
+)
+from grafy_api.features.collaboration.presence import (
+    authorize_room,
+    handle_presence_update,
+    heartbeat_loop,
+)
 
 logger = logging.getLogger(__name__)
 

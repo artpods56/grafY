@@ -113,7 +113,7 @@ class RenderPool:
         except TimeoutError as error:
             raise RenderTimeout from error
 
-    def _finished(self, future: "asyncio.Future[Any]") -> None:
+    def _finished(self, future: asyncio.Future[Any]) -> None:
         self._pending -= 1
         self._slots.release()
         if not future.cancelled():
@@ -143,7 +143,7 @@ class SingleFlight:
         # Shielded: one caller going away must not cancel the others' result.
         return await asyncio.shield(flight)
 
-    def _done(self, key: str, flight: "asyncio.Task[Any]") -> None:
+    def _done(self, key: str, flight: asyncio.Task[Any]) -> None:
         _ = self._flights.pop(key, None)
         if not flight.cancelled():
             _ = flight.exception()

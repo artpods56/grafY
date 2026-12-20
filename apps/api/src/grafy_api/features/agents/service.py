@@ -45,15 +45,18 @@ from grafy_api.features.agents.publishing import (
 )
 from grafy_api.ports import agent_model as agent_model_port
 
-from ._engine.notifications import TurnNotifications
-from ._engine.receipts import TurnReceipts
-from ._engine.runtime import TurnEngine
-from .cancel_turn import CancelTurn
-from .context import AgentContextReader
-from .contracts import SHUTDOWN_STOP_TIMEOUT_SECONDS, AgentTurnScope
-from .recover_turns import RecoverTurns
-from .send_turn import SendTurn
-from .toolbox import AgentToolboxFactory
+from grafy_api.features.agents._engine.notifications import TurnNotifications
+from grafy_api.features.agents._engine.receipts import TurnReceipts
+from grafy_api.features.agents._engine.runtime import TurnEngine
+from grafy_api.features.agents.cancel_turn import CancelTurn
+from grafy_api.features.agents.context import AgentContextReader
+from grafy_api.features.agents.contracts import (
+    SHUTDOWN_STOP_TIMEOUT_SECONDS,
+    AgentTurnScope,
+)
+from grafy_api.features.agents.recover_turns import RecoverTurns
+from grafy_api.features.agents.send_turn import SendTurn
+from grafy_api.features.agents.toolbox import AgentToolboxFactory
 
 
 class AgentService:

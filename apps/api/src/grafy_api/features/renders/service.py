@@ -13,8 +13,8 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from .budget import ACQUIRE_TIMEOUT_SECONDS, RenderBudget
-from .contracts import (
+from grafy_api.features.renders.budget import ACQUIRE_TIMEOUT_SECONDS, RenderBudget
+from grafy_api.features.renders.contracts import (
     ArtifactContentService,
     ArtifactGeoService,
     ArtifactGeoTileService,
@@ -22,16 +22,16 @@ from .contracts import (
     ArtifactTableService,
     ArtifactThumbnailService,
 )
-from .models import (
+from grafy_api.features.renders.models import (
     MAX_CONCURRENT_RENDERS,
     RENDER_TIMEOUT_SECONDS,
     HeadlessRender,
 )
-from .render_canvas import RenderCanvas
-from .render_pane import RenderPane
-from .render_view import RenderView
-from .resolution.common import InstanceResultReader
-from .resolution.service import RenderResolution
+from grafy_api.features.renders.render_canvas import RenderCanvas
+from grafy_api.features.renders.render_pane import RenderPane
+from grafy_api.features.renders.render_view import RenderView
+from grafy_api.features.renders.resolution.common import InstanceResultReader
+from grafy_api.features.renders.resolution.service import RenderResolution
 
 
 class HeadlessRenderService:

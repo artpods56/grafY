@@ -16,9 +16,9 @@ from grafy_core.ports.node_secrets import (
     NodeSecretUnitOfWorkPort,
 )
 
-from .binding import NodeSecretBinding
-from .contracts import NodeSecretCredentialVault
-from .state import NodeSecretSource, NodeSecretState
+from grafy_api.features.node_secrets.binding import NodeSecretBinding
+from grafy_api.features.node_secrets.contracts import NodeSecretCredentialVault
+from grafy_api.features.node_secrets.state import NodeSecretSource, NodeSecretState
 
 
 class NodeSecretSelection:

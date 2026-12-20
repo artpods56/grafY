@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from PIL import Image, ImageDraw
 from PIL.Image import Image as PILImage
 
-from ..models import WorldBoundsResponse
-from .primitives import (
+from grafy_api.features.renders.models import WorldBoundsResponse
+from grafy_api.features.renders.draw.primitives import (
     ACCENT,
     ACCENT_SOFT,
     BG,

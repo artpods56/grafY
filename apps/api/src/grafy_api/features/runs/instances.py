@@ -30,7 +30,7 @@ from grafy_api.shared.auth_dependencies import (
 from grafy_api.shared.display_names import member_display_names
 from grafy_api.shared.project_scope import ProjectScopeDependency
 
-from .http import rejected
+from grafy_api.features.runs.http import rejected
 
 router = APIRouter()
 

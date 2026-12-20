@@ -6,8 +6,8 @@ from grafy_core.ports.agent_turns import AgentTurnBusyError
 from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_api.shared.http_errors import register_http_error_handler
 
-from .conversations import AgentConversationForkRangeError
-from .errors import (
+from grafy_api.features.agents.conversations import AgentConversationForkRangeError
+from grafy_api.features.agents.errors import (
     AgentKeyConfigurationError,
     AgentKeyDeclarationError,
     AgentKeyValueError,

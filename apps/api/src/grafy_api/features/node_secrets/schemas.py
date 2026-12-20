@@ -8,10 +8,13 @@ from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
 
-from .state import NodeSecretResolutionReason, NodeSecretSource
+from grafy_api.features.node_secrets.state import (
+    NodeSecretResolutionReason,
+    NodeSecretSource,
+)
 
 if TYPE_CHECKING:
-    from .state import (
+    from grafy_api.features.node_secrets.state import (
         GraphNodeSecretState,
         NodeSecretResolutionState,
         NodeSecretState,

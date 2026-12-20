@@ -6,7 +6,7 @@ from typing import cast
 import httpx
 from pydantic import SecretStr
 
-from .errors import GrafyClientError
+from grafy_client.errors import GrafyClientError
 
 
 class HttpTransport:

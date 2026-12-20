@@ -11,8 +11,8 @@ from grafy_core.domain.errors import (
 )
 from grafy_core.domain.identity import ActorContext
 
-from ._engine.decisions import DecisionWriter
-from ._engine.graph import (
+from grafy_api.features.reviews._engine.decisions import DecisionWriter
+from grafy_api.features.reviews._engine.graph import (
     RETRYABLE_COMMAND_CODES,
     WRITE_ATTEMPTS,
     decisions_origin,
@@ -20,9 +20,13 @@ from ._engine.graph import (
     review_node,
     writable_decisions_id,
 )
-from ._engine.inputs import ReviewReader, RunResults
-from .contracts import AcceptedReviewWrite, ReviewDecisionRecord, ReviewHandbackResponse
-from .errors import ReviewConflictError, ReviewInvalidError
+from grafy_api.features.reviews._engine.inputs import ReviewReader, RunResults
+from grafy_api.features.reviews.contracts import (
+    AcceptedReviewWrite,
+    ReviewDecisionRecord,
+    ReviewHandbackResponse,
+)
+from grafy_api.features.reviews.errors import ReviewConflictError, ReviewInvalidError
 
 
 @dataclass(frozen=True, slots=True)

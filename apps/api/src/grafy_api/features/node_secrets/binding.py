@@ -20,7 +20,7 @@ from grafy_core.ports.node_secrets import (
     NodeSecretUnitOfWorkPort,
 )
 
-from .errors import NodeSecretDeclarationError
+from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
 
 
 @dataclass(frozen=True, slots=True)

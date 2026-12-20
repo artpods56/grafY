@@ -10,7 +10,7 @@ from pydantic import Field
 from grafy_api.adapters.mcp.context import ToolModel
 from grafy_api.adapters.mcp.tools.authoring import point
 
-from .editing import edit, free_point
+from grafy_api.adapters.mcp.tools.canvas.editing import edit, free_point
 
 
 class AgentToolSpec(ToolModel):

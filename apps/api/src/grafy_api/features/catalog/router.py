@@ -12,8 +12,11 @@ from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
 
-from .dependencies import CatalogPolicyDependency, PluginRegistryDependency
-from .schemas import (
+from grafy_api.features.catalog.dependencies import (
+    CatalogPolicyDependency,
+    PluginRegistryDependency,
+)
+from grafy_api.features.catalog.schemas import (
     CatalogPackResponse,
     NodeRegistryResponse,
     SetPackSubscriptionRequest,

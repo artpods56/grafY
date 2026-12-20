@@ -20,8 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from grafy_persistence import schema
 
-from . import project_browser
-from .project_filing import SqlProjectFilingRepository
+from grafy_persistence.adapters.repositories import project_browser
+from grafy_persistence.adapters.repositories.project_filing import (
+    SqlProjectFilingRepository,
+)
 
 
 def _project_from_row(row: RowMapping) -> Project:

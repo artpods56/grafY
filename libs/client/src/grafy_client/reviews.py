@@ -17,9 +17,9 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, model_validator
 
-from .models import ClientModel
-from .transport import HttpTransport
-from .view_sessions import SessionPane
+from grafy_client.models import ClientModel
+from grafy_client.transport import HttpTransport
+from grafy_client.view_sessions import SessionPane
 
 ReviewDecisionStatus = Literal[
     "approved",

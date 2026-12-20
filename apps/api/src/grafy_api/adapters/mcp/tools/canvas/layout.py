@@ -20,7 +20,7 @@ from pydantic import Field
 
 from grafy_api.adapters.mcp.context import ToolModel
 
-from .editing import (
+from grafy_api.adapters.mcp.tools.canvas.editing import (
     CARD_OFFSET,
     COLUMN_WIDTH,
     ROW_HEIGHT,

@@ -27,12 +27,12 @@ from grafy_api.adapters.mcp.tools.authoring import (
     needs_library_hashes,
 )
 
-from .inspection import (
+from grafy_api.adapters.mcp.tools.views.inspection import (
     pane_or_raise,
     view_or_raise,
     resolve_target,
 )
-from .models import CallArgument
+from grafy_api.adapters.mcp.tools.views.models import CallArgument
 
 _TABLE_DATA: Final = "table.data"
 

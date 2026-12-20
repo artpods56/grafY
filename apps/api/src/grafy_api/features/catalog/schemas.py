@@ -11,8 +11,11 @@ from grafy_api.shared.http_models import (
     ApiResponse,
 )
 
-from .artifact_schemas import ArtifactConversionSpecResponse, ArtifactTypeSpecResponse
-from .port_schemas import (
+from grafy_api.features.catalog.artifact_schemas import (
+    ArtifactConversionSpecResponse,
+    ArtifactTypeSpecResponse,
+)
+from grafy_api.features.catalog.port_schemas import (
     NodeSecretInputResponse,
     PortResponse,
     ServiceContractKeyResponse,

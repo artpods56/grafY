@@ -2,8 +2,6 @@ import io
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from grafy_tiler.raster import (
     ImageInfo,
     describe,
@@ -17,6 +15,8 @@ from grafy_tiler.render import (
     render_region,
 )
 from grafy_tiler.settings import Settings
+from PIL import Image
+
 from tests.conftest import Writer
 
 

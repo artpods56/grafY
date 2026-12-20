@@ -19,7 +19,12 @@ from typing import Final
 
 from grafy_api.adapters.mcp.context import DESTRUCTIVE, EDIT, READ, tool
 
-from . import inspection, mutations, revision, tool_calls
+from grafy_api.adapters.mcp.tools.views import (
+    inspection,
+    mutations,
+    revision,
+    tool_calls,
+)
 
 TOOLS: Final = (
     tool(inspection.list_views, READ, tags={"views"}),

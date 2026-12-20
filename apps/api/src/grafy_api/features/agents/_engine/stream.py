@@ -18,14 +18,18 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.run import AgentRunResultEvent
 
-from ..context import AgentContextReader, ContextBlock, instructions_with_context
-from ..tool_definitions import (
+from grafy_api.features.agents.context import (
+    AgentContextReader,
+    ContextBlock,
+    instructions_with_context,
+)
+from grafy_api.features.agents.tool_definitions import (
     CREATE_ARTIFACT_DESCRIPTION,
     CREATE_ARTIFACT_SCHEMA,
     CREATE_ARTIFACT_TOOL,
 )
-from ..toolbox import AgentToolbox
-from .running import RunningTurn
+from grafy_api.features.agents.toolbox import AgentToolbox
+from grafy_api.features.agents._engine.running import RunningTurn
 
 
 async def stream_turn(

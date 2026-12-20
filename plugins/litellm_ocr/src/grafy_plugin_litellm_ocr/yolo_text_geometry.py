@@ -63,7 +63,9 @@ def effective_imgsz(tile: int, imgsz: int, canvas: int) -> int:
     return imgsz45
 
 
-def rot45_request_scale(width: int, height: int, scale: float) -> tuple[float, int, int]:
+def rot45_request_scale(
+    width: int, height: int, scale: float
+) -> tuple[float, int, int]:
     """Return (scale_45, canvas_side, imgsz45) matching upright effective scale."""
     tile = max(width, height)
     imgsz = service_inference_side(width, height, scale)
@@ -80,7 +82,9 @@ def rot45_request_scale(width: int, height: int, scale: float) -> tuple[float, i
             f"45° pass needs scale {scale_45:.4f} outside the service range [0.1, 2.0]"
         )
     if service_inference_side(canvas, canvas, scale_45) != imgsz45:
-        raise ValueError("45° pass scale does not reproduce the intended inference side")
+        raise ValueError(
+            "45° pass scale does not reproduce the intended inference side"
+        )
     return scale_45, canvas, imgsz45
 
 
@@ -104,7 +108,9 @@ def rot90_points(points: Sequence[Point], k: int, h: int, w: int) -> list[Point]
     return out
 
 
-def invert_rot90_points(points: Sequence[Point], k: int, h_src: int, w_src: int) -> list[Point]:
+def invert_rot90_points(
+    points: Sequence[Point], k: int, h_src: int, w_src: int
+) -> list[Point]:
     """Map points from the rotated image back into the pre-rotation frame."""
     k %= 4
     if k == 0:
@@ -121,7 +127,9 @@ def _center(size: int) -> tuple[float, float]:
     return c, c
 
 
-def _rotation_matrix(size: int, angle_deg: float) -> tuple[float, float, float, float, float, float]:
+def _rotation_matrix(
+    size: int, angle_deg: float
+) -> tuple[float, float, float, float, float, float]:
     """Forward 2×3 rotation about padded canvas centre (OpenCV getRotationMatrix2D)."""
     cx, cy = _center(size)
     rad = math.radians(angle_deg)

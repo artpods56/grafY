@@ -8,8 +8,8 @@ from grafy_core.application.collaboration import CollaborationService
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.shared.app_state import get_resources, require_workbench
 
-from ._engine.inputs import RunResults
-from .service import ReviewService
+from grafy_api.features.reviews._engine.inputs import RunResults
+from grafy_api.features.reviews.service import ReviewService
 
 
 @runtime_checkable

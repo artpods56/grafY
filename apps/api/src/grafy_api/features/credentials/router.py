@@ -15,9 +15,9 @@ from grafy_api.shared.auth_dependencies import (
 )
 from grafy_api.features.node_fields.contracts import NodeFieldOptionsResponse
 
-from .contracts import CredentialVerificationResponse
-from .dependencies import CredentialDependency
-from .schemas import (
+from grafy_api.features.credentials.contracts import CredentialVerificationResponse
+from grafy_api.features.credentials.dependencies import CredentialDependency
+from grafy_api.features.credentials.schemas import (
     CreateCredentialRequest,
     CredentialListResponse,
     CredentialResponse,

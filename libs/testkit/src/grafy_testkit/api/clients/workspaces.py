@@ -12,12 +12,12 @@ from grafy_api.features.workspaces.schemas import (
     WorkspaceCreateRequest,
     WorkspaceInvitationCreateRequest,
 )
-from ._http import expect, parse, request
-from .artifacts import ArtifactsApi
-from .catalog import CatalogApi
-from .node_secrets import NodeSecretsApi
-from .projects import ProjectFoldersApi, ProjectsApi
-from .uploads import UploadsApi
+from grafy_testkit.api.clients._http import expect, parse, request
+from grafy_testkit.api.clients.artifacts import ArtifactsApi
+from grafy_testkit.api.clients.catalog import CatalogApi
+from grafy_testkit.api.clients.node_secrets import NodeSecretsApi
+from grafy_testkit.api.clients.projects import ProjectFoldersApi, ProjectsApi
+from grafy_testkit.api.clients.uploads import UploadsApi
 
 
 class WorkspaceApi:

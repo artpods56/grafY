@@ -30,15 +30,15 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionSelection,
 )
 
-from ..contracts import (
+from grafy_api.features.renders.contracts import (
     ArtifactContentService,
     ArtifactSourceViewService,
     ArtifactTableService,
     ArtifactThumbnailService,
 )
-from ..draw import panes as draw
-from ..models import MAX_TABLE_ROWS_DRAWN
-from .common import InstanceResultReader, first_ref
+from grafy_api.features.renders.draw import panes as draw
+from grafy_api.features.renders.models import MAX_TABLE_ROWS_DRAWN
+from grafy_api.features.renders.resolution.common import InstanceResultReader, first_ref
 
 _GEO_ARTIFACT_TYPES = frozenset(
     {"geo.feature_collection", "geo.map_layer", "geo.map_document"}

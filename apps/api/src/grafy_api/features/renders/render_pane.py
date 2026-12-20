@@ -11,12 +11,12 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from .budget import RenderBudget, RenderSlot
-from .draw.composition import PaneFrame, draw_pane
-from .draw.primitives import encode_png
-from .models import HeadlessRender, PaneRenderMeta, RenderRect
-from .resolution.common import InstanceResultReader
-from .resolution.service import RenderResolution
+from grafy_api.features.renders.budget import RenderBudget, RenderSlot
+from grafy_api.features.renders.draw.composition import PaneFrame, draw_pane
+from grafy_api.features.renders.draw.primitives import encode_png
+from grafy_api.features.renders.models import HeadlessRender, PaneRenderMeta, RenderRect
+from grafy_api.features.renders.resolution.common import InstanceResultReader
+from grafy_api.features.renders.resolution.service import RenderResolution
 
 
 class RenderPane:

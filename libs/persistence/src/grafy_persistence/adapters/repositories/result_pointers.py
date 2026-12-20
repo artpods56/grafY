@@ -21,7 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from grafy_persistence import schema
 
-from .runs import stored_failure_code, stored_failure_detail
+from grafy_persistence.adapters.repositories.runs import (
+    stored_failure_code,
+    stored_failure_detail,
+)
 
 
 def instance_digest(instance: InstanceKey) -> str:

@@ -22,14 +22,17 @@ from grafy_core.ports.node_secrets import (
 )
 from pydantic import SecretStr
 
-from .errors import CredentialChangedError, CredentialValueError
+from grafy_api.features.credentials.errors import (
+    CredentialChangedError,
+    CredentialValueError,
+)
 
 if TYPE_CHECKING:
     from grafy_core.nodes.field_options import FieldOptionsResult
 
-    from .field_options import CredentialFieldOptions
-    from .records import CredentialRecordCodec
-    from .verification import CredentialVerification
+    from grafy_api.features.credentials.field_options import CredentialFieldOptions
+    from grafy_api.features.credentials.records import CredentialRecordCodec
+    from grafy_api.features.credentials.verification import CredentialVerification
 
 
 @dataclass(frozen=True, slots=True)

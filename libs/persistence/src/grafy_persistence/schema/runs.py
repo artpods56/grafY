@@ -37,7 +37,7 @@ from sqlalchemy import Uuid as SaUuid
 
 from grafy_persistence.column_types import ArtifactOutputsType, UTCDateTime
 
-from .base import metadata
+from grafy_persistence.schema.base import metadata
 
 _RUN_STATUSES = ("running", "succeeded", "failed", "cancelled", "interrupted")
 

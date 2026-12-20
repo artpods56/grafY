@@ -28,9 +28,12 @@ from pydantic import ValidationError
 
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 
-from ..contracts import ArtifactTableReader, ReviewDecisionRecord
-from ..errors import ReviewConflictError
-from .decisions import records_for_merge
+from grafy_api.features.reviews.contracts import (
+    ArtifactTableReader,
+    ReviewDecisionRecord,
+)
+from grafy_api.features.reviews.errors import ReviewConflictError
+from grafy_api.features.reviews._engine.decisions import records_for_merge
 
 ITEMS_PORT = "items"
 

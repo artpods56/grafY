@@ -7,8 +7,8 @@ from typing import Literal
 from PIL import Image, ImageDraw
 from PIL.Image import Image as PILImage
 
-from .geo import GeoPaneSpec
-from .primitives import (
+from grafy_api.features.renders.draw.geo import GeoPaneSpec
+from grafy_api.features.renders.draw.primitives import (
     ACCENT,
     ACCENT_SOFT,
     BAD,

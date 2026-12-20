@@ -32,14 +32,14 @@ from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 from grafy_api.features.view_sessions.contracts import SessionMissing, ViewInspection
 from grafy_api.shared.auth_dependencies import require_workspace_capability_dependency
 
-from .dependencies import (
+from grafy_api.features.renders.dependencies import (
     CollaborationDependency,
     ProjectRoomHubDependency,
     ProjectRoomHubReader,
     RenderServiceDependency,
     RunServiceDependency,
 )
-from .models import (
+from grafy_api.features.renders.models import (
     DEFAULT_CANVAS_HEIGHT,
     DEFAULT_CANVAS_WIDTH,
     DEFAULT_PANE_HEIGHT,

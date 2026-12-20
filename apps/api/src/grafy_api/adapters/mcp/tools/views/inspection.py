@@ -16,7 +16,7 @@ from pydantic import Field
 
 from grafy_api.adapters.mcp.context import grafy, graph_of, type_label
 
-from .layout import (
+from grafy_api.adapters.mcp.tools.views.layout import (
     coordinator_json,
     render_view,
     view_version,

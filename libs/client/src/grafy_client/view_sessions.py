@@ -7,8 +7,8 @@ from uuid import UUID
 
 from pydantic import Field
 
-from .models import ClientModel
-from .transport import HttpTransport
+from grafy_client.models import ClientModel
+from grafy_client.transport import HttpTransport
 
 
 class SelectionItem(ClientModel):

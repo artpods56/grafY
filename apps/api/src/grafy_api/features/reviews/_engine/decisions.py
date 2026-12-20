@@ -32,8 +32,8 @@ from grafy_workbench.table.decisions import (
     DECISION_STATUS_COL,
 )
 
-from ..contracts import ArtifactAuthoring, ReviewDecisionRecord
-from ..errors import ReviewConflictError
+from grafy_api.features.reviews.contracts import ArtifactAuthoring, ReviewDecisionRecord
+from grafy_api.features.reviews.errors import ReviewConflictError
 
 DECISIONS_TABLE_COLUMNS: tuple[tuple[str, str, TableValueType], ...] = (
     (DECISION_KEY_COL, "Record key", TableValueType.TEXT),

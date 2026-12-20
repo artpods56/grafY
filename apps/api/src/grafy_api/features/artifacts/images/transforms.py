@@ -17,7 +17,7 @@ from grafy_api.ports.tiler import (
     WindowPlacement,
 )
 
-from .padding import assemble_padded_canvas
+from grafy_api.features.artifacts.images.padding import assemble_padded_canvas
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 

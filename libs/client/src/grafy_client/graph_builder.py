@@ -39,7 +39,7 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.nodes import ArtifactTypeVariable, Node
 from grafy_core.contracts.schema import validate_json_schema_value
 
-from .models import CatalogConversion, CatalogNode, CatalogPort, NodeCatalog
+from grafy_client.models import CatalogConversion, CatalogNode, CatalogPort, NodeCatalog
 
 
 class GraphBuilderError(ValueError):

@@ -25,15 +25,15 @@ from grafy_api.features.agents.events import AgentTextPartial
 from grafy_api.features.agents.publishing import AGENT_TEXT_PARTIAL_INTERVAL_SECONDS
 from grafy_api.ports import agent_model as agent_model_port
 
-from ..context import AgentContextReader
-from ..errors import AgentTurnStoppingError
-from ..history import history_messages
-from ..tool_definitions import output_artifact_refs
-from ..toolbox import AgentToolbox, AgentToolboxFactory
-from .notifications import TurnNotifications, started
-from .receipts import TurnReceipts
-from .running import RunningTurn, TurnAdmission
-from .turn_task import TurnRunner
+from grafy_api.features.agents.context import AgentContextReader
+from grafy_api.features.agents.errors import AgentTurnStoppingError
+from grafy_api.features.agents.history import history_messages
+from grafy_api.features.agents.tool_definitions import output_artifact_refs
+from grafy_api.features.agents.toolbox import AgentToolbox, AgentToolboxFactory
+from grafy_api.features.agents._engine.notifications import TurnNotifications, started
+from grafy_api.features.agents._engine.receipts import TurnReceipts
+from grafy_api.features.agents._engine.running import RunningTurn, TurnAdmission
+from grafy_api.features.agents._engine.turn_task import TurnRunner
 
 logger = logging.getLogger(__name__)
 

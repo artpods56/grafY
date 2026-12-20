@@ -22,10 +22,10 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.domain.graph_documents import GraphDocument
 
-from .agents import AgentClient
-from .errors import ExecutionTimeoutError, GrafyClientError
-from .library import LibraryClient
-from .models import (
+from grafy_client.agents import AgentClient
+from grafy_client.errors import ExecutionTimeoutError, GrafyClientError
+from grafy_client.library import LibraryClient
+from grafy_client.models import (
     SourceImage,
     SourceInfo,
     SourceViewMeta,
@@ -63,10 +63,10 @@ from .models import (
     UserProjectState,
     Workspace,
 )
-from .renders import RendersClient
-from .reviews import ReviewsClient
-from .transport import HttpTransport
-from .view_sessions import ViewSessionClient
+from grafy_client.renders import RendersClient
+from grafy_client.reviews import ReviewsClient
+from grafy_client.transport import HttpTransport
+from grafy_client.view_sessions import ViewSessionClient
 
 
 def _items(payload: object) -> list[object]:

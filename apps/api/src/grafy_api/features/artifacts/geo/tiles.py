@@ -56,8 +56,8 @@ from grafy_api.shared.failures import (
     WorkbenchOperationError,
 )
 
-from .feature_data import GeoFeatureReader
-from .tile_rendering import (
+from grafy_api.features.artifacts.geo.feature_data import GeoFeatureReader
+from grafy_api.features.artifacts.geo.tile_rendering import (
     in_xyz_grid,
     render_geo_mosaic_tile,
     render_geo_tile,

@@ -44,8 +44,8 @@ from grafy_api.shared.auth_dependencies import (
 )
 from grafy_api.shared.project_scope import ProjectScopeDependency
 
-from . import calls, instances
-from .http import rejected
+from grafy_api.features.runs import calls, instances
+from grafy_api.features.runs.http import rejected
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["runs"])
 

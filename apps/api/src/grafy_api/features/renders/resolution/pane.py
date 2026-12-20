@@ -13,10 +13,17 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from ..draw import panes as draw
-from .common import InstanceResultReader, ResolvedPane, get_session_pane
-from .content import ContentResolution, content_kind_of
-from .geo import GeoResolution
+from grafy_api.features.renders.draw import panes as draw
+from grafy_api.features.renders.resolution.common import (
+    InstanceResultReader,
+    ResolvedPane,
+    get_session_pane,
+)
+from grafy_api.features.renders.resolution.content import (
+    ContentResolution,
+    content_kind_of,
+)
+from grafy_api.features.renders.resolution.geo import GeoResolution
 
 
 class PaneResolution:

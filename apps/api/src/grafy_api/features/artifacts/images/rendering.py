@@ -29,7 +29,10 @@ from grafy_api.ports.tiler import (
     TilerPort,
 )
 
-from .transforms import is_png_fully_transparent, render_display_image
+from grafy_api.features.artifacts.images.transforms import (
+    is_png_fully_transparent,
+    render_display_image,
+)
 
 
 class DisplayRenderer:

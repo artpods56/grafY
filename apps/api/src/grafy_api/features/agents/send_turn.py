@@ -35,13 +35,13 @@ from grafy_core.ports.agent_turns import (
 
 from grafy_api.ports import agent_model as agent_model_port
 
-from ._engine.notifications import TurnNotifications, announce
-from ._engine.outcomes import close_orphan
-from ._engine.receipts import TurnReceipts
-from ._engine.running import TurnAdmission
-from ._engine.runtime import TurnEngine
-from .contracts import INTERRUPTED_DETAIL, AgentTurnScope
-from .errors import (
+from grafy_api.features.agents._engine.notifications import TurnNotifications, announce
+from grafy_api.features.agents._engine.outcomes import close_orphan
+from grafy_api.features.agents._engine.receipts import TurnReceipts
+from grafy_api.features.agents._engine.running import TurnAdmission
+from grafy_api.features.agents._engine.runtime import TurnEngine
+from grafy_api.features.agents.contracts import INTERRUPTED_DETAIL, AgentTurnScope
+from grafy_api.features.agents.errors import (
     AgentTurnConflictError,
     AgentTurnRequestError,
     AgentTurnStoppingError,

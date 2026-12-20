@@ -11,7 +11,7 @@ from grafy_api.features.node_secrets.schemas import (
     NodeSecretStatusResponse,
     ProjectNodeSecretsResponse,
 )
-from ._http import expect, parse
+from grafy_testkit.api.clients._http import expect, parse
 
 
 class NodeSecretsApi:

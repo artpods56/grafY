@@ -161,6 +161,9 @@ issues a scoped PAT after the `dev` user signs in once. See
 
 ## Taste
 
+- Use absolute imports in every Python package, including tests and scripts.
+  Ruff enforces this with `TID252`. Import directly from the owning module.
+
 - Boundaries are enforced by tests, not review comments:
   `tests/architecture/test_import_boundaries.py` fails when the
   application owners it lists (realtime, uploads, node secrets, ...) import

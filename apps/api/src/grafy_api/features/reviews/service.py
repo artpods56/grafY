@@ -9,10 +9,10 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.ports.storage import FileStoragePort
 
-from ._engine.decisions import DecisionWriter
-from ._engine.inputs import ReviewReader, RunResults
-from ._engine.inspection import ViewInspectionHub
-from .contracts import (
+from grafy_api.features.reviews._engine.decisions import DecisionWriter
+from grafy_api.features.reviews._engine.inputs import ReviewReader, RunResults
+from grafy_api.features.reviews._engine.inspection import ViewInspectionHub
+from grafy_api.features.reviews.contracts import (
     AcceptedReviewWrite,
     ArtifactAuthoring,
     ArtifactTableReader,
@@ -23,10 +23,10 @@ from .contracts import (
     SubmitReviewDecisionsRequest,
     SubmitReviewDecisionsResponse,
 )
-from .handback_decision import HandbackDecision
-from .list_decisions import ListDecisions
-from .propose_decisions import ProposeDecisions
-from .submit_decisions import SubmitDecisions
+from grafy_api.features.reviews.handback_decision import HandbackDecision
+from grafy_api.features.reviews.list_decisions import ListDecisions
+from grafy_api.features.reviews.propose_decisions import ProposeDecisions
+from grafy_api.features.reviews.submit_decisions import SubmitDecisions
 
 
 class ReviewService:

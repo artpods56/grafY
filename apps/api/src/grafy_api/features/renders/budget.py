@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from .models import (
+from grafy_api.features.renders.models import (
     MAX_CONCURRENT_RENDERS,
     MAX_RENDER_PIXELS,
     RENDER_TIMEOUT_SECONDS,

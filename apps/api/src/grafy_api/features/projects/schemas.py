@@ -14,7 +14,7 @@ from grafy_core.domain.projects import (
 )
 from pydantic import Field, field_validator, model_validator
 
-from .contracts import ProjectApiModel
+from grafy_api.features.projects.contracts import ProjectApiModel
 
 
 class CreateProjectRequest(ProjectApiModel):

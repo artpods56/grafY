@@ -11,7 +11,7 @@ from httpx2 import Response
 from pydantic import TypeAdapter
 from starlette.testclient import TestClient
 
-from ._http import expect, parse
+from grafy_testkit.api.clients._http import expect, parse
 
 UploadTargetResponse: TypeAlias = ApiUploadTargetResponse | StorageUploadTargetResponse
 _TARGET_ADAPTER: TypeAdapter[UploadTargetResponse] = TypeAdapter(UploadTargetResponse)

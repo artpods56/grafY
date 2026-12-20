@@ -28,7 +28,7 @@ from grafy_api.features.projects.schemas import (
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from ._http import expect, parse, request
+from grafy_testkit.api.clients._http import expect, parse, request
 
 
 class ProjectBrowserApi:

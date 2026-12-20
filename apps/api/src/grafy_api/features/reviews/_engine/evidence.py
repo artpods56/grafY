@@ -12,15 +12,18 @@ from grafy_core.contracts.table import (
 )
 from grafy_workbench.table.decisions import ReviewEvidence
 
-from ..contracts import (
+from grafy_api.features.reviews.contracts import (
     InspectionContext,
     ReviewDecisionChange,
     ReviewDecisionRecord,
     ReviewProposalItem,
 )
-from ..errors import ReviewConflictError, ReviewInvalidError
-from .decisions import DECISIONS_TABLE_COLUMNS, canonicalize
-from .queue import HUMAN_DECISION_STATUSES
+from grafy_api.features.reviews.errors import ReviewConflictError, ReviewInvalidError
+from grafy_api.features.reviews._engine.decisions import (
+    DECISIONS_TABLE_COLUMNS,
+    canonicalize,
+)
+from grafy_api.features.reviews._engine.queue import HUMAN_DECISION_STATUSES
 
 
 def _number_or_none(value: TableValue) -> float | None:

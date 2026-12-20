@@ -8,8 +8,11 @@ from grafy_workbench.table.decisions import (
     decision_needs_review,
 )
 
-from ..contracts import ReviewDecisionRecord, ReviewQueueCountsResponse
-from ..errors import ReviewConflictError
+from grafy_api.features.reviews.contracts import (
+    ReviewDecisionRecord,
+    ReviewQueueCountsResponse,
+)
+from grafy_api.features.reviews.errors import ReviewConflictError
 
 #: Statuses only a human writes; a proposal over one of these is refused.
 HUMAN_DECISION_STATUSES = frozenset(

@@ -41,24 +41,24 @@ from pydantic_ai.models.function import (
     FunctionModel,
 )
 
-from .test_toolbox import (
+from apps.api.tests.features.agents.unit.test_toolbox import (
     INTEGER,
     TEXT,
     FakeArtifacts,
     FakePorts,
     FakeViews,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     GRAPH_ID,
     WORKSPACE,
     ScriptedModel,
     TurnHarness,
     stored_outcome,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     agent as agent_with,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
 )
 
@@ -413,7 +413,7 @@ async def test_a_deployment_without_tools_answers_in_plain_text() -> None:
 
 
 def _access():
-    from .turn_support import access
+    from unit.turn_support import access
 
     return access()
 

@@ -14,7 +14,10 @@ from grafy_core.nodes.field_options import (
     FieldOptionsStatus,
 )
 
-from .contracts import NodeFieldCredentialProvider, NodeFieldSecretResolver
+from grafy_api.features.node_fields.contracts import (
+    NodeFieldCredentialProvider,
+    NodeFieldSecretResolver,
+)
 
 UNSUPPORTED_MESSAGE = "This field does not provide dynamic options."
 

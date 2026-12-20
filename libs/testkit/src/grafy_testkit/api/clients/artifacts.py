@@ -7,7 +7,7 @@ from httpx2 import Response
 from starlette.testclient import TestClient
 
 from grafy_api.features.artifacts.geo.contracts import GeoFeatureQueryRequest
-from ._http import request
+from grafy_testkit.api.clients._http import request
 
 
 class ArtifactsApi:

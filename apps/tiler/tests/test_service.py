@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator, Callable
 
 import pytest
 from grafy_crypto.grants import Grant
-
 from grafy_tiler import service as service_module
 from grafy_tiler.cache import DiskCache
 from grafy_tiler.raster import SourceError
@@ -17,6 +16,7 @@ from grafy_tiler.service import (
     TileService,
 )
 from grafy_tiler.settings import Settings
+
 from tests.conftest import Writer
 
 

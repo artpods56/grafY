@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
 from grafy_api.shared.http_errors import register_http_error_handler
 
-from .errors import (
+from grafy_api.features.credentials.errors import (
     CredentialChangedError,
     CredentialRateLimitError,
     CredentialValueError,

@@ -78,7 +78,7 @@ class ImageInfo:
         return asdict(self)
 
     @classmethod
-    def from_json_dict(cls, data: dict[str, object]) -> "ImageInfo":
+    def from_json_dict(cls, data: dict[str, object]) -> ImageInfo:
         fields = dict(data)
         for name in ("value_range", "bounds_wgs84"):
             value = fields.get(name)

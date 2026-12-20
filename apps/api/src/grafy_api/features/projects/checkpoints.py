@@ -15,15 +15,15 @@ from grafy_core.domain.errors import (
 from grafy_api.realtime.publish import publish_epoch_reset, rederive_instances
 from grafy_api.shared.app_state import get_resources
 
-from .contracts import ProjectHeadResponse
-from .dependencies import (
+from grafy_api.features.projects.contracts import ProjectHeadResponse
+from grafy_api.features.projects.dependencies import (
     CheckpointProjectAccess,
     CollaborationDependency,
     EditProjectAccess,
     ProjectDependency,
     ViewProjectAccess,
 )
-from .document_schemas import (
+from grafy_api.features.projects.document_schemas import (
     CheckpointProjectRequest,
     CheckpointProjectResponse,
     ProjectCheckpointListResponse,

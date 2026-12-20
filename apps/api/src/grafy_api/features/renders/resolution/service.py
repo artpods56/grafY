@@ -13,7 +13,7 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from ..contracts import (
+from grafy_api.features.renders.contracts import (
     ArtifactContentService,
     ArtifactGeoService,
     ArtifactGeoTileService,
@@ -21,13 +21,16 @@ from ..contracts import (
     ArtifactTableService,
     ArtifactThumbnailService,
 )
-from ..draw.canvas import CanvasSpec
-from ..models import WorldBoundsResponse
-from .canvas import CanvasResolution
-from .common import InstanceResultReader, ResolvedPane
-from .content import ContentResolution
-from .geo import GeoResolution
-from .pane import PaneResolution
+from grafy_api.features.renders.draw.canvas import CanvasSpec
+from grafy_api.features.renders.models import WorldBoundsResponse
+from grafy_api.features.renders.resolution.canvas import CanvasResolution
+from grafy_api.features.renders.resolution.common import (
+    InstanceResultReader,
+    ResolvedPane,
+)
+from grafy_api.features.renders.resolution.content import ContentResolution
+from grafy_api.features.renders.resolution.geo import GeoResolution
+from grafy_api.features.renders.resolution.pane import PaneResolution
 
 
 class RenderResolution:

@@ -4,7 +4,7 @@ from fastapi import Depends, Request
 
 from grafy_api.shared.app_state import require_resources
 
-from .service import NodeFieldOptionsService
+from grafy_api.features.node_fields.service import NodeFieldOptionsService
 
 
 @runtime_checkable

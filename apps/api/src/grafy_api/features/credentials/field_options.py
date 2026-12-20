@@ -18,7 +18,7 @@ from grafy_core.nodes.field_options import (
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from pydantic import SecretStr
 
-from .errors import CredentialValueError
+from grafy_api.features.credentials.errors import CredentialValueError
 
 MAX_CURATED_OPTIONS = 200
 MAX_CURATED_OPTION_LENGTH = 512

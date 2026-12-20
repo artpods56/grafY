@@ -6,8 +6,12 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
 from grafy_core.domain.errors import ProjectFolderNameConflictError
 
-from .dependencies import EditProjectAccess, ProjectDependency, ViewProjectAccess
-from .schemas import (
+from grafy_api.features.projects.dependencies import (
+    EditProjectAccess,
+    ProjectDependency,
+    ViewProjectAccess,
+)
+from grafy_api.features.projects.schemas import (
     ProjectFolderListResponse,
     ProjectFolderResponse,
     ProjectFolderWriteRequest,

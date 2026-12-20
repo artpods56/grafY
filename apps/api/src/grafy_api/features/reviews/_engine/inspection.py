@@ -12,8 +12,8 @@ from grafy_core.kernel.project import GraphDefinition
 
 from grafy_api.features.view_sessions.contracts import SessionMissing, ViewInspection
 
-from ..contracts import InspectionContext
-from ..errors import ReviewConflictError, ReviewNotFoundError
+from grafy_api.features.reviews.contracts import InspectionContext
+from grafy_api.features.reviews.errors import ReviewConflictError, ReviewNotFoundError
 
 
 class ViewInspectionHub(Protocol):

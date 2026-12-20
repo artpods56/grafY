@@ -6,17 +6,17 @@ from uuid import UUID
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import WorkspaceAccess
 
-from . import layout
-from .budget import RenderBudget, RenderSlot
-from .draw.canvas import CanvasSpec, draw_canvas
-from .draw.primitives import encode_png
-from .models import (
+from grafy_api.features.renders import layout
+from grafy_api.features.renders.budget import RenderBudget, RenderSlot
+from grafy_api.features.renders.draw.canvas import CanvasSpec, draw_canvas
+from grafy_api.features.renders.draw.primitives import encode_png
+from grafy_api.features.renders.models import (
     MAX_FOCUS_NODE_IDS,
     CanvasRenderMeta,
     HeadlessRender,
     RenderError,
 )
-from .resolution.service import RenderResolution
+from grafy_api.features.renders.resolution.service import RenderResolution
 
 
 class RenderCanvas:

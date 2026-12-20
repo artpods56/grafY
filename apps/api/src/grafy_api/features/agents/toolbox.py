@@ -59,7 +59,7 @@ from grafy_api.features.runs.contracts import (
     ToolCallFailedError,
 )
 
-from .tool_definitions import (
+from grafy_api.features.agents.tool_definitions import (
     CREATE_ARTIFACT_TOOL,
     MAX_CREATED_ARTIFACT_CHARS,
     ArgumentArtifacts,

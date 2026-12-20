@@ -42,7 +42,7 @@ from grafy_core.domain.agent_conversations import (
 from grafy_core.domain.agent_turns import AgentTurn
 from starlette.websockets import WebSocketState
 
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     AGENT_ID,
     AUTHOR,
     GRAPH_ID,

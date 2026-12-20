@@ -22,7 +22,11 @@ from grafy_core.domain.identity import ActorContext
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
 from grafy_core.contracts.table import TABLE_DATA
 
-from ..errors import ReviewConflictError, ReviewInvalidError, ReviewNotFoundError
+from grafy_api.features.reviews.errors import (
+    ReviewConflictError,
+    ReviewInvalidError,
+    ReviewNotFoundError,
+)
 
 APPLY_DECISIONS_OPERATOR_ID = "table.apply_decisions"
 DECISIONS_PORT = "decisions"

@@ -22,7 +22,7 @@ from grafy_core.providers.egress import (
 from grafy_core.plugins import CredentialVerifier
 from pydantic import SecretStr
 
-from .errors import (
+from grafy_api.features.credentials.errors import (
     CredentialRateLimitError,
     CredentialValueError,
     CredentialVerificationFailedError,

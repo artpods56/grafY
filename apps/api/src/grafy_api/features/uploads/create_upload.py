@@ -12,7 +12,7 @@ from grafy_core.domain.uploads import Upload
 from grafy_core.ports.storage import PresigningStorage
 from grafy_core.ports.uploads import UploadUnitOfWorkPort
 
-from .contracts import UploadTarget
+from grafy_api.features.uploads.contracts import UploadTarget
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,8 +16,11 @@ from grafy_api.shared.auth_dependencies import (
 )
 from grafy_api.features.credentials.contracts import CredentialVerificationResponse
 
-from .dependencies import NodeSecretDependency, RunDependency
-from .schemas import (
+from grafy_api.features.node_secrets.dependencies import (
+    NodeSecretDependency,
+    RunDependency,
+)
+from grafy_api.features.node_secrets.schemas import (
     SharedCredentialBindingRequest,
     VerifyNodeSecretRequest,
     NodeSecretStatusResponse,

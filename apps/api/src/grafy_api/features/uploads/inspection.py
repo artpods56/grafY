@@ -14,7 +14,10 @@ from grafy_core.contracts.files import BLOB_FILE
 from grafy_core.ports.storage import ChunkReader, FileStoragePort
 from ijson import sendable_list  # pyright: ignore[reportMissingTypeStubs]
 
-from .errors import FileFormatMismatchError, UploadInspectionError
+from grafy_api.features.uploads.errors import (
+    FileFormatMismatchError,
+    UploadInspectionError,
+)
 
 _READ_CHUNK_BYTES = 1024 * 1024
 _JSON_MAX_DEPTH = 64

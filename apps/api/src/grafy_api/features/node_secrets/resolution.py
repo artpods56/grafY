@@ -23,9 +23,12 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 
-from .binding import NodeSecretBinding, NodeSecretBindingLookup
-from .contracts import NodeSecretCredentialVault
-from .selection import NodeSecretSelection
+from grafy_api.features.node_secrets.binding import (
+    NodeSecretBinding,
+    NodeSecretBindingLookup,
+)
+from grafy_api.features.node_secrets.contracts import NodeSecretCredentialVault
+from grafy_api.features.node_secrets.selection import NodeSecretSelection
 
 # Keep the established logger name so moving the module does not change log routing.
 logger = logging.getLogger("grafy_api.node_secrets")

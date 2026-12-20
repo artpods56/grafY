@@ -46,7 +46,7 @@ from grafy_api.features.runs._engine.edge_values import EdgeValueResolver
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
 
-from ._engine.service_inputs import ServiceInputBuilder
+from grafy_api.features.runs._engine.service_inputs import ServiceInputBuilder
 
 
 class NodeComputationRunner:

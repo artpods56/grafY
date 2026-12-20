@@ -12,7 +12,7 @@ from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import AgentContextLink, GraphAgent
 
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     ScriptedModel,
     ScriptedResolver,
     TurnHarness,
@@ -21,7 +21,7 @@ from .turn_support import (
     agent,
     other_workspace_access,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,
 )
 

@@ -22,7 +22,7 @@ from grafy_core.plugins import PluginRegistry
 from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 from grafy_testkit.kernel.builders import make_node
 
-from .test_toolbox import (
+from apps.api.tests.features.agents.unit.test_toolbox import (
     FakeComputation,
     FakePorts,
     FakeViews,

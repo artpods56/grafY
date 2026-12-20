@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from grafy_core.domain.agent_turns import AgentTurn, AgentTurnStatus
 from grafy_core.ports.agent_turns import AgentTurnUnitOfWorkPort
 
-from ._engine.notifications import TurnNotifications
-from ._engine.outcomes import close_orphan
-from .contracts import INTERRUPTED_DETAIL
+from grafy_api.features.agents._engine.notifications import TurnNotifications
+from grafy_api.features.agents._engine.outcomes import close_orphan
+from grafy_api.features.agents.contracts import INTERRUPTED_DETAIL
 
 logger = logging.getLogger(__name__)
 

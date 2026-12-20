@@ -20,10 +20,13 @@ from grafy_core.ports.node_secrets import (
 )
 from pydantic import SecretStr
 
-from .field_options import CredentialFieldOptions
-from .records import CredentialRecordCodec
-from .verification import CredentialVerification, credential_http_client_factory
-from .workflow import CredentialView, CredentialWorkflow
+from grafy_api.features.credentials.field_options import CredentialFieldOptions
+from grafy_api.features.credentials.records import CredentialRecordCodec
+from grafy_api.features.credentials.verification import (
+    CredentialVerification,
+    credential_http_client_factory,
+)
+from grafy_api.features.credentials.workflow import CredentialView, CredentialWorkflow
 
 
 class _SaveOptions(TypedDict, total=False):

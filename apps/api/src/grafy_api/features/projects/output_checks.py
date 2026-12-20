@@ -12,13 +12,13 @@ from grafy_api.shared.auth_dependencies import IdentityUnitOfWorkFactoryDependen
 from grafy_api.shared.display_names import member_display_names
 from grafy_api.shared.project_scope import ProjectScopeDependency
 
-from .check_schemas import (
+from grafy_api.features.projects.check_schemas import (
     OutputCheckAuthorResponse,
     OutputCheckListResponse,
     OutputCheckResponse,
     PutOutputChecksRequest,
 )
-from .dependencies import (
+from grafy_api.features.projects.dependencies import (
     EditProjectAccess,
     OutputCheckDependency,
     ViewProjectAccess,

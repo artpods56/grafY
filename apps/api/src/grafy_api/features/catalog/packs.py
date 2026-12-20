@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from grafy_core.plugins import NodeRegistration, PluginRegistry
 from grafy_shared.config.catalog import CatalogOverrides
 
-from .definitions import (
+from grafy_api.features.catalog.definitions import (
     PACKS,
     TASKS,
     PackDefinition,

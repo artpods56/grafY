@@ -15,7 +15,7 @@ from grafy_persistence.column_types import (
     LibraryProvenanceType,
 )
 
-from .base import metadata
+from grafy_persistence.schema.base import metadata
 
 artifact_objects = Table(
     "artifact_objects",

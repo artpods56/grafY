@@ -21,7 +21,7 @@ from grafy_core.ports.agent_turns import AgentTurnBusyError
 from grafy_shared.config import AgentsConfig
 from pydantic import SecretStr
 
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     AGENT_ID,
     GRAPH_ID,
     PROJECT,
@@ -31,7 +31,7 @@ from .turn_support import (
     agent,
     custom_agent_model,
 )
-from .turn_support import (
+from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture, imported to register
 )
 

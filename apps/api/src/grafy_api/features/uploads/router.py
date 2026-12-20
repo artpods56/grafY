@@ -19,8 +19,11 @@ from grafy_api.shared.auth_dependencies import (
 )
 from grafy_api.shared.failures import WorkbenchOperationError
 
-from .dependencies import UploadConfigDependency, UploadDependency
-from .schemas import (
+from grafy_api.features.uploads.dependencies import (
+    UploadConfigDependency,
+    UploadDependency,
+)
+from grafy_api.features.uploads.schemas import (
     CreateUploadRequest,
     ImageUploadItemResponse,
     UploadTargetResponse,

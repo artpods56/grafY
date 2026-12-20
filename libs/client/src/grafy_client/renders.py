@@ -13,9 +13,9 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from .errors import GrafyClientError
-from .models import ClientModel
-from .transport import HttpTransport
+from grafy_client.errors import GrafyClientError
+from grafy_client.models import ClientModel
+from grafy_client.transport import HttpTransport
 
 _RENDER_HEADER = "X-Grafy-Render"
 

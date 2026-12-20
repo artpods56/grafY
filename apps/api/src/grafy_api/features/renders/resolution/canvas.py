@@ -6,11 +6,11 @@ from uuid import UUID
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import WorkspaceAccess
 
-from .. import layout
-from ..draw import canvas as draw
-from ..models import WorldBoundsResponse
-from .common import first_ref
-from .content import ContentResolution
+from grafy_api.features.renders import layout
+from grafy_api.features.renders.draw import canvas as draw
+from grafy_api.features.renders.models import WorldBoundsResponse
+from grafy_api.features.renders.resolution.common import first_ref
+from grafy_api.features.renders.resolution.content import ContentResolution
 
 
 class CanvasResolution:

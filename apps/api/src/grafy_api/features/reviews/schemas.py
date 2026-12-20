@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .contracts import ReviewModel
+from grafy_api.features.reviews.contracts import ReviewModel
 
 type StatusFilter = Literal[
     "pending",

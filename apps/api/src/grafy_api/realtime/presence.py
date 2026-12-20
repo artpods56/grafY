@@ -15,7 +15,7 @@ from grafy_api.realtime.sessions import (
     RoomSessions,
 )
 
-from .pat_presence import AgentPresence
+from grafy_api.realtime.pat_presence import AgentPresence
 
 DEFAULT_PRESENCE_TTL_SECONDS = 5.0
 DEFAULT_PRESENCE_MAX_UPDATES_PER_SECOND = 20.0

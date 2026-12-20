@@ -11,7 +11,10 @@ from grafy_core.domain.uploads import Upload, UploadStatus
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.ports.uploads import UploadUnitOfWorkPort
 
-from .contracts import StaleTempCleanupPort, UploadLifecycleContext
+from grafy_api.features.uploads.contracts import (
+    StaleTempCleanupPort,
+    UploadLifecycleContext,
+)
 
 logger = logging.getLogger(__name__)
 

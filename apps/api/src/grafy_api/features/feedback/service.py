@@ -34,7 +34,7 @@ from grafy_core.ports.feedback import (
 )
 from grafy_core.ports.storage import FileStoragePort
 
-from .submission import FeedbackSubmission
+from grafy_api.features.feedback.submission import FeedbackSubmission
 
 logger = structlog.get_logger(__name__)
 

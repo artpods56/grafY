@@ -26,7 +26,7 @@ from grafy_api.shared.failures import (
     WorkbenchOperationError,
 )
 
-from .sources import (
+from grafy_api.features.artifacts.geo.sources import (
     GEO_FEATURE_COLLECTION_ARTIFACT_TYPE,
     GEO_MAP_DOCUMENT_ARTIFACT_TYPE,
     GEO_MAP_LAYER_ARTIFACT_TYPE,

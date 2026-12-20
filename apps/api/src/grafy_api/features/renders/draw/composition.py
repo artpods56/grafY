@@ -6,10 +6,10 @@ from grafy_core.domain.graph_documents import GraphPresentationViewSplitNode
 from PIL import Image, ImageDraw
 from PIL.Image import Image as PILImage
 
-from ..layout import layout_split_tree
-from ..models import RenderRect
-from .geo import GeoPaneSpec, draw_geo_pane
-from .panes import (
+from grafy_api.features.renders.layout import layout_split_tree
+from grafy_api.features.renders.models import RenderRect
+from grafy_api.features.renders.draw.geo import GeoPaneSpec, draw_geo_pane
+from grafy_api.features.renders.draw.panes import (
     ImagePaneSpec,
     LiveToolPaneSpec,
     PaneBody,
@@ -19,7 +19,7 @@ from .panes import (
     draw_live_tool_pane,
     draw_table_pane,
 )
-from .primitives import (
+from grafy_api.features.renders.draw.primitives import (
     ACCENT,
     ACCENT_SOFT,
     BG,

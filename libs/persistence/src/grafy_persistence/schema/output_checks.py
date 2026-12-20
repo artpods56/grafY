@@ -12,7 +12,7 @@ from sqlalchemy import Uuid as SaUuid
 
 from grafy_persistence.column_types import UTCDateTime
 
-from .base import metadata
+from grafy_persistence.schema.base import metadata
 
 output_checks = Table(
     "output_checks",

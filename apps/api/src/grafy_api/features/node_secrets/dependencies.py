@@ -5,7 +5,7 @@ from fastapi import Depends, Request
 from grafy_api.features.runs.contracts import RunAccess
 from grafy_api.shared.app_state import get_resources, require_resources
 
-from .service import NodeSecretService
+from grafy_api.features.node_secrets.service import NodeSecretService
 
 
 @runtime_checkable

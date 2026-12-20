@@ -17,8 +17,11 @@ from pydantic import (
     WrapValidator,
 )
 
-from .contracts import CredentialApiModel, CredentialVerificationResponse
-from .field_options import MAX_CURATED_OPTIONS
+from grafy_api.features.credentials.contracts import (
+    CredentialApiModel,
+    CredentialVerificationResponse,
+)
+from grafy_api.features.credentials.field_options import MAX_CURATED_OPTIONS
 
 _VERIFY_CONFIG = TypeAdapter(dict[str, JsonValue])
 

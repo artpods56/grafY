@@ -10,9 +10,12 @@ from grafy_core.domain.errors import (
 )
 from grafy_core.domain.identity import ActorContext
 
-from ._engine.decisions import DecisionWriter
-from ._engine.evidence import guard_human_decisions, merged_proposals
-from ._engine.graph import (
+from grafy_api.features.reviews._engine.decisions import DecisionWriter
+from grafy_api.features.reviews._engine.evidence import (
+    guard_human_decisions,
+    merged_proposals,
+)
+from grafy_api.features.reviews._engine.graph import (
     RETRYABLE_COMMAND_CODES,
     WRITE_ATTEMPTS,
     decisions_origin,
@@ -20,15 +23,22 @@ from ._engine.graph import (
     review_node,
     writable_decisions_id,
 )
-from ._engine.inputs import ReviewReader, RunResults
-from ._engine.inspection import ViewInspectionHub, capture_inspection
-from ._engine.queue import mark_stale, queue_counts, queue_statuses
-from .contracts import (
+from grafy_api.features.reviews._engine.inputs import ReviewReader, RunResults
+from grafy_api.features.reviews._engine.inspection import (
+    ViewInspectionHub,
+    capture_inspection,
+)
+from grafy_api.features.reviews._engine.queue import (
+    mark_stale,
+    queue_counts,
+    queue_statuses,
+)
+from grafy_api.features.reviews.contracts import (
     AcceptedReviewWrite,
     ProposeReviewDecisionsRequest,
     ProposeReviewDecisionsResponse,
 )
-from .errors import ReviewConflictError, ReviewInvalidError
+from grafy_api.features.reviews.errors import ReviewConflictError, ReviewInvalidError
 
 
 @dataclass(frozen=True, slots=True)

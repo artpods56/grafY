@@ -24,13 +24,13 @@ from grafy_api.shared.auth_dependencies import (
 )
 from grafy_api.shared.project_scope import ProjectScopeDependency
 
-from .dependencies import (
+from grafy_api.features.runs.dependencies import (
     ArgumentArtifacts,
     ArgumentAuthoring,
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
 )
-from .http import rejected, rejection_detail
+from grafy_api.features.runs.http import rejected, rejection_detail
 
 router = APIRouter()
 

@@ -18,16 +18,16 @@ from grafy_api.features.view_sessions.contracts import (
     ViewSessionPane,
 )
 
-from ..contracts import (
+from grafy_api.features.renders.contracts import (
     ArtifactGeoService,
     ArtifactGeoTileService,
     ArtifactSourceViewService,
 )
-from ..draw import geo as draw
-from ..draw.panes import FallbackPaneSpec, PaneBody
-from ..models import MAX_GEO_FEATURES_DRAWN
-from .common import get_session_pane
-from .geojson import parse_geojson_features
+from grafy_api.features.renders.draw import geo as draw
+from grafy_api.features.renders.draw.panes import FallbackPaneSpec, PaneBody
+from grafy_api.features.renders.models import MAX_GEO_FEATURES_DRAWN
+from grafy_api.features.renders.resolution.common import get_session_pane
+from grafy_api.features.renders.resolution.geojson import parse_geojson_features
 
 
 class GeoResolution:

@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from grafy_persistence.column_types import UTCDateTime
 
-from .base import metadata
+from grafy_persistence.schema.base import metadata
 
 credentials = Table(
     "credentials",

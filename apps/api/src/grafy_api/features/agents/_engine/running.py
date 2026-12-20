@@ -18,7 +18,7 @@ from grafy_api.features.agents.events import AgentTextPartial, AgentTurnSnapshot
 from grafy_api.features.agents.publishing import AgentTextPartialCoalescer
 from grafy_api.ports import agent_model as agent_model_port
 
-from ..toolbox import AgentToolbox
+from grafy_api.features.agents.toolbox import AgentToolbox
 
 
 @dataclass(frozen=True, slots=True)

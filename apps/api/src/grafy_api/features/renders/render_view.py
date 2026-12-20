@@ -7,20 +7,25 @@ from grafy_core.domain.identity import WorkspaceAccess
 
 from grafy_api.features.view_sessions.contracts import ViewInspection
 
-from . import layout
-from .budget import RenderBudget, RenderSlot
-from .draw.composition import (
+from grafy_api.features.renders import layout
+from grafy_api.features.renders.budget import RenderBudget, RenderSlot
+from grafy_api.features.renders.draw.composition import (
     VIEW_BAR_HEIGHT,
     PaneFrame,
     ViewCompositeSpec,
     draw_view,
 )
-from .draw.geo import GeoPaneSpec
-from .draw.panes import TablePaneSpec
-from .draw.primitives import encode_png
-from .models import HeadlessRender, RenderedPaneSummary, RenderRect, ViewRenderMeta
-from .resolution.common import InstanceResultReader
-from .resolution.service import RenderResolution
+from grafy_api.features.renders.draw.geo import GeoPaneSpec
+from grafy_api.features.renders.draw.panes import TablePaneSpec
+from grafy_api.features.renders.draw.primitives import encode_png
+from grafy_api.features.renders.models import (
+    HeadlessRender,
+    RenderedPaneSummary,
+    RenderRect,
+    ViewRenderMeta,
+)
+from grafy_api.features.renders.resolution.common import InstanceResultReader
+from grafy_api.features.renders.resolution.service import RenderResolution
 
 
 class RenderView:

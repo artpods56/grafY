@@ -16,7 +16,10 @@ from grafy_core.ports.agent_turns import AgentTurnUnitOfWorkPort
 
 from grafy_api.features.agents.events import AgentTurnPublisher
 
-from .notifications import Notification, TurnNotifications
+from grafy_api.features.agents._engine.notifications import (
+    Notification,
+    TurnNotifications,
+)
 
 # A turn's status and the outcome event it ends with are the same four words plus
 # `running`, which never reaches a conversation: only a claimed terminal turn writes one.

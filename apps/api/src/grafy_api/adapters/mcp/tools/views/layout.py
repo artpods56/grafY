@@ -13,7 +13,7 @@ from grafy_core.domain.graph_documents import (
 )
 from pydantic import ValidationError
 
-from .models import Layout, Split, ViewSpec
+from grafy_api.adapters.mcp.tools.views.models import Layout, Split, ViewSpec
 
 
 def view_version(view: GraphPresentationView) -> str:

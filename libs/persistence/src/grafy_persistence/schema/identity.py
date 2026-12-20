@@ -32,7 +32,7 @@ from sqlalchemy.types import TypeDecorator
 
 from grafy_persistence.column_types import StringEnumType, UTCDateTime
 
-from .base import metadata
+from grafy_persistence.schema.base import metadata
 
 
 class WorkspaceCapabilityTupleType(TypeDecorator[tuple[WorkspaceCapability, ...]]):
