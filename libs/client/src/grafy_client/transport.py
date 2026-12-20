@@ -1,11 +1,15 @@
-import json
 from collections.abc import AsyncIterable, Mapping
 from ipaddress import ip_address
-from typing import cast
 
 import httpx
 from pydantic import SecretStr
 
+from grafy_client._core.middleware import (
+    BearerTokenMiddleware,
+    ExceptionMiddleware,
+    Middleware,
+)
+from grafy_client._core.raw import RawClient, require_origin
 from grafy_client.errors import GrafyClientError
 
 
@@ -14,11 +18,13 @@ class HttpTransport:
         self,
         *,
         base_url: str,
-        token: SecretStr,
+        token: SecretStr | None,
+        headers: Mapping[str, str] | None = None,
+        cookies: Mapping[str, str] | None = None,
         timeout: float,
         transport: httpx.AsyncBaseTransport | None,
     ) -> None:
-        if token.get_secret_value().strip() == "":
+        if token is not None and token.get_secret_value().strip() == "":
             raise ValueError("Grafy personal access token must not be blank")
         parsed_base_url = httpx.URL(base_url)
         if parsed_base_url.scheme not in {"http", "https"}:
@@ -28,12 +34,12 @@ class HttpTransport:
         if parsed_base_url.scheme == "http":
             host = parsed_base_url.host
             is_loopback = host == "localhost"
-            if not is_loopback:
+            if not is_loopback and not isinstance(transport, httpx.ASGITransport):
                 try:
                     is_loopback = ip_address(host).is_loopback
                 except ValueError:
                     is_loopback = False
-            if not is_loopback:
+            if not is_loopback and not isinstance(transport, httpx.ASGITransport):
                 raise ValueError(
                     "Grafy API base URL must use HTTPS unless it targets localhost "
                     "or a loopback IP address"
@@ -53,8 +59,13 @@ class HttpTransport:
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
             timeout=timeout,
+            headers=headers,
+            cookies=dict(cookies or {}),
             transport=transport,
         )
+
+        self._authenticated = BearerTokenMiddleware(self._http, token)
+        self.raw = RawClient(self._http, self._authenticated)
 
     def __repr__(self) -> str:
         return f"HttpTransport(base_url={self.base_url!r}, token=<redacted>)"
@@ -96,7 +107,7 @@ class HttpTransport:
         json_payload: object | None = None,
         files: Mapping[str, tuple[str, bytes, str]] | None = None,
         headers: Mapping[str, str] | None = None,
-        params: Mapping[str, str | int | list[str]] | None = None,
+        params: httpx.QueryParams | Mapping[str, str | int | list[str]] | None = None,
         sensitive_values: tuple[str, ...] = (),
     ) -> object:
         response = await self.send(
@@ -127,9 +138,10 @@ class HttpTransport:
         path: str,
         json_payload: object | None = None,
         files: Mapping[str, tuple[str, bytes, str]] | None = None,
+        data: Mapping[str, str] | None = None,
         content: bytes | AsyncIterable[bytes] | None = None,
         headers: Mapping[str, str] | None = None,
-        params: Mapping[str, str | int | list[str]] | None = None,
+        params: httpx.QueryParams | Mapping[str, str | int | list[str]] | None = None,
         sensitive_values: tuple[str, ...] = (),
         authenticate: bool = True,
     ) -> httpx.Response:
@@ -140,57 +152,35 @@ class HttpTransport:
         """
 
         self._refuse_unreachable_target(operation=operation, path=path)
-        request_headers = dict(headers or {})
-        token = self._token.get_secret_value()
+        sender: Middleware
         if authenticate:
-            request_headers["Authorization"] = f"Bearer {token}"
-        try:
-            response = await self._http.request(
+            request = self._http.build_request(
                 method,
                 path,
-                headers=request_headers,
+                headers=headers,
                 json=json_payload,
                 files=files,
                 content=content,
                 params=params,
+                data=data,
             )
-        except httpx.RequestError as exc:
-            raise GrafyClientError(
-                operation=operation,
-                detail="HTTP transport failed",
-            ) from exc
-        if not response.is_error:
-            return response
-        try:
-            response_payload: object = response.json()
-            detail_value: object = response_payload
-            if isinstance(response_payload, dict) and "detail" in response_payload:
-                response_mapping = cast(
-                    Mapping[object, object],
-                    response_payload,
-                )
-                detail_value = response_mapping["detail"]
-            if isinstance(detail_value, str):
-                detail = detail_value
-            else:
-                detail = json.dumps(
-                    detail_value,
-                    ensure_ascii=False,
-                    sort_keys=True,
-                )
-        except (ValueError, UnicodeDecodeError):
-            detail = response.text
-        for sensitive in (token, *sensitive_values):
-            if sensitive != "":
-                detail = detail.replace(sensitive, "<redacted>")
-        if detail.strip() == "":
-            detail = response.reason_phrase or "Request failed"
-        raise GrafyClientError(
-            operation=operation,
-            detail=detail[:4_000],
-            status_code=response.status_code,
-            request_id=response.headers.get("X-Request-ID"),
+            require_origin(self._http.base_url, request.url)
+            sender = self._authenticated
+        else:
+            # Construct storage requests independently of the API cookie jar and defaults.
+            request = httpx.Request(method, path, headers=headers, content=content)
+            sender = self._http
+        protected = list(sensitive_values)
+        if self._token:
+            protected.append(self._token.get_secret_value())
+        for key in ("authorization", "cookie", "x-grafy-csrf", "x-csrf-token"):
+            if value := request.headers.get(key):
+                protected.append(value)
+                if key == "authorization":
+                    protected.append(value.removeprefix("Bearer "))
+        protected.extend(
+            cookie.value for cookie in self._http.cookies.jar if cookie.value
         )
-
-
-__all__ = ["HttpTransport"]
+        return await ExceptionMiddleware(sender, operation, tuple(protected)).send(
+            request
+        )

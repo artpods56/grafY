@@ -26,4 +26,33 @@ class ExecutionTimeoutError(GrafyClientError):
     pass
 
 
-__all__ = ["ExecutionTimeoutError", "GrafyClientError"]
+class AuthenticationError(GrafyClientError):
+    pass
+
+
+class AuthorizationError(GrafyClientError):
+    pass
+
+
+class ConflictError(GrafyClientError):
+    pass
+
+
+class NotFoundError(GrafyClientError):
+    pass
+
+
+class RequestValidationError(GrafyClientError):
+    pass
+
+
+class ServerError(GrafyClientError):
+    pass
+
+
+class TransportError(GrafyClientError):
+    pass
+
+
+class InvalidResponseError(GrafyClientError):
+    pass

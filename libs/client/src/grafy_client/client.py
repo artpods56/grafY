@@ -1212,16 +1212,21 @@ class GrafyClient:
         self,
         *,
         base_url: str,
-        token: SecretStr,
+        token: SecretStr | None = None,
+        headers: Mapping[str, str] | None = None,
+        cookies: Mapping[str, str] | None = None,
         timeout: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._transport = HttpTransport(
             base_url=base_url,
             token=token,
+            headers=headers,
+            cookies=cookies,
             timeout=timeout,
             transport=transport,
         )
+        self.raw = self._transport.raw
         self.workspaces = WorkspaceClient(self._transport)
         self.catalog = CatalogClient(self._transport)
         self.projects = ProjectClient(self._transport)
