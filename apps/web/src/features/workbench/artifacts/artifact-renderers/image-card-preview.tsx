@@ -34,6 +34,7 @@ const MONO_FONT =
   "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
 
 const s = stylex.create({
+  contain: { objectFit: "contain" },
   image: {
     position: "absolute",
     inset: 0,
@@ -649,6 +650,7 @@ function FocusedImageViewport({
  * enables independent zoom and pan without scaling card chrome.
  */
 export function ImageCardPreview({
+  contain = false,
   imageUrl,
   alt,
   dimensionsLabel,
@@ -658,6 +660,7 @@ export function ImageCardPreview({
   unit,
   onImageLoad,
 }: {
+  contain?: boolean;
   imageUrl?: string | null;
   alt: string;
   dimensionsLabel?: string | null;
@@ -704,7 +707,7 @@ export function ImageCardPreview({
       onLoad={(event) =>
         reportImageSize(event.currentTarget, imageUrl, onImageLoad)
       }
-      {...stylex.props(s.image)}
+      {...stylex.props(s.image, contain && s.contain)}
     />
   );
 }

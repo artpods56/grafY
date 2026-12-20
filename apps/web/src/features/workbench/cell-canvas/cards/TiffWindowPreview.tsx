@@ -1,3 +1,4 @@
+import { thumbnailContent } from "../../artifacts/tiff-content-bounds";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ImageInfo } from "@/lib/api/contract";
 import { imageTileUrl } from "@/lib/api/images";
@@ -43,30 +44,8 @@ export function previewTiles(info: ImageInfo, rect: PageRect) {
   return { tiles, scale };
 }
 
-export function visiblePixels(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-) {
-  let left = width,
-    top = height,
-    right = -1,
-    bottom = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (!data[4 * (y * width + x) + 3]) continue;
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      top = Math.min(top, y);
-      bottom = y;
-    }
-  }
-  if (right < 0) return { x: 0, y: 0, width, height };
-  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
-}
-
 type Source =
-  | { url: string; rect?: PageRect }
+  | { url: string }
   | { path: string; page: number; info: ImageInfo; rect: PageRect };
 
 export function TiffWindowPreview({
@@ -84,7 +63,7 @@ export function TiffWindowPreview({
   const url = "url" in source ? source.url : null;
   const tiled = "info" in source ? source : null;
   const { path, page, info } = tiled ?? {};
-  const { x, y, width, height } = source.rect ?? {};
+  const { x, y, width, height } = tiled?.rect ?? {};
   useEffect(() => {
     const target = canvas.current;
     if (!target) return;
@@ -96,20 +75,16 @@ export function TiffWindowPreview({
       return image;
     };
     async function paint(target: HTMLCanvasElement) {
-      const buffer = document.createElement("canvas");
-      const ctx = buffer.getContext("2d");
+      const ctx = target.getContext("2d");
       if (!ctx) return;
-      let scaleX = 1,
-        scaleY = 1;
       if (url) {
         const image = await load(url);
-        buffer.width = image.naturalWidth;
-        buffer.height = image.naturalHeight;
-        ctx.drawImage(image, 0, 0);
-        if (width && height) {
-          scaleX = width / buffer.width;
-          scaleY = height / buffer.height;
-        }
+        if (disposed) return;
+        const crop = thumbnailContent(image);
+        if (!crop) return;
+        target.width = crop.width;
+        target.height = crop.height;
+        ctx.drawImage(image, -crop.x, -crop.y);
       } else if (
         info &&
         path &&
@@ -120,9 +95,9 @@ export function TiffWindowPreview({
         height
       ) {
         const plan = previewTiles(info, { x, y, width, height });
-        scaleX = scaleY = plan.scale;
-        buffer.width = Math.ceil(width / scaleX);
-        buffer.height = Math.ceil(height / scaleY);
+        // A window is a piece of a mosaic. Transparent pixels count toward its footprint.
+        target.width = Math.ceil(width / plan.scale);
+        target.height = Math.ceil(height / plan.scale);
         await Promise.all(
           plan.tiles.map(async ({ z, x, y, left, top }) => {
             const image = await load(
@@ -136,19 +111,8 @@ export function TiffWindowPreview({
             if (!disposed) ctx.drawImage(image, left, top);
           }),
         );
-      } else return;
-      if (disposed) return;
-      const pixels = ctx.getImageData(0, 0, buffer.width, buffer.height);
-      const crop = visiblePixels(pixels.data, buffer.width, buffer.height);
-      target.width = crop.width;
-      target.height = crop.height;
-      target.getContext("2d")?.putImageData(pixels, -crop.x, -crop.y);
-      setPicture({
-        x: (x ?? 0) + crop.x * scaleX,
-        y: (y ?? 0) + crop.y * scaleY,
-        width: crop.width * scaleX,
-        height: crop.height * scaleY,
-      });
+        if (!disposed) setPicture({ x, y, width, height });
+      }
     }
     void paint(target).catch(() => {
       if (!disposed) setFailed(true);
@@ -169,7 +133,7 @@ export function TiffWindowPreview({
           inset: 0,
           width: "100%",
           height: "100%",
-          objectFit: source.rect ? "cover" : "contain",
+          objectFit: "contain",
           pointerEvents: "none",
         }}
       />

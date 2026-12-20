@@ -56,14 +56,13 @@ export function tiffTextCardPictureRect(
 
 /**
  * The transform that lays a page rectangle over a box the way
- * `object-fit: cover` lays its picture: scaled to fill, centred, overflow
- * cut. `box = page * scale + offset`.
+ * `object-fit: contain` lays its picture: scaled to fit and centred. `box = page * scale + offset`.
  */
-export function coverTransform(
+export function containTransform(
   rect: PageRect,
   box: { readonly width: number; readonly height: number },
 ): { scale: number; x: number; y: number } {
-  const scale = Math.max(box.width / rect.width, box.height / rect.height);
+  const scale = Math.min(box.width / rect.width, box.height / rect.height);
   return {
     scale,
     x: (box.width - rect.width * scale) / 2 - rect.x * scale,

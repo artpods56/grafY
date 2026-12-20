@@ -1792,19 +1792,16 @@ function StaticTiffTextPreview({
         }
       />
     ) : null;
-  if (window && picture && (!imageUrl || overlay?.rasterRef)) {
+  if (window && picture && !imageUrl) {
     if (offscreen) return null;
     if (infoError) return <span>Preview unavailable</span>;
     const path = imagePath(workspaceId, scanId);
-    const source = imageUrl
-      ? { url: imageUrl, rect: picture }
-      : info && { path, page: window.page, info, rect: picture };
-    if (!source) return shine;
+    if (!info) return shine;
     return (
       <>
         <TiffWindowPreview
           key={JSON.stringify([path, window])}
-          source={source}
+          source={{ path, page: window.page, info, rect: picture }}
           alt={alt}
         >
           {drawOutlines}
@@ -1817,6 +1814,7 @@ function StaticTiffTextPreview({
     <>
       <ImageCardPreview
         imageUrl={imageUrl}
+        contain
         alt={alt}
         dimensionsLabel={surface.dimensionsLabel}
         showDimensions={(surface.itemCount ?? 1) <= 1}
@@ -2532,6 +2530,10 @@ function ArtifactPreview({
               workspaceId={workspaceId}
               artifactId={artifact.artifact_id}
               name={alt}
+              fitContent={
+                artifact.artifact_type === "image.virtual_raster" &&
+                !surface.tiffWindow
+              }
               selection={surface.tiffWindow?.selection}
               onRequestOpenInStage={onRequestOpenInStage}
               onSize={(width, height) =>

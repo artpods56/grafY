@@ -1,8 +1,9 @@
-import { previewTiles, visiblePixels } from "./TiffWindowPreview";
+import { visiblePixels } from "../../artifacts/tiff-content-bounds";
+import { previewTiles } from "./TiffWindowPreview";
 import { describe, expect, it } from "vitest";
 
 import {
-  coverTransform,
+  containTransform,
   SOURCE_REGION_MAX_PIXELS,
   tiffTextCardImageUrl,
   tiffTextCardPictureRect,
@@ -83,28 +84,28 @@ describe("tiffTextCardPictureRect", () => {
   });
 });
 
-describe("coverTransform", () => {
-  it("fills the box like object-fit: cover, centring the overflow", () => {
-    // A 780×682 crop at (1200, 800) on a 250×175 plate: the width binds.
-    const rect = { x: 1200, y: 800, width: 780, height: 682 };
+describe("containTransform", () => {
+  it("keeps adjacent windows at the same scale without clipping their shared edge", () => {
     const box = { width: 250, height: 175 };
-    const { scale, x, y } = coverTransform(rect, box);
-    expect(scale).toBeCloseTo(250 / 780);
-    // The crop's left edge lands on the box's left edge.
-    expect(rect.x * scale + x).toBeCloseTo(0);
-    // Its vertical overflow is split evenly above and below.
-    const top = rect.y * scale + y;
-    const bottom = (rect.y + rect.height) * scale + y;
-    expect(top).toBeCloseTo(box.height - bottom);
-    expect(top).toBeLessThan(0);
+    const first = { x: 1200, y: 800, width: 780, height: 682 };
+    const second = { ...first, x: first.x + first.width };
+    const a = containTransform(first, box);
+    const b = containTransform(second, box);
+    expect(a.scale).toBeCloseTo(175 / 682);
+    expect(b.scale).toBe(a.scale);
+    expect(a.x + second.x * a.scale).toBeCloseTo(
+      box.width - (b.x + second.x * b.scale),
+    );
+    expect(a.x + first.x * a.scale).toBeGreaterThan(0);
   });
 
-  it("lets the height bind for a wide picture in a tall box", () => {
+  it("centres a wide window without losing the sides", () => {
     const rect = { x: 0, y: 0, width: 400, height: 100 };
-    const { scale, x, y } = coverTransform(rect, { width: 100, height: 100 });
-    expect(scale).toBe(1);
-    expect(y).toBe(0);
-    expect(x).toBe(-150);
+    expect(containTransform(rect, { width: 100, height: 100 })).toEqual({
+      scale: 0.25,
+      x: 0,
+      y: 37.5,
+    });
   });
 });
 

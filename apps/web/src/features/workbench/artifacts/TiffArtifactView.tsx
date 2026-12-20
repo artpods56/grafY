@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { thumbnailContent } from "./tiff-content-bounds";
 import type OpenSeadragon from "openseadragon";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -382,6 +383,7 @@ export function createTiffOverlay(
 export function TiffArtifactView({
   workspaceId,
   artifactId,
+  fitContent,
   viewerKey,
   name,
   scanToggle,
@@ -395,6 +397,7 @@ export function TiffArtifactView({
 }: {
   workspaceId: string;
   artifactId: string;
+  fitContent?: boolean;
   /**
    * Stable identity shared by scans that swap tiles in place (a virtual raster
    * and its underlying source TIFF). Defaults to `artifactId` so switching to
@@ -475,6 +478,7 @@ export function TiffArtifactView({
       // remounts with fresh info, viewer, and bounds.
       key={`${workspaceId}:${viewerKey ?? artifactId}:${page}:${attempt}`}
       artifactId={artifactId}
+      fitContent={fitContent}
       path={imagePath(workspaceId, artifactId)}
       page={page}
       name={name}
@@ -499,6 +503,7 @@ export function TiffArtifactView({
 
 function TiffPage({
   artifactId,
+  fitContent,
   path,
   page,
   name,
@@ -519,6 +524,7 @@ function TiffPage({
   sessionRegionAppliedRef,
 }: {
   artifactId: string;
+  fitContent?: boolean;
   path: string;
   page: number;
   name: string;
@@ -575,6 +581,12 @@ function TiffPage({
   const editableSelection =
     editingRegions || selection?.wholePage ? undefined : selection;
   const bounds = overlay?.bounds;
+  const content = useRef<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   useEffect(() => {
     if (editingRegions && info) {
       regionDispatch?.({
@@ -772,14 +784,27 @@ function TiffPage({
       image.setClip(
         new opened.Rect(bounds.col, bounds.row, bounds.width, bounds.height),
       );
-    if (!bounds || hasFramedResult.current) return;
-    const { col, row, width, height } = bounds;
+    if (hasFramedResult.current) return;
+    // Fit a masked page once, without changing its editable pixel coordinates.
+    const crop = content.current;
+    const frame =
+      bounds ??
+      (crop && info && fitContent
+        ? {
+            col: crop.x * info.width,
+            row: crop.y * info.height,
+            width: crop.width * info.width,
+            height: crop.height * info.height,
+          }
+        : null);
+    if (!frame) return;
+    const { col, row, width, height } = frame;
     viewer.viewport.fitBounds(
       image.imageToViewportRectangle(col, row, width, height),
       true,
     );
     hasFramedResult.current = true;
-  }, [opened, bounds, showMap, editableSelection, editing]);
+  }, [opened, bounds, showMap, editableSelection, editing, info, fitContent]);
 
   // The session's region, framed once per revision on the page it names, once
   // the tile source describes that page. Applied after the result framing so
@@ -1089,11 +1114,24 @@ function TiffPage({
     >
       {!showMap && !loaded && (
         <img /* eslint-disable-line @next/next/no-img-element -- authenticated thumbnail */
-          hidden={!!bounds}
+          hidden={!!bounds || fitContent}
           src={imageThumbnailUrl(path, page)}
           alt={name}
           {...stylex.props(s.thumbnail)}
-          onLoad={() => setThumbnailReady(true)}
+          onLoad={(event) => {
+            if (fitContent) {
+              const image = event.currentTarget;
+              const crop = thumbnailContent(image);
+              if (crop)
+                content.current = {
+                  x: crop.x / image.naturalWidth,
+                  y: crop.y / image.naturalHeight,
+                  width: crop.width / image.naturalWidth,
+                  height: crop.height / image.naturalHeight,
+                };
+            }
+            setThumbnailReady(true);
+          }}
           onError={() => setThumbnailReady(true)}
         />
       )}

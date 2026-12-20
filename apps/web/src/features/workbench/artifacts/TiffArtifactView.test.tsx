@@ -239,6 +239,7 @@ function sizeTo(element: HTMLElement, width: number, height: number): void {
 async function openedTiffView(
   georeferenced?: boolean,
   extra?: {
+    fitContent?: boolean;
     onRequestOpenInStage?: () => void;
     previewRegions?: readonly EditableTextRegion[];
   },
@@ -277,6 +278,7 @@ async function openedTiffView(
       <TiffArtifactView
         workspaceId="test-space"
         artifactId="resized-tiff"
+        fitContent={extra?.fitContent}
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
         onRequestOpenInStage={extra?.onRequestOpenInStage}
@@ -297,6 +299,30 @@ async function openedTiffView(
   sizeTo(surface, 240, 180);
   return { root, surface, sizes, fetchMock, geoRenderUrl };
 }
+
+it("frames a standalone masked raster on its visible pixels without clipping the page", async () => {
+  const pixels = new Uint8ClampedArray(8 * 6 * 4);
+  pixels[4 * (8 + 3) + 3] = 255;
+  pixels[4 * (3 * 8 + 4) + 3] = 255;
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
+    8,
+  );
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(
+    6,
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    drawImage: vi.fn(),
+    getImageData: () => ({ data: pixels }),
+  } as unknown as CanvasRenderingContext2D);
+  const { root } = await openedTiffView(false, { fitContent: true });
+  try {
+    expect(open.imageRectangle).toHaveBeenCalledWith(300, 100, 200, 300);
+    expect(open.setClip).toHaveBeenCalledWith(null);
+  } finally {
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+  }
+});
 
 describe("loading shine", () => {
   it("crosses the scan until its first tile draws, then stops", async () => {
