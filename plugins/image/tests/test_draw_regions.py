@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 from PIL import Image
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     ImagePage,
     ImageRegion,
     ImageRegionSet,

@@ -45,8 +45,8 @@ from grafy_core.runtime.materialization import (
     MaterializationProvenance,
 )
 from grafy_core.runtime.persistence import ArtifactWriteContext, OutputPersister
-from grafy_core.schema_contracts import JSON_SCHEMA
-from grafy_core.service_contracts import ServiceCacheIdentity
+from grafy_core.contracts.schema import JSON_SCHEMA
+from grafy_core.contracts.services import ServiceCacheIdentity
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.extract.plugin import EXTRACT
 from grafy_workbench.schema.plugin import SCHEMAS

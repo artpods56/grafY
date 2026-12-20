@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
-from grafy_core.table_contracts import TableValue
+from grafy_core.contracts.table import TableValue
 
 
 def record_key(value: TableValue) -> str | None:

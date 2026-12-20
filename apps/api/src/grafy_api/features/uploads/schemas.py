@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from grafy_core.file_contracts import BLOB_FILE
+from grafy_core.contracts.files import BLOB_FILE
 from grafy_shared.config import STAGED_UPLOAD_HARD_MAX_BYTES
 from pydantic import BaseModel, Field, RootModel, field_validator
 

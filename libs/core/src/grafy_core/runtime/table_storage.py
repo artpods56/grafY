@@ -9,7 +9,7 @@ from grafy_core.stored_models import load_stored_model
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableChunk,
     TableManifest,

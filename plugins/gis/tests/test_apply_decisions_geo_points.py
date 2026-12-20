@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from grafy_core.nodes import NodeExecutionContext
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_plugin_gis.eval_nodes import (
     EvalGeoPointsConfig,
     EvalGeoPointsInput,

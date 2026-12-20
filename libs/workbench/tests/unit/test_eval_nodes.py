@@ -6,10 +6,10 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs._engine.contract_types import BoundNode
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
-from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE, MarkdownValue
+from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE, MarkdownValue
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.contracts.eval import TextScorer, TextScoreResult, TextScorerFeature
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     EVAL_SUMMARY,
     ConfusionMatrixAggregable,
     CounterAggregable,
@@ -46,8 +46,8 @@ from grafy_core.runtime.persistence import (
     OutputPersister,
     PersistedNodeOutput,
 )
-from grafy_core.service_contracts import BoundServiceProvider, ServiceContractKey
-from grafy_core.table_contracts import Table, TableColumn, TableValueType
+from grafy_core.contracts.services import BoundServiceProvider, ServiceContractKey
+from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_storage.adapters.local import LocalFileObjectStore
 from grafy_workbench.catalog import build_builtin_registry
 from grafy_workbench.eval.metrics import aggregate_eval_results, compare_eval_summaries

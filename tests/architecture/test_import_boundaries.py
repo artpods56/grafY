@@ -985,6 +985,7 @@ def test_core_domain_modules_do_not_reach_application_or_adapters(
         "grafy_core.providers",
         "grafy_core.spatial",
         "grafy_core.raster",
+        "grafy_core.contracts",
         "grafy_core.artifacts",
     )
     graph = TopologicalSorter[str]()

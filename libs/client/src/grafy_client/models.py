@@ -11,7 +11,7 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.kernel.project import ProjectDocument
 from grafy_core.nodes import PortShape, TableReviewHints
-from grafy_core.table_contracts import TableIdentityHint
+from grafy_core.contracts.table import TableIdentityHint
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 

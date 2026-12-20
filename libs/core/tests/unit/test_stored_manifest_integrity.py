@@ -13,7 +13,7 @@ from grafy_core.artifacts.collections import (
 from grafy_core.ports.storage import FileStreamProtocol, SaveFileCommand
 from grafy_core.runtime.resolvers import ResolutionError
 from grafy_core.runtime.table_storage import load_table_manifest
-from grafy_core.table_contracts import TableManifest
+from grafy_core.contracts.table import TableManifest
 from grafy_storage import LocalFileObjectStore
 from pydantic import ValidationError
 

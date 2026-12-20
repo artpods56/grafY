@@ -11,7 +11,7 @@ import pytest
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeSpec
 from grafy_core.documents import TiffFile
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.file_contracts import BLOB_FILE, TIFF_FILE
+from grafy_core.contracts.files import BLOB_FILE, TIFF_FILE
 from grafy_core.nodes import (
     NodeExecutionContext,
     Ref,
@@ -42,7 +42,7 @@ from grafy_core.spatial.contracts import (
     GeoRasterStyle,
     GeoVectorStyle,
 )
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TABLE_DATA,
     Table,
     TableColumn,

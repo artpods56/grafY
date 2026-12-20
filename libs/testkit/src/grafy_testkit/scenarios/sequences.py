@@ -2,7 +2,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from grafy_core.artifact_contracts import INTEGER_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,

@@ -31,7 +31,7 @@ import asyncio
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from uuid import UUID
 
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     HTML_PAGE,
     HTML_PAGE_SOURCE_NAME,
     MAX_HTML_PAGE_SOURCES,

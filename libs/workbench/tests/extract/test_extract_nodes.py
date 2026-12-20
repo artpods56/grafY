@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.extract import (
     ExtractionRequest,
     ExtractionResult,
@@ -19,8 +19,8 @@ from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.lineage import PortExplicitLineage
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
-from grafy_core.service_contracts import ServiceCacheIdentity
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.services import ServiceCacheIdentity
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_workbench.extract.nodes import (
     ExtractFromTableConfig,
     ExtractFromTableInput,

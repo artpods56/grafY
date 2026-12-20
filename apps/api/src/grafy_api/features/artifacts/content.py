@@ -12,7 +12,7 @@ from grafy_core.ports.storage import ChunkReader, FileStoragePort, FileStreamPro
 from grafy_core.runtime.table_storage import iter_table_csv, load_table_artifact
 from grafy_core.spatial.contracts import GeoFeatureCollectionPayload
 from grafy_core.spatial.storage import load_feature_collection
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 
 from grafy_api.features.artifacts.errors import ArtifactResponseTooLargeError
 from grafy_api.features.artifacts.geo.contracts import GeoFeatureManifestMetadata

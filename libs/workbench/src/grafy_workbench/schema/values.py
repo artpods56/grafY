@@ -15,7 +15,7 @@ from grafy_core.runtime.artifact_values import (
     encode_inline_payload,
 )
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError
-from grafy_core.schema_contracts import (
+from grafy_core.contracts.schema import (
     JSON_DATA,
     JSON_SCHEMA,
     JsonData,

@@ -7,11 +7,11 @@ from typing import final, override
 
 from pydantic import Field
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 
 import grafy_workbench.text.nodes as _text_nodes
 from grafy_workbench.table.declaration import TABLES

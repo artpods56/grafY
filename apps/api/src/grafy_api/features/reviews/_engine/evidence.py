@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from grafy_core.node_context import UserFacingNodeError
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableValue,
 )

@@ -58,7 +58,7 @@ from grafy_core.node_progress import (
     emit_node_preview as emit_node_preview,
     emit_node_progress as emit_node_progress,
 )
-from grafy_core.service_contracts import (
+from grafy_core.contracts.services import (
     ServiceContract as ServiceContract,
     implements_service_contract as implements_service_contract,
     service_contract as service_contract,

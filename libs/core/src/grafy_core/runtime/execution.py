@@ -31,7 +31,7 @@ from grafy_core.nodes import (
 from grafy_core.runtime.edge_transform import EdgeTransform
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister, PersistedNodeOutput
-from grafy_core.service_contracts import BoundServiceProvider
+from grafy_core.contracts.services import BoundServiceProvider
 
 
 class PluginFailureCode(StrEnum):

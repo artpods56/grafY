@@ -26,8 +26,8 @@ from grafy_core.node_ports import (
     ServiceContractKey,
     TableReviewHints,
 )
-from grafy_core.service_contracts import marked_contract, produced_contracts
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.services import marked_contract, produced_contracts
+from grafy_core.contracts.table import TABLE_DATA
 
 
 def derive_input_contract[T: BaseModel](model: type[T]) -> InputContract[T]:

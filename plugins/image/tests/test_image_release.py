@@ -1,6 +1,6 @@
 from importlib.metadata import requires
 
-from grafy_core.artifact_contracts import IMAGE_REGIONS
+from grafy_core.contracts.artifacts import IMAGE_REGIONS
 from grafy_core.plugins import PluginRegistry
 from grafy_plugin_image import IMAGES
 

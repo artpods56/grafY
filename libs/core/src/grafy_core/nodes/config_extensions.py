@@ -9,7 +9,7 @@ from grafy_core.nodes.config_predicates import (
     nonempty_string,
     predicate_error,
 )
-from grafy_core.table_contracts import TableValueType
+from grafy_core.contracts.table import TableValueType
 
 WidgetKind = Literal[
     "textarea",

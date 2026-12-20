@@ -9,12 +9,12 @@ from grafy_core.config_ui import field_ui, when_field_truthy
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
-from grafy_core.schema_contracts import (
+from grafy_core.contracts.schema import (
     JsonData,
     parse_json_schema,
     validate_json_schema_value,
 )
-from grafy_core.table_contracts import MAX_TABLE_COLUMNS, Table, TableColumn
+from grafy_core.contracts.table import MAX_TABLE_COLUMNS, Table, TableColumn
 
 import grafy_workbench.schema.nodes as _schema_nodes
 from grafy_workbench.schema.values import JsonSchemaText

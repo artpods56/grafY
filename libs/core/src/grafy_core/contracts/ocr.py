@@ -9,19 +9,19 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from grafy_core.artifact_contracts import ImageRegionSet, MarkdownValue
+from grafy_core.contracts.artifacts import ImageRegionSet, MarkdownValue
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.documents import PdfFile, RasterImage
-from grafy_core.service_contracts import (
+from grafy_core.contracts.services import (
     FrozenJson as FrozenJson,
 )
-from grafy_core.service_contracts import (
+from grafy_core.contracts.services import (
     ServiceCacheIdentity as ServiceCacheIdentity,
 )
-from grafy_core.service_contracts import (
+from grafy_core.contracts.services import (
     service_contract,
 )
-from grafy_core.table_contracts import Table
+from grafy_core.contracts.table import Table
 
 
 class DocumentOcrFeature(StrEnum):

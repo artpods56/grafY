@@ -6,7 +6,7 @@ import pytest
 from grafy_api.features.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.features.artifacts.errors import InvalidArtifactPayloadError
 from grafy_api.features.catalog.snapshot import CatalogSnapshot
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, ArtifactTypeSpec
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork

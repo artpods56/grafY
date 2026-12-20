@@ -9,7 +9,7 @@ from grafy_core.config_ui import field_ui, when_field_eq
 from grafy_core.lineage import PortIdentityLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableIdentityHint,

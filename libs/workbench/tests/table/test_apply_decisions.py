@@ -6,7 +6,7 @@ import pytest
 
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy, PluginRegistry
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableValue,

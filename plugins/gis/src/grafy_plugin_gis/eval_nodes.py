@@ -15,7 +15,7 @@ from grafy_core.contracts.eval import (
     GeoPointScoreResult,
 )
 from grafy_core.declared_values import note_declaration
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     EVAL_ITEM_RESULT,
     CounterAggregable,
     EvalItemResult,
@@ -26,7 +26,7 @@ from grafy_core.eval_contracts import (
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.spatial.contracts import GeoFeatureCollection
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableColumnLookupError,

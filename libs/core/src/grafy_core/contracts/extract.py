@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 
 from grafy_core.artifacts import JsonObject
 from grafy_core.documents import PdfFile, RasterImage
-from grafy_core.service_contracts import ServiceCacheIdentity, service_contract
+from grafy_core.contracts.services import ServiceCacheIdentity, service_contract
 
 
 class StructuredExtractorFeature(StrEnum):

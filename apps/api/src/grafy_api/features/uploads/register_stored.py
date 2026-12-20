@@ -17,7 +17,7 @@ from grafy_core.artifacts import (
     LibraryProvenance,
 )
 from grafy_core.domain.identity import Workspace
-from grafy_core.file_contracts import TIFF_FILE
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.identity import IdentityRepositoryPort
 from grafy_core.ports.storage import FileStoragePort

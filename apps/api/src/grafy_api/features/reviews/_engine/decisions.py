@@ -11,7 +11,7 @@ from grafy_core.application.collaboration.outcomes import RegisterArtifact
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.domain.identity import ActorContext
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TABLE_DATA,
     Table,
     TableValueType,

@@ -1,6 +1,6 @@
 import pytest
 
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TableColumn,
     TableColumnLookupError,
     resolve_table_column,

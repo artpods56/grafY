@@ -2,7 +2,7 @@ from grafy_api.bootstrap.families import (
     APPLICATION_FAMILIES,
     build_application_registry,
 )
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     HTML_PAGE,
     INTEGER_VALUE,
     RASTER_IMAGE,
@@ -16,11 +16,11 @@ from grafy_core.contracts.eval import (
 )
 from grafy_core.contracts.extract import StructuredExtractor
 from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetector
-from grafy_core.eval_contracts import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
+from grafy_core.contracts.metrics import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
 from grafy_core.plugins import PluginRegistry
 from grafy_core.raster.transforms import VIRTUAL_RASTER
-from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_image import IMAGES
 from grafy_plugin_table import TABLES
 from grafy_workbench.catalog import BUILTIN_FAMILIES, build_builtin_registry

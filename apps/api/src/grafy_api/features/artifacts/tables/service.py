@@ -2,13 +2,13 @@ import json
 from hashlib import sha256
 from uuid import UUID, uuid5
 
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactRef, JsonObject
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.table_storage import load_table_artifact, load_table_page
-from grafy_core.table_contracts import TABLE_DATA, TablePage, TableValue
+from grafy_core.contracts.table import TABLE_DATA, TablePage, TableValue
 
 from grafy_api.features.artifacts.contracts import (
     ArtifactValueFilter,

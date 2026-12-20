@@ -25,7 +25,7 @@ from grafy_core.contracts.ocr import (
     TiffPageOpener,
 )
 from grafy_core.documents import TiffFile
-from grafy_core.file_contracts import TIFF_FILE
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext

@@ -1,6 +1,6 @@
 from typing import Annotated, final, override
 
-from grafy_core.artifact_contracts import IMAGE_REGIONS, ImageRegionSet, MarkdownValue
+from grafy_core.contracts.artifacts import IMAGE_REGIONS, ImageRegionSet, MarkdownValue
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature
 from grafy_core.declared_values import note_declaration
@@ -11,7 +11,7 @@ from grafy_core.nodes import (
     RequiresServiceFeature,
     bind_active_node,
 )
-from grafy_core.table_contracts import Table
+from grafy_core.contracts.table import Table
 from pydantic import Field
 
 import grafy_workbench.table.declaration as _table_declaration

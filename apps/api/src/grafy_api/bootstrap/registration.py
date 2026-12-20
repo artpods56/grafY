@@ -1,6 +1,6 @@
 """Compose stored-object registration for the operator CLI."""
 
-from grafy_core.file_contracts import BUILTIN_FILE_FORMATS, build_extension_table
+from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 

@@ -72,7 +72,7 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.table_contracts import TABLE_DATA, Table
+from grafy_core.contracts.table import TABLE_DATA, Table
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig

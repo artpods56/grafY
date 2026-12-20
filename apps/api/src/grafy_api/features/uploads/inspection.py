@@ -10,7 +10,7 @@ from typing import Literal, Protocol, cast
 
 import ijson  # pyright: ignore[reportMissingTypeStubs]
 from grafy_core.artifacts import ArtifactTypeKey, ArtifactTypeSpec
-from grafy_core.file_contracts import BLOB_FILE
+from grafy_core.contracts.files import BLOB_FILE
 from grafy_core.ports.storage import ChunkReader, FileStoragePort
 from ijson import sendable_list  # pyright: ignore[reportMissingTypeStubs]
 

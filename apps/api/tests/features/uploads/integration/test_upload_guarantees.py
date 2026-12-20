@@ -22,7 +22,7 @@ from grafy_api.features.uploads.service import UploadService
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.domain.uploads import UploadStatus
-from grafy_core.file_contracts import BUILTIN_FILE_FORMATS, build_extension_table
+from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore

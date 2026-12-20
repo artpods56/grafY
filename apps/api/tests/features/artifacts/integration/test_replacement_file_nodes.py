@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from grafy_core.artifact_contracts import RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactObject,
 )
@@ -22,8 +22,8 @@ from grafy_core.documents import (
     TiffFile,
     XlsxFile,
 )
-from grafy_core.eval_contracts import EVAL_ITEM_RESULT
-from grafy_core.file_contracts import (
+from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
+from grafy_core.contracts.files import (
     BMP_FILE,
     CSV_FILE,
     GEOJSON_FILE,
@@ -41,7 +41,7 @@ from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.resolvers import ArtifactContractError
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_LAYER,

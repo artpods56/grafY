@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import Field, StrictStr
 
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     HTML_PAGE,
     MARKDOWN,
     TEXT_VALUE,

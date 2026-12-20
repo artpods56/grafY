@@ -1,5 +1,5 @@
-from grafy_core.table_contracts import TABLE_DATA
-from grafy_core.file_contracts import CSV_FILE, XLSX_FILE
+from grafy_core.contracts.table import TABLE_DATA
+from grafy_core.contracts.files import CSV_FILE, XLSX_FILE
 from grafy_core.plugins import Plugin
 
 

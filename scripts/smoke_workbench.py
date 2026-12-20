@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     IMAGE_REGIONS,
     RASTER_IMAGE,
     ImagePage,
@@ -19,7 +19,7 @@ from grafy_core.artifacts import (
 )
 from grafy_core.artifacts.conversions import PNG_FILE_TO_RASTER
 from grafy_core.documents import FILE_ARTIFACTS
-from grafy_core.file_contracts import PNG_FILE
+from grafy_core.contracts.files import PNG_FILE
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
 from grafy_core.ports.storage import SaveFileCommand

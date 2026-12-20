@@ -19,7 +19,7 @@ from grafy_api.features.runs._engine.contract_types import BoundNode
 from grafy_api.features.runs._engine.map_memo import MapItemStore
 from grafy_api.features.runs._engine.node_execution import NodeExecutionService
 from grafy_api.features.runs.errors import NodeComputationError
-from grafy_core.artifact_contracts import INTEGER_VALUE, TEXT_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,

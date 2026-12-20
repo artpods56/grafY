@@ -3,7 +3,7 @@ from typing import Any, cast
 from uuid import UUID
 
 import pytest
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
     MARKDOWN,
@@ -41,7 +41,7 @@ from grafy_core.documents import (
     TxtFile,
     WebpFile,
 )
-from grafy_core.file_contracts import GEOJSON_FILE, TXT_FILE
+from grafy_core.contracts.files import GEOJSON_FILE, TXT_FILE
 from grafy_core.node_ports import Ref
 from grafy_core.runtime.artifact_values import scalar_artifact
 from grafy_core.spatial.artifacts import GEO_FEATURE_COLLECTION

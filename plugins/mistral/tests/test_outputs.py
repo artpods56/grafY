@@ -1,7 +1,7 @@
 import pytest
-from grafy_core.artifact_contracts import ImageRegion, ImageRegionSet
+from grafy_core.contracts.artifacts import ImageRegion, ImageRegionSet
 from grafy_core.contracts.ocr import DocumentOcrResult
-from grafy_core.table_contracts import Table, TableValueType
+from grafy_core.contracts.table import Table, TableValueType
 from grafy_plugin_mistral.ocr import (
     MistralOcrConfig,
     MistralOcrProviderError,
@@ -195,6 +195,7 @@ def test_regions_labels_normalization_and_empty_block_pages() -> None:
         MistralOcrConfig(),
     )
     regions = output.regions
+    assert regions is not None
     assert [(p.width, p.height, p.index) for p in regions.pages] == [(600, 800, 0)]
     assert [(r.kind, r.label) for r in regions.regions] == [
         ("title", "A title"),

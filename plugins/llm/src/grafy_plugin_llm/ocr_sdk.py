@@ -4,7 +4,7 @@ from typing import Final, cast, final, override
 from uuid import UUID
 
 import httpx
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.domain.run_failures import (

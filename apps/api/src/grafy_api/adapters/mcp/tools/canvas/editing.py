@@ -14,7 +14,7 @@ from grafy_core.domain.graph_documents import (
     GraphPoint,
     GraphPresentationDocument,
 )
-from grafy_core.schema_contracts import validate_json_schema_value
+from grafy_core.contracts.schema import validate_json_schema_value
 from pydantic import Field, ValidationError
 
 from grafy_api.adapters.mcp.context import grafy, graph_of

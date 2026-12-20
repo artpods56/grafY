@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from grafy_core.artifacts import ArtifactRef
-from grafy_core.table_contracts import TableIdentityHint, TablePage, TableValueType
+from grafy_core.contracts.table import TableIdentityHint, TablePage, TableValueType
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from grafy_api.features.artifacts.contracts import (

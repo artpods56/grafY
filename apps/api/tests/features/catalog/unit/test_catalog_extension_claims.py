@@ -8,7 +8,7 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     ArtifactTypeSpec,
 )
-from grafy_core.file_contracts import ExtensionClaimCollisionError
+from grafy_core.contracts.files import ExtensionClaimCollisionError
 from grafy_core.plugins import Plugin, PluginRegistry
 
 

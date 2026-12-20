@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
@@ -45,7 +45,7 @@ from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
-from grafy_core.service_contracts import implements_service_contract
+from grafy_core.contracts.services import implements_service_contract
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.text import TEXT
 from pydantic import Field, SecretStr, StrictStr

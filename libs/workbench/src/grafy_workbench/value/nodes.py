@@ -2,7 +2,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
     NUMBER_VALUE,

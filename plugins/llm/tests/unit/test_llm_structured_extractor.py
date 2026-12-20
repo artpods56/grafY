@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
 from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.nodes import ServiceContractKey
-from grafy_core.schema_contracts import validate_json_schema_value
+from grafy_core.contracts.schema import validate_json_schema_value
 from grafy_plugin_llm.openai_client import list_openai_compatible_models
 from grafy_plugin_llm.plugin import LLM
 from grafy_plugin_llm.structured_extractor import (

@@ -5,7 +5,7 @@ from typing import Literal, final, override
 import pytest
 from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictFloat, StrictInt
 
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     BOOLEAN_VALUE,
     RASTER_IMAGE,
     INTEGER_VALUE,

@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from typing import Annotated, Any, override
 
 import pytest
-from grafy_core.artifact_contracts import RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactTypeKey,

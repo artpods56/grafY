@@ -5,7 +5,7 @@ from collections.abc import MutableMapping
 from typing import Annotated, Protocol, cast, override
 
 import pytest
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.declared_values import note_declaration
 from grafy_core.nodes import (
@@ -20,7 +20,7 @@ from grafy_core.nodes import (
     validate_service_node,
 )
 from grafy_core.plugins import Plugin, PluginRegistrationError, PluginRegistry
-from grafy_core.service_contracts import marked_contract
+from grafy_core.contracts.services import marked_contract
 
 
 @service_contract("test.reader", version=1, title="Test reader")

@@ -21,7 +21,7 @@ from grafy_api.features.library.service import LibraryService
 from grafy_api.register_stored_artifact import main
 from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import Workspace, WorkspaceKind
-from grafy_core.file_contracts import BUILTIN_FILE_FORMATS, build_extension_table
+from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork

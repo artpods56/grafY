@@ -50,7 +50,7 @@ from grafy_core.spatial.contracts import (
     WmsImageFormat,
     WmsVersion,
 )
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableColumnLookupError,

@@ -31,7 +31,7 @@ from grafy_core.artifacts import (
     LibraryProvenance,
 )
 from grafy_core.domain.uploads import Upload
-from grafy_core.file_contracts import CSV_FILE
+from grafy_core.contracts.files import CSV_FILE
 from grafy_core.ports.storage import SaveFileCommand, StoredFile
 from grafy_core.runtime.artifact_values import ArtifactFiles
 from grafy_persistence.database import Database

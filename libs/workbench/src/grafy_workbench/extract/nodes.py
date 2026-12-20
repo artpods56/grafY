@@ -21,7 +21,7 @@ from typing import Annotated, Final, Literal, cast, final, override
 
 from pydantic import Field, JsonValue, StrictStr, TypeAdapter
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import JsonObject, NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui, when_field_truthy
 from grafy_core.contracts.extract import (
@@ -38,12 +38,12 @@ from grafy_core.nodes import (
     bind_active_node,
 )
 from grafy_core.provider_cache import CacheSpec, ProviderCache
-from grafy_core.schema_contracts import (
+from grafy_core.contracts.schema import (
     JsonData,
     parse_json_schema,
     validate_json_schema_value,
 )
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableColumnLookupError,

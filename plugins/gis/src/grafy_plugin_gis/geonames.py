@@ -30,7 +30,7 @@ from grafy_core.plugins import (
     NodeSecretInput,
     PluginRuntimeContext,
 )
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from pydantic import (
     BaseModel,
     Field,

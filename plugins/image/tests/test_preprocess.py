@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from grafy_core.artifacts import ArtifactRef, JsonObject
 from grafy_core.documents import RasterImage, TiffFile
-from grafy_core.file_contracts import TIFF_FILE
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.plugins import Plugin, PluginRegistrationError, PluginRegistry

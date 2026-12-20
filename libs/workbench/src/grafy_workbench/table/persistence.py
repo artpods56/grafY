@@ -11,7 +11,7 @@ from grafy_core.runtime.artifact_values import (
 )
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError
 from grafy_core.runtime.table_storage import iter_table_chunks, load_table_artifact
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TABLE_DATA,
     Table,
     TableChunkDescriptor,

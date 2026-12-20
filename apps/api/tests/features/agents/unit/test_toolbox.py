@@ -17,7 +17,7 @@ from grafy_api.features.runs.contracts import (
     ToolCallFailedError,
     ToolCallResult,
 )
-from grafy_core.artifact_contracts import HTML_PAGE
+from grafy_core.contracts.artifacts import HTML_PAGE
 from grafy_core.artifacts import ArtifactObject, ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.agent_conversations import ToolCallPayload
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue

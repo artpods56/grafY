@@ -23,7 +23,7 @@ from grafy_core.node_context import (
 from grafy_core.node_ports import Ref
 from grafy_core.plugins import NodeSecretInput
 from grafy_core.ports.node_secrets import UnavailableNodeSecretResolver
-from grafy_core.table_contracts import Table, TableColumn, TableValue
+from grafy_core.contracts.table import Table, TableColumn, TableValue
 from grafy_plugin_map_toponyms.label_studio import (
     ExportLabelStudioConfig,
     ExportLabelStudioInput,

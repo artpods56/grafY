@@ -26,7 +26,7 @@ from grafy_core.plugins import (
     PluginRuntimeContext,
 )
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
-from grafy_core.service_contracts import ServiceCacheIdentity
+from grafy_core.contracts.services import ServiceCacheIdentity
 
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.openai_client import (

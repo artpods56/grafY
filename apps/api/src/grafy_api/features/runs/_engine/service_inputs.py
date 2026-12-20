@@ -15,7 +15,7 @@ from grafy_core.nodes import (
 )
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
 from grafy_core.runtime.execution import invalid_setting_detail
-from grafy_core.service_contracts import BoundServiceProvider
+from grafy_core.contracts.services import BoundServiceProvider
 from pydantic import ValidationError
 
 from grafy_api.features.runs._engine.contract import NodeContractBinder

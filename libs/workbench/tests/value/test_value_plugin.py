@@ -1,4 +1,4 @@
-from grafy_core.artifact_contracts import BOOLEAN_VALUE, INTEGER_VALUE, NUMBER_VALUE
+from grafy_core.contracts.artifacts import BOOLEAN_VALUE, INTEGER_VALUE, NUMBER_VALUE
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.plugins import PluginRegistry
 from grafy_workbench.value import VALUE

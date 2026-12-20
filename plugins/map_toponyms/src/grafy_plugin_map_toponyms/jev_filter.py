@@ -23,7 +23,7 @@ from grafy_core.plugins import (
     NodeSecretInput,
 )
 from grafy_core.provider_cache import CacheSpec, ProviderCache
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from PIL import Image, ImageDraw, ImageOps
 from pydantic import (
     BaseModel,

@@ -34,7 +34,7 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import ActorContext, Workspace, WorkspaceRole
 from grafy_core.domain.security_audit import SecurityAuditOutcome
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_persistence import schema
 from grafy_persistence.adapters.repositories.identity import SqlIdentityRepository
 from grafy_persistence.database import Database

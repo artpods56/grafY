@@ -30,7 +30,7 @@ from grafy_core.domain.errors import (
 from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
 from grafy_core.kernel.project import UnknownGraphError
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 
 
 class ReviewDecisionSubmitter:

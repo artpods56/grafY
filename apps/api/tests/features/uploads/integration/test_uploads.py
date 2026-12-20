@@ -26,7 +26,7 @@ from grafy_api.features.uploads.service import UploadService
 from grafy_api.shared.settings import STAGED_UPLOAD_HARD_MAX_BYTES, Settings
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey
 from grafy_core.domain.uploads import Upload, UploadStatus
-from grafy_core.file_contracts import (
+from grafy_core.contracts.files import (
     BLOB_FILE,
     BUILTIN_FILE_FORMATS,
     build_extension_table,

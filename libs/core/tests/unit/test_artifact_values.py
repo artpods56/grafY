@@ -6,7 +6,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     HTML_PAGE,
     IMAGE_REGIONS,
     INTEGER_VALUE,
@@ -27,7 +27,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
 )
 from grafy_core.documents import FILE_ARTIFACTS, PngFile
-from grafy_core.file_contracts import PNG_FILE
+from grafy_core.contracts.files import PNG_FILE
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import Plugin, PluginRegistry
@@ -43,7 +43,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ArtifactContractError
-from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA, JsonData
+from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA, JsonData
 from grafy_core.spatial.contracts import (
     GeoFeatureCollection,
     GeoMapDocument,

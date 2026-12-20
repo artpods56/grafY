@@ -34,7 +34,7 @@ from grafy_core.artifacts import (
 )
 from grafy_core.declared_values import note_declaration
 from grafy_core.documents import TiffFile
-from grafy_core.file_contracts import TIFF_FILE
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.runtime.artifact_values import inline_model_artifact

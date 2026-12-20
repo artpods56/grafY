@@ -6,7 +6,7 @@ from math import isfinite
 from typing import Final, cast
 
 from grafy_core.nodes import UserFacingNodeError
-from grafy_core.table_contracts import TableValue, TableValueType
+from grafy_core.contracts.table import TableValue, TableValueType
 
 _MAX_COLUMN_ID: Final = 255
 

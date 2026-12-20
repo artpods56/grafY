@@ -15,7 +15,7 @@ from grafy_core.nodes import (
     NodeExecutionContext,
     PortShape,
 )
-from grafy_core.artifact_contracts import INTEGER_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE
 from grafy_workbench.sequence import SEQUENCES
 from grafy_workbench.sequence.nodes import (
     CollectNode,

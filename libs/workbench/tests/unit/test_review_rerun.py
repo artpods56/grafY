@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from grafy_core.node_context import NodeExecutionContext
-from grafy_core.table_contracts import Table, TableColumn, TableValue
+from grafy_core.contracts.table import Table, TableColumn, TableValue
 from grafy_plugin_map_toponyms.place_matching import (
     MatchPlacesConfig,
     MatchPlacesInput,

@@ -14,7 +14,7 @@ from grafy_core.artifacts import (
     JsonObject,
 )
 from grafy_core.spatial.contracts import GeoFeatureCollection
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 from pydantic import (
     BaseModel,
     ConfigDict,

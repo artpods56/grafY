@@ -7,9 +7,9 @@ from typing import ClassVar, Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 from grafy_core.contracts.ocr import TextRegion
-from grafy_core.eval_contracts import EvalAggregable, MetricValue
-from grafy_core.service_contracts import service_contract
-from grafy_core.table_contracts import Table
+from grafy_core.contracts.metrics import EvalAggregable, MetricValue
+from grafy_core.contracts.services import service_contract
+from grafy_core.contracts.table import Table
 
 
 class TextScorerFeature(StrEnum):

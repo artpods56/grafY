@@ -13,7 +13,7 @@ from grafy_core.nodes import (
     TableReviewHints,
 )
 from grafy_core.plugins import NodeSecretInput
-from grafy_core.service_contracts import ServiceContract
+from grafy_core.contracts.services import ServiceContract
 from pydantic import Field, model_validator
 
 from grafy_api.shared.http_models import (

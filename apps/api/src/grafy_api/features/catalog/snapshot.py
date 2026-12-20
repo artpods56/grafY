@@ -7,9 +7,9 @@ from typing import Any
 from grafy_core.artifacts import ArtifactTypeKey, ArtifactTypeSpec
 from grafy_core.artifacts.conversions import CANONICAL_ARTIFACT_CONVERSIONS
 from grafy_core.conversions import Conversion
-from grafy_core.file_contracts import BUILTIN_FILE_FORMATS, build_extension_table
+from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.plugins import InstalledPlugin, NodeRegistration, PluginRegistry
-from grafy_core.service_contracts import ServiceContract
+from grafy_core.contracts.services import ServiceContract
 
 
 def _by_key(

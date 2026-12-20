@@ -5,7 +5,7 @@ import zlib
 
 from PIL import Image, ImageDraw, ImageFont
 
-from grafy_core.artifact_contracts import IMAGE_REGIONS, ImageRegionSet
+from grafy_core.contracts.artifacts import IMAGE_REGIONS, ImageRegionSet
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui
 from grafy_core.documents import RasterImage

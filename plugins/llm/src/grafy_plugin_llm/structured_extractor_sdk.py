@@ -43,7 +43,7 @@ from grafy_core.egress import (
     PinnedPublicAddressTransport,
 )
 from grafy_core.nodes import active_node_context, emit_node_progress
-from grafy_core.schema_contracts import (
+from grafy_core.contracts.schema import (
     json_schema_accepts,
     parse_json_schema,
     validate_json_schema_value,

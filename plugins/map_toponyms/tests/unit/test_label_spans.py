@@ -6,7 +6,7 @@ from grafy_core.contracts.ocr import PixelPoint, TextReading, TextRegion
 from grafy_core.documents import TiffFile
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.node_ports import Ref
-from grafy_core.table_contracts import TableValueType
+from grafy_core.contracts.table import TableValueType
 from grafy_plugin_map_toponyms.label_nodes import (
     CollectMapPlacesInput,
     CollectMapPlacesNode,

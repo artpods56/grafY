@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.node_context import NodeExecutionContext
 from grafy_workbench.table.markdown_tables import (
     ExtractMarkdownTablesConfig,

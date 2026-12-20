@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from grafy_core.artifact_contracts import ImagePage, ImageRegion, ImageRegionSet
+from grafy_core.contracts.artifacts import ImagePage, ImageRegion, ImageRegionSet
 
 
 def test_region_set_declares_pages_and_looks_up_by_index() -> None:

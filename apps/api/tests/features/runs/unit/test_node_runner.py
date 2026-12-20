@@ -19,7 +19,7 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
-from grafy_core.artifact_contracts import INTEGER_VALUE, RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE, RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
@@ -55,7 +55,7 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.file_contracts import PNG_FILE, TXT_FILE
+from grafy_core.contracts.files import PNG_FILE, TXT_FILE
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
@@ -89,7 +89,7 @@ from grafy_core.runtime.persistence import (
     ArtifactWriteContext,
     OutputPersister,
 )
-from grafy_core.schema_contracts import JSON_SCHEMA
+from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.schema import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText

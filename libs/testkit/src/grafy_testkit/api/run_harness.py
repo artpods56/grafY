@@ -28,7 +28,7 @@ import pytest
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.service import RunService
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,

@@ -62,7 +62,7 @@ from grafy_core.provider_cache import ProviderCache
 from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import RasterTransform
 from grafy_core.runtime.artifact_values import Artifact, ArtifactValues
-from grafy_core.service_contracts import ServiceContract, marked_contract
+from grafy_core.contracts.services import ServiceContract, marked_contract
 
 _MAX_PROJECTION_SCHEMA_DEPTH: Final = 32
 _MAX_FIELD_PROJECTIONS: Final = 1024

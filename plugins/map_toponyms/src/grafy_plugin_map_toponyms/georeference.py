@@ -8,7 +8,7 @@ from grafy_core.contracts.ocr import PixelAffine, PixelPoint, TiffPageOpener
 from grafy_core.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from pydantic import Field
 from pyproj import CRS, Transformer
 from pyproj.exceptions import CRSError

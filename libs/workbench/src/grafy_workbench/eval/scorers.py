@@ -13,7 +13,7 @@ from grafy_core.contracts.eval import (
     TextScorer,
     TextScorerFeature,
 )
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     ConfusionMatrixAggregable,
     CounterAggregable,
     EvalAggregable,
@@ -22,7 +22,7 @@ from grafy_core.eval_contracts import (
     RatioAggregable,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableColumnLookupError,

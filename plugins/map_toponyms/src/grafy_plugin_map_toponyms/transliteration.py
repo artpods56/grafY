@@ -6,7 +6,7 @@ from typing import Annotated, final, override
 
 from pydantic import Field, StrictStr, StringConstraints
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui
 from grafy_core.contracts.ocr import TextReading
@@ -18,7 +18,7 @@ from grafy_core.nodes import (
     NodeExecutionContext,
     RequiresInput,
 )
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.tiff_recognition import (

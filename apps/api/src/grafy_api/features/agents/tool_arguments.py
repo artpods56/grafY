@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping
 from typing import Protocol, cast
 from uuid import UUID
 
-from grafy_core.artifact_contracts import HTML_PAGE, HtmlPage, HtmlPageSource
+from grafy_core.contracts.artifacts import HTML_PAGE, HtmlPage, HtmlPageSource
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,

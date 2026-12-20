@@ -1,4 +1,4 @@
-from grafy_core.file_contracts import BUILTIN_FILE_FORMATS
+from grafy_core.contracts.files import BUILTIN_FILE_FORMATS
 from grafy_core.plugins import Plugin
 
 

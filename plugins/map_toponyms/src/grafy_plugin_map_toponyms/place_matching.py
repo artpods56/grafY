@@ -17,7 +17,7 @@ from grafy_core.config_ui import field_ui, when_any, when_field_truthy
 from grafy_core.lineage import PortExplicitLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext, TableReviewHints
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 

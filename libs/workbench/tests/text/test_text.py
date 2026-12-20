@@ -2,7 +2,7 @@ from typing import cast
 from uuid import UUID
 
 import pytest
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     HTML_PAGE,
     TEXT_VALUE,
     HtmlPage,

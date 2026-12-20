@@ -7,8 +7,8 @@ from uuid import UUID
 import pytest
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
-from grafy_core.schema_contracts import JsonData
-from grafy_core.table_contracts import Table, TableValueType
+from grafy_core.contracts.schema import JsonData
+from grafy_core.contracts.table import Table, TableValueType
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_workbench.table.from_structured import (
     MakeTableConfig,

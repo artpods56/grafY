@@ -15,7 +15,7 @@ from grafy_core.runtime.materialization import (
 )
 from grafy_core.runtime.persistence import ArtifactWriteContext
 
-from grafy_core.schema_contracts import (
+from grafy_core.contracts.schema import (
     JSON_SCHEMA,
     parse_json_schema,
     validate_json_schema_value,

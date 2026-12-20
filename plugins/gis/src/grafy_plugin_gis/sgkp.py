@@ -29,7 +29,7 @@ from grafy_core.plugins import (
     NodeHttpEgressContract,
     PluginRuntimeContext,
 )
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableValue,

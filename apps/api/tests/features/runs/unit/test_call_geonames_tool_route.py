@@ -67,7 +67,7 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_core.table_contracts import TABLE_DATA, TablePage
+from grafy_core.contracts.table import TABLE_DATA, TablePage
 from grafy_plugin_gis import geonames as geonames_module
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.api.run_harness import (

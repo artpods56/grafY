@@ -22,7 +22,7 @@ from grafy_core.contracts.eval import (
     TextScoreResult,
 )
 from grafy_core.contracts.ocr import TextRegion
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     CounterAggregable,
     EvalAggregable,
     EvalItemResult,
@@ -32,7 +32,7 @@ from grafy_core.eval_contracts import (
     evaluation_item_key,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 import grafy_workbench.eval.plugin as _eval_plugin
 import grafy_workbench.table.plugin as _table_plugin
 import grafy_workbench.text.nodes as _text_nodes

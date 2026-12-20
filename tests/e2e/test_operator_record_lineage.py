@@ -52,7 +52,7 @@ from grafy_core.runtime.persistence import (
     OutputPersister,
     PersistedNodeOutput,
 )
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TABLE_DATA,
     Table,
     TableColumn,

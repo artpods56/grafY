@@ -1,5 +1,5 @@
 from grafy_core.plugins import PluginRegistry
-from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA
+from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
 from grafy_workbench.schema import SCHEMAS
 
 

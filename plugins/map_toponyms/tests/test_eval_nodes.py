@@ -11,7 +11,7 @@ from grafy_core.contracts.ocr import (
     TiffPage,
 )
 from grafy_core.documents import TiffFile
-from grafy_core.eval_contracts import EvalItemResult
+from grafy_core.contracts.metrics import EvalItemResult
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_workbench.eval.nodes import (

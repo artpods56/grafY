@@ -12,7 +12,7 @@ from grafy_client import (
     GraphBuilderError,
     NodeCatalog,
 )
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactTypeKey,

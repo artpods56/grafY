@@ -28,7 +28,7 @@ from grafy_api.features.artifacts.geo.raster_masks import (
 )
 from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.tool_arguments import store_tool_argument
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeSpec, JsonObject
 from grafy_core.domain.errors import NotFoundError, ObjectAlreadyExistsError
 from grafy_core.domain.uploads import Upload

@@ -4,7 +4,7 @@ import pytest
 
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes import PortShape
-from grafy_core.table_contracts import Table, TableColumn, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_workbench.table.concat import (
     ConcatTablesConfig,
     ConcatTablesInput,

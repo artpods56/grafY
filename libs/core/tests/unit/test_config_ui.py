@@ -17,7 +17,7 @@ from grafy_core.config_ui import (
     when_port_artifact_type,
     when_port_connected,
 )
-from grafy_core.table_contracts import TableValueType
+from grafy_core.contracts.table import TableValueType
 from pydantic import BaseModel, Field, JsonValue
 
 

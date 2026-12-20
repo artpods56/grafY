@@ -2,12 +2,12 @@
 
 from typing import ClassVar
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
 from grafy_core.documents import PdfFile
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.nodes import active_node_context, emit_node_progress
-from grafy_core.table_contracts import Table, TableColumn, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_testkit.fakes.progress import Reporter, context_for, messages_of
 from grafy_workbench.ocr.nodes import OcrConfig, OcrInput, OcrNode
 from grafy_workbench.table.concat import (

@@ -4,14 +4,14 @@ from uuid import UUID
 
 import httpx
 import pytest
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.domain.credentials import CredentialVerificationStatus
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.node_context import NodeSecrets
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy, PluginRegistry
-from grafy_core.table_contracts import TABLE_DATA, Table, TableValueType
+from grafy_core.contracts.table import TABLE_DATA, Table, TableValueType
 from grafy_plugin_gis.artifacts import GEO_PLACE_CANDIDATES, GEO_POINT
 from grafy_plugin_gis.geonames import (
     USERNAME,

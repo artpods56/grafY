@@ -1,11 +1,11 @@
-from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE
+from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE
 from grafy_core.contracts.eval import (
     GeoPointScorer,
     RegionDetectionScorer,
     TableScorer,
     TextScorer,
 )
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     EVAL_COMPARISON,
     EVAL_ITEM_RESULT,
     EVAL_SUMMARY,
@@ -15,7 +15,7 @@ from grafy_core.eval_contracts import (
 )
 from grafy_core.plugins import Plugin
 from grafy_core.runtime.artifact_values import inline_model_artifact
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 
 EVAL = Plugin(slug="eval", title="Evaluation")
 EVAL.register(inline_model_artifact(EVAL_ITEM_RESULT, EvalItemResult))

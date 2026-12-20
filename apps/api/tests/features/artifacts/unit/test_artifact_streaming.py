@@ -14,7 +14,7 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.artifacts.collections import JSON_COLLECTIONS_STORAGE_FORMAT
 from grafy_core.ports.storage import FileStoragePort, StoredObjectInfo
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 
 
 class TrackingStream(BytesIO):

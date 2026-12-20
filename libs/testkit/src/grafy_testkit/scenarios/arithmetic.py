@@ -10,7 +10,7 @@ from typing import Annotated
 
 from pydantic import Field, StrictInt
 
-from grafy_core.artifact_contracts import INTEGER_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE
 from grafy_core.artifacts import (
     NoConfig,
     NodeConfig,

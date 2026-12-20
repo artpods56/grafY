@@ -24,7 +24,7 @@ from typing import Final, Literal, Union, cast, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
     NUMBER_VALUE,

@@ -16,7 +16,7 @@ from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.features.library.dependencies import library_service
 from grafy_api.features.library.router import router
-from grafy_core.artifact_contracts import TEXT_VALUE
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactRefSequence
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint

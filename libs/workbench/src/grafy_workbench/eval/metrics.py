@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from statistics import mean, median, pstdev
 
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     ClassMetrics,
     ConfusionMatrixAggregable,
     ConfusionMatrixSummary,
@@ -25,7 +25,7 @@ from grafy_core.eval_contracts import (
     WinTieLoss,
 )
 from grafy_core.nodes import UserFacingNodeError
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 
 
 def levenshtein_distance(a: Sequence[object], b: Sequence[object]) -> int:

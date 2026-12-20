@@ -16,7 +16,7 @@ from grafy_core.kernel.results import StoredResult
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.table_storage import load_table_artifact
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TABLE_DATA,
     Table,
 )

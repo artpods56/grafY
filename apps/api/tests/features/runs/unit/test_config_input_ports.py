@@ -13,7 +13,7 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
     MARKDOWN,

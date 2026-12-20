@@ -1,9 +1,9 @@
-from grafy_core.artifact_contracts import MARKDOWN, RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import MARKDOWN, RASTER_IMAGE, TEXT_VALUE
 from grafy_core.contracts.extract import StructuredExtractor
-from grafy_core.file_contracts import PDF_FILE
+from grafy_core.contracts.files import PDF_FILE
 from grafy_core.plugins import Plugin
-from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
+from grafy_core.contracts.table import TABLE_DATA
 
 EXTRACT = Plugin(slug="extract", title="Structured extraction")
 EXTRACT.register_service_contract(StructuredExtractor)

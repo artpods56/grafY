@@ -41,7 +41,7 @@ from grafy_core.runtime.edge_transform import EdgeTransform, EdgeTransformError
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.invocation import InvocationMode
 from grafy_core.runtime.persistence import PersistedNodeOutput
-from grafy_core.service_contracts import BoundServiceProvider
+from grafy_core.contracts.services import BoundServiceProvider
 
 from grafy_api.features.runs._engine.contract_types import BoundNode
 from grafy_api.features.runs._engine.map_failures import (

@@ -4,7 +4,7 @@ from typing import Annotated, Any, ClassVar, Literal, Protocol, final, override
 from uuid import UUID
 
 import httpx
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     ImagePage,
     ImageRegion,
     ImageRegionSet,
@@ -30,7 +30,7 @@ from grafy_core.plugins import (
     NodeSecretInput,
     PluginRuntimeContext,
 )
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     Table,
     TableColumn,
     TableValue,

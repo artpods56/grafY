@@ -20,7 +20,7 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.domain.identity import ActorContext
 from grafy_core.kernel.project import GraphDefinition, UnknownGraphError
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 
 from ..errors import ReviewConflictError, ReviewInvalidError, ReviewNotFoundError
 

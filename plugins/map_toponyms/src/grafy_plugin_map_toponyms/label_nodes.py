@@ -8,7 +8,7 @@ from pydantic import Field
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
 from grafy_core.lineage import PortExplicitLineage
 from grafy_core.nodes import Node, NodeExecutionContext, Plugs
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.label_spans import (

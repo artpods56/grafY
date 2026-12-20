@@ -1,12 +1,12 @@
-from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE
+from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE
 from grafy_core.contracts.eval import RegionDetectionScorer, TextScorer
 from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.eval_contracts import EVAL_ITEM_RESULT
-from grafy_core.file_contracts import TIFF_FILE
+from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.plugins import Plugin
 from grafy_core.raster.transforms import VIRTUAL_RASTER
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.table import TABLE_DATA
 
 MAP_TOPONYMS = Plugin(
     slug="external.map_toponyms",

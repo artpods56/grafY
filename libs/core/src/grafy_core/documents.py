@@ -6,9 +6,9 @@ caller's limit before storage is called.
 
 from typing import ClassVar, Self
 
-from grafy_core.artifact_contracts import RASTER_IMAGE
+from grafy_core.contracts.artifacts import RASTER_IMAGE
 from grafy_core.artifacts import ArtifactTypeSpec, JsonObject
-from grafy_core.file_contracts import (
+from grafy_core.contracts.files import (
     BMP_FILE,
     BLOB_FILE,
     CSV_FILE,

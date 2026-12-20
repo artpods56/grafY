@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import atan2, cos, degrees, floor, hypot, isfinite, radians, sin
 
 from grafy_core.contracts.ocr import PixelPoint, TextRegion
-from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from shapely import Polygon, make_valid  # pyright: ignore[reportUnknownVariableType]
 
 from grafy_plugin_map_toponyms.tiff_recognition import (
@@ -477,9 +477,7 @@ def places_table_with_indices(
         if place is not None:
             places.append((src_idx, place))
     places.sort(key=lambda item: (item[1].y, item[1].x, item[1].name))
-    pairs = [
-        (out_idx, src_idx) for out_idx, (src_idx, _place) in enumerate(places)
-    ]
+    pairs = [(out_idx, src_idx) for out_idx, (src_idx, _place) in enumerate(places)]
     table = Table(
         columns=list(_PLACES_COLUMNS),
         rows=[place.as_row() for _src_idx, place in places],

@@ -10,7 +10,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
     ConfirmationRule,
 )
-from grafy_core.file_contracts import (
+from grafy_core.contracts.files import (
     BUILTIN_FILE_FORMATS,
     ExtensionClaimCollisionError,
     build_extension_table,

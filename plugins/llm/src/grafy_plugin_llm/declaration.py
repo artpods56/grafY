@@ -1,9 +1,9 @@
-from grafy_core.artifact_contracts import RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.contracts.extract import StructuredExtractor
 from grafy_core.contracts.ocr import CropTextReader, DocumentOcr
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.plugins import Plugin
-from grafy_core.schema_contracts import JSON_SCHEMA
+from grafy_core.contracts.schema import JSON_SCHEMA
 
 
 LLM = Plugin(

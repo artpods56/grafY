@@ -1,8 +1,8 @@
 import pytest
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_core.config_ui import validate_config_ui_schema
-from grafy_core.schema_contracts import JSON_SCHEMA
-from grafy_core.table_contracts import TABLE_DATA
+from grafy_core.contracts.schema import JSON_SCHEMA
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
 from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
 from grafy_plugin_llm.structured_extractor import LlmStructuredExtractorConfig

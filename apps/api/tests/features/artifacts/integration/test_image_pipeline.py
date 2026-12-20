@@ -3,7 +3,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from grafy_core.artifact_contracts import IMAGE_REGIONS, RASTER_IMAGE
+from grafy_core.contracts.artifacts import IMAGE_REGIONS, RASTER_IMAGE
 from grafy_core.artifacts import ArtifactRefSequence
 from grafy_core.documents import RasterImage, raster_image_artifact
 from grafy_core.nodes import NodeExecutionContext

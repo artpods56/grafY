@@ -4,7 +4,7 @@ from typing import Annotated, final, override
 
 from pydantic import Field, StrictInt, StrictStr
 
-from grafy_core.artifact_contracts import MarkdownValue
+from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.eval import (
     TableScoreResult,
@@ -13,7 +13,7 @@ from grafy_core.contracts.eval import (
     TextScorer,
     TextScorerFeature,
 )
-from grafy_core.eval_contracts import (
+from grafy_core.contracts.metrics import (
     EvalComparison,
     EvalItemResult,
     EvalSummary,
@@ -26,7 +26,7 @@ from grafy_core.nodes import (
     RequiresServiceFeature,
     UserFacingNodeError,
 )
-from grafy_core.table_contracts import Table
+from grafy_core.contracts.table import Table
 
 import grafy_workbench.table.declaration as _table_declaration
 import grafy_workbench.text.nodes as _text_nodes

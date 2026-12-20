@@ -37,7 +37,7 @@ from grafy_core.domain.graph_documents import (
     GraphProjection,
 )
 from grafy_core.nodes import ArtifactTypeVariable, Node
-from grafy_core.schema_contracts import validate_json_schema_value
+from grafy_core.contracts.schema import validate_json_schema_value
 
 from .models import CatalogConversion, CatalogNode, CatalogPort, NodeCatalog
 

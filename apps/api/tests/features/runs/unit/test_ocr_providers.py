@@ -14,7 +14,7 @@ from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
 from grafy_api.features.runs.service import RunService
-from grafy_core.artifact_contracts import (
+from grafy_core.contracts.artifacts import (
     IMAGE_REGIONS,
     MARKDOWN,
     TEXT_VALUE,
@@ -54,7 +54,7 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.runs import RunStatus, RunTarget
-from grafy_core.file_contracts import TIFF_FILE
+from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph
 from grafy_core.kernel.memory_results import InMemoryResultStore
@@ -79,7 +79,7 @@ from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import InputMaterializer
 from grafy_core.runtime.persistence import OutputPersister
-from grafy_core.table_contracts import (
+from grafy_core.contracts.table import (
     TABLE_DATA,
     Table,
     TableColumn,
@@ -485,7 +485,7 @@ def harness(tmp_path: Path, tiff_windows: RecordingTiffWindows) -> Harness:
 
 
 async def _write_raster(values: ArtifactValues) -> ArtifactRef:
-    from grafy_core.artifact_contracts import RASTER_IMAGE
+    from grafy_core.contracts.artifacts import RASTER_IMAGE
     from grafy_core.node_context import NodeExecutionContext
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext
@@ -546,7 +546,7 @@ async def test_a_contract_violation_names_the_registered_provider(
     message: str,
 ) -> None:
     from grafy_core.node_ports import ServiceContractKey
-    from grafy_core.service_contracts import BoundServiceProvider
+    from grafy_core.contracts.services import BoundServiceProvider
     from grafy_workbench.ocr.nodes import OcrNode
 
     _runner, _secrets, _uow, values, _store, _registry = harness
@@ -730,7 +730,7 @@ async def test_an_unfed_reader_plug_is_refused(harness: Harness) -> None:
 async def test_a_scan_and_a_pdf_both_reach_the_reader(harness: Harness) -> None:
     runner, secrets, uow, values, _store, _registry = harness
     secrets.keys["provider"] = "k"
-    from grafy_core.file_contracts import PDF_FILE
+    from grafy_core.contracts.files import PDF_FILE
     from grafy_core.node_context import NodeExecutionContext
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext

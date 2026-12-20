@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from grafy_core.artifact_contracts import INTEGER_VALUE, TEXT_VALUE
+from grafy_core.contracts.artifacts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey, JsonObject
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.ports.storage import FileStoragePort
@@ -12,7 +12,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ResolutionError
-from grafy_core.schema_contracts import JSON_SCHEMA
+from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_workbench.schema import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_workbench.text import TEXT
