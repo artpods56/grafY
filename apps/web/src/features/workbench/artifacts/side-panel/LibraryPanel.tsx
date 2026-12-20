@@ -11,7 +11,6 @@ import {
   FolderPlus,
   LoaderCircle,
   RotateCw,
-  Search,
   SquarePlus,
   Upload,
   X,
@@ -41,6 +40,7 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { MenuContent, MenuItem } from "@/components/ui/menu";
 import { Sheet } from "@/components/ui/sheet";
+import { phoneTouch } from "@/components/ui/touch-target";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { COMPACT_QUERY } from "@/lib/breakpoints";
 import { t } from "@/lib/i18n";
@@ -76,6 +76,7 @@ import {
   removeFromLibrarySelection,
   type LibrarySelection,
 } from "./library-selection";
+import { ExplorerSearch } from "./ExplorerSearch";
 import { LibraryArtifactTile } from "./LibraryArtifactTile";
 import { LibraryTree, type LibraryTreeActions } from "./LibraryTree";
 import { panelStyles } from "./panel-styles";
@@ -172,8 +173,8 @@ export function LibraryPanel({
   headerStart?: React.ReactNode;
   headerEnd?: React.ReactNode;
   /**
-   * Inside the Files panel: no header row of its own, and New folder and
-   * Upload are in the list's right-click menu.
+   * Inside the Files panel, folder and upload actions sit beside search.
+   * The list's context menu also offers them.
    */
   embedded?: boolean;
   /**
@@ -204,6 +205,7 @@ export function LibraryPanel({
   // Several artifacts are selected at once, with the row a shift range measures
   // from kept beside them. What the Library holds changes under it, so the
   // selection is pruned where it is read rather than corrected after a render.
+  const [selecting, setSelecting] = React.useState(false);
   const [picked, setPicked] = React.useState<LibrarySelection>(
     emptyLibrarySelection,
   );
@@ -309,7 +311,7 @@ export function LibraryPanel({
   // The preview tile shows one artifact or none: several selected artifacts have
   // no single preview, and its folder picker would claim to move what it shows.
   const selected =
-    selection.ids.length === 1
+    !selecting && selection.ids.length === 1
       ? itemsById.get(selection.ids[0] ?? "")
       : undefined;
 
@@ -435,7 +437,17 @@ export function LibraryPanel({
       .filter((item): item is PlacedLibraryItem => item !== undefined);
   }
 
+  function selectVisible() {
+    if (!visibleArtifactIds.length) return;
+    setPicked({
+      ids: visibleArtifactIds,
+      anchor: visibleArtifactIds[0] ?? null,
+    });
+  }
+
   const actions: LibraryTreeActions = {
+    selecting,
+    selectVisible,
     setFolderOpen(key, open) {
       if (!filtering) {
         setSavedCollapsed(key, !open);
@@ -449,15 +461,18 @@ export function LibraryPanel({
       });
     },
     select: (artifactId, gesture = "plain") => {
+      if (artifactId === null) {
+        setSelecting(false);
+        setPicked(emptyLibrarySelection);
+        return;
+      }
       setPicked(
-        artifactId === null
-          ? emptyLibrarySelection
-          : applyLibrarySelection({
-              selection,
-              artifactId,
-              gesture,
-              visible: visibleArtifactIds,
-            }),
+        applyLibrarySelection({
+          selection,
+          artifactId,
+          gesture: selecting && gesture === "plain" ? "toggle" : gesture,
+          visible: visibleArtifactIds,
+        }),
       );
     },
     beginArtifactDrag: (artifactId) => {
@@ -608,7 +623,7 @@ export function LibraryPanel({
       <IconButton
         label="New folder"
         size="sm"
-        xstyle={panelStyles.iconButton}
+        xstyle={[panelStyles.iconButton, phoneTouch.square]}
         onClick={() => void createFolder(null)}
       >
         <FolderPlus size={14} />
@@ -616,7 +631,7 @@ export function LibraryPanel({
       <IconButton
         label="Upload files to the Library"
         size="sm"
-        xstyle={panelStyles.iconButton}
+        xstyle={[panelStyles.iconButton, phoneTouch.square]}
         disabled={upload !== null}
         onClick={() => fileInputRef.current?.click()}
       >
@@ -645,6 +660,12 @@ export function LibraryPanel({
   const selectedItems = itemsFor(
     orderedLibrarySelection(selection, visibleArtifactIds),
   );
+
+  const hiddenCount = React.useMemo(() => {
+    if (!selection.ids.length) return 0;
+    const visible = new Set(visibleArtifactIds);
+    return selection.ids.filter((id) => !visible.has(id)).length;
+  }, [selection.ids, visibleArtifactIds]);
 
   const tileElement = selected ? (
     <LibraryArtifactTile
@@ -727,32 +748,26 @@ export function LibraryPanel({
             ) : null}
             {emptyLibrary ? (
               <p {...stylex.props(s.notice)}>
-                {layout === "page" ? (
-                  t("library.empty")
-                ) : (
-                  <>
-                    The Library is empty. Drop a file anywhere in this panel, or
-                    right-click it for a new folder.
-                  </>
-                )}
+                {t("files.library.empty")}
+                {canEdit ? ` ${t("files.library.emptyHint")}` : null}
               </p>
             ) : null}
             {data && filtering && tree.length === 0 && !emptyLibrary ? (
               <p {...stylex.props(s.notice)}>
-                {query.trim() !== "" ? (
-                  `Nothing in the Library matches “${query.trim()}”.`
-                ) : (
-                  <>
-                    No files in this category.{" "}
-                    <button
-                      type="button"
-                      onClick={() => setTypeFilter("all")}
-                      {...stylex.props(s.inlineAction)}
-                    >
-                      Show all
-                    </button>
-                  </>
-                )}
+                {query.trim() !== ""
+                  ? `Nothing in the Library matches “${query.trim()}”.`
+                  : "No files in this category."}{" "}
+                <Button
+                  variant="plain"
+                  size="text"
+                  xstyle={phoneTouch.on}
+                  onClick={() => {
+                    changeQuery("");
+                    setTypeFilter("all");
+                  }}
+                >
+                  {t("files.filter.reset")}
+                </Button>
               </p>
             ) : null}
             <LibraryTree
@@ -803,95 +818,58 @@ export function LibraryPanel({
         </header>
       )}
 
-      <div {...stylex.props(s.toolbar)}>
-        <div {...stylex.props(s.searchRow)}>
-          <label {...stylex.props(s.search)}>
-            <Search size={12} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              placeholder="Filter files…"
-              aria-label="Filter the Library"
-              onChange={(event) => changeQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && query !== "") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  changeQuery("");
-                }
-              }}
-              {...stylex.props(s.searchInput)}
-            />
-            {query ? (
-              <IconButton
-                label="Clear Library filter"
-                size="xs"
-                xstyle={panelStyles.iconButton}
-                onClick={() => changeQuery("")}
-              >
-                <X size={12} />
-              </IconButton>
-            ) : null}
-          </label>
-          <button
-            type="button"
-            aria-label={
-              sort === "name"
-                ? "Sort artifacts by newest"
-                : "Sort artifacts by name"
-            }
-            title={sort === "name" ? "Sorted A–Z" : "Sorted by most recent"}
-            onClick={() => setSort(sort === "name" ? "recent" : "name")}
-            {...stylex.props(s.sortButton)}
-          >
-            {sort === "name" ? (
-              <>
-                <ArrowDownAZ size={13} aria-hidden="true" />
-                <span>A–Z</span>
-              </>
-            ) : (
-              <>
-                <Clock size={13} aria-hidden="true" />
-                <span>Recent</span>
-              </>
-            )}
-          </button>
-        </div>
+      <ExplorerSearch
+        value={query}
+        onChange={changeQuery}
+        label={t("files.library.filter")}
+        placeholder={t("files.library.placeholder")}
+        clearLabel={t("files.library.clear")}
+      >
+        <IconButton
+          label={
+            sort === "name"
+              ? "Sort artifacts by newest"
+              : "Sort artifacts by name"
+          }
+          size="sm"
+          xstyle={[panelStyles.iconButton, phoneTouch.square]}
+          onClick={() => setSort(sort === "name" ? "recent" : "name")}
+        >
+          {sort === "name" ? <ArrowDownAZ size={15} /> : <Clock size={15} />}
+        </IconButton>
+        {embedded ? libraryActions : null}
+      </ExplorerSearch>
 
-        {availableCategories.length >= 2 ? (
-          <div
-            role="group"
-            aria-label="Filter by file type"
-            {...stylex.props(s.chipRow)}
-          >
-            <button
-              type="button"
-              aria-pressed={activeCategory === "all"}
-              onClick={() => setTypeFilter("all")}
-              {...stylex.props(
-                s.chip,
-                activeCategory === "all" ? s.chipActive : null,
-              )}
+      {availableCategories.length >= 2 ? (
+        <div
+          role="group"
+          aria-label="Filter by file type"
+          {...stylex.props(s.categories)}
+        >
+          {[
+            { value: "all" as const, label: t("files.filter.all") },
+            ...availableCategories,
+          ].map((option) => (
+            <Button
+              key={option.value}
+              variant="ghost"
+              size="xs"
+              aria-pressed={activeCategory === option.value}
+              onClick={() => {
+                setFilterCollapsed(NO_KEYS);
+                setTypeFilter(option.value);
+              }}
+              xstyle={[
+                s.category,
+                activeCategory === option.value && s.activeCategory,
+                phoneTouch.on,
+              ]}
             >
-              All
-            </button>
-            {availableCategories.map((option) => {
-              const active = activeCategory === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setTypeFilter(option.value)}
-                  {...stylex.props(s.chip, active ? s.chipActive : null)}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
+              {option.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       {layout === "page" ? (
         <div {...stylex.props(s.pageBody)}>
@@ -914,8 +892,7 @@ export function LibraryPanel({
       ) : (
         <>
           {embedded && canEdit ? (
-            // Embedded, the Library's own New folder and Upload live in its
-            // right-click menu: the Files panel's rail already adds files.
+            // Keep the list context menu alongside the toolbar for pointer users.
             <ContextMenu.Root>
               <ContextMenu.Trigger {...stylex.props(s.contextArea)}>
                 {dropRegion}
@@ -948,8 +925,9 @@ export function LibraryPanel({
         <div {...stylex.props(s.selectionBar)}>
           {onUseInStep ? (
             <Button
-              variant="secondary"
-              size="xs"
+              variant="ghost"
+              size="sm"
+              xstyle={phoneTouch.on}
               onClick={() => onUseInStep(selectedItems)}
             >
               {t("files.action.useInStep")}
@@ -957,8 +935,9 @@ export function LibraryPanel({
           ) : null}
           {onPlace ? (
             <Button
-              variant="secondary"
-              size="xs"
+              variant="ghost"
+              size="sm"
+              xstyle={phoneTouch.on}
               onClick={() => onPlace(selectedItems)}
             >
               <SquarePlus size={12} aria-hidden="true" />
@@ -968,17 +947,60 @@ export function LibraryPanel({
         </div>
       ) : null}
 
-      <footer role="status" {...stylex.props(s.statusBar)}>
-        {[
-          librarySelectionSummary(selection),
-          upload
-            ? `Uploading ${Math.min(upload.done + 1, upload.total)} of ${upload.total}…`
-            : filtering
-              ? `${shownCount} of ${plural(items.length, "artifact")}`
-              : `${plural(items.length, "artifact")} · ${plural(folders.length, "folder")}`,
-        ]
-          .filter((part): part is string => part !== null)
-          .join(" · ")}
+      <footer {...stylex.props(s.statusBar)}>
+        <span
+          role="status"
+          {...stylex.props(s.summary, hiddenCount > 0 && s.withHidden)}
+        >
+          {[
+            selecting
+              ? t("files.selected", { count: selection.ids.length })
+              : librarySelectionSummary(selection),
+            hiddenCount > 0
+              ? t("files.library.hidden", { count: hiddenCount })
+              : null,
+            upload
+              ? `Uploading ${Math.min(upload.done + 1, upload.total)} of ${upload.total}…`
+              : selecting
+                ? null
+                : filtering
+                  ? `${shownCount} of ${plural(items.length, "artifact")}`
+                  : `${plural(items.length, "artifact")} · ${plural(folders.length, "folder")}`,
+          ]
+            .filter((part): part is string => part !== null)
+            .join(" · ")}
+        </span>
+        {selecting ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            xstyle={phoneTouch.on}
+            disabled={!visibleArtifactIds.length}
+            onClick={selectVisible}
+          >
+            {t("files.library.selectVisible")}
+          </Button>
+        ) : null}
+        {selection.ids.length > 1 || (selecting && selection.ids.length > 0) ? (
+          <IconButton
+            label={t("files.library.clearSelection")}
+            size="xs"
+            xstyle={phoneTouch.square}
+            onClick={() => setPicked(emptyLibrarySelection)}
+          >
+            <X size={12} />
+          </IconButton>
+        ) : null}
+        {items.length > 1 || selecting ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            xstyle={phoneTouch.on}
+            onClick={() => setSelecting(!selecting)}
+          >
+            {selecting ? t("files.library.done") : t("files.action.select")}
+          </Button>
+        ) : null}
       </footer>
 
       <Dialog
@@ -1106,6 +1128,7 @@ const s = stylex.create({
   },
   view: {
     minHeight: 0,
+    minWidth: 0,
     flex: 1,
     display: "flex",
     flexDirection: "column",
@@ -1152,130 +1175,27 @@ const s = stylex.create({
     marginInline: "3px",
     backgroundColor: tokens.colorSubrailBorder,
   },
-  toolbar: {
+  categories: {
+    display: "flex",
     flexShrink: 0,
-    display: "grid",
-    gap: "6px",
-    padding: "8px 8px 6px",
-  },
-  searchRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: "5px",
-  },
-  search: {
-    minWidth: 0,
-    flex: 1,
-    height: "28px",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    paddingInline: "8px 3px",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: {
-      default: tokens.colorSubrailBorder,
-      ":focus-within": tokens.colorAccentBorder,
-    },
-    borderRadius: tokens.radiusSm,
-    backgroundColor: tokens.colorSubrailActive,
-    color: tokens.colorMuted,
-    boxShadow: {
-      default: "none",
-      ":focus-within": `0 0 0 1px ${tokens.colorAccentBorder}`,
-    },
-  },
-  searchInput: {
-    minWidth: 0,
-    flex: 1,
-    height: "100%",
-    borderWidth: 0,
-    borderStyle: "none",
-    padding: 0,
-    backgroundColor: "transparent",
-    color: tokens.colorText,
-    fontFamily: "inherit",
-    fontSize: tokens.fontSizeSm,
-    outline: "none",
-    "::placeholder": { color: tokens.colorSubtle },
-    // The field has its own clear button; the browser's would be a second one.
-    "::-webkit-search-cancel-button": { appearance: "none" },
-  },
-  sortButton: {
-    flexShrink: 0,
-    height: "28px",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "4px",
-    paddingInline: "8px",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorSubrailBorder,
-    borderRadius: tokens.radiusSm,
-    backgroundColor: {
-      default: tokens.colorSubrailActive,
-      ":hover:not(:disabled)": tokens.colorSubrailHover,
-    },
-    color: {
-      default: tokens.colorMuted,
-      ":hover:not(:disabled)": tokens.colorTextEmphasis,
-    },
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: tokens.fontSizeXs,
-    fontWeight: 560,
-    whiteSpace: "nowrap",
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
-    },
-    outlineOffset: "-1px",
-  },
-  chipRow: {
-    display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: "4px",
+    gap: "2px",
+    paddingInline: "6px",
+    paddingBottom: tokens.space1,
   },
-  chip: {
-    height: "20px",
-    display: "inline-flex",
-    alignItems: "center",
-    paddingInline: "8px",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: "transparent",
-    borderRadius: "9999px",
-    backgroundColor: {
-      default: "transparent",
-      ":hover:not(:disabled)": tokens.colorSubrailHover,
-    },
+  category: {
+    paddingInline: "6px",
     color: {
       default: tokens.colorMuted,
       ":hover:not(:disabled)": tokens.colorTextEmphasis,
     },
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "10.5px",
-    fontWeight: 500,
-    lineHeight: 1,
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
-    },
   },
-  chipActive: {
-    borderColor: tokens.colorSubrailBorder,
-    backgroundColor: {
-      default: tokens.colorSubrailActive,
-      ":hover:not(:disabled)": tokens.colorSubrailActive,
-    },
-    color: {
-      default: tokens.colorTextEmphasis,
-      ":hover:not(:disabled)": tokens.colorTextEmphasis,
-    },
+  activeCategory: {
+    color: tokens.colorTextEmphasis,
     fontWeight: 600,
-    boxShadow: `0 1px 2px light-dark(rgba(15, 23, 42, 0.04), rgba(0, 0, 0, 0.25))`,
+    borderRadius: 0,
+    boxShadow: `inset 0 -1px 0 ${tokens.colorTextEmphasis}`,
   },
   /** The drop area: the positioned parent of the drop hint. */
   contextArea: {
@@ -1319,6 +1239,7 @@ const s = stylex.create({
   scrollViewport: { height: "100%", overscrollBehavior: "contain" },
   scrollContent: {
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
     alignContent: "start",
     gap: "4px",
     padding: "4px 6px 12px",
@@ -1336,6 +1257,7 @@ const s = stylex.create({
   },
   notice: {
     margin: 0,
+    overflowWrap: "anywhere",
     padding: "8px 8px",
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeSm,
@@ -1349,7 +1271,7 @@ const s = stylex.create({
     gap: "4px 8px",
     color: tokens.colorDanger,
   },
-  messageText: { minWidth: 0, flex: 1 },
+  messageText: { minWidth: 0, flex: 1, overflowWrap: "anywhere" },
   dismiss: {
     marginBlock: "-1px",
     color: tokens.colorDanger,
@@ -1373,17 +1295,29 @@ const s = stylex.create({
   },
   statusBar: {
     flexShrink: 0,
-    padding: "6px 10px",
+    display: "flex",
+    minHeight: "28px",
+    paddingInline: tokens.space3,
+    alignItems: "center",
+    gap: "2px",
     borderTopWidth: 1,
     borderTopStyle: "solid",
     borderTopColor: tokens.colorSubrailBorder,
     color: tokens.colorMuted,
-    fontSize: "10.5px",
-    letterSpacing: "0.02em",
+    fontSize: tokens.fontSizeXs,
+  },
+  summary: {
+    flex: 1,
+    minWidth: 0,
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
+  },
+  withHidden: {
+    whiteSpace: "normal",
+    lineHeight: 1.35,
+    paddingBlock: tokens.space1,
   },
   dialogActions: {
     display: "flex",
@@ -1394,11 +1328,9 @@ const s = stylex.create({
     flexShrink: 0,
     display: "flex",
     flexWrap: "wrap",
-    gap: "6px",
-    padding: "6px 8px",
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorSubrailBorder,
+    justifyContent: "space-between",
+    gap: "2px",
+    padding: "4px 6px",
   },
   moveList: {
     display: "grid",

@@ -114,11 +114,13 @@ const s = stylex.create({
     outlineOffset: "2px",
   },
   title: {
+    display: "-webkit-box",
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: "vertical",
     overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    overflowWrap: "anywhere",
     fontSize: tokens.fontSizeSm,
-    fontWeight: 600,
+    fontWeight: 500,
     lineHeight: "20px",
     color: tokens.colorTextEmphasis,
   },
@@ -370,6 +372,7 @@ export function StepRow({
               <button
                 type="button"
                 data-step-row={row.id}
+                title={row.title}
                 onClick={onShow}
                 {...stylex.props(s.main)}
               >

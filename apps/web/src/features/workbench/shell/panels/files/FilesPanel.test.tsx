@@ -1,8 +1,13 @@
+// @vitest-environment jsdom
+
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, click, render, typeInto } from "../../dialogs/test-render";
 
 vi.mock("../../../artifacts/side-panel/LibraryPanel", () => ({
-  LibraryPanel: () => <div data-library-panel="" />,
+  LibraryPanel: () => (
+    <input data-library-panel="" aria-label="Library query" />
+  ),
 }));
 
 import type { FilesPanelContext, PanelContext } from "../panel-module";
@@ -101,7 +106,41 @@ function context(files: FilesPanelContext | undefined): PanelContext {
   };
 }
 
+afterEach(cleanup);
+
 describe("FilesPanel", () => {
+  it("keeps each explorer's query and reveals individual page matches across tab switches", () => {
+    render(<FilesPanel {...context(filesContext(modelInput({})))} />);
+    const [projectTab, libraryTab] =
+      document.querySelectorAll<HTMLElement>('[role="tab"]');
+    const project = () =>
+      document.querySelector<HTMLInputElement>(
+        'input[aria-label="Filter project data"]',
+      )!;
+    const library = () =>
+      document.querySelector<HTMLInputElement>("[data-library-panel]")!;
+    typeInto(project(), "page-14.jpg");
+    const pages = () => document.querySelector("[data-file-stack-pages]");
+    expect(pages()?.textContent).toContain("page-14.jpg");
+    expect(pages()?.textContent).not.toContain("page-13.jpg");
+
+    click(libraryTab!);
+    typeInto(library(), "scans");
+    click(projectTab!);
+    expect(project().value).toBe("page-14.jpg");
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Clear project search"]',
+      )!,
+    );
+    expect(project().value).toBe("");
+    expect(pages()).toBeNull();
+
+    click(libraryTab!);
+    expect(library().value).toBe("scans");
+    click(projectTab!);
+  });
+
   it("lists the Project's files grouped into In use and Not connected", () => {
     const html = renderToStaticMarkup(
       <FilesPanel {...context(filesContext(modelInput({})))} />,
@@ -116,8 +155,8 @@ describe("FilesPanel", () => {
     expect(html).toContain("14 pages");
     expect(html).toContain("14 KB");
     expect(html).toContain("Read document");
-    expect(html).toContain('data-flow-mark="step:notRun"');
-    expect(html).toContain("Not processed yet");
+    expect(html).toContain('aria-label="Not processed yet"');
+    expect(html).toContain('aria-label="Used by Read document"');
     expect(html).toContain("Not connected");
     expect(html).toContain("baptisms-1843.csv");
     expect(html).toContain("2.0 KB");
@@ -137,7 +176,7 @@ describe("FilesPanel", () => {
       />,
     );
     expect(processed).toContain("Read document");
-    expect(processed).toContain('data-flow-mark="step:upToDate"');
+    expect(processed).toContain('aria-label="Processed"');
     expect(processed).not.toContain(">Processed<");
 
     const failed = renderToStaticMarkup(
@@ -157,7 +196,7 @@ describe("FilesPanel", () => {
       />,
     );
     expect(failed).toContain('data-file-chip="failed"');
-    expect(failed).toContain('data-flow-mark="step:failed"');
+    expect(failed).toContain('aria-label="Used by Read document"');
     expect(failed).toContain("Failed (page 7)");
   });
 

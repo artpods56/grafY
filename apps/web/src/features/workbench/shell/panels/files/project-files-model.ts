@@ -116,6 +116,8 @@ export interface FileEntry {
   readonly countLabel: string | null;
   /** Individual pages for expandable list stacks (empty for single files). */
   readonly pages: readonly FileStackPage[];
+  /** A page name was the only match. Keep the whole stack for canvas actions. */
+  readonly matchingPages?: readonly FileStackPage[];
   readonly chips: readonly FileChip[];
 }
 
@@ -503,11 +505,24 @@ export function projectFilesModel(input: ProjectFilesInput): ProjectFilesModel {
         uses.set(id, list);
       }
     }
-    const shown = entries.filter(
-      (entry) =>
-        matchesFilter(entry, filter) &&
-        (query === "" || entry.name.toLocaleLowerCase().includes(query)),
-    );
+    const shown: FileEntry[] = [];
+    for (const entry of entries) {
+      if (!matchesFilter(entry, filter)) continue;
+      if (
+        !query ||
+        entry.name.toLocaleLowerCase().includes(query) ||
+        entry.chips.some((reader) =>
+          reader.step.toLocaleLowerCase().includes(query),
+        )
+      ) {
+        shown.push(entry);
+        continue;
+      }
+      const matchingPages = entry.pages.filter((page) =>
+        page.name.toLocaleLowerCase().includes(query),
+      );
+      if (matchingPages.length) shown.push({ ...entry, matchingPages });
+    }
     sections.push({
       graphId: graph.id,
       graphName: graph.name,

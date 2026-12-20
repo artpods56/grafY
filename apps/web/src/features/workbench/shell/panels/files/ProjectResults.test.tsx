@@ -14,7 +14,11 @@ import { projectFilesModel, type OutputCard } from "./project-files-model";
 
 afterEach(cleanup);
 
-function mount(outputCards: readonly OutputCard[], open = true) {
+function mount(
+  outputCards: readonly OutputCard[],
+  open = true,
+  filtering = false,
+) {
   const { sections } = projectFilesModel({
     graphs: [
       {
@@ -37,6 +41,7 @@ function mount(outputCards: readonly OutputCard[], open = true) {
   render(
     <ProjectFilesList
       sections={sections}
+      filtering={filtering}
       workspaceId="workspace"
       canEdit
       itemsById={new Map()}
@@ -102,6 +107,37 @@ describe("Project results", () => {
     click(button("Name result…"));
     click(button("Add"));
     expect(onNameResult).toHaveBeenCalledWith("card-a", "Read document · Rows");
+  });
+
+  it("follows a result's provenance to its producer in the owning graph", () => {
+    const { onShowUse } = mount([named], false, true);
+    expect(document.querySelector("[data-files-graph]")).toBeNull();
+    expect(document.body.textContent).toContain("Parish register");
+    action("Show step Read document");
+    expect(onShowUse).toHaveBeenCalledWith({
+      graphId: "index",
+      cardId: null,
+      nodeId: "read",
+    });
+    expect(
+      document.querySelector('[aria-label="Actions for Births"]'),
+    ).toBeNull();
+  });
+
+  it("can fold the named results and reveal them again", () => {
+    mount([named]);
+    const toggle = document.querySelector<HTMLElement>(
+      '[data-project-group="results"] button[aria-label="Results"]',
+    )!;
+    const content = document.getElementById(
+      toggle.getAttribute("aria-controls")!,
+    )!;
+    expect(content.hidden).toBe(false);
+    click(toggle);
+    expect(content.hidden).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    click(toggle);
+    expect(content.hidden).toBe(false);
   });
 
   it("reveals, renames and clears the title of the same output card", () => {

@@ -155,6 +155,8 @@ export interface AttentionItem {
 }
 
 export interface StepsModel {
+  /** Live operator positions for spatial previews, including service engines. */
+  readonly nodes?: ReadonlyMap<string, StepsModelNode>;
   readonly rows: readonly StepRowModel[];
   /** Rebuild connectors within each graph after partitioning the ordered rows. */
   readonly edges?: readonly StepsModelEdge[];
@@ -509,6 +511,7 @@ export function stepsModel(input: StepsModelInput): StepsModel {
 
   return {
     rows,
+    nodes: byId,
     edges: live,
     engines: nodes.filter((node) => node.kind === "engine"),
     attention,

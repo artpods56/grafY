@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { FolderUp, Plus, Search, Upload } from "lucide-react";
+import { FolderUp, Plus, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -12,6 +12,7 @@ import type { PlacedLibraryItem } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { ExplorerSearch } from "../../../artifacts/side-panel/ExplorerSearch";
 import { LibraryPanel } from "../../../artifacts/side-panel/LibraryPanel";
 import { RenameDialog } from "../../dialogs/RenameDialog";
 import { PanelHeader, PanelHeaderTab, PanelHeaderTabs } from "../panel-header";
@@ -63,49 +64,22 @@ const s = stylex.create({
   root: {
     flex: 1,
     minHeight: 0,
+    minWidth: 0,
     display: "flex",
     flexDirection: "column",
     color: tokens.colorText,
   },
-  findRow: {
+  filter: {
     flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: tokens.space2,
-    paddingBlock: tokens.space2,
-    paddingInline: tokens.space3,
-  },
-  filter: { flexShrink: 0, width: "auto" },
-  search: {
-    flex: 1,
-    minWidth: 0,
-    height: "28px",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    paddingInline: "8px",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: {
-      default: tokens.colorDivider,
-      ":focus-within": tokens.colorAccentBorder,
+    maxWidth: "48%",
+    borderWidth: 0,
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorHover,
     },
-    borderRadius: tokens.radiusSm,
     color: tokens.colorMuted,
   },
-  searchInput: {
-    minWidth: 0,
-    flex: 1,
-    height: "100%",
-    borderWidth: 0,
-    padding: 0,
-    backgroundColor: "transparent",
-    color: tokens.colorText,
-    font: "inherit",
-    fontSize: tokens.fontSizeSm,
-    outline: "none",
-    "::placeholder": { color: tokens.colorSubtle },
-  },
+  activeFilter: { color: tokens.colorTextEmphasis, fontWeight: 600 },
   library: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   empty: {
     display: "grid",
@@ -160,7 +134,7 @@ export function FilesPanel(panel: PanelContext) {
   };
 
   const library = (
-    <div {...stylex.props(s.library)}>
+    <div key={panel.workspaceId} {...stylex.props(s.library)}>
       <LibraryPanel
         workspaceId={panel.workspaceId}
         // Saving an output and changing the Library are the same capability.
@@ -195,9 +169,9 @@ export function FilesPanel(panel: PanelContext) {
     filtered.sections.every((section) => sectionIsEmpty(section, canName));
   const showFindRow =
     files !== undefined &&
-    scope === "project" &&
     (files.model.count > 0 || query !== "" || filter !== "all");
 
+  // Switching scope preserves the tree, selection, open stacks and scroll positions.
   return (
     <div {...stylex.props(s.root)} data-files-scope={effectiveScope}>
       {files ? (
@@ -215,16 +189,12 @@ export function FilesPanel(panel: PanelContext) {
               label={t("files.scope.library")}
             />
           </PanelHeaderTabs>
-          {files.canEdit ? (
+          {files.canEdit && scope === "project" ? (
             files.onAddFolder ? (
               <Menu>
                 <MenuTrigger
                   render={
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      xstyle={phoneTouch.on}
-                    />
+                    <Button variant="ghost" size="xs" xstyle={phoneTouch.on} />
                   }
                 >
                   <Plus size={12} aria-hidden="true" />
@@ -247,7 +217,7 @@ export function FilesPanel(panel: PanelContext) {
               </Menu>
             ) : (
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="xs"
                 xstyle={phoneTouch.on}
                 onClick={files.onAddFiles}
@@ -259,129 +229,146 @@ export function FilesPanel(panel: PanelContext) {
           ) : null}
         </PanelHeader>
       ) : null}
-      {showFindRow ? (
-        <div {...stylex.props(s.findRow)}>
-          <label {...stylex.props(s.search)}>
-            <Search size={12} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              placeholder={t("files.filter.placeholder")}
-              aria-label={t("files.filter.field")}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && query !== "") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setQuery("");
-                }
-              }}
-              {...stylex.props(s.searchInput)}
+      <React.Activity
+        mode={effectiveScope === "library" ? "visible" : "hidden"}
+      >
+        {library}
+      </React.Activity>
+      <React.Activity
+        mode={effectiveScope === "project" ? "visible" : "hidden"}
+      >
+        {showFindRow ? (
+          <ExplorerSearch
+            label={t("files.filter.field")}
+            clearLabel={t("files.filter.clear")}
+            placeholder={t("files.filter.placeholder")}
+            value={query}
+            onChange={setQuery}
+          >
+            <Select
+              aria-label={t("files.filter.label")}
+              size="sm"
+              value={filter}
+              options={[
+                { value: "all", label: t("files.filter.all") },
+                { value: "sources", label: t("files.section.sources") },
+                { value: "results", label: t("files.section.results") },
+                {
+                  value: "notProcessed",
+                  label: t("files.filter.notProcessed"),
+                },
+                { value: "failed", label: t("files.filter.failed") },
+                { value: "notUsed", label: t("files.filter.notUsed") },
+              ]}
+              onValueChange={(next) => setFilter(parseFilesFilter(next))}
+              block={false}
+              xstyle={[
+                s.filter,
+                filter !== "all" && s.activeFilter,
+                phoneTouch.on,
+              ]}
             />
-          </label>
-          <Select
-            aria-label={t("files.filter.label")}
-            size="sm"
-            value={filter}
-            options={[
-              { value: "all", label: t("files.filter.all") },
-              { value: "sources", label: t("files.section.sources") },
-              { value: "results", label: t("files.section.results") },
-              { value: "notProcessed", label: t("files.filter.notProcessed") },
-              { value: "failed", label: t("files.filter.failed") },
-              { value: "notUsed", label: t("files.filter.notUsed") },
-            ]}
-            onValueChange={(next) => setFilter(parseFilesFilter(next))}
-            xstyle={s.filter}
-          />
-        </div>
-      ) : null}
+          </ExplorerSearch>
+        ) : null}
 
-      {effectiveScope === "library" || !files ? (
-        library
-      ) : files.loading && empty ? (
-        <PanelMessage>{t("files.loading")}</PanelMessage>
-      ) : empty ? (
-        <div {...stylex.props(s.empty)}>
-          <PanelMessage>
-            {files.canEdit ? t("files.empty") : t("files.empty.readOnly")}
-          </PanelMessage>
-          <span {...stylex.props(s.emptyActions)}>
-            {files.canEdit ? (
+        {!files ? null : files.loading && empty ? (
+          <PanelMessage>{t("files.loading")}</PanelMessage>
+        ) : empty ? (
+          <div {...stylex.props(s.empty)}>
+            <PanelMessage>
+              {files.canEdit ? t("files.empty") : t("files.empty.readOnly")}
+            </PanelMessage>
+            <span {...stylex.props(s.emptyActions)}>
+              {files.canEdit ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  xstyle={phoneTouch.on}
+                  onClick={files.onAddFiles}
+                >
+                  {t("canvas.addFiles")}
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
                 size="sm"
                 xstyle={phoneTouch.on}
-                onClick={files.onAddFiles}
+                onClick={() => setScope("library")}
               >
-                {t("canvas.addFiles")}
+                {t("files.action.chooseFromLibrary")}
               </Button>
-            ) : null}
+            </span>
+          </div>
+        ) : nothingShown ? (
+          <div {...stylex.props(s.empty)}>
+            <PanelMessage>{t("files.filter.none")}</PanelMessage>
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               xstyle={phoneTouch.on}
-              onClick={() => setScope("library")}
+              onClick={() => {
+                setFilter("all");
+                setQuery("");
+              }}
             >
-              {t("files.action.chooseFromLibrary")}
+              {t("files.filter.reset")}
             </Button>
-          </span>
-        </div>
-      ) : nothingShown ? (
-        <PanelMessage>{t("files.filter.none")}</PanelMessage>
-      ) : (
-        <ProjectFilesList
-          sections={filtered?.sections ?? []}
-          workspaceId={panel.workspaceId}
-          itemsById={files.itemsById}
-          canEdit={files.canEdit}
-          onShowUse={showUse}
-          onNameResult={files.onNameResult}
-          onPlace={(item) => place([item])}
-          onUseInStep={(items, cardId) => {
-            sheet.lowerToHalf();
-            files.onUseInStep(items, cardId);
+          </div>
+        ) : (
+          <ProjectFilesList
+            sections={filtered?.sections ?? []}
+            filtering={query.trim() !== "" || filter !== "all"}
+            workspaceId={panel.workspaceId}
+            itemsById={files.itemsById}
+            canEdit={files.canEdit}
+            onShowUse={showUse}
+            onNameResult={files.onNameResult}
+            onPlace={(item) => place([item])}
+            onUseInStep={(items, cardId) => {
+              sheet.lowerToHalf();
+              files.onUseInStep(items, cardId);
+            }}
+            onRename={(item) => {
+              setRenameError(null);
+              setRenaming(item);
+            }}
+          />
+        )}
+
+        {renameError ? (
+          <p role="alert" {...stylex.props(s.error)}>
+            {renameError}
+          </p>
+        ) : null}
+        {files ? (
+          <FilesFooter
+            count={files.model.count}
+            hasResults={files.model.count > files.model.usedArtifactIds.size}
+            uploading={files.uploading}
+            offline={files.offline}
+          />
+        ) : null}
+
+        <RenameDialog
+          open={renaming !== null}
+          title={t("files.rename.title", {
+            file: renaming ? nameOf(files, renaming) : "",
+          })}
+          label={t("files.rename.field")}
+          initialName={renaming ? nameOf(files, renaming) : ""}
+          onRename={(name) => {
+            const target = renaming;
+            if (!target || !files) return;
+            const before = nameOf(files, target);
+            files.onRename(target.artifact.artifact_id, name).catch(() => {
+              setRenameError(t("files.rename.failed", { file: before }));
+            });
           }}
-          onRename={(item) => {
-            setRenameError(null);
-            setRenaming(item);
+          onOpenChange={(open) => {
+            if (!open) setRenaming(null);
           }}
         />
-      )}
-
-      {renameError ? (
-        <p role="alert" {...stylex.props(s.error)}>
-          {renameError}
-        </p>
-      ) : null}
-      {files && effectiveScope === "project" ? (
-        <FilesFooter
-          count={files.model.count}
-          hasResults={files.model.count > files.model.usedArtifactIds.size}
-          uploading={files.uploading}
-          offline={files.offline}
-        />
-      ) : null}
-
-      <RenameDialog
-        open={renaming !== null}
-        title={t("files.rename.title", {
-          file: renaming ? nameOf(files, renaming) : "",
-        })}
-        label={t("files.rename.field")}
-        initialName={renaming ? nameOf(files, renaming) : ""}
-        onRename={(name) => {
-          const target = renaming;
-          if (!target || !files) return;
-          const before = nameOf(files, target);
-          files.onRename(target.artifact.artifact_id, name).catch(() => {
-            setRenameError(t("files.rename.failed", { file: before }));
-          });
-        }}
-        onOpenChange={(open) => {
-          if (!open) setRenaming(null);
-        }}
-      />
+      </React.Activity>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { MoreHorizontal, Plus } from "lucide-react";
+import { Bookmark, MoreHorizontal, Plus } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -11,28 +11,12 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { RenameDialog } from "../../dialogs/RenameDialog";
-import { FlowMark } from "../flow/FlowMark";
+import { ProjectDataGroup } from "./ProjectDataGroup";
 import type { FilesPanelContext } from "../panel-module";
-import { FILE_MARKS, shouldShowStateNote } from "./FileRow";
+import { ProjectDataRow } from "./ProjectDataRow";
 import type { FilesSection, ResultChoice } from "./project-files-model";
 
 const s = stylex.create({
-  header: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: "24px",
-    paddingInline: tokens.space3,
-    gap: tokens.space2,
-  },
-  heading: {
-    margin: 0,
-    fontSize: "10px",
-    fontWeight: 600,
-    letterSpacing: "0.05em",
-    textTransform: "uppercase",
-    color: tokens.colorSubtle,
-  },
   hint: {
     margin: 0,
     paddingInline: tokens.space3,
@@ -40,43 +24,6 @@ const s = stylex.create({
     fontSize: tokens.fontSizeSm,
     lineHeight: "18px",
     color: tokens.colorMuted,
-  },
-  row: {
-    display: "flex",
-    alignItems: "center",
-    paddingInline: "8px 6px",
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
-    ":hover": { backgroundColor: tokens.colorHover },
-  },
-  reveal: {
-    display: "flex",
-    alignItems: "center",
-    flex: 1,
-    minWidth: 0,
-    gap: tokens.space2,
-    paddingInline: 0,
-    paddingBlock: "6px",
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: tokens.colorMuted,
-    font: "inherit",
-    fontSize: tokens.fontSizeXs,
-    textAlign: "start",
-    cursor: "pointer",
-  },
-  copy: { minWidth: 0, display: "grid", gap: "3px" },
-  clipped: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  name: {
-    color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeSm,
-    lineHeight: "18px",
-    fontWeight: 600,
   },
 });
 
@@ -128,10 +75,12 @@ function NameResult({
 /** Choosing a result only edits the existing card title. Revealing one may switch definitions. */
 export function ProjectResults({
   section,
+  filtering,
   onShowUse,
   onNameResult,
 }: {
   readonly section: FilesSection;
+  readonly filtering: boolean;
   readonly onShowUse: FilesPanelContext["onShowUse"];
   readonly onNameResult: FilesPanelContext["onNameResult"];
 }) {
@@ -142,65 +91,60 @@ export function ProjectResults({
   const target =
     existing ?? nameable.find((choice) => choice.cardId === selected);
   return (
-    <>
-      <div {...stylex.props(s.header)}>
-        <h3 {...stylex.props(s.heading)}>{t("files.section.results")}</h3>
-        {onNameResult ? (
+    <ProjectDataGroup
+      kind="results"
+      count={results.length}
+      filtering={filtering}
+      action={
+        onNameResult ? (
           <NameResult choices={nameable} onChoose={setSelected} />
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       {!results.length ? (
         <p {...stylex.props(s.hint)}>{t("files.result.hint")}</p>
       ) : null}
       {results.map(({ cardId, name, origin, producer }) => (
-        <div key={cardId} {...stylex.props(s.row)}>
-          <button
-            type="button"
-            data-file-row-main=""
-            aria-label={t("files.result.show", { name })}
-            onClick={() => onShowUse({ graphId, cardId, nodeId: null })}
-            {...stylex.props(s.reveal, phoneTouch.on)}
-          >
-            <FlowMark
-              state={FILE_MARKS[producer.state]}
-              label={producer.label}
-            />
-            <span {...stylex.props(s.copy)}>
-              <span title={name} {...stylex.props(s.clipped, s.name)}>
-                {name}
-              </span>
-              <span title={origin} {...stylex.props(s.clipped)}>
-                {origin}
-              </span>
-            </span>
-            {shouldShowStateNote(producer) ? (
-              <span>{producer.label}</span>
-            ) : null}
-          </button>
-          {onNameResult ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <IconButton
-                    label={t("files.row.menu", { file: name })}
-                    size="xs"
-                    xstyle={phoneTouch.square}
-                  />
-                }
-              >
-                <MoreHorizontal size={14} />
-              </MenuTrigger>
-              <MenuContent align="end">
-                <MenuItem onClick={() => setSelected(cardId)}>
-                  {t("files.action.rename")}
-                </MenuItem>
-                <MenuItem onClick={() => onNameResult(cardId, null)}>
-                  {t("files.result.clear")}
-                </MenuItem>
-              </MenuContent>
-            </Menu>
-          ) : null}
-        </div>
+        <ProjectDataRow
+          key={cardId}
+          name={name}
+          leading={<Bookmark size={16} aria-hidden="true" />}
+          revealLabel={t("files.result.show", { name })}
+          onShow={() => onShowUse({ graphId, cardId, nodeId: null })}
+          step={{
+            relation: "result",
+            title: origin,
+            label: t("files.result.source", { step: producer.step }),
+            chip: producer,
+            onClick: () =>
+              onShowUse({ graphId, cardId: null, nodeId: producer.nodeId }),
+          }}
+          menu={
+            onNameResult ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <IconButton
+                      label={t("files.row.menu", { file: name })}
+                      size="xs"
+                      xstyle={phoneTouch.square}
+                    />
+                  }
+                >
+                  <MoreHorizontal size={14} />
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem onClick={() => setSelected(cardId)}>
+                    {t("files.action.rename")}
+                  </MenuItem>
+                  <MenuItem onClick={() => onNameResult(cardId, null)}>
+                    {t("files.result.clear")}
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            ) : null
+          }
+        />
       ))}
       {onNameResult && target ? (
         <RenameDialog
@@ -222,6 +166,6 @@ export function ProjectResults({
           }}
         />
       ) : null}
-    </>
+    </ProjectDataGroup>
   );
 }

@@ -2,42 +2,34 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { IconButton } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { TextInput } from "@/components/ui/field";
+import { phoneTouch } from "@/components/ui/touch-target";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import {
-  Boxes,
-  Check,
   ChevronRight,
   Crosshair,
   Download,
   ExternalLink,
-  File as FileIcon,
-  FileCode,
-  FileText,
   Folder,
   FolderInput,
   FolderOpen,
   FolderPlus,
-  GripVertical,
-  Image as ImageIcon,
   Link2,
-  Map as MapIcon,
   MoreHorizontal,
   Pencil,
   SquarePlus,
-  Table2,
   Trash2,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
 
 import { type PlacedLibraryItem } from "@/lib/api";
-import {
-  artifactContentUrl,
-  artifactDownloadUrl,
-  artifactThumbnailUrl,
-} from "@/lib/api/artifacts";
+import { artifactContentUrl, artifactDownloadUrl } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { FileThumbnail } from "./FileThumbnail";
 import { triggerArtifactDownload } from "../artifact-download";
 import { BLOB_ARTIFACT_NOTICE, isBlobArtifact } from "../blob-notice";
 import {
@@ -56,31 +48,19 @@ import {
 } from "./library-selection";
 import {
   flattenLibraryRows,
-  isBrowserRenderableImage,
-  isThumbnailableImage,
-  libraryFileBadge,
   libraryFileDisplayName,
   libraryFileRowMeta,
   libraryFolderKey,
-  type LibraryFileBadgeKind,
   type LibraryFileNode,
   type LibraryFolderNode,
   type LibraryTreeNode,
 } from "./library-tree";
 
-const BADGE_ICONS: Record<LibraryFileBadgeKind, LucideIcon> = {
-  image: ImageIcon,
-  map: MapIcon,
-  table: Table2,
-  code: FileCode,
-  text: FileText,
-  model: Boxes,
-  other: FileIcon,
-};
-
 /** What the tree asks of the panel. Every change goes through the server. */
 export interface LibraryTreeActions {
   setFolderOpen: (key: string, open: boolean) => void;
+  selecting: boolean;
+  selectVisible: () => void;
   /**
    * Selects one artifact (`plain`), adds or removes one (`toggle`), takes the
    * range from the anchor (`range`), or clears the selection (null id).
@@ -231,6 +211,13 @@ export function LibraryTree({
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
     if (event.target instanceof HTMLInputElement) return;
     if (visibleRows.length === 0) return;
+    // Keep tree navigation and type-ahead out of the canvas shortcut handler.
+    if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      actions.selectVisible();
+      return;
+    }
     const index = activeIndex();
     const row = visibleRows[index];
     // `⌘`/`Ctrl` and `Shift` turn an arrow into the same gesture as the click of
@@ -259,7 +246,8 @@ export function LibraryTree({
       case "End":
         return focusAt(visibleRows.length - 1);
       case "Escape":
-        if (selection.ids.length > 0) {
+        if (selection.ids.length > 0 || actions.selecting) {
+          event.stopPropagation();
           event.preventDefault();
           actions.select(null);
         }
@@ -291,9 +279,9 @@ export function LibraryTree({
       case " ":
         event.preventDefault();
         if (row.kind === "folder") actions.setFolderOpen(row.key, !open);
-        else if (event.key === "Enter" && actions.place)
+        else if (event.key === "Enter" && actions.place && !actions.selecting)
           actions.place(row.item.artifact.artifact_id);
-        else actions.select(row.item.artifact.artifact_id);
+        else actions.select(row.item.artifact.artifact_id, moveGesture);
         return;
       case "Delete":
       case "Backspace":
@@ -359,6 +347,7 @@ export function LibraryTree({
         role="tree"
         aria-label="Workspace Library"
         aria-multiselectable
+        aria-keyshortcuts="Control+A Meta+A"
         onKeyDown={onKeyDown}
         {...stylex.props(s.tree)}
       >
@@ -374,72 +363,14 @@ function rowLabel(node: LibraryTreeNode): string {
   return node.kind === "folder" ? node.name : libraryFileDisplayName(node.item);
 }
 
-function TreePipeGutter({
-  last,
-  anchor = "center",
-}: {
-  readonly last: boolean;
-  /** Folders anchor their elbow to the header line; files center vertically. */
-  readonly anchor?: "folder" | "center";
-}) {
-  const folder = anchor === "folder";
-  return (
-    <span aria-hidden="true" {...stylex.props(s.pipeGutter)}>
-      <span
-        {...stylex.props(
-          s.pipeTrunk,
-          last
-            ? folder
-              ? s.pipeTrunkFolderHalf
-              : s.pipeTrunkCenterHalf
-            : s.pipeTrunkFull,
-        )}
-      />
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 10 6"
-        {...stylex.props(
-          s.pipeElbow,
-          folder ? s.pipeElbowFolder : s.pipeElbowCenter,
-        )}
-      >
-        <path
-          d="M 0.5 0 V 2 Q 0.5 5.5 4 5.5 H 10"
-          strokeWidth="1"
-          vectorEffect="non-scaling-stroke"
-          {...stylex.props(s.pipeElbowStroke)}
-        />
-      </svg>
-    </span>
+function LibraryRows({ nodes }: { nodes: readonly LibraryTreeNode[] }) {
+  return nodes.map((node) =>
+    node.kind === "folder" ? (
+      <FolderRow key={node.key} folder={node} />
+    ) : (
+      <FileRow key={node.key} file={node} />
+    ),
   );
-}
-
-function LibraryRows({
-  nodes,
-  nested = false,
-}: {
-  nodes: readonly LibraryTreeNode[];
-  nested?: boolean;
-}) {
-  return nodes.map((node, index) => {
-    const last = index === nodes.length - 1;
-    const item =
-      node.kind === "folder" ? (
-        <FolderRow key={node.key} folder={node} />
-      ) : (
-        <FileRow key={node.key} file={node} />
-      );
-    if (!nested) return item;
-    return (
-      <div key={node.key} role="presentation" {...stylex.props(s.pipeItem)}>
-        <TreePipeGutter
-          last={last}
-          anchor={node.kind === "folder" ? "folder" : "center"}
-        />
-        <div {...stylex.props(s.pipeBody)}>{item}</div>
-      </div>
-    );
-  });
 }
 
 /** Accepts drags into one folder, or into the root when `folderId` is null. */
@@ -474,6 +405,7 @@ function useDropInto(
 function FolderRow({ folder }: { folder: LibraryFolderNode }) {
   const tree = useLibraryTree();
   const open = !tree.collapsed.has(folder.key);
+  const contentsId = React.useId();
   const renaming = tree.renamingFolderId === folder.id;
   const dropTarget = tree.dropTarget?.folderId === folder.id;
   const canDelete = folder.total === 0;
@@ -495,6 +427,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
         ref={tree.registerRow(folder.key)}
         role="treeitem"
         aria-expanded={open}
+        aria-owns={open && folder.nodes.length ? contentsId : undefined}
         aria-selected={false}
         aria-level={folder.depth + 1}
         data-tree-key={folder.key}
@@ -569,10 +502,11 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
       {open && folder.nodes.length > 0 ? (
         <div
           role="group"
+          id={contentsId}
           aria-label={`${folder.name} contents`}
-          {...stylex.props(s.group)}
+          {...stylex.props(s.group, folder.depth >= 3 && s.deepGroup)}
         >
-          <LibraryRows nodes={folder.nodes} nested />
+          <LibraryRows nodes={folder.nodes} />
         </div>
       ) : null}
     </>
@@ -609,11 +543,12 @@ function FolderNameInput({
   }
 
   return (
-    <input
+    <TextInput
       ref={inputRef}
       aria-label={label}
       defaultValue={initialName}
       onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Enter") {
@@ -625,7 +560,7 @@ function FolderNameInput({
         }
       }}
       onBlur={(event) => settle(event.currentTarget.value, false)}
-      {...stylex.props(s.renameInput)}
+      xstyle={[s.renameInput, phoneTouch.on]}
     />
   );
 }
@@ -644,10 +579,6 @@ function FileRow({ file }: { file: LibraryFileNode }) {
     tree.workspaceId,
     item.artifact.content_url,
   );
-  // The row's picture is a few dozen pixels wide.
-  const thumbnailUrl = isThumbnailableImage(item)
-    ? artifactThumbnailUrl(tree.workspaceId, artifactId, 128)
-    : contentUrl;
   const selected = tree.selectedIds.has(artifactId);
   const blob = isBlobArtifact(item.artifact);
   // A drop on an artifact files into the folder the artifact sits in. At the
@@ -668,7 +599,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
       role="treeitem"
       aria-level={file.depth + 1}
       aria-selected={selected}
-      draggable
+      draggable={!renaming}
       data-tree-key={file.key}
       data-tree-label={displayName}
       data-artifact-id={artifactId}
@@ -676,9 +607,11 @@ function FileRow({ file }: { file: LibraryFileNode }) {
       title={displayName}
       onFocus={() => tree.onRowFocus(file.key)}
       onClick={(event) => tree.select(artifactId, libraryClickGesture(event))}
-      onDoubleClick={() =>
-        tree.place ? tree.place(artifactId) : openInNewTab(contentUrl)
-      }
+      onDoubleClick={() => {
+        if (tree.selecting || renaming) return;
+        if (tree.place) tree.place(artifactId);
+        else openInNewTab(contentUrl);
+      }}
       onDragStart={(event) =>
         writeLibraryArtifactDrag(
           event.dataTransfer,
@@ -694,7 +627,22 @@ function FileRow({ file }: { file: LibraryFileNode }) {
         stylex.defaultMarker(),
       )}
     >
-      <FileThumbnail file={file} imageUrl={thumbnailUrl} />
+      {tree.selecting ? (
+        <span
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          {...stylex.props(s.selector)}
+        >
+          <Checkbox
+            checked={selected}
+            tabIndex={-1}
+            aria-label={t("files.library.toggle", { file: displayName })}
+            onCheckedChange={() => tree.select(artifactId, "toggle")}
+          />
+        </span>
+      ) : (
+        <FileThumbnail item={item} workspaceId={tree.workspaceId} />
+      )}
       <span {...stylex.props(s.fileCopy)}>
         {renaming ? (
           <FolderNameInput
@@ -719,7 +667,6 @@ function FileRow({ file }: { file: LibraryFileNode }) {
           ))}
           {used ? (
             <span data-in-project="" {...stylex.props(s.inProject)}>
-              <Check size={10} strokeWidth={2.5} aria-hidden="true" />
               {t("files.tag.inProject")}
             </span>
           ) : null}
@@ -731,10 +678,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
           </span>
         ) : null}
       </span>
-      <span aria-hidden="true" {...stylex.props(s.dragGrip)}>
-        <GripVertical size={12} />
-      </span>
-      {tree.place && !renaming ? (
+      {tree.place && !renaming && !tree.selecting ? (
         <RowButton
           label={t("files.row.place", { file: displayName })}
           onClick={() => tree.place?.(artifactId)}
@@ -824,71 +768,6 @@ function FileRow({ file }: { file: LibraryFileNode }) {
   );
 }
 
-function badgeToneStyle(kind: LibraryFileBadgeKind) {
-  switch (kind) {
-    case "image":
-      return s.badgeImage;
-    case "map":
-      return s.badgeMap;
-    case "table":
-      return s.badgeTable;
-    case "code":
-      return s.badgeCode;
-    case "text":
-      return s.badgeText;
-    case "model":
-      return s.badgeModel;
-    case "other":
-      return s.badgeOther;
-  }
-}
-
-function FileThumbnail({
-  file,
-  imageUrl,
-}: {
-  file: LibraryFileNode;
-  imageUrl: string | null;
-}) {
-  const [loaded, setLoaded] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
-  const badge = libraryFileBadge(file.item);
-  const BadgeIcon = BADGE_ICONS[badge.kind];
-  const showImage =
-    isBrowserRenderableImage(file.item) && imageUrl !== null && !failed;
-
-  return (
-    <span {...stylex.props(s.fileThumb, badgeToneStyle(badge.kind))}>
-      <span {...stylex.props(s.fileBadgeInner)}>
-        <BadgeIcon
-          size={badge.ext ? 13 : 15}
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
-        {badge.ext ? (
-          <span {...stylex.props(s.fileBadgeExt)}>{badge.ext}</span>
-        ) : null}
-      </span>
-      {showImage ? (
-        /* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */
-        <img
-          src={imageUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
-          {...stylex.props(
-            s.fileThumbImage,
-            loaded ? s.fileThumbImageLoaded : null,
-          )}
-        />
-      ) : null}
-    </span>
-  );
-}
-
 export function openInNewTab(url: string | null): void {
   if (url) window.open(url, "_blank", "noopener");
 }
@@ -928,11 +807,17 @@ function RowMenu({
     >
       <Menu open={open} onOpenChange={setOpen}>
         <MenuTrigger
-          aria-label={label}
-          {...stylex.props(
-            s.rowMenuTrigger,
-            open || pinned ? s.rowMenuTriggerShown : null,
-          )}
+          render={
+            <IconButton
+              label={label}
+              size="xs"
+              xstyle={[
+                s.rowMenuTrigger,
+                (open || pinned) && s.rowMenuTriggerShown,
+                phoneTouch.square,
+              ]}
+            />
+          }
         >
           <MoreHorizontal size={13} />
         </MenuTrigger>
@@ -967,19 +852,18 @@ function RowButton({
       onDragStart={stop}
       {...stylex.props(s.rowMenu)}
     >
-      <button
-        type="button"
-        aria-label={label}
-        title={label}
+      <IconButton
+        label={label}
+        size="xs"
         tabIndex={-1}
         onClick={(event) => {
           event.stopPropagation();
           onClick();
         }}
-        {...stylex.props(s.rowMenuTrigger)}
+        xstyle={[s.rowMenuTrigger, phoneTouch.square]}
       >
         {children}
-      </button>
+      </IconButton>
     </span>
   );
 }
@@ -1006,19 +890,14 @@ function RowMenuItem({
   );
 }
 
-/**
- * Tier 2 Gray Subsidebar tree rows: 2-line scannable files with 32×32
- * thumbnails/type badges, crisp `colorSubrailActive` selection, and clean
- * folder hierarchy.
- */
 const s = stylex.create({
   tree: {
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
     alignContent: "start",
-    gap: "2px",
+    minWidth: 0,
   },
   row: {
-    width: "100%",
     minWidth: 0,
     boxSizing: "border-box",
     display: "flex",
@@ -1028,10 +907,7 @@ const s = stylex.create({
       default: "transparent",
       ":hover": tokens.colorSubrailHover,
     },
-    textAlign: "left",
     outlineWidth: 0,
-    transitionProperty: "background-color, box-shadow",
-    transitionDuration: "110ms",
     ":focus-visible": {
       outline: `2px solid ${tokens.colorAccentBorder}`,
       outlineOffset: "-2px",
@@ -1039,24 +915,26 @@ const s = stylex.create({
   },
   folderRow: {
     gap: "6px",
-    padding: "5px 6px",
-    color: tokens.colorMuted,
+    minHeight: { default: "32px", "@media (max-width: 620px)": "44px" },
+    paddingInline: "6px",
     cursor: "pointer",
     fontSize: tokens.fontSizeSm,
-    fontWeight: 560,
+    fontWeight: 600,
   },
   fileRow: {
-    gap: "9px",
-    padding: "5px 6px",
+    gap: tokens.space2,
+    paddingInline: "6px",
+    paddingBlock: tokens.space1,
+    minHeight: "44px",
     color: tokens.colorText,
     cursor: "grab",
+    userSelect: "none",
   },
   rowSelected: {
     backgroundColor: {
-      default: tokens.colorSubrailActive,
-      ":hover": tokens.colorSubrailActive,
+      default: tokens.colorAccentSoft,
+      ":hover": tokens.colorAccentSoft,
     },
-    boxShadow: `inset 0 0 0 1px ${tokens.colorSubrailBorder}, 0 1px 2px light-dark(rgba(15, 23, 42, 0.05), rgba(0, 0, 0, 0.28))`,
   },
   /** A row a drag is over: the folder the drop will file into. */
   rowDropTarget: {
@@ -1084,142 +962,40 @@ const s = stylex.create({
     whiteSpace: "nowrap",
   },
   count: {
-    marginLeft: "auto",
+    marginInlineStart: "auto",
     flexShrink: 0,
     paddingInline: "4px",
+    fontWeight: 400,
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
     fontVariantNumeric: "tabular-nums",
   },
-  /** A folder's contents, hung from curved pipes directly under the folder's chevron. */
+  // Keep the guide under the disclosure. Deep trees spend less width on each level.
   group: {
-    display: "grid",
-    gap: 0,
-    marginInlineStart: "11.5px",
-  },
-  pipeItem: {
-    display: "grid",
-    gridTemplateColumns: "12px minmax(0, 1fr)",
-    alignItems: "stretch",
-  },
-  pipeBody: {
     minWidth: 0,
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    marginInlineStart: "12px",
+    paddingInlineStart: "5px",
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: tokens.colorDivider,
   },
-  pipeGutter: {
-    position: "relative",
-    width: "12px",
-    alignSelf: "stretch",
-    flexShrink: 0,
-    pointerEvents: "none",
+  deepGroup: {
+    marginInlineStart: "6px",
+    paddingInlineStart: "2px",
   },
-  pipeTrunk: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    width: "1px",
-    backgroundColor: tokens.colorBorderStrong,
-  },
-  pipeTrunkFull: {
-    bottom: 0,
-  },
-  pipeTrunkCenterHalf: {
-    height: "calc(round(down, 50%, 1px) - 4px)",
-  },
-  pipeTrunkFolderHalf: {
-    height: "9px",
-  },
-  pipeElbow: {
-    position: "absolute",
-    left: 0,
-    width: "10px",
-    height: "6px",
-    overflow: "visible",
-  },
-  pipeElbowCenter: {
-    top: "calc(round(down, 50%, 1px) - 5px)",
-  },
-  pipeElbowFolder: {
-    top: "8px",
-  },
-  pipeElbowStroke: {
-    fill: "none",
-    stroke: tokens.colorBorderStrong,
-  },
-  fileThumb: {
-    position: "relative",
+  selector: {
     width: "32px",
-    height: "32px",
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    overflow: "hidden",
-    borderRadius: tokens.radiusSm,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorSubrailBorder,
-    backgroundColor: tokens.colorSurface,
-    color: tokens.colorMuted,
-  },
-  badgeImage: {
-    backgroundColor: `color-mix(in srgb, ${tokens.colorInfo} 11%, ${tokens.colorSurface})`,
-    color: tokens.colorInfo,
-  },
-  badgeMap: {
-    backgroundColor: `color-mix(in srgb, ${tokens.colorSuccess} 11%, ${tokens.colorSurface})`,
-    color: tokens.colorSuccess,
-  },
-  badgeTable: {
-    backgroundColor: `color-mix(in srgb, ${tokens.colorSuccess} 11%, ${tokens.colorSurface})`,
-    color: tokens.colorSuccess,
-  },
-  badgeCode: {
-    backgroundColor: tokens.colorAccentSoft,
-    color: tokens.colorText,
-  },
-  badgeText: {
-    backgroundColor: `color-mix(in srgb, ${tokens.colorWarning} 11%, ${tokens.colorSurface})`,
-    color: tokens.colorWarning,
-  },
-  badgeModel: {
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-  },
-  badgeOther: {
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-  },
-  fileBadgeInner: {
-    display: "grid",
-    justifyItems: "center",
-    gap: "2px",
-    lineHeight: 1,
-  },
-  fileBadgeExt: {
-    fontSize: "7.5px",
-    fontWeight: 700,
-    letterSpacing: "0.04em",
-    lineHeight: 1,
-    textTransform: "uppercase",
-  },
-  fileThumbImage: {
-    position: "absolute",
-    inset: 0,
-    width: "100%",
-    height: "100%",
-    display: "block",
-    objectFit: "cover",
-    opacity: 0,
-    transitionProperty: "opacity",
-    transitionDuration: "120ms",
-  },
-  fileThumbImageLoaded: {
-    opacity: 1,
   },
   fileCopy: {
     minWidth: 0,
     flex: 1,
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
     gap: "2px",
   },
   fileName: {
@@ -1228,19 +1004,18 @@ const s = stylex.create({
     fontSize: tokens.fontSizeSm,
     fontWeight: 500,
     lineHeight: 1.3,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    overflowWrap: "anywhere",
+    display: "-webkit-box",
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: "vertical",
   },
-  fileNameSelected: {
-    color: tokens.colorTextEmphasis,
-    fontWeight: 600,
-  },
+  fileNameSelected: { color: tokens.colorTextEmphasis },
   fileMeta: {
     display: "flex",
     gap: "8px",
     overflow: "hidden",
     color: tokens.colorMuted,
-    fontSize: "10.5px",
+    fontSize: tokens.fontSizeXs,
     lineHeight: 1.25,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -1250,55 +1025,29 @@ const s = stylex.create({
     alignItems: "center",
     gap: "3px",
     color: tokens.colorWarning,
-  },
-  dragGrip: {
-    flexShrink: 0,
-    display: "grid",
-    placeItems: "center",
-    color: tokens.colorSubtle,
-    pointerEvents: "none",
-    opacity: {
-      default: 0,
-      [stylex.when.ancestor(":hover")]: 0.75,
-      [stylex.when.ancestor(":focus-visible")]: 0.75,
-    },
-    transitionProperty: "opacity",
-    transitionDuration: "100ms",
+    whiteSpace: "normal",
+    overflowWrap: "anywhere",
   },
   renameInput: {
     minWidth: 0,
     flex: 1,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorBorderStrong,
-    borderRadius: "4px",
-    backgroundColor: tokens.colorSubrailActive,
+    paddingInline: "4px",
+    backgroundColor: tokens.colorSurface,
     color: tokens.colorTextEmphasis,
-    font: "inherit",
-    fontWeight: 560,
-    padding: "1px 4px",
-    outline: "none",
   },
   rowMenu: { display: "flex", flexShrink: 0 },
   inProject: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "3px",
-    color: tokens.colorSuccess,
-    fontWeight: 560,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    color: tokens.colorText,
+    fontWeight: 500,
   },
   /**
    * The row's ⋯. With a mouse it stays out of the way until its row is
    * hovered or keyboard-focused; on touch there is no hover, so it stays.
    */
   rowMenuTrigger: {
-    width: "22px",
-    height: "22px",
-    display: "grid",
-    placeItems: "center",
-    borderWidth: 0,
-    borderStyle: "none",
-    borderRadius: "5px",
     backgroundColor: {
       default: "transparent",
       ":hover:not(:disabled)": tokens.colorSubrailHover,
@@ -1307,7 +1056,6 @@ const s = stylex.create({
       default: tokens.colorSubtle,
       ":hover:not(:disabled)": tokens.colorTextEmphasis,
     },
-    cursor: "pointer",
     opacity: {
       default: 1,
       "@media (hover: hover) and (pointer: fine)": {

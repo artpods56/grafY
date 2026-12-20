@@ -13,6 +13,7 @@ export interface GraphOutlineGroup {
   readonly graph: CanvasGraphGroup;
   readonly rows: readonly StepRowModel[];
   readonly engines: readonly StepsModelNode[];
+  readonly edges: readonly StepsModelEdge[];
 }
 
 /** Keep topological order, but never draw the previous graph's wires through
@@ -61,11 +62,11 @@ export function graphOutline(
       )
         section.engines.push(engine);
     }
-    for (const edge of model.edges ?? []) {
-      const section = byNode.get(edge.source);
-      if (section && section === byNode.get(edge.target))
-        section.edges.push(edge);
-    }
+  }
+  for (const edge of model.edges ?? []) {
+    const section = byNode.get(edge.source);
+    if (edge.enabled && section && section === byNode.get(edge.target))
+      section.edges.push(edge);
   }
   const visible: GraphOutlineGroup[] = [];
   for (const { graph, matches, rows, edges, engines } of sections) {
@@ -76,6 +77,7 @@ export function graphOutline(
       graph,
       rows: rows.map((row, i) => ({ ...row, spine: lanes[i] ?? row.spine })),
       engines,
+      edges,
     });
   }
   return visible;
@@ -113,12 +115,29 @@ export type GraphDialog =
   | { readonly kind: "selection" }
   | { readonly kind: "name" | "dissolve"; readonly graphId: string };
 
+export type GraphLayout = "minimal" | "navigator" | "visual";
+
 export interface GraphPanelState {
+  readonly layout: GraphLayout | null;
+  readonly filter: StepsFilter;
+  /** Panel disclosure is independent of the canvas's collapsed capsules. */
+  readonly toggled: ReadonlySet<string>;
   readonly query: string;
   readonly dialog: GraphDialog | null;
 }
 
+export const initialGraphPanel: GraphPanelState = {
+  query: "",
+  dialog: null,
+  layout: null,
+  filter: "all",
+  toggled: new Set(),
+};
+
 type GraphPanelAction =
+  | { readonly kind: "layout"; readonly layout: GraphLayout }
+  | { readonly kind: "filter"; readonly filter: StepsFilter }
+  | { readonly kind: "toggle"; readonly graphId: string }
   | { readonly kind: "search"; readonly query: string }
   | { readonly kind: "close" }
   | GraphDialog;
@@ -127,7 +146,17 @@ export function graphPanelReducer(
   state: GraphPanelState,
   action: GraphPanelAction,
 ): GraphPanelState {
-  if (action.kind === "search") return { ...state, query: action.query };
+  if (action.kind === "layout")
+    return { ...state, layout: action.layout, toggled: new Set() };
+  if (action.kind === "filter")
+    return { ...state, filter: action.filter, toggled: new Set() };
+  if (action.kind === "search")
+    return { ...state, query: action.query, toggled: new Set() };
+  if (action.kind === "toggle") {
+    const toggled = new Set(state.toggled);
+    if (!toggled.delete(action.graphId)) toggled.add(action.graphId);
+    return { ...state, toggled };
+  }
   if (action.kind === "close") return { ...state, dialog: null };
   return { ...state, dialog: action };
 }
