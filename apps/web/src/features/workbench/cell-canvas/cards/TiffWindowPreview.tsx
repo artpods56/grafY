@@ -1,0 +1,122 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ImageInfo } from "@/lib/api/contract";
+import { imageTileUrl } from "@/lib/api/images";
+import type { PageRect } from "./tiff-text-card-preview";
+
+// Choose a pyramid level with at most 512 pixels on the long side (before
+// tile rounding). Tile positions stay fractional for non-aligned windows.
+export function previewTiles(info: ImageInfo, rect: PageRect) {
+  if (
+    rect.x < 0 ||
+    rect.y < 0 ||
+    rect.x + rect.width > info.width ||
+    rect.y + rect.height > info.height
+  )
+    throw new RangeError("Window outside page");
+  const down = Math.max(
+    0,
+    Math.ceil(Math.log2(Math.max(rect.width, rect.height) / 512)),
+  );
+  const z = Math.max(info.min_level, info.max_level - down);
+  const scale = 2 ** (info.max_level - z);
+  const span = info.tile_size * scale;
+  const tiles = [];
+  for (
+    let y = Math.floor(rect.y / span);
+    y * span < rect.y + rect.height;
+    y++
+  ) {
+    for (
+      let x = Math.floor(rect.x / span);
+      x * span < rect.x + rect.width;
+      x++
+    ) {
+      tiles.push({
+        z,
+        x,
+        y,
+        left: (x * span - rect.x) / scale,
+        top: (y * span - rect.y) / scale,
+      });
+    }
+  }
+  return { tiles, scale };
+}
+
+type Source = { path: string; page: number; info: ImageInfo; rect: PageRect };
+
+export function TiffWindowPreview({
+  source,
+  alt,
+  children,
+}: {
+  source: Source;
+  alt: string;
+  children?: (picture: PageRect) => ReactNode;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [picture, setPicture] = useState<PageRect>();
+  const [failed, setFailed] = useState(false);
+  const {
+    path,
+    page,
+    info,
+    rect: { x, y, width, height },
+  } = source;
+  useEffect(() => {
+    const target = canvas.current;
+    if (!target) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = async (src: string) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return image;
+    };
+    async function paint(target: HTMLCanvasElement) {
+      const ctx = target.getContext("2d");
+      if (!ctx) return;
+      const rect = { x, y, width, height };
+      const { tile_format: extension } = info;
+      const plan = previewTiles(info, rect);
+      const images = await Promise.all(
+        plan.tiles.map(async ({ z, x, y, left, top }) => ({
+          image: await load(imageTileUrl(path, page, { z, x, y, extension })),
+          left,
+          top,
+        })),
+      );
+      if (signal.aborted) return;
+      target.width = Math.ceil(rect.width / plan.scale);
+      target.height = Math.ceil(rect.height / plan.scale);
+      for (const { image, left, top } of images) {
+        ctx.drawImage(image, left, top);
+      }
+      setPicture(rect);
+    }
+    void paint(target).catch(() => {
+      if (!signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [path, page, info, x, y, width, height]);
+  if (failed) return <span>Preview unavailable</span>;
+  return (
+    <>
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={alt}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          pointerEvents: "none",
+        }}
+      />
+      {picture && children?.(picture)}
+    </>
+  );
+}

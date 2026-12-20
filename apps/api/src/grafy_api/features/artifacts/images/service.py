@@ -1,6 +1,6 @@
 """Workspace-scoped TIFF image operations composed from focused helpers."""
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -287,6 +287,8 @@ class ArtifactImageService:
         edge: int,
         page: int,
         if_none_match: str | None,
+        cache_card: Callable[[str, Callable[[], Awaitable[bytes]]], Awaitable[bytes]]
+        | None = None,
     ) -> ImageRead:
         target = await self._targets.resolve(
             workspace_id,
@@ -294,8 +296,9 @@ class ArtifactImageService:
             page=page,
             unsupported_detail="Image tiles require a TIFF artifact",
         )
+        fit_mask = bool(target.page_masks) and cache_card is not None
         etag = target.source.get_etag(
-            operation="thumbnail",
+            operation="masked-card-webp-v1" if fit_mask else "thumbnail",
             edge=edge,
             tiler_renderer_version=self._config.tiler_renderer_version,
             digest_override=self._targets.digest(
@@ -305,6 +308,17 @@ class ArtifactImageService:
 
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
+
+        if fit_mask and cache_card is not None:
+
+            async def render_card() -> bytes:
+                entry = await self._load_pixel_mask(workspace_id, target)
+                return await self._renderer.masked_card(
+                    target, edge=edge, mask_entry=entry, etag=etag
+                )
+
+            body = await cache_card(f"{workspace_id}:{etag}", render_card)
+            return ImageRead(body, "image/webp", etag)
 
         mask_entry = (
             await self._load_pixel_mask(workspace_id, target)

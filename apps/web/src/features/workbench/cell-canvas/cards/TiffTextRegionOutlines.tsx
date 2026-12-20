@@ -9,7 +9,7 @@ import {
   fitCanvasBitmap,
   regionOutlinePaths,
 } from "../../artifacts/tiff-region-overview";
-import { coverTransform, type PageRect } from "./tiff-text-card-preview";
+import { containTransform, type PageRect } from "./tiff-text-card-preview";
 
 const s = stylex.create({
   canvas: {
@@ -23,7 +23,7 @@ const s = stylex.create({
 
 /**
  * A settled card's region outlines, painted once onto one canvas over its
- * scan picture. The picture fills the plate like `object-fit: cover`, so the
+ * scan picture. The picture fits the plate like `object-fit: contain`, so the
  * outlines are laid with the same transform. Canvas zoom scales the bitmap
  * with the card; only a new result or a resized plate draws again.
  */
@@ -49,7 +49,7 @@ export function TiffTextRegionOutlines({
       const box = { width: canvas.clientWidth, height: canvas.clientHeight };
       const density = fitCanvasBitmap(canvas, box.width, box.height);
       if (density === null) return;
-      const fit = coverTransform({ x, y, width, height }, box);
+      const fit = containTransform({ x, y, width, height }, box);
       const scale = fit.scale * density;
       ctx.resetTransform();
       ctx.clearRect(0, 0, canvas.width, canvas.height);

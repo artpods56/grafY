@@ -18,10 +18,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
   removing or renaming the field needs an explicit document migration.
 
 - A card mounts its live viewer (OpenSeadragon, MapLibre, the regions viewer)
-  only in the `live` preview mode from `cardPreviewMode`
-  (`cell-canvas/cell-card-geometry.ts`): sole selection, inline edit, the
-  Stage, or a Selection Link that needs it. Every other card near the viewport
-  is `settled`: a static picture with no `data-cell-interactive-viewport`, so
+  when explicitly activated on a selected card or spread item, during inline
+  edit, in the Stage, or for a Selection Link that needs it. Selection alone
+  keeps the static picture and exposes the interaction toggle. Every other card
+  near the viewport is `settled`: a static picture with no `data-cell-interactive-viewport`, so
   the wheel always zooms the canvas. A settled map shows a frame from
   `artifacts/geo-map/map-snapshot-store.ts`, drawn one at a time on a hidden
   map. Never mount MapLibre per visible card: a browser keeps about 16 WebGL

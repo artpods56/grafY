@@ -339,7 +339,6 @@ describe("cardPreviewMode", () => {
   it("goes live only for its closed list of reasons, wherever the card is", () => {
     for (const engagement of [
       { ...idle, focused: true },
-      { ...idle, soleSelected: true },
       { ...idle, editing: true },
       { ...idle, linked: true },
     ]) {
@@ -373,7 +372,7 @@ describe("cardPreviewMode", () => {
             { x: 0, y: 0, zoom },
             viewSize,
           ),
-        ).toBe("live");
+        ).toBe("selected");
       }
     }
   });
@@ -400,6 +399,6 @@ describe("cardPreviewMode", () => {
         { x: 0, y: 0, zoom: 1 },
         { width: 0, height: 0 },
       ),
-    ).toBe("live");
+    ).toBe("selected");
   });
 });

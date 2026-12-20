@@ -8,6 +8,7 @@ import {
   CopyPlus,
   Download,
   FileText,
+  Hand,
   Layers,
   Link,
   Link2,
@@ -79,9 +80,11 @@ import {
   useTiffTextOverlay,
 } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import {
+  type PageRect,
   tiffTextCardImageUrl,
   tiffTextCardPictureRect,
 } from "./tiff-text-card-preview";
+import { TiffWindowPreview } from "./TiffWindowPreview";
 import { TiffTextRegionOutlines } from "./TiffTextRegionOutlines";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
@@ -356,6 +359,15 @@ const s = stylex.create({
     position: "absolute",
     inset: 0,
     overflow: "hidden",
+  },
+  viewerToggle: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    zIndex: 5,
+    borderRadius: 6,
+    backgroundColor: tokens.colorSurfaceRaised,
+    boxShadow: IMAGE_HAIRLINE,
   },
   // Non-interactive faces (spread side stacks, transition clones) never capture pointers.
   previewStatic: {
@@ -860,8 +872,7 @@ export interface CellArtifactCardProps
   /**
    * How much of the preview runs (see `CardPreviewMode`): only a `live` card
    * mounts its heavy viewer (an interactive map, a tile-served scan); a
-   * settled or offscreen one draws its static picture. Defaults to live; a
-   * spread face always renders live.
+   * settled or offscreen one draws its static picture. Selected cards can activate their viewer explicitly.
    */
   previewMode?: CardPreviewMode;
 }
@@ -1707,9 +1718,9 @@ function FileTile({
 }
 
 /**
- * The settled `tiff-text` plate: a cropped PNG of the window the regions were
+ * The settled `tiff-text` plate: a crop of the window the regions were
  * detected in — on the preprocessed raster when the result carries one — or
- * the scan's thumbnail for a whole-page detection, with the region outlines
+ * the scan's thumbnail without a window, with the region outlines
  * painted over it. The result is the only place a standalone card learns its
  * `raster`, so it is read here, through the key the live viewer reads, falling
  * back to the wired scan while it loads. An offscreen card reads nothing new.
@@ -1743,25 +1754,21 @@ function StaticTiffTextPreview({
     linked?.artifactId ??
     null;
   const window = overlay?.bounds ?? linked?.selection.window ?? null;
-  // A thumbnail shows the whole page: its outlines need the page's size.
-  const pageSizeKey =
-    workspaceId &&
-    scanId &&
-    overlay &&
-    !offscreen &&
-    tiffTextCardPictureRect(window, null) === null
+  const imageUrl =
+    workspaceId && scanId
+      ? tiffTextCardImageUrl({ workspaceId, scanId, window })
+      : null;
+  const { data: info, error: infoError } = useSWR(
+    workspaceId && scanId && window && !imageUrl && !offscreen
       ? ([
           "tiff-text-page-size",
           imagePath(workspaceId, scanId),
-          window?.page ?? 0,
+          window.page,
         ] as const)
-      : null;
-  const { data: pageSize } = useSWR(
-    pageSizeKey,
+      : null,
     ([, path, page]) => getImageInfo(path, page),
-    { keepPreviousData: true },
   );
-  const picture = tiffTextCardPictureRect(window, pageSize ?? null);
+  const picture = tiffTextCardPictureRect(window);
   // With no result to wait for and no run under way, the held regions are
   // out of date: the scan stays, its old outlines go.
   const outlines = url !== null || working ? overlay : undefined;
@@ -1774,25 +1781,46 @@ function StaticTiffTextPreview({
       </>
     );
   }
+  const drawOutlines = (picture: PageRect) =>
+    outlines && outlines.polygons.length > 0 ? (
+      <TiffTextRegionOutlines
+        polygons={outlines.polygons}
+        picture={picture}
+        recognized={
+          !!tiffText?.recognized &&
+          !(tiffText.url === null && tiffText.inputRegionsUrl)
+        }
+      />
+    ) : null;
+  if (window && picture && !imageUrl) {
+    if (offscreen) return null;
+    if (infoError) return <span>Preview unavailable</span>;
+    const path = imagePath(workspaceId, scanId);
+    if (!info) return shine;
+    return (
+      <>
+        <TiffWindowPreview
+          key={JSON.stringify([path, window])}
+          source={{ path, page: window.page, info, rect: picture }}
+          alt={alt}
+        >
+          {drawOutlines}
+        </TiffWindowPreview>
+        {shine}
+      </>
+    );
+  }
   return (
     <>
       <ImageCardPreview
-        imageUrl={tiffTextCardImageUrl({ workspaceId, scanId, window })}
+        imageUrl={imageUrl}
+        contain
         alt={alt}
         dimensionsLabel={surface.dimensionsLabel}
         showDimensions={(surface.itemCount ?? 1) <= 1}
         onImageLoad={onImageLoad}
       />
-      {outlines && picture && outlines.polygons.length > 0 ? (
-        <TiffTextRegionOutlines
-          polygons={outlines.polygons}
-          picture={picture}
-          recognized={
-            !!tiffText?.recognized &&
-            !(tiffText.url === null && tiffText.inputRegionsUrl)
-          }
-        />
-      ) : null}
+      {picture && drawOutlines(picture)}
       {shine}
     </>
   );
@@ -2267,6 +2295,16 @@ export function ArtifactPlatePreview({
   ) => void;
   textEditHeader?: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
+  const canActivate =
+    interactive &&
+    selected &&
+    previewMode === "selected" &&
+    (surface.previewKind === "map" ||
+      surface.previewKind === "tiff" ||
+      surface.previewKind === "tiff-text");
+  const [activated, setActivated] = React.useState(false);
+  if (!canActivate && activated) setActivated(false);
+  const mode = canActivate && activated ? "live" : previewMode;
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
@@ -2331,7 +2369,7 @@ export function ArtifactPlatePreview({
           resetKeys={[
             surface.artifact?.artifact_id,
             surface.previewKind,
-            previewMode === "live",
+            mode === "live",
             interactive,
           ]}
           fallback={({ error, reset }) => (
@@ -2352,7 +2390,7 @@ export function ArtifactPlatePreview({
             focused={interactive && focused}
             punched={punched}
             interactive={interactive}
-            previewMode={previewMode}
+            previewMode={mode}
             interaction={interaction}
             onImageLoad={onImageLoad}
             inlineEditingCardId={inlineEditingCardId}
@@ -2364,6 +2402,24 @@ export function ArtifactPlatePreview({
             textEditHeader={textEditHeader}
           />
         </ErrorBoundary>
+        {canActivate ? (
+          <span {...stylex.props(s.viewerToggle)}>
+            <IconButton
+              size="xs"
+              label="Pan and zoom"
+              title={activated ? "Return to moving the card" : "Pan and zoom"}
+              pressed={activated}
+              onPointerDown={stopCardDrag}
+              onKeyDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setActivated(!activated);
+              }}
+            >
+              <Hand size={14} />
+            </IconButton>
+          </span>
+        ) : null}
       </div>
       {shining && !reveal ? <PlateShine ref={shineRef} /> : null}
       {reveal ? (
@@ -2474,6 +2530,10 @@ function ArtifactPreview({
               workspaceId={workspaceId}
               artifactId={artifact.artifact_id}
               name={alt}
+              fitContent={
+                artifact.artifact_type === "image.virtual_raster" &&
+                !surface.tiffWindow
+              }
               selection={surface.tiffWindow?.selection}
               onRequestOpenInStage={onRequestOpenInStage}
               onSize={(width, height) =>
@@ -2489,8 +2549,11 @@ function ArtifactPreview({
           </div>
         );
       }
+      const virtual = artifact?.artifact_type === "image.virtual_raster";
+      if (virtual && previewMode === "offscreen") return null;
       return (
         <ImageCardPreview
+          contain={virtual}
           imageUrl={surface.imageUrl}
           alt={alt}
           dimensionsLabel={surface.dimensionsLabel}
@@ -2610,7 +2673,7 @@ function ArtifactPreview({
           />
         );
       }
-      // Settled: a cropped PNG of the window the regions were read against,
+      // Settled: a crop of the window the regions were read against,
       // outlines drawn over it, without mounting the tile-served viewer.
       return (
         <StaticTiffTextPreview

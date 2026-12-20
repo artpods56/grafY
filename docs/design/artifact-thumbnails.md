@@ -4,7 +4,7 @@ Anything that shows a picture smaller than the stored file asks for a
 thumbnail: a card plate, the fanned backs of a sequence, a spread slot, a
 Library row and the Library preview tile. The route is
 `GET /v1/workspaces/{ws}/artifacts/{id}/thumbnail?edge=128|256|512|1024&page=N`
-and it answers a WebP whose longest side is at most `edge`.
+and the longest side of the result is at most `edge`.
 
 ## What renders what
 
@@ -16,7 +16,11 @@ One route, three renderers, chosen by the stored content type:
 - A PDF page is rasterized by the same pdfium call as the PDF previews, at the
   scale that fits `edge`, then encoded.
 - A TIFF is handed to the tiler, which already reads it window by window. The
-  old `/image/thumbnail` route stays for the TIFF viewer.
+  viewer uses `/image/thumbnail` for the whole page, including its transparent
+  margins. For a masked virtual raster, `/thumbnail` fits the kept geometry.
+  The API reads intersecting pyramid tiles, applies the normal display transforms
+  and mask, then encodes one WebP. Window cards keep their full window extent
+  so adjacent windows share the same scale.
 
 Anything else is 415. A raster image has only page 0.
 
@@ -34,6 +38,9 @@ Anything else is 415. A raster image has only page 0.
   is looked up in the caller's own workspace first, so only someone who may read
   those bytes can hit the entry. It assumes one API process
   (`require_single_api_owner`); a second process would only have a cold cache.
+- Masked cards share the same cache budget. Their keys include the Workspace,
+  derived raster digest, page, edge and renderer versions. The whole-page
+  thumbnail has a separate ETag so it cannot substitute for a cropped card.
 - Concurrent requests for one picture share one render, and the render finishes
   even if the request that started it disconnects. At most two sources decode at
   once.

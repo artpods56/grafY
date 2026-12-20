@@ -1058,6 +1058,7 @@ export function CellArtifactSequenceSpread({
       card={card}
       surface={itemSurfaceFor(surface, item, { transient })}
       selected={active}
+      previewMode={active && interactive ? "selected" : "settled"}
       interactive={interactive}
     />
   );

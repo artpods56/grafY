@@ -39,25 +39,11 @@ export type PageRect = {
   readonly height: number;
 };
 
-/** Whether the card shows this window as a crop of exactly that window. */
-function servedAsCrop(window: TiffTextCardWindow): boolean {
-  return (
-    window.width > 0 &&
-    window.height > 0 &&
-    window.width * window.height <= SOURCE_REGION_MAX_PIXELS
-  );
-}
-
-/**
- * The page rectangle the card's picture shows, for drawing regions over it:
- * the window itself when it is served as a crop, the whole page when the card
- * shows the thumbnail and the page's size is known, otherwise null.
- */
+/** Both single PNGs and tiled previews start in page coordinates. */
 export function tiffTextCardPictureRect(
   window: TiffTextCardWindow | null | undefined,
-  pageSize: { readonly width: number; readonly height: number } | null,
 ): PageRect | null {
-  if (window && servedAsCrop(window)) {
+  if (window && window.width > 0 && window.height > 0) {
     return {
       x: window.col,
       y: window.row,
@@ -65,20 +51,18 @@ export function tiffTextCardPictureRect(
       height: window.height,
     };
   }
-  if (!pageSize || pageSize.width <= 0 || pageSize.height <= 0) return null;
-  return { x: 0, y: 0, width: pageSize.width, height: pageSize.height };
+  return null;
 }
 
 /**
  * The transform that lays a page rectangle over a box the way
- * `object-fit: cover` lays its picture: scaled to fill, centred, overflow
- * cut. `box = page * scale + offset`.
+ * `object-fit: contain` lays its picture: scaled to fit and centred. `box = page * scale + offset`.
  */
-export function coverTransform(
+export function containTransform(
   rect: PageRect,
   box: { readonly width: number; readonly height: number },
 ): { scale: number; x: number; y: number } {
-  const scale = Math.max(box.width / rect.width, box.height / rect.height);
+  const scale = Math.min(box.width / rect.width, box.height / rect.height);
   return {
     scale,
     x: (box.width - rect.width * scale) / 2 - rect.x * scale,
@@ -86,21 +70,15 @@ export function coverTransform(
   };
 }
 
-/**
- * The static card's picture for a TIFF-text artifact. A small window
- * (`width * height <= 1_000_000`) is served as a single cropped PNG of the
- * scan the detection ran on — `raster` when the payload has one, else
- * `source` — so a 780×682 detection card no longer shows the entire
- * 158k×168k sheet. Larger windows and missing windows fall back to the
- * scan's thumbnail.
- */
+/** A null URL means the window needs pyramid tiles instead of a single PNG. */
 export function tiffTextCardImageUrl(args: {
   workspaceId: string;
   scanId: string;
   window?: TiffTextCardWindow | null;
-}): string {
+}): string | null {
   const { workspaceId, scanId, window } = args;
-  if (window && servedAsCrop(window)) {
+  if (window && window.width > 0 && window.height > 0) {
+    if (window.width * window.height > SOURCE_REGION_MAX_PIXELS) return null;
     return sourceRegionUrl(workspaceId, scanId, {
       x: window.col,
       y: window.row,

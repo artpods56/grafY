@@ -70,8 +70,8 @@ The direct image card hosts OpenSeadragon in pixel space. The existing MapLibre
 renderer is geographic and is unsuitable for scans. CellCanvas zoom transforms
 the workbench. OpenSeadragon controls image pixels and supplies image-pyramid
 selection, mouse and touch gestures, edge-tile handling, and bounded tile caching.
-A settled card shows a thumbnail. A live card (selected alone, edited, open in
-the Stage or held by a Selection Link) opens the selected page's pyramid.
+Selecting a card keeps its thumbnail draggable. Pan and zoom, inline editing,
+the Stage or a Selection Link can activate the viewer and open the page pyramid.
 Page switches destroy the old viewer and its pending work. Controls use the
 shared UI kit. Header/ports remain canvas drag and wiring surfaces; image gestures
 stay inside the image. Legacy saved artifact viewers share this card body.
