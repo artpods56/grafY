@@ -143,10 +143,22 @@ issues a scoped PAT after the `dev` user signs in once. See
   Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
   `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.
   For blocking tests use `builtin_sdk` or `sdk(browser)` and call `api.<domain>`.
-  Build requests with `grafy_client.wire` and assert on `result.data` attributes.
-  Use `.raw` for invalid payloads and expected HTTP errors, with `error_body`
-  from `grafy_client.errors` for the common envelope. Keep WebSockets on the
-  browser and check `result.response` for exact wire shape.
+  Build requests with `grafy_client.wire`. Keep WebSockets on the browser.
+- **Default to typed assertions for application behavior.** Read `result.data`
+  attributes directly. Compare IDs as UUIDs (`folder.parent_id == parent.id`)
+  and timestamps as datetimes (`folder.created_at.utcoffset() == timedelta(0)`).
+  Check `result.status_code` for HTTP status.
+- **Check the HTTP contract on the same response.** Use `result.response.json()`
+  for exact keys, missing fields versus explicit nulls or empty lists, and
+  literal formats such as `result.response.json()["created_at"].endswith("Z")`.
+  Check `secret not in result.text` for leaks anywhere in the response body.
+  Never reconstruct the server's JSON with `result.data.model_dump()` or
+  `model_dump_json()`. SDK validation can discard extra fields, fill defaults
+  and normalize timestamps. Test application-specific serialization policies
+  such as PAT redaction separately on the owning model.
+- Use `.raw` for invalid payloads and expected HTTP errors, with `error_body`
+  from `grafy_client.errors` for the common envelope. A successful typed call
+  already exposes the original HTTP response.
 - After regenerating the web contract run `uv run python -m scripts.generate_sdk`
   from the root and commit the regenerated Python files. Verify with
   `uv run python -m scripts.generate_sdk --check`. Keep server and testkit
