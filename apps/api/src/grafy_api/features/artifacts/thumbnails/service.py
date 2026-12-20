@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import json
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from io import BytesIO
@@ -199,7 +200,16 @@ class ArtifactThumbnailService:
                 raise ImageProxyError(404, "Artifact not found")
 
         media_type = artifact.content_type.partition(";")[0].strip().lower()
-        if media_type == "image/tiff" or is_virtual_raster_artifact(artifact):
+        if is_virtual_raster_artifact(artifact):
+            return await self._images.thumbnail(
+                workspace_id,
+                artifact,
+                edge=edge,
+                page=page,
+                if_none_match=if_none_match,
+                cache_card=self._rendered,
+            )
+        if media_type == "image/tiff":
             return await self._images.thumbnail(
                 workspace_id,
                 artifact,
@@ -222,21 +232,22 @@ class ArtifactThumbnailService:
         etag = source.get_etag(edge=edge, page=page)
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
-        body = await self._rendered(etag, artifact, render)
+        body = await self._rendered(
+            etag, partial(self._render_stored, artifact, render)
+        )
         return ImageRead(body, THUMBNAIL_MEDIA_TYPE, etag)
 
     async def _rendered(
         self,
         key: str,
-        artifact: ArtifactObject,
-        render: partial[bytes],
+        render: Callable[[], Awaitable[bytes]],
     ) -> bytes:
         cached = self._cache.get(key)
         if cached is not None:
             return cached
         task = self._in_flight.get(key)
         if task is None:
-            task = asyncio.create_task(self._render_and_cache(key, artifact, render))
+            task = asyncio.create_task(self._render_and_cache(key, render))
             self._in_flight[key] = task
             task.add_done_callback(partial(self._forget, key))
         # The render outlives a request that disconnects, so the next one
@@ -253,21 +264,25 @@ class ArtifactThumbnailService:
     async def _render_and_cache(
         self,
         key: str,
-        artifact: ArtifactObject,
-        render: partial[bytes],
+        render: Callable[[], Awaitable[bytes]],
     ) -> bytes:
         async with self._renders:
-            stream = await self._storage.load(
-                bucket=artifact.bucket or "",
-                path=artifact.object_key or "",
-            )
-            try:
-                content = await asyncio.to_thread(stream.read)
-            finally:
-                await asyncio.to_thread(stream.close)
-            body = await asyncio.to_thread(render, content)
+            body = await render()
         self._cache.put(key, body)
         return body
+
+    async def _render_stored(
+        self, artifact: ArtifactObject, render: partial[bytes]
+    ) -> bytes:
+        stream = await self._storage.load(
+            bucket=artifact.bucket or "",
+            path=artifact.object_key or "",
+        )
+        try:
+            content = await asyncio.to_thread(stream.read)
+        finally:
+            await asyncio.to_thread(stream.close)
+        return await asyncio.to_thread(render, content)
 
 
 def raster_source(artifact: ArtifactObject) -> ThumbnailSource:

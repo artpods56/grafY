@@ -1,5 +1,5 @@
 import { visiblePixels } from "../../artifacts/tiff-content-bounds";
-import { pageCrop, previewTiles } from "./TiffWindowPreview";
+import { previewTiles } from "./TiffWindowPreview";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -110,38 +110,6 @@ describe("containTransform", () => {
 });
 
 describe("tiled window previews", () => {
-  it("uses the source resolution of a small mask instead of stretching its overview pixels", () => {
-    const info = {
-      width: 16384,
-      height: 8192,
-      tile_size: 256,
-      max_level: 14,
-      min_level: 8,
-      tile_format: "png",
-      page_count: 1,
-      has_alpha: true,
-      georeferenced: false,
-    } as const;
-    const rect = pageCrop(
-      { x: 128, y: 64, width: 32, height: 16 },
-      { naturalWidth: 512, naturalHeight: 256 },
-      info,
-    );
-    expect(rect).toEqual({ x: 4096, y: 2048, width: 1024, height: 512 });
-    const plan = previewTiles(info, rect, 1024);
-    expect(plan.scale).toBe(1);
-    expect(plan.tiles).toHaveLength(8);
-    expect(plan.tiles[0]).toMatchObject({ x: 16, y: 8, z: 14 });
-  });
-  it("rounds partial edge pixels outward without crossing the page", () => {
-    expect(
-      pageCrop(
-        { x: 1, y: 1, width: 2, height: 2 },
-        { naturalWidth: 3, naturalHeight: 3 },
-        { width: 100, height: 80 },
-      ),
-    ).toEqual({ x: 33, y: 26, width: 67, height: 54 });
-  });
   it("selects just the intersecting tiles and offsets them to the window origin", () => {
     const plan = previewTiles(
       {

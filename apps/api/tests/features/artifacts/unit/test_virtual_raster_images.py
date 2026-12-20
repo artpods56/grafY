@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
 from hashlib import sha256
@@ -1441,6 +1442,63 @@ async def test_masked_display_tiles_preserve_interior_and_boundary_pixels() -> N
     assert "A" not in opened_interior.getbands() or set(_alphas(opened_interior)) == {
         255
     }
+
+
+async def test_masked_card_shares_one_render_and_preserves_full_viewer_thumbnail() -> (
+    None
+):
+    image = Image.new("RGB", (1024, 1024), "red")
+    image.paste("blue", (512, 0, 1024, 1024))
+    harness = await _make_masked(image, pixel_bounds=(448, 320, 576, 384), max_level=10)
+
+    async def card(edge: int = 1024, etag: str | None = None):
+        return await harness.thumbnails.thumbnail(
+            WS, harness.virtual.id, edge=edge, page=0, if_none_match=etag
+        )
+
+    first, second = await asyncio.gather(card(), card())
+    assert first == second == await card()
+    assert first.content_type == "image/webp"
+    opened = _open(first.body)
+    assert opened.size == (128, 64)
+    assert _rgba(opened, 10, 20)[0] > 240
+    assert _rgba(opened, 110, 20)[2] > 240
+    assert (await card(etag=first.etag)).not_modified
+    assert harness.tiler.tiles == [(10, 1, 1), (10, 2, 1)]
+    assert not harness.tiler.thumbnails
+    assert (await card(edge=256)).etag != first.etag
+    full = await harness.images.thumbnail(
+        WS, harness.virtual.id, edge=1024, page=0, if_none_match=first.etag
+    )
+    assert full.etag != first.etag
+    assert _open(full.body).size == image.size
+    with pytest.raises(ImageProxyError) as denied:
+        await harness.thumbnails.thumbnail(
+            UUID(int=999),
+            harness.virtual.id,
+            edge=1024,
+            page=0,
+            if_none_match=first.etag,
+        )
+    assert denied.value.status == 404
+
+
+async def test_masked_card_uses_a_bounded_level_and_applies_transforms() -> None:
+    harness = await _make_masked(
+        Image.new("RGB", (1024, 1024), "red"),
+        pixel_bounds=(0, 0, 1024, 512),
+        max_level=10,
+        steps=[_grayscale()],
+    )
+    read = await harness.thumbnails.thumbnail(
+        WS, harness.virtual.id, edge=128, page=0, if_none_match=None
+    )
+    opened = _open(read.body)
+    assert opened.size == (128, 64)
+    assert harness.tiler.tiles == [(7, 0, 0)]
+    red, green, blue, alpha = _rgba(opened, 60, 30)
+    assert max(red, green, blue) - min(red, green, blue) <= 2
+    assert alpha == 255
 
 
 async def test_masked_thumbnail_returns_rgba_with_transparent_outside() -> None:

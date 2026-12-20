@@ -1966,6 +1966,16 @@ describe("artifact card pictures", () => {
         mode: "artifact",
       },
       {
+        id: "virtual",
+        position: { x: 1200, y: 300 },
+        artifact_ref: {
+          artifact_id: "masked",
+          artifact_type: "image.virtual_raster",
+          schema_version: 1,
+        },
+        mode: "artifact",
+      },
+      {
         id: "pages",
         position: { x: 900, y: 300 },
         artifact_ref: {
@@ -2060,6 +2070,13 @@ describe("artifact card pictures", () => {
     const pngCard = fitted.cards.find((card) => card.id === "png");
     expect(pngCard?.widthCells).toBe(10);
     expect(pngCard?.heightCells).toBe(14);
+  });
+
+  it("requests one server-rendered artifact thumbnail for a virtual raster", () => {
+    expect(build("ws").surfaceById.virtual).toMatchObject({
+      previewKind: "tiff",
+      imageUrl: plate("masked"),
+    });
   });
 
   it("shows a TIFF through its first-page thumbnail", () => {

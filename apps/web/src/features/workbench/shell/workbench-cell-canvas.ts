@@ -431,6 +431,9 @@ function thumbnailUrlFor(
   registry: NodeRegistry,
   edge: ThumbnailEdge,
 ): string | null {
+  if (ref.artifact_type === "image.virtual_raster") {
+    return artifactThumbnailUrl(workspaceId, ref.artifact_id, edge);
+  }
   if (isTiffRef(ref, registry)) {
     return tiffThumbnailUrl(workspaceId, ref.artifact_id);
   }
