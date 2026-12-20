@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  CANVAS_LAB_CONNECTIONS,
+  CANVAS_LAB_SECTIONS,
   DEFAULT_CANVAS_LAB,
+  canvasLabChange,
   encodeCanvasLab,
   readCanvasLab,
 } from "./canvas-lab";
@@ -48,8 +51,43 @@ describe("Canvas lab URLs", () => {
     ).toEqual(DEFAULT_CANVAS_LAB);
   });
 
-  it("defaults pipe routing underCards to free", () => {
+  it("ships Glass with free routing and keeps Fibre links working", () => {
+    expect(DEFAULT_CANVAS_LAB.pipe).toBe("glass");
     expect(DEFAULT_CANVAS_LAB.underCards).toBe("free");
+    expect(readCanvasLab("1:pipe:fibre").pipe).toBe("fibre");
+  });
+
+  it.each(["lines", "curves"])(
+    "selects Avoid with %s and accepts manual overrides",
+    (pipe) => {
+      const [style, routing] = CANVAS_LAB_CONNECTIONS;
+      expect(style?.key).toBe("pipe");
+      expect(routing?.key).toBe("under");
+      const selected = {
+        ...DEFAULT_CANVAS_LAB,
+        ...canvasLabChange(style!, pipe),
+      };
+      const url = `1:pipe:${pipe},under:avoid`;
+      expect(encodeCanvasLab(selected)).toBe(url);
+      expect(readCanvasLab(url)).toEqual(selected);
+      for (const value of ["free", "gaps"]) {
+        const manual = { ...selected, ...canvasLabChange(routing!, value) };
+        expect(manual.underCards).toBe(value);
+        expect(readCanvasLab(encodeCanvasLab(manual))).toEqual(manual);
+      }
+      expect(readCanvasLab("1")).toEqual(DEFAULT_CANVAS_LAB);
+    },
+  );
+
+  it("offers a single control for each setting in the lab", () => {
+    const controls = [
+      ...CANVAS_LAB_CONNECTIONS,
+      ...CANVAS_LAB_SECTIONS.flatMap((section) => section.controls),
+    ];
+    expect(controls).toHaveLength(Object.keys(DEFAULT_CANVAS_LAB).length);
+    expect(new Set(controls.map((control) => control.key)).size).toBe(
+      controls.length,
+    );
   });
 
   it("uses the saved grid preference until the URL overrides it", () => {

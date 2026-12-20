@@ -2,6 +2,8 @@
 
 import * as stylex from "@stylexjs/stylex";
 import {
+  ChevronsDownUp,
+  ChevronsUpDown,
   Eye,
   EyeOff,
   Focus,
@@ -90,6 +92,7 @@ export function GraphHeading({
   const loose = graph.kind === "loose";
   const active = controls.activeId === graph.id;
   const hidden = controls.hiddenIds.has(graph.id);
+  const collapsed = controls.collapsedIds.has(graph.id);
   const isolated = controls.isolatedId === graph.id;
   const { canAdd, canRemove, moving } = selection.forGraph(graph.id);
   const Icon = named ? Frame : loose ? Shapes : Waypoints;
@@ -132,6 +135,22 @@ export function GraphHeading({
             <MenuItem icon={<Focus size={14} />} onClick={focus}>
               {t("steps.graph.focus")}
             </MenuItem>
+            {named ? (
+              <MenuItem
+                icon={
+                  collapsed ? (
+                    <ChevronsUpDown size={14} />
+                  ) : (
+                    <ChevronsDownUp size={14} />
+                  )
+                }
+                onClick={() => controls.onToggleCollapsed(graph)}
+              >
+                {collapsed
+                  ? t("steps.graph.expand")
+                  : t("steps.graph.collapse")}
+              </MenuItem>
+            ) : null}
             {canStart ? (
               <MenuItem
                 icon={<Play size={14} />}

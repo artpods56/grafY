@@ -14,6 +14,7 @@ import type { ProjectViewMode, ProjectViewTarget } from "./project-views";
 
 export const GRAPH_PARAM = "graph";
 export const CAMERA_PARAM = "at";
+const NAMED_GRAPH_PARAM = "namedGraph";
 
 export interface SharedCamera {
   readonly x: number;
@@ -24,10 +25,13 @@ export interface SharedCamera {
 export interface SharedView {
   readonly graphId: string | null;
   readonly camera: SharedCamera | null;
+  readonly namedGraphId?: string;
 }
 
 export function parseSharedView(search: URLSearchParams): SharedView {
   const graphId = search.get(GRAPH_PARAM)?.trim() || null;
+  const namedGraphId = search.get(NAMED_GRAPH_PARAM)?.trim();
+  if (graphId && namedGraphId) return { graphId, namedGraphId, camera: null };
   return { graphId, camera: parseCamera(search.get(CAMERA_PARAM)) };
 }
 
@@ -67,6 +71,20 @@ export function savedProjectViewHref(
   return url.href;
 }
 
+/** A named boundary lives inside a definition. A copied link always needs both. */
+export function namedGraphHref(
+  current: string,
+  graphId: string,
+  frameId: string,
+): string {
+  const url = new URL(current);
+  url.hash = "";
+  url.search = "";
+  url.searchParams.set(GRAPH_PARAM, graphId);
+  url.searchParams.set(NAMED_GRAPH_PARAM, frameId);
+  return url.href;
+}
+
 /** The address of this view, keeping any other query the page carries. */
 export function sharedViewHref(
   current: string,
@@ -77,6 +95,7 @@ export function sharedViewHref(
   url.hash = "";
   url.searchParams.set(GRAPH_PARAM, graphId);
   url.searchParams.delete(CAMERA_PARAM);
+  url.searchParams.delete(NAMED_GRAPH_PARAM);
   // Commas stay readable: URLSearchParams would write them as %2C.
   const query = url.searchParams.toString();
   const at = camera === null ? "" : `&${CAMERA_PARAM}=${formatCamera(camera)}`;

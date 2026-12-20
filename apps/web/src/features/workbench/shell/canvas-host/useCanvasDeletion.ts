@@ -16,6 +16,7 @@ import type {
   AuthoredGraphDocument,
   GraphCommand,
 } from "../../authoring/graph-document";
+import { isLegacyGraphBoundary } from "../../authoring/project-graphs";
 import type { WorkflowNode } from "../../authoring/types";
 import {
   withoutPresentationSelection,
@@ -114,6 +115,13 @@ export function useCanvasDeletion({
 }: UseCanvasDeletionInput): CanvasDeletion {
   const duplicateSelectedNodes = React.useCallback(() => {
     const selectedNodes = nodes.filter((node) => node.selected);
+    if (
+      selectedNodes.some((node) =>
+        isLegacyGraphBoundary(node.data.spec.operator_id),
+      )
+    ) {
+      return;
+    }
     const selectedViewers = artifactViewers.nodes.filter(
       (node) => node.selected,
     );

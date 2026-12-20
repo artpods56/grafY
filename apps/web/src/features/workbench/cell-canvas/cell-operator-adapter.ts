@@ -27,6 +27,7 @@ import {
 } from "../authoring/node-layout";
 import {
   createWorkflowNodeData,
+  isServiceProviderNode,
   type WorkflowNodeData,
 } from "../authoring/types";
 import {
@@ -351,6 +352,7 @@ function nodePorts(
       direction: port.direction,
       rowOffset: firstRow + index * PORT_ROW_PITCH,
       artifactTypeId: portTypeId(node, port),
+      artifactSchemaVersion: portArtifactType(node, port)?.schema_version,
       shape:
         port.direction === "output"
           ? (effectiveOutputShapes?.get(port.name) ?? port.shape)
@@ -415,6 +417,7 @@ function nodePorts(
         direction: "input",
         rowOffset: nextRow,
         artifactTypeId,
+        artifactSchemaVersion: portArtifactType(node, port)?.schema_version,
         shape: port.shape,
         required: port.required,
       });
@@ -948,6 +951,7 @@ export function buildOperatorCardsAndSurfaces(
       collection ?? {
         kind: "operator",
         operatorId: node.operator_id,
+        ...(spec && isServiceProviderNode(spec) ? { isEngine: true } : {}),
         ...(runState?.statusLabel !== undefined
           ? { statusLabel: runState.statusLabel }
           : {}),

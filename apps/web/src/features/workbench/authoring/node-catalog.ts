@@ -24,7 +24,10 @@ import {
   type PortMeta,
 } from "./types";
 import { routesForHandleFeed } from "./connection-feeds";
-import { isProjectGraphCallSpec } from "./project-graphs";
+import {
+  isLegacyGraphBoundary,
+  isProjectGraphCallSpec,
+} from "./project-graphs";
 
 export type CatalogFilterKind =
   | "all"
@@ -403,6 +406,13 @@ export function filterAndSearchCatalogNodes(
     .map(({ spec }) => spec);
 }
 
+/** Recheck stale picker or drag selections against the current authoring rules. */
+export function isCatalogNode(spec: NodeSpec): boolean {
+  return (
+    spec.catalog_visible !== false && !isLegacyGraphBoundary(spec.operator_id)
+  );
+}
+
 /**
  * The catalog listings a picker may place.
  *
@@ -413,7 +423,7 @@ export function catalogNodeSpecs(
   registry: NodeRegistry,
   _activeGraphId?: string | null,
 ): readonly NodeSpec[] {
-  return registry.nodes.filter((spec) => spec.catalog_visible !== false);
+  return registry.nodes.filter(isCatalogNode);
 }
 
 export interface CatalogNodeGroup {
@@ -616,9 +626,7 @@ export function downstreamCandidatesFromOutput(options: {
   const conversions = registry.artifact_conversions;
   const candidates: ContextualCandidate[] = [];
 
-  for (const spec of sortCatalogNodes(
-    nodes.filter((node) => node.catalog_visible !== false),
-  )) {
+  for (const spec of sortCatalogNodes(nodes.filter(isCatalogNode))) {
     const choices: ContextualRouteChoice[] = [];
 
     for (const input of spec.inputs) {
@@ -678,9 +686,7 @@ export function upstreamCandidatesFromInput(options: {
   const conversions = registry.artifact_conversions;
   const candidates: ContextualCandidate[] = [];
 
-  for (const spec of sortCatalogNodes(
-    nodes.filter((node) => node.catalog_visible !== false),
-  )) {
+  for (const spec of sortCatalogNodes(nodes.filter(isCatalogNode))) {
     const choices: ContextualRouteChoice[] = [];
 
     for (const output of spec.outputs) {

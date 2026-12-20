@@ -410,6 +410,8 @@ export interface ServicePortPrompt {
 
 export interface OperatorCardSurfaceData {
   kind: "operator";
+  /** A service provider belongs to a graph but has no independent run target. */
+  isEngine?: boolean;
   statusLabel?: string;
   runDisabled?: boolean;
   /** Why the header run control is unavailable, when the graph itself cannot run. */

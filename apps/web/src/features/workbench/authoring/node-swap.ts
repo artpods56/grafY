@@ -4,6 +4,7 @@ import type { AuthoredGraphOrigin } from "./graph-document";
 import {
   catalogNodeKey,
   downstreamCandidatesFromOutput,
+  isCatalogNode,
   upstreamCandidatesFromInput,
   type ContextualRouteChoice,
 } from "./node-catalog";
@@ -78,7 +79,7 @@ export function swapCandidates({
   const oldInputs = new Map(spec.inputs.map((port) => [port.name, port]));
   const candidates: SwapCandidate[] = [];
   for (const next of nodes) {
-    if (next.catalog_visible === false) continue;
+    if (!isCatalogNode(next)) continue;
     const key = catalogNodeKey(next);
     if (key === catalogNodeKey(spec)) continue;
     const fedInputs = new Set<string>();

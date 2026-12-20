@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import { addNodeCommand } from "../../authoring/graph-document-adapter";
+import { createWorkflowNodeData } from "../../authoring/types";
 import { renderHook } from "../../test/renderHook";
+import { nodeSpecFixture } from "../../test-fixtures";
 import {
   useCanvasDeletion,
   type UseCanvasDeletionInput,
@@ -131,6 +134,30 @@ beforeEach(() => {
     frozenViewers: [],
     removedEmptyPreviewViewerIds: [],
   }));
+});
+
+describe("useCanvasDeletion.duplicateSelectedNodes", () => {
+  it("refuses a stale duplicate command atomically when a legacy boundary is selected", async () => {
+    const nodes = ["text.transform", "graph.output"].map((operator_id) => ({
+      id: operator_id,
+      data: createWorkflowNodeData(nodeSpecFixture({ operator_id })),
+      selected: true,
+      position: { x: 0, y: 0 },
+    }));
+    const input = makeInput({
+      nodes,
+      authoredDocument: {
+        ...emptyDocument(),
+        nodes: nodes.map(
+          ({ id, data, position }) => addNodeCommand(id, data, position).node,
+        ),
+      },
+    });
+    const { result } = await renderHook(useCanvasDeletion, input);
+    result.current.duplicateSelectedNodes();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(input.canvasSelection.selectOnly).not.toHaveBeenCalled();
+  });
 });
 
 describe("useCanvasDeletion.removeWithUndo", () => {

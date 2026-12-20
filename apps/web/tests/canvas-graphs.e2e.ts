@@ -85,9 +85,19 @@ test("a named graph stays on the project canvas and carries only its members", a
   await expect.poll(async () => (await canvas()).nodes.length).toBe(2);
   await expect(button("Focus Gazetteer")).toBeVisible();
   await action("Isolate graph");
-  await expect(integer).toHaveCount(0);
+  await expect(integer).toBeVisible();
+  await expect(browser.locator("[data-graph-muted]")).toHaveAttribute(
+    "inert",
+    "",
+  );
   await expect(text).toBeVisible();
   await action("Exit isolation");
+  await expect(browser.locator("[data-graph-muted]")).toHaveCount(0);
+  await action("Collapse graph");
+  await expect(frame).toHaveAttribute("data-graph-collapsed", "true");
+  await expect(text).toHaveCount(0);
+  await button("Expand Gazetteer").click();
+  await expect(text).toBeVisible();
   await expect(integer).toBeVisible();
   await action("Hide graph");
   await expect(frame).toHaveCount(0);

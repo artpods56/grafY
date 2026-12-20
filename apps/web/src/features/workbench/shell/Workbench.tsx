@@ -417,6 +417,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   // Declared after the refit above so a shared camera lands after it, not under it.
   const {
     copyViewLink,
+    copyNamedGraphLink,
+    namedGraphTarget,
     projectViews,
     viewStatus,
     viewTarget,
@@ -619,8 +621,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     () => new Set(artifactViewers.nodes.map((card) => card.id)),
     [artifactViewers.nodes],
   );
+  const runGraphSteps = React.useCallback(
+    (ids: readonly string[]) => runWorkflow("selected", ids),
+    [runWorkflow],
+  );
   const {
     controls: graphs,
+    namedGraphs,
+    mutedCardIds,
     title: activeName,
     visibleGraph,
     reveal,
@@ -633,11 +641,17 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     selection: canvasSelection,
     selectedIds: selectedNodeIds,
     scene: cellScene?.graph,
+    surfaces: cellScene?.surfaceById,
+    artifactTypes: registry?.artifact_types,
+    copyLink: copyNamedGraphLink,
+    linkTarget: documentLoaded && canvasReady ? namedGraphTarget : null,
+    onMissingGraph: () =>
+      showToast({ title: t("steps.graph.missing"), type: "error" }),
     commit: commitArtifactViewers,
     fit: fitCanvasView,
     canEdit: canEditProject && localAuthoringEnabled,
     canRun: canRunSavedGraph && !running && Boolean(registry),
-    runSteps: (ids) => runWorkflow("selected", ids),
+    runSteps: runGraphSteps,
   });
 
   // The project bar (§4 F1–F3).
@@ -904,10 +918,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const cardProps = canvas.canvasProps;
   const visibleCanvasProps = React.useMemo(
     () =>
-      cardProps && visibleGraph && visibleGraph !== cardProps.graph
-        ? { ...cardProps, graph: visibleGraph }
+      cardProps &&
+      visibleGraph &&
+      (visibleGraph !== cardProps.graph ||
+        namedGraphs.size ||
+        mutedCardIds.size)
+        ? { ...cardProps, graph: visibleGraph, namedGraphs, mutedCardIds }
         : cardProps,
-    [cardProps, visibleGraph],
+    [cardProps, visibleGraph, namedGraphs, mutedCardIds],
   );
   const closeFloating = () => {
     setLibraryOpen(false);
@@ -1091,7 +1109,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     showStep,
     openAddKey,
     pickEngineFor,
-    runSteps: (ids) => runWorkflow("selected", ids),
+    runSteps: runGraphSteps,
     openLarge: (nodeId) => stageActions.openInStage([nodeId]),
     showRuns: () => panel.openView("runs"),
     openCall: (nodeId, calleeGraphId) =>

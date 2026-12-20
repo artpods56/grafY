@@ -123,6 +123,8 @@ export interface CellPort {
   /** Cell rows below the card's top row. */
   rowOffset: number;
   artifactTypeId: string;
+  /** When resolved, keep the exact version for the boundary contract. */
+  artifactSchemaVersion?: number;
   shape: PortShape;
   required?: boolean;
   kind?: "artifact" | "service";
@@ -212,6 +214,12 @@ export interface RoutedCellPipe {
   /** 0 is just under the glass; higher layers lie deeper. */
   depth: number;
 }
+
+/** Centre lines used for selection and positioning the connection controls. */
+export type CellPipePaths = ReadonlyMap<
+  string,
+  { readonly points: readonly WorldPoint[] }
+>;
 
 export interface CellRoutingResult {
   pipes: Map<string, RoutedCellPipe>;

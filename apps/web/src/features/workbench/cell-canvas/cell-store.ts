@@ -10,8 +10,8 @@ import type {
 import {
   cardWorldRect,
   type CellCardModel,
+  type CellPipePaths,
   type CellCoord,
-  type RoutedCellPipe,
   type WorldPoint,
 } from "./cell-model";
 
@@ -384,7 +384,7 @@ function segmentIntersectsRect(
 }
 
 export function pipesInMarqueeRect(
-  routedPipes: ReadonlyMap<string, RoutedCellPipe>,
+  routedPipes: CellPipePaths,
   rect: CellMarqueeRect,
 ): string[] {
   const bounds = normalizeMarqueeRect(rect);

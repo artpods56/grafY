@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  namedGraphHref,
   nextSharedViewStep,
   parseSharedView,
   savedProjectViewHref,
@@ -18,6 +19,25 @@ describe("shared view links", () => {
     const saved = `${PROJECT}?graph=sheet+%26+2&view=view-register%2F1`;
     expect(savedProjectViewHref(url, target, "use")).toBe(`${saved}&mode=use`);
     expect(savedProjectViewHref(url, target, "edit")).toBe(saved);
+  });
+
+  it("shares the saved boundary in its own definition and strips one-shot inspection state", () => {
+    const href = namedGraphHref(
+      `${PROJECT}?at=0,0,1&graph=old&mode=use&view=x&review=n#local`,
+      "main",
+      "frame & 2",
+    );
+    expect(href).toBe(`${PROJECT}?graph=main&namedGraph=frame+%26+2`);
+    expect(parseSharedView(new URL(href).searchParams)).toEqual({
+      graphId: "main",
+      namedGraphId: "frame & 2",
+      camera: null,
+    });
+    expect(sharedViewHref(href, "main", null)).toBe(`${PROJECT}?graph=main`);
+    expect(parseSharedView(new URLSearchParams("namedGraph=invalid"))).toEqual({
+      graphId: null,
+      camera: null,
+    });
   });
 
   it("round-trips a graph and camera through the address", () => {

@@ -124,6 +124,10 @@ export interface CellGlassStageProps {
   restingWells: readonly StageWell[];
   movingPipes: readonly StagePipe[];
   movingWells: readonly StageWell[];
+  /** A nonempty set brings related paths forward without changing hit areas. */
+  highlightedPipeIds?: ReadonlySet<string>;
+  /** The context outside an isolated graph stays visible but cannot be picked. */
+  mutedPipeIds?: ReadonlySet<string>;
   wipedPipeId: string | null;
   /** 1 wipes the frost off the pipe, 0.5 thins it, 0 leaves it. */
   wipedIntensity: number;
@@ -181,8 +185,6 @@ export const RECESSED_INNER_RADIUS = 8.8;
 export const RECESSED_OUTER_RADIUS = 11;
 /** How far a liquid well's meniscus sheen reaches past its outer lip. */
 export const RECESSED_MENISCUS_REACH = 1.4 + 2.4 / 2;
-const RECESSED_WALL_MID_RADIUS =
-  (RECESSED_INNER_RADIUS + RECESSED_OUTER_RADIUS) / 2;
 const RECESSED_WALL_THICKNESS = RECESSED_OUTER_RADIUS - RECESSED_INNER_RADIUS;
 const RECESSED_FEATHER_RADIUS = 14;
 /** An open bore's wall: thinner than a floored well's, inside its lip. */
@@ -308,9 +310,7 @@ type PipeLayers = readonly [
 ];
 
 const s = stylex.create({
-  // A punched port's glow fades in and out; nothing changes size, so the
-  // small ring stays crisp at any zoom.
-  portGlow: {
+  fade: {
     transitionProperty: "opacity",
     transitionDuration: {
       default: "120ms",
@@ -700,7 +700,7 @@ export function RecessedWell({
       {glow !== undefined ? (
         <g
           data-port-glow={glow ? "on" : "off"}
-          {...stylex.props(s.portGlow, !glow && s.portGlowOff)}
+          {...stylex.props(s.fade, !glow && s.portGlowOff)}
         >
           <circle
             cx={centre.x}
@@ -879,36 +879,76 @@ function OpenWell({ well, design }: { well: StageWell; design: PipeDesign }) {
   );
 }
 
-/** One depth layer's pipe bodies; a pan or a drag frame leaves it alone. */
+type PipeTone = "highlighted" | "dimmed" | "muted" | undefined;
+type PipeEmphasis = (id: string) => PipeTone;
+type PipePlane = "resting" | "moving" | "through" | "wipe";
+
+/** Reuse the same stroke across all planes. Only the paint changes on hover. */
+const PipeDrawing = React.memo(function PipeDrawing({
+  pipe,
+  design,
+  plane,
+  tone,
+}: {
+  pipe: DrawnPipe;
+  design: PipeDesign;
+  plane: PipePlane;
+  tone: PipeTone;
+}) {
+  const sharp = plane === "through" || plane === "wipe";
+  const emphasis = tone === "muted" ? 0.12 : tone === "dimmed" ? 0.32 : 1;
+  const opacity =
+    emphasis *
+    (pipe.disabled ? 0.45 : 1) *
+    (plane === "moving" ? DEPTH_OPACITY[pipe.depth] : 1);
+  const girth =
+    (sharp ? 1 : DEPTH_GIRTH[pipe.depth]) * (tone === "highlighted" ? 1.16 : 1);
+  return (
+    <g
+      data-pipe={sharp ? undefined : pipe.id}
+      data-pipe-through={plane === "through" ? pipe.id : undefined}
+      data-pipe-wipe={plane === "wipe" ? pipe.id : undefined}
+      data-pipe-tone={tone}
+      data-pipe-disabled={pipe.disabled ? "true" : undefined}
+      opacity={opacity === 1 ? undefined : opacity}
+      strokeDasharray={pipe.disabled ? "7 5" : undefined}
+      {...stylex.props(s.fade)}
+    >
+      <PipeBody
+        design={design}
+        {...pipe.paths}
+        color={pipe.color}
+        girth={girth}
+        sharp={sharp}
+      />
+    </g>
+  );
+});
+
+/** A pan or a drag frame leaves the resting bodies alone. */
 const PipeLayer = React.memo(function PipeLayer({
   pipes,
   design,
-  depth,
+  plane,
+  emphasis,
 }: {
   pipes: readonly DrawnPipe[];
   design: PipeDesign;
-  depth: Depth;
+  plane: PipePlane;
+  emphasis: PipeEmphasis;
 }) {
-  const girth = DEPTH_GIRTH[depth];
   return (
-    <g>
+    <>
       {pipes.map((pipe) => (
-        <g
+        <PipeDrawing
           key={pipe.id}
-          data-pipe={pipe.id}
-          data-pipe-disabled={pipe.disabled ? "true" : undefined}
-          opacity={pipe.disabled ? 0.45 : undefined}
-          strokeDasharray={pipe.disabled ? "7 5" : undefined}
-        >
-          <PipeBody
-            design={design}
-            {...pipe.paths}
-            color={pipe.color}
-            girth={girth}
-          />
-        </g>
+          pipe={pipe}
+          design={design}
+          plane={plane}
+          tone={emphasis(pipe.id)}
+        />
       ))}
-    </g>
+    </>
   );
 });
 
@@ -924,6 +964,7 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
   cellSize,
   layers,
   design,
+  emphasis,
 }: {
   x: number;
   y: number;
@@ -935,6 +976,7 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
   cellSize: number;
   layers: PipeLayers;
   design: PipeDesign;
+  emphasis: PipeEmphasis;
 }) {
   const transform = svgPlaneTransform(x, y, zoom);
   const viewBox = pipePlaneViewBox(viewSize);
@@ -988,7 +1030,8 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
                 <PipeLayer
                   pipes={layers[depth]}
                   design={design}
-                  depth={depth}
+                  plane="resting"
+                  emphasis={emphasis}
                 />
               </g>
             </svg>
@@ -1222,6 +1265,7 @@ const ThroughPlane = React.memo(function ThroughPlane({
   pipes,
   holePath,
   design,
+  emphasis,
 }: {
   x: number;
   y: number;
@@ -1232,6 +1276,7 @@ const ThroughPlane = React.memo(function ThroughPlane({
   pipes: readonly DrawnPipe[];
   holePath: string;
   design: PipeDesign;
+  emphasis: PipeEmphasis;
 }) {
   if (pipes.length === 0 || holePath === "") return null;
   return (
@@ -1247,22 +1292,12 @@ const ThroughPlane = React.memo(function ThroughPlane({
         </defs>
         <g transform={svgPlaneTransform(x, y, zoom)}>
           <g clipPath={`url(#${clipId})`}>
-            {pipes.map((pipe) => (
-              <g
-                key={pipe.id}
-                data-pipe-through={pipe.id}
-                data-pipe-disabled={pipe.disabled ? "true" : undefined}
-                opacity={pipe.disabled ? 0.45 : undefined}
-                strokeDasharray={pipe.disabled ? "7 5" : undefined}
-              >
-                <PipeBody
-                  design={design}
-                  {...pipe.paths}
-                  color={pipe.color}
-                  sharp
-                />
-              </g>
-            ))}
+            <PipeLayer
+              pipes={pipes}
+              design={design}
+              plane="through"
+              emphasis={emphasis}
+            />
           </g>
         </g>
       </svg>
@@ -1393,18 +1428,12 @@ const RestingGlassPlane = React.memo(function RestingGlassPlane({
         <g mask={`url(#${CELL_CLEAR_MASK_ID})`}>
           {flat ? <WellStubs wells={wells} design={design} /> : null}
           {wiped ? (
-            <g
-              data-pipe-disabled={wiped.disabled ? "true" : undefined}
-              opacity={wiped.disabled ? 0.45 : undefined}
-              strokeDasharray={wiped.disabled ? "7 5" : undefined}
-            >
-              <PipeBody
-                design={design}
-                {...wiped.paths}
-                color={wiped.color}
-                sharp
-              />
-            </g>
+            <PipeDrawing
+              pipe={wiped}
+              design={design}
+              plane="wipe"
+              tone="highlighted"
+            />
           ) : null}
         </g>
         <WellArt wells={wells} flat={flat} liquid={liquid} design={design} />
@@ -1487,6 +1516,8 @@ export function CellGlassStage({
   restingWells,
   movingPipes,
   movingWells,
+  highlightedPipeIds,
+  mutedPipeIds,
   wipedPipeId,
   wipedIntensity,
   cellSize,
@@ -1502,6 +1533,7 @@ export function CellGlassStage({
   const stageRestingWells = punched ? NO_WELLS : restingWells;
   const stageMovingWells = punched ? NO_WELLS : movingWells;
   const design = pipeDesign(look.pipe, "opus");
+  const blur = design === "line" ? 0 : look.blur;
   const radius = cellCornerRadius(look.corners);
   const transform = planeTransform(x, y, zoom);
   const svgTransform = svgPlaneTransform(x, y, zoom);
@@ -1524,6 +1556,26 @@ export function CellGlassStage({
     () => drawPipes(movingPipes, radius),
     [movingPipes, radius],
   );
+  const emphasis = React.useCallback<PipeEmphasis>(
+    (id) => {
+      if (mutedPipeIds?.has(id)) return "muted";
+      if (!highlightedPipeIds?.size) return undefined;
+      return highlightedPipeIds.has(id) ? "highlighted" : "dimmed";
+    },
+    [highlightedPipeIds, mutedPipeIds],
+  );
+  // Keep the hit paths and the sharp wipe inside the isolated graph.
+  const interactivePipes = React.useMemo(
+    () =>
+      mutedPipeIds?.size
+        ? restingDrawn.filter((pipe) => !mutedPipeIds.has(pipe.id))
+        : restingDrawn,
+    [restingDrawn, mutedPipeIds],
+  );
+  const activeWipe =
+    wipedPipeId !== null && emphasis(wipedPipeId) !== "dimmed"
+      ? wipedPipeId
+      : null;
 
   // The pipes seen through the punched holes, with the holes taken from the
   // pipes' own ends. Resting keeps its identity across drag frames; the
@@ -1532,7 +1584,10 @@ export function CellGlassStage({
     () => (punched ? throughHolePath(restingPipes) : ""),
     [punched, restingPipes],
   );
-  const movingThroughHolePath = punched ? throughHolePath(movingPipes) : "";
+  const movingThroughHolePath = React.useMemo(
+    () => (punched ? throughHolePath(movingPipes) : ""),
+    [punched, movingPipes],
+  );
 
   // Stable handlers, so a caller's inline callbacks do not re-render the hits.
   const hoverRef = React.useRef(onPipeHover);
@@ -1555,12 +1610,13 @@ export function CellGlassStage({
         y={y}
         zoom={zoom}
         viewSize={viewSize}
-        blur={look.blur}
+        blur={blur}
         liquid={liquid}
         grid={look.grid}
         cellSize={cellSize}
         layers={restingLayers}
         design={design}
+        emphasis={emphasis}
       />
       {/* Pipes of a dragged card, in their own blurred plane under the frost,
           so a drag frame leaves the resting layers alone. */}
@@ -1568,30 +1624,16 @@ export function CellGlassStage({
         <div
           aria-hidden="true"
           {...stylex.props(s.boundedPlane, s.pipes)}
-          style={{ filter: depthFilter(look.blur, liquid, 0, zoom) }}
+          style={{ filter: depthFilter(blur, liquid, 0, zoom) }}
         >
           <svg {...stylex.props(s.boundedPlaneSvg)} viewBox={viewBox}>
             <g transform={svgTransform}>
-              {movingDrawn.map((pipe) => (
-                <g
-                  key={pipe.id}
-                  data-pipe={pipe.id}
-                  data-pipe-disabled={pipe.disabled ? "true" : undefined}
-                  opacity={
-                    pipe.disabled
-                      ? DEPTH_OPACITY[pipe.depth] * 0.45
-                      : DEPTH_OPACITY[pipe.depth]
-                  }
-                  strokeDasharray={pipe.disabled ? "7 5" : undefined}
-                >
-                  <PipeBody
-                    design={design}
-                    {...pipe.paths}
-                    color={pipe.color}
-                    girth={DEPTH_GIRTH[pipe.depth]}
-                  />
-                </g>
-              ))}
+              <PipeLayer
+                pipes={movingDrawn}
+                design={design}
+                plane="moving"
+                emphasis={emphasis}
+              />
             </g>
           </svg>
         </div>
@@ -1604,9 +1646,9 @@ export function CellGlassStage({
         flat={flat}
         frost={look.frost}
         design={design}
-        pipes={restingDrawn}
+        pipes={interactivePipes}
         wells={stageRestingWells}
-        wipedPipeId={wipedPipeId}
+        wipedPipeId={activeWipe}
         wipedIntensity={wipedIntensity}
       />
       {punched ? (
@@ -1619,6 +1661,7 @@ export function CellGlassStage({
           pipes={restingDrawn}
           holePath={restingThroughHolePath}
           design={design}
+          emphasis={emphasis}
         />
       ) : null}
       {punched ? (
@@ -1631,6 +1674,7 @@ export function CellGlassStage({
           pipes={movingDrawn}
           holePath={movingThroughHolePath}
           design={design}
+          emphasis={emphasis}
         />
       ) : null}
       {/* Wells of a dragged card, drawn over the frost so a drag frame leaves
@@ -1664,7 +1708,7 @@ export function CellGlassStage({
         x={x}
         y={y}
         zoom={zoom}
-        pipes={restingDrawn}
+        pipes={interactivePipes}
         dragging={dragging}
         onHover={handleHover}
         onSelect={handleSelect}

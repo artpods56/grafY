@@ -1,4 +1,7 @@
-import type { ComponentProps } from "react";
+// @vitest-environment jsdom
+
+import { act, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,6 +12,10 @@ import {
   type StageWell,
 } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
+import * as paths from "./pipe-path";
+import { PIPE_FAMILIES } from "./pipe-visuals";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 vi.mock("@/lib/stylex/tokens.stylex", () => ({
   tokens: {
@@ -43,10 +50,10 @@ function pipe(id: string, depth: number): StagePipe {
   };
 }
 
-function markup(
-  overrides: Partial<ComponentProps<typeof CellGlassStage>> = {},
-): string {
-  return renderToStaticMarkup(
+type StageProps = Partial<ComponentProps<typeof CellGlassStage>>;
+
+function stage(overrides: StageProps) {
+  return (
     <CellGlassStage
       viewport={viewport}
       viewSize={viewSize}
@@ -60,8 +67,12 @@ function markup(
       cellSize={25}
       dragging={false}
       {...overrides}
-    />,
+    />
   );
+}
+
+function markup(overrides: StageProps = {}): string {
+  return renderToStaticMarkup(stage(overrides));
 }
 
 /** Resting depth planes set opacity. The moving plane does not. */
@@ -148,6 +159,17 @@ describe("CellGlassStage frost sheet", () => {
       wipedIntensity: 0,
     });
     expect(html).not.toContain("cell-stage-frost");
+    expect(html).toContain('data-cell-frost-veil="true"');
+  });
+
+  it("does not paint a selected route over the current hover", () => {
+    const html = markup({
+      restingPipes: [pipe("selected", 0), pipe("hovered", 0)],
+      highlightedPipeIds: new Set(["hovered"]),
+      wipedPipeId: "selected",
+      wipedIntensity: 1,
+    });
+    expect(html).not.toContain('data-pipe-wipe="selected"');
     expect(html).toContain('data-cell-frost-veil="true"');
   });
 });
@@ -269,5 +291,95 @@ describe("CellGlassStage pipe layers", () => {
     expect(movingHtml).toContain('class="boundedPlane pipes"');
     expect(movingHtml).toContain('data-pipe="moving-1"');
     expect(movingHtml).toContain('class="plane movingOver"');
+  });
+});
+
+describe("CellGlassStage connection focus", () => {
+  it.each(PIPE_FAMILIES)(
+    "emphasises $label without routing or replacing hit paths",
+    ({ value }) => {
+      const host = document.createElement("div");
+      const root = createRoot(host);
+      const trace = vi.spyOn(paths, "pipePath");
+      const props = {
+        look: { ...DEFAULT_CELL_GLASS_LOOK, pipe: value },
+        restingPipes: [
+          pipe("focus", 1),
+          { ...pipe("other", 0), sequence: true },
+        ],
+        onPipeSelect: vi.fn(),
+      };
+      try {
+        act(() => root.render(stage(props)));
+        const hit = host.querySelector('[data-pipe-hit="other"]')!;
+        expect(hit).toBeTruthy();
+        const before = hit.getAttribute("d");
+        const inactive = host.querySelector('[data-pipe="other"]')!;
+        expect(inactive.querySelector('[data-strands="2"]')).toBeTruthy();
+        const ink = host.querySelector('[data-pipe="focus"] path')!;
+        const width = Number(ink.getAttribute("stroke-width"));
+        if (value === "curves" || value === "lines") {
+          expect(host.innerHTML).not.toContain("blur(");
+        }
+        expect(trace).toHaveBeenCalled();
+        trace.mockClear();
+        act(() =>
+          root.render(
+            stage({
+              ...props,
+              highlightedPipeIds: new Set(["focus"]),
+              wipedPipeId: "focus",
+              wipedIntensity: 0.5,
+            }),
+          ),
+        );
+        expect(trace).not.toHaveBeenCalled();
+        expect(host.querySelector('[data-pipe-hit="other"]')).toBe(hit);
+        expect(hit.getAttribute("d")).toBe(before);
+        expect(Number(ink.getAttribute("stroke-width"))).toBeGreaterThan(width);
+        expect(inactive.getAttribute("opacity")).toBe("0.32");
+        expect(
+          host
+            .querySelector('[data-pipe-through="other"]')
+            ?.getAttribute("opacity"),
+        ).toBe("0.32");
+        expect(host.querySelector('[data-pipe-wipe="focus"]')).toBeTruthy();
+        hit.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(props.onPipeSelect).toHaveBeenCalledWith("other");
+        act(() =>
+          root.render(stage({ ...props, highlightedPipeIds: new Set() })),
+        );
+        expect(inactive.hasAttribute("opacity")).toBe(false);
+      } finally {
+        trace.mockRestore();
+        act(() => root.unmount());
+      }
+    },
+  );
+
+  it("keeps isolated-out paths dim, unpickable and clear of the wipe", () => {
+    const host = document.createElement("div");
+    host.innerHTML = markup({
+      restingPipes: [pipe("active", 0), pipe("muted", 0)],
+      movingPipes: [{ ...pipe("moving", 2), disabled: true }],
+      highlightedPipeIds: new Set(["active", "muted"]),
+      mutedPipeIds: new Set(["muted", "moving"]),
+      wipedPipeId: "muted",
+      wipedIntensity: 1,
+    });
+    expect(host.querySelector('[data-pipe-hit="active"]')).toBeTruthy();
+    expect(host.querySelector('[data-pipe-hit="muted"]')).toBeNull();
+    expect(host.querySelector("[data-pipe-wipe]")).toBeNull();
+    const muted = host.querySelectorAll('[data-pipe-tone="muted"]');
+    expect(muted).toHaveLength(4);
+    for (const layer of muted) {
+      expect(Number(layer.getAttribute("opacity"))).toBeLessThanOrEqual(0.12);
+      if (layer.getAttribute("data-pipe") === "moving") {
+        expect(layer.getAttribute("stroke-dasharray")).toBe("7 5");
+        expect(Number(layer.getAttribute("opacity"))).toBeCloseTo(
+          0.12 * 0.76 * 0.45,
+        );
+      }
+    }
   });
 });

@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import { t } from "@/lib/i18n";
+import {
+  formatArtifactTypeContract,
+  type ArtifactTypeCatalog,
+} from "../../artifacts/artifact-type-label";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
+import type { NamedGraphPresentation } from "../../cell-canvas/named-graph-presentation";
+import { projectNamedGraphs } from "../../cell-canvas/named-graph-projection";
 import { createAnnotationNode } from "../../authoring/annotations";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import type { CanvasFitViewOptions, WorkflowEdge } from "../../authoring/types";
@@ -10,6 +17,7 @@ import type { CanvasSelectionCommands } from "../../authoring/workbench-canvas-s
 import {
   cellToWorldOrigin,
   type CellGraph,
+  type CellPort,
 } from "../../cell-canvas/cell-model";
 import {
   activeCanvasGraph,
@@ -20,11 +28,23 @@ import {
 import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
 import {
   changeGraphMembers,
+  groupCards,
   placeAnnotation,
   visibleCanvasGraph,
 } from "./canvas-graph-members";
 
+import {
+  allGraphsVisible,
+  changeGraphVisibility,
+  outsideGraph,
+} from "./canvas-graph-visibility";
+
 interface CanvasGraphsInput {
+  readonly surfaces?: Readonly<Record<string, CellCardSurfaceData>>;
+  readonly artifactTypes?: ArtifactTypeCatalog;
+  readonly copyLink?: ((id: string) => void) | null;
+  readonly linkTarget?: string | null;
+  readonly onMissingGraph?: () => void;
   readonly definitionId: string | null;
   readonly document: AuthoredGraphDocument;
   readonly edges: readonly WorkflowEdge[];
@@ -41,7 +61,18 @@ interface CanvasGraphsInput {
   readonly runSteps: (ids: readonly string[]) => void;
 }
 
-const ALL = { hidden: new Set<string>(), isolated: null as string | null };
+const NO_SURFACES = {};
+const NO_NAMED_GRAPHS: ReadonlyMap<string, NamedGraphPresentation> = new Map();
+
+function portLabel(port: CellPort, types: ArtifactTypeCatalog) {
+  if (port.kind === "service") return port.serviceContractLabel || "Service";
+  const type = port.artifactSchemaVersion
+    ? { id: port.artifactTypeId, schema_version: port.artifactSchemaVersion }
+    : types?.find((type) => type.key.id === port.artifactTypeId)?.key;
+  return type
+    ? formatArtifactTypeContract(type, types, port.shape === "many")
+    : "Artifact";
+}
 
 export function useCanvasGraphs({
   definitionId,
@@ -51,6 +82,11 @@ export function useCanvasGraphs({
   selection,
   selectedIds,
   scene,
+  surfaces = NO_SURFACES,
+  artifactTypes = null,
+  copyLink,
+  linkTarget,
+  onMissingGraph,
   commit,
   fit,
   canEdit,
@@ -74,52 +110,136 @@ export function useCanvasGraphs({
     });
     return canvasGraphs(document.nodes, edges, named);
   }, [annotations, document.nodes, edges]);
-  const [visibility, setVisibility] = React.useState({ definitionId, ...ALL });
-  // Two definitions may contain copies with identical card and frame ids.
-  if (visibility.definitionId !== definitionId) {
-    setVisibility({ definitionId, ...ALL });
-  }
-  const { hidden, isolated } = visibility;
-  const shown = React.useMemo(
-    () => scene && visibleCanvasGraph(scene, groups, hidden, isolated),
-    [groups, hidden, isolated, scene],
+  const [visibility, update] = React.useReducer(
+    changeGraphVisibility,
+    definitionId,
+    allGraphsVisible,
   );
+  // Two definitions may contain copies with identical card and frame ids.
+  if (visibility.definitionId !== definitionId)
+    update({ type: "reset", definitionId });
+  const { hidden, isolated, collapsed } = visibility;
+  const projection = React.useMemo(() => {
+    if (!scene) return;
+    // Build the contract before hiding other groups, so Hide never changes
+    // which inputs and outputs the boundary declares.
+    const projected = projectNamedGraphs(scene, surfaces, groups, collapsed);
+    return {
+      summaries: projected.summaries,
+      graph: visibleCanvasGraph(projected.graph, groups, hidden),
+    };
+  }, [groups, hidden, collapsed, scene, surfaces]);
   const isolatedGroup = groups.find((group) => group.id === isolated);
-  const active =
-    activeCanvasGraph(groups, selectedIds) ??
-    (selectedIds.length === 0 ? isolatedGroup : null);
+  const mutedCardIds = React.useMemo(
+    () => outsideGraph(projection?.graph, isolatedGroup),
+    [projection, isolatedGroup],
+  );
+  const active = isolatedGroup ?? activeCanvasGraph(groups, selectedIds);
   const frames = new Set(
     annotations.filter((a) => a.data.kind === "section").map((a) => a.id),
   );
   const foreground = selectedIds.filter((id) => !frames.has(id));
-  const showAll = React.useCallback(() => {
-    setVisibility({ definitionId, ...ALL });
-  }, [definitionId]);
+  const showAll = React.useCallback(() => update({ type: "showAll" }), []);
 
-  // A click in Data, Runs or the outline must be able to reveal a hidden card.
+  // A click in Data, Runs or the outline reveals just the requested card.
   const reveal = React.useCallback(
     (id: string) => {
-      if (shown === scene || shown?.cards.some((card) => card.id === id))
-        return;
-      showAll();
+      if (!hidden.size && !isolated && !collapsed.size) return;
+      const owner = groups.find((group) => groupCards(group).includes(id));
+      update({ type: "reveal", groupId: owner?.id, expand: owner?.id !== id });
     },
-    [scene, shown, showAll],
+    [groups, hidden, isolated, collapsed],
   );
 
-  const focus = (group: CanvasGraphGroup) => {
-    const ids = group.kind === "named" ? [group.id] : group.nodeIds;
-    if (group.kind === "named") selection.selectOnly({ annotationIds: ids });
-    else selection.selectOnly({ nodeIds: ids });
-    // The local visibility change has to reach the canvas before it can fit.
-    requestAnimationFrame(() =>
-      fit({
-        nodes: ids.map((id) => ({ id })),
-        padding: 0.22,
-        maxZoom: 1.15,
-        glide: true,
-      }),
+  const selectOnly = selection.selectOnly;
+  const focus = React.useCallback(
+    (group: CanvasGraphGroup) => {
+      const ids = group.kind === "named" ? [group.id] : group.nodeIds;
+      if (group.kind === "named") selectOnly({ annotationIds: ids });
+      else selectOnly({ nodeIds: ids });
+      // The local visibility change has to reach the canvas before it can fit.
+      requestAnimationFrame(() =>
+        fit({
+          nodes: ids.map((id) => ({ id })),
+          padding: 0.22,
+          maxZoom: 1.15,
+          glide: true,
+        }),
+      );
+    },
+    [fit, selectOnly],
+  );
+
+  const followedLink = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!linkTarget || followedLink.current === linkTarget) return;
+    followedLink.current = linkTarget;
+    const target = groups.find(
+      (group) => group.kind === "named" && group.id === linkTarget,
     );
-  };
+    if (target) focus(target);
+    else onMissingGraph?.();
+  }, [linkTarget, groups, focus, onMissingGraph]);
+
+  const onToggleCollapsed = React.useCallback(
+    (group: CanvasGraphGroup) => {
+      if (group.kind !== "named") return;
+      update({ type: "fold", id: group.id });
+      focus(group);
+    },
+    [focus],
+  );
+
+  const onToggleIsolate = React.useCallback(
+    (group: CanvasGraphGroup) => {
+      update({ type: "isolate", id: group.id });
+      if (group.id !== isolated) focus(group);
+    },
+    [focus, isolated],
+  );
+
+  const onRun = React.useCallback(
+    (group: CanvasGraphGroup) => {
+      if (canRun && group.nodeIds.length) runSteps(group.nodeIds);
+    },
+    [canRun, runSteps],
+  );
+
+  const activeId = active?.id ?? null;
+  const namedGraphs = React.useMemo(() => {
+    if (!projection?.summaries.size) return NO_NAMED_GRAPHS;
+    const graphCards = new Map<string, NamedGraphPresentation>();
+    for (const group of groups) {
+      const summary = projection.summaries.get(group.id);
+      if (!summary) continue;
+      graphCards.set(group.id, {
+        collapsed: collapsed.has(group.id),
+        active: activeId === group.id,
+        isolated: isolated === group.id,
+        canRun: canRun && summary.steps > 0,
+        canCopyLink: Boolean(copyLink),
+        summary,
+        onRun: () => onRun(group),
+        onToggleIsolate: () => onToggleIsolate(group),
+        onToggleCollapsed: () => onToggleCollapsed(group),
+        onCopyLink: () => copyLink?.(group.id),
+        portTypeLabel: (port) => portLabel(port, artifactTypes),
+      });
+    }
+    return graphCards;
+  }, [
+    activeId,
+    artifactTypes,
+    canRun,
+    collapsed,
+    copyLink,
+    groups,
+    isolated,
+    onRun,
+    onToggleCollapsed,
+    onToggleIsolate,
+    projection,
+  ]);
 
   const nameSelection = (title: string, ids: readonly string[]) => {
     if (!canEdit || !title.trim() || !ids.length) return;
@@ -140,15 +260,12 @@ export function useCanvasGraphs({
     groups,
     selectedIds: foreground,
     canRun,
-    activeId: active?.id ?? null,
+    activeId,
+    collapsedIds: collapsed,
     hiddenIds: hidden,
     isolatedId: isolatedGroup?.id ?? null,
     onFocus(group) {
-      if (hidden.has(group.id) || (isolated && isolated !== group.id)) {
-        const next = new Set(hidden);
-        next.delete(group.id);
-        setVisibility({ definitionId, hidden: next, isolated: null });
-      }
+      update({ type: "focus", id: group.id });
       focus(group);
     },
     onNameSelection: (name) => nameSelection(name, foreground),
@@ -167,26 +284,12 @@ export function useCanvasGraphs({
         ),
       }));
     },
-    onRun(group) {
-      if (canRun && group.nodeIds.length) runSteps(group.nodeIds);
-    },
+    onRun,
+    onToggleCollapsed,
+    onToggleIsolate,
     onToggleHidden(group) {
-      const next = new Set(hidden);
-      if (!next.delete(group.id)) {
-        next.add(group.id);
-        selection.selectOnly({});
-      }
-      setVisibility({ definitionId, hidden: next, isolated: null });
-    },
-    onToggleIsolate(group) {
-      if (isolated === group.id) {
-        setVisibility({ definitionId, hidden, isolated: null });
-        return;
-      }
-      const next = new Set(hidden);
-      next.delete(group.id);
-      setVisibility({ definitionId, hidden: next, isolated: group.id });
-      focus(group);
+      if (!hidden.has(group.id)) selectOnly({});
+      update({ type: "hide", id: group.id });
     },
     onDissolve(group) {
       if (!canEdit || group.kind !== "named") return;
@@ -219,8 +322,11 @@ export function useCanvasGraphs({
   return {
     controls,
     title: active?.kind === "loose" ? null : (active?.title ?? null),
-    visibleGraph: shown,
+    activeGraph: active?.kind === "loose" ? null : active,
+    visibleGraph: projection?.graph,
+    mutedCardIds,
+    namedGraphs,
     reveal,
-    showAll: shown === scene ? undefined : showAll,
+    showAll: hidden.size || isolatedGroup ? showAll : undefined,
   };
 }

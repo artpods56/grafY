@@ -740,9 +740,11 @@ _Avoid_: plugin bundle, plugin marketplace, artifact bundle contract
 The node registry describes every installed operator by id and version. The
 catalog lists every registered node from the builtin families and Plugins
 installed in this deployment, grouped for browsing by Area and Task over the
-Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes
-and Graph boundary nodes (`Graph input` / `Graph output`, gated by the
-`subgraphs` Pack and filed under the Task that offers reusing Graphs). Saved Graphs resolve their nodes against that registry, including steps
+Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes.
+The deprecated `Graph input` and `Graph output` remain in the client registry
+to load saved callable interfaces. The picker omits them for every Pack.
+Named graphs derive their ports from edges crossing their boundaries.
+Saved Graphs resolve their nodes against that registry, including steps
 hidden from Add node. Every registered node remains present in the Workspace
 catalog response even when hidden by deployment configuration or Pack
 subscriptions (`catalog_visible: false`), so existing saved Projects hydrate

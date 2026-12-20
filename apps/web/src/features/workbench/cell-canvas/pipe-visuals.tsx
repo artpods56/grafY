@@ -5,14 +5,17 @@ import * as React from "react";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { Point } from "./pipe-path";
 
-export type PipeFamily = "glass" | "fibre";
+export type PipeFamily = "glass" | "fibre" | "lines" | "curves";
 /** Which design pass draws the pipes or the connectors. */
 export type DesignPass = "sol" | "opus";
 /** A pipe family as one design pass draws it. */
-export type PipeDesign = PipeFamily | `${PipeFamily}-opus`;
+export type PipeDesign =
+  "glass" | "fibre" | "glass-opus" | "fibre-opus" | "line";
 
 export const PIPE_FAMILIES = [
   { value: "glass", label: "Glass" },
+  { value: "lines", label: "Lines" },
+  { value: "curves", label: "Curves" },
   { value: "fibre", label: "Fibre" },
 ] satisfies { value: PipeFamily; label: string }[];
 
@@ -21,7 +24,12 @@ export const DESIGN_PASSES = [
   { value: "opus", label: "Opus" },
 ] satisfies { value: DesignPass; label: string }[];
 
+export function isLinePipe(family: PipeFamily): family is "lines" | "curves" {
+  return family === "lines" || family === "curves";
+}
+
 export function pipeDesign(family: PipeFamily, pass: DesignPass): PipeDesign {
+  if (isLinePipe(family)) return "line";
   return pass === "opus" ? `${family}-opus` : family;
 }
 
@@ -43,9 +51,35 @@ interface PipeBodyProps {
 }
 
 export function PipeBody(props: PipeBodyProps) {
+  if (props.design === "line") return <Line {...props} />;
   if (props.design === "glass-opus") return <OpusGlass {...props} />;
   if (props.design === "fibre-opus") return <OpusFibre {...props} />;
   return <SolPipe {...props} />;
+}
+
+/** Leave daylight at crossings. A pair of strokes still means a list. */
+function Line({ path, twin, centre, color, girth = 1, sharp }: PipeBodyProps) {
+  const width = (twin ? 1.8 : 2.8) * girth;
+  const ink = `light-dark(color-mix(in oklab, ${color} 75%, black), color-mix(in oklab, ${color} 78%, white))`;
+  return (
+    <g
+      data-strands={twin ? 2 : 1}
+      fill="none"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    >
+      <path
+        d={centre ?? path}
+        strokeWidth={(twin ? 12 : 8) * girth}
+        style={{ stroke: FLOOR }}
+      />
+      <path
+        d={twin ? `${path} ${twin}` : path}
+        strokeWidth={sharp ? width + 1 : width}
+        style={{ stroke: ink }}
+      />
+    </g>
+  );
 }
 
 function SolPipe({

@@ -14,6 +14,7 @@ export interface CanvasGraphsControls {
   readonly groups: readonly CanvasGraphGroup[];
   readonly activeId: string | null;
   readonly hiddenIds: ReadonlySet<string>;
+  readonly collapsedIds: ReadonlySet<string>;
   readonly isolatedId: string | null;
   readonly selectedIds: readonly string[];
   readonly canRun: boolean;
@@ -21,6 +22,7 @@ export interface CanvasGraphsControls {
   readonly onRename: (group: CanvasGraphGroup, name: string) => void;
   readonly onRun: (group: CanvasGraphGroup) => void;
   readonly onToggleHidden: (group: CanvasGraphGroup) => void;
+  readonly onToggleCollapsed: (group: CanvasGraphGroup) => void;
   readonly onToggleIsolate: (group: CanvasGraphGroup) => void;
   readonly onDissolve: (group: CanvasGraphGroup) => void;
   readonly onChangeMembers: (

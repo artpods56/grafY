@@ -32,6 +32,7 @@ function spikeContext(held: number): CommandContext {
     selection: classifySelection(
       Array.from({ length: held }, () => ({
         kind: "step" as const,
+        canDuplicate: true,
         hasPorts: true,
         hasOutput: true,
         needsEngine: false,

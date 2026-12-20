@@ -4,7 +4,7 @@ import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
-import { type ArtifactRef, type NodeRegistry, type NodeSpec } from "@/lib/api";
+import type { ArtifactRef, NodeRegistry } from "@/lib/api";
 import { listNodeFieldOptions } from "@/lib/api/node-fields";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
@@ -12,11 +12,6 @@ import type { ArtifactEditorSession } from "../../artifacts/editors/types";
 import { isServicePortMeta } from "../../authoring/connection-routes";
 import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
-import {
-  GRAPH_INPUT_OPERATOR_ID,
-  GRAPH_OUTPUT_OPERATOR_ID,
-  nextBoundaryName,
-} from "../../authoring/project-graphs";
 import {
   createWorkflowNodeData,
   type WorkflowEdge,
@@ -392,30 +387,6 @@ export function useCanvasController({
     [addArtifactCard, duplicateArtifactCard, replaceArtifactCardRef],
   );
 
-  const projectGraphs = projectRoom.head?.document.graphs;
-  const newCatalogNodeData = React.useCallback(
-    (spec: NodeSpec) => {
-      const data = createWorkflowNodeData(spec);
-      const graph = projectGraphs?.find(
-        (candidate) => candidate.id === openGraphId,
-      );
-      if (graph && spec.operator_id === GRAPH_INPUT_OPERATOR_ID) {
-        data.config = {
-          ...data.config,
-          public_name: nextBoundaryName(graph, "input"),
-        };
-      }
-      if (graph && spec.operator_id === GRAPH_OUTPUT_OPERATOR_ID) {
-        data.config = {
-          ...data.config,
-          public_name: nextBoundaryName(graph, "output"),
-        };
-      }
-      return data;
-    },
-    [openGraphId, projectGraphs],
-  );
-
   const {
     newStepBeside,
     placeLibraryItems,
@@ -437,7 +408,7 @@ export function useCanvasController({
     edgesRef,
     artifactViewersRef,
     authoredDocumentRef,
-    newCatalogNodeData,
+    newCatalogNodeData: createWorkflowNodeData,
     applyAuthoringCommands,
     commitArtifactViewers,
     canvasSelection,
@@ -559,7 +530,7 @@ export function useCanvasController({
     closeContextualDiscovery,
     clearRunError,
     applyAuthoringCommands,
-    newCatalogNodeData,
+    newCatalogNodeData: createWorkflowNodeData,
   });
 
   const cardVerbs = useCardCommands({
@@ -764,7 +735,7 @@ export function useCanvasController({
             sourcePoint: anchor?.point ?? null,
             sourcePort: anchor?.port,
             cards: discoveryObstacles,
-            makeNodeData: newCatalogNodeData,
+            makeNodeData: createWorkflowNodeData,
             look: cellLook,
             canInsert: localAuthoringEnabled,
             insertDisabledReason: localAuthoringBlockedMessage,

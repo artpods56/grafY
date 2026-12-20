@@ -21,10 +21,20 @@ The main Canvas comes from the first definition in the Project head. The
 graphs, and the explicit membership of named graphs on that canvas. Naming,
 moving or dissolving one leaves callable definitions and call sites intact.
 
-The breadcrumb follows focus. The Graphs panel can run the group's steps and
-filter the local canvas. Hiding or isolating a group leaves its dependencies
+The breadcrumb follows focus. The Graphs panel can run the group's steps.
+Isolate keeps the rest of the canvas visible as muted, inert context. Hide
+removes the chosen group from this local view. Both leave dependencies
 available for a Run. The panel keys `steps` and `files` still read older
 preferences for Graphs and Data.
+
+The expanded frame and collapsed capsule use the same annotation id. Fold,
+isolation and visibility are local to the current definition. A capsule is a
+rendering of crossing edges. One socket per inner card, direction and port
+preserves the operator's contract even when multiple connections fan out.
+The original edge ids remain available for inspection. Expand to connect or
+move members. A link with `graph` and `namedGraph` opens the owning definition
+and focuses the boundary once, without changing collaborators' cameras or
+writing any of these view choices to the document.
 
 ## Callable definitions
 
@@ -45,11 +55,9 @@ falls back to the first one. The menu protects the main Canvas from deletion.
 code, so the API's node registry does not list them. The web extends the registry
 it hydrates against (`registryWithProjectGraphs`) with:
 
-- two boundary specs, with a `public_name` (unique per direction in a Graph; a
-  new boundary node takes the next free `input`, `input_2`, … from
-  `nextBoundaryName`), `required` on inputs, and `description`. The artifact type
-  comes from the node's `T` binding, the same generic-port machinery other nodes
-  use;
+- two deprecated boundary specs for saved callable interfaces. They retain
+  `public_name` (unique per direction), `required` on inputs, `description`,
+  and the artifact type from the node's `T` binding.
 - one call spec per other Graph, whose ports are that Graph's interface in
   document order. A port the Graph left untyped takes any artifact, and each such
   port is its own type variable (named after the port), because a port with
@@ -61,9 +69,13 @@ A call node is saved as `kind: "call"`, `operator_id` = the callee Graph's id,
 `newNodeKind(spec)` is what sets the kind. The server rejects a cycle when the
 Graph is replaced. Specs for Graphs that would close a cycle are kept in the
 registry with `catalog_visible: false` so an existing call node still finds its
-ports. The Sub-graphs & Constants Pack exposes the two boundary steps. Callable
-siblings appear at the bottom of All in multi-Graph Projects and also appear in
-the Sub-graphs & Constants tab when the Workspace subscribes to it.
+ports. Callable siblings appear at the bottom of All in multi-Graph Projects
+and under the reuse Task when the Workspace subscribes to Sub-graphs & Constants.
+
+The two legacy boundary steps stay hidden in every Pack. Opening, running or
+restoring an older Graph preserves its interface. A named graph on the canvas
+gets its ports from connections crossing its boundary. Collapsing or expanding
+it never inserts a boundary node into the saved document.
 
 The extended registry is held in state keyed by what the catalog depends on (each
 Graph's name and interface, which Graphs the open one may call), not recomputed
