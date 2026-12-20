@@ -45,11 +45,15 @@ def test_same_catalog_in_every_environment_without_releases(
     ) as client:
         api: TestSDK = sdk(client)
         response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
-        assert response.status_code == 200 and response.data is not None, response.text
+        assert response.status_code == 200, response.text
         nodes = {node.operator_id: node for node in response.data.nodes}
         assert "gis.raster_scan.import" not in nodes
-        assert nodes["gis.map.raster_layer"].origin == "builtin"
-        assert nodes["image.draw_regions"].origin == "builtin"
+        origins = {
+            node["operator_id"]: node["origin"]
+            for node in response.response.json()["nodes"]
+        }
+        assert origins["gis.map.raster_layer"] == "builtin"
+        assert origins["image.draw_regions"] == "builtin"
         assert (
             nodes["llm.structured_extractor.provider"].secret_inputs[0].name
             == "api_key"

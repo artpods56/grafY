@@ -159,7 +159,7 @@ async def test_saves_exact_prior_result_without_requiring_current_freshness(
     assert item.provenance.result_fingerprint == FINGERPRINT
     assert item.provenance.project_id == PROJECT
     assert item.provenance.graph_id == "main"
-    assert item.provenance.call_path == []
+    assert response.response.json()["provenance"]["call_path"] == []
     assert item.provenance.output_port == "value"
     async with uow as uow:
         result = await uow.results.get_result(WORKSPACE, FINGERPRINT)
@@ -276,7 +276,7 @@ async def test_promotes_an_authored_artifact_once_and_lists_its_download_formats
     assert item.artifact.artifact_id == artifact.id
     assert item.provenance.source == "authored"
     assert item.name == "Transcription"
-    assert item.folder_id is None
+    assert response.response.json()["folder_id"] is None
     assert {entry.format for entry in item.artifact.download_formats} == {
         "json",
         "txt",
@@ -287,15 +287,11 @@ async def test_promotes_an_authored_artifact_once_and_lists_its_download_formats
         body=wire.SaveArtifactRequest(artifact_id=artifact.id, name="Another name"),
     )
     assert repeated.status_code == 200
-    assert repeated.data.model_dump(
-        mode="json", exclude_unset=True
-    ) == response.data.model_dump(mode="json", exclude_unset=True)
+    assert repeated.response.json() == response.response.json()
     listed = await client.endpoints.library.list_library_artifacts(
         workspace_id=WORKSPACE
     )
-    assert [
-        item.model_dump(mode="json", exclude_unset=True) for item in listed.data.items
-    ] == [response.data.model_dump(mode="json", exclude_unset=True)]
+    assert listed.response.json()["items"] == [response.response.json()]
 
 
 @pytest.mark.parametrize("case", ["missing", "cross-workspace", "viewer"])

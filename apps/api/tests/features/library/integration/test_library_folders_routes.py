@@ -6,6 +6,7 @@ names are unique without regard to case, a folder deletes only when empty, and
 reading the tree asks a smaller permission than changing it.
 """
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
@@ -60,13 +61,13 @@ def _create_folder(
         workspace_id=WORKSPACE_ID,
         body=wire.CreateLibraryFolderRequest(name=name, parent_id=parent_id),
     )
-    assert response.status_code == 201 and response.data is not None, response.text
+    assert response.status_code == 201, response.text
     return response.data
 
 
 def _folder_ids(api: TestSDK) -> set[UUID]:
     response = api.library.list_library_folders(workspace_id=WORKSPACE_ID)
-    assert response.status_code == 200 and response.data is not None, response.text
+    assert response.status_code == 200, response.text
     return {folder.folder_id for folder in response.data.folders}
 
 
@@ -88,7 +89,8 @@ def _library_artifact(api: TestSDK, filename: str) -> UUID:
 
 def _library_items(api: TestSDK) -> list[wire.LibraryItemResponse]:
     response = api.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
-    assert response.status_code == 200 and response.data is not None, response.text
+    assert response.status_code == 200, response.text
+    assert all("folder_id" in item for item in response.response.json()["items"])
     return response.data.items
 
 
@@ -111,7 +113,7 @@ def test_the_tree_is_empty_before_the_user_makes_a_folder(
 ) -> None:
     response = builtin_sdk.library.list_library_folders(workspace_id=WORKSPACE_ID)
 
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     assert response.response.json() == {"folders": []}
 
 
@@ -123,7 +125,7 @@ def test_a_folder_without_a_parent_is_a_root_folder(
     assert folder.name == "Fieldwork"
     assert folder.parent_id is None
     assert folder.workspace_id == WORKSPACE_ID
-    assert folder.model_dump(mode="json")["created_at"].endswith("Z")
+    assert folder.created_at.utcoffset() == timedelta(0)
 
 
 def test_a_named_parent_makes_a_subfolder(builtin_sdk: TestSDK) -> None:
@@ -197,7 +199,7 @@ def test_renaming_a_folder_keeps_its_place_in_the_tree(
         body=wire.RenameLibraryFolderRequest(name="September"),
     )
 
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     renamed = response.data
     assert renamed.name == "September"
     assert renamed.parent_id == parent.folder_id
@@ -260,9 +262,9 @@ def test_a_folder_moves_between_parents_and_back_to_the_root(
         folder_id=loose.folder_id,
         body=wire.MoveLibraryFolderRequest(parent_id=None),
     )
-    assert filed.status_code == 200 and filed.data is not None
+    assert filed.status_code == 200
     assert filed.data.parent_id == fieldwork.folder_id
-    assert unfilled.status_code == 200 and unfilled.data is not None
+    assert unfilled.status_code == 200
     assert unfilled.data.parent_id is None
 
 
@@ -450,7 +452,12 @@ def test_a_placement_request_must_name_at_least_one_artifact(
 def test_folder_routes_answer_the_shape_the_panel_reads(
     builtin_sdk: TestSDK,
 ) -> None:
-    created = _create_folder(builtin_sdk, "Fieldwork")
+    created = builtin_sdk.library.create_library_folder(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateLibraryFolderRequest(name="Fieldwork", parent_id=None),
+    )
+    assert created.status_code == 201
+    assert created.response.json()["created_at"].endswith("Z")
 
     listed_response = builtin_sdk.library.list_library_folders(
         workspace_id=WORKSPACE_ID
@@ -458,7 +465,7 @@ def test_folder_routes_answer_the_shape_the_panel_reads(
     assert listed_response.status_code == 200, listed_response.text
     listed = listed_response.data.folders[0]
 
-    assert set(listed.model_dump(mode="json", exclude_unset=True)) == {
+    assert set(listed_response.response.json()["folders"][0]) == {
         "folder_id",
         "workspace_id",
         "parent_id",
@@ -466,7 +473,7 @@ def test_folder_routes_answer_the_shape_the_panel_reads(
         "created_at",
         "updated_at",
     }
-    assert listed.folder_id == created.folder_id
+    assert listed.folder_id == created.data.folder_id
 
 
 def test_unknown_folder_is_not_found_on_every_write(
@@ -586,7 +593,7 @@ def test_the_folder_listing_is_the_one_route_that_asks_for_the_artifact_read(
         workspace_id=WORKSPACE_ID,
         body=wire.CreateLibraryFolderRequest(name="Reports", parent_id=None),
     )
-    assert created.status_code == 201 and created.data is not None, created.text
+    assert created.status_code == 201, created.text
     folder_id = created.data.folder_id
     renamed = api.library.rename_library_folder(
         workspace_id=WORKSPACE_ID,
@@ -622,7 +629,7 @@ def test_a_folder_name_is_accepted_to_the_domain_limit_and_refused_past_it(
         json={"name": "x" * 161, "parent_id": None},
     )
 
-    assert longest.status_code == 201 and longest.data is not None, longest.text
+    assert longest.status_code == 201, longest.text
     assert len(longest.data.name) == 160
     assert too_long.status_code == 422, too_long.text
     assert error_body(too_long).code == "request.validation_failed"

@@ -583,10 +583,7 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             initial_response = api.node_secrets.get_node_secret_status(
                 workspace_id=WORKSPACE_ID, project_id=project_id
             )
-            assert (
-                initial_response.status_code == 200
-                and initial_response.data is not None
-            )
+            assert initial_response.status_code == 200
             assert initial_response.data.head_sequence == 0
 
             configured_response = api.node_secrets.set_shared_binding(
@@ -601,10 +598,7 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                     expected_head_sequence=0,
                 ),
             )
-            assert (
-                configured_response.status_code == 200
-                and configured_response.data is not None
-            )
+            assert configured_response.status_code == 200
             configured = configured_response.data
             assert configured.effective_credential_id == credential_id
 
@@ -618,9 +612,7 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             status_response = api.node_secrets.get_node_secret_status(
                 workspace_id=WORKSPACE_ID, project_id=project_id
             )
-            assert (
-                status_response.status_code == 200 and status_response.data is not None
-            )
+            assert status_response.status_code == 200
             status = status_response.data
             assert [
                 (row.node_id, row.name, row.configured, row.effective_source)
@@ -628,9 +620,10 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             ] == [
                 ("llm", "api_key", True, "shared_credential"),
             ]
-            assert status.model_dump(
-                mode="json", exclude={"secrets"}, exclude_unset=True
-            ) == {
+            payload = status_response.response.json()
+            assert {
+                key: value for key, value in payload.items() if key != "secrets"
+            } == {
                 "project_id": str(project_id),
                 "graph_id": MAIN_GRAPH_ID,
                 "head_sequence": 0,
@@ -642,8 +635,8 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                     }
                 ],
             }
-            assert plaintext not in status.model_dump_json()
-            assert "do-not-log-this-config-value" not in status.model_dump_json()
+            assert plaintext not in status_response.text
+            assert "do-not-log-this-config-value" not in status_response.text
             unresolved_logs = [
                 record
                 for record in caplog.records
@@ -662,12 +655,8 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             project_response = api.projects.get_project(
                 workspace_id=WORKSPACE_ID, project_id=project_id
             )
-            assert (
-                project_response.status_code == 200
-                and project_response.data is not None
-            )
-            project = project_response.data
-            assert project.model_dump_json().count(plaintext) == 0
+            assert project_response.status_code == 200
+            assert plaintext not in project_response.text
 
             unbound_response = api.node_secrets.set_shared_binding(
                 workspace_id=WORKSPACE_ID,
@@ -679,16 +668,13 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                     mode="none", expected_head_sequence=0
                 ),
             )
-            assert (
-                unbound_response.status_code == 200
-                and unbound_response.data is not None
-            )
+            assert unbound_response.status_code == 200
             unbound = unbound_response.data
             assert not unbound.configured
             final_status = api.node_secrets.get_node_secret_status(
                 workspace_id=WORKSPACE_ID, project_id=project_id
             )
-            assert final_status.status_code == 200 and final_status.data is not None
+            assert final_status.status_code == 200
             assert final_status.data.secrets[0].configured is False
     finally:
         asyncio.run(database.dispose())

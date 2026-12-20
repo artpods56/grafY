@@ -9,7 +9,6 @@ from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, IssuedSession
 from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.http import BROWSER_ABUSE_COOKIE, make_browser_abuse_cookie
-from grafy_api.features.workspaces.schemas import PersonalAccessTokenCreatedResponse
 from grafy_api.ports.oidc import OidcProtocolError
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
@@ -39,7 +38,7 @@ from grafy_testkit.api.app import (
 )
 from grafy_testkit.api.sdk import sdk
 from grafy_testkit.factories.identity import IdentitySeeder
-from pydantic import BaseModel, SecretStr, TypeAdapter
+from pydantic import SecretStr
 from sqlalchemy import select
 
 
@@ -553,9 +552,20 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
                 ),
                 headers=_csrf_headers(issued),
             )
-            created = PersonalAccessTokenCreatedResponse.model_validate_json(
-                created_response.content
-            )
+            assert created_response.status_code == 201
+            created = created_response.data
+            raw_token = created.token
+            assert created.workspace_id == workspace.id
+            assert created.label == "read-only"
+            assert created.scopes == ["view_project"]
+            assert raw_token.startswith(created.public_prefix)
+            assert created_response.text.count(raw_token) == 1
+            client.cookies.clear()
+            bearer = {"Authorization": f"Bearer {raw_token}"}
+            catalog = api.catalog.list_nodes(workspace_id=workspace.id, headers=bearer)
+            assert catalog.status_code == 200
+            assert raw_token not in catalog.text
+            api.authenticate(issued)
             listed = api.workspaces.list_personal_access_tokens(
                 workspace_id=workspace.id, headers=_csrf_headers(issued)
             )
@@ -575,31 +585,14 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
                 token_id=created.id,
                 headers=_csrf_headers(issued),
             )
-            raw_token = created.token.get_secret_value()
             client.cookies.clear()
             rejected_revoked_token = api.raw.get(
                 f"/v1/workspaces/{workspace.id}/nodes",
-                headers={"Authorization": f"Bearer {raw_token}"},
+                headers=bearer,
             )
 
-            assert raw_token not in repr(created)
-            assert raw_token not in str(dict(created))
-            assert raw_token not in str(created.model_dump())
-            assert raw_token not in created.model_dump_json()
-            assert (
-                raw_token
-                not in TypeAdapter(PersonalAccessTokenCreatedResponse)
-                .dump_json(created)
-                .decode()
-            )
-
-            class NestedToken(BaseModel):
-                token: SecretStr
-
-            assert raw_token not in NestedToken(token=created.token).model_dump_json()
-            redacted_with_caller_exclude = created.model_dump_json(exclude={"label"})
-            assert raw_token not in redacted_with_caller_exclude
-            assert '"label"' not in redacted_with_caller_exclude
+            assert [entry.id for entry in listed.data] == [created.id]
+            assert "token" not in listed.response.json()[0]
             assert listed.status_code == 200
             assert raw_token not in listed.text
             assert disallowed.status_code == 422

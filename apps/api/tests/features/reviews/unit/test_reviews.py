@@ -588,7 +588,7 @@ def test_list_decisions_on_a_fresh_node_is_an_empty_queue(client: TestClient) ->
     assert body.graph_id == "main"
     assert body.node_id == REVIEW_NODE
     assert body.decisions_artifact_id is None
-    assert body.counts.model_dump(mode="json", exclude_unset=True) == {
+    assert response.response.json()["counts"] == {
         "pending": 3,
         "proposed": 0,
         "handback": 0,
@@ -649,7 +649,7 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
     body = proposals.data
     assert body.proposed_keys == ["a", "b"]
     assert len(body.content_hash) == 64
-    assert body.counts.model_dump(mode="json", exclude_unset=True) == {
+    assert proposals.response.json()["counts"] == {
         "pending": 1,
         "proposed": 2,
         "handback": 0,
@@ -658,7 +658,8 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
         "total": 3,
     }
 
-    listed = _get_decisions(client, project_id).data
+    result = _get_decisions(client, project_id)
+    listed = result.data
     assert listed.decisions_artifact_id == body.decisions_artifact_id
     by_key = {record.record_key: record for record in listed.decisions}
     assert set(by_key) == {"a", "b"}
@@ -667,9 +668,28 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
     assert record_a.decision_lon == 11.0
     assert record_a.decision_lat == 12.0
     assert record_a.decision_note == "matches the ledger"
-    assert record_a.picked_candidate is None
+    payload_a = next(
+        record
+        for record in result.response.json()["decisions"]
+        if record["record_key"] == "a"
+    )
+    assert payload_a["picked_candidate"] is None
     assert record_a.field_overrides == {"name": "Alpha (ledger)"}
-    assert record_a.evidence == wire.ProposalEvidence.model_validate(_EVIDENCE)
+    # The server expands omitted source attributes to explicit nulls.
+    absent = {
+        "artifact_id": None,
+        "candidate_id": None,
+        "content_hash": None,
+        "page": None,
+        "quote": None,
+        "region": None,
+        "row_index": None,
+        "url": None,
+    }
+    assert payload_a["evidence"] == {
+        **_EVIDENCE,
+        "sources": [absent | source for source in _EVIDENCE["sources"]],
+    }
     assert record_a.decided_by == "Owner"
     assert record_a.decided_at
     assert listed.items_artifact_id == items_artifact_id
@@ -801,7 +821,7 @@ def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
         ],
     )
     _set_table_origin(client, project_id, human)
-    before = _get_decisions(client, project_id).data
+    before = _get_decisions(client, project_id).response.json()
 
     response = _propose_raw(
         client,
@@ -814,7 +834,7 @@ def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
     assert isinstance(detail, str)
     assert "already has a human decision" in detail
     assert "hand it back" in detail
-    after = _get_decisions(client, project_id).data
+    after = _get_decisions(client, project_id).response.json()
     assert after == before
 
 
@@ -1271,9 +1291,10 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
     )
     _set_table_origin(client, project_id, artifact)
 
-    listed = _get_decisions(client, project_id).data
+    result = _get_decisions(client, project_id)
+    listed = result.data
 
-    assert listed.counts.model_dump(mode="json", exclude_unset=True) == {
+    assert result.response.json()["counts"] == {
         "pending": 6,
         "proposed": 0,
         "handback": 0,
@@ -1290,7 +1311,12 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
     assert records["a"].field_overrides == {"name": "Keep this too"}
     assert records["a"].decided_by == "Owner"
     assert records["a"].decided_at == "2024-06-01T00:00:00+00:00"
-    assert not records["b"].needs_review
+    record_b = next(
+        record
+        for record in result.response.json()["decisions"]
+        if record["record_key"] == "b"
+    )
+    assert record_b["needs_review"] is False
     for key, status in {
         "c": "rejected",
         "d": "picked",
@@ -1355,9 +1381,9 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
         ],
     )
     _set_table_origin(client, project_id, saved)
-    current = _get_decisions(client, project_id, status="verified").data
-    assert current.counts.verified == 1
-    assert not current.decisions[0].needs_review
+    current = _get_decisions(client, project_id, status="verified")
+    assert current.data.counts.verified == 1
+    assert current.response.json()["decisions"][0]["needs_review"] is False
 
     replaced = _create_table(client, columns, [{**candidate, "longitude": 32.75}])
     _set_table_origin(client, project_id, replaced, port="candidates")
@@ -1380,7 +1406,7 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
 
     _set_table_origin(client, project_id, original, port="candidates")
     restored = _get_decisions(client, project_id, status="verified").data
-    assert restored.decisions == current.decisions
+    assert restored.decisions == current.data.decisions
 
 
 # --- human submissions -------------------------------------------------------
@@ -1433,7 +1459,7 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
     result = saved.data
     assert result.decisions[0].decided_by == "Viktoria"
     assert result.decisions[0].decided_at
-    assert result.decisions[0].needs_review is False
+    assert saved.response.json()["decisions"][0]["needs_review"] is False
     assert len(result.content_hash) == 64
     after = _head(client, project_id)
     assert after.collaboration_sequence == before.collaboration_sequence + 1
@@ -1671,7 +1697,7 @@ def test_submit_decisions_note_only_keeps_stale_hashes(
     assert _save_review_raw(client, project_id, changed, base=base).status_code == 409
     confirmed = _save_review(client, project_id, _change(), base=base)
     assert confirmed.status_code == 200, confirmed.text
-    assert not confirmed.data.decisions[0].needs_review
+    assert confirmed.response.json()["decisions"][0]["needs_review"] is False
 
 
 def test_submit_decisions_validates_chosen_related_row_and_source(
@@ -1717,7 +1743,7 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
     assert _save_review_raw(client, project_id, no_candidate_digest).status_code == 409
     accepted = _save_review(client, project_id, pick)
     assert accepted.status_code == 200, accepted.text
-    assert not accepted.data.decisions[0].needs_review
+    assert accepted.response.json()["decisions"][0]["needs_review"] is False
     assert _get_decisions(client, project_id).data.counts.verified == 1
 
 

@@ -201,7 +201,7 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
     after = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
-    assert after.model_dump() == accepted.head.model_dump()
+    assert after == accepted.head
 
     # A batch is never empty: there is nothing to accept and nothing to reject.
     empty = builtin_sdk.raw.post(
@@ -238,7 +238,7 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
     retry = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
     ).data
-    assert retry.head.model_dump() == first.head.model_dump()
+    assert retry.head == first.head
     assert retry.receipt.outcome == "idempotent_replay"
     assert retry.receipt.deduplicated is True
 
@@ -530,7 +530,8 @@ def test_filing_archive_and_star_each_have_their_inverse(
         body=wire.AssignProjectFolderRequest(folder_id=folder.id),
     ).data
     assert filed.folder_id == folder.id
-    row = projects.list_accessible_projects().data.projects[0]
+    browser = projects.list_accessible_projects()
+    row = browser.data.projects[0]
     assert row.folder is not None and row.folder.id == folder.id
     assert row.location.id == WORKSPACE_ID
     assert row.name == "To file"
@@ -798,17 +799,17 @@ def test_project_browser_lists_every_workspace_the_user_can_see(
     projects.star_project(workspace_id=WORKSPACE_ID, project_id=created.id)
     projects.record_project_open(workspace_id=WORKSPACE_ID, project_id=created.id)
 
-    row = projects.list_accessible_projects().data.projects[0]
+    browser = projects.list_accessible_projects()
+    row = browser.data.projects[0]
     assert row.id == created.id
     assert row.folder is not None and row.folder.name == "Row"
     assert row.starred is True and row.last_opened_at is not None
     assert row.creator is not None
-    summary = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0]
-    # The browser row is the workspace summary plus where it lives and what the
-    # acting user made of it.
-    assert (
-        row.model_dump(include=set(type(summary).model_fields)) == summary.model_dump()
-    )
+    listing = projects.list_projects(workspace_id=WORKSPACE_ID)
+    # The browser must return every field of the workspace summary unchanged.
+    summary = listing.response.json()["projects"][0]
+    browser_row = browser.response.json()["projects"][0]
+    assert {key: browser_row[key] for key in summary} == summary
 
 
 def _retired_module(node_id: str) -> GraphNode:

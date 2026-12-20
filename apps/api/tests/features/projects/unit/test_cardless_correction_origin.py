@@ -108,6 +108,7 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
         source_card_ids=None,
     )
 
+    expected_origin = origin.model_dump(mode="json")
     commands = (
         InGraphCommand(
             graph_id="main",
@@ -149,11 +150,21 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     assert submitted.head.collaboration_sequence == head.collaboration_sequence + 1
     current = api.projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=project.id
-    ).data
-    graph = next(graph for graph in current.document.graphs if graph.id == "main")
-    assert graph.document.origins == [
-        wire.GraphOrigin.model_validate(origin.model_dump(mode="json"))
-    ]
+    )
+    graph = next(graph for graph in current.data.document.graphs if graph.id == "main")
+    [stored] = graph.document.origins
+    graphs = current.response.json()["document"]["graphs"]
+    main = next(g for g in graphs if g["id"] == "main")
+    assert main["document"]["origins"] == [expected_origin]
+    assert stored.id == origin.id
+    assert stored.to_node == "corrected-pages"
+    assert stored.to_port == "items"
+    assert stored.source_card_ids is None
+    assert isinstance(stored.value, wire.ArtifactRefSequence)
+    [item] = stored.value.item_refs
+    assert item.artifact_id == corrected.artifact_id
+    assert item.artifact_type == TEXT.id
+    assert item.schema_version == TEXT.schema_version
 
     # Re-deriving again, directly, raises nothing and keeps the instance readable.
     from fastapi import FastAPI

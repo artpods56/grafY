@@ -296,9 +296,9 @@ async def test_entries_come_newest_first_with_who_ran_them_and_their_output(
     newest, oldest = response.data.entries
     assert newest.fingerprint == NEW
     assert newest.run_id == RUN_TWO
-    assert newest.started_by == wire.RunStarterResponse(
-        id=ANNA.id, display_name="Anna Nowak"
-    )
+    assert newest.started_by is not None
+    assert newest.started_by.id == ANNA.id
+    assert newest.started_by.display_name == "Anna Nowak"
     assert newest.settings is not None
     assert newest.settings["config"] == {"language": "pl"}
     assert newest.outputs is not None
@@ -307,7 +307,9 @@ async def test_entries_come_newest_first_with_who_ran_them_and_their_output(
     assert output.artifact_id == UUID(int=0xC2)
     assert newest.current is True
     # A former member keeps their id and no name.
-    assert oldest.started_by == wire.RunStarterResponse(id=FORMER.id, display_name=None)
+    assert oldest.started_by is not None
+    assert oldest.started_by.id == FORMER.id
+    assert oldest.started_by.display_name is None
     assert oldest.settings is None
     assert oldest.current is False
     assert history.runs.asked == [(_key(), 20)]

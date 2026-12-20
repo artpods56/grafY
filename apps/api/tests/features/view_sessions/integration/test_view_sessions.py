@@ -58,7 +58,7 @@ def _issue(
             }
         ),
     )
-    assert response.status_code == 201 and response.data is not None, response.text
+    assert response.status_code == 201, response.text
     return response.data.token, response.data.id
 
 
@@ -139,7 +139,7 @@ def _open(
             graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
         ),
     )
-    assert response.status_code == 201 and response.data is not None, response.text
+    assert response.status_code == 201, response.text
     return response.data
 
 
@@ -253,7 +253,7 @@ def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
 
     # A browser session of the same owner may follow (GET) but never manage.
     followed = _get(api, harness, first.session_id)
-    assert followed.status_code == 200 and followed.data is not None, followed.text
+    assert followed.status_code == 200, followed.text
     assert followed.data.session_id == first.session_id
     assert (
         api.raw.post(
@@ -279,10 +279,10 @@ def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
         ],
     }
     patched = _patch(api, harness, first.session_id, agent, selection)
-    assert patched.status_code == 200 and patched.data is not None, patched.text
+    assert patched.status_code == 200, patched.text
     assert patched.data.revision == 2
     untouched = _get(api, harness, second.session_id, agent)
-    assert untouched.status_code == 200 and untouched.data is not None
+    assert untouched.status_code == 200
     assert untouched.data.revision == 1
     assert all(pane.selection is None for pane in untouched.data.panes)
 
@@ -313,7 +313,7 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
         ],
     }
     stored = _patch(api, harness, session_id, agent, candidates)
-    assert stored.status_code == 200 and stored.data is not None, stored.text
+    assert stored.status_code == 200, stored.text
     assert stored.data.revision == 2
     tool_pane = next(p for p in stored.data.panes if p.pane_id == "tool")
     tool_candidates = tool_pane.candidates
@@ -339,7 +339,7 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
             ],
         },
     )
-    assert moved.status_code == 200 and moved.data is not None, moved.text
+    assert moved.status_code == 200, moved.text
     assert moved.data.revision == 3
     panes = {p.pane_id: p for p in moved.data.panes}
     selection = panes["p"].selection
@@ -352,7 +352,7 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
     restocked = _patch(
         api, harness, session_id, agent, candidates | {"expected_revision": 3}
     )
-    assert restocked.status_code == 200 and restocked.data is not None, restocked.text
+    assert restocked.status_code == 200, restocked.text
     assert restocked.data.revision == 4
     filtered = _patch(
         api,
@@ -369,11 +369,14 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
             ],
         },
     )
-    assert filtered.status_code == 200 and filtered.data is not None, filtered.text
+    assert filtered.status_code == 200, filtered.text
     panes = {p.pane_id: p for p in filtered.data.panes}
-    assert [
-        item.model_dump(mode="json", exclude_unset=True) for item in panes["p"].filters
-    ] == [{"column": "label", "op": "contains", "value": "Krak"}]
+    pane_payload = next(
+        pane for pane in filtered.response.json()["panes"] if pane["pane_id"] == "p"
+    )
+    assert pane_payload["filters"] == [
+        {"column": "label", "op": "contains", "value": "Krak"}
+    ]
     assert panes["tool"].candidates is None
 
 

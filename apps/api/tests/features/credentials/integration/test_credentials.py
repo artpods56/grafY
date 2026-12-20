@@ -165,7 +165,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                 listed = api.credentials.list_shared_credentials(
                     workspace_id=WORKSPACE_ID
                 )
-                assert listed.status_code == 200 and listed.data is not None
+                assert listed.status_code == 200
                 assert listed.response.json() == {"credentials": []}
 
                 saved = api.credentials.create_shared_credential(
@@ -174,7 +174,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                         {**body, "save_if_unverified": True}
                     ),
                 )
-                assert saved.status_code == 201 and saved.data is not None
+                assert saved.status_code == 201
                 assert saved.data.verification_status == "unsupported"
                 assert saved.data.key_hint == "••••-key"
                 assert VALUE not in saved.text
@@ -191,7 +191,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                         {**body, "verify": False}
                     ),
                 )
-                assert saved_shared.status_code == 201 and saved_shared.data is not None
+                assert saved_shared.status_code == 201
                 shared_id = saved_shared.data.id
                 assert (
                     api.raw.patch(
@@ -207,7 +207,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                         {**body, "verify": False}
                     ),
                 )
-                assert foreign.status_code == 201 and foreign.data is not None
+                assert foreign.status_code == 201
                 assert (
                     api.raw.put(
                         f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key/shared-binding",
@@ -222,12 +222,12 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                 reverified = api.credentials.verify_saved_shared_credential(
                     workspace_id=WORKSPACE_ID, credential_id=shared_id
                 )
-                assert reverified.status_code == 200 and reverified.data is not None
+                assert reverified.status_code == 200
                 assert reverified.data.verification_status == "unsupported"
                 listed = api.credentials.list_shared_credentials(
                     workspace_id=WORKSPACE_ID
                 )
-                assert listed.status_code == 200 and listed.data is not None
+                assert listed.status_code == 200
                 assert listed.data.credentials[0].verified_at is not None
 
                 switcher.as_user(EDITOR)
@@ -253,7 +253,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                 listed = api.credentials.list_shared_credentials(
                     workspace_id=WORKSPACE_ID
                 )
-                assert listed.status_code == 200 and listed.data is not None
+                assert listed.status_code == 200
                 assert listed.data.credentials[0].id == shared_id
                 binding = {
                     "mode": "credential",
@@ -268,7 +268,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                     name="api_key",
                     body=wire.SharedCredentialBindingRequest.model_validate(binding),
                 )
-                assert applied.status_code == 200 and applied.data is not None
+                assert applied.status_code == 200
                 assert applied.data.effective_source == "shared_credential"
                 assert (
                     api.raw.put(
@@ -288,7 +288,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                 status = api.node_secrets.get_node_secret_status(
                     workspace_id=WORKSPACE_ID, project_id=project_id
                 )
-                assert status.status_code == 200 and status.data is not None
+                assert status.status_code == 200
                 assert status.data.secrets[0].shared_credential_missing is True
                 assert status.data.secrets[0].configured is False
 

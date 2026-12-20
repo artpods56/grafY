@@ -1062,7 +1062,8 @@ def test_a_send_answers_a_receipt_and_the_answer_arrives_in_the_events(
         assert receipt.model_name == "llama-4"
         assert receipt.model_source == "deployment"
         # The receipt is not the answer, and never carries the question's text or a credential.
-        assert "text" not in receipt.model_dump(mode="json", exclude_unset=True)
+        assert "text" not in sent.response.json()
+        assert "What did the diary say?" not in sent.text
         assert DEPLOYMENT_KEY not in sent.text
 
         started = room.until("agent.turn.started")
@@ -1183,10 +1184,7 @@ def test_a_stop_is_a_request_and_answering_twice_changes_nothing(
         assert first_body.status == "cancelled"
         second = live.cancel(thread)
         assert second.status_code == 200, second.text
-        second_body = second.data
-        assert second_body.model_dump(
-            mode="json", exclude_unset=True
-        ) == first_body.model_dump(mode="json", exclude_unset=True)
+        assert second.response.json() == first.response.json()
 
         events = live.events(thread).data.events
         assert [event.payload.kind for event in events] == [

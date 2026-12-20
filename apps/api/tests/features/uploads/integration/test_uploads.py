@@ -507,7 +507,7 @@ def _reserve_upload(
             filename=filename, byte_size=byte_size, content_type=content_type
         ),
     )
-    assert response.status_code == 201 and response.data is not None, response.text
+    assert response.status_code == 201, response.text
     return response.data
 
 
@@ -529,7 +529,7 @@ def _upload_ok(
     completed = api.uploads.complete_upload(
         workspace_id=WORKSPACE_ID, upload_id=target.upload_id
     )
-    assert completed.status_code == 200 and completed.data is not None, completed.text
+    assert completed.status_code == 200, completed.text
     return completed.data
 
 
@@ -556,7 +556,7 @@ def test_upload_endpoint_reserves_then_completes(
     completed = builtin_sdk.uploads.complete_upload(
         workspace_id=WORKSPACE_ID, upload_id=target.upload_id
     )
-    assert completed.status_code == 200 and completed.data is not None, completed.text
+    assert completed.status_code == 200, completed.text
     body = completed.data
     assert body.upload_key == target.upload_id
     assert body.artifact_id is not None

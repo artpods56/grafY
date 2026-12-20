@@ -123,21 +123,21 @@ class Stage:
                 expected_head_sequence=0,
             ),
         )
-        assert response.status_code == 200 and response.data is not None, response.text
+        assert response.status_code == 200, response.text
         return response.data
 
     def secret_status(self) -> wire.ProjectNodeSecretsResponse:
         response = self.api.node_secrets.get_node_secret_status(
             workspace_id=WORKSPACE_ID, project_id=self.project_id
         )
-        assert response.status_code == 200 and response.data is not None, response.text
+        assert response.status_code == 200, response.text
         return response.data
 
     def project_head(self) -> wire.ProjectHeadResponse:
         response = self.api.projects.get_project_head(
             workspace_id=WORKSPACE_ID, project_id=self.project_id
         )
-        assert response.status_code == 200 and response.data is not None, response.text
+        assert response.status_code == 200, response.text
         return response.data
 
 

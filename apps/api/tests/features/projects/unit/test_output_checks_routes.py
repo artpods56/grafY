@@ -7,6 +7,7 @@ naming no reading, never a DELETE, and the marks name who checked them.
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from types import TracebackType
 from typing import Self
 from uuid import UUID
@@ -221,11 +222,10 @@ async def test_a_mark_is_read_back_naming_who_checked_it(checks: Checks) -> None
     assert mark.item_key == "scan-2"
     assert mark.seen_artifact_id == READING
     assert mark.source_sequence_id is None
-    assert mark.model_dump(mode="json", exclude_unset=True)["checked_by"] == {
-        "id": str(ANNA.id),
-        "display_name": "Anna Nowak",
-    }
-    assert mark.checked_at
+    assert mark.checked_by is not None
+    assert mark.checked_by.id == ANNA.id
+    assert mark.checked_by.display_name == "Anna Nowak"
+    assert mark.checked_at.utcoffset() == timedelta(0)
 
 
 async def test_a_former_member_keeps_their_id_and_no_name(checks: Checks) -> None:
@@ -234,10 +234,9 @@ async def test_a_former_member_keeps_their_id_and_no_name(checks: Checks) -> Non
 
     [mark] = await checks.marks()
 
-    assert mark.model_dump(mode="json", exclude_unset=True)["checked_by"] == {
-        "id": str(FORMER.id),
-        "display_name": None,
-    }
+    assert mark.checked_by is not None
+    assert mark.checked_by.id == FORMER.id
+    assert mark.checked_by.display_name is None
 
 
 async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:

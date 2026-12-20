@@ -175,13 +175,15 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     live_res = projects.export_project(workspace_id=WORKSPACE_ID, project_id=created.id)
     assert live_res.status_code == 200
     live_export = live_res.data
-    assert live_export.format == "grafy.project"
-    assert live_export.format_version == 1
+    exported = live_res.response.json()
+    assert exported["format"] == "grafy.project"
+    assert exported["format_version"] == 1
     assert live_export.name == "Dev pipeline v3"
     assert [g.id for g in live_export.document.graphs] == ["main", "helper"]
     # Origins are stripped on export.
-    assert _graph(live_export.document, "main").document.origins == []
-    assert _graph(live_export.document, "main").refresh_generations == {}
+    main = exported["document"]["graphs"][0]
+    assert main["document"]["origins"] == []
+    assert main["refresh_generations"] == {}
 
     # Export checkpoint revision 1 (original empty single-graph project).
     rev1_res = projects.export_project(
@@ -191,11 +193,10 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     rev1_export = rev1_res.data
     assert rev1_export.name == "Dev pipeline"
     assert [g.id for g in rev1_export.document.graphs] == ["main"]
-    assert _graph(rev1_export.document, "main").document.nodes == []
+    assert rev1_res.response.json()["document"]["graphs"][0]["document"]["nodes"] == []
 
     # Import the exported live head as a brand new Project.
-    import_payload = live_export.model_dump(mode="json")
-    import_payload["name"] = "Prod pipeline"
+    import_payload = {**exported, "name": "Prod pipeline"}
     import_res = projects.import_project(
         workspace_id=WORKSPACE_ID,
         body=wire.ImportProjectRequest.model_validate(import_payload),
@@ -204,7 +205,7 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     imported = import_res.data
     assert imported.project.id != created.id
     assert imported.project.name == "Prod pipeline"
-    assert imported.warnings == []
+    assert import_res.response.json()["warnings"] == []
 
     imported_head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=imported.project.id
@@ -332,12 +333,13 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
     # Defense in depth: persisted head has none of the workspace-local state.
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=imported.project.id
-    ).data
-    main_doc = _graph(head.document, "main").document
-    assert main_doc.origins == []
-    assert main_doc.presentation is not None and main_doc.presentation.viewers == []
-    assert main_doc.agents[0].context == []
-    assert "upload_key" not in main_doc.nodes[0].config
+    )
+    graphs = head.response.json()["document"]["graphs"]
+    main_doc = next(graph["document"] for graph in graphs if graph["id"] == "main")
+    assert main_doc["origins"] == []
+    assert main_doc["presentation"]["viewers"] == []
+    assert main_doc["agents"][0]["context"] == []
+    assert "upload_key" not in main_doc["nodes"][0]["config"]
 
 
 def test_import_reports_the_corrections_it_removed(

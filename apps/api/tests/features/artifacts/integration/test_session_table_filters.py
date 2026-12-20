@@ -42,7 +42,7 @@ def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> Non
                 {"value_filters": filters, "limit": 2, "focus_row_index": 9}
             ),
         )
-        assert response.status_code == 200 and response.data is not None
+        assert response.status_code == 200
         page = response.data
         assert page.offset == 2
         assert page.total_rows == 4

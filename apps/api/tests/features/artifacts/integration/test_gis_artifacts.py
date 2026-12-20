@@ -505,7 +505,7 @@ def test_feature_collection_renders_as_one_geojson_layer(
     descriptor = artifacts.get_geo_render_descriptor(
         workspace_id=WORKSPACE_ID, artifact_id=artifact.id
     )
-    assert descriptor.status_code == 200 and descriptor.data is not None
+    assert descriptor.status_code == 200
     body = descriptor.data
     assert body.kind == "feature_collection"
     assert body.initial_bounds == (0.0, 0.0, 64.0, 64.0)
@@ -528,7 +528,7 @@ def test_feature_collection_renders_as_one_geojson_layer(
     exact = artifacts.get_geo_exact_feature(
         workspace_id=WORKSPACE_ID, source_id=artifact.id, feature_index=55
     )
-    assert exact.status_code == 200 and exact.data is not None
+    assert exact.status_code == 200
     exact_body = exact.data
     assert exact_body.feature_index == 55
     properties = exact_body.feature["properties"]
@@ -553,7 +553,7 @@ def test_feature_collection_renders_as_one_geojson_layer(
             ]
         ),
     )
-    assert query.status_code == 200 and query.data is not None
+    assert query.status_code == 200
     assert query.response.json() == {
         "artifact_id": str(artifact.id),
         "bounds": [2.0, 2.0, 55.0, 55.0],
@@ -568,7 +568,7 @@ def test_feature_collection_renders_as_one_geojson_layer(
             rows=[wire.ArtifactExactMatchRow(values={"name": "not-present"})]
         ),
     )
-    assert missing.status_code == 200 and missing.data is not None
+    assert missing.status_code == 200
     assert missing.data.bounds is None
     assert missing.data.matched_feature_count == 0
 
@@ -682,7 +682,7 @@ def test_vector_layers_render_from_their_collection_geojson(
     vector_descriptor = artifacts.get_geo_render_descriptor(
         workspace_id=WORKSPACE_ID, artifact_id=vector_layer.id
     )
-    assert vector_descriptor.status_code == 200 and vector_descriptor.data is not None
+    assert vector_descriptor.status_code == 200
     vector_body = vector_descriptor.data
     [drawn] = vector_body.layers
     assert drawn.id == str(vector_layer.id)
@@ -707,7 +707,7 @@ def test_vector_layers_render_from_their_collection_geojson(
     mixed = artifacts.get_geo_render_descriptor(
         workspace_id=WORKSPACE_ID, artifact_id=document.id
     )
-    assert mixed.status_code == 200 and mixed.data is not None
+    assert mixed.status_code == 200
     mixed_body = mixed.data
     assert [layer.title for layer in mixed_body.layers] == [
         "Points as a layer",
@@ -739,14 +739,14 @@ def test_empty_feature_collection_draws_an_empty_layer(
         workspace_id=WORKSPACE_ID, artifact_id=artifact.id
     )
 
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     body = response.data
     assert body.initial_bounds is None
     [layer] = body.layers
     assert layer.source.kind == "geojson"
     assert layer.source.feature_count == 0
     assert layer.source.bounds is None
-    assert layer.source.fields == []
+    assert response.response.json()["layers"][0]["source"]["fields"] == []
     geojson = artifacts.get_geo_features_geojson(
         workspace_id=WORKSPACE_ID, source_id=artifact.id
     )
@@ -878,7 +878,7 @@ def test_map_document_resolves_ordered_vector_raster_and_wms_layers(
         workspace_id=WORKSPACE_ID, artifact_id=document.id
     )
 
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     descriptor = response.data
     assert descriptor.kind == "map_document"
     assert descriptor.initial_bounds == (-10.0, -8.0, 30.0, 25.0)
@@ -1061,11 +1061,7 @@ def test_dynamic_raster_tiles_use_signed_stored_source(
         f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/raster/2/2/2.png"
     )
 
-    assert (
-        descriptor.status_code == tilejson.status_code == 200
-        and descriptor.data is not None
-        and tilejson.data is not None
-    )
+    assert descriptor.status_code == tilejson.status_code == 200
     descriptor_body = descriptor.data
     assert descriptor_body.initial_bounds == (10, 10, 20, 20)
     assert descriptor_body.layers[0].source.artifact_id == source.id
@@ -1130,7 +1126,7 @@ def test_combined_render_preserves_layer_order_and_workspace_scope(
         body=wire.GeoRenderRequest(artifact_ids=[tiff.id, vector.id], basemap="none"),
     )
 
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     descriptor = response.data
     assert descriptor.artifact_id == tiff.id
     assert descriptor.kind == "map_document"

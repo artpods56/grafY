@@ -66,7 +66,7 @@ def _instance_body(**overrides: object) -> dict[str, object]:
 def test_library_is_empty_before_anything_is_saved(builtin_sdk: TestSDK) -> None:
     response = builtin_sdk.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
 
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     assert response.response.json() == {"items": []}
 
 
@@ -141,7 +141,7 @@ def _library_artifact(api: TestSDK, filename: str = "measurements.csv") -> UUID:
 
 def _library_ids(api: TestSDK) -> set[str]:
     response = api.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
-    assert response.status_code == 200 and response.data is not None, response.text
+    assert response.status_code == 200, response.text
     return {str(item.artifact.artifact_id) for item in response.data.items}
 
 
@@ -161,7 +161,7 @@ def _project_showing_artifact(
         workspace_id=WORKSPACE_ID,
         body=wire.CreateProjectRequest(name=name),
     )
-    assert created.status_code == 201 and created.data is not None, created.text
+    assert created.status_code == 201, created.text
     project = created.data
     head_response = api.projects.get_project_head(
         workspace_id=WORKSPACE_ID,

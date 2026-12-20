@@ -135,7 +135,7 @@ async def test_a_member_sends_feedback_and_an_operator_triages_it(
             assert item.reporter.email == "member@example.test"
             assert item.workspace.slug == "history-lab"
             assert item.element.canvas_item_id == "node-1"
-            assert item.screenshot.model_dump(mode="json", exclude_unset=True) == {
+            assert listed.response.json()["items"][0]["screenshot"] == {
                 "content_type": "image/png",
                 "byte_size": len(PNG),
             }

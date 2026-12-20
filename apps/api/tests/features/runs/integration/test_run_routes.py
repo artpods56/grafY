@@ -149,9 +149,7 @@ def test_start_run_records_the_demand_and_a_joining_room_sees_it_active(
     assert run.project_id == project_id
     assert run.workspace_id == harness.workspace_id
     assert run.started_by_user_id == harness.cast.owner.id
-    assert [
-        target.model_dump(mode="json", exclude_unset=True) for target in run.targets
-    ] == [{"node_id": FIRST, "call_path": []}]
+    assert started.response.json()["targets"] == [{"node_id": FIRST, "call_path": []}]
     assert run.finished_at is None
     assert harness.runner.started(FIRST).wait(10)
 
@@ -281,12 +279,23 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
 ) -> None:
     project_id = harness.project_id
 
-    before = instances_of(api, harness, project_id)
+    initial = api.runs.list_graph_instances(
+        workspace_id=harness.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+    )
+    assert initial.status_code == 200, initial.text
+    before = {item.key.node_id: item for item in initial.data.instances}
     assert sorted(before) == [FIRST, SECOND]
     assert before[FIRST].state == "stale"
     assert before[FIRST].last_result_fingerprint is None
     assert before[FIRST].error is None
-    assert before[FIRST].key.model_dump(mode="json", exclude_unset=True) == {
+    first_key = next(
+        item["key"]
+        for item in initial.response.json()["instances"]
+        if item["key"]["node_id"] == FIRST
+    )
+    assert first_key == {
         "project_id": str(project_id),
         "graph_id": FLOW_GRAPH_ID,
         "call_path": [],
@@ -324,7 +333,7 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     )
     assert batch.status_code == 200, batch.text
     second = instance_result(api, harness, project_id, SECOND)
-    assert batch.data == [second.data, body]
+    assert batch.response.json() == [second.response.json(), result.response.json()]
     assert body.instance.state == "fresh"
     assert body.result_fingerprint == after[FIRST].last_result_fingerprint
     assert body.created_at is not None
@@ -379,13 +388,14 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
     assert after.state == "stale"
     assert after.fingerprint != stored_fingerprint
 
-    reread = instance_result(api, harness, project_id, FIRST).data
+    single = instance_result(api, harness, project_id, FIRST)
+    reread = single.data
     batch = api.runs.get_instance_results(
         workspace_id=harness.workspace_id,
         project_id=project_id,
         body=wire.InstanceResultsRequest(graph_id=FLOW_GRAPH_ID, node_ids=[FIRST]),
     )
-    assert batch.data == [reread]
+    assert batch.response.json() == [single.response.json()]
     assert reread.instance.state == "stale"
     # The same result as before the edit, read through the instance's own pointer.
     assert reread.result_fingerprint == stored.result_fingerprint

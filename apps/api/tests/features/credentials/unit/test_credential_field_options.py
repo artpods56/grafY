@@ -120,7 +120,7 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                     }
                 ),
             )
-            assert saved_response.status_code == 201 and saved_response.data is not None
+            assert saved_response.status_code == 201
             saved = saved_response.data
             assert saved.verification_status == "valid"
             assert saved.curatable_fields == ["model"]
@@ -154,14 +154,12 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                     {"field_option_filters": {"model": ["custom-model"]}}
                 ),
             )
-            assert updated.status_code == 200 and updated.data is not None
+            assert updated.status_code == 200
             assert updated.data.field_option_filters == {"model": ["custom-model"]}
             listed_response = api.credentials.list_shared_credentials(
                 workspace_id=WORKSPACE_ID
             )
-            assert (
-                listed_response.status_code == 200 and listed_response.data is not None
-            )
+            assert listed_response.status_code == 200
             listed = listed_response.data.credentials[0]
             assert listed.verified_at == saved.verified_at
             assert listed.verification_status == saved.verification_status
@@ -175,7 +173,11 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                 "verification_hint",
                 "base_url",
             }
-            assert expected_fields <= listed.model_fields_set & saved.model_fields_set
+            assert expected_fields <= saved_response.response.json().keys()
+            assert (
+                expected_fields
+                <= listed_response.response.json()["credentials"][0].keys()
+            )
             async with uow_factory() as uow:
                 after = await uow.credentials.get_by_id(credential_id)
             assert after is not None
@@ -193,7 +195,7 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                     {"field_option_filters": {"model": []}}
                 ),
             )
-            assert result.status_code == 200 and result.data is not None
+            assert result.status_code == 200
             assert result.data.field_option_filters == {"model": []}
             async with uow_factory() as uow:
                 emptied = await uow.credentials.get_by_id(credential_id)
@@ -206,8 +208,8 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                     {"field_option_filters": {}}
                 ),
             )
-            assert result.status_code == 200 and result.data is not None
-            assert result.data.field_option_filters == {}
+            assert result.status_code == 200
+            assert result.response.json()["field_option_filters"] == {}
             assert len(seen) == 1
 
             assert (
@@ -250,7 +252,7 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                 credential_id=credential_id,
                 field_name="model",
             )
-            assert options.status_code == 200 and options.data is not None
+            assert options.status_code == 200
             assert options.response.json() == {
                 "status": "ok",
                 "options": [{"value": "public-model", "label": None}],
@@ -285,8 +287,8 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                 workspace_id=WORKSPACE_ID,
                 body=wire.CreateCredentialRequest.model_validate(label_studio),
             )
-            assert label_saved.status_code == 201 and label_saved.data is not None
-            assert label_saved.data.curatable_fields == []
+            assert label_saved.status_code == 201
+            assert label_saved.response.json()["curatable_fields"] == []
             label_id = label_saved.data.id
             assert (
                 api.raw.patch(
@@ -393,7 +395,7 @@ async def test_candidate_credential_catalog_listing(tmp_path: Path) -> None:
                 field_name="model",
                 body=wire.VerifyCandidateCredentialRequest.model_validate(payload),
             )
-            assert res.status_code == 200 and res.data is not None
+            assert res.status_code == 200
             assert res.response.json() == {
                 "status": "ok",
                 "options": [{"value": "model-1", "label": None}],

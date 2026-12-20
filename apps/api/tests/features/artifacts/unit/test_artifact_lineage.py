@@ -492,20 +492,18 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
             }
         ),
     )
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     body = response.data
     assert body.source_artifact_id == seeded.matched.id
     targets = body.targets
+    target_payloads = response.response.json()["targets"]
 
     map_target = targets[str(seeded.document.id)]
     assert map_target.artifact_type == "geo.map_document"
     assert map_target.status == "resolved"
     assert map_target.relationship == "downstream"
     assert map_target.hops == 2
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in map_target.matches
-    ] == [
+    assert target_payloads[str(seeded.document.id)]["matches"] == [
         {
             "artifact_id": str(seeded.features.id),
             "layer_id": str(seeded.layer.id),
@@ -520,10 +518,7 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
     assert register_target.status == "resolved"
     assert register_target.relationship == "upstream"
     assert register_target.hops == 1
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in register_target.matches
-    ] == [
+    assert target_payloads[str(seeded.register.id)]["matches"] == [
         {
             "artifact_id": str(seeded.register.id),
             "layer_id": None,
@@ -538,10 +533,7 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
     assert ocr_target.status == "resolved"
     assert ocr_target.relationship == "upstream"
     assert ocr_target.hops == 1
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in ocr_target.matches
-    ] == [
+    assert target_payloads[str(seeded.ocr.id)]["matches"] == [
         {
             "artifact_id": str(seeded.ocr.id),
             "layer_id": None,
@@ -580,17 +572,15 @@ def test_feature_click_resolves_back_to_every_source_row(
             }
         ),
     )
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     targets = response.data.targets
+    target_payloads = response.response.json()["targets"]
 
     resolved_target = targets[str(seeded.resolved.id)]
     assert resolved_target.status == "resolved"
     assert resolved_target.relationship == "upstream"
     assert resolved_target.hops == 1
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in resolved_target.matches
-    ] == [
+    assert target_payloads[str(seeded.resolved.id)]["matches"] == [
         {
             "artifact_id": str(seeded.resolved.id),
             "layer_id": None,
@@ -612,10 +602,7 @@ def test_feature_click_resolves_back_to_every_source_row(
     assert register_target.status == "resolved"
     assert register_target.relationship == "upstream"
     assert register_target.hops == 3
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in register_target.matches
-    ] == [
+    assert target_payloads[str(seeded.register.id)]["matches"] == [
         {
             "artifact_id": str(seeded.register.id),
             "layer_id": None,
@@ -630,10 +617,7 @@ def test_feature_click_resolves_back_to_every_source_row(
     assert ocr_target.status == "resolved"
     assert ocr_target.relationship == "upstream"
     assert ocr_target.hops == 3
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in ocr_target.matches
-    ] == [
+    assert target_payloads[str(seeded.ocr.id)]["matches"] == [
         {
             "artifact_id": str(seeded.ocr.id),
             "layer_id": None,
@@ -666,15 +650,16 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
             }
         ),
     )
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     body = response.data
     assert body.artifact_id == seeded.matched.id
-    related = {str(entry.artifact_id): entry for entry in body.related}
+    related = {
+        entry["artifact_id"]: entry for entry in response.response.json()["related"]
+    }
+    assert len(related) == len(body.related)
     assert str(seeded.island.id) not in related
 
-    assert related[str(seeded.register.id)].model_dump(
-        mode="json", exclude_unset=True
-    ) == {
+    assert related[str(seeded.register.id)] == {
         "artifact_id": str(seeded.register.id),
         "artifact_type": "table.data",
         "relationship": "upstream",
@@ -683,7 +668,7 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
         "roles": ["reference"],
         "via_input_ports": ["register"],
     }
-    assert related[str(seeded.ocr.id)].model_dump(mode="json", exclude_unset=True) == {
+    assert related[str(seeded.ocr.id)] == {
         "artifact_id": str(seeded.ocr.id),
         "artifact_type": "table.data",
         "relationship": "upstream",
@@ -692,9 +677,7 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
         "roles": ["candidate"],
         "via_input_ports": ["places"],
     }
-    assert related[str(seeded.resolved.id)].model_dump(
-        mode="json", exclude_unset=True
-    ) == {
+    assert related[str(seeded.resolved.id)] == {
         "artifact_id": str(seeded.resolved.id),
         "artifact_type": "table.resolved",
         "relationship": "downstream",
@@ -703,9 +686,7 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
         "roles": [],
         "via_input_ports": ["matches"],
     }
-    assert related[str(seeded.features.id)].model_dump(
-        mode="json", exclude_unset=True
-    ) == {
+    assert related[str(seeded.features.id)] == {
         "artifact_id": str(seeded.features.id),
         "artifact_type": "geo.feature_collection",
         "relationship": "downstream",
@@ -717,9 +698,7 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
     # The map document is a container: it relates through the feature
     # collection one of its layers draws, so it surfaces as downstream with
     # record lineage even though it carries no sidecar of its own.
-    assert related[str(seeded.document.id)].model_dump(
-        mode="json", exclude_unset=True
-    ) == {
+    assert related[str(seeded.document.id)] == {
         "artifact_id": str(seeded.document.id),
         "artifact_type": "geo.map_document",
         "relationship": "downstream",
@@ -750,7 +729,7 @@ def test_map_document_is_downstream_of_its_own_feature_collection(
             }
         ),
     )
-    assert response.status_code == 200 and response.data is not None
+    assert response.status_code == 200
     body = response.data
     related = {str(entry.artifact_id): entry for entry in body.related}
     # The core ranks a container through its layer sources; the winning
@@ -805,10 +784,7 @@ def test_lineage_never_leaks_across_workspaces(
             }
         ),
     )
-    assert (
-        resolve_with_foreign_target.status_code == 200
-        and resolve_with_foreign_target.data is not None
-    )
+    assert resolve_with_foreign_target.status_code == 200
     targets = resolve_with_foreign_target.data.targets
     assert targets[str(seeded.register.id)].status == "resolved"
     assert resolve_with_foreign_target.response.json()["targets"][
@@ -843,10 +819,7 @@ def test_lineage_never_leaks_across_workspaces(
             }
         ),
     )
-    assert (
-        related_with_foreign_candidate.status_code == 200
-        and related_with_foreign_candidate.data is not None
-    )
+    assert related_with_foreign_candidate.status_code == 200
     related_body = related_with_foreign_candidate.data
     related_ids = {str(entry.artifact_id) for entry in related_body.related}
     assert str(seeded.register.id) in related_ids
@@ -872,22 +845,20 @@ def test_legacy_artifact_reports_artifact_only_lineage(
             }
         ),
     )
-    assert resolve.status_code == 200 and resolve.data is not None
+    assert resolve.status_code == 200
     targets = resolve.data.targets
+    target_payloads = resolve.response.json()["targets"]
     legacy_target = targets[str(seeded.legacy.id)]
     assert legacy_target.status == "artifact_only"
     assert legacy_target.relationship == "downstream"
     assert legacy_target.hops == 1
-    assert legacy_target.matches == []
+    assert target_payloads[str(seeded.legacy.id)]["matches"] == []
     matched_target = targets[str(seeded.matched.id)]
     assert matched_target.status == "resolved"
     assert matched_target.relationship == "downstream"
     # Register row 2 produced two matches (outputs 2 and 3), so the
     # downstream step reports both.
-    assert [
-        match.model_dump(mode="json", exclude_unset=True)
-        for match in matched_target.matches
-    ] == [
+    assert target_payloads[str(seeded.matched.id)]["matches"] == [
         {
             "artifact_id": str(seeded.matched.id),
             "layer_id": None,
@@ -918,7 +889,7 @@ def test_legacy_artifact_reports_artifact_only_lineage(
             }
         ),
     )
-    assert related.status_code == 200 and related.data is not None
+    assert related.status_code == 200
     related_body = related.data
     related_by_id = {str(entry.artifact_id): entry for entry in related_body.related}
     legacy_entry = related_by_id[str(seeded.legacy.id)]

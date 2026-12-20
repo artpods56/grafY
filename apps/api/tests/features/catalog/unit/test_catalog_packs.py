@@ -218,7 +218,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     ) as client:
         api: TestSDK = sdk(client)
         packs_response = api.catalog.list_packs(workspace_id=WORKSPACE_ID)
-        assert packs_response.status_code == 200 and packs_response.data is not None
+        assert packs_response.status_code == 200
         packs = packs_response.data
         assert [pack.slug for pack in packs] == [
             "essentials",
@@ -236,7 +236,11 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
 
         def get_nodes() -> dict[str, wire.NodeSpecResponse]:
             response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
-            assert response.status_code == 200 and response.data is not None
+            assert response.status_code == 200
+            # A missing flag must not silently become the client default of True.
+            for node in response.response.json()["nodes"]:
+                assert "catalog_visible" in node
+                assert "runnable" in node
             return {node.operator_id: node for node in response.data.nodes}
 
         before = get_nodes()
@@ -254,7 +258,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             "reuse_graphs",
         ]
         catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
-        assert catalog_response.status_code == 200 and catalog_response.data is not None
+        assert catalog_response.status_code == 200
         catalog = catalog_response.data
         assert catalog_response.response.json()["areas"][0] == {
             "slug": "documents",
@@ -266,10 +270,14 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
         assert tasks["read_document"].catalog_visible
         assert not tasks["extract_structured"].catalog_visible
         assert not tasks["score_results"].catalog_visible
-        assert [
-            contract.model_dump(mode="json", exclude_unset=True)
-            for contract in tasks["read_document"].engine_contracts
-        ] == [{"id": "ocr.document", "version": 1}]
+        read_document = next(
+            task
+            for task in catalog_response.response.json()["tasks"]
+            if task["slug"] == "read_document"
+        )
+        assert read_document["engine_contracts"] == [
+            {"id": "ocr.document", "version": 1}
+        ]
         assert not before["eval.text"].catalog_visible
         # Review places a Corrections step; the step library does not offer it.
         assert not before["sequence.apply_corrections"].catalog_visible
@@ -317,9 +325,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
                 pack_slug=slug,
                 body=wire.SetPackSubscriptionRequest(subscribed=subscribed),
             )
-            assert response.status_code == 200 and response.data is not None, (
-                response.text
-            )
+            assert response.status_code == 200, response.text
             assert response.data.subscribed is subscribed
 
         after = get_nodes()
@@ -382,7 +388,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
         )
         actor = ActorContext(user_id=viewer_id)
         other_packs = api.catalog.list_packs(workspace_id=other_id)
-        assert other_packs.status_code == 200 and other_packs.data is not None
+        assert other_packs.status_code == 200
         assert [pack.slug for pack in other_packs.data if pack.subscribed] == [
             "essentials",
             "document_ocr",

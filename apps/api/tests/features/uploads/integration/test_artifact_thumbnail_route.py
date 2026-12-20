@@ -25,7 +25,7 @@ def upload_png(
             filename="page.png", byte_size=len(content), content_type="image/png"
         ),
     )
-    assert reserved.status_code == 201 and reserved.data is not None, reserved.text
+    assert reserved.status_code == 201, reserved.text
     target = reserved.data
     sent = api.uploads.receive_upload_content(
         workspace_id=WORKSPACE_ID,
@@ -37,7 +37,7 @@ def upload_png(
     completed = api.uploads.complete_upload(
         workspace_id=WORKSPACE_ID, upload_id=target.upload_id
     )
-    assert completed.status_code == 200 and completed.data is not None, completed.text
+    assert completed.status_code == 200, completed.text
     artifact_id = completed.data.artifact_id
     assert artifact_id is not None
     return api, artifact_id, content
