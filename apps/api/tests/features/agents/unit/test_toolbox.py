@@ -163,12 +163,6 @@ def link(**fields: object) -> AgentToolLink:
     return AgentToolLink.model_validate({**base, **fields})
 
 
-def call(**arguments: JsonValue) -> ToolCallPayload:
-    return ToolCallPayload(
-        call_id="c1", tool_id="t1", tool_name="search_letters", arguments=arguments
-    )
-
-
 def test_a_link_becomes_a_tool_whose_schema_is_its_filled_ports() -> None:
     toolbox, _, _ = build(link())
 
@@ -215,7 +209,14 @@ def test_a_link_the_toolbox_cannot_offer_says_why(
 async def test_a_call_computes_with_the_arguments_as_origins() -> None:
     toolbox, computation, artifacts = build(link())
 
-    result = await toolbox.execute(call(query="dear sir", limit=3))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id="t1",
+            tool_name="search_letters",
+            arguments={"query": "dear sir", "limit": 3},
+        )
+    )
 
     assert result.ok
     assert (result.tool_id, result.tool_name, result.call_id) == (
@@ -238,9 +239,23 @@ async def test_a_call_computes_with_the_arguments_as_origins() -> None:
 async def test_equal_arguments_reach_the_kernel_as_equal_origins() -> None:
     toolbox, computation, _ = build(link())
 
-    await toolbox.execute(call(query="dear sir"))
-    await toolbox.execute(call(query="dear sir"))
-    await toolbox.execute(call(query="dear madam"))
+    request = ToolCallPayload(
+        call_id="c1",
+        tool_id="t1",
+        tool_name="search_letters",
+        arguments={"query": "dear sir"},
+    )
+
+    await toolbox.execute(request)
+    await toolbox.execute(request)
+    await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id="t1",
+            tool_name="search_letters",
+            arguments={"query": "dear madam"},
+        )
+    )
 
     first, second, third = (calls[2] for calls in computation.calls)
     assert first[0].value == second[0].value
@@ -250,7 +265,14 @@ async def test_equal_arguments_reach_the_kernel_as_equal_origins() -> None:
 async def test_only_the_returned_ports_come_back() -> None:
     toolbox, _, _ = build(link(returned_ports=("count",)))
 
-    result = await toolbox.execute(call(query="x"))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id="t1",
+            tool_name="search_letters",
+            arguments={"query": "x"},
+        )
+    )
 
     assert [artifact.port for artifact in result.artifacts] == ["count"]
     assert result.model_view == "seen: count"
@@ -271,7 +293,14 @@ async def test_bad_arguments_are_answered_and_never_computed(
 ) -> None:
     toolbox, computation, artifacts = build(link())
 
-    result = await toolbox.execute(call(**arguments))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id="t1",
+            tool_name="search_letters",
+            arguments={**arguments},
+        )
+    )
 
     assert not result.ok
     assert expected in (result.error or "")
@@ -305,7 +334,14 @@ async def test_a_failing_computation_is_answered_in_its_own_words(
     computation.raises = failure
     toolbox, _, _ = build(link(), computation=computation)
 
-    result = await toolbox.execute(call(query="x"))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id="t1",
+            tool_name="search_letters",
+            arguments={"query": "x"},
+        )
+    )
 
     assert not result.ok
     assert str(failure) in (result.error or "")
@@ -319,22 +355,27 @@ async def test_cancellation_is_not_swallowed() -> None:
     toolbox, _, _ = build(link(), computation=computation)
 
     with pytest.raises(asyncio.CancelledError):
-        await toolbox.execute(call(query="x"))
-
-
-def create(**arguments: JsonValue) -> ToolCallPayload:
-    return ToolCallPayload(
-        call_id="c1",
-        tool_id=CREATE_ARTIFACT_TOOL,
-        tool_name=CREATE_ARTIFACT_TOOL,
-        arguments=arguments,
-    )
+        await toolbox.execute(
+            ToolCallPayload(
+                call_id="c1",
+                tool_id="t1",
+                tool_name="search_letters",
+                arguments={"query": "x"},
+            )
+        )
 
 
 async def test_created_text_becomes_a_text_artifact_without_computing() -> None:
     toolbox, computation, artifacts = build()
 
-    result = await toolbox.execute(create(content="<h1>Hi</h1>"))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={"content": "<h1>Hi</h1>"},
+        )
+    )
 
     assert result.ok and computation.calls == []
     assert artifacts.writes == [(TEXT, "<h1>Hi</h1>")]
@@ -362,7 +403,14 @@ async def test_created_text_that_cannot_be_saved_is_answered(
 ) -> None:
     toolbox, _, artifacts = build()
 
-    result = await toolbox.execute(create(**arguments))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={**arguments},
+        )
+    )
 
     assert not result.ok and result.error
     assert artifacts.writes == []
@@ -371,7 +419,14 @@ async def test_created_text_that_cannot_be_saved_is_answered(
 async def test_a_link_of_the_same_name_is_the_tool_called() -> None:
     toolbox, computation, artifacts = build(link(name=CREATE_ARTIFACT_TOOL))
 
-    result = await toolbox.execute(create(query="x"))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={"query": "x"},
+        )
+    )
 
     assert result.ok and len(computation.calls) == 1
     assert artifacts.writes == [(TEXT, "x")]
@@ -405,10 +460,6 @@ def held(
     )
 
 
-def _page(content: str, sources: JsonValue) -> ToolCallPayload:
-    return create(content=content, sources=sources)
-
-
 @pytest.mark.parametrize(
     ("sources", "expected"),
     [
@@ -433,7 +484,14 @@ async def test_a_page_with_bad_sources_writes_nothing(
 ) -> None:
     toolbox, _, artifacts = build()
 
-    result = await toolbox.execute(_page("<p>{{s0}}</p>", sources))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={"content": "<p>{{s0}}</p>", "sources": sources},
+        )
+    )
 
     assert not result.ok
     assert expected in (result.error or "")
@@ -447,7 +505,14 @@ async def test_an_allowed_id_this_workspace_does_not_have_writes_nothing() -> No
     missing = UUID(int=99)
     toolbox.allow((ArtifactRef.from_key(artifact_id=missing, key=TEXT),))
 
-    result = await toolbox.execute(_page("<p>{{gone}}</p>", {"gone": str(missing)}))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={"content": "<p>{{gone}}</p>", "sources": {"gone": str(missing)}},
+        )
+    )
 
     assert not result.ok
     assert "does not have" in (result.error or "")
@@ -460,7 +525,17 @@ async def test_a_page_refuses_an_artifact_that_was_not_offered() -> None:
     artifacts.by_id[outsider] = held(outsider)
     toolbox, _, _ = build(artifacts=artifacts)
 
-    result = await toolbox.execute(_page("<p>{{nope}}</p>", {"nope": str(outsider)}))
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={
+                "content": "<p>{{nope}}</p>",
+                "sources": {"nope": str(outsider)},
+            },
+        )
+    )
 
     assert not result.ok
     assert "not connected" in (result.error or "")
@@ -475,7 +550,15 @@ async def test_a_page_may_name_an_artifact_the_turn_allowed() -> None:
     toolbox.allow((artifacts.by_id[connected].ref(),))
 
     result = await toolbox.execute(
-        _page("<p>{{baptisms}}</p>", {"baptisms": str(connected)})
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={
+                "content": "<p>{{baptisms}}</p>",
+                "sources": {"baptisms": str(connected)},
+            },
+        )
     )
 
     assert result.ok and computation.calls == []
@@ -500,8 +583,25 @@ async def test_a_page_may_name_what_this_turn_returned() -> None:
     artifacts.by_id[returned] = held(returned)
     toolbox, _, _ = build(link(), artifacts=artifacts)
 
-    await toolbox.execute(call(query="dear sir"))
-    result = await toolbox.execute(_page("<p>{{found}}</p>", {"found": str(returned)}))
+    await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id="t1",
+            tool_name="search_letters",
+            arguments={"query": "dear sir"},
+        )
+    )
+    result = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={
+                "content": "<p>{{found}}</p>",
+                "sources": {"found": str(returned)},
+            },
+        )
+    )
 
     assert result.ok
     assert artifacts.pages[0][1]["found"].artifact_id == returned
@@ -543,12 +643,24 @@ async def test_a_page_reads_json_and_tables_and_refuses_a_file() -> None:
     )
 
     written = await toolbox.execute(
-        _page(
-            "<p>{{census}}{{place}}</p>",
-            {"census": str(table), "place": str(document)},
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={
+                "content": "<p>{{census}}{{place}}</p>",
+                "sources": {"census": str(table), "place": str(document)},
+            },
         )
     )
-    refused = await toolbox.execute(_page("<p>{{scan}}</p>", {"scan": str(scan)}))
+    refused = await toolbox.execute(
+        ToolCallPayload(
+            call_id="c1",
+            tool_id=CREATE_ARTIFACT_TOOL,
+            tool_name=CREATE_ARTIFACT_TOOL,
+            arguments={"content": "<p>{{scan}}</p>", "sources": {"scan": str(scan)}},
+        )
+    )
 
     assert written.ok
     assert artifacts.pages[0][1]["census"].artifact_type == "table.data"

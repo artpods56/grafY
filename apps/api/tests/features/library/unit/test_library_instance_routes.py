@@ -138,25 +138,20 @@ async def library(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
         yield LibrarySetup(client, uow, identity, artifact)
 
 
-def _instance_payload(**overrides: object) -> dict[str, object]:
-    value = dict(
-        project_id=str(PROJECT),
-        graph_id="main",
-        node_id="value",
-        result_fingerprint=FINGERPRINT,
-        output_port="value",
-        name="Saved previous value",
-    )
-    return value | overrides
-
-
 async def test_saves_exact_prior_result_without_requiring_current_freshness(
     library: LibrarySetup,
 ) -> None:
     response = (
         await library.client.endpoints.library.save_library_artifact_from_instance(
             workspace_id=WORKSPACE,
-            body=wire.SaveInstanceArtifactRequest.model_validate(_instance_payload()),
+            body=wire.SaveInstanceArtifactRequest(
+                project_id=PROJECT,
+                graph_id="main",
+                node_id="value",
+                result_fingerprint=FINGERPRINT,
+                output_port="value",
+                name="Saved previous value",
+            ),
         )
     )
 
@@ -194,7 +189,15 @@ async def test_unknown_or_unscoped_source_is_not_found(
 ) -> None:
     response = await library.client.raw.post(
         f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
-        json=_instance_payload(**overrides),
+        json={
+            "project_id": str(PROJECT),
+            "graph_id": "main",
+            "node_id": "value",
+            "result_fingerprint": FINGERPRINT,
+            "output_port": "value",
+            "name": "Saved previous value",
+            **overrides,
+        },
     )
 
     assert response.status_code == 404
@@ -203,7 +206,14 @@ async def test_unknown_or_unscoped_source_is_not_found(
 async def test_cannot_save_another_workspace_result(library: LibrarySetup) -> None:
     response = await library.client.raw.post(
         f"/v1/workspaces/{UUID(int=999)}/library/artifacts/from-instance",
-        json=_instance_payload(),
+        json={
+            "project_id": str(PROJECT),
+            "graph_id": "main",
+            "node_id": "value",
+            "result_fingerprint": FINGERPRINT,
+            "output_port": "value",
+            "name": "Saved previous value",
+        },
     )
 
     assert response.status_code == 404
@@ -214,7 +224,14 @@ async def test_library_write_capability_is_required(library: LibrarySetup) -> No
 
     response = await library.client.raw.post(
         f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
-        json=_instance_payload(),
+        json={
+            "project_id": str(PROJECT),
+            "graph_id": "main",
+            "node_id": "value",
+            "result_fingerprint": FINGERPRINT,
+            "output_port": "value",
+            "name": "Saved previous value",
+        },
     )
 
     assert response.status_code == 403
@@ -240,8 +257,14 @@ async def test_selects_sequence_item_on_server_and_rejects_invalid_selection(
     response = (
         await library.client.endpoints.library.save_library_artifact_from_instance(
             workspace_id=WORKSPACE,
-            body=wire.SaveInstanceArtifactRequest.model_validate(
-                _instance_payload(result_fingerprint=sequence_fingerprint, item_index=0)
+            body=wire.SaveInstanceArtifactRequest(
+                project_id=PROJECT,
+                graph_id="main",
+                node_id="value",
+                result_fingerprint=sequence_fingerprint,
+                output_port="value",
+                name="Saved previous value",
+                item_index=0,
             ),
         )
     )
@@ -251,9 +274,15 @@ async def test_selects_sequence_item_on_server_and_rejects_invalid_selection(
     for overrides in [dict(item_index=1), dict(output_port="absent")]:
         response = await library.client.raw.post(
             f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
-            json=_instance_payload(
-                result_fingerprint=sequence_fingerprint, **overrides
-            ),
+            json={
+                "project_id": str(PROJECT),
+                "graph_id": "main",
+                "node_id": "value",
+                "result_fingerprint": sequence_fingerprint,
+                "output_port": "value",
+                "name": "Saved previous value",
+                **overrides,
+            },
         )
 
         assert response.status_code == 400

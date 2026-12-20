@@ -18,19 +18,6 @@ from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
 
 
-def _instance_body(**overrides: object) -> dict[str, object]:
-    body: dict[str, object] = {
-        "project_id": str(uuid4()),
-        "graph_id": "main",
-        "node_id": "resize-1",
-        "result_fingerprint": "a" * 64,
-        "output_port": "image",
-        "name": "Quarterly report",
-    }
-    body.update(overrides)
-    return body
-
-
 def test_library_is_empty_before_anything_is_saved(builtin_sdk: TestSDK) -> None:
     response = builtin_sdk.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
 
@@ -52,7 +39,14 @@ def test_saving_from_an_unknown_instance_result_is_not_found(
 ) -> None:
     response = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance",
-        json=_instance_body(),
+        json={
+            "project_id": str(uuid4()),
+            "graph_id": "main",
+            "node_id": "resize-1",
+            "result_fingerprint": "a" * 64,
+            "output_port": "image",
+            "name": "Quarterly report",
+        },
     )
 
     assert response.status_code in {400, 404}, response.text
@@ -61,7 +55,14 @@ def test_saving_from_an_unknown_instance_result_is_not_found(
 def test_an_instance_save_must_name_a_node(builtin_sdk: TestSDK) -> None:
     response = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance",
-        json=_instance_body(node_id=""),
+        json={
+            "project_id": str(uuid4()),
+            "graph_id": "main",
+            "node_id": "",
+            "result_fingerprint": "a" * 64,
+            "output_port": "image",
+            "name": "Quarterly report",
+        },
     )
 
     assert response.status_code == 422
@@ -70,19 +71,28 @@ def test_an_instance_save_must_name_a_node(builtin_sdk: TestSDK) -> None:
 def test_an_instance_save_needs_a_bounded_name_and_a_fingerprint(
     builtin_sdk: TestSDK,
 ) -> None:
-    body = _instance_body()
-    del body["name"]
+    source = {
+        "project_id": str(uuid4()),
+        "graph_id": "main",
+        "node_id": "resize-1",
+        "result_fingerprint": "a" * 64,
+        "output_port": "image",
+    }
 
     missing = builtin_sdk.raw.post(
-        f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance", json=body
+        f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance", json=source
     )
     too_long = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance",
-        json=_instance_body(name="r" * 161),
+        json={**source, "name": "r" * 161},
     )
     bad_fingerprint = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/from-instance",
-        json=_instance_body(result_fingerprint="not-a-digest"),
+        json={
+            **source,
+            "name": "Quarterly report",
+            "result_fingerprint": "not-a-digest",
+        },
     )
 
     assert missing.status_code == 422

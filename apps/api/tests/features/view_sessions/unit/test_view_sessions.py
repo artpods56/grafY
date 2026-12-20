@@ -82,24 +82,9 @@ def _view(source: Any = None) -> GraphPresentationView:
     )
 
 
-def _open(inspection: ViewInspection | None = None) -> ViewInspection:
-    return inspection or open_inspection(
+def _open() -> ViewInspection:
+    return open_inspection(
         _view(), ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-    )
-
-
-def _select(revision: int) -> ViewSessionPatchRequest:
-    return ViewSessionPatchRequest(
-        expected_revision=revision,
-        active_pane_id="p",
-        panes=(
-            ViewSessionPanePatch(
-                pane_id="p",
-                selection=ViewSessionSelection(
-                    items=(ViewSessionItem(kind="row", index=0),)
-                ),
-            ),
-        ),
     )
 
 
@@ -157,7 +142,25 @@ def test_two_sessions_of_one_token_share_nothing_and_another_token_sees_neither(
         await _publish(hub, project_id, second)
 
         # The owner reads both; each patch touches only its own session.
-        await _publish(hub, project_id, update_inspection(first, _select(1)))
+        await _publish(
+            hub,
+            project_id,
+            update_inspection(
+                first,
+                ViewSessionPatchRequest(
+                    expected_revision=1,
+                    active_pane_id="p",
+                    panes=(
+                        ViewSessionPanePatch(
+                            pane_id="p",
+                            selection=ViewSessionSelection(
+                                items=(ViewSessionItem(kind="row", index=0),)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
         mine = await hub.view_inspection(
             WORKSPACE_ID,
             project_id,
@@ -217,7 +220,21 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
         project_id = uuid4()
         inspection = _open()
         await _publish(hub, project_id, inspection)
-        moved = update_inspection(inspection, _select(1))
+        moved = update_inspection(
+            inspection,
+            ViewSessionPatchRequest(
+                expected_revision=1,
+                active_pane_id="p",
+                panes=(
+                    ViewSessionPanePatch(
+                        pane_id="p",
+                        selection=ViewSessionSelection(
+                            items=(ViewSessionItem(kind="row", index=0),)
+                        ),
+                    ),
+                ),
+            ),
+        )
         await _publish(hub, project_id, moved)
         # The same update again is based on a revision that is no longer current.
         with pytest.raises(SessionConflict):
@@ -270,12 +287,29 @@ def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> 
     )
     assert with_candidates.state.panes[0].candidates is not None
     assert with_candidates.state.panes[0].candidates.revision == 2
-    cleared = update_inspection(with_candidates, _select(2))
+
+    selection = ViewSessionPatchRequest(
+        expected_revision=2,
+        active_pane_id="p",
+        panes=(
+            ViewSessionPanePatch(
+                pane_id="p",
+                selection=ViewSessionSelection(
+                    items=(ViewSessionItem(kind="row", index=0),)
+                ),
+            ),
+        ),
+    )
+
+    cleared = update_inspection(with_candidates, selection)
+
     assert cleared.state.panes[0].candidates is None
     assert cleared.state.panes[0].selection is not None
     # A stale update is a conflict, not a silent merge.
     with pytest.raises(SessionConflict):
-        _ = update_inspection(with_candidates, _select(1))
+        _ = update_inspection(
+            with_candidates, selection.model_copy(update={"expected_revision": 1})
+        )
 
 
 # --- lifecycle: close, revocation, expiry --------------------------------------
@@ -428,7 +462,25 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
         assert agents == {first.state.session_id, second.state.session_id}
 
         # Publishing the first session moves its pointer to the new revision.
-        await _publish(hub, project_id, update_inspection(first, _select(1)))
+        await _publish(
+            hub,
+            project_id,
+            update_inspection(
+                first,
+                ViewSessionPatchRequest(
+                    expected_revision=1,
+                    active_pane_id="p",
+                    panes=(
+                        ViewSessionPanePatch(
+                            pane_id="p",
+                            selection=ViewSessionSelection(
+                                items=(ViewSessionItem(kind="row", index=0),)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
         participants = await hub.participants_for(
             workspace_id=WORKSPACE_ID, project_id=project_id
         )

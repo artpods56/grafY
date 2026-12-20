@@ -249,20 +249,26 @@ async def test_the_runs_list_keeps_one_graph_and_pages_back(
         assert response.status_code == 200, response.text
         return [str(run.id) for run in response.data.runs]
 
-    async def list_runs(
-        *, graph_id: str | None = None, before: str | None = None
-    ) -> ApiResponse[wire.RunListResponse]:
-        return await client.endpoints.runs.list_runs(
-            workspace_id=WORKSPACE_ID,
-            project_id=PROJECT_ID,
-            graph_id=graph_id,
-            before=before,
-        )
-
-    all_runs = await list_runs()
-    main_runs = await list_runs(graph_id="main")
-    older_main = await list_runs(graph_id="main", before=newest)
-    older_runs = await list_runs(before=side)
+    all_runs = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+    )
+    main_runs = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+    )
+    older_main = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        before=newest,
+    )
+    older_runs = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        before=side,
+    )
 
     assert ids(all_runs) == [newest, side, older, oldest]
     assert ids(main_runs) == [newest, older, oldest]

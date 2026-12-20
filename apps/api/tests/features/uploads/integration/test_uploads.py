@@ -562,9 +562,16 @@ def _upload_ok(
 def test_upload_endpoint_reserves_then_completes(
     builtin_sdk: TestSDK,
 ) -> None:
-    target = _reserve_upload(
-        builtin_sdk, "page.png", len(PNG_BYTES), content_type="image/png"
+    request = wire.CreateUploadRequest(
+        filename="page.png", byte_size=len(PNG_BYTES), content_type="image/png"
     )
+
+    reserved = builtin_sdk.uploads.create_upload(
+        workspace_id=WORKSPACE_ID, body=request
+    )
+
+    assert reserved.status_code == 201, reserved.text
+    target = reserved.data
     assert target.method == "PUT"
     assert target.kind == "api"
     assert target.url == (

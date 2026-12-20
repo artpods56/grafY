@@ -132,19 +132,6 @@ async def vault(tmp_path: Path) -> AsyncIterator[Vault]:
             yield Vault(api, switcher, project_id)
 
 
-def _generic_credential(
-    *, verify: bool = False, save_if_unverified: bool = False
-) -> wire.CreateCredentialRequest:
-    return wire.CreateCredentialRequest(
-        label="Example",
-        provider_kind="generic",
-        value=VALUE,
-        verify=verify,
-        save_if_unverified=save_if_unverified,
-        verify_config={"base_url": ENDPOINT},
-    )
-
-
 async def test_credentials_have_no_personal_endpoint(vault: Vault) -> None:
     legacy = vault.api.raw.get("/v1/me/credentials")
 
@@ -153,9 +140,12 @@ async def test_credentials_have_no_personal_endpoint(vault: Vault) -> None:
 
 async def test_unsupported_verification_requires_explicit_consent(vault: Vault) -> None:
     api = vault.api
-    body = _generic_credential(verify=True).model_dump(
-        mode="json", exclude_defaults=True
-    )
+    body = {
+        "label": "Example",
+        "provider_kind": "generic",
+        "value": VALUE,
+        "verify_config": {"base_url": ENDPOINT},
+    }
 
     rejected = api.raw.post(f"/v1/workspaces/{WORKSPACE_ID}/credentials", json=body)
     listed = api.credentials.list_shared_credentials(workspace_id=WORKSPACE_ID)
@@ -171,7 +161,9 @@ async def test_unsupported_verification_requires_explicit_consent(vault: Vault) 
 
     saved = api.credentials.create_shared_credential(
         workspace_id=WORKSPACE_ID,
-        body=_generic_credential(verify=True, save_if_unverified=True),
+        body=wire.CreateCredentialRequest.model_validate(
+            {**body, "verify": True, "save_if_unverified": True}
+        ),
     )
     assert saved.status_code == 201
     assert saved.data.verification_status == "unsupported"
@@ -190,14 +182,20 @@ async def test_credentials_cannot_be_updated_or_bound_from_another_workspace(
     vault: Vault,
 ) -> None:
     api = vault.api
+    request = wire.CreateCredentialRequest(
+        label="Example",
+        provider_kind="generic",
+        value=VALUE,
+        verify=False,
+        save_if_unverified=False,
+        verify_config={"base_url": ENDPOINT},
+    )
     shared = api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_generic_credential()
+        workspace_id=WORKSPACE_ID, body=request
     )
     shared_id = shared.data.id
     project_id = vault.project_id
-    foreign = api.credentials.create_shared_credential(
-        workspace_id=OTHER, body=_generic_credential()
-    )
+    foreign = api.credentials.create_shared_credential(workspace_id=OTHER, body=request)
 
     foreign_update = api.raw.patch(
         f"/v1/workspaces/{OTHER}/credentials/{shared_id}",
@@ -223,7 +221,15 @@ async def test_reverification_is_visible_in_the_credential_listing(
 ) -> None:
     api = vault.api
     shared = api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_generic_credential()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            label="Example",
+            provider_kind="generic",
+            value=VALUE,
+            verify=False,
+            save_if_unverified=False,
+            verify_config={"base_url": ENDPOINT},
+        ),
     )
     shared_id = shared.data.id
 
@@ -241,12 +247,23 @@ async def test_reverification_is_visible_in_the_credential_listing(
 async def test_editors_can_list_but_cannot_manage_credentials(vault: Vault) -> None:
     api = vault.api
     shared = api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_generic_credential()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            label="Example",
+            provider_kind="generic",
+            value=VALUE,
+            verify=False,
+            save_if_unverified=False,
+            verify_config={"base_url": ENDPOINT},
+        ),
     )
     shared_id = shared.data.id
-    body = _generic_credential(verify=True).model_dump(
-        mode="json", exclude_defaults=True
-    )
+    body = {
+        "label": "Example",
+        "provider_kind": "generic",
+        "value": VALUE,
+        "verify_config": {"base_url": ENDPOINT},
+    }
     vault.switcher.as_user(EDITOR)
 
     editor_create = api.raw.post(
@@ -273,7 +290,15 @@ async def test_editor_binding_checks_the_head_and_tracks_owner_deletion(
 ) -> None:
     api = vault.api
     shared = api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_generic_credential()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            label="Example",
+            provider_kind="generic",
+            value=VALUE,
+            verify=False,
+            save_if_unverified=False,
+            verify_config={"base_url": ENDPOINT},
+        ),
     )
     shared_id = shared.data.id
     project_id = vault.project_id

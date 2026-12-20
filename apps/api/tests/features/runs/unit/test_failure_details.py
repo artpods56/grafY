@@ -24,32 +24,24 @@ WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000909")
 CRAFT = "https://ai-test.ihpan.edu.pl/v1/ocr/craft/detect"
 
 
-def _provider_request(*, attempts: int = 1) -> ProviderRequest:
-    return ProviderRequest(
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_key_in_provider_http_is_key_rejected(status: int) -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(status))
+    request = ProviderRequest(
         service="CRAFT",
         url=CRAFT,
         payload={"image_base64": "AAA="},
         api_key=SecretStr("scoped-test"),
-        attempts=attempts,
+        attempts=1,
         timeout_seconds=30.0,
         max_response_bytes=1024,
     )
 
-
-async def _post_answered_with(
-    respond: httpx.MockTransport, *, attempts: int = 1
-) -> UserFacingNodeError:
-    with serve_client(httpx.AsyncClient(transport=respond)):
+    with serve_client(httpx.AsyncClient(transport=transport)):
         with pytest.raises(UserFacingNodeError) as raised:
-            await post_json(_provider_request(attempts=attempts))
-    return raised.value
+            await post_json(request)
 
-
-@pytest.mark.parametrize("status", [401, 403])
-async def test_a_refused_key_in_provider_http_is_key_rejected(status: int) -> None:
-    error = await _post_answered_with(
-        httpx.MockTransport(lambda request: httpx.Response(status))
-    )
+    error = raised.value
 
     assert failure_code_of(error) == "key_rejected"
     assert failure_detail_of(error) == {
@@ -66,9 +58,22 @@ async def test_a_provider_that_keeps_failing_is_provider_unavailable(
         del delay
 
     monkeypatch.setattr("grafy_core.providers.http.sleep", no_wait)
-    error = await _post_answered_with(
-        httpx.MockTransport(lambda request: httpx.Response(503)), attempts=2
+    transport = httpx.MockTransport(lambda request: httpx.Response(503))
+    request = ProviderRequest(
+        service="CRAFT",
+        url=CRAFT,
+        payload={"image_base64": "AAA="},
+        api_key=SecretStr("scoped-test"),
+        attempts=2,
+        timeout_seconds=30.0,
+        max_response_bytes=1024,
     )
+
+    with serve_client(httpx.AsyncClient(transport=transport)):
+        with pytest.raises(UserFacingNodeError) as raised:
+            await post_json(request)
+
+    error = raised.value
 
     assert failure_code_of(error) == "provider_unavailable"
     assert failure_detail_of(error) == {"provider": "CRAFT", "status": 503}
@@ -78,16 +83,44 @@ async def test_a_provider_nobody_can_reach_is_provider_unavailable() -> None:
     def unreachable(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    error = await _post_answered_with(httpx.MockTransport(unreachable))
+    transport = httpx.MockTransport(unreachable)
+    request = ProviderRequest(
+        service="CRAFT",
+        url=CRAFT,
+        payload={"image_base64": "AAA="},
+        api_key=SecretStr("scoped-test"),
+        attempts=1,
+        timeout_seconds=30.0,
+        max_response_bytes=1024,
+    )
+
+    with serve_client(httpx.AsyncClient(transport=transport)):
+        with pytest.raises(UserFacingNodeError) as raised:
+            await post_json(request)
+
+    error = raised.value
 
     assert failure_code_of(error) == "provider_unavailable"
     assert failure_detail_of(error) == {"provider": "CRAFT", "status": None}
 
 
 async def test_a_request_the_provider_refused_is_the_steps_own_sentence() -> None:
-    error = await _post_answered_with(
-        httpx.MockTransport(lambda request: httpx.Response(400))
+    transport = httpx.MockTransport(lambda request: httpx.Response(400))
+    request = ProviderRequest(
+        service="CRAFT",
+        url=CRAFT,
+        payload={"image_base64": "AAA="},
+        api_key=SecretStr("scoped-test"),
+        attempts=1,
+        timeout_seconds=30.0,
+        max_response_bytes=1024,
     )
+
+    with serve_client(httpx.AsyncClient(transport=transport)):
+        with pytest.raises(UserFacingNodeError) as raised:
+            await post_json(request)
+
+    error = raised.value
 
     assert failure_code_of(error) == "step_reported"
     assert failure_detail_of(error) == {"message": "CRAFT returned HTTP 400"}

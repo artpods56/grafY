@@ -171,15 +171,21 @@ def test_a_region_off_the_page_or_over_budget_is_a_readable_error(
         artifact_id = upload(stage, "plate.png", encoded(gradient(300, 200), "PNG"))
         token = stage.reader_token
 
-        def region(**box: int) -> dict[str, Any]:
-            return stage.tool(
-                "view_source_region", {"artifact_id": artifact_id, **box}, token=token
-            )
+        off_page = stage.tool(
+            "view_source_region",
+            {"artifact_id": artifact_id, "x": 250, "y": 0, "width": 100, "height": 10},
+            token=token,
+        )
+        too_many_pixels = stage.tool(
+            "view_source_region",
+            {"artifact_id": artifact_id, "x": 0, "y": 0, "width": 1001, "height": 1000},
+            token=token,
+        )
 
-        off = error_text(region(x=250, y=0, width=100, height=10))
+        off = error_text(off_page)
         assert "outside the page" in off and "300 x 200" in off
-        big = error_text(region(x=0, y=0, width=1001, height=1000))
-        assert "at most 1000000 pixels" in big
+        assert "at most 1000000 pixels" in error_text(too_many_pixels)
+
         missing_page = stage.tool(
             "view_source_image", {"artifact_id": artifact_id, "page": 1}, token=token
         )

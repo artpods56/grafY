@@ -358,18 +358,6 @@ def _change(
     }
 
 
-def _decision_batch(
-    *changes: dict[str, object],
-    base: UUID | str | None = None,
-    reset: tuple[str, ...] = (),
-) -> dict[str, object]:
-    return {
-        "expected_decisions_artifact_id": str(base) if base else None,
-        "changes": changes,
-        "reset_keys": reset,
-    }
-
-
 def _use_pat(
     client: TestSDK,
     capabilities: frozenset[WorkspaceCapability],
@@ -849,16 +837,19 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
     assert proposal.status_code == 200
     human = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(
-                _change(
-                    "c",
-                    decision_lon=51.0,
-                    decision_lat=52.0,
-                    field_overrides={"name": "Human name"},
-                ),
-                base=proposal.data.decisions_artifact_id,
-            )
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=proposal.data.decisions_artifact_id,
+            changes=[
+                wire.ReviewDecisionChange.model_validate(
+                    _change(
+                        "c",
+                        decision_lon=51.0,
+                        decision_lat=52.0,
+                        field_overrides={"name": "Human name"},
+                    )
+                )
+            ],
+            reset_keys=[],
         ),
     )
     assert human.status_code == 200
@@ -914,17 +905,20 @@ def test_promoted_rows_apply_once_a_human_verifies_them(builtin_sdk: TestSDK) ->
     assert handback.status_code == 200
     human = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(
-                _change(
-                    "a",
-                    "edited",
-                    decision_lon=21.0,
-                    decision_lat=22.0,
-                    field_overrides={"name": "Verified name"},
-                ),
-                base=handback.data.decisions_artifact_id,
-            )
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=handback.data.decisions_artifact_id,
+            changes=[
+                wire.ReviewDecisionChange.model_validate(
+                    _change(
+                        "a",
+                        "edited",
+                        decision_lon=21.0,
+                        decision_lat=22.0,
+                        field_overrides={"name": "Verified name"},
+                    )
+                )
+            ],
+            reset_keys=[],
         ),
     )
     assert human.status_code == 200
@@ -1448,7 +1442,12 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
 
     visible = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
     forbidden_save = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change()],
+            "reset_keys": [],
+        },
     )
 
     assert visible.status_code == 200
@@ -1457,8 +1456,10 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
 
     saved = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(_change())
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[wire.ReviewDecisionChange.model_validate(_change())],
+            reset_keys=[],
         ),
     )
     assert saved.status_code == 200, saved.text
@@ -1527,7 +1528,11 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
     _portal(builtin_sdk).call(allow_reviews, False)
     denied = builtin_sdk.raw.post(
         f"{_base(project_id)}/decisions",
-        json=_decision_batch(_change("b"), base=result.decisions_artifact_id),
+        json={
+            "expected_decisions_artifact_id": str(result.decisions_artifact_id),
+            "changes": [_change("b")],
+            "reset_keys": [],
+        },
     )
     assert denied.status_code == 403
 
@@ -1552,7 +1557,12 @@ def test_submit_decisions_rejects_pat_and_foreign_workspace(
     assert foreign.status_code == 404, foreign.text
     _use_pat(builtin_sdk, frozenset(WorkspaceCapability))
     denied = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change()],
+            "reset_keys": [],
+        },
     )
     assert denied.status_code == 403, denied.text
     _use_browser(builtin_sdk)
@@ -1591,8 +1601,13 @@ def test_submit_decisions_preserves_evidence_and_unedited_rows_and_resets_only_r
     pinned = _change("c", "manual_pin", decision_lon=30.25, decision_lat=54)
     saved = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(approved, pinned, base=prior_id)
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=prior_id,
+            changes=[
+                wire.ReviewDecisionChange.model_validate(approved),
+                wire.ReviewDecisionChange.model_validate(pinned),
+            ],
+            reset_keys=[],
         ),
     )
     assert saved.status_code == 200, saved.text
@@ -1618,19 +1633,30 @@ def test_submit_decisions_preserves_evidence_and_unedited_rows_and_resets_only_r
     # Two clients read the same old table. A stale reset cannot delete a new decision.
     conflict = builtin_sdk.raw.post(
         f"{_base(project_id)}/decisions",
-        json=_decision_batch(reset=("a",), base=prior_id),
+        json={
+            "expected_decisions_artifact_id": str(prior_id),
+            "changes": [],
+            "reset_keys": ["a"],
+        },
     )
     assert conflict.status_code == 409, conflict.text
 
     conflict = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change("b"))
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change("b")],
+            "reset_keys": [],
+        },
     )
 
     assert conflict.status_code == 409
     reset = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(reset=("a",), base=data.decisions_artifact_id)
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=data.decisions_artifact_id,
+            changes=[],
+            reset_keys=["a"],
         ),
     )
     assert reset.status_code == 200, reset.text
@@ -1671,21 +1697,46 @@ def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
     ]
     for change in invalid:
         bad = builtin_sdk.raw.post(
-            f"{_base(project_id)}/decisions", json=_decision_batch(change)
+            f"{_base(project_id)}/decisions",
+            json={
+                "expected_decisions_artifact_id": None,
+                "changes": [change],
+                "reset_keys": [],
+            },
         )
         assert bad.status_code == 422, (change, bad.text)
 
     empty_batch = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch()
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [],
+            "reset_keys": [],
+        },
     )
     duplicate_keys = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change(), _change())
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change(), _change()],
+            "reset_keys": [],
+        },
     )
     conflicting_reset = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change(), reset=("a",))
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change()],
+            "reset_keys": ["a"],
+        },
     )
     missing_reset = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(reset=("a",))
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [],
+            "reset_keys": ["a"],
+        },
     )
 
     assert empty_batch.status_code == 422
@@ -1700,14 +1751,22 @@ def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
     for digest in ("", "stale", "related:" + "0" * 64):
         invalid_digest = builtin_sdk.raw.post(
             f"{_base(project_id)}/decisions",
-            json=_decision_batch(_change(based_on_hash=digest)),
+            json={
+                "expected_decisions_artifact_id": None,
+                "changes": [_change(based_on_hash=digest)],
+                "reset_keys": [],
+            },
         )
 
         assert invalid_digest.status_code == 422
     for digest in ("0" * 64, _change("b")["based_on_hash"]):
         stale = builtin_sdk.raw.post(
             f"{_base(project_id)}/decisions",
-            json=_decision_batch(_change(based_on_hash=digest)),
+            json={
+                "expected_decisions_artifact_id": None,
+                "changes": [_change(based_on_hash=digest)],
+                "reset_keys": [],
+            },
         )
         assert stale.status_code == 409, stale.text
 
@@ -1736,8 +1795,12 @@ def test_submit_decisions_note_only_keeps_stale_hashes(
     noted = [dict(record, decision_note="Check the map") for record in previous[:2]]
     saved = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(*noted, base=prior)
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=prior,
+            changes=[
+                wire.ReviewDecisionChange.model_validate(change) for change in noted
+            ],
+            reset_keys=[],
         ),
     )
     assert saved.status_code == 200, saved.text
@@ -1752,25 +1815,34 @@ def test_submit_decisions_note_only_keeps_stale_hashes(
     base = data.decisions_artifact_id
     pruned = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(base=base, reset=("deleted",))
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=base,
+            changes=[],
+            reset_keys=["deleted"],
         ),
     )
     assert pruned.status_code == 200
-    base = str(pruned.data.decisions_artifact_id)
+    base = pruned.data.decisions_artifact_id
     changed = dict(
         noted[0], field_overrides={"name": "New Alpha"}, decision_note="changed"
     )
 
     stale_update = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(changed, base=base)
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": str(base),
+            "changes": [changed],
+            "reset_keys": [],
+        },
     )
 
     assert stale_update.status_code == 409
     confirmed = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(_change(), base=base)
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=base,
+            changes=[wire.ReviewDecisionChange.model_validate(_change())],
+            reset_keys=[],
         ),
     )
     assert confirmed.status_code == 200, confirmed.text
@@ -1806,7 +1878,12 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
         table = _create_table(builtin_sdk, columns, candidates)
         _set_table_origin(builtin_sdk, project_id, table, port="candidates")
         rejected = builtin_sdk.raw.post(
-            f"{_base(project_id)}/decisions", json=_decision_batch(pick)
+            f"{_base(project_id)}/decisions",
+            json={
+                "expected_decisions_artifact_id": None,
+                "changes": [pick],
+                "reset_keys": [],
+            },
         )
         assert rejected.status_code == 409, rejected.text
 
@@ -1821,13 +1898,22 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
     )
 
     missing_digest = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(no_candidate_digest)
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [no_candidate_digest],
+            "reset_keys": [],
+        },
     )
 
     assert missing_digest.status_code == 409
     accepted = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(_decision_batch(pick)),
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[wire.ReviewDecisionChange.model_validate(pick)],
+            reset_keys=[],
+        ),
     )
     assert accepted.status_code == 200, accepted.text
     assert accepted.response.json()["decisions"][0]["needs_review"] is False
@@ -1843,7 +1929,12 @@ def test_submit_decisions_fails_closed_on_ambiguous_or_unreadable_tables(
     project_id, _ = _setup_project(builtin_sdk, with_items=False)
 
     stale_update = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change()],
+            "reset_keys": [],
+        },
     )
 
     assert stale_update.status_code == 409
@@ -1856,7 +1947,11 @@ def test_submit_decisions_fails_closed_on_ambiguous_or_unreadable_tables(
         before = _head(builtin_sdk, project_id)
         refused = builtin_sdk.raw.post(
             f"{_base(project_id)}/decisions",
-            json=_decision_batch(_change("c"), base=prior),
+            json={
+                "expected_decisions_artifact_id": str(prior),
+                "changes": [_change("c")],
+                "reset_keys": [],
+            },
         )
         assert refused.status_code == 409, refused.text
 
@@ -1883,7 +1978,12 @@ def test_submit_decisions_cannot_replace_a_wired_input(builtin_sdk: TestSDK) -> 
         [InGraphCommand(graph_id="main", command=AddEdgeCommand(edge=edge))],
     )
     response = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [_change()],
+            "reset_keys": [],
+        },
     )
     assert response.status_code == 409, response.text
     document = _graph(_head(builtin_sdk, project_id))
@@ -1897,8 +1997,10 @@ def test_submit_decisions_rechecks_head_and_target_under_lock(
     project_id, _ = _setup_project(builtin_sdk)
     accepted = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(_change())
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[wire.ReviewDecisionChange.model_validate(_change())],
+            reset_keys=[],
         ),
     )
     assert accepted.status_code == 200, accepted.text
@@ -2013,7 +2115,12 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
         port="items",
     )
     mismatch = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(selected)
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [selected],
+            "reset_keys": [],
+        },
     )
     assert mismatch.status_code == 409, mismatch.text
     _set_table_origin(
@@ -2024,13 +2131,19 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
     )
     absent = builtin_sdk.raw.post(
         f"{_base(project_id)}/decisions",
-        json=_decision_batch(dict(selected, picked_candidate="Missing")),
+        json={
+            "expected_decisions_artifact_id": None,
+            "changes": [dict(selected, picked_candidate="Missing")],
+            "reset_keys": [],
+        },
     )
     assert absent.status_code == 422, absent.text
     current = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(selected)
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[wire.ReviewDecisionChange.model_validate(selected)],
+            reset_keys=[],
         ),
     )
     assert current.status_code == 200, current.text
@@ -2163,12 +2276,14 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
     project_id, _ = _setup_project(builtin_sdk)
     saved = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(_change())
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=None,
+            changes=[wire.ReviewDecisionChange.model_validate(_change())],
+            reset_keys=[],
         ),
     )
     assert saved.status_code == 200
-    base = str(saved.data.decisions_artifact_id)
+    base = saved.data.decisions_artifact_id
     _submit(
         builtin_sdk,
         project_id,
@@ -2190,16 +2305,25 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
     digest = current.evidence_hashes["a"].item
 
     stale_update = builtin_sdk.raw.post(
-        f"{_base(project_id)}/decisions", json=_decision_batch(_change(), base=base)
+        f"{_base(project_id)}/decisions",
+        json={
+            "expected_decisions_artifact_id": str(base),
+            "changes": [_change()],
+            "reset_keys": [],
+        },
     )
 
     assert stale_update.status_code == 409
     noted = builtin_sdk.reviews.submit_review_decisions(
         **_review_target(project_id),
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            _decision_batch(
-                _change(decision_note="Still pending", based_on_hash=digest), base=base
-            )
+        body=wire.SubmitReviewDecisionsRequest(
+            expected_decisions_artifact_id=base,
+            changes=[
+                wire.ReviewDecisionChange.model_validate(
+                    _change(decision_note="Still pending", based_on_hash=digest)
+                )
+            ],
+            reset_keys=[],
         ),
     )
     assert noted.status_code == 200
@@ -2208,7 +2332,11 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
     invalid = _change(field_overrides={"name": "New"}, based_on_hash=digest)
     rejected = builtin_sdk.raw.post(
         f"{_base(project_id)}/decisions",
-        json=_decision_batch(invalid, base=noted.data.decisions_artifact_id),
+        json={
+            "expected_decisions_artifact_id": str(noted.data.decisions_artifact_id),
+            "changes": [invalid],
+            "reset_keys": [],
+        },
     )
     assert rejected.status_code == 422
 

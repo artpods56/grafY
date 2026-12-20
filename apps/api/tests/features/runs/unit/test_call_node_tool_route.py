@@ -6,7 +6,7 @@ setting the node does not publish as a config input is refused.
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Collection
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -24,7 +24,7 @@ from grafy_api.features.runs.dependencies import (
 from grafy_api.features.runs.router import router
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.shared.project_scope import project_in_workspace
-from grafy_client import ApiResponse, GrafyClient, wire
+from grafy_client import GrafyClient, wire
 from grafy_client.errors import error_body
 from grafy_core.domain.identity import (
     ActorContext,
@@ -111,18 +111,6 @@ def _call_url(graph_id: str, node_id: str) -> str:
     return (
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
         f"/graphs/{graph_id}/nodes/{node_id}/call"
-    )
-
-
-async def _call_tool(
-    client: GrafyClient, graph_id: str, node_id: str, body: Mapping[str, object]
-) -> ApiResponse[wire.CallNodeToolResponse]:
-    return await client.endpoints.runs.call_node_tool(
-        workspace_id=WORKSPACE_ID,
-        project_id=PROJECT_ID,
-        graph_id=graph_id,
-        node_id=node_id,
-        body=wire.CallNodeToolRequest.model_validate(body),
     )
 
 
@@ -229,16 +217,31 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
         "arguments": [_argument(content_hash="hash-tool")],
         "config_overrides": {"page": 2, "width": 4, "scope": "tool"},
     }
-    first = await _call_tool(client, "main", "detect", body)
-    second = await _call_tool(client, "main", "detect", body)
-    other = await _call_tool(
-        client,
-        "main",
-        "detect",
-        {
-            "arguments": [_argument(content_hash="hash-tool")],
-            "config_overrides": {"page": 3},
-        },
+    first = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="detect",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
+    second = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="detect",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
+    other = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="detect",
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [_argument(content_hash="hash-tool")],
+                "config_overrides": {"page": 3},
+            }
+        ),
     )
 
     assert first.status_code == 200
@@ -421,7 +424,15 @@ async def test_a_failing_call_is_422(setup: RouteSetup) -> None:
 async def test_cancelling_the_request_withdraws_the_call(setup: RouteSetup) -> None:
     client, service, _app_ = setup
     task = asyncio.create_task(
-        _call_tool(client, "main", "detect", {"config_overrides": {"page": 2}})
+        client.endpoints.runs.call_node_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id="main",
+            node_id="detect",
+            body=wire.CallNodeToolRequest.model_validate(
+                {"config_overrides": {"page": 2}}
+            ),
+        )
     )
     await service.running("detect")
     task.cancel()
@@ -485,9 +496,21 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     assert all(pointer is not None for pointer in pointers)
 
     body = {"arguments": [_argument(port="x", content_hash="hash-tool")]}
-    first = await _call_tool(client, "main", "call-a", body)
+    first = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="call-a",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
     calls_after = list(service.runner.calls)
-    second = await _call_tool(client, "main", "call-a", body)
+    second = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="call-a",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
 
     assert first.status_code == 200
     assert second.status_code == 200

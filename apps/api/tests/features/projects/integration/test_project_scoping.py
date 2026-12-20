@@ -29,7 +29,6 @@ from grafy_api.features.auth.contracts import IssuedSession
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_client.errors import error_body
-from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.identity import User, Workspace, WorkspaceKind, WorkspaceRole
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -118,28 +117,6 @@ class Stage:
     folder_b: UUID
     sessions: dict[str, IssuedSession]
     pat_without_projects: str
-
-    def projects_get(self, workspace_id: UUID, project_id: UUID, who: str) -> Response:
-        return self.api.raw.get(
-            f"/v1/workspaces/{workspace_id}/projects/{project_id}",
-            headers=self.as_(who),
-        )
-
-    def projects_get_head(
-        self, workspace_id: UUID, project_id: UUID, who: str
-    ) -> Response:
-        return self.api.raw.get(
-            f"/v1/workspaces/{workspace_id}/projects/{project_id}/head",
-            headers=self.as_(who),
-        )
-
-    def projects_delete(
-        self, workspace_id: UUID, project_id: UUID, who: str
-    ) -> Response:
-        return self.api.raw.delete(
-            f"/v1/workspaces/{workspace_id}/projects/{project_id}",
-            headers=self.as_(who),
-        )
 
     def as_(self, who: str) -> dict[str, str]:
         """Become one browser caller for the next request."""
@@ -294,77 +271,52 @@ class Call:
     send: Callable[[Stage], Response]
 
 
-def _commands(stage: Stage, workspace: UUID, project: UUID, who: str) -> Response:
-    payload = wire.SubmitProjectCommandRequest.model_validate(
-        {
-            "command_id": uuid4(),
-            "room_epoch": uuid4(),
-            "observed_sequence": 0,
-            "commands": [
-                RenameProjectCommand(name="Moved", expected_name="Whatever").model_dump(
-                    mode="json"
-                )
-            ],
-        }
-    )
-    return stage.api.raw.post(
-        f"/v1/workspaces/{workspace}/projects/{project}/commands",
-        json=payload.model_dump(mode="json"),
-        headers=stage.as_(who),
-    )
-
-
-def _checkpoint_request() -> wire.CheckpointProjectRequest:
-    return wire.CheckpointProjectRequest(
-        expected_room_epoch=uuid4(), expected_sequence=0
-    )
-
-
-def _where_the_head_is(
-    head: wire.ProjectHeadResponse,
-) -> wire.CheckpointProjectRequest:
-    """A checkpoint request that agrees with where the head actually is."""
-
-    return wire.CheckpointProjectRequest(
-        expected_room_epoch=head.room_epoch,
-        expected_sequence=head.collaboration_sequence,
-    )
-
-
-def _rename_request(
-    head: wire.ProjectHeadResponse, name: str, expected_name: str
-) -> wire.SubmitProjectCommandRequest:
-    return wire.SubmitProjectCommandRequest.model_validate(
-        {
-            "command_id": uuid4(),
-            "room_epoch": head.room_epoch,
-            "observed_sequence": head.collaboration_sequence,
-            "commands": [
-                RenameProjectCommand(name=name, expected_name=expected_name).model_dump(
-                    mode="json"
-                )
-            ],
-        }
-    )
-
-
-def _binding_request() -> wire.SharedCredentialBindingRequest:
-    return wire.SharedCredentialBindingRequest(mode="none", expected_head_sequence=0)
-
-
 # Made by `both`, a member of both Workspaces: the capability gate lets it through,
 # so only tenancy can answer. Every one of these names a Project or folder that lives
 # in Workspace A and is asked for under Workspace B.
 FOREIGN: tuple[Call, ...] = (
-    Call("get project", lambda s: s.projects_get(s.b, s.project_a, "both")),
-    Call("delete project", lambda s: s.projects_delete(s.b, s.project_a, "both")),
-    Call("read head", lambda s: s.projects_get_head(s.b, s.project_a, "both")),
-    Call("submit commands", lambda s: _commands(s, s.b, s.project_a, "both")),
+    Call(
+        "get project",
+        lambda s: s.api.raw.get(
+            f"/v1/workspaces/{s.b}/projects/{s.project_a}", headers=s.as_("both")
+        ),
+    ),
+    Call(
+        "delete project",
+        lambda s: s.api.raw.delete(
+            f"/v1/workspaces/{s.b}/projects/{s.project_a}", headers=s.as_("both")
+        ),
+    ),
+    Call(
+        "read head",
+        lambda s: s.api.raw.get(
+            f"/v1/workspaces/{s.b}/projects/{s.project_a}/head", headers=s.as_("both")
+        ),
+    ),
+    Call(
+        "submit commands",
+        lambda s: s.api.raw.post(
+            f"/v1/workspaces/{s.b}/projects/{s.project_a}/commands",
+            json={
+                "command_id": str(uuid4()),
+                "room_epoch": str(uuid4()),
+                "observed_sequence": 0,
+                "commands": [
+                    {
+                        "kind": "rename_project",
+                        "name": "Moved",
+                        "expected_name": "Whatever",
+                    }
+                ],
+            },
+            headers=s.as_("both"),
+        ),
+    ),
     Call(
         "checkpoint",
         lambda s: s.api.raw.post(
             f"/v1/workspaces/{s.b}/projects/{s.project_a}/checkpoints",
-            json=_checkpoint_request().model_dump(mode="json"),
+            json={"expected_room_epoch": str(uuid4()), "expected_sequence": 0},
             headers=s.as_("both"),
         ),
     ),
@@ -386,7 +338,7 @@ FOREIGN: tuple[Call, ...] = (
         "restore checkpoint",
         lambda s: s.api.raw.post(
             f"/v1/workspaces/{s.b}/projects/{s.project_a}/checkpoints/1/restore",
-            json=_checkpoint_request().model_dump(mode="json"),
+            json={"expected_room_epoch": str(uuid4()), "expected_sequence": 0},
             headers=s.as_("both"),
         ),
     ),
@@ -446,7 +398,7 @@ FOREIGN: tuple[Call, ...] = (
         "set shared credential binding",
         lambda s: s.api.raw.put(
             f"/v1/workspaces/{s.b}/projects/{s.project_a}/graphs/{MAIN}/nodes/llm/secrets/api_key/shared-binding",
-            json=_binding_request().model_dump(mode="json"),
+            json={"mode": "none", "credential_id": None, "expected_head_sequence": 0},
             headers=s.as_("both"),
         ),
     ),
@@ -506,7 +458,7 @@ VIEWER_DENIED: tuple[Call, ...] = (
         "set shared credential binding",
         lambda s: s.api.raw.put(
             f"/v1/workspaces/{s.a}/projects/{s.project_a}/graphs/{MAIN}/nodes/llm/secrets/api_key/shared-binding",
-            json=_binding_request().model_dump(mode="json"),
+            json={"mode": "none", "credential_id": None, "expected_head_sequence": 0},
             headers=s.as_("viewer_a"),
         ),
     ),
@@ -533,12 +485,30 @@ VIEWER_DENIED: tuple[Call, ...] = (
             headers=s.as_("viewer_a"),
         ),
     ),
-    Call("submit commands", lambda s: _commands(s, s.a, s.project_a, "viewer_a")),
+    Call(
+        "submit commands",
+        lambda s: s.api.raw.post(
+            f"/v1/workspaces/{s.a}/projects/{s.project_a}/commands",
+            json={
+                "command_id": str(uuid4()),
+                "room_epoch": str(uuid4()),
+                "observed_sequence": 0,
+                "commands": [
+                    {
+                        "kind": "rename_project",
+                        "name": "Moved",
+                        "expected_name": "Whatever",
+                    }
+                ],
+            },
+            headers=s.as_("viewer_a"),
+        ),
+    ),
     Call(
         "checkpoint",
         lambda s: s.api.raw.post(
             f"/v1/workspaces/{s.a}/projects/{s.project_a}/checkpoints",
-            json=_checkpoint_request().model_dump(mode="json"),
+            json={"expected_room_epoch": str(uuid4()), "expected_sequence": 0},
             headers=s.as_("viewer_a"),
         ),
     ),
@@ -546,7 +516,7 @@ VIEWER_DENIED: tuple[Call, ...] = (
         "restore checkpoint",
         lambda s: s.api.raw.post(
             f"/v1/workspaces/{s.a}/projects/{s.project_a}/checkpoints/1/restore",
-            json=_checkpoint_request().model_dump(mode="json"),
+            json={"expected_room_epoch": str(uuid4()), "expected_sequence": 0},
             headers=s.as_("viewer_a"),
         ),
     ),
@@ -603,7 +573,12 @@ VIEWER_DENIED: tuple[Call, ...] = (
 
 # An editor may change a Project but cannot delete it.
 EDITOR_DENIED: tuple[Call, ...] = (
-    Call("delete project", lambda s: s.projects_delete(s.a, s.project_a, "editor_a")),
+    Call(
+        "delete project",
+        lambda s: s.api.raw.delete(
+            f"/v1/workspaces/{s.a}/projects/{s.project_a}", headers=s.as_("editor_a")
+        ),
+    ),
 )
 
 # Every read of the surface: a token with no Project scope cannot do them.
@@ -831,16 +806,29 @@ def test_a_token_that_may_edit_but_not_checkpoint_cannot_restore(
         projects.submit_project_commands(
             workspace_id=stage.a,
             project_id=stage.project_a,
-            body=_rename_request(head, "Renamed", "Project in A"),
+            body=wire.SubmitProjectCommandRequest(
+                command_id=uuid4(),
+                room_epoch=head.room_epoch,
+                observed_sequence=head.collaboration_sequence,
+                commands=[
+                    wire.RenameProjectCommand(
+                        kind="rename_project",
+                        name="Renamed",
+                        expected_name="Project in A",
+                    )
+                ],
+            ),
             headers=owner,
         )
+        edited_head = projects.get_project_head(
+            workspace_id=stage.a, project_id=stage.project_a, headers=owner
+        ).data
         durable = projects.checkpoint_project(
             workspace_id=stage.a,
             project_id=stage.project_a,
-            body=_where_the_head_is(
-                projects.get_project_head(
-                    workspace_id=stage.a, project_id=stage.project_a, headers=owner
-                ).data
+            body=wire.CheckpointProjectRequest(
+                expected_room_epoch=edited_head.room_epoch,
+                expected_sequence=edited_head.collaboration_sequence,
             ),
             headers=owner,
         ).data
@@ -851,9 +839,14 @@ def test_a_token_that_may_edit_but_not_checkpoint_cannot_restore(
             workspace_id=stage.a, project_id=stage.project_a, headers=headers
         ).data
 
+        checkpoint = {
+            "expected_room_epoch": str(before.room_epoch),
+            "expected_sequence": before.collaboration_sequence,
+        }
+
         invalid_checkpoint = stage.api.raw.post(
             f"/v1/workspaces/{stage.a}/projects/{stage.project_a}/checkpoints",
-            json=_where_the_head_is(before).model_dump(mode="json"),
+            json=checkpoint,
             headers=headers,
         )
 
@@ -863,7 +856,7 @@ def test_a_token_that_may_edit_but_not_checkpoint_cannot_restore(
 
         refused = stage.api.raw.post(
             f"/v1/workspaces/{stage.a}/projects/{stage.project_a}/checkpoints/1/restore",
-            json=_where_the_head_is(before).model_dump(mode="json"),
+            json=checkpoint,
             headers=headers,
         )
 
@@ -996,16 +989,29 @@ def test_a_token_scoped_for_checkpointing_is_served_the_routes_that_need_it(
         projects.submit_project_commands(
             workspace_id=stage.a,
             project_id=stage.project_a,
-            body=_rename_request(head, "Renamed", "Project in A"),
+            body=wire.SubmitProjectCommandRequest(
+                command_id=uuid4(),
+                room_epoch=head.room_epoch,
+                observed_sequence=head.collaboration_sequence,
+                commands=[
+                    wire.RenameProjectCommand(
+                        kind="rename_project",
+                        name="Renamed",
+                        expected_name="Project in A",
+                    )
+                ],
+            ),
             headers=owner,
         )
+        edited_head = projects.get_project_head(
+            workspace_id=stage.a, project_id=stage.project_a, headers=owner
+        ).data
         projects.checkpoint_project(
             workspace_id=stage.a,
             project_id=stage.project_a,
-            body=_where_the_head_is(
-                projects.get_project_head(
-                    workspace_id=stage.a, project_id=stage.project_a, headers=owner
-                ).data
+            body=wire.CheckpointProjectRequest(
+                expected_room_epoch=edited_head.room_epoch,
+                expected_sequence=edited_head.collaboration_sequence,
             ),
             headers=owner,
         )
@@ -1017,14 +1023,16 @@ def test_a_token_scoped_for_checkpointing_is_served_the_routes_that_need_it(
             "edit_project",
             "checkpoint_project",
         )
+        current_head = projects.get_project_head(
+            workspace_id=stage.a, project_id=stage.project_a, headers=headers
+        ).data
         restored = projects.restore_project_checkpoint(
             workspace_id=stage.a,
             project_id=stage.project_a,
             revision=1,
-            body=_where_the_head_is(
-                projects.get_project_head(
-                    workspace_id=stage.a, project_id=stage.project_a, headers=headers
-                ).data
+            body=wire.CheckpointProjectRequest(
+                expected_room_epoch=current_head.room_epoch,
+                expected_sequence=current_head.collaboration_sequence,
             ),
             headers=headers,
         ).data

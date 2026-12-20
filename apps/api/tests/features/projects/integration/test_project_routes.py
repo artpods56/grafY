@@ -1,28 +1,17 @@
 """Project routes: the browser, the head, command batches, checkpoints, filing."""
 
 import logging
-from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from grafy_client import wire
 from grafy_client.errors import error_body
-from grafy_core.domain.collaboration import (
-    AddGraphCommand,
-    AddNodeCommand,
-    InGraphCommand,
-    ProjectCommand,
-    RenameGraphCommand,
-    RenameProjectCommand,
-    ReplaceDocumentCommand,
-)
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
 from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.identity import WORKSPACE_ID
 
 
-def _node(node_id: str) -> GraphNode:
+def _node(node_id: str) -> wire.GraphNode:
     """A node the deployment's own catalog can describe.
 
     An accepted batch makes the Run service re-derive this Project's instances, and a
@@ -30,34 +19,13 @@ def _node(node_id: str) -> GraphNode:
     test would fail the route for a reason that has nothing to do with the route.
     """
 
-    return GraphNode(
+    return wire.GraphNode(
         kind="builtin",
         id=node_id,
         operator_id="text.input",
         operator_version=1,
         config={"text": "draft"},
-        position=GraphPoint(x=0, y=0),
-    )
-
-
-def _rename(name: str, expected_name: str) -> RenameProjectCommand:
-    return RenameProjectCommand(name=name, expected_name=expected_name)
-
-
-def _batch_request(
-    commands: Sequence[ProjectCommand],
-    room_epoch: UUID,
-    observed_sequence: int,
-    *,
-    command_id: UUID | None = None,
-) -> wire.SubmitProjectCommandRequest:
-    return wire.SubmitProjectCommandRequest.model_validate(
-        {
-            "command_id": uuid4() if command_id is None else command_id,
-            "room_epoch": room_epoch,
-            "observed_sequence": observed_sequence,
-            "commands": [command.model_dump(mode="json") for command in commands],
-        }
+        position=wire.GraphPoint(x=0, y=0),
     )
 
 
@@ -71,15 +39,6 @@ def _graph(
     document: wire.ProjectDocument_Output, graph_id: str
 ) -> wire.GraphDefinition_Output:
     return next(graph for graph in document.graphs if graph.id == graph_id)
-
-
-def _checkpoint_request(
-    head: wire.ProjectHeadResponse,
-) -> wire.CheckpointProjectRequest:
-    return wire.CheckpointProjectRequest(
-        expected_room_epoch=head.room_epoch,
-        expected_sequence=head.collaboration_sequence,
-    )
 
 
 def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
@@ -156,17 +115,23 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
     accepted = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (
-                _rename("Renamed once", "Whole batch"),
-                AddGraphCommand(graph_id="notes", name="Notes"),
-                InGraphCommand(
-                    graph_id="notes",
-                    command=AddNodeCommand(node=_node("source")),
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=head.room_epoch,
+            observed_sequence=head.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project",
+                    name="Renamed once",
+                    expected_name="Whole batch",
                 ),
-            ),
-            head.room_epoch,
-            head.collaboration_sequence,
+                wire.AddGraphCommand(kind="add_graph", graph_id="notes", name="Notes"),
+                wire.InGraphCommand(
+                    kind="in_graph",
+                    graph_id="notes",
+                    command=wire.AddNodeCommand(kind="add_node", node=_node("source")),
+                ),
+            ],
         ),
     ).data
 
@@ -182,15 +147,23 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
 
     rejected = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
-        json=_batch_request(
-            (
-                _rename("Renamed twice", "Renamed once"),
-                RenameGraphCommand(
-                    graph_id="missing", name="Nothing", expected_name="Absent"
+        json=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=accepted.head.room_epoch,
+            observed_sequence=accepted.head.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project",
+                    name="Renamed twice",
+                    expected_name="Renamed once",
                 ),
-            ),
-            accepted.head.room_epoch,
-            accepted.head.collaboration_sequence,
+                wire.RenameGraphCommand(
+                    kind="rename_graph",
+                    graph_id="missing",
+                    name="Nothing",
+                    expected_name="Absent",
+                ),
+            ],
         ).model_dump(mode="json"),
     )
     after = projects.get_project_head(
@@ -232,11 +205,15 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
     command_id = uuid4()
-    payload = _batch_request(
-        (_rename("Promised", "One promise"),),
-        head.room_epoch,
-        head.collaboration_sequence,
+    payload = wire.SubmitProjectCommandRequest(
         command_id=command_id,
+        room_epoch=head.room_epoch,
+        observed_sequence=head.collaboration_sequence,
+        commands=[
+            wire.RenameProjectCommand(
+                kind="rename_project", name="Promised", expected_name="One promise"
+            )
+        ],
     )
 
     first = projects.submit_project_commands(
@@ -252,11 +229,15 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
 
     mismatch = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
-        json=_batch_request(
-            (_rename("Different", "One promise"),),
-            payload.room_epoch,
-            payload.observed_sequence,
+        json=wire.SubmitProjectCommandRequest(
             command_id=command_id,
+            room_epoch=payload.room_epoch,
+            observed_sequence=payload.observed_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project", name="Different", expected_name="One promise"
+                )
+            ],
         ).model_dump(mode="json"),
     )
 
@@ -265,18 +246,21 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
     # A whole-document replace carries no compare-and-set of its own, so it is only
     # accepted at the sequence it was read at: a moved head sends the client back to
     # the head rather than replaying its own.
+    empty_document: dict[str, object] = {}
     stale = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
-        json=_batch_request(
-            (
-                InGraphCommand(
-                    graph_id="main",
-                    command=ReplaceDocumentCommand(document=GraphDocument()),
-                ),
-            ),
-            first.head.room_epoch,
-            0,
-        ).model_dump(mode="json"),
+        json={
+            "command_id": str(uuid4()),
+            "room_epoch": str(first.head.room_epoch),
+            "observed_sequence": 0,
+            "commands": [
+                {
+                    "kind": "in_graph",
+                    "graph_id": "main",
+                    "command": {"kind": "replace_document", "document": empty_document},
+                }
+            ],
+        },
     )
     current = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -298,13 +282,18 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
     moved = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (
-                _rename("Drafted", "Checkpoints"),
-                AddGraphCommand(graph_id="second", name="Second"),
-            ),
-            original.room_epoch,
-            original.collaboration_sequence,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=original.room_epoch,
+            observed_sequence=original.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project", name="Drafted", expected_name="Checkpoints"
+                ),
+                wire.AddGraphCommand(
+                    kind="add_graph", graph_id="second", name="Second"
+                ),
+            ],
         ),
     ).data
     draft = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0]
@@ -314,7 +303,10 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
     checkpointed = projects.checkpoint_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_checkpoint_request(moved.head),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=moved.head.room_epoch,
+            expected_sequence=moved.head.collaboration_sequence,
+        ),
     ).data
     summary = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0]
 
@@ -328,7 +320,10 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
     again = projects.checkpoint_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_checkpoint_request(checkpointed.head),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=checkpointed.head.room_epoch,
+            expected_sequence=checkpointed.head.collaboration_sequence,
+        ),
     ).data
     listed = projects.list_project_checkpoints(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -348,7 +343,10 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
         revision=1,
-        body=_checkpoint_request(again.head),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=again.head.room_epoch,
+            expected_sequence=again.head.collaboration_sequence,
+        ),
     ).data
     current = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -378,16 +376,26 @@ def test_restore_refuses_to_discard_an_uncheckpointed_draft(
     draft = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (_rename("Unsaved work", "Live draft"),),
-            head.room_epoch,
-            head.collaboration_sequence,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=head.room_epoch,
+            observed_sequence=head.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project",
+                    name="Unsaved work",
+                    expected_name="Live draft",
+                )
+            ],
         ),
     ).data
 
     refused = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/1/restore",
-        json=_checkpoint_request(draft.head).model_dump(mode="json"),
+        json=wire.CheckpointProjectRequest(
+            expected_room_epoch=draft.head.room_epoch,
+            expected_sequence=draft.head.collaboration_sequence,
+        ).model_dump(mode="json"),
     )
     current = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -633,10 +641,15 @@ def test_delete_removes_the_project_and_refuses_to_lose_unsaved_work(
     draft = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (_rename("Unsaved", "Temporary"),),
-            head.room_epoch,
-            head.collaboration_sequence,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=head.room_epoch,
+            observed_sequence=head.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project", name="Unsaved", expected_name="Temporary"
+                )
+            ],
         ),
     ).data
 
@@ -683,9 +696,16 @@ def test_project_routes_answer_404_for_a_project_that_is_not_there(
         ),
         "commands": builtin_sdk.raw.post(
             f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/commands",
-            json=_batch_request((_rename("x", "y"),), uuid4(), 0).model_dump(
-                mode="json"
-            ),
+            json=wire.SubmitProjectCommandRequest(
+                command_id=uuid4(),
+                room_epoch=uuid4(),
+                observed_sequence=0,
+                commands=[
+                    wire.RenameProjectCommand(
+                        kind="rename_project", name="x", expected_name="y"
+                    )
+                ],
+            ).model_dump(mode="json"),
         ),
         "checkpoint": builtin_sdk.raw.post(
             f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/checkpoints",
@@ -752,31 +772,34 @@ def test_project_document_round_trips_through_the_head(
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
-    document = GraphDocument(nodes=(_node("source"), _node("target")))
+    document = wire.GraphDocument(nodes=[_node("source"), _node("target")])
 
     accepted = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (
-                AddGraphCommand(
-                    graph_id="wide",
-                    name="Wide",
-                    document=document,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=head.room_epoch,
+            observed_sequence=head.collaboration_sequence,
+            commands=[
+                wire.AddGraphCommand(
+                    kind="add_graph", graph_id="wide", name="Wide", document=document
                 ),
-                InGraphCommand(
+                wire.InGraphCommand(
+                    kind="in_graph",
                     graph_id="wide",
-                    command=AddNodeCommand(node=_node("third")),
+                    command=wire.AddNodeCommand(kind="add_node", node=_node("third")),
                 ),
-            ),
-            head.room_epoch,
-            head.collaboration_sequence,
+            ],
         ),
     ).data
     projects.checkpoint_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_checkpoint_request(accepted.head),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=accepted.head.room_epoch,
+            expected_sequence=accepted.head.collaboration_sequence,
+        ),
     )
 
     frozen = projects.get_project_checkpoint(
@@ -818,7 +841,7 @@ def test_project_browser_lists_every_workspace_the_user_can_see(
     assert {key: browser_row[key] for key in summary} == summary
 
 
-def _retired_module(node_id: str) -> GraphNode:
+def _retired_module(node_id: str) -> wire.GraphNode:
     """A node this build registers no operator for, as a stored document holds it.
 
     The browser keeps such a node and degrades it to "unsupported", so a Project can hold
@@ -827,12 +850,12 @@ def _retired_module(node_id: str) -> GraphNode:
     notification fail for the rest of the Project's life, without patching anything.
     """
 
-    return GraphNode(
+    return wire.GraphNode(
         kind="module",
         id=node_id,
         operator_id="module.retired",
         operator_version=1,
-        position=GraphPoint(x=0, y=0),
+        position=wire.GraphPoint(x=0, y=0),
     )
 
 
@@ -873,15 +896,19 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
     accepted = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (
-                InGraphCommand(
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=before.room_epoch,
+            observed_sequence=before.collaboration_sequence,
+            commands=[
+                wire.InGraphCommand(
+                    kind="in_graph",
                     graph_id="main",
-                    command=AddNodeCommand(node=_retired_module("legacy")),
-                ),
-            ),
-            before.room_epoch,
-            before.collaboration_sequence,
+                    command=wire.AddNodeCommand(
+                        kind="add_node", node=_retired_module("legacy")
+                    ),
+                )
+            ],
         ),
     ).data
     after = projects.get_project_head(
@@ -900,10 +927,15 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
     renamed = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (_rename("Renamed", after.name),),
-            after.room_epoch,
-            after.collaboration_sequence,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=after.room_epoch,
+            observed_sequence=after.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project", name="Renamed", expected_name=after.name
+                )
+            ],
         ),
     ).data
     final = projects.get_project_head(
@@ -940,35 +972,52 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
     with_legacy = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (
-                InGraphCommand(
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=head.room_epoch,
+            observed_sequence=head.collaboration_sequence,
+            commands=[
+                wire.InGraphCommand(
+                    kind="in_graph",
                     graph_id="main",
-                    command=AddNodeCommand(node=_retired_module("legacy")),
-                ),
-            ),
-            head.room_epoch,
-            head.collaboration_sequence,
+                    command=wire.AddNodeCommand(
+                        kind="add_node", node=_retired_module("legacy")
+                    ),
+                )
+            ],
         ),
     ).data.head
     durable = projects.checkpoint_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_checkpoint_request(with_legacy),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=with_legacy.room_epoch,
+            expected_sequence=with_legacy.collaboration_sequence,
+        ),
     ).data
     moved = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_batch_request(
-            (_rename("Moved on", "Retired module"),),
-            durable.head.room_epoch,
-            durable.head.collaboration_sequence,
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=durable.head.room_epoch,
+            observed_sequence=durable.head.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project",
+                    name="Moved on",
+                    expected_name="Retired module",
+                )
+            ],
         ),
     ).data.head
     later = projects.checkpoint_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_checkpoint_request(moved),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=moved.room_epoch,
+            expected_sequence=moved.collaboration_sequence,
+        ),
     ).data
     history = projects.list_project_checkpoints(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -982,7 +1031,10 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
         revision=durable.checkpoint_revision,
-        body=_checkpoint_request(later.head),
+        body=wire.CheckpointProjectRequest(
+            expected_room_epoch=later.head.room_epoch,
+            expected_sequence=later.head.collaboration_sequence,
+        ),
     ).data
 
     updated_history = projects.list_project_checkpoints(
@@ -1017,8 +1069,15 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
-    payload = _batch_request(
-        [_rename("Recorded", head.name)], head.room_epoch, head.collaboration_sequence
+    payload = wire.SubmitProjectCommandRequest(
+        command_id=uuid4(),
+        room_epoch=head.room_epoch,
+        observed_sequence=head.collaboration_sequence,
+        commands=[
+            wire.RenameProjectCommand(
+                kind="rename_project", name="Recorded", expected_name=head.name
+            )
+        ],
     )
     assert isinstance(builtin_client.app, FastAPI)
     resources = get_resources(builtin_client.app)

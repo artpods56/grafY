@@ -110,22 +110,6 @@ class Stage:
     resources: AppResources
     room: Room | None = None
 
-    def bind(self, credential_id: UUID | None) -> wire.NodeSecretStatusResponse:
-        response = self.api.node_secrets.set_shared_binding(
-            workspace_id=WORKSPACE_ID,
-            project_id=self.project_id,
-            graph_id=MAIN_GRAPH_ID,
-            node_id="llm",
-            name="api_key",
-            body=wire.SharedCredentialBindingRequest(
-                mode="credential" if credential_id is not None else "none",
-                credential_id=credential_id,
-                expected_head_sequence=0,
-            ),
-        )
-        assert response.status_code == 200, response.text
-        return response.data
-
     def secret_status(self) -> wire.ProjectNodeSecretsResponse:
         response = self.api.node_secrets.get_node_secret_status(
             workspace_id=WORKSPACE_ID, project_id=self.project_id
@@ -205,9 +189,22 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
 
 def test_configuring_a_secret_recomputes_the_project(tmp_path: Path) -> None:
     with _stage(tmp_path, "apply.sqlite3") as stage:
-        configured = stage.bind(stage.credential_id)
+        configured = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential",
+                credential_id=stage.credential_id,
+                expected_head_sequence=0,
+            ),
+        )
 
-        assert configured.configured is True
+        assert configured.status_code == 200, configured.text
+
+        assert configured.data.configured is True
         # One recompute of the Project the secret belongs to, asked for after the write:
         # what it could already read back was the configured secret, not the slot before.
         assert stage.runs is not None
@@ -216,13 +213,39 @@ def test_configuring_a_secret_recomputes_the_project(tmp_path: Path) -> None:
 
 def test_removing_a_secret_recomputes_the_project(tmp_path: Path) -> None:
     with _stage(tmp_path, "remove.sqlite3") as stage:
-        stage.bind(stage.credential_id)
+        configured = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential",
+                credential_id=stage.credential_id,
+                expected_head_sequence=0,
+            ),
+        )
+
+        assert configured.status_code == 200, configured.text
         assert stage.runs is not None
         stage.runs.calls.clear()
 
-        removed = stage.bind(None)
+        removed = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="none",
+                credential_id=None,
+                expected_head_sequence=0,
+            ),
+        )
 
-        assert not removed.configured
+        assert removed.status_code == 200, removed.text
+
+        assert not removed.data.configured
         # A removal moves the node's fingerprint exactly as an apply does, so it is owed
         # the same recompute — and it, too, is asked for after the row is gone.
         assert stage.runs.calls == [(WORKSPACE_ID, stage.project_id, (False,))]
@@ -236,9 +259,22 @@ def test_a_failing_recompute_leaves_a_configured_secret_answered_as_configured(
         stage.runs.error = RuntimeError("instance derivation unavailable")
         caplog.set_level("ERROR")
 
-        configured = stage.bind(stage.credential_id)
+        configured = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential",
+                credential_id=stage.credential_id,
+                expected_head_sequence=0,
+            ),
+        )
 
-        assert configured.effective_credential_id == stage.credential_id
+        assert configured.status_code == 200, configured.text
+
+        assert configured.data.effective_credential_id == stage.credential_id
 
         current_status = stage.secret_status()
 
@@ -252,14 +288,40 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     with _stage(tmp_path, "remove-fails.sqlite3") as stage:
-        stage.bind(stage.credential_id)
+        configured = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential",
+                credential_id=stage.credential_id,
+                expected_head_sequence=0,
+            ),
+        )
+
+        assert configured.status_code == 200, configured.text
         assert stage.runs is not None
         stage.runs.error = RuntimeError("instance derivation unavailable")
         caplog.set_level("ERROR")
 
-        removed = stage.bind(None)
+        removed = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="none",
+                credential_id=None,
+                expected_head_sequence=0,
+            ),
+        )
 
-        assert not removed.configured
+        assert removed.status_code == 200, removed.text
+
+        assert not removed.data.configured
 
         current_status = stage.secret_status()
 
@@ -280,12 +342,38 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
     with _stage(tmp_path, "head.sqlite3", announce=False) as stage:
         before = stage.project_head()
 
-        configured = stage.bind(stage.credential_id)
-        mid = stage.project_head()
-        removed = stage.bind(None)
+        configured = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential",
+                credential_id=stage.credential_id,
+                expected_head_sequence=0,
+            ),
+        )
 
-        assert configured.configured is True
-        assert not removed.configured
+        assert configured.status_code == 200, configured.text
+        mid = stage.project_head()
+        removed = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="none",
+                credential_id=None,
+                expected_head_sequence=0,
+            ),
+        )
+
+        assert removed.status_code == 200, removed.text
+
+        assert configured.data.configured is True
+        assert not removed.data.configured
         after = stage.project_head()
         for head in (mid, after):
             assert head.collaboration_sequence == before.collaboration_sequence == 0
@@ -447,20 +535,46 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
         head = stage.project_head()
         assert head.collaboration_sequence == 0
 
-        configured = stage.bind(stage.credential_id)
+        configured = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential",
+                credential_id=stage.credential_id,
+                expected_head_sequence=0,
+            ),
+        )
+
+        assert configured.status_code == 200, configured.text
         assert stage.room is not None
         applied = stage.room.until("instances.changed", limit=6, timeout=5)
         assert [item["node_id"] for item in applied["changed"]] == ["extract"]
 
-        removed = stage.bind(None)
-        assert not removed.configured
+        removed = stage.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=stage.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="none",
+                credential_id=None,
+                expected_head_sequence=0,
+            ),
+        )
+
+        assert removed.status_code == 200, removed.text
+        assert not removed.data.configured
         after_removal = stage.room.until("instances.changed", limit=6, timeout=5)
         assert [item["node_id"] for item in after_removal["changed"]] == ["extract"]
 
         # Announcing is not editing: no sequence moved, no room reopened, and every other
         # writer's expected-sequence token still names the state it read.
         after = stage.project_head()
-        assert configured.configured is True
+        assert configured.data.configured is True
         assert after.collaboration_sequence == 0
         assert after.room_epoch == head.room_epoch
         assert after.checkpoint_revision == head.checkpoint_revision

@@ -406,56 +406,6 @@ class ToolCallRoute:
             content_hash=body.content_hash,
         )
 
-    def _call_body(
-        self,
-        *,
-        name: ArtifactRef | None = None,
-        near: ArtifactRef | None = None,
-        config_overrides: dict[str, object] | None = None,
-    ) -> dict[str, object]:
-        arguments: list[dict[str, object]] = []
-        if name is not None:
-            arguments.append({"to_port": "name", "value": name.model_dump(mode="json")})
-        if near is not None:
-            arguments.append({"to_port": "near", "value": near.model_dump(mode="json")})
-        return {
-            "arguments": arguments,
-            "call_path": [],
-            "config_overrides": {} if config_overrides is None else config_overrides,
-        }
-
-    async def call(
-        self,
-        *,
-        name: ArtifactRef | None = None,
-        near: ArtifactRef | None = None,
-        config_overrides: dict[str, object] | None = None,
-    ) -> ApiResponse[wire.CallNodeToolResponse]:
-        """`POST .../nodes/lookup/call` with the arguments the review sends."""
-        return await self.client.endpoints.runs.call_node_tool(
-            workspace_id=WORKSPACE_ID,
-            project_id=PROJECT_ID,
-            graph_id=GRAPH_ID,
-            node_id=NODE_ID,
-            body=wire.CallNodeToolRequest.model_validate(
-                self._call_body(name=name, near=near, config_overrides=config_overrides)
-            ),
-        )
-
-    async def call_raw(
-        self,
-        *,
-        name: ArtifactRef | None = None,
-        near: ArtifactRef | None = None,
-        config_overrides: dict[str, object] | None = None,
-    ) -> httpx.Response:
-        return await self.client.raw.post(
-            self.url,
-            json=self._call_body(
-                name=name, near=near, config_overrides=config_overrides
-            ),
-        )
-
     @property
     def url(self) -> str:
         return (
@@ -740,7 +690,22 @@ async def test_a_lookup_by_name_and_pin_answers_with_places_to_pin(
     name = await route.author("scalar.text", {"value": f"  {NAME}  "})
     near = await route.author("geo.point", dict(NEAR))
 
-    response = await route.call(name=name, near=near)
+    response = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id=NODE_ID,
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [
+                    {"to_port": "name", "value": name.model_dump(mode="json")},
+                    {"to_port": "near", "value": near.model_dump(mode="json")},
+                ],
+                "call_path": [],
+                "config_overrides": {},
+            }
+        ),
+    )
 
     table = await route.table_of(route.candidates_ref(response))
     assert [(column.id, column.value_type) for column in table.columns] == _COLUMNS
@@ -792,9 +757,39 @@ async def test_a_second_identical_call_never_dials_geonames_again(
 
     name = await route.author("scalar.text", {"value": NAME})
     near = await route.author("geo.point", dict(NEAR))
-    first = await route.call(name=name, near=near)
+    first = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id=NODE_ID,
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [
+                    {"to_port": "name", "value": name.model_dump(mode="json")},
+                    {"to_port": "near", "value": near.model_dump(mode="json")},
+                ],
+                "call_path": [],
+                "config_overrides": {},
+            }
+        ),
+    )
     dialed = len(route.geonames.requests)
-    second = await route.call(name=name, near=near)
+    second = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id=NODE_ID,
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [
+                    {"to_port": "name", "value": name.model_dump(mode="json")},
+                    {"to_port": "near", "value": near.model_dump(mode="json")},
+                ],
+                "call_path": [],
+                "config_overrides": {},
+            }
+        ),
+    )
 
     assert second.status_code == 200, second.text
     assert second.data.fingerprint == first.data.fingerprint
@@ -804,7 +799,22 @@ async def test_a_second_identical_call_never_dials_geonames_again(
     # The silence above is about this name and this pin: other arguments are
     # other work, and the same node dials GeoNames for them at once.
     another = await route.author("scalar.text", {"value": "Милування"})
-    third = await route.call(name=another, near=near)
+    third = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id=NODE_ID,
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [
+                    {"to_port": "name", "value": another.model_dump(mode="json")},
+                    {"to_port": "near", "value": near.model_dump(mode="json")},
+                ],
+                "call_path": [],
+                "config_overrides": {},
+            }
+        ),
+    )
     assert third.data.fingerprint != first.data.fingerprint
     assert route.candidates_ref(third) != route.candidates_ref(first)
     assert len(route.geonames.requests) == dialed + 2
@@ -825,7 +835,21 @@ async def test_a_name_without_a_pin_dials_the_search_once(
 
     name = await route.author("scalar.text", {"value": NAME})
 
-    response = await route.call(name=name)
+    response = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        node_id=NODE_ID,
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [
+                    {"to_port": "name", "value": name.model_dump(mode="json")}
+                ],
+                "call_path": [],
+                "config_overrides": {},
+            }
+        ),
+    )
 
     table = await route.table_of(route.candidates_ref(response))
     assert route.geonames.paths == [SEARCH_PATH]
@@ -849,7 +873,17 @@ async def test_a_call_without_the_username_fails_without_inventing_places(
     near = await route.author("geo.point", dict(NEAR))
     route.secrets.without_username()
 
-    response = await route.call_raw(name=name, near=near)
+    response = await route.client.raw.post(
+        route.url,
+        json={
+            "arguments": [
+                {"to_port": "name", "value": name.model_dump(mode="json")},
+                {"to_port": "near", "value": near.model_dump(mode="json")},
+            ],
+            "call_path": [],
+            "config_overrides": {},
+        },
+    )
 
     assert response.status_code == 422
     assert "candidates" not in response.json()
@@ -885,7 +919,17 @@ async def test_a_spent_credit_limit_fails_rather_than_answering_no_places(
         "value": value,
     }
 
-    response = await route.call_raw(name=name, near=near)
+    response = await route.client.raw.post(
+        route.url,
+        json={
+            "arguments": [
+                {"to_port": "name", "value": name.model_dump(mode="json")},
+                {"to_port": "near", "value": near.model_dump(mode="json")},
+            ],
+            "call_path": [],
+            "config_overrides": {},
+        },
+    )
 
     assert response.status_code == 422
     detail = _detail(response)
@@ -956,29 +1000,6 @@ def _restrict_to_calls(route: ToolCallRoute) -> None:
     )
 
 
-async def _call_route(
-    route: ToolCallRoute,
-    *,
-    graph_id: str,
-    body: Mapping[str, object],
-    node_id: str | None = None,
-) -> ApiResponse[wire.CallNodeToolResponse]:
-    if node_id is None:
-        return await route.client.endpoints.runs.call_graph_tool(
-            workspace_id=WORKSPACE_ID,
-            project_id=PROJECT_ID,
-            graph_id=graph_id,
-            body=wire.CallGraphToolRequest.model_validate(body),
-        )
-    return await route.client.endpoints.runs.call_node_tool(
-        workspace_id=WORKSPACE_ID,
-        project_id=PROJECT_ID,
-        graph_id=graph_id,
-        node_id=node_id,
-        body=wire.CallNodeToolRequest.model_validate(body),
-    )
-
-
 async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
     route: ToolCallRoute,
 ) -> None:
@@ -995,11 +1016,14 @@ async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
     responses: list[ApiResponse[wire.CallNodeToolResponse]] = []
     for name in (NAME, "Олихів", NAME):
         responses.append(
-            await _call_route(
-                route,
+            await route.client.endpoints.runs.call_node_tool(
+                workspace_id=WORKSPACE_ID,
+                project_id=PROJECT_ID,
                 graph_id=GRAPH_ID,
                 node_id=NODE_ID,
-                body={"arguments": [_inline("name", "scalar.text", {"value": name})]},
+                body=wire.CallNodeToolRequest.model_validate(
+                    {"arguments": [_inline("name", "scalar.text", {"value": name})]}
+                ),
             )
         )
     first, other, again = responses
@@ -1024,26 +1048,36 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
 ) -> None:
     _restrict_to_calls(route)
     route.documents.edit(_lookup_interface())
-    arguments = [_inline("place", "scalar.text", {"value": NAME})]
-    without = await _call_route(
-        route, graph_id=graph_id, node_id=node_id, body={"arguments": arguments}
-    )
+    place = _inline("place", "scalar.text", {"value": NAME})
+    pin = _inline("pin", "geo.point", dict(NEAR))
+    reordered = _inline("pin", "geo.point", {"lat": NEAR["lat"], "lon": NEAR["lon"]})
+    responses: list[ApiResponse[wire.CallNodeToolResponse]] = []
+
+    for arguments in ([place], [place, pin], [place, reordered]):
+        if node_id is None:
+            response = await route.client.endpoints.runs.call_graph_tool(
+                workspace_id=WORKSPACE_ID,
+                project_id=PROJECT_ID,
+                graph_id=graph_id,
+                body=wire.CallGraphToolRequest.model_validate({"arguments": arguments}),
+            )
+        else:
+            response = await route.client.endpoints.runs.call_node_tool(
+                workspace_id=WORKSPACE_ID,
+                project_id=PROJECT_ID,
+                graph_id=graph_id,
+                node_id=node_id,
+                body=wire.CallNodeToolRequest.model_validate({"arguments": arguments}),
+            )
+        responses.append(response)
+    without, pinned, again = responses
     unpinned = await route.table_of(route.candidates_ref(without, port="matches"))
+    ranked = await route.table_of(route.candidates_ref(pinned, port="matches"))
+
     assert [row["distance_km"] for row in unpinned.rows] == [None] * 3
     assert without.data.output_fingerprints == {"matches": without.data.fingerprint}
-    arguments.append(_inline("pin", "geo.point", dict(NEAR)))
-    pinned = await _call_route(
-        route, graph_id=graph_id, node_id=node_id, body={"arguments": arguments}
-    )
-    ranked = await route.table_of(route.candidates_ref(pinned, port="matches"))
     assert ranked.rows == ANSWER_AT_THE_PIN
     assert without.data.fingerprint != pinned.data.fingerprint
-    arguments[-1] = _inline(
-        "pin", "geo.point", {"lat": NEAR["lat"], "lon": NEAR["lon"]}
-    )
-    again = await _call_route(
-        route, graph_id=graph_id, node_id=node_id, body={"arguments": arguments}
-    )
     assert again.response.json() == pinned.response.json()
     assert route.geonames.paths == [SEARCH_PATH, SEARCH_PATH, NEARBY_PATH]
     assert route.run_rows == []
@@ -1062,7 +1096,12 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
     project = _lookup_interface(multiple=True)
     route.documents.edit(project)
     body = {"arguments": [_inline("place", "scalar.text", {"value": NAME})]}
-    first = await _call_route(route, graph_id=GRAPH_ID, body=body)
+    first = await route.client.endpoints.runs.call_graph_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        body=wire.CallGraphToolRequest.model_validate(body),
+    )
     assert first.status_code == 200, first.text
     result = first.data
     fingerprints = result.output_fingerprints
@@ -1076,18 +1115,27 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
     original = project.get_graph(GRAPH_ID).document
     reordered = original.model_copy(update={"nodes": tuple(reversed(original.nodes))})
     route.documents.edit(project.replace_graph_document(GRAPH_ID, reordered))
-    placed = await _call_route(route, graph_id="caller", node_id="placed", body=body)
+    placed = await route.client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="caller",
+        node_id="placed",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
     assert placed.response.json() == first.response.json()
     assert route.geonames.paths == [SEARCH_PATH]
-    pinned = await _call_route(
-        route,
+    pinned = await route.client.endpoints.runs.call_graph_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
-        body={
-            "arguments": [
-                _inline("place", "scalar.text", {"value": NAME}),
-                _inline("pin", "geo.point", dict(NEAR)),
-            ]
-        },
+        body=wire.CallGraphToolRequest.model_validate(
+            {
+                "arguments": [
+                    _inline("place", "scalar.text", {"value": NAME}),
+                    _inline("pin", "geo.point", dict(NEAR)),
+                ]
+            }
+        ),
     )
     pinned_fingerprints = pinned.data.output_fingerprints
     assert pinned_fingerprints is not None
@@ -1168,10 +1216,13 @@ async def test_inline_json_data_reaches_a_graph_output_with_its_content_identity
         )
     )
     payload = {"z": [1, False], "a": NAME}
-    response = await _call_route(
-        route,
+    response = await route.client.endpoints.runs.call_graph_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
-        body={"arguments": [_inline("data", "json.data", payload)]},
+        body=wire.CallGraphToolRequest.model_validate(
+            {"arguments": [_inline("data", "json.data", payload)]}
+        ),
     )
     ref = route.candidates_ref(response, port="echo")
     digest = sha256(('{"a":"' + NAME + '","z":[1,false]}').encode()).hexdigest()

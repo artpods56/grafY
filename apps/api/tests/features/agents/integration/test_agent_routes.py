@@ -46,7 +46,7 @@ from grafy_api.features.auth.contracts import IssuedSession
 from grafy_api.ports.agent_model import AgentTurnModel
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.shared.settings import Settings
-from grafy_client import ApiResponse, wire
+from grafy_client import wire
 from grafy_client.errors import error_body
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
@@ -75,7 +75,6 @@ from grafy_testkit.api.app import (
 from grafy_testkit.api.runs import Room
 from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.factories.identity import IdentitySeeder
-from httpx import Response
 from pydantic import SecretStr
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -228,386 +227,6 @@ class Stage:
         issued = response.data
         self.client.cookies.clear()
         return {"Authorization": f"Bearer {issued.token}"}
-
-    # --- the surface, one method per route ------------------------------------
-
-    def start(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-        title: str = "",
-    ) -> ApiResponse[wire.AgentConversationResponse]:
-        return self.api.agents.start_agent_conversation(
-            workspace_id=self.workspace,
-            project_id=project or self.project,
-            graph_id=graph,
-            agent_id=agent,
-            body=wire.StartAgentConversationRequest(title=title),
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_start(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-        title: str = "",
-    ) -> Response:
-        return self.api.raw.post(
-            self.path(self.scoped(agent, graph) + "/conversations", project=project),
-            json={"title": title},
-            headers=headers or self.as_("editor"),
-        )
-
-    def conversations(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> ApiResponse[wire.AgentConversationListResponse]:
-        return self.api.agents.list_agent_conversations(
-            workspace_id=self.workspace,
-            project_id=project or self.project,
-            graph_id=graph,
-            agent_id=agent,
-            headers=headers or self.as_("editor"),
-        )
-
-    def conversation(
-        self,
-        conversation_id: UUID,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> ApiResponse[wire.AgentConversationResponse]:
-        return self.api.agents.get_agent_conversation(
-            workspace_id=self.workspace,
-            project_id=project or self.project,
-            graph_id=graph,
-            agent_id=agent,
-            conversation_id=conversation_id,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_conversation(
-        self,
-        conversation_id: UUID,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> Response:
-        return self.api.raw.get(
-            self.path(
-                self.scoped(agent, graph) + f"/conversations/{conversation_id}",
-                project=project,
-            ),
-            headers=headers or self.as_("editor"),
-        )
-
-    def events(
-        self,
-        conversation_id: UUID,
-        *,
-        after_sequence: int | None = None,
-        limit: int | None = None,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> ApiResponse[wire.AgentConversationEventListResponse]:
-        if after_sequence is None:
-            return self.api.agents.list_agent_conversation_events(
-                workspace_id=self.workspace,
-                project_id=project or self.project,
-                graph_id=graph,
-                agent_id=agent,
-                conversation_id=conversation_id,
-                limit=limit,
-                headers=headers or self.as_("editor"),
-            )
-        return self.api.agents.list_agent_conversation_events(
-            workspace_id=self.workspace,
-            project_id=project or self.project,
-            graph_id=graph,
-            agent_id=agent,
-            conversation_id=conversation_id,
-            after_sequence=after_sequence,
-            limit=limit,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_events(
-        self,
-        conversation_id: UUID,
-        *,
-        query: str = "",
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> Response:
-        return self.api.raw.get(
-            self.path(
-                self.scoped(agent, graph)
-                + f"/conversations/{conversation_id}/events{query}",
-                project=project,
-            ),
-            headers=headers or self.as_("editor"),
-        )
-
-    def fork(
-        self,
-        conversation_id: UUID,
-        *,
-        at_sequence: int,
-        headers: dict[str, str] | None = None,
-        title: str | None = None,
-    ) -> ApiResponse[wire.AgentConversationResponse]:
-        body = (
-            wire.ForkAgentConversationRequest(at_sequence=at_sequence)
-            if title is None
-            else wire.ForkAgentConversationRequest(at_sequence=at_sequence, title=title)
-        )
-        return self.api.agents.fork_agent_conversation(
-            workspace_id=self.workspace,
-            project_id=self.project,
-            graph_id=MAIN,
-            agent_id=RESEARCH,
-            conversation_id=conversation_id,
-            body=body,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_fork(
-        self,
-        conversation_id: UUID,
-        *,
-        at_sequence: int,
-        headers: dict[str, str] | None = None,
-        title: str | None = None,
-    ) -> Response:
-        body: dict[str, object] = {"at_sequence": at_sequence}
-        if title is not None:
-            body["title"] = title
-        return self.api.raw.post(
-            self.path(self.scoped() + f"/conversations/{conversation_id}/fork"),
-            json=body,
-            headers=headers or self.as_("editor"),
-        )
-
-    def send(
-        self,
-        conversation_id: UUID,
-        *,
-        text: str,
-        turn_id: str,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> ApiResponse[wire.AgentTurnResponse]:
-        return self.api.agents.send_agent_turn(
-            workspace_id=self.workspace,
-            project_id=project or self.project,
-            graph_id=graph,
-            agent_id=agent,
-            conversation_id=conversation_id,
-            body=wire.SendAgentTurnRequest(client_turn_id=turn_id, text=text),
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_send(
-        self,
-        conversation_id: UUID,
-        *,
-        text: str,
-        turn_id: str,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> Response:
-        return self.api.raw.post(
-            self.path(
-                self.scoped(agent, graph) + f"/conversations/{conversation_id}/turns",
-                project=project,
-            ),
-            json={"client_turn_id": turn_id, "text": text},
-            headers=headers or self.as_("editor"),
-        )
-
-    def cancel(
-        self,
-        conversation_id: UUID,
-        *,
-        turn_id: UUID | None = None,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> ApiResponse[wire.AgentTurnResponse]:
-        body = (
-            wire.CancelAgentTurnRequest()
-            if turn_id is None
-            else wire.CancelAgentTurnRequest(turn_id=turn_id)
-        )
-        return self.api.agents.cancel_agent_turn(
-            workspace_id=self.workspace,
-            project_id=project or self.project,
-            graph_id=graph,
-            agent_id=agent,
-            conversation_id=conversation_id,
-            body=body,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_cancel(
-        self,
-        conversation_id: UUID,
-        *,
-        turn_id: UUID | None = None,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-        project: UUID | None = None,
-    ) -> Response:
-        return self.api.raw.post(
-            self.path(
-                self.scoped(agent, graph) + f"/conversations/{conversation_id}/cancel",
-                project=project,
-            ),
-            json={} if turn_id is None else {"turn_id": str(turn_id)},
-            headers=headers or self.as_("editor"),
-        )
-
-    def active(
-        self,
-        conversation_id: UUID,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> ApiResponse[wire.ActiveAgentTurnResponse | None]:
-        return self.api.agents.get_active_agent_turn(
-            workspace_id=self.workspace,
-            project_id=self.project,
-            graph_id=graph,
-            agent_id=agent,
-            conversation_id=conversation_id,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_active(
-        self,
-        conversation_id: UUID,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> Response:
-        return self.api.raw.get(
-            self.path(
-                self.scoped(agent, graph)
-                + f"/conversations/{conversation_id}/active-turn"
-            ),
-            headers=headers or self.as_("editor"),
-        )
-
-    def model(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> ApiResponse[wire.AgentModelResponse]:
-        return self.api.agents.get_agent_model(
-            workspace_id=self.workspace,
-            project_id=self.project,
-            graph_id=graph,
-            agent_id=agent,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_model(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> Response:
-        return self.api.raw.get(
-            self.path(self.scoped(agent, graph) + "/model"),
-            headers=headers or self.as_("editor"),
-        )
-
-    def put_key(
-        self,
-        value: str,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> ApiResponse[wire.AgentKeyResponse]:
-        return self.api.agents.set_agent_key(
-            workspace_id=self.workspace,
-            project_id=self.project,
-            graph_id=graph,
-            agent_id=agent,
-            body=wire.SetAgentKeyRequest(value=value),
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_put_key(
-        self,
-        value: str,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> Response:
-        return self.api.raw.put(
-            self.path(self.scoped(agent, graph) + "/key"),
-            json={"value": value},
-            headers=headers or self.as_("editor"),
-        )
-
-    def delete_key(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> ApiResponse[None]:
-        return self.api.agents.clear_agent_key(
-            workspace_id=self.workspace,
-            project_id=self.project,
-            graph_id=graph,
-            agent_id=agent,
-            headers=headers or self.as_("editor"),
-        )
-
-    def raw_delete_key(
-        self,
-        *,
-        headers: dict[str, str] | None = None,
-        agent: str = RESEARCH,
-        graph: str = MAIN,
-    ) -> Response:
-        return self.api.raw.delete(
-            self.path(self.scoped(agent, graph) + "/key"),
-            headers=headers or self.as_("editor"),
-        )
 
     def room(self, who: str = "editor", *, project: UUID | None = None) -> Room:
         """One participant of this Project's room, frames read on a bounded queue."""
@@ -881,8 +500,13 @@ def opened(
 ) -> wire.AgentConversationResponse:
     """Open a thread and fail the test with the response body if the route refused."""
 
-    response = stage.start(
-        headers=stage.as_(who), agent=agent, graph=graph, project=project, title=title
+    response = stage.api.agents.start_agent_conversation(
+        workspace_id=stage.workspace,
+        project_id=project or stage.project,
+        graph_id=graph,
+        agent_id=agent,
+        body=wire.StartAgentConversationRequest(title=title),
+        headers=stage.as_(who),
     )
     assert response.status_code == 201, response.text
     return response.data
@@ -907,37 +531,85 @@ def settled(script: Script) -> Script:
 
 def test_a_thread_is_opened_read_and_listed_under_its_agent(tmp_path: Path) -> None:
     with stage(tmp_path) as live:
-        thread = opened(live, title="The 1667 flood")
+        request = wire.StartAgentConversationRequest(title="The 1667 flood")
+
+        created = live.api.agents.start_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=request,
+            headers=live.as_("editor"),
+        )
+
+        assert created.status_code == 201, created.text
+        thread = created.data
         assert thread.graph_id == MAIN
         assert thread.agent_id == RESEARCH
         assert thread.project_id == live.project
         assert thread.last_sequence == 0
         conversation_id = thread.id
 
-        fetched = live.conversation(conversation_id)
+        fetched = live.api.agents.get_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=conversation_id,
+            headers=live.as_("editor"),
+        )
         assert fetched.status_code == 200, fetched.text
         assert fetched.data.title == "The 1667 flood"
 
-        listed = live.conversations()
+        listed = live.api.agents.list_agent_conversations(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=live.as_("editor"),
+        )
         assert listed.status_code == 200, listed.text
         listed_body = listed.data
         assert [item.id for item in listed_body.conversations] == [conversation_id]
 
         # Another Agent of the same Project has nothing to do with this thread.
-        other_agent = live.conversations(agent=SCRIBE, graph=NOTES)
+        other_agent = live.api.agents.list_agent_conversations(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
         assert other_agent.data.conversations == []
 
-        wrong_agent = live.raw_conversation(conversation_id, agent=SCRIBE, graph=NOTES)
+        wrong_agent = live.api.raw.get(
+            live.path(live.scoped(SCRIBE, NOTES) + f"/conversations/{conversation_id}"),
+            headers=live.as_("editor"),
+        )
 
         assert wrong_agent.status_code == 404
 
-        empty = live.events(conversation_id)
+        empty = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=conversation_id,
+            headers=live.as_("editor"),
+        )
         assert empty.status_code == 200, empty.text
         empty_body = empty.data
         assert empty_body.events == []
         assert empty_body.last_sequence == 0
 
-        idle = live.active(conversation_id)
+        idle = live.api.agents.get_active_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=conversation_id,
+            headers=live.as_("editor"),
+        )
         assert idle.status_code == 200, idle.text
         assert idle.data is None
 
@@ -954,13 +626,35 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
     with stage(tmp_path) as live:
         thread = opened(live).id
         script = live.scripted.add(Script(["An answer."]))
-        sent = live.send(thread, text="Asked here.", turn_id="client-1")
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="client-1", text="Asked here."
+            ),
+            headers=live.as_("editor"),
+        )
         assert sent.status_code == 201, sent.text
         settled(script)
 
-        wrong_project = live.raw_conversation(thread, project=live.other_project)
-        wrong_graph = live.raw_conversation(thread, graph=NOTES, agent=SCRIBE)
-        wrong_agent = live.raw_conversation(thread, agent=SCRIBE)
+        wrong_project = live.api.raw.get(
+            live.path(
+                live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}",
+                project=live.other_project,
+            ),
+            headers=live.as_("editor"),
+        )
+        wrong_graph = live.api.raw.get(
+            live.path(live.scoped(SCRIBE, NOTES) + f"/conversations/{thread}"),
+            headers=live.as_("editor"),
+        )
+        wrong_agent = live.api.raw.get(
+            live.path(live.scoped(SCRIBE, MAIN) + f"/conversations/{thread}"),
+            headers=live.as_("editor"),
+        )
 
         assert wrong_project.status_code == 404
         assert wrong_graph.status_code == 404
@@ -968,15 +662,35 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
         # A Project of another Workspace reads the same way, from a member of both.
         headers = live.as_("owner")
 
-        foreign_read = live.raw_conversation(
-            thread, project=live.foreign_project, headers=headers
+        foreign_read = live.api.raw.get(
+            live.path(
+                live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}",
+                project=live.foreign_project,
+            ),
+            headers=headers,
         )
-        wrong_events = live.raw_events(thread, graph=NOTES, agent=SCRIBE)
-        wrong_active = live.raw_active(thread, agent=SCRIBE)
-        wrong_send = live.raw_send(
-            thread, text="Elsewhere.", turn_id="client-2", graph=NOTES, agent=SCRIBE
+        wrong_events = live.api.raw.get(
+            live.path(
+                live.scoped(SCRIBE, NOTES) + f"/conversations/{thread}/events{''}"
+            ),
+            headers=live.as_("editor"),
         )
-        wrong_cancel = live.raw_cancel(thread, agent=SCRIBE)
+        wrong_active = live.api.raw.get(
+            live.path(
+                live.scoped(SCRIBE, MAIN) + f"/conversations/{thread}/active-turn"
+            ),
+            headers=live.as_("editor"),
+        )
+        wrong_send = live.api.raw.post(
+            live.path(live.scoped(SCRIBE, NOTES) + f"/conversations/{thread}/turns"),
+            json={"client_turn_id": "client-2", "text": "Elsewhere."},
+            headers=live.as_("editor"),
+        )
+        wrong_cancel = live.api.raw.post(
+            live.path(live.scoped(SCRIBE, MAIN) + f"/conversations/{thread}/cancel"),
+            json={},
+            headers=live.as_("editor"),
+        )
 
         assert foreign_read.status_code == 404
         assert wrong_events.status_code == 404
@@ -989,7 +703,17 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
         # so the only difference between them is the conversation in the path.
         elsewhere = opened(live).id
         script_two = live.scripted.add(Script(["Half."], park_after=0))
-        running = live.send(elsewhere, text="Second thread.", turn_id="other-1")
+        running = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=elsewhere,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="other-1", text="Second thread."
+            ),
+            headers=live.as_("editor"),
+        )
         assert running.status_code == 201, running.text
 
         turn_parked = script_two.parked.wait(WAIT_SECONDS)
@@ -997,11 +721,23 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
         assert turn_parked
         running_body = running.data
         turn_id = running_body.id
-        refused = live.raw_cancel(thread, turn_id=turn_id)
+        refused = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}/cancel"),
+            json={"turn_id": str(turn_id)},
+            headers=live.as_("editor"),
+        )
         assert refused.status_code == 404, refused.text
         assert running_body.status == "running"
 
-        cancellation = live.cancel(elsewhere, turn_id=turn_id)
+        cancellation = live.api.agents.cancel_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=elsewhere,
+            body=wire.CancelAgentTurnRequest(turn_id=turn_id),
+            headers=live.as_("editor"),
+        )
 
         assert cancellation.status_code == 200
         script_two.release()
@@ -1032,7 +768,10 @@ def test_a_conversation_of_another_workspace_is_not_here_at_all(tmp_path: Path) 
         )
         assert fetched.status_code == 200
         # Addressed from this Workspace, it is simply not there.
-        foreign_read = live.raw_conversation(foreign_id, headers=headers)
+        foreign_read = live.api.raw.get(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{foreign_id}"),
+            headers=headers,
+        )
 
         assert foreign_read.status_code == 404
 
@@ -1050,7 +789,17 @@ def test_a_send_answers_a_receipt_and_the_answer_arrives_in_the_events(
         thread = opened(live).id
         script = live.scripted.add(Script(["The diary says ", "it rained."]))
 
-        sent = live.send(thread, text="What did the diary say?", turn_id="client-1")
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="client-1", text="What did the diary say?"
+            ),
+            headers=live.as_("editor"),
+        )
         assert sent.status_code == 201, sent.text
         receipt = sent.data
         assert receipt.status == "running"
@@ -1070,7 +819,14 @@ def test_a_send_answers_a_receipt_and_the_answer_arrives_in_the_events(
         assert finished["outcome"] == "completed"
 
         settled(script)
-        events = live.events(thread).data.events
+        events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data.events
         assert [event.payload.kind for event in events] == [
             "user_message",
             "assistant_message",
@@ -1081,7 +837,14 @@ def test_a_send_answers_a_receipt_and_the_answer_arrives_in_the_events(
         assert isinstance(events[2].payload, wire.TurnOutcomePayload)
         assert events[2].payload.outcome == "completed"
 
-        active_after_send = live.active(thread)
+        active_after_send = live.api.agents.get_active_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        )
 
         assert active_after_send.data is None
 
@@ -1092,16 +855,43 @@ def test_a_repeated_send_answers_the_turn_it_already_made(tmp_path: Path) -> Non
     with stage(tmp_path) as live:
         thread = opened(live).id
         script = live.scripted.add(Script(["One answer."]))
-        first = live.send(thread, text="What happened?", turn_id="client-1")
+        first = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="client-1", text="What happened?"
+            ),
+            headers=live.as_("editor"),
+        )
         assert first.status_code == 201, first.text
         settled(script)
 
-        again = live.send(thread, text="What happened?", turn_id="client-1")
+        again = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="client-1", text="What happened?"
+            ),
+            headers=live.as_("editor"),
+        )
         assert again.status_code == 201, again.text
         assert again.data.id == first.data.id
         assert script.calls == 1
 
-        events = live.events(thread).data.events
+        events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data.events
         assert [event.payload.kind for event in events] == [
             "user_message",
             "assistant_message",
@@ -1115,13 +905,25 @@ def test_the_same_turn_id_with_different_text_is_a_conflict(tmp_path: Path) -> N
     with stage(tmp_path) as live:
         thread = opened(live).id
         script = live.scripted.add(Script(["An answer."]))
-        first = live.send(thread, text="What happened?", turn_id="client-1")
+        first = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="client-1", text="What happened?"
+            ),
+            headers=live.as_("editor"),
+        )
         settled(script)
         assert first.status_code == 201, first.text
         first_body = first.data
 
-        mutated = live.raw_send(
-            thread, text="What happened? Be thorough.", turn_id="client-1"
+        mutated = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}/turns"),
+            json={"client_turn_id": "client-1", "text": "What happened? Be thorough."},
+            headers=live.as_("editor"),
         )
         assert mutated.status_code == 409, mutated.text
         detail = error_body(mutated).detail
@@ -1129,7 +931,14 @@ def test_the_same_turn_id_with_different_text_is_a_conflict(tmp_path: Path) -> N
         assert detail["code"] == "agent_turn_id_reused"
         assert detail["turn_id"] == str(first_body.id)
         assert script.calls == 1
-        events = live.events(thread).data.events
+        events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data.events
         assert len(events) == 3
 
 
@@ -1139,7 +948,15 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
     with stage(tmp_path) as live:
         thread = opened(live).id
         parked = live.scripted.add(Script(["Half an answer."], park_after=0))
-        first = live.send(thread, text="First", turn_id="client-1")
+        first = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="First"),
+            headers=live.as_("editor"),
+        )
         assert first.status_code == 201, first.text
         first_body = first.data
 
@@ -1147,7 +964,11 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
 
         assert turn_parked
 
-        busy = live.raw_send(thread, text="Second", turn_id="client-2")
+        busy = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}/turns"),
+            json={"client_turn_id": "client-2", "text": "Second"},
+            headers=live.as_("editor"),
+        )
         assert busy.status_code == 409, busy.text
         detail = error_body(busy).detail
         assert isinstance(detail, dict)
@@ -1155,7 +976,14 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
         assert detail["turn_id"] == str(first_body.id)
         assert parked.calls == 1
 
-        in_flight = live.active(thread)
+        in_flight = live.api.agents.get_active_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        )
         assert in_flight.status_code == 200, in_flight.text
         body = in_flight.data
         assert body is not None
@@ -1163,7 +991,15 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
         assert body.partial_text == ""
         assert body.message_id is not None
 
-        stopped = live.cancel(thread)
+        stopped = live.api.agents.cancel_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.CancelAgentTurnRequest(),
+            headers=live.as_("editor"),
+        )
         assert stopped.status_code == 200, stopped.text
         stopped_body = stopped.data
         assert stopped_body.id == first_body.id
@@ -1177,22 +1013,53 @@ def test_a_stop_is_a_request_and_answering_twice_changes_nothing(
     with stage(tmp_path) as live:
         thread = opened(live).id
         script = live.scripted.add(Script(["Half."], park_after=0))
-        sent = live.send(thread, text="Ask", turn_id="client-1")
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="Ask"),
+            headers=live.as_("editor"),
+        )
         assert sent.status_code == 201, sent.text
 
         turn_parked = script.parked.wait(WAIT_SECONDS)
 
         assert turn_parked
 
-        first = live.cancel(thread)
+        first = live.api.agents.cancel_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.CancelAgentTurnRequest(),
+            headers=live.as_("editor"),
+        )
         assert first.status_code == 200, first.text
         first_body = first.data
         assert first_body.status == "cancelled"
-        second = live.cancel(thread)
+        second = live.api.agents.cancel_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.CancelAgentTurnRequest(),
+            headers=live.as_("editor"),
+        )
         assert second.status_code == 200, second.text
         assert second.response.json() == first.response.json()
 
-        events = live.events(thread).data.events
+        events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data.events
         assert [event.payload.kind for event in events] == [
             "user_message",
             "turn_outcome",
@@ -1203,7 +1070,15 @@ def test_a_stop_is_a_request_and_answering_twice_changes_nothing(
 
         # And the thread is free again: the next question is a new turn, not a busy refusal.
         next_script = live.scripted.add(Script(["After the stop."]))
-        again = live.send(thread, text="Again?", turn_id="client-2")
+        again = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-2", text="Again?"),
+            headers=live.as_("editor"),
+        )
         assert again.status_code == 201, again.text
         settled(next_script)
         assert again.data.id != first_body.id
@@ -1214,23 +1089,62 @@ def test_the_events_route_resumes_where_a_reader_stopped(tmp_path: Path) -> None
         thread = opened(live).id
         script = live.scripted.add(Script(["An answer."]))
 
-        sent = live.send(thread, text="Q", turn_id="client-1")
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="Q"),
+            headers=live.as_("editor"),
+        )
 
         assert sent.status_code == 201
         settled(script)
 
-        whole = live.events(thread).data
+        whole = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data
         assert whole.last_sequence == 3
         assert [event.sequence for event in whole.events] == [1, 2, 3]
 
-        resumed = live.events(thread, after_sequence=2).data
+        resumed = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            after_sequence=2,
+            headers=live.as_("editor"),
+        ).data
         assert [event.sequence for event in resumed.events] == [3]
         assert resumed.next_sequence == 3
 
-        paged = live.events(thread, limit=2).data
+        paged = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            limit=2,
+            headers=live.as_("editor"),
+        ).data
         assert [event.sequence for event in paged.events] == [1, 2]
         assert paged.last_sequence == 3, "a page looked like the whole thread"
-        empty = live.events(thread, after_sequence=99).data
+        empty = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            after_sequence=99,
+            headers=live.as_("editor"),
+        ).data
         assert empty.events == []
 
 
@@ -1241,12 +1155,30 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
         thread = opened(live).id
         script = live.scripted.add(Script(["First answer."]))
 
-        first_send = live.send(thread, text="Q one", turn_id="client-1")
+        first_send = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="Q one"),
+            headers=live.as_("editor"),
+        )
 
         assert first_send.status_code == 201
         settled(script)
 
-        forked = live.fork(thread, at_sequence=1, title="Continue from the question")
+        forked = live.api.agents.fork_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.ForkAgentConversationRequest(
+                at_sequence=1, title="Continue from the question"
+            ),
+            headers=live.as_("editor"),
+        )
         assert forked.status_code == 201, forked.text
         copy = forked.data
         assert copy.id != thread
@@ -1256,17 +1188,39 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
         assert copy.project_id == live.project
         assert copy.graph_id == MAIN
         assert copy.agent_id == RESEARCH
-        copy_events = live.events(copy.id).data.events
+        copy_events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=copy.id,
+            headers=live.as_("editor"),
+        ).data.events
         assert [event.sequence for event in copy_events] == [1]
 
         second = live.scripted.add(Script(["Second answer."]))
 
-        fork_send = live.send(copy.id, text="Q two", turn_id="client-1")
+        fork_send = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=copy.id,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="Q two"),
+            headers=live.as_("editor"),
+        )
 
         assert fork_send.status_code == 201
         settled(second)
         # The source keeps going untouched.
-        source_events = live.events(thread).data.events
+        source_events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data.events
         assert [event.sequence for event in source_events] == [1, 2, 3]
         # And the copy's next turn is built from only what it copied: the answer that arrived
         # after the cut is not in the history the model was given, and the question it was cut at
@@ -1279,13 +1233,21 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
         assert "Q one" in seen_parts
         assert "First answer." not in seen_parts
 
-        refused = live.raw_fork(thread, at_sequence=99)
+        refused = live.api.raw.post(
+            live.path(live.scoped() + f"/conversations/{thread}/fork"),
+            json={"at_sequence": 99},
+            headers=live.as_("editor"),
+        )
         assert refused.status_code == 422, refused.text
         detail = error_body(refused).detail
         assert isinstance(detail, dict)
         assert detail["code"] == "agent_fork_sequence_unknown"
 
-        invalid_fork = live.raw_fork(thread, at_sequence=0)
+        invalid_fork = live.api.raw.post(
+            live.path(live.scoped() + f"/conversations/{thread}/fork"),
+            json={"at_sequence": 0},
+            headers=live.as_("editor"),
+        )
 
         assert invalid_fork.status_code == 422
 
@@ -1297,7 +1259,13 @@ def test_the_model_configuration_is_readable_and_the_key_write_only(
     tmp_path: Path,
 ) -> None:
     with stage(tmp_path) as live:
-        deployment = live.model()
+        deployment = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=live.as_("editor"),
+        )
         assert deployment.status_code == 200, deployment.text
         assert deployment.response.json() == {
             "source": "deployment",
@@ -1307,13 +1275,26 @@ def test_the_model_configuration_is_readable_and_the_key_write_only(
         }
         assert DEPLOYMENT_KEY not in deployment.text
 
-        own = live.model(agent=SCRIBE, graph=NOTES)
+        own = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
         assert own.status_code == 200, own.text
         own_body = own.data
         assert own_body.source == "agent"
         assert own_body.key_configured is False
 
-        stored = live.put_key(AGENT_KEY, agent=SCRIBE, graph=NOTES)
+        stored = live.api.agents.set_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            body=wire.SetAgentKeyRequest(value=AGENT_KEY),
+            headers=live.as_("editor"),
+        )
         assert stored.status_code == 200, stored.text
         assert stored.response.json() == {
             "agent_id": SCRIBE,
@@ -1321,25 +1302,62 @@ def test_the_model_configuration_is_readable_and_the_key_write_only(
         }
         assert AGENT_KEY not in stored.text
 
-        model_after_save = live.model(agent=SCRIBE, graph=NOTES)
+        model_after_save = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
 
         assert AGENT_KEY not in model_after_save.text
-        configured = live.model(agent=SCRIBE, graph=NOTES)
+        configured = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
         assert configured.data.key_configured is True
 
-        cleared = live.delete_key(agent=SCRIBE, graph=NOTES)
+        cleared = live.api.agents.clear_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
         assert cleared.status_code == 204, cleared.text
         assert cleared.content == b""
-        cleared_model = live.model(agent=SCRIBE, graph=NOTES)
+        cleared_model = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
         assert cleared_model.data.key_configured is False
         # Clearing twice is the same answer, because the state a person asked about is the same.
-        key_removal = live.delete_key(agent=SCRIBE, graph=NOTES)
+        key_removal = live.api.agents.clear_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
 
         assert key_removal.status_code == 204
 
         # A card that is not on the canvas has no configuration surface, only a 404.
-        missing_model = live.raw_model(agent="absent")
-        missing_key = live.raw_put_key(AGENT_KEY, agent="absent")
+        missing_model = live.api.raw.get(
+            live.path(live.scoped("absent", MAIN) + "/model"),
+            headers=live.as_("editor"),
+        )
+        missing_key = live.api.raw.put(
+            live.path(live.scoped("absent", MAIN) + "/key"),
+            json={"value": AGENT_KEY},
+            headers=live.as_("editor"),
+        )
 
         assert missing_model.status_code == 404
         assert missing_key.status_code == 404
@@ -1355,37 +1373,66 @@ def test_an_agent_that_needs_a_key_it_does_not_have_says_so(tmp_path: Path) -> N
 
     with stage(tmp_path) as live:
         thread = opened(live, graph=NOTES, agent=SCRIBE).id
-        refused = live.raw_send(
-            thread,
-            text="Ask the custom model",
-            turn_id="client-1",
-            graph=NOTES,
-            agent=SCRIBE,
+        refused = live.api.raw.post(
+            live.path(live.scoped(SCRIBE, NOTES) + f"/conversations/{thread}/turns"),
+            json={"client_turn_id": "client-1", "text": "Ask the custom model"},
+            headers=live.as_("editor"),
         )
         assert refused.status_code == 503, refused.text
         assert AGENT_KEY not in refused.text
-        events = live.events(thread, graph=NOTES, agent=SCRIBE).data.events
+        events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        ).data.events
         assert events == []
 
-        active_after_refusal = live.active(thread, graph=NOTES, agent=SCRIBE)
+        active_after_refusal = live.api.agents.get_active_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            conversation_id=thread,
+            headers=live.as_("editor"),
+        )
 
         assert active_after_refusal.data is None
 
-        key_saved = live.put_key(AGENT_KEY, agent=SCRIBE, graph=NOTES)
+        key_saved = live.api.agents.set_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            body=wire.SetAgentKeyRequest(value=AGENT_KEY),
+            headers=live.as_("editor"),
+        )
 
         assert key_saved.status_code == 200
         script = live.scripted.add(Script(["With its own key."]))
-        sent = live.send(
-            thread,
-            text="Ask the custom model",
-            turn_id="client-1",
-            graph=NOTES,
-            agent=SCRIBE,
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(
+                client_turn_id="client-1", text="Ask the custom model"
+            ),
+            headers=live.as_("editor"),
         )
         assert sent.status_code == 201, sent.text
         settled(script)
 
-        key_removed = live.delete_key(agent=SCRIBE, graph=NOTES)
+        key_removed = live.api.agents.clear_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=live.as_("editor"),
+        )
 
         assert key_removed.status_code == 204
 
@@ -1400,8 +1447,14 @@ def test_reading_a_thread_is_view_project_and_sending_one_is_start_run(
         thread = opened(live, who="owner").id
         script = live.scripted.add(Script(["An answer."]))
 
-        sent = live.send(
-            thread, text="Q", turn_id="client-1", headers=live.as_("owner")
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="Q"),
+            headers=live.as_("owner"),
         )
 
         assert sent.status_code == 201
@@ -1409,11 +1462,44 @@ def test_reading_a_thread_is_view_project_and_sending_one_is_start_run(
 
         viewer = live.as_("viewer")
 
-        visible_threads = live.conversations(headers=viewer)
-        visible_thread = live.conversation(thread, headers=viewer)
-        visible_events = live.events(thread, headers=viewer)
-        visible_turn = live.active(thread, headers=viewer)
-        visible_model = live.model(headers=viewer)
+        visible_threads = live.api.agents.list_agent_conversations(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=viewer,
+        )
+        visible_thread = live.api.agents.get_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=viewer,
+        )
+        visible_events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=viewer,
+        )
+        visible_turn = live.api.agents.get_active_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=thread,
+            headers=viewer,
+        )
+        visible_model = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=viewer,
+        )
 
         assert visible_threads.status_code == 200
         assert visible_thread.status_code == 200
@@ -1421,14 +1507,36 @@ def test_reading_a_thread_is_view_project_and_sending_one_is_start_run(
         assert visible_turn.status_code == 200
         assert visible_model.status_code == 200
 
-        refused = live.raw_send(thread, text="Q2", turn_id="client-2", headers=viewer)
+        refused = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}/turns"),
+            json={"client_turn_id": "client-2", "text": "Q2"},
+            headers=viewer,
+        )
         assert refused.status_code == 403, refused.text
 
-        forbidden_create = live.raw_start(headers=viewer)
-        forbidden_fork = live.raw_fork(thread, at_sequence=1, headers=viewer)
-        forbidden_cancel = live.raw_cancel(thread, headers=viewer)
-        forbidden_save = live.raw_put_key(AGENT_KEY, headers=viewer)
-        forbidden_remove = live.raw_delete_key(headers=viewer)
+        forbidden_create = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + "/conversations"),
+            json={"title": ""},
+            headers=viewer,
+        )
+        forbidden_fork = live.api.raw.post(
+            live.path(live.scoped() + f"/conversations/{thread}/fork"),
+            json={"at_sequence": 1},
+            headers=viewer,
+        )
+        forbidden_cancel = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{thread}/cancel"),
+            json={},
+            headers=viewer,
+        )
+        forbidden_save = live.api.raw.put(
+            live.path(live.scoped(RESEARCH, MAIN) + "/key"),
+            json={"value": AGENT_KEY},
+            headers=viewer,
+        )
+        forbidden_remove = live.api.raw.delete(
+            live.path(live.scoped(RESEARCH, MAIN) + "/key"), headers=viewer
+        )
 
         assert forbidden_create.status_code == 403
         assert forbidden_fork.status_code == 403
@@ -1438,8 +1546,21 @@ def test_reading_a_thread_is_view_project_and_sending_one_is_start_run(
         # An editor, who holds start_run and edit_project, is served by all of them.
         editor = live.as_("editor")
 
-        saved_key = live.put_key(AGENT_KEY, headers=editor)
-        removed_key = live.delete_key(headers=editor)
+        saved_key = live.api.agents.set_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            body=wire.SetAgentKeyRequest(value=AGENT_KEY),
+            headers=editor,
+        )
+        removed_key = live.api.agents.clear_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=editor,
+        )
 
         assert saved_key.status_code == 200
         assert removed_key.status_code == 204
@@ -1458,8 +1579,14 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
         opened_id = opened(live, who="owner").id
         script = live.scripted.add(Script(["An answer."]))
 
-        sent = live.send(
-            opened_id, text="Q", turn_id="client-1", headers=live.as_("owner")
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=opened_id,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-1", text="Q"),
+            headers=live.as_("owner"),
         )
 
         assert sent.status_code == 201
@@ -1467,22 +1594,69 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
 
         run_only = live.token("run-only", "start_run")
 
-        forbidden_read = live.raw_conversation(opened_id, headers=run_only)
+        forbidden_read = live.api.raw.get(
+            live.path(live.scoped(RESEARCH, MAIN) + f"/conversations/{opened_id}"),
+            headers=run_only,
+        )
 
         assert forbidden_read.status_code == 403
 
         reader = live.token("reader", "view_project")
 
-        visible_threads = live.conversations(headers=reader)
-        visible_thread = live.conversation(opened_id, headers=reader)
-        visible_events = live.events(opened_id, headers=reader)
-        visible_model = live.model(headers=reader)
-        forbidden_send = live.raw_send(
-            opened_id, text="Q2", turn_id="client-2", headers=reader
+        visible_threads = live.api.agents.list_agent_conversations(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=reader,
         )
-        forbidden_create = live.raw_start(headers=reader)
-        forbidden_cancel = live.raw_cancel(opened_id, headers=reader)
-        forbidden_save = live.raw_put_key(AGENT_KEY, headers=reader)
+        visible_thread = live.api.agents.get_agent_conversation(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=opened_id,
+            headers=reader,
+        )
+        visible_events = live.api.agents.list_agent_conversation_events(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=opened_id,
+            headers=reader,
+        )
+        visible_model = live.api.agents.get_agent_model(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            headers=reader,
+        )
+        forbidden_send = live.api.raw.post(
+            live.path(
+                live.scoped(RESEARCH, MAIN) + f"/conversations/{opened_id}/turns"
+            ),
+            json={"client_turn_id": "client-2", "text": "Q2"},
+            headers=reader,
+        )
+        forbidden_create = live.api.raw.post(
+            live.path(live.scoped(RESEARCH, MAIN) + "/conversations"),
+            json={"title": ""},
+            headers=reader,
+        )
+        forbidden_cancel = live.api.raw.post(
+            live.path(
+                live.scoped(RESEARCH, MAIN) + f"/conversations/{opened_id}/cancel"
+            ),
+            json={},
+            headers=reader,
+        )
+        forbidden_save = live.api.raw.put(
+            live.path(live.scoped(RESEARCH, MAIN) + "/key"),
+            json={"value": AGENT_KEY},
+            headers=reader,
+        )
 
         assert visible_threads.status_code == 200
         assert visible_thread.status_code == 200
@@ -1499,11 +1673,23 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
             "start_run",
         )
         second = live.scripted.add(Script(["Answered by a token."]))
-        sent = live.send(opened_id, text="Q3", turn_id="client-3", headers=sender)
+        sent = live.api.agents.send_agent_turn(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=MAIN,
+            agent_id=RESEARCH,
+            conversation_id=opened_id,
+            body=wire.SendAgentTurnRequest(client_turn_id="client-3", text="Q3"),
+            headers=sender,
+        )
         assert sent.status_code == 201, sent.text
         settled(second)
         # A token that may send may not therefore configure the card it is sending to.
-        key_without_scope = live.raw_put_key(AGENT_KEY, headers=sender)
+        key_without_scope = live.api.raw.put(
+            live.path(live.scoped(RESEARCH, MAIN) + "/key"),
+            json={"value": AGENT_KEY},
+            headers=sender,
+        )
 
         assert key_without_scope.status_code == 403
 
@@ -1513,12 +1699,27 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
             "edit_project",
         )
 
-        saved_key = live.put_key(
-            AGENT_KEY, headers=configurer, agent=SCRIBE, graph=NOTES
+        saved_key = live.api.agents.set_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            body=wire.SetAgentKeyRequest(value=AGENT_KEY),
+            headers=configurer,
         )
-        removed_key = live.delete_key(headers=configurer, agent=SCRIBE, graph=NOTES)
-        send_without_scope = live.raw_send(
-            opened_id, text="Q4", turn_id="client-4", headers=configurer
+        removed_key = live.api.agents.clear_agent_key(
+            workspace_id=live.workspace,
+            project_id=live.project,
+            graph_id=NOTES,
+            agent_id=SCRIBE,
+            headers=configurer,
+        )
+        send_without_scope = live.api.raw.post(
+            live.path(
+                live.scoped(RESEARCH, MAIN) + f"/conversations/{opened_id}/turns"
+            ),
+            json={"client_turn_id": "client-4", "text": "Q4"},
+            headers=configurer,
         )
 
         assert saved_key.status_code == 200

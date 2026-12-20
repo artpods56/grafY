@@ -147,11 +147,15 @@ issues a scoped PAT after the `dev` user signs in once. See
   variations of the same rule. Keep dependent steps such as granting and
   revoking access together when the transition is the behavior under test.
   Give each step its own Act and Assert when an intermediate outcome matters.
-  Share repeated preparation through fixtures or helpers. Keep the operation
-  under test visible. For a credential creation test a builder can return
-  the request, then the test calls `create_shared_credential` itself. A helper
-  that also sends the request belongs only in tests that need an existing
-  credential.
+- Keep the inputs that explain the expected result and the operation under
+  test visible together. Construct short wire requests directly in the test,
+  even when a few lines repeat. Reuse a local value for repeated calls in
+  the same scenario. Avoid helpers that merely wrap a constructor or SDK
+  call, hide significant defaults or normalize the value being tested.
+- Share setup that has its own lifecycle or several steps, such as signing
+  in, opening a room or seeding an existing Project. If the test checks
+  Project creation, call `create_project` directly. A reader should be able
+  to explain the expected result without opening a helper.
 - Write API setup and successful REST calls with the typed `GrafyClient`.
   Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
   `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.

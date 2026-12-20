@@ -8,15 +8,6 @@ from uuid import uuid4
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.domain.collaboration import (
-    AddCallNodeCommand,
-    AddGraphCommand,
-    AddNodeCommand,
-    AddOriginCommand,
-    InGraphCommand,
-    ProjectCommand,
-    RenameProjectCommand,
-)
 from grafy_core.domain.graph_documents import (
     AgentContextLink,
     CustomAgentModel,
@@ -52,30 +43,6 @@ from grafy_testkit.identity import WORKSPACE_ID
 from pydantic import SecretStr
 
 
-def _text_node(node_id: str, text: str = "hello") -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id="text.input",
-        operator_version=1,
-        config={"text": text},
-        position=GraphPoint(x=0, y=0),
-    )
-
-
-def _command_request(
-    head: wire.ProjectHeadResponse, *commands: ProjectCommand
-) -> wire.SubmitProjectCommandRequest:
-    return wire.SubmitProjectCommandRequest.model_validate(
-        {
-            "command_id": uuid4(),
-            "room_epoch": head.room_epoch,
-            "observed_sequence": head.collaboration_sequence,
-            "commands": [command.model_dump(mode="json") for command in commands],
-        }
-    )
-
-
 def _graph(
     document: wire.ProjectDocument_Output, graph_id: str
 ) -> wire.GraphDefinition_Output:
@@ -95,60 +62,78 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
 
     # Checkpoint 1 has only the empty "main" graph. Now add a second graph, a call
     # node, a text node, and a workspace origin, then checkpoint as revision 2.
-    ref = ArtifactRef.from_key(
-        artifact_id=uuid4(),
-        key=ArtifactTypeKey("scalar.text", 1),
+    ref = wire.ArtifactRef(
+        artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
     )
     submitted = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_command_request(
-            head,
-            AddGraphCommand(
-                graph_id="helper",
-                name="Helper",
-                document=GraphDocument(
-                    nodes=(
-                        GraphNode(
-                            kind="builtin",
-                            id="in-1",
-                            operator_id=GRAPH_INPUT_OPERATOR_ID,
-                            operator_version=GRAPH_BOUNDARY_OPERATOR_VERSION,
-                            config={"public_name": "prompt"},
-                            position=GraphPoint(x=0, y=0),
-                        ),
-                        GraphNode(
-                            kind="builtin",
-                            id="out-1",
-                            operator_id=GRAPH_OUTPUT_OPERATOR_ID,
-                            operator_version=GRAPH_BOUNDARY_OPERATOR_VERSION,
-                            config={"public_name": "result"},
-                            position=GraphPoint(x=200, y=0),
-                        ),
-                    )
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=head.room_epoch,
+            observed_sequence=head.collaboration_sequence,
+            commands=[
+                wire.AddGraphCommand(
+                    kind="add_graph",
+                    graph_id="helper",
+                    name="Helper",
+                    document=wire.GraphDocument(
+                        nodes=[
+                            wire.GraphNode(
+                                kind="builtin",
+                                id="in-1",
+                                operator_id=GRAPH_INPUT_OPERATOR_ID,
+                                operator_version=GRAPH_BOUNDARY_OPERATOR_VERSION,
+                                config={"public_name": "prompt"},
+                                position=wire.GraphPoint(x=0, y=0),
+                            ),
+                            wire.GraphNode(
+                                kind="builtin",
+                                id="out-1",
+                                operator_id=GRAPH_OUTPUT_OPERATOR_ID,
+                                operator_version=GRAPH_BOUNDARY_OPERATOR_VERSION,
+                                config={"public_name": "result"},
+                                position=wire.GraphPoint(x=200, y=0),
+                            ),
+                        ]
+                    ),
                 ),
-            ),
-            InGraphCommand(
-                graph_id="main",
-                command=AddNodeCommand(node=_text_node("n1", "draft")),
-            ),
-            AddCallNodeCommand(
-                graph_id="main",
-                node_id="call-helper",
-                callee_graph_id="helper",
-                position=GraphPoint(x=150, y=50),
-            ),
-            InGraphCommand(
-                graph_id="main",
-                command=AddOriginCommand(
-                    origin=GraphOrigin(
-                        id="origin-1",
-                        to_node="call-helper",
-                        to_port="prompt",
-                        value=ref,
-                    )
+                wire.InGraphCommand(
+                    kind="in_graph",
+                    graph_id="main",
+                    command=wire.AddNodeCommand(
+                        kind="add_node",
+                        node=wire.GraphNode(
+                            kind="builtin",
+                            id="n1",
+                            operator_id="text.input",
+                            operator_version=1,
+                            config={"text": "draft"},
+                            position=wire.GraphPoint(x=0, y=0),
+                        ),
+                    ),
                 ),
-            ),
+                wire.AddCallNodeCommand(
+                    kind="add_call_node",
+                    graph_id="main",
+                    node_id="call-helper",
+                    callee_graph_id="helper",
+                    position=wire.GraphPoint(x=150, y=50),
+                ),
+                wire.InGraphCommand(
+                    kind="in_graph",
+                    graph_id="main",
+                    command=wire.AddOriginCommand(
+                        kind="add_origin",
+                        origin=wire.GraphOrigin(
+                            id="origin-1",
+                            to_node="call-helper",
+                            to_port="prompt",
+                            value=ref,
+                        ),
+                    ),
+                ),
+            ],
         ),
     ).data
     projects.checkpoint_project(
@@ -163,9 +148,17 @@ def test_export_and_import_round_trip_with_multi_graph_and_checkpoints(
     projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
-        body=_command_request(
-            submitted.head,
-            RenameProjectCommand(name="Dev pipeline v3", expected_name="Dev pipeline"),
+        body=wire.SubmitProjectCommandRequest(
+            command_id=uuid4(),
+            room_epoch=submitted.head.room_epoch,
+            observed_sequence=submitted.head.collaboration_sequence,
+            commands=[
+                wire.RenameProjectCommand(
+                    kind="rename_project",
+                    name="Dev pipeline v3",
+                    expected_name="Dev pipeline",
+                )
+            ],
         ),
     )
 

@@ -41,14 +41,6 @@ def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
         yield live
 
 
-def _move_request(harness: RoomHarness, node_id: str) -> dict[str, object]:
-    return {
-        "project_id": str(harness.project_id),
-        "graph_id": FLOW_GRAPH_ID,
-        "moves": [{"id": node_id, "x": 40.0, "y": 80.0}],
-    }
-
-
 def _agents(participants: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [item for item in participants if item["source"] == "agent"]
 
@@ -70,7 +62,14 @@ def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
         assert _agents(ready["participants"]) == []
 
         result = call_mcp_tool(
-            harness.api, token, "move_items", _move_request(harness, "first")
+            harness.api,
+            token,
+            "move_items",
+            {
+                "project_id": str(harness.project_id),
+                "graph_id": FLOW_GRAPH_ID,
+                "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
+            },
         )
         assert not result.get("isError"), result
 
@@ -102,7 +101,14 @@ def test_the_agent_clears_its_focus_and_leaves_on_its_own(
         _ = owner_room.expect("room.ready")
 
         first_move = call_mcp_tool(
-            harness.api, token, "move_items", _move_request(harness, "first")
+            harness.api,
+            token,
+            "move_items",
+            {
+                "project_id": str(harness.project_id),
+                "graph_id": FLOW_GRAPH_ID,
+                "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
+            },
         )
 
         assert not first_move.get("isError")
@@ -130,7 +136,14 @@ def test_a_late_joiner_sees_the_live_agent_and_not_an_expired_one(
         _ = owner_room.expect("room.ready")
 
         second_move = call_mcp_tool(
-            harness.api, token, "move_items", _move_request(harness, "second")
+            harness.api,
+            token,
+            "move_items",
+            {
+                "project_id": str(harness.project_id),
+                "graph_id": FLOW_GRAPH_ID,
+                "moves": [{"id": "second", "x": 40.0, "y": 80.0}],
+            },
         )
 
         assert not second_move.get("isError")
@@ -156,7 +169,14 @@ def test_a_token_without_edit_scope_shows_nobody(harness: RoomHarness) -> None:
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
         refused = call_mcp_tool(
-            harness.api, reader, "move_items", _move_request(harness, "first")
+            harness.api,
+            reader,
+            "move_items",
+            {
+                "project_id": str(harness.project_id),
+                "graph_id": FLOW_GRAPH_ID,
+                "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
+            },
         )
         assert refused.get("isError"), refused
         # A read shows nothing either.
@@ -222,7 +242,14 @@ def test_an_agent_is_scoped_to_its_project_and_workspace(
             _ = home_room.expect("room.ready")
 
             moved = call_mcp_tool(
-                harness.api, token, "move_items", _move_request(harness, "first")
+                harness.api,
+                token,
+                "move_items",
+                {
+                    "project_id": str(harness.project_id),
+                    "graph_id": FLOW_GRAPH_ID,
+                    "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
+                },
             )
 
             assert not moved.get("isError")
@@ -257,7 +284,14 @@ def test_revoking_the_token_removes_its_agent_at_once(harness: RoomHarness) -> N
         _ = owner_room.expect("room.ready")
 
         moved = call_mcp_tool(
-            harness.api, token, "move_items", _move_request(harness, "first")
+            harness.api,
+            token,
+            "move_items",
+            {
+                "project_id": str(harness.project_id),
+                "graph_id": FLOW_GRAPH_ID,
+                "moves": [{"id": "first", "x": 40.0, "y": 80.0}],
+            },
         )
 
         assert not moved.get("isError")

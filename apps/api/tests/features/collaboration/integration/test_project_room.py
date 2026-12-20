@@ -879,8 +879,22 @@ def test_both_participants_see_both_runs_start_and_finish(
             assert editor_ready["active_runs"] == []
 
             project_room.as_user(project_room.cast.owner.id)
-            first = _start(project_room, project_id, FIRST)
-            second = _start(project_room, project_id, SECOND)
+            first = project_room.api.runs.start_run(
+                workspace_id=project_room.workspace_id,
+                project_id=project_id,
+                body=wire.StartRunRequest(
+                    graph_id=FLOW_GRAPH_ID,
+                    targets=[wire.RunTargetRequest(node_id=FIRST)],
+                ),
+            ).data
+            second = project_room.api.runs.start_run(
+                workspace_id=project_room.workspace_id,
+                project_id=project_id,
+                body=wire.StartRunRequest(
+                    graph_id=FLOW_GRAPH_ID,
+                    targets=[wire.RunTargetRequest(node_id=SECOND)],
+                ),
+            ).data
 
             first_started = project_room.runner.started(FIRST).wait(10)
             second_started = project_room.runner.started(SECOND).wait(10)
@@ -938,7 +952,13 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
     """
 
     project_id = project_room.project_id
-    started = _start(project_room, project_id, FIRST)
+    started = project_room.api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
 
     run_started = project_room.runner.started(FIRST).wait(10)
 
@@ -1632,16 +1652,6 @@ def test_hub_shutdown_does_not_wait_forever_on_a_sender_that_ignores_cancellatio
 
 
 # --- Small helpers -----------------------------------------------------------
-
-
-def _start(harness: RoomHarness, project_id: UUID, node_id: str):
-    return harness.api.runs.start_run(
-        workspace_id=harness.workspace_id,
-        project_id=project_id,
-        body=wire.StartRunRequest(
-            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=node_id)]
-        ),
-    ).data
 
 
 def active_ids(harness: RoomHarness, project_id: UUID) -> list[str]:

@@ -103,20 +103,16 @@ async def catalog(tmp_path: Path) -> AsyncIterator[Catalog]:
             yield Catalog(app, sdk(client), seen, uow_factory)
 
 
-def _model_catalog(*, models: list[str] | None = None) -> wire.CreateCredentialRequest:
-    return wire.CreateCredentialRequest(
+async def test_saving_a_credential_normalizes_and_persists_model_choices(
+    catalog: Catalog,
+) -> None:
+    request = wire.CreateCredentialRequest(
         provider_kind="openai_compatible",
         label="Model catalog",
         value=PROVIDER_KEY,
         verify_config={"base_url": ENDPOINT},
-        field_option_filters={"model": models} if models is not None else {},
+        field_option_filters={"model": [" model-b ", "", "model-a", "model-b"]},
     )
-
-
-async def test_saving_a_credential_normalizes_and_persists_model_choices(
-    catalog: Catalog,
-) -> None:
-    request = _model_catalog(models=[" model-b ", "", "model-a", "model-b"])
 
     saved = catalog.api.credentials.create_shared_credential(
         workspace_id=WORKSPACE_ID, body=request
@@ -147,7 +143,14 @@ async def test_invalid_filters_are_rejected_without_disclosing_the_key(
     catalog: Catalog, filters: dict[str, list[str | int]]
 ) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={},
+        ),
     ).data
 
     refused = catalog.api.raw.patch(
@@ -164,7 +167,14 @@ async def test_changing_filters_preserves_verification_and_encrypted_value(
     catalog: Catalog,
 ) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog(models=["model-a", "model-b"])
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={"model": ["model-a", "model-b"]},
+        ),
     )
     credential_id = saved.data.id
     before = await catalog.stored(credential_id)
@@ -209,7 +219,14 @@ async def test_an_empty_model_list_is_still_a_curated_preference(
     catalog: Catalog,
 ) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog(models=["custom-model"])
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={"model": ["custom-model"]},
+        ),
     ).data
 
     emptied = catalog.api.credentials.update_shared_credential(
@@ -227,7 +244,14 @@ async def test_an_empty_model_list_is_still_a_curated_preference(
 
 async def test_removing_curation_restores_the_live_catalog(catalog: Catalog) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog(models=["custom-model"])
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={"model": ["custom-model"]},
+        ),
     ).data
     catalog.api.credentials.update_shared_credential(
         workspace_id=WORKSPACE_ID,
@@ -267,7 +291,14 @@ async def test_saved_options_share_the_verification_rate_limit(
     catalog: Catalog,
 ) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={},
+        ),
     ).data
     catalog.api.credentials.list_saved_credential_field_options(
         workspace_id=WORKSPACE_ID, credential_id=saved.id, field_name="model"
@@ -301,7 +332,14 @@ async def test_wrong_workspace_or_unknown_field_skips_the_provider(
     catalog: Catalog, workspace_id: UUID, field: str
 ) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={},
+        ),
     ).data
 
     refused = catalog.api.raw.get(
@@ -329,7 +367,14 @@ async def test_saved_options_require_credential_access(
     catalog: Catalog, principal: ActorContext | WorkspacePatPrincipal
 ) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_model_catalog()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="openai_compatible",
+            label="Model catalog",
+            value=PROVIDER_KEY,
+            verify_config={"base_url": ENDPOINT},
+            field_option_filters={},
+        ),
     ).data
     catalog.app.dependency_overrides[workspace_actor] = lambda: principal
 
@@ -341,19 +386,15 @@ async def test_saved_options_require_credential_access(
     assert len(catalog.seen) == 1
 
 
-def _label_studio() -> wire.CreateCredentialRequest:
-    return wire.CreateCredentialRequest(
-        provider_kind="label_studio",
-        label="Label Studio",
-        value="test-label-studio-key",
-        verify=False,
-        verify_config={"label_studio_url": "https://label.example"},
-    )
-
-
 async def test_label_studio_rejects_curation_on_creation(catalog: Catalog) -> None:
-    payload = _label_studio().model_dump(mode="json", exclude_unset=True)
-    payload["field_option_filters"] = {"model": ["model-a"]}
+    payload = {
+        "provider_kind": "label_studio",
+        "label": "Label Studio",
+        "value": "test-label-studio-key",
+        "verify": False,
+        "verify_config": {"label_studio_url": "https://label.example"},
+        "field_option_filters": {"model": ["model-a"]},
+    }
 
     refused = catalog.api.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/credentials", json=payload
@@ -364,7 +405,14 @@ async def test_label_studio_rejects_curation_on_creation(catalog: Catalog) -> No
 
 async def test_label_studio_has_no_curatable_fields(catalog: Catalog) -> None:
     saved = catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID, body=_label_studio()
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateCredentialRequest(
+            provider_kind="label_studio",
+            label="Label Studio",
+            value="test-label-studio-key",
+            verify=False,
+            verify_config={"label_studio_url": "https://label.example"},
+        ),
     )
     path = f"/v1/workspaces/{WORKSPACE_ID}/credentials/{saved.data.id}"
 
@@ -375,14 +423,6 @@ async def test_label_studio_has_no_curatable_fields(catalog: Catalog) -> None:
     assert saved.response.json()["curatable_fields"] == []
     assert update.status_code == 422
     assert listing.status_code == 404
-
-
-def _candidate() -> wire.VerifyCandidateCredentialRequest:
-    return wire.VerifyCandidateCredentialRequest(
-        provider_kind="openai_compatible",
-        value=PROVIDER_KEY,
-        config={"base_url": ENDPOINT},
-    )
 
 
 @pytest.mark.parametrize(
@@ -398,7 +438,11 @@ async def test_candidate_options_require_credential_access(
 
     refused = catalog.api.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/credentials/field-options/model",
-        json=_candidate().model_dump(mode="json"),
+        json={
+            "provider_kind": "openai_compatible",
+            "value": PROVIDER_KEY,
+            "config": {"base_url": ENDPOINT},
+        },
     )
 
     assert refused.status_code == status
@@ -408,14 +452,12 @@ async def test_candidate_options_require_credential_access(
 async def test_label_studio_rejects_candidate_catalog_requests(
     catalog: Catalog,
 ) -> None:
-    candidate = _label_studio()
-
     refused = catalog.api.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/credentials/field-options/model",
         json={
-            "provider_kind": candidate.provider_kind,
-            "value": candidate.value,
-            "config": candidate.verify_config,
+            "provider_kind": "label_studio",
+            "value": "test-label-studio-key",
+            "config": {"label_studio_url": "https://label.example"},
         },
     )
 
@@ -426,7 +468,11 @@ async def test_label_studio_rejects_candidate_catalog_requests(
 async def test_candidate_catalog_omits_models_that_echo_the_key(
     catalog: Catalog,
 ) -> None:
-    candidate = _candidate()
+    candidate = wire.VerifyCandidateCredentialRequest(
+        provider_kind="openai_compatible",
+        value=PROVIDER_KEY,
+        config={"base_url": ENDPOINT},
+    )
 
     result = catalog.api.credentials.list_candidate_credential_field_options(
         workspace_id=WORKSPACE_ID, field_name="model", body=candidate

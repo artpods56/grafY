@@ -16,7 +16,6 @@ from grafy_core.domain.identity import (
     OidcLoginTransaction,
     WorkspaceCapability,
     WorkspaceRole,
-    normalize_workspace_slug,
 )
 from grafy_core.domain.security_audit import (
     SecurityAuditActorKind,
@@ -43,13 +42,6 @@ from sqlalchemy import select
 
 def _csrf_headers(issued: IssuedSession) -> dict[str, str]:
     return {"Origin": "http://testserver", "X-CSRF-Token": issued.csrf_value}
-
-
-def _workspace_create_request(slug: str, name: str) -> wire.WorkspaceCreateRequest:
-    return wire.WorkspaceCreateRequest(
-        slug=normalize_workspace_slug(slug),
-        name=name,
-    )
 
 
 async def _seed_oidc_transaction(
@@ -168,7 +160,7 @@ async def test_cookie_requests_require_exact_origin_and_csrf(
 
         with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
-            payload = _workspace_create_request(slug="team", name="Team")
+            payload = wire.WorkspaceCreateRequest(slug="team", name="Team")
 
             missing_csrf = api.raw.post(
                 "/v1/workspaces", json=payload.model_dump(mode="json")
@@ -218,9 +210,7 @@ async def test_authenticated_csrf_failure_is_audited_once_at_auth_boundary(
 
             response = api.raw.post(
                 "/v1/workspaces",
-                json=_workspace_create_request(slug="team", name="Team").model_dump(
-                    mode="json"
-                ),
+                json={"slug": "team", "name": "Team"},
                 headers={
                     "Origin": "http://testserver",
                     "X-CSRF-Token": "wrong-csrf-token",
@@ -1110,14 +1100,12 @@ async def test_workspace_and_pat_request_validation_is_bounded(
                 json={"slug": "bad slug!", "name": "Team"},
             )
             normalized = api.workspaces.create_workspace(
-                body=_workspace_create_request(slug="  Team-Name  ", name="Team"),
+                body=wire.WorkspaceCreateRequest(slug="  Team-Name  ", name="Team"),
                 headers=_csrf_headers(issued),
             )
             duplicate_normalized = api.raw.post(
                 "/v1/workspaces",
-                json=_workspace_create_request(
-                    slug=" team-name ", name="Duplicate team"
-                ).model_dump(mode="json"),
+                json={"slug": " team-name ", "name": "Duplicate team"},
                 headers=_csrf_headers(issued),
             )
             duplicate_scopes = api.raw.post(
