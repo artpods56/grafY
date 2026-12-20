@@ -17,6 +17,7 @@ from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.shared.credential_keys import resolve_credential_encryption_key
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
@@ -30,8 +31,8 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.domain.runs import RunTarget
-from grafy_core.providers.egress import EgressRejectedError
 from grafy_core.nodes import NodeExecutionContext
+from grafy_core.providers.egress import EgressRejectedError
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
@@ -51,6 +52,7 @@ from grafy_testkit.api.node_secrets import (
     secret_project,
     secret_registry,
 )
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, ActorSwitcher
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from pydantic import SecretStr
@@ -141,97 +143,154 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                     node_secret_service: lambda: secrets,
                 },
             ) as client:
-                assert client.get("/v1/me/credentials").status_code == 404
-                shared = f"/v1/workspaces/{WORKSPACE_ID}/credentials"
-                other = f"/v1/workspaces/{OTHER}/credentials"
-                node = f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key"
+                api: TestSDK = sdk(client)
+                assert api.raw.get("/v1/me/credentials").status_code == 404
                 body = {
                     "label": "Example",
                     "provider_kind": "generic",
                     "value": VALUE,
                     "verify_config": {"base_url": ENDPOINT},
                 }
-                rejected = client.post(shared, json=body)
+                rejected = api.raw.post(
+                    f"/v1/workspaces/{WORKSPACE_ID}/credentials", json=body
+                )
                 assert rejected.status_code == 422
-                assert rejected.json()["detail"]["can_save_unverified"] is True
-                assert (
-                    rejected.json()["detail"]["verification"]["status"] == "unsupported"
+                failure = (
+                    wire.CredentialVerificationFailureResponse.model_validate_json(
+                        rejected.content
+                    )
                 )
-                assert client.get(shared).json() == {"credentials": []}
+                assert failure.detail.can_save_unverified is True
+                assert failure.detail.verification.status == "unsupported"
+                listed = api.credentials.list_shared_credentials(
+                    workspace_id=WORKSPACE_ID
+                )
+                assert listed.status_code == 200 and listed.data is not None
+                assert listed.response.json() == {"credentials": []}
 
-                saved = client.post(shared, json={**body, "save_if_unverified": True})
-                assert saved.status_code == 201
-                assert saved.json()["verification_status"] == "unsupported"
-                assert saved.json()["key_hint"] == "••••-key"
-                assert VALUE not in saved.text
-                assert "scope" not in saved.json()
-                assert (
-                    client.delete(f"{shared}/{saved.json()['id']}").status_code == 204
+                saved = api.credentials.create_shared_credential(
+                    workspace_id=WORKSPACE_ID,
+                    body=wire.CreateCredentialRequest.model_validate(
+                        {**body, "save_if_unverified": True}
+                    ),
                 )
-                saved_shared = client.post(shared, json={**body, "verify": False})
-                assert saved_shared.status_code == 201
-                shared_id = saved_shared.json()["id"]
+                assert saved.status_code == 201 and saved.data is not None
+                assert saved.data.verification_status == "unsupported"
+                assert saved.data.key_hint == "••••-key"
+                assert VALUE not in saved.text
+                assert "scope" not in saved.response.json()
                 assert (
-                    client.patch(
-                        f"{other}/{shared_id}", json={"label": "Foreign"}
+                    api.credentials.delete_shared_credential(
+                        workspace_id=WORKSPACE_ID, credential_id=saved.data.id
+                    ).status_code
+                    == 204
+                )
+                saved_shared = api.credentials.create_shared_credential(
+                    workspace_id=WORKSPACE_ID,
+                    body=wire.CreateCredentialRequest.model_validate(
+                        {**body, "verify": False}
+                    ),
+                )
+                assert saved_shared.status_code == 201 and saved_shared.data is not None
+                shared_id = saved_shared.data.id
+                assert (
+                    api.raw.patch(
+                        f"/v1/workspaces/{OTHER}/credentials/{shared_id}",
+                        json={"label": "Foreign"},
                     ).status_code
                     == 404
                 )
 
-                foreign = client.post(other, json={**body, "verify": False})
-                assert foreign.status_code == 201
+                foreign = api.credentials.create_shared_credential(
+                    workspace_id=OTHER,
+                    body=wire.CreateCredentialRequest.model_validate(
+                        {**body, "verify": False}
+                    ),
+                )
+                assert foreign.status_code == 201 and foreign.data is not None
                 assert (
-                    client.put(
-                        f"{node}/shared-binding",
+                    api.raw.put(
+                        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key/shared-binding",
                         json={
                             "mode": "credential",
-                            "credential_id": foreign.json()["id"],
+                            "credential_id": str(foreign.data.id),
                             "expected_head_sequence": 0,
                         },
                     ).status_code
                     == 404
                 )
-                reverified = client.post(f"{shared}/{shared_id}/verify")
-                assert reverified.status_code == 200
-                assert reverified.json()["verification_status"] == "unsupported"
-                assert (
-                    client.get(shared).json()["credentials"][0]["verified_at"]
-                    is not None
+                reverified = api.credentials.verify_saved_shared_credential(
+                    workspace_id=WORKSPACE_ID, credential_id=shared_id
                 )
+                assert reverified.status_code == 200 and reverified.data is not None
+                assert reverified.data.verification_status == "unsupported"
+                listed = api.credentials.list_shared_credentials(
+                    workspace_id=WORKSPACE_ID
+                )
+                assert listed.status_code == 200 and listed.data is not None
+                assert listed.data.credentials[0].verified_at is not None
 
                 switcher.as_user(EDITOR)
-                assert client.post(shared, json=body).status_code == 403
                 assert (
-                    client.patch(
-                        f"{shared}/{shared_id}", json={"label": "New"}
+                    api.raw.post(
+                        f"/v1/workspaces/{WORKSPACE_ID}/credentials", json=body
                     ).status_code
                     == 403
                 )
-                assert client.delete(f"{shared}/{shared_id}").status_code == 403
-                assert client.get(shared).json()["credentials"][0]["id"] == shared_id
+                assert (
+                    api.raw.patch(
+                        f"/v1/workspaces/{WORKSPACE_ID}/credentials/{shared_id}",
+                        json={"label": "New"},
+                    ).status_code
+                    == 403
+                )
+                assert (
+                    api.raw.delete(
+                        f"/v1/workspaces/{WORKSPACE_ID}/credentials/{shared_id}"
+                    ).status_code
+                    == 403
+                )
+                listed = api.credentials.list_shared_credentials(
+                    workspace_id=WORKSPACE_ID
+                )
+                assert listed.status_code == 200 and listed.data is not None
+                assert listed.data.credentials[0].id == shared_id
                 binding = {
                     "mode": "credential",
-                    "credential_id": shared_id,
+                    "credential_id": str(shared_id),
                     "expected_head_sequence": 0,
                 }
-                applied = client.put(f"{node}/shared-binding", json=binding)
-                assert applied.status_code == 200
-                assert applied.json()["effective_source"] == "shared_credential"
+                applied = api.node_secrets.set_shared_binding(
+                    workspace_id=WORKSPACE_ID,
+                    project_id=project_id,
+                    graph_id=MAIN_GRAPH_ID,
+                    node_id="llm",
+                    name="api_key",
+                    body=wire.SharedCredentialBindingRequest.model_validate(binding),
+                )
+                assert applied.status_code == 200 and applied.data is not None
+                assert applied.data.effective_source == "shared_credential"
                 assert (
-                    client.put(
-                        f"{node}/shared-binding",
+                    api.raw.put(
+                        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key/shared-binding",
                         json={**binding, "expected_head_sequence": 1},
                     ).status_code
                     == 409
                 )
 
                 switcher.as_user(TEST_USER_ID)
-                assert client.delete(f"{shared}/{shared_id}").status_code == 204
-                status = client.get(
-                    f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/node-secrets"
+                assert (
+                    api.credentials.delete_shared_credential(
+                        workspace_id=WORKSPACE_ID, credential_id=shared_id
+                    ).status_code
+                    == 204
                 )
-                assert status.json()["secrets"][0]["shared_credential_missing"] is True
-                assert status.json()["secrets"][0]["configured"] is False
+                status = api.node_secrets.get_node_secret_status(
+                    workspace_id=WORKSPACE_ID, project_id=project_id
+                )
+                assert status.status_code == 200 and status.data is not None
+                assert status.data.secrets[0].shared_credential_missing is True
+                assert status.data.secrets[0].configured is False
 
     asyncio.run(exercise())
 

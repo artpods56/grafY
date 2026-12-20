@@ -32,14 +32,10 @@ from grafy_api.features.node_secrets.dependencies import (
     node_secret_service,
     run_service,
 )
-from grafy_api.features.node_secrets.schemas import (
-    NodeSecretStatusResponse,
-    SharedCredentialBindingRequest,
-)
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
-from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphEdge,
@@ -59,9 +55,6 @@ from grafy_testkit.api.app import (
     seed_shared_workspace,
     with_setting_values,
 )
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.api.clients.node_secrets import NodeSecretsApi
-from grafy_testkit.api.clients.projects import ProjectsApi
 from grafy_testkit.api.node_secrets import (
     SECRET_TEST_PLUGIN,
     create_credential,
@@ -71,6 +64,7 @@ from grafy_testkit.api.node_secrets import (
     secret_service,
 )
 from grafy_testkit.api.runs import Room, install_gated_run_service
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import WORKSPACE_ID, browser_actor_override
 from grafy_workbench.catalog import BUILTIN_FAMILIES
@@ -109,35 +103,42 @@ class _RecordingRuns:
 class Stage:
     """One booted app, its Project with one secret-declaring node, and its callers."""
 
-    api: GrafyApi
+    api: TestSDK
     project_id: UUID
     credential_id: UUID
     runs: _RecordingRuns | None
     resources: AppResources
     room: Room | None = None
 
-    @property
-    def secrets(self) -> NodeSecretsApi:
-        return self.api.workspace(WORKSPACE_ID).node_secrets
-
-    def bind(self, credential_id: UUID | None) -> NodeSecretStatusResponse:
-        return self.secrets.set_shared_binding_ok(
-            self.project_id,
-            MAIN_GRAPH_ID,
-            "llm",
-            "api_key",
-            SharedCredentialBindingRequest(
-                mode=SharedCredentialBindingMode.CREDENTIAL
-                if credential_id is not None
-                else "none",
+    def bind(self, credential_id: UUID | None) -> wire.NodeSecretStatusResponse:
+        response = self.api.node_secrets.set_shared_binding(
+            workspace_id=WORKSPACE_ID,
+            project_id=self.project_id,
+            graph_id=MAIN_GRAPH_ID,
+            node_id="llm",
+            name="api_key",
+            body=wire.SharedCredentialBindingRequest(
+                mode="credential" if credential_id is not None else "none",
                 credential_id=credential_id,
                 expected_head_sequence=0,
             ),
         )
+        assert response.status_code == 200 and response.data is not None, response.text
+        return response.data
 
-    @property
-    def projects(self) -> ProjectsApi:
-        return self.api.workspace(WORKSPACE_ID).projects
+    def secret_status(self) -> wire.ProjectNodeSecretsResponse:
+        response = self.api.node_secrets.get_node_secret_status(
+            workspace_id=WORKSPACE_ID, project_id=self.project_id
+        )
+        assert response.status_code == 200 and response.data is not None, response.text
+        return response.data
+
+    def project_head(self) -> wire.ProjectHeadResponse:
+        response = self.api.projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=self.project_id
+        )
+        assert response.status_code == 200 and response.data is not None, response.text
+        return response.data
 
 
 @contextmanager
@@ -192,7 +193,7 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
         assert isinstance(client.app, FastAPI)
         try:
             yield Stage(
-                api=GrafyApi(client),
+                api=sdk(client),
                 project_id=project_id,
                 credential_id=credential_id,
                 runs=recorder,
@@ -238,7 +239,7 @@ def test_a_failing_recompute_leaves_a_configured_secret_answered_as_configured(
         configured = stage.bind(stage.credential_id)
 
         assert configured.effective_credential_id == stage.credential_id
-        assert stage.secrets.list_secrets_ok(stage.project_id).secrets[0].configured
+        assert stage.secret_status().secrets[0].configured
         assert _publish_failures(caplog) == 1
         # The failure is not swallowed: the write is answered and the recompute is reported.
         assert PLAINTEXT not in caplog.text
@@ -256,10 +257,7 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
         removed = stage.bind(None)
 
         assert not removed.configured
-        assert (
-            stage.secrets.list_secrets_ok(stage.project_id).secrets[0].configured
-            is False
-        )
+        assert stage.secret_status().secrets[0].configured is False
         assert _publish_failures(caplog) == 1
 
 
@@ -274,15 +272,15 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
     """
 
     with _stage(tmp_path, "head.sqlite3", announce=False) as stage:
-        before = stage.projects.get_head_ok(stage.project_id)
+        before = stage.project_head()
 
         configured = stage.bind(stage.credential_id)
-        mid = stage.projects.get_head_ok(stage.project_id)
+        mid = stage.project_head()
         removed = stage.bind(None)
 
         assert configured.configured is True
         assert not removed.configured
-        after = stage.projects.get_head_ok(stage.project_id)
+        after = stage.project_head()
         for head in (mid, after):
             assert head.collaboration_sequence == before.collaboration_sequence == 0
             assert head.room_epoch == before.room_epoch
@@ -418,7 +416,7 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
                 try:
                     room.until("room.ready", limit=6, timeout=5)
                     yield Stage(
-                        api=GrafyApi(client),
+                        api=sdk(client),
                         project_id=project_id,
                         credential_id=credential_id,
                         runs=None,
@@ -440,7 +438,7 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
     """
 
     with _room_stage(tmp_path, "announce-room.sqlite3") as stage:
-        head = stage.projects.get_head_ok(stage.project_id)
+        head = stage.project_head()
         assert head.collaboration_sequence == 0
 
         configured = stage.bind(stage.credential_id)
@@ -455,7 +453,7 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
 
         # Announcing is not editing: no sequence moved, no room reopened, and every other
         # writer's expected-sequence token still names the state it read.
-        after = stage.projects.get_head_ok(stage.project_id)
+        after = stage.project_head()
         assert configured.configured is True
         assert after.collaboration_sequence == 0
         assert after.room_epoch == head.room_epoch

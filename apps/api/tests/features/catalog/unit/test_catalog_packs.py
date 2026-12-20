@@ -10,6 +10,7 @@ from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.main import create_app
 from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
@@ -23,13 +24,13 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, CatalogConfig
 from grafy_shared.config.catalog import CatalogOverrides
 from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     browser_actor_override,
     create_schema,
-    workspace_api_path,
 )
 from pydantic import SecretStr
 
@@ -215,10 +216,11 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     with client_with_overrides(
         settings=settings, overrides={workspace_actor: lambda: actor}
     ) as client:
-        packs_url = workspace_api_path("/packs")
-        nodes_url = workspace_api_path("/nodes")
-        packs = client.get(packs_url).json()
-        assert [pack["slug"] for pack in packs] == [
+        api: TestSDK = sdk(client)
+        packs_response = api.catalog.list_packs(workspace_id=WORKSPACE_ID)
+        assert packs_response.status_code == 200 and packs_response.data is not None
+        packs = packs_response.data
+        assert [pack.slug for pack in packs] == [
             "essentials",
             "document_ocr",
             "ai",
@@ -227,68 +229,78 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             "subgraphs",
             "evaluation",
         ]
-        assert [pack["slug"] for pack in packs if pack["subscribed"]] == [
+        assert [pack.slug for pack in packs if pack.subscribed] == [
             "essentials",
             "document_ocr",
         ]
 
-        def get_nodes():
-            response = client.get(nodes_url)
-            assert response.status_code == 200
-            return {node["operator_id"]: node for node in response.json()["nodes"]}
+        def get_nodes() -> dict[str, wire.NodeSpecResponse]:
+            response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+            assert response.status_code == 200 and response.data is not None
+            return {node.operator_id: node for node in response.data.nodes}
 
         before = get_nodes()
         assert len(before) == 70
-        assert before["image.preprocess"]["pack_slugs"] == [
+        assert before["image.preprocess"].pack_slugs == [
             "essentials",
             "map_toponyms",
         ]
-        assert before["image.preprocess"]["task_slugs"] == [
+        assert before["image.preprocess"].task_slugs == [
             "find_map_text",
             "mark_up_images",
         ]
-        assert before["text.input"]["task_slugs"] == [
+        assert before["text.input"].task_slugs == [
             "extract_structured",
             "reuse_graphs",
         ]
-        catalog = client.get(nodes_url).json()
-        assert catalog["areas"][0] == {"slug": "documents", "title": "Documents"}
-        tasks = {task["slug"]: task for task in catalog["tasks"]}
+        catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+        assert catalog_response.status_code == 200 and catalog_response.data is not None
+        catalog = catalog_response.data
+        assert catalog_response.response.json()["areas"][0] == {
+            "slug": "documents",
+            "title": "Documents",
+        }
+        tasks = {task.slug: task for task in catalog.tasks}
         # A deployment-disabled pack takes its tasks out of the catalog.
         assert "label_studio" not in tasks
-        assert tasks["read_document"]["catalog_visible"]
-        assert not tasks["extract_structured"]["catalog_visible"]
-        assert not tasks["score_results"]["catalog_visible"]
-        assert tasks["read_document"]["engine_contracts"] == [
-            {"id": "ocr.document", "version": 1}
-        ]
-        assert not before["eval.text"]["catalog_visible"]
+        assert tasks["read_document"].catalog_visible
+        assert not tasks["extract_structured"].catalog_visible
+        assert not tasks["score_results"].catalog_visible
+        assert [
+            contract.model_dump(mode="json", exclude_unset=True)
+            for contract in tasks["read_document"].engine_contracts
+        ] == [{"id": "ocr.document", "version": 1}]
+        assert not before["eval.text"].catalog_visible
         # Review places a Corrections step; the step library does not offer it.
-        assert not before["sequence.apply_corrections"]["catalog_visible"]
-        assert not before["eval.scorer.text_cer"]["catalog_visible"]
-        assert before["table.import"]["catalog_visible"]
-        assert before["mistral.ocr.provider"]["catalog_visible"]
-        assert not before["text.input"]["catalog_visible"]
-        assert before["text.input"]["pack_slugs"] == ["ai", "subgraphs"]
-        assert before["text.transliterate_cyrillic"]["pack_slugs"] == [
+        assert not before["sequence.apply_corrections"].catalog_visible
+        assert not before["eval.scorer.text_cer"].catalog_visible
+        assert before["table.import"].catalog_visible
+        assert before["mistral.ocr.provider"].catalog_visible
+        assert not before["text.input"].catalog_visible
+        assert before["text.input"].pack_slugs == ["ai", "subgraphs"]
+        assert before["text.transliterate_cyrillic"].pack_slugs == [
             "document_ocr",
             "map_toponyms",
         ]
 
         assert (
-            client.put(
-                f"{packs_url}/essentials", json={"subscribed": False}
+            api.raw.put(
+                f"/v1/workspaces/{WORKSPACE_ID}/packs/essentials",
+                json={"subscribed": False},
             ).status_code
             == 400
         )
         for slug in ("label_studio", "typo"):
             assert (
-                client.put(f"{packs_url}/{slug}", json={"subscribed": True}).status_code
+                api.raw.put(
+                    f"/v1/workspaces/{WORKSPACE_ID}/packs/{slug}",
+                    json={"subscribed": True},
+                ).status_code
                 == 404
             )
         assert (
-            client.put(
-                f"{packs_url}/ai",
+            api.raw.put(
+                f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
                 json={"subscribed": True, "workspace_id": str(WORKSPACE_ID)},
             ).status_code
             == 422
@@ -300,39 +312,51 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             ("document_ocr", False),
             ("evaluation", True),
         ):
-            response = client.put(
-                f"{packs_url}/{slug}", json={"subscribed": subscribed}
+            response = api.catalog.set_pack_subscription(
+                workspace_id=WORKSPACE_ID,
+                pack_slug=slug,
+                body=wire.SetPackSubscriptionRequest(subscribed=subscribed),
             )
-            assert response.status_code == 200, response.text
-            assert response.json()["subscribed"] is subscribed
+            assert response.status_code == 200 and response.data is not None, (
+                response.text
+            )
+            assert response.data.subscribed is subscribed
 
         after = get_nodes()
         assert after.keys() == before.keys()
-        assert all(node["runnable"] for node in after.values())
-        assert after["eval.text"]["catalog_visible"]
-        assert after["eval.scorer.text_cer"]["catalog_visible"]
-        assert after["text.input"]["catalog_visible"]
-        assert after["ocr.craft_provider"]["catalog_visible"]
-        assert after["ocr.yolo26_text_provider"]["catalog_visible"]
-        assert not after["ocr.filter_tiff_jev"]["catalog_visible"]
-        assert not after["ocr.export_label_studio"]["catalog_visible"]
-        assert not after["ocr.read_document"]["catalog_visible"]
-        assert not after["mistral.ocr.provider"]["catalog_visible"]
+        assert all(node.runnable for node in after.values())
+        assert after["eval.text"].catalog_visible
+        assert after["eval.scorer.text_cer"].catalog_visible
+        assert after["text.input"].catalog_visible
+        assert after["ocr.craft_provider"].catalog_visible
+        assert after["ocr.yolo26_text_provider"].catalog_visible
+        assert not after["ocr.filter_tiff_jev"].catalog_visible
+        assert not after["ocr.export_label_studio"].catalog_visible
+        assert not after["ocr.read_document"].catalog_visible
+        assert not after["mistral.ocr.provider"].catalog_visible
 
         for operator_id in ("eval.tiff_regions", "eval.tiff_ocr", "eval.geo_points"):
-            assert after[operator_id]["pack_slugs"] == ["evaluation"]
-            assert after[operator_id]["catalog_visible"]
-        assert after["ocr.detect_tiff_text_in_windows"]["catalog_visible"]
-        response = client.put(f"{packs_url}/evaluation", json={"subscribed": False})
+            assert after[operator_id].pack_slugs == ["evaluation"]
+            assert after[operator_id].catalog_visible
+        assert after["ocr.detect_tiff_text_in_windows"].catalog_visible
+        response = api.catalog.set_pack_subscription(
+            workspace_id=WORKSPACE_ID,
+            pack_slug="evaluation",
+            body=wire.SetPackSubscriptionRequest(subscribed=False),
+        )
         assert response.status_code == 200
         hidden = get_nodes()["eval.tiff_ocr"]
-        assert not hidden["catalog_visible"]
-        assert hidden["runnable"]
+        assert not hidden.catalog_visible
+        assert hidden.runnable
 
         actor = ActorContext(user_id=viewer_id)
-        assert client.get(packs_url).status_code == 200
+        assert api.catalog.list_packs(workspace_id=WORKSPACE_ID).status_code == 200
         assert (
-            client.put(f"{packs_url}/ai", json={"subscribed": False}).status_code == 403
+            api.raw.put(
+                f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
+                json={"subscribed": False},
+            ).status_code
+            == 403
         )
         actor = WorkspacePatPrincipal(
             actor=ActorContext(user_id=TEST_USER_ID),
@@ -340,23 +364,26 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             workspace_id=WORKSPACE_ID,
             capabilities=PAT_ALLOWED_CAPABILITIES,
         )
-        assert client.get(packs_url).status_code == 200
+        assert api.catalog.list_packs(workspace_id=WORKSPACE_ID).status_code == 200
         assert (
-            client.put(f"{packs_url}/ai", json={"subscribed": False}).status_code == 403
+            api.raw.put(
+                f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
+                json={"subscribed": False},
+            ).status_code
+            == 403
         )
         actor = browser_actor_override()
-        other_packs_url = f"/v1/workspaces/{other_id}/packs"
-        assert client.get(other_packs_url).status_code == 404
+        assert api.raw.get(f"/v1/workspaces/{other_id}/packs").status_code == 404
         assert (
-            client.put(f"{other_packs_url}/ai", json={"subscribed": True}).status_code
+            api.raw.put(
+                f"/v1/workspaces/{other_id}/packs/ai", json={"subscribed": True}
+            ).status_code
             == 404
         )
         actor = ActorContext(user_id=viewer_id)
-        assert [
-            pack["slug"]
-            for pack in client.get(other_packs_url).json()
-            if pack["subscribed"]
-        ] == [
+        other_packs = api.catalog.list_packs(workspace_id=other_id)
+        assert other_packs.status_code == 200 and other_packs.data is not None
+        assert [pack.slug for pack in other_packs.data if pack.subscribed] == [
             "essentials",
             "document_ocr",
         ]

@@ -8,9 +8,9 @@ import pytest
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.node_secrets.dependencies import node_secret_service
 from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
-from grafy_api.features.node_secrets.schemas import SharedCredentialBindingRequest
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.collaboration import InGraphCommand, ReplaceDocumentCommand
@@ -34,7 +34,6 @@ from grafy_testkit.api.app import (
     db,
     seed_shared_workspace,
 )
-from grafy_testkit.api.clients import GrafyApi
 from grafy_testkit.api.node_secrets import (
     SECRET_TEST_PLUGIN,
     WORKSPACE_ID,
@@ -45,6 +44,7 @@ from grafy_testkit.api.node_secrets import (
     secret_registry,
     secret_service,
 )
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import (
     TEST_COMMAND_HMAC_KEY,
@@ -579,38 +579,58 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             ),
             overrides=overrides,
         ) as client:
-            api = GrafyApi(client)
-            secrets = api.workspace(WORKSPACE_ID).node_secrets
-            assert secrets.list_secrets_ok(project_id).head_sequence == 0
+            api: TestSDK = sdk(client)
+            initial_response = api.node_secrets.get_node_secret_status(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert (
+                initial_response.status_code == 200
+                and initial_response.data is not None
+            )
+            assert initial_response.data.head_sequence == 0
 
-            configured = secrets.set_shared_binding_ok(
-                project_id,
-                MAIN_GRAPH_ID,
-                "llm",
-                "api_key",
-                SharedCredentialBindingRequest(
-                    mode=SharedCredentialBindingMode.CREDENTIAL,
+            configured_response = api.node_secrets.set_shared_binding(
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                graph_id=MAIN_GRAPH_ID,
+                node_id="llm",
+                name="api_key",
+                body=wire.SharedCredentialBindingRequest(
+                    mode="credential",
                     credential_id=credential_id,
                     expected_head_sequence=0,
                 ),
             )
+            assert (
+                configured_response.status_code == 200
+                and configured_response.data is not None
+            )
+            configured = configured_response.data
             assert configured.effective_credential_id == credential_id
 
             legacy_path = (
                 f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}"
                 f"/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key"
             )
-            assert client.put(legacy_path).status_code == 404
-            assert client.delete(legacy_path).status_code == 404
+            assert api.raw.put(legacy_path).status_code == 404
+            assert api.raw.delete(legacy_path).status_code == 404
 
-            status = secrets.list_secrets_ok(project_id)
+            status_response = api.node_secrets.get_node_secret_status(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert (
+                status_response.status_code == 200 and status_response.data is not None
+            )
+            status = status_response.data
             assert [
                 (row.node_id, row.name, row.configured, row.effective_source)
                 for row in status.secrets
             ] == [
                 ("llm", "api_key", True, "shared_credential"),
             ]
-            assert status.model_dump(mode="json", exclude={"secrets"}) == {
+            assert status.model_dump(
+                mode="json", exclude={"secrets"}, exclude_unset=True
+            ) == {
                 "project_id": str(project_id),
                 "graph_id": MAIN_GRAPH_ID,
                 "head_sequence": 0,
@@ -639,18 +659,37 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                 for record in caplog.records
             )
 
-            project = api.workspace(WORKSPACE_ID).projects.get_ok(project_id)
+            project_response = api.projects.get_project(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert (
+                project_response.status_code == 200
+                and project_response.data is not None
+            )
+            project = project_response.data
             assert project.model_dump_json().count(plaintext) == 0
 
-            unbound = secrets.set_shared_binding_ok(
-                project_id,
-                MAIN_GRAPH_ID,
-                "llm",
-                "api_key",
-                SharedCredentialBindingRequest(mode="none", expected_head_sequence=0),
+            unbound_response = api.node_secrets.set_shared_binding(
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                graph_id=MAIN_GRAPH_ID,
+                node_id="llm",
+                name="api_key",
+                body=wire.SharedCredentialBindingRequest(
+                    mode="none", expected_head_sequence=0
+                ),
             )
+            assert (
+                unbound_response.status_code == 200
+                and unbound_response.data is not None
+            )
+            unbound = unbound_response.data
             assert not unbound.configured
-            assert secrets.list_secrets_ok(project_id).secrets[0].configured is False
+            final_status = api.node_secrets.get_node_secret_status(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert final_status.status_code == 200 and final_status.data is not None
+            assert final_status.data.secrets[0].configured is False
     finally:
         asyncio.run(database.dispose())
 
