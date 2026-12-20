@@ -55,6 +55,7 @@ const open = vi.hoisted(() => ({
     document.body.append(element);
   }),
   fitBounds: vi.fn(),
+  setClip: vi.fn(),
   viewerStart: vi.fn(),
   viewerDestroy: vi.fn(() => open.handlers.clear()),
   options: [] as Record<string, unknown>[],
@@ -160,6 +161,7 @@ vi.mock("openseadragon", () => ({
         viewport,
         world: {
           getItemAt: () => ({
+            setClip: open.setClip,
             imageToViewportRectangle: open.imageRectangle,
             viewportToImageRectangle: () => ({
               x: 300,
@@ -182,6 +184,11 @@ vi.mock("openseadragon", () => ({
     },
     {
       Point: open.Point,
+      Rect: class {
+        constructor(x: number, y: number, width: number, height: number) {
+          Object.assign(this, { x, y, width, height });
+        }
+      },
     },
   ),
 }));
@@ -798,6 +805,12 @@ it("opens the source TIFF page and draws offset polygons in full-image pixels", 
       y: 0,
       width: 1,
       height: 0.75,
+    });
+    expect(open.setClip).toHaveBeenCalledWith({
+      x: 300,
+      y: 175,
+      width: 100,
+      height: 50,
     });
     expect(open.fitBounds).toHaveBeenCalledWith(
       { x: 0.375, y: 0.21875, width: 0.125, height: 0.0625 },

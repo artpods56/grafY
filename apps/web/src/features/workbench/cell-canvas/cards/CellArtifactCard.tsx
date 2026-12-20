@@ -79,9 +79,11 @@ import {
   useTiffTextOverlay,
 } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import {
+  type PageRect,
   tiffTextCardImageUrl,
   tiffTextCardPictureRect,
 } from "./tiff-text-card-preview";
+import { TiffWindowPreview } from "./TiffWindowPreview";
 import { TiffTextRegionOutlines } from "./TiffTextRegionOutlines";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
@@ -1707,9 +1709,9 @@ function FileTile({
 }
 
 /**
- * The settled `tiff-text` plate: a cropped PNG of the window the regions were
+ * The settled `tiff-text` plate: a crop of the window the regions were
  * detected in — on the preprocessed raster when the result carries one — or
- * the scan's thumbnail for a whole-page detection, with the region outlines
+ * the scan's thumbnail without a window, with the region outlines
  * painted over it. The result is the only place a standalone card learns its
  * `raster`, so it is read here, through the key the live viewer reads, falling
  * back to the wired scan while it loads. An offscreen card reads nothing new.
@@ -1743,25 +1745,21 @@ function StaticTiffTextPreview({
     linked?.artifactId ??
     null;
   const window = overlay?.bounds ?? linked?.selection.window ?? null;
-  // A thumbnail shows the whole page: its outlines need the page's size.
-  const pageSizeKey =
-    workspaceId &&
-    scanId &&
-    overlay &&
-    !offscreen &&
-    tiffTextCardPictureRect(window, null) === null
+  const imageUrl =
+    workspaceId && scanId
+      ? tiffTextCardImageUrl({ workspaceId, scanId, window })
+      : null;
+  const { data: info, error: infoError } = useSWR(
+    workspaceId && scanId && window && !imageUrl && !offscreen
       ? ([
           "tiff-text-page-size",
           imagePath(workspaceId, scanId),
-          window?.page ?? 0,
+          window.page,
         ] as const)
-      : null;
-  const { data: pageSize } = useSWR(
-    pageSizeKey,
+      : null,
     ([, path, page]) => getImageInfo(path, page),
-    { keepPreviousData: true },
   );
-  const picture = tiffTextCardPictureRect(window, pageSize ?? null);
+  const picture = tiffTextCardPictureRect(window);
   // With no result to wait for and no run under way, the held regions are
   // out of date: the scan stays, its old outlines go.
   const outlines = url !== null || working ? overlay : undefined;
@@ -1774,25 +1772,48 @@ function StaticTiffTextPreview({
       </>
     );
   }
+  const drawOutlines = (picture: PageRect) =>
+    outlines && outlines.polygons.length > 0 ? (
+      <TiffTextRegionOutlines
+        polygons={outlines.polygons}
+        picture={picture}
+        recognized={
+          !!tiffText?.recognized &&
+          !(tiffText.url === null && tiffText.inputRegionsUrl)
+        }
+      />
+    ) : null;
+  if (window && picture && (!imageUrl || overlay?.rasterRef)) {
+    if (offscreen) return null;
+    if (infoError) return <span>Preview unavailable</span>;
+    const path = imagePath(workspaceId, scanId);
+    const source = imageUrl
+      ? { url: imageUrl, rect: picture }
+      : info && { path, page: window.page, info, rect: picture };
+    if (!source) return shine;
+    return (
+      <>
+        <TiffWindowPreview
+          key={JSON.stringify([path, window])}
+          source={source}
+          alt={alt}
+        >
+          {drawOutlines}
+        </TiffWindowPreview>
+        {shine}
+      </>
+    );
+  }
   return (
     <>
       <ImageCardPreview
-        imageUrl={tiffTextCardImageUrl({ workspaceId, scanId, window })}
+        imageUrl={imageUrl}
         alt={alt}
         dimensionsLabel={surface.dimensionsLabel}
         showDimensions={(surface.itemCount ?? 1) <= 1}
         onImageLoad={onImageLoad}
       />
-      {outlines && picture && outlines.polygons.length > 0 ? (
-        <TiffTextRegionOutlines
-          polygons={outlines.polygons}
-          picture={picture}
-          recognized={
-            !!tiffText?.recognized &&
-            !(tiffText.url === null && tiffText.inputRegionsUrl)
-          }
-        />
-      ) : null}
+      {picture && drawOutlines(picture)}
       {shine}
     </>
   );
@@ -2489,6 +2510,19 @@ function ArtifactPreview({
           </div>
         );
       }
+      if (
+        artifact?.artifact_type === "image.virtual_raster" &&
+        surface.imageUrl &&
+        previewMode !== "offscreen"
+      ) {
+        return (
+          <TiffWindowPreview
+            key={surface.imageUrl}
+            source={{ url: surface.imageUrl }}
+            alt={alt}
+          />
+        );
+      }
       return (
         <ImageCardPreview
           imageUrl={surface.imageUrl}
@@ -2610,7 +2644,7 @@ function ArtifactPreview({
           />
         );
       }
-      // Settled: a cropped PNG of the window the regions were read against,
+      // Settled: a crop of the window the regions were read against,
       // outlines drawn over it, without mounting the tile-served viewer.
       return (
         <StaticTiffTextPreview

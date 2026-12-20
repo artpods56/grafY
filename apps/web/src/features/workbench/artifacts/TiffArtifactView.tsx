@@ -546,6 +546,7 @@ function TiffPage({
   const [opened, setOpened] = useState<{
     viewer: OpenSeadragon.Viewer;
     Point: typeof OpenSeadragon.Point;
+    Rect: typeof OpenSeadragon.Rect;
   } | null>(null);
   const hasFramedResult = useRef(false);
   const [info, setInfo] = useState<ImageInfo | null>(null);
@@ -686,7 +687,7 @@ function TiffPage({
         instance.addHandler("open", () => {
           // Re-arm the one-shot loaded flag for the newly opened tile source.
           instance.addHandler("tile-loaded", markLoaded);
-          setOpened({ viewer: instance, Point: osd.Point });
+          setOpened({ viewer: instance, Point: osd.Point, Rect: osd.Rect });
         });
         function markLoaded() {
           instance.removeHandler("tile-loaded", markLoaded);
@@ -762,17 +763,23 @@ function TiffPage({
   }, [showMap]);
 
   useEffect(() => {
-    if (!opened || !bounds || showMap || hasFramedResult.current) return;
+    if (!opened || showMap) return;
     const { viewer } = opened;
     const image = viewer.world.getItemAt(0);
     if (!image) return;
+    if (!bounds || (editableSelection && editing)) image.setClip(null);
+    else
+      image.setClip(
+        new opened.Rect(bounds.col, bounds.row, bounds.width, bounds.height),
+      );
+    if (!bounds || hasFramedResult.current) return;
     const { col, row, width, height } = bounds;
     viewer.viewport.fitBounds(
       image.imageToViewportRectangle(col, row, width, height),
       true,
     );
     hasFramedResult.current = true;
-  }, [opened, bounds, showMap]);
+  }, [opened, bounds, showMap, editableSelection, editing]);
 
   // The session's region, framed once per revision on the page it names, once
   // the tile source describes that page. Applied after the result framing so
@@ -1082,6 +1089,7 @@ function TiffPage({
     >
       {!showMap && !loaded && (
         <img /* eslint-disable-line @next/next/no-img-element -- authenticated thumbnail */
+          hidden={!!bounds}
           src={imageThumbnailUrl(path, page)}
           alt={name}
           {...stylex.props(s.thumbnail)}

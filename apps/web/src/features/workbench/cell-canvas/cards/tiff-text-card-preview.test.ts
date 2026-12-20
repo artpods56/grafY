@@ -1,3 +1,4 @@
+import { previewTiles, visiblePixels } from "./TiffWindowPreview";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -23,7 +24,7 @@ describe("tiffTextCardImageUrl", () => {
     );
   });
 
-  it("falls back to the whole-sheet thumbnail when the window is larger than the region limit", () => {
+  it("requires tiles above the region limit", () => {
     const huge = { page: 0, col: 0, row: 0, width: 158_000, height: 168_000 };
     expect(huge.width * huge.height).toBeGreaterThan(SOURCE_REGION_MAX_PIXELS);
     expect(
@@ -32,12 +33,10 @@ describe("tiffTextCardImageUrl", () => {
         scanId: "scan-1",
         window: huge,
       }),
-    ).toBe(
-      "/api/v1/workspaces/ws/artifacts/scan-1/image/thumbnail?edge=512&page=0",
-    );
+    ).toBeNull();
   });
 
-  it("falls back to the thumbnail at exactly the limit's boundary and when the window is missing", () => {
+  it("uses a crop at the limit and a thumbnail without a window", () => {
     const atLimit = { page: 1, col: 0, row: 0, width: 1000, height: 1000 };
     expect(atLimit.width * atLimit.height).toBe(SOURCE_REGION_MAX_PIXELS);
     expect(
@@ -60,23 +59,11 @@ describe("tiffTextCardImageUrl", () => {
       "/api/v1/workspaces/ws/artifacts/scan-1/image/thumbnail?edge=512&page=0",
     );
   });
-
-  it("keeps the window's page on the thumbnail fallback", () => {
-    expect(
-      tiffTextCardImageUrl({
-        workspaceId: "ws",
-        scanId: "scan-1",
-        window: { page: 4, col: 0, row: 0, width: 2000, height: 2000 },
-      }),
-    ).toBe(
-      "/api/v1/workspaces/ws/artifacts/scan-1/image/thumbnail?edge=512&page=4",
-    );
-  });
 });
 
 describe("tiffTextCardPictureRect", () => {
   it("is the window itself when the card shows a crop of it", () => {
-    expect(tiffTextCardPictureRect(WINDOW, null)).toEqual({
+    expect(tiffTextCardPictureRect(WINDOW)).toEqual({
       x: 1200,
       y: 800,
       width: 780,
@@ -84,13 +71,15 @@ describe("tiffTextCardPictureRect", () => {
     });
   });
 
-  it("is the whole page under a thumbnail, once the page size is known", () => {
+  it("keeps large window outlines in page coordinates", () => {
     const large = { page: 0, col: 100, row: 0, width: 4000, height: 3000 };
-    expect(tiffTextCardPictureRect(large, null)).toBeNull();
-    expect(tiffTextCardPictureRect(null, null)).toBeNull();
-    expect(
-      tiffTextCardPictureRect(large, { width: 5000, height: 4000 }),
-    ).toEqual({ x: 0, y: 0, width: 5000, height: 4000 });
+    expect(tiffTextCardPictureRect(large)).toEqual({
+      x: 100,
+      y: 0,
+      width: 4000,
+      height: 3000,
+    });
+    expect(tiffTextCardPictureRect(null)).toBeNull();
   });
 });
 
@@ -116,5 +105,52 @@ describe("coverTransform", () => {
     expect(scale).toBe(1);
     expect(y).toBe(0);
     expect(x).toBe(-150);
+  });
+});
+
+describe("tiled window previews", () => {
+  it("selects just the intersecting tiles and offsets them to the window origin", () => {
+    const plan = previewTiles(
+      {
+        width: 8192,
+        height: 8192,
+        tile_size: 256,
+        max_level: 13,
+        min_level: 8,
+        tile_format: "png",
+        page_count: 1,
+        has_alpha: true,
+        georeferenced: false,
+      },
+      { x: 1536, y: 2304, width: 2048, height: 1024 },
+    );
+    expect(plan.scale).toBe(4);
+    expect(plan.tiles).toHaveLength(6);
+    expect(plan.tiles[0]).toEqual({ x: 1, y: 2, z: 11, left: -128, top: -64 });
+    expect(plan.tiles.at(-1)).toEqual({
+      x: 3,
+      y: 3,
+      z: 11,
+      left: 384,
+      top: 192,
+    });
+  });
+
+  it("trims transparent margins and preserves a fully transparent window", () => {
+    const pixels = new Uint8ClampedArray(5 * 4 * 4);
+    expect(visiblePixels(pixels, 5, 4)).toEqual({
+      x: 0,
+      y: 0,
+      width: 5,
+      height: 4,
+    });
+    pixels[4 * (5 + 2) + 3] = 255;
+    pixels[4 * (10 + 3) + 3] = 120;
+    expect(visiblePixels(pixels, 5, 4)).toEqual({
+      x: 2,
+      y: 1,
+      width: 2,
+      height: 2,
+    });
   });
 });
