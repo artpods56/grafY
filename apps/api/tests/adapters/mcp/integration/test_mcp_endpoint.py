@@ -13,7 +13,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_client import wire
 from grafy_testkit.api.mcp import EDITOR_SCOPES, READER_SCOPES, stage_for
+from grafy_testkit.api.sdk import sdk
 from PIL import Image
 
 
@@ -58,6 +60,7 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
     with stage_for(tmp_path, "author-artifacts.sqlite3") as stage:
         token = stage.editor_token
         headers = {"Authorization": f"Bearer {token}"}
+        api = sdk(stage.client)
         url = f"/v1/workspaces/{stage.workspace.id}/artifacts"
         with BytesIO() as image, Image.new("L", (4, 4)) as tiff:
             tiff.save(image, "TIFF")
@@ -104,41 +107,52 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
         }
         created_ids: dict[str, str] = {}
         for artifact_type, payload in cases.items():
-            response = stage.client.post(
-                url,
+            saved = api.artifacts.create_artifact(
+                workspace_id=stage.workspace.id,
                 headers=headers,
-                json={"artifact_type": artifact_type, "payload": payload},
+                body=wire.CreateArtifactRequest.model_validate(
+                    {"artifact_type": artifact_type, "payload": payload}
+                ),
             )
-            assert response.status_code == 201, response.text
-            created = response.json()
-            assert created["artifact_type"] == artifact_type
-            assert created["schema_version"] == 1
-            assert len(created["content_hash"]) == 64
-            assert created["derived_from_artifact_id"] is None
-            artifact_id = created["artifact_id"]
+            assert saved.status_code == 201, saved.text
+            created = saved.data
+            assert created.artifact_type == artifact_type
+            assert created.schema_version == 1
+            assert created.content_hash is not None
+            assert len(created.content_hash) == 64
+            assert created.derived_from_artifact_id is None
+            artifact_id = str(created.artifact_id)
             created_ids[artifact_type] = artifact_id
-            content = stage.client.get(f"{url}/{artifact_id}/content", headers=headers)
+            content = api.artifacts.get_artifact_content(
+                workspace_id=stage.workspace.id,
+                artifact_id=artifact_id,
+                headers=headers,
+            )
             assert content.status_code == 200, content.text
             assert content.headers["Content-Type"] in {
                 "application/json",
                 "application/geo+json",
             }
-            assert content.json() == payload
+            assert json.loads(content.data) == payload
 
-        table = stage.client.get(
-            f"{url}/{created_ids['table.data']}/table/schema", headers=headers
+        table = api.artifacts.get_table_artifact_schema(
+            workspace_id=stage.workspace.id,
+            artifact_id=created_ids["table.data"],
+            headers=headers,
         )
         assert table.status_code == 200, table.text
-        assert table.json() == {
+        assert table.response.json() == {
             "columns": cases["table.data"]["columns"],
             "total_rows": 1,
         }
 
-        page = stage.client.get(
-            f"{url}/{created_ids['table.data']}/table/page", headers=headers
+        page = api.artifacts.get_table_artifact_page(
+            workspace_id=stage.workspace.id,
+            artifact_id=created_ids["table.data"],
+            headers=headers,
         )
         assert page.status_code == 200, page.text
-        assert page.json()["columns"] == cases["table.data"]["columns"]
+        assert page.response.json()["columns"] == cases["table.data"]["columns"]
 
         invalid_cases: list[tuple[str, dict[str, object]]] = [
             ("scalar.text", {"value": 1}),
@@ -155,14 +169,14 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
             ),
         ]
         for artifact_type, payload in invalid_cases:
-            response = stage.client.post(
+            response = api.raw.post(
                 url,
                 headers=headers,
                 json={"artifact_type": artifact_type, "payload": payload},
             )
             assert response.status_code == 422, response.text
 
-        missing = stage.client.post(
+        missing = api.raw.post(
             url,
             headers=headers,
             json={
@@ -176,19 +190,25 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
         assert missing.status_code == 404, missing.text
 
         text = {"artifact_type": "scalar.text", "payload": {"value": "Edited"}}
-        denied = stage.client.post(
+        denied = api.raw.post(
             url, headers={"Authorization": f"Bearer {stage.reader_token}"}, json=text
         )
         assert denied.status_code == 403, denied.text
         derive = {**text, "derived_from_artifact_id": created_ids["scalar.text"]}
-        edit = stage.client.post(url, headers=headers, json=derive)
-        assert edit.status_code == 201, edit.text
-        assert edit.json()["artifact_id"] != created_ids["scalar.text"]
-        assert edit.json()["derived_from_artifact_id"] == created_ids["scalar.text"]
-        original = stage.client.get(
-            f"{url}/{created_ids['scalar.text']}/content", headers=headers
+        edit = api.artifacts.create_artifact(
+            workspace_id=stage.workspace.id,
+            headers=headers,
+            body=wire.CreateArtifactRequest.model_validate(derive),
         )
-        assert original.json() == {"value": "Draft"}
+        assert edit.status_code == 201, edit.text
+        assert str(edit.data.artifact_id) != created_ids["scalar.text"]
+        assert str(edit.data.derived_from_artifact_id) == created_ids["scalar.text"]
+        original = api.artifacts.get_artifact_content(
+            workspace_id=stage.workspace.id,
+            artifact_id=created_ids["scalar.text"],
+            headers=headers,
+        )
+        assert json.loads(original.data) == {"value": "Draft"}
 
         # A browser owner can write to both Workspaces.
         stage.client.cookies.set(SESSION_COOKIE, stage.session_cookie)
@@ -199,14 +219,18 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
         }
         other_url = f"/v1/workspaces/{stage.other_workspace.id}/artifacts"
         assert (
-            stage.client.post(other_url, headers=browser_headers, json=text).status_code
+            api.artifacts.create_artifact(
+                workspace_id=stage.other_workspace.id,
+                headers=browser_headers,
+                body=wire.CreateArtifactRequest.model_validate(text),
+            ).status_code
             == 201
         )
         for body in (
             derive,
             {"artifact_type": "ocr.tiff_text_regions", "payload": regions},
         ):
-            other = stage.client.post(other_url, headers=browser_headers, json=body)
+            other = api.raw.post(other_url, headers=browser_headers, json=body)
             assert other.status_code == 404, other.text
 
 
@@ -442,21 +466,19 @@ def test_an_agent_uploads_a_small_file_into_the_library(tmp_path: Path) -> None:
 def test_a_token_lists_only_its_own_workspace(tmp_path: Path) -> None:
     with stage_for(tmp_path, "mcp-workspaces.sqlite3") as stage:
         stage.client.cookies.clear()
-        listed = stage.client.get(
-            "/v1/workspaces",
+        api = sdk(stage.client)
+        listed = api.workspaces.list_workspaces(
             headers={"Authorization": f"Bearer {stage.reader_token}"},
         )
         stage.client.cookies.set(SESSION_COOKIE, stage.session_cookie)
-        browser = stage.client.get("/v1/workspaces")
+        browser = api.workspaces.list_workspaces()
         stage.client.cookies.clear()
 
     assert listed.status_code == 200, listed.text
-    assert [item["id"] for item in listed.json()] == [str(stage.workspace.id)]
-    assert set(listed.json()[0]["capabilities"]) == {
-        scope.value for scope in READER_SCOPES
-    }
+    assert [str(item.id) for item in listed.data] == [str(stage.workspace.id)]
+    assert set(listed.data[0].capabilities) == {scope.value for scope in READER_SCOPES}
     assert browser.status_code == 200, browser.text
-    assert {item["id"] for item in browser.json()} == {
+    assert {str(item.id) for item in browser.data} == {
         str(stage.workspace.id),
         str(stage.other_workspace.id),
     }

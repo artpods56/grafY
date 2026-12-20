@@ -17,8 +17,10 @@ from uuid import uuid4
 import pytest
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_client import wire
 from grafy_testkit.api.mcp import Stage, stage_for
 from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
+from grafy_testkit.api.sdk import sdk
 from PIL import Image, ImageChops
 
 SOURCE_TOOLS = {"get_source_info", "view_source_image", "view_source_region"}
@@ -331,35 +333,34 @@ def browser_upload(stage: Stage, workspace_id: str, filename: str, body: bytes) 
     stage.client.cookies.set(CSRF_COOKIE, stage.csrf_value)
     headers = {"Origin": "http://testserver", "X-CSRF-Token": stage.csrf_value}
     try:
-        reserved = stage.client.post(
-            f"/v1/workspaces/{workspace_id}/uploads",
+        api = sdk(stage.client)
+        reserved = api.uploads.create_upload(
+            workspace_id=workspace_id,
             headers=headers,
-            json={
-                "filename": filename,
-                "byte_size": len(body),
-                "content_type": "image/png",
-            },
+            body=wire.CreateUploadRequest(
+                filename=filename, byte_size=len(body), content_type="image/png"
+            ),
         )
         assert reserved.status_code in {200, 201}, reserved.text
-        target = reserved.json()
-        assert target["kind"] == "api", target
-        sent = stage.client.request(
-            target["method"],
-            target["url"],
+        target = reserved.data
+        assert target.kind == "api", target
+        sent = api.raw.request(
+            target.method,
+            target.url,
             headers={
                 **headers,
-                **target.get("headers", {}),
+                **target.headers,
                 "Content-Type": "image/png",
             },
             content=body,
         )
         assert sent.status_code < 300, sent.text
-        done = stage.client.post(
-            f"/v1/workspaces/{workspace_id}/uploads/{target['upload_id']}/complete",
-            headers=headers,
+        done = api.uploads.complete_upload(
+            workspace_id=workspace_id, upload_id=target.upload_id, headers=headers
         )
         assert done.status_code in {200, 201}, done.text
-        return cast(str, done.json()["artifact_id"])
+        assert done.data.artifact_id is not None
+        return str(done.data.artifact_id)
     finally:
         stage.client.cookies.clear()
 
@@ -375,8 +376,10 @@ def test_another_workspaces_image_is_invisible(tmp_path: Path) -> None:
         )
         token = stage.editor_token
         # The artifact really is there: its own Workspace renders it.
-        own = stage.client.get(
-            f"/v1/workspaces/{stage.workspace.id}/artifacts/{mine}/source/view",
+        api = sdk(stage.client)
+        own = api.artifacts.source_view(
+            workspace_id=stage.workspace.id,
+            artifact_id=mine,
             headers={"Authorization": f"Bearer {token}"},
         )
         assert own.status_code == 200, own.text
@@ -391,7 +394,7 @@ def test_another_workspaces_image_is_invisible(tmp_path: Path) -> None:
             assert not any(block["type"] == "image" for block in result["content"])
 
         # The route refuses a token addressed at the other Workspace outright.
-        crossing = stage.client.get(
+        crossing = api.raw.get(
             f"/v1/workspaces/{stage.other_workspace.id}/artifacts/{theirs}/source/view",
             headers={"Authorization": f"Bearer {token}"},
         )
