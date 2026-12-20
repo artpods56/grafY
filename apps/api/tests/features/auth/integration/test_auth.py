@@ -9,20 +9,17 @@ from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, IssuedSession
 from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.http import BROWSER_ABUSE_COOKIE, make_browser_abuse_cookie
-from grafy_api.features.workspaces.schemas import (
-    PersonalAccessTokenCreatedResponse,
-    PersonalAccessTokenCreateRequest,
-    PersonalAccessTokenScope,
-    WorkspaceCreateRequest,
-    WorkspaceInvitationCreateRequest,
-)
+from grafy_api.features.workspaces.schemas import PersonalAccessTokenCreatedResponse
 from grafy_api.ports.oidc import OidcProtocolError
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
+from grafy_client.errors import error_body
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import (
     OidcLoginTransaction,
     WorkspaceCapability,
     WorkspaceRole,
+    normalize_workspace_slug,
 )
 from grafy_core.domain.security_audit import (
     SecurityAuditActorKind,
@@ -40,7 +37,7 @@ from grafy_testkit.api.app import (
     seed,
     with_setting_values,
 )
-from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.sdk import sdk
 from grafy_testkit.factories.identity import IdentitySeeder
 from pydantic import BaseModel, SecretStr, TypeAdapter
 from sqlalchemy import select
@@ -48,6 +45,13 @@ from sqlalchemy import select
 
 def _csrf_headers(issued: IssuedSession) -> dict[str, str]:
     return {"Origin": "http://testserver", "X-CSRF-Token": issued.csrf_value}
+
+
+def _workspace_create_request(slug: str, name: str) -> wire.WorkspaceCreateRequest:
+    return wire.WorkspaceCreateRequest(
+        slug=normalize_workspace_slug(slug),
+        name=name,
+    )
 
 
 def _auth_service(settings: Settings, database: Database) -> AuthService:
@@ -102,11 +106,13 @@ async def test_v1_routes_fail_closed_but_health_is_public(
         _, workspace, _ = await seed(database.sessions)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
 
-            assert api.workspace(workspace.id).list_members().status_code == 401
-            assert api.workspaces.list().status_code == 401
-            assert api.auth.get_session().status_code == 401
+            assert (
+                api.raw.get(f"/v1/workspaces/{workspace.id}/members").status_code == 401
+            )
+            assert api.raw.get("/v1/workspaces").status_code == 401
+            assert api.raw.get("/v1/auth/session").status_code == 401
 
 
 async def test_unauthenticated_workspace_failure_is_audited_once(
@@ -120,9 +126,9 @@ async def test_unauthenticated_workspace_failure_is_audited_once(
         _, _, _ = await seed(database.sessions)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
 
-            assert api.workspaces.list().status_code == 401
+            assert api.raw.get("/v1/workspaces").status_code == 401
 
         async with database.sessions() as session:
             events = list(
@@ -157,10 +163,10 @@ async def test_session_verification_failures_are_rate_limited(
         _, _, _ = await seed(database.sessions)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
 
-            assert api.auth.get_session().status_code == 401
-            assert api.auth.get_session().status_code == 429
+            assert api.raw.get("/v1/auth/session").status_code == 401
+            assert api.raw.get("/v1/auth/session").status_code == 429
 
 
 async def test_cookie_requests_require_exact_origin_and_csrf(
@@ -175,14 +181,20 @@ async def test_cookie_requests_require_exact_origin_and_csrf(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            payload = WorkspaceCreateRequest(slug="team", name="Team")
+            payload = _workspace_create_request(slug="team", name="Team")
 
-            assert api.workspaces.create(payload).status_code == 403
             assert (
-                api.workspaces.create(
-                    payload,
+                api.raw.post(
+                    "/v1/workspaces", json=payload.model_dump(mode="json")
+                ).status_code
+                == 403
+            )
+            assert (
+                api.raw.post(
+                    "/v1/workspaces",
+                    json=payload.model_dump(mode="json"),
                     headers={
                         "Origin": "http://evil.example",
                         "X-CSRF-Token": issued.csrf_value,
@@ -220,11 +232,14 @@ async def test_authenticated_csrf_failure_is_audited_once_at_auth_boundary(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
 
-            response = api.workspaces.create(
-                WorkspaceCreateRequest(slug="team", name="Team"),
+            response = api.raw.post(
+                "/v1/workspaces",
+                json=_workspace_create_request(slug="team", name="Team").model_dump(
+                    mode="json"
+                ),
                 headers={
                     "Origin": "http://testserver",
                     "X-CSRF-Token": "wrong-csrf-token",
@@ -268,10 +283,10 @@ async def test_session_idle_expiry_is_enforced_at_boundary(
             await uow.commit()
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
 
-            assert api.auth.get_session().status_code == 401
+            assert api.raw.get("/v1/auth/session").status_code == 401
 
 
 async def test_session_absolute_expiry_is_enforced(
@@ -291,10 +306,10 @@ async def test_session_absolute_expiry_is_enforced(
             await uow.commit()
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
 
-            assert api.auth.get_session().status_code == 401
+            assert api.raw.get("/v1/auth/session").status_code == 401
 
 
 async def test_logout_revokes_the_current_session(
@@ -309,11 +324,14 @@ async def test_logout_revokes_the_current_session(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
 
-            assert api.auth.logout(headers=_csrf_headers(issued)).status_code == 204
-            assert api.auth.get_session().status_code == 401
+            assert (
+                api.auth.delete_session(headers=_csrf_headers(issued)).status_code
+                == 204
+            )
+            assert api.raw.get("/v1/auth/session").status_code == 401
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             session = await uow.identity.get_auth_session(issued.session.id)
@@ -353,6 +371,7 @@ async def test_expired_callback_consumes_transaction_and_releases_reservation(
         await auth.abuse.reserve_login("expired-browser", transaction_id)
 
         with TestClient(application) as client:
+            api = sdk(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -362,7 +381,7 @@ async def test_expired_callback_consumes_transaction_and_releases_reservation(
             )
             client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
 
-            response = client.get(
+            response = api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"state": "expired-state", "code": "expired-code"},
             )
@@ -418,6 +437,7 @@ async def test_callback_failure_before_consumption_preserves_transaction_and_slo
         )
 
         with TestClient(application, raise_server_exceptions=False) as client:
+            api = sdk(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -427,7 +447,7 @@ async def test_callback_failure_before_consumption_preserves_transaction_and_slo
             )
             client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
 
-            response = client.get(
+            response = api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"state": "before-state", "code": "before-code"},
             )
@@ -482,6 +502,7 @@ async def test_callback_failure_after_consumption_clears_transaction_and_release
         monkeypatch.setattr(auth.provider, "exchange_code", fail_after_consumption)
 
         with TestClient(application, raise_server_exceptions=False) as client:
+            api = sdk(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -491,7 +512,7 @@ async def test_callback_failure_after_consumption_clears_transaction_and_release
             )
             client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
 
-            response = client.get(
+            response = api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"state": "after-state", "code": "after-code"},
             )
@@ -521,21 +542,26 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            tokens = api.workspace(workspace.id)
-            created = tokens.create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            created_response = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="read-only",
-                    scopes=(PersonalAccessTokenScope.VIEW_PROJECT,),
+                    scopes=["view_project"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
             )
-            listed = tokens.list_tokens(headers=_csrf_headers(issued))
+            created = PersonalAccessTokenCreatedResponse.model_validate_json(
+                created_response.content
+            )
+            listed = api.workspaces.list_personal_access_tokens(
+                workspace_id=workspace.id, headers=_csrf_headers(issued)
+            )
             # A scope outside the PAT allow-list cannot be expressed by the
             # typed request model; exercise that boundary through the raw client.
-            disallowed = client.post(
+            disallowed = api.raw.post(
                 f"/v1/workspaces/{workspace.id}/personal-access-tokens",
                 headers=_csrf_headers(issued),
                 json={
@@ -544,10 +570,14 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
                     "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
                 },
             )
-            revoked = tokens.revoke_token(created.id, headers=_csrf_headers(issued))
+            revoked = api.workspaces.revoke_personal_access_token(
+                workspace_id=workspace.id,
+                token_id=created.id,
+                headers=_csrf_headers(issued),
+            )
             raw_token = created.token.get_secret_value()
             client.cookies.clear()
-            rejected_revoked_token = client.get(
+            rejected_revoked_token = api.raw.get(
                 f"/v1/workspaces/{workspace.id}/nodes",
                 headers={"Authorization": f"Bearer {raw_token}"},
             )
@@ -601,21 +631,22 @@ async def test_workspace_route_accepts_personal_access_token_without_browser_coo
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            created = api.workspace(workspace.id).create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            created = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="catalog e2e",
-                    scopes=(PersonalAccessTokenScope.VIEW_PROJECT,),
+                    scopes=["view_project"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
-            )
-            raw_token = created.token.get_secret_value()
+            ).data
+            raw_token = created.token
             client.cookies.clear()
 
-            response = client.get(
-                f"/v1/workspaces/{workspace.id}/nodes",
+            response = api.catalog.list_nodes(
+                workspace_id=workspace.id,
                 headers={"Authorization": f"Bearer {raw_token}"},
             )
 
@@ -647,26 +678,28 @@ async def test_owner_can_issue_manage_secrets_personal_access_token(
         )
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            created = api.workspace(workspace.id).create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            created = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="e2e secrets",
-                    scopes=(PersonalAccessTokenScope.MANAGE_SECRETS,),
+                    scopes=["manage_secrets"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
-            )
+            ).data
 
-            assert created.scopes == (WorkspaceCapability.MANAGE_SECRETS,)
+            assert created.scopes == [WorkspaceCapability.MANAGE_SECRETS.value]
 
             api.authenticate(editor_issued)
-            denied = api.workspace(workspace.id).create_token(
-                PersonalAccessTokenCreateRequest(
+            denied = api.raw.post(
+                f"/v1/workspaces/{workspace.id}/personal-access-tokens",
+                json=wire.PersonalAccessTokenCreateRequest(
                     label="not an owner",
-                    scopes=(PersonalAccessTokenScope.MANAGE_SECRETS,),
+                    scopes=["manage_secrets"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
-                ),
+                ).model_dump(mode="json"),
                 headers=_csrf_headers(editor_issued),
             )
 
@@ -687,41 +720,76 @@ async def test_workspace_pat_scope_limits_writes_and_bearer_write_skips_csrf(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            workspace_api = api.workspace(workspace.id)
-            read_only = workspace_api.create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            read_only = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="read only",
-                    scopes=(PersonalAccessTokenScope.VIEW_PROJECT,),
+                    scopes=["view_project"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
-            )
-            editor = workspace_api.create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            ).data
+            editor = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="upload e2e",
-                    scopes=(PersonalAccessTokenScope.EDIT_PROJECT,),
+                    scopes=["edit_project"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
-            )
-            read_only_token = read_only.token.get_secret_value()
-            editor_token = editor.token.get_secret_value()
+            ).data
+            read_only_token = read_only.token
+            editor_token = editor.token
             client.cookies.clear()
+            png = b"\x89PNG\r\n\x1a\n"
 
-            denied = workspace_api.uploads.upload(
-                "sample.png",
-                b"\x89PNG\r\n\x1a\n",
-                content_type="image/png",
+            denied = api.raw.post(
+                f"/v1/workspaces/{workspace.id}/uploads",
+                json={
+                    "filename": "sample.png",
+                    "byte_size": len(png),
+                    "content_type": "image/png",
+                },
                 headers={"Authorization": f"Bearer {read_only_token}"},
             )
-            uploaded = workspace_api.uploads.upload(
-                "sample.png",
-                b"\x89PNG\r\n\x1a\n",
-                content_type="image/png",
+            reserved = api.uploads.create_upload(
+                workspace_id=workspace.id,
+                body=wire.CreateUploadRequest(
+                    filename="sample.png",
+                    byte_size=len(png),
+                    content_type="image/png",
+                ),
                 headers={"Authorization": f"Bearer {editor_token}"},
             )
+            target = reserved.data
+            content_headers = {
+                **target.headers,
+                "Authorization": f"Bearer {editor_token}",
+            }
+            if target.kind == "api":
+                sent = api.uploads.receive_upload_content(
+                    workspace_id=workspace.id,
+                    upload_id=target.upload_id,
+                    content=png,
+                    headers=content_headers,
+                )
+            else:
+                sent = api.raw.request(
+                    target.method,
+                    target.url,
+                    content=png,
+                    headers=content_headers,
+                )
+            if sent.status_code >= 400:
+                uploaded = sent
+            else:
+                uploaded = api.uploads.complete_upload(
+                    workspace_id=workspace.id,
+                    upload_id=target.upload_id,
+                    headers={"Authorization": f"Bearer {editor_token}"},
+                )
 
             assert denied.status_code == 403
             assert uploaded.status_code == 200, uploaded.text
@@ -739,28 +807,30 @@ async def test_workspace_route_rejects_ambiguous_and_cross_workspace_pat_use(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            created = api.workspace(workspace.id).create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            created = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="workspace bound",
-                    scopes=(PersonalAccessTokenScope.VIEW_PROJECT,),
+                    scopes=["view_project"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
-            )
-            raw_token = created.token.get_secret_value()
+            ).data
+            raw_token = created.token
             authorization = {"Authorization": f"Bearer {raw_token}"}
 
-            ambiguous = api.workspace(workspace.id).catalog.list_nodes(
-                headers=authorization
+            ambiguous = api.raw.get(
+                f"/v1/workspaces/{workspace.id}/nodes", headers=authorization
             )
             client.cookies.clear()
-            wrong_workspace = api.workspace(UUID(int=999)).catalog.list_nodes(
-                headers=authorization
+            wrong_workspace = api.raw.get(
+                f"/v1/workspaces/{UUID(int=999)}/nodes", headers=authorization
             )
-            browser_only = api.workspace(workspace.id).list_tokens(
-                headers=authorization
+            browser_only = api.raw.get(
+                f"/v1/workspaces/{workspace.id}/personal-access-tokens",
+                headers=authorization,
             )
 
             assert ambiguous.status_code == 401
@@ -780,20 +850,21 @@ async def test_workspace_pat_capability_failure_audit_uses_token_actor(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
-            created = api.workspace(workspace.id).create_token_ok(
-                PersonalAccessTokenCreateRequest(
+            created = api.workspaces.create_personal_access_token(
+                workspace_id=workspace.id,
+                body=wire.PersonalAccessTokenCreateRequest(
                     label="audit scope",
-                    scopes=(PersonalAccessTokenScope.VIEW_PROJECT,),
+                    scopes=["view_project"],
                     expires_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
                 headers=_csrf_headers(issued),
-            )
-            raw_token = created.token.get_secret_value()
+            ).data
+            raw_token = created.token
             client.cookies.clear()
 
-            denied = client.post(
+            denied = api.raw.post(
                 f"/v1/workspaces/{workspace.id}/project-folders",
                 headers={"Authorization": f"Bearer {raw_token}"},
                 json={"name": "Denied"},
@@ -851,6 +922,7 @@ async def test_callback_validation_is_bounded_and_consumes_transaction(
         state_sentinel = "S" * 513
 
         with TestClient(application) as client:
+            api = sdk(client)
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
@@ -859,11 +931,11 @@ async def test_callback_validation_is_bounded_and_consumes_transaction(
                 make_browser_abuse_cookie("testclient", secret=wrapping_key),
             )
             client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
-            first = client.get(
+            first = api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"state": state_sentinel},
             )
-            second = client.get(
+            second = api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"state": state_sentinel},
             )
@@ -874,7 +946,7 @@ async def test_callback_validation_is_bounded_and_consumes_transaction(
             assert "Path=/api/v1/auth/oidc" in first.headers.get("set-cookie", "")
             assert second.status_code == 429
             assert "Too many callback attempts" in second.text
-            assert second.json()["code"] == "http.capacity_exceeded"
+            assert error_body(second).code == "http.capacity_exceeded"
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             stored = await uow.identity.lock_login_transaction(transaction_id)
@@ -912,13 +984,16 @@ async def test_login_validation_is_bounded_and_audited(
         sentinel = "R" * 2049
 
         with client_with_overrides(settings=app_settings) as client:
-            first = client.get("/v1/auth/oidc/login", params={"return_path": sentinel})
+            api = sdk(client)
+            first = api.raw.get("/v1/auth/oidc/login", params={"return_path": sentinel})
             client.cookies.clear()
-            second = client.get("/v1/auth/oidc/login", params={"return_path": sentinel})
+            second = api.raw.get(
+                "/v1/auth/oidc/login", params={"return_path": sentinel}
+            )
 
             assert first.status_code == 422
             assert second.status_code == 429
-            assert second.json()["code"] == "http.capacity_exceeded"
+            assert error_body(second).code == "http.capacity_exceeded"
             assert sentinel not in first.text
             assert sentinel not in second.text
 
@@ -969,8 +1044,9 @@ async def test_oidc_query_sentinels_are_absent_from_request_logs(
         monkeypatch.setattr(auth.provider, "discover", unavailable_provider)
 
         with TestClient(application) as client:
-            client.get("/v1/auth/oidc/login", params={"return_path": return_path})
-            client.get(
+            api = sdk(client)
+            api.raw.get("/v1/auth/oidc/login", params={"return_path": return_path})
+            api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"code": code, "state": state, "error": provider_error},
             )
@@ -1000,11 +1076,11 @@ async def test_auth_http_exception_is_audited_as_authenticated_failure(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
             # A malformed session id cannot be expressed by the typed
             # facade method; exercise that boundary through the raw client.
-            response = client.delete(
+            response = api.raw.delete(
                 "/v1/auth/sessions/not-a-uuid",
                 headers=_csrf_headers(issued),
             )
@@ -1042,29 +1118,32 @@ async def test_workspace_and_pat_request_validation_is_bounded(
         issued = await _auth_service(app_settings, database).issue_session(user.id)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(issued)
             # Rejected payloads cannot be expressed by the typed request
             # models; exercise those boundaries through the raw client.
-            whitespace = client.post(
+            whitespace = api.raw.post(
                 "/v1/workspaces",
                 headers=_csrf_headers(issued),
                 json={"slug": "   ", "name": "Team"},
             )
-            invalid_slug = client.post(
+            invalid_slug = api.raw.post(
                 "/v1/workspaces",
                 headers=_csrf_headers(issued),
                 json={"slug": "bad slug!", "name": "Team"},
             )
-            normalized = api.workspaces.create(
-                WorkspaceCreateRequest(slug="  Team-Name  ", name="Team"),
+            normalized = api.workspaces.create_workspace(
+                body=_workspace_create_request(slug="  Team-Name  ", name="Team"),
                 headers=_csrf_headers(issued),
             )
-            duplicate_normalized = api.workspaces.create(
-                WorkspaceCreateRequest(slug=" team-name ", name="Duplicate team"),
+            duplicate_normalized = api.raw.post(
+                "/v1/workspaces",
+                json=_workspace_create_request(
+                    slug=" team-name ", name="Duplicate team"
+                ).model_dump(mode="json"),
                 headers=_csrf_headers(issued),
             )
-            duplicate_scopes = client.post(
+            duplicate_scopes = api.raw.post(
                 f"/v1/workspaces/{workspace.id}/personal-access-tokens",
                 headers=_csrf_headers(issued),
                 json={
@@ -1073,7 +1152,7 @@ async def test_workspace_and_pat_request_validation_is_bounded(
                     "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
                 },
             )
-            blank_label = client.post(
+            blank_label = api.raw.post(
                 f"/v1/workspaces/{workspace.id}/personal-access-tokens",
                 headers=_csrf_headers(issued),
                 json={
@@ -1086,7 +1165,7 @@ async def test_workspace_and_pat_request_validation_is_bounded(
             assert whitespace.status_code == 422
             assert invalid_slug.status_code == 422
             assert normalized.status_code == 201
-            assert normalized.json()["slug"] == "team-name"
+            assert normalized.data.slug == "team-name"
             assert duplicate_normalized.status_code == 409
             assert duplicate_scopes.status_code == 422
             assert blank_label.status_code == 422
@@ -1112,19 +1191,20 @@ async def test_workspace_failure_audits_preserve_route_metadata(
         missing_workspace_id = UUID(int=999)
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
+            api = sdk(client)
             api.authenticate(viewer_issued)
-            capability = api.workspace(workspace.id).create_invitation(
-                WorkspaceInvitationCreateRequest(
+            capability = api.raw.post(
+                f"/v1/workspaces/{workspace.id}/invitations",
+                json=wire.WorkspaceInvitationCreateRequest(
                     email=owner.email or "owner@example.test",
-                    role=WorkspaceRole.VIEWER,
-                ),
+                    role="viewer",
+                ).model_dump(mode="json"),
                 headers=_csrf_headers(viewer_issued),
             )
-            not_found = api.workspace(missing_workspace_id).list_members()
+            not_found = api.raw.get(f"/v1/workspaces/{missing_workspace_id}/members")
             # A whitespace-only name is rejected server-side and cannot be
             # expressed by the typed request model; use the raw client.
-            validation = client.post(
+            validation = api.raw.post(
                 "/v1/workspaces",
                 headers=_csrf_headers(viewer_issued),
                 json={"slug": "valid", "name": "   "},
@@ -1197,32 +1277,29 @@ async def test_dev_login_signs_in_named_local_users_without_the_provider(
         )
 
         with client_with_overrides(settings=app_settings) as client:
-            api = GrafyApi(client)
-            login = client.get(
+            api = sdk(client)
+            login = api.raw.get(
                 "/v1/auth/oidc/login",
                 params={"return_path": "/sandbox"},
-                follow_redirects=False,
             )
 
             assert login.status_code == 303
             assert login.headers["location"] == "/sandbox"
             dev = api.auth.get_session()
             assert dev.status_code == 200
-            assert dev.json()["email"] == "dev@grafy.local"
+            assert dev.data.email == "dev@grafy.local"
 
-            client.get(
+            api.raw.get(
                 "/v1/auth/oidc/login",
                 params={"as": "alice"},
-                follow_redirects=False,
             )
             alice = api.auth.get_session()
-            assert alice.json()["email"] == "alice@grafy.local"
-            assert alice.json()["user_id"] != dev.json()["user_id"]
+            assert alice.data.email == "alice@grafy.local"
+            assert alice.data.user_id != dev.data.user_id
 
-            refused = client.get(
+            refused = api.raw.get(
                 "/v1/auth/oidc/login",
                 params={"as": "Not A Name"},
-                follow_redirects=False,
             )
             assert refused.status_code == 400
 
@@ -1253,10 +1330,10 @@ async def test_login_without_dev_flag_never_issues_a_session(
         _, _, _ = await seed(database.sessions)
 
         with client_with_overrides(settings=app_settings) as client:
-            client.get(
+            api = sdk(client)
+            api.raw.get(
                 "/v1/auth/oidc/login",
                 params={"as": "dev"},
-                follow_redirects=False,
             )
 
-            assert GrafyApi(client).auth.get_session().status_code == 401
+            assert api.raw.get("/v1/auth/session").status_code == 401

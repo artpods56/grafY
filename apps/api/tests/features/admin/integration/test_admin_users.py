@@ -3,24 +3,23 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
-
 from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.contracts import IssuedSession
+from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import User
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.api.app import (
     client_with_overrides,
     create_db_url,
     db,
     with_setting_values,
 )
+from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.factories.identity import IdentitySeeder
+from pydantic import SecretStr
 
 OPERATOR_EMAIL = "ops@example.test"
 
@@ -51,8 +50,8 @@ async def _issue(settings: Settings, database: Database, user: User) -> IssuedSe
     return await auth.issue_session(user.id)
 
 
-def _signed_in(client: TestClient, issued: IssuedSession) -> GrafyApi:
-    api = GrafyApi(client)
+def _signed_in(client: TestClient, issued: IssuedSession) -> TestSDK:
+    api = sdk(client)
     api.authenticate(issued)
     return api
 
@@ -68,32 +67,31 @@ async def test_an_operator_disables_and_re_enables_a_user_over_http(
         target = await seeder.user(email="target@example.test")
         operator_session = await _issue(app_settings, database, operator)
         target_session = await _issue(app_settings, database, target)
-        user_path = f"/v1/admin/users/{target.id}"
 
         with client_with_overrides(settings=app_settings) as client:
             api = _signed_in(client, operator_session)
             headers = _csrf_headers(operator_session)
 
-            seen = client.get(user_path)
+            seen = api.admin.get_user(user_id=target.id)
             assert seen.status_code == 200
-            assert seen.json()["active"] is True
+            assert seen.data.active is True
 
-            disabled = client.post(f"{user_path}/disable", headers=headers)
+            disabled = api.admin.disable_user(user_id=target.id, headers=headers)
             assert disabled.status_code == 200
-            assert disabled.json()["id"] == str(target.id)
-            assert disabled.json()["active"] is False
-            assert client.get(user_path).json()["active"] is False
+            assert disabled.data.id == target.id
+            assert disabled.data.active is False
+            assert api.admin.get_user(user_id=target.id).data.active is False
 
             # The disabled user's own session no longer authenticates.
             api.authenticate(target_session)
-            assert api.auth.get_session().status_code == 401
+            assert api.raw.get("/v1/auth/session").status_code == 401
 
             api.authenticate(operator_session)
-            enabled = client.post(f"{user_path}/enable", headers=headers)
+            enabled = api.admin.enable_user(user_id=target.id, headers=headers)
             assert enabled.status_code == 200
-            assert enabled.json()["active"] is True
+            assert enabled.data.active is True
 
-            self_disable = client.post(
+            self_disable = api.raw.post(
                 f"/v1/admin/users/{operator.id}/disable", headers=headers
             )
             assert self_disable.status_code == 409
@@ -109,20 +107,29 @@ async def test_admin_routes_refuse_non_operators_and_anonymous_callers(
         member = await seeder.user(email="member@example.test")
         target = await seeder.user(email="target@example.test")
         member_session = await _issue(app_settings, database, member)
-        user_path = f"/v1/admin/users/{target.id}"
 
         with client_with_overrides(settings=app_settings) as client:
-            assert client.get(user_path).status_code == 401
-            assert client.post(f"{user_path}/disable").status_code in {401, 403}
+            api = sdk(client)
+            assert api.raw.get(f"/v1/admin/users/{target.id}").status_code == 401
+            assert api.raw.post(f"/v1/admin/users/{target.id}/disable").status_code in {
+                401,
+                403,
+            }
 
-            _signed_in(client, member_session)
+            api = _signed_in(client, member_session)
             headers = _csrf_headers(member_session)
-            assert client.get(user_path).status_code == 403
+            assert api.raw.get(f"/v1/admin/users/{target.id}").status_code == 403
             assert (
-                client.post(f"{user_path}/disable", headers=headers).status_code == 403
+                api.raw.post(
+                    f"/v1/admin/users/{target.id}/disable", headers=headers
+                ).status_code
+                == 403
             )
             assert (
-                client.post(f"{user_path}/enable", headers=headers).status_code == 403
+                api.raw.post(
+                    f"/v1/admin/users/{target.id}/enable", headers=headers
+                ).status_code
+                == 403
             )
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
