@@ -13,7 +13,10 @@ from collections.abc import Sequence
 from typing import TypeAlias
 
 from PIL import Image
-from shapely import Polygon, STRtree, box, make_valid
+from shapely import Polygon, STRtree
+from shapely.geometry import box
+from shapely.geometry.base import BaseGeometry
+from shapely.validation import make_valid
 
 Point: TypeAlias = tuple[float, float]
 Quad: TypeAlias = tuple[Point, Point, Point, Point]
@@ -216,7 +219,7 @@ def merge_detections(
         detections,
         key=lambda item: -(item[1] if item[1] is not None else -1.0),
     )
-    shapes: list[Polygon] = []
+    shapes: list[BaseGeometry] = []
     usable: list[tuple[list[Point], float | None]] = []
     for polygon, score in ranked:
         shape = make_valid(Polygon(polygon))
