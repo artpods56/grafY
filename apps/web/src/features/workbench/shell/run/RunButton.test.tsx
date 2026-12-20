@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { testContext } from "../commands/command-test-context";
 import { spyCommands } from "../compact/compact-test-commands";
-import { cleanup, click, render } from "../dialogs/test-render";
+import { button, cleanup, click, render } from "../dialogs/test-render";
 import { runButtonModel, type RunButtonInput } from "./run-button-model";
 import { runFreshness, type FreshnessPane } from "./run-freshness-model";
 import { RunButton } from "./RunButton";
@@ -28,6 +28,7 @@ function renderButton(
   view: { panes: readonly FreshnessPane[] } | null = null,
 ) {
   const onRun = vi.fn();
+  const onRunAll = vi.fn();
   const onStop = vi.fn();
   const { commands } = spyCommands(testContext());
   const model = runButtonModel(input);
@@ -48,12 +49,14 @@ function renderButton(
       compact={compact}
       commands={commands}
       onRun={onRun}
+      allRunModel={runButtonModel({ ...input, graph: null })}
+      onRunAll={onRunAll}
       onStop={onStop}
       onShowStep={vi.fn()}
       onShowRuns={vi.fn()}
     />,
   );
-  return { onRun, onStop };
+  return { onRun, onStop, onRunAll };
 }
 
 describe("RunButton", () => {
@@ -79,7 +82,50 @@ describe("RunButton", () => {
     expect(button?.textContent).not.toContain("step");
   });
 
-  it("draws the amber dot when some steps can't run yet", () => {
+  it("names the graph and keeps a distinct whole-canvas action in the menu", () => {
+    const { onRun, onRunAll } = renderButton({
+      ...base,
+      graph: { title: "Invoices", targets: new Set(["a"]) },
+    });
+    const scoped = button("Run Invoices");
+    expect(scoped.getAttribute("aria-label")).toBe("Run Invoices");
+    expect(scoped.title).toBe("Run Invoices");
+    click(scoped);
+    expect(onRun).toHaveBeenCalledOnce();
+    click(
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-label="More run options"]',
+      )!,
+    );
+    const all = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes("Run all out-of-date steps"));
+    expect(all).toBeTruthy();
+    click(all!);
+    expect(onRunAll).toHaveBeenCalledOnce();
+  });
+
+  it("names the scoped run on compact screens and lets the user stop it directly", () => {
+    const graph = { title: "Invoices", targets: new Set(["a"]) };
+    renderButton({ ...base, graph }, true);
+    expect(button("Run").getAttribute("aria-label")).toBe("Run Invoices");
+    cleanup();
+    const { onStop } = renderButton(
+      {
+        ...base,
+        graph,
+        ownRun: {
+          progress: { done: 0, failed: 0, total: 1, items: null },
+          stopping: false,
+        },
+      },
+      true,
+    );
+    click(button("Stop"));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("warns when some steps can't run yet", () => {
     renderButton({
       ...base,
       preflight: {

@@ -43,6 +43,8 @@ export type SegmentedControlProps<Value extends string> = {
   className?: string;
   /** Caller overrides made with stylex.create, applied last. */
   xstyle?: stylex.StyleXStyles;
+  /** Applied to each individual radio, e.g. to enlarge phone touch targets. */
+  segmentXstyle?: stylex.StyleXStyles;
 };
 
 const segmented = stylex.create({
@@ -154,6 +156,7 @@ export function SegmentedControl<Value extends string>({
   disabled = false,
   className,
   xstyle,
+  segmentXstyle,
 }: SegmentedControlProps<Value>) {
   const styled = stylex.props(
     segmented.root,
@@ -176,6 +179,7 @@ export function SegmentedControl<Value extends string>({
           segmented[size],
           off ? segmented.disabled : segmented.enabled,
           option.value === value ? segmented.on : null,
+          segmentXstyle,
         );
         return (
           <Radio.Root

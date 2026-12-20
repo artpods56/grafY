@@ -75,6 +75,9 @@ const s = stylex.create({
   viewportFrame: {
     top: "calc(var(--grafy-project-bar-height, 0px) + env(safe-area-inset-top, 0px))",
     bottom: "var(--grafy-bottom-bar-height, 0px)",
+    // Keep the bottom bar usable without making this viewport a scroll
+    // container that the browser can move when a header control gets focus.
+    overflow: "clip",
   },
   viewportModal: { zIndex: layers.modal },
   viewportPassive: {
@@ -132,6 +135,10 @@ const s = stylex.create({
   bottomFrame: {
     bottom: 0,
     height: "100%",
+    // The drawer translates its full height to reach a snap point. Its
+    // non-inherited offset is available on the popup itself. Reserve that
+    // part so scrolling and focus stay inside the visible frame.
+    paddingBottom: "var(--drawer-snap-point-offset, 0px)",
   },
   bottomScreen: {
     bottom: 0,
@@ -212,6 +219,11 @@ const s = stylex.create({
     alignItems: "center",
     gap: tokens.space1,
     flexShrink: 0,
+  },
+  headerOnly: {
+    flex: 1,
+    minWidth: 0,
+    alignSelf: "stretch",
   },
   /**
    * The compact chrome target: 44px in the compact frame (a phone upright or on
@@ -323,7 +335,11 @@ export function Sheet({
                 {title}
               </Drawer.Title>
               {header ? (
-                <div {...stylex.props(s.headerExtra)}>{header}</div>
+                <div
+                  {...stylex.props(s.headerExtra, hideTitle && s.headerOnly)}
+                >
+                  {header}
+                </div>
               ) : null}
               <Drawer.Close
                 render={

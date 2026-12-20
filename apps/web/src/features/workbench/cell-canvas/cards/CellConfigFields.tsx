@@ -2254,11 +2254,6 @@ function SectionRow({
       variant="plain"
       size="text"
       aria-expanded={section.open}
-      aria-label={
-        advanced
-          ? `${section.open ? "Hide" : "Show"} ${field.label.toLowerCase()} parameters`
-          : undefined
-      }
       title={
         advanced
           ? `${section.count} advanced ${

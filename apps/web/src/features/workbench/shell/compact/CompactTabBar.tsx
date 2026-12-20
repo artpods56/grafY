@@ -37,6 +37,7 @@ function Badge({ badge }: { badge: PanelBadge | null }) {
   }
   return (
     <span aria-hidden="true" {...stylex.props(s.count)}>
+      {" "}
       {badge.count}
     </span>
   );
@@ -62,11 +63,12 @@ export function CompactTabBar({
     const Icon = panel.icon;
     const active = open && view === id;
     const label = t(panel.titleKey);
+    const badge = panel.badge?.(badgeState) ?? null;
     return (
       <button
         key={id}
         type="button"
-        aria-label={label}
+        aria-label={badge?.kind === "count" ? `${label} ${badge.count}` : label}
         aria-pressed={active}
         aria-controls={active ? SIDE_PANEL_ELEMENT_ID : undefined}
         data-activity-item={id}
@@ -77,7 +79,7 @@ export function CompactTabBar({
         <span aria-hidden="true" {...stylex.props(s.tabLabel)}>
           {label}
         </span>
-        <Badge badge={panel.badge?.(badgeState) ?? null} />
+        <Badge badge={badge} />
       </button>
     );
   };

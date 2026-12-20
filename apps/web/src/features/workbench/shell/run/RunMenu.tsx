@@ -13,6 +13,7 @@ import { commandSpec, type CommandId } from "../commands/registry";
 import type { WorkbenchCommands } from "../commands/useWorkbenchCommands";
 import { useMacPlatform } from "../commands/useWorkbenchCommands";
 
+import type { RunButtonModel } from "./run-button-model";
 import type { FreshnessStep } from "./run-freshness-model";
 import type { PreflightBlock } from "./run-preflight";
 import { runStyles as s } from "./run.styles";
@@ -23,6 +24,9 @@ const LISTED_STEPS = 8;
 export interface RunMenuProps {
   readonly commands: WorkbenchCommands;
   readonly blocked: readonly PreflightBlock[];
+  readonly graphLabel?: string;
+  readonly allRunModel?: RunButtonModel;
+  readonly onRunAll?: () => void;
   /**
    * In a View: the steps Update recomputes, listed above the actions with the
    * ones that call an engine marked. Absent on the Canvas.
@@ -39,6 +43,9 @@ export interface RunMenuProps {
 export function RunMenuContent({
   commands,
   blocked,
+  graphLabel,
+  allRunModel,
+  onRunAll,
   outOfDate: outOfDateSteps,
   onShowStep,
   onShowRuns,
@@ -89,8 +96,18 @@ export function RunMenuContent({
         disabled={!outOfDate.enabled}
         onClick={() => commands.run("run.outOfDate")}
       >
-        {outOfDateSteps ? t("run.freshness.menuAll") : t("run.menu.all")}
+        {graphLabel ??
+          (outOfDateSteps ? t("run.freshness.menuAll") : t("run.menu.all"))}
       </MenuItem>
+      {graphLabel && onRunAll && allRunModel ? (
+        <MenuItem
+          icon={<Play size={13} />}
+          disabled={!allRunModel.enabled || allRunModel.kind !== "run"}
+          onClick={onRunAll}
+        >
+          {t("run.menu.all")}
+        </MenuItem>
+      ) : null}
       <MenuItem
         icon={<ListChecks size={13} />}
         hint={hint("run.selected")}
@@ -113,6 +130,7 @@ export function RunMenuContent({
         <MenuItem
           icon={<Square size={13} />}
           hint={hint("run.stop")}
+          disabled={!stop.enabled}
           onClick={() => commands.run("run.stop")}
         >
           {t("run.stop")}

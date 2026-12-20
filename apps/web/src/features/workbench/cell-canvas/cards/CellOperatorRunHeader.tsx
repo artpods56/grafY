@@ -11,7 +11,10 @@ import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import type { CellNodeLiveProgress } from "../cell-contracts";
+import type {
+  CellNodeLiveProgress,
+  CellNodeProgressFrame,
+} from "../cell-contracts";
 
 const s = stylex.create({
   row: {
@@ -117,6 +120,26 @@ function progressCount(progress: CellNodeLiveProgress | null) {
   return null;
 }
 
+// A batch can send the same message for every item. Keep transitions and
+// measured progress distinct, grouping only identical adjacent frames.
+function recentEvents(messages: readonly CellNodeProgressFrame[]) {
+  const rows: { frame: CellNodeProgressFrame; repeats: number }[] = [];
+  for (const frame of messages) {
+    const last = rows.at(-1);
+    if (
+      last &&
+      frame.message === last.frame.message &&
+      frame.current === last.frame.current &&
+      frame.total === last.frame.total
+    ) {
+      last.repeats += 1;
+    } else {
+      rows.push({ frame, repeats: 1 });
+    }
+  }
+  return rows;
+}
+
 function stopPropagation(event: React.SyntheticEvent) {
   event.stopPropagation();
 }
@@ -139,7 +162,7 @@ export function CellOperatorRunHeader({
   const status = cancelling ? "Cancelling" : queued ? "Queued" : "Working";
   const count = queued ? null : progressCount(progress);
   const counter = count ? `${count.current}/${count.total}` : null;
-  const rows = progress?.recentMessages ?? [];
+  const rows = recentEvents(progress?.recentMessages ?? []);
   const summary = counter ? `${status} ${counter}` : status;
 
   return (
@@ -200,12 +223,15 @@ export function CellOperatorRunHeader({
                   {...stylex.props(s.list)}
                 >
                   {rows.length ? (
-                    rows.map((row, index) => (
+                    rows.map(({ frame: row, repeats }, index) => (
                       <li
                         key={row.sequence}
                         {...stylex.props(s.event, index === 0 && s.latest)}
                       >
-                        <span>{row.message}</span>
+                        <span>
+                          {row.message}
+                          {repeats > 1 ? ` × ${repeats}` : null}
+                        </span>
                         {hasCount(row) ? (
                           <span {...stylex.props(s.count)}>
                             {row.current}/{row.total}

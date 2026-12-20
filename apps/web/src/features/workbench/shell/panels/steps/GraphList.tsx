@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Play, Scan, Server } from "lucide-react";
 
@@ -32,7 +32,11 @@ const s = stylex.create({
     paddingBottom: tokens.space2,
   },
   index: {
-    maxHeight: "42%",
+    maxHeight: {
+      default: "42%",
+      // Short sheets need room for at least one graph and one step.
+      "@container (max-height: 196px)": "clamp(49px, 100% - 48px, 97px)",
+    },
     flexShrink: 0,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
@@ -59,7 +63,9 @@ const s = stylex.create({
     position: "sticky",
     top: 0,
     zIndex: 1,
-    display: "flex",
+    // Both actions also live in the graph's menu. In a short sheet the
+    // duplicate heading would cover the entire scrollable step list.
+    display: { default: "flex", "@container (max-height: 196px)": "none" },
     alignItems: "center",
     gap: tokens.space1,
     paddingInlineStart: tokens.space1,
@@ -75,6 +81,24 @@ const s = stylex.create({
     fontWeight: 600,
   },
 });
+
+/** A snap can clip the current graph in either the index or the sheet itself. */
+function useCurrentGraphRow(id: string | undefined, position: number) {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const item = row.current;
+    const index = item?.parentElement;
+    if (!item || !index) return;
+    const reveal = () =>
+      item.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(index);
+    return () => observer.disconnect();
+  }, [id, position]);
+  return row;
+}
 
 export function GraphList({
   sections,
@@ -99,8 +123,6 @@ export function GraphList({
   readonly onShow: (nodeId: string) => void;
   readonly renderRows: (rows: readonly StepRowModel[]) => ReactNode;
 }) {
-  if (!sections.length)
-    return <PanelMessage>{t("steps.filter.none")}</PanelMessage>;
   const selected = new Set(controls.selectedIds);
   const navigator = layout === "navigator";
   // A loose selection has no graph breadcrumb but still has a place in the index.
@@ -113,6 +135,12 @@ export function GraphList({
       ) ??
       sections[0])
     : null;
+  const currentRow = useCurrentGraphRow(
+    current?.graph.id,
+    current ? sections.indexOf(current) : -1,
+  );
+  if (!sections.length)
+    return <PanelMessage>{t("steps.filter.none")}</PanelMessage>;
   const defaultExpanded =
     layout === "minimal" ||
     state.filter !== "all" ||
@@ -153,6 +181,7 @@ export function GraphList({
           return (
             <div
               key={graph.id}
+              ref={section === current ? currentRow : undefined}
               data-graph-group={graph.id}
               role="group"
               aria-label={graph.title}

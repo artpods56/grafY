@@ -107,7 +107,7 @@ function SchemaPaneEditor({
     editScopeRef.current = editScope;
   });
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -125,6 +125,20 @@ function SchemaPaneEditor({
   const dispatchRef = React.useRef<(action: SchemaEntrySessionAction) => void>(
     () => {},
   );
+
+  // Save belongs to the card. Closing the pane must not cancel it, but a
+  // discarded or replaced draft must never be applied by a late response.
+  const canFinishSave = React.useCallback(() => {
+    if (mountedRef.current) return true;
+    const scope = editScopeRef.current;
+    const pending = stateRef.current;
+    return (
+      scope !== undefined &&
+      pending.phase === "saving" &&
+      defaultSchemaDraftStore.get(scope, pending.baselineArtifactId) ===
+        pending.editor
+    );
+  }, []);
 
   const runEffect = React.useCallback(
     (effect: SchemaEntrySessionEffect) => {
@@ -152,7 +166,7 @@ function SchemaPaneEditor({
             derived_from_artifact_id: effect.baselineArtifactId,
           }).then(
             (created) => {
-              if (!mountedRef.current) return;
+              if (!canFinishSave()) return;
               dispatchRef.current({
                 type: "save-created",
                 requestId: effect.requestId,
@@ -174,17 +188,8 @@ function SchemaPaneEditor({
           return;
         }
         case "commit-replace": {
-          const payload = { value: effect.savedText };
-          void mutate(
-            cardTextKey(
-              workspaceId,
-              effect.createdRef.artifact_id,
-              cardTextLimit(effect.createdRef),
-            ),
-            { text: JSON.stringify(payload), truncated: false },
-            { revalidate: false },
-          ).then(() => {
-            if (!mountedRef.current) return;
+          const commit = () => {
+            if (!canFinishSave()) return;
             const live = stateRef.current;
             if (
               live.phase !== "saving" ||
@@ -209,12 +214,28 @@ function SchemaPaneEditor({
               createdRef: effect.createdRef,
               result,
             });
-          });
+          };
+          // A closed pane may already have released its SWR provider. The
+          // card can fetch the saved payload normally without a warm cache.
+          if (!mountedRef.current) {
+            commit();
+            return;
+          }
+          const payload = { value: effect.savedText };
+          void mutate(
+            cardTextKey(
+              workspaceId,
+              effect.createdRef.artifact_id,
+              cardTextLimit(effect.createdRef),
+            ),
+            { text: JSON.stringify(payload), truncated: false },
+            { revalidate: false },
+          ).then(commit, commit);
           return;
         }
       }
     },
-    [mutate, workspaceId],
+    [canFinishSave, mutate, workspaceId],
   );
 
   const dispatch = React.useCallback(
@@ -229,7 +250,7 @@ function SchemaPaneEditor({
       );
       if (next !== stateRef.current) {
         stateRef.current = next;
-        setState(next);
+        if (mountedRef.current) setState(next);
       }
       for (const effect of effects) {
         runEffect(effect);

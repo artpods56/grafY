@@ -143,6 +143,58 @@ beforeEach(() => {
   api.createFolder.mockResolvedValue({ folder_id: "folder-1" });
 });
 
+describe("useCanvasFilePlacement.placeArtifactGroups", () => {
+  const blocker = {
+    id: "read",
+    title: "Read a spreadsheet",
+    subtitle: "",
+    col: 0,
+    row: 0,
+    widthCells: 12,
+    heightCells: 8,
+    ports: [],
+  };
+  const cellScene = { graph: { cards: [blocker], pipes: [] }, surfaceById: {} };
+
+  it("moves a mixed Library drop off an existing step as a single row", async () => {
+    const { input, spies } = harness({ cellScene });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    const table = {
+      ...dropPayload("table"),
+      value: { ...textValue("table"), artifact_type: "table.data" },
+    };
+    // The pointer is over free space, but the left card would cover the step.
+    rendered.result.current.placeArtifactGroups([table, dropPayload("notes")], {
+      x: 510,
+      y: 120,
+    });
+    expect(spies.addArtifactCards).toHaveBeenCalledTimes(1);
+    const [cards] = spies.addArtifactCards.mock.calls[0] as [
+      { position: { x: number; y: number } }[],
+    ];
+    expect(cards).toHaveLength(2);
+    const left = cards[0]!.position;
+    const right = cards[1]!.position;
+    expect(right.y).toBe(left.y);
+    expect(right.x - left.x).toBeGreaterThanOrEqual(600);
+    expect(
+      left.x >= 300 || left.y >= 200 || left.y + 360 <= 0 || right.x + 250 <= 0,
+    ).toBe(true);
+  });
+
+  it("leaves a precise single-card drop at the pointer", async () => {
+    const { input, spies } = harness({ cellScene });
+    const rendered = await renderHook(useCanvasFilePlacement, input);
+    rendered.result.current.placeArtifactGroups([dropPayload("notes")], {
+      x: 310,
+      y: 120,
+    });
+    expect(spies.addArtifactCards).toHaveBeenCalledWith([
+      { value: textValue("notes"), position: { x: 185, y: 96 } },
+    ]);
+  });
+});
+
 describe("useCanvasFilePlacement.addFilesFrom", () => {
   it("asks the Add files dialog for several files and uploads one directly", async () => {
     const { input, spies } = harness();

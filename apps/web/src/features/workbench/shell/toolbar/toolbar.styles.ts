@@ -64,13 +64,12 @@ export const toolbarStyles = stylex.create({
     scrollbarWidth: "none",
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: "light-dark(rgba(15, 23, 42, 0.1), rgba(255, 255, 255, 0.15))",
+    borderColor: tokens.colorBorder,
     borderRadius: tokens.radiusLg,
-    backgroundColor:
-      "light-dark(rgba(255, 255, 255, 0.94), rgba(30, 35, 44, 0.92))",
+    backgroundColor: tokens.colorFlowControls,
     backdropFilter: "blur(12px)",
     WebkitBackdropFilter: "blur(12px)",
-    boxShadow: tokens.shadowNodeRaised,
+    boxShadow: tokens.shadowNode,
     transform: {
       default: "translateX(-50%)",
       "@media (max-width: 720px)": "none",
@@ -98,14 +97,7 @@ export const toolbarStyles = stylex.create({
     color: {
       default: tokens.colorText,
       ":hover:not(:disabled)": tokens.colorTextEmphasis,
-      ":disabled": "light-dark(#9CA3AF, #687385)",
-    },
-  },
-  dockDangerButton: {
-    color: {
-      default: tokens.colorText,
-      ":hover:not(:disabled)": tokens.colorDanger,
-      ":disabled": "light-dark(#9CA3AF, #687385)",
+      ":disabled": tokens.colorTextDisabled,
     },
   },
   dockButtonActive: {
@@ -118,7 +110,6 @@ export const toolbarStyles = stylex.create({
       ":hover:not(:disabled)": tokens.colorTextEmphasis,
     },
   },
-  /* Kept in the DOM so each icon button still has an accessible name. */
   railDivider: {
     width: "1px",
     height: {
@@ -141,12 +132,10 @@ export const toolbarStyles = stylex.create({
     display: "inline-flex",
     alignItems: "center",
     height: "24px",
-    paddingInline: "9px",
-    borderRadius: "9999px",
-    backgroundColor: tokens.colorAccentSoft,
-    color: tokens.colorTextEmphasis,
+    paddingInline: tokens.space2,
+    color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
-    fontWeight: 600,
+    fontWeight: 500,
     fontVariantNumeric: "tabular-nums",
     lineHeight: 1,
     whiteSpace: "nowrap",

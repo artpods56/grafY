@@ -72,8 +72,9 @@ export function ConfirmDialog({
                   xstyle={phoneTouch.on}
                   autoFocus={!danger}
                   onClick={() => {
-                    onOpenChange(false);
+                    // Closing can synchronously discard the pending request.
                     onConfirm?.();
+                    onOpenChange(false);
                   }}
                 >
                   {confirmLabel}

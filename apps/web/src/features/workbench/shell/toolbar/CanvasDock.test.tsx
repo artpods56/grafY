@@ -12,6 +12,7 @@ import {
 } from "../commands/useWorkbenchCommands";
 import { selectionMenuIds } from "../canvas-menu/CanvasContextMenu";
 import { CanvasDock } from "./CanvasDock";
+import { selectionBarLayout } from "./selection-actions";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -67,6 +68,18 @@ function button(dock: HTMLElement, name: string): HTMLButtonElement {
   return found;
 }
 
+function item(name: string): HTMLElement {
+  const match = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ).find((candidate) =>
+    Array.from(candidate.querySelectorAll("span")).some(
+      (part) => !part.hasAttribute("aria-hidden") && part.textContent === name,
+    ),
+  );
+  if (!match) throw new Error(`No menu item ${name}`);
+  return match;
+}
+
 describe("CanvasDock", () => {
   it("adds and arranges with nothing held", () => {
     const { dock, handlers } = renderDock(testContext());
@@ -104,34 +117,75 @@ describe("CanvasDock", () => {
     expect(add.disabled).toBe(true);
   });
 
-  it("shows the selection section for two steps, Delete labelled", () => {
+  it("keeps the count and scoped run for multiple steps, with grouped edits in More", () => {
     const { dock, handlers } = renderDock(
       testContext([cardFacts(), cardFacts()], { group: { disabled: false } }),
     );
     expect(dock.textContent).toContain("2 selected");
-    expect(buttonNames(dock)).toEqual([
-      "Hand tool",
-      "Run 2 steps",
-      "Group into a list",
-      "Tidy up",
-      "Delete",
-      "More",
-      "Clear selection",
-    ]);
-    React.act(() => button(dock, "Delete").click());
+    expect(buttonNames(dock)).toEqual(["Run 2 steps", "More"]);
+    React.act(() => button(dock, "More").click());
+    expect(item("Group into a list")).toBeTruthy();
+    expect(item("Tidy up")).toBeTruthy();
+    expect(item("Duplicate")).toBeTruthy();
+    React.act(() => item("Delete").click());
     expect(handlers["canvas.delete"]).toHaveBeenCalledTimes(1);
   });
 
-  it("leads with Add next step when one card with an output is held", () => {
+  it("counts a mixed card and connection selection only once each", () => {
+    const { dock } = renderDock(testContext([cardFacts()], { pipeCount: 1 }));
+    expect(dock.textContent).toContain("2 selected");
+  });
+
+  it("offers a single step's next step, run and icon-only preview", () => {
+    const { dock, handlers } = renderDock(testContext([cardFacts()]));
+    expect(buttonNames(dock)).toEqual([
+      "Add next step",
+      "Run",
+      "Open large",
+      "More",
+    ]);
+    expect(dock.textContent).not.toContain("selected");
+    expect(button(dock, "Open large").textContent).toBe("");
+    React.act(() => button(dock, "Run").click());
+    expect(handlers["run.selected"]).toHaveBeenCalledTimes(1);
+    React.act(() => button(dock, "More").click());
+    expect(item("Hand tool")).toBeTruthy();
+    expect(item("Connect…")).toBeTruthy();
+    expect(item("Comment")).toBeTruthy();
+    React.act(() => item("Clear selection").click());
+    expect(handlers["canvas.clearSelection"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("dispatches the selection comment through More", () => {
+    const { dock, handlers } = renderDock(testContext([cardFacts()]));
+    React.act(() => button(dock, "More").click());
+    React.act(() => item("Comment").click());
+    expect(handlers["canvas.comment"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an active Hand tool directly reversible with a selection", () => {
+    const { dock, handlers } = renderDock(testContext([cardFacts()]), true);
+    React.act(() => button(dock, "Hand tool").click());
+    expect(handlers["canvas.selectTool"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves file actions into More with no duplicate use action or unavailable run", () => {
     const { dock } = renderDock(
       testContext([cardFacts({ kind: "file", downloadable: true })]),
     );
-    expect(buttonNames(dock).slice(0, 4)).toEqual([
-      "Hand tool",
-      "Add next step",
-      "Use in a step…",
-      "Open large",
-    ]);
+    expect(buttonNames(dock)).toEqual(["Add next step", "Open large", "More"]);
+    React.act(() => button(dock, "More").click());
+    expect(item("Use in a step…")).toBeTruthy();
+    expect(item("Download")).toBeTruthy();
+  });
+
+  it("keeps read-only edits disabled and names their reason in More", () => {
+    const { dock } = renderDock(
+      testContext([cardFacts()], { authoring: false }),
+    );
+    React.act(() => button(dock, "More").click());
+    expect(item("Delete").getAttribute("aria-disabled")).toBe("true");
+    expect(item("Delete").getAttribute("title")).toContain("can't edit");
   });
 
   it("shows the same enabled set as the context menu for every §6.3 row", () => {
@@ -148,16 +202,10 @@ describe("CanvasDock", () => {
     ];
     for (const context of rows) {
       const commands = buildCommands(context, {});
-      const dockIds = [
-        ...(commands.states["canvas.addNextStep"].visible
-          ? ["canvas.addNextStep"]
-          : []),
-        ...commands.layout.primary,
-        ...commands.layout.more,
-      ];
-      const menuIds = selectionMenuIds(commands).filter(
-        (id) => id !== "canvas.show" || dockIds.includes(id),
-      );
+      const { primary, more } = selectionBarLayout(commands);
+      const dockIds = [...primary, ...more];
+      const menuIds = selectionMenuIds(commands);
+      expect(dockIds).toHaveLength(new Set(dockIds).size);
       expect(new Set(menuIds)).toEqual(new Set(dockIds));
       for (const id of menuIds) {
         expect(commands.states[id].visible).toBe(true);

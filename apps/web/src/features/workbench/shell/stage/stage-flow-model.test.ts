@@ -20,12 +20,14 @@ import {
   FLOW_NODE_HEIGHT_TALL,
   FLOW_NODE_WIDTH,
   FLOW_PADDING,
-  incomingLineageBadge,
   layoutStageFlowGraph,
-  selectionLineageBadge,
   type StageFlowInput,
   type StageFlowOpenPane,
 } from "./stage-flow-model";
+import {
+  incomingLineageBadge,
+  selectionLineageBadge,
+} from "./stage-lineage-labels";
 import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "./stage-sources";
 
 function step(

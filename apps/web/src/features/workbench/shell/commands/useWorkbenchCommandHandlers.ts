@@ -17,6 +17,7 @@ import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import type { CallTrailEntry } from "../../collaboration/workbench-sync-reducer";
+import { planCommentPlacement } from "../canvas-host/placement";
 import type { useCanvasController } from "../canvas-host/useCanvasController";
 import type { CanvasScene } from "../canvas-host/useCanvasScene";
 import type { useFilesDialogs } from "../dialogs/use-files-dialogs";
@@ -72,6 +73,7 @@ export interface UseWorkbenchCommandHandlersInput {
   readonly devTools: boolean;
   readonly canvasLabEnabled: boolean;
   readonly copyViewLink: (() => void) | null;
+  readonly revealAndFit: (id: string) => void;
   readonly fitViewOptions: CanvasFitViewOptions;
   readonly fitCanvasView: (options: CanvasFitViewOptions) => void;
   readonly fileDialogs: ReturnType<typeof useFilesDialogs>;
@@ -251,6 +253,13 @@ export function useWorkbenchCommandHandlers(
         sourceCardId: card.id,
       });
     },
+    "canvas.comment": () => {
+      if (!cellScene) return;
+      const at = planCommentPlacement(cellScene.graph.cards, selectedNodeIds);
+      if (!at) return;
+      const id = canvas.addAnnotation("text", at);
+      if (id) input.revealAndFit(id);
+    },
     "canvas.addNote": ({ at }) => canvas.addAnnotation("text", at),
     "canvas.addSection": ({ at }) => canvas.addAnnotation("section", at),
     "canvas.writeValue": ({ at }) => {
@@ -385,6 +394,7 @@ export function useWorkbenchCommandHandlers(
       runSelectedDisabled: selection.runSelectedDisabled,
       run: {
         canStart: canStartRun,
+        graphLabel: runFlow.model.graphLabel,
         outOfDate: runFlow.model.kind === "run" && runFlow.model.enabled,
         ownRunActive: running,
         reasonKey: runFlow.model.reasonKey,

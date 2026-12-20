@@ -440,10 +440,24 @@ export function reduceSchemaEntrySession(
 
     case "peer-draft-synced": {
       if (
-        (state.phase !== "editing" && state.phase !== "conflict") ||
+        state.phase === "loading" ||
         state.baselineArtifactId !== action.baselineArtifactId
       ) {
         return state;
+      }
+      if (state.phase === "saving") {
+        // A later edit or discard in a sibling pane supersedes this request.
+        // A remote replacement still goes through the normal conflict path.
+        if (
+          action.editor === state.editor ||
+          state.cardArtifactId !== state.baselineArtifactId
+        )
+          return state;
+        return initialSchemaEntrySession(
+          state.cardArtifactId,
+          state.editor.baselineText,
+          action.editor,
+        );
       }
       if (action.editor === null) {
         if (state.phase === "conflict") {

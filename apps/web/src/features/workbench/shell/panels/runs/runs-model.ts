@@ -57,8 +57,8 @@ export interface RunRow {
   readonly finishedAtMs: number | null;
   /** The day an Earlier row is grouped under. */
   readonly day: string;
-  /** The steps it asked for (empty = all out of date). */
-  readonly targetIds: readonly string[];
+  /** Empty = all out of date. A nested target cannot be replayed as a local selection. */
+  readonly targetIds: readonly string[] | null;
   readonly graphId: string;
   /** The raw error, kept only for Technical details. */
   readonly error: string | null;
@@ -108,7 +108,9 @@ export function runWhat(
 ): string {
   if (run.targets.length === 0) return t("runs.what.all");
   const [first] = run.targets;
-  const step = (first && nodeTitles[first.node_id]) ?? t("runs.what.unknown");
+  const step =
+    (first?.call_path.length === 0 ? nodeTitles[first.node_id] : null) ??
+    t("runs.what.unknown");
   if (run.targets.length === 1) return step;
   return t("runs.what.more", { count: run.targets.length - 1, step });
 }
@@ -134,8 +136,10 @@ export function runBy(
 function failedStepId(run: Run): string | null {
   const step = run.error_detail?.step;
   if (step === null || typeof step !== "object") return null;
-  const nodeId = (step as Record<string, unknown>).node_id;
-  return typeof nodeId === "string" ? nodeId : null;
+  const { graph_id, node_id, call_path } = step as Record<string, unknown>;
+  if (typeof graph_id === "string" && graph_id !== run.graph_id) return null;
+  if (Array.isArray(call_path) && call_path.length > 0) return null;
+  return typeof node_id === "string" ? node_id : null;
 }
 
 /** The outcome sentence of a Run that did not finish well. */
@@ -148,15 +152,21 @@ export function runFailure(
   }
   if (run.status !== "failed") return null;
   const failedId = failedStepId(run);
-  const firstTarget = run.targets[0]?.node_id;
-  const step =
-    (failedId && nodeTitles[failedId]) ??
-    (firstTarget && nodeTitles[firstTarget]) ??
-    t("runs.what.unknown");
-  return readFailureCopy(
+  const first = run.targets[0];
+  const localFailure = run.error_detail?.step
+    ? failedId !== null
+    : !first?.call_path.length;
+  const titles = localFailure ? nodeTitles : {};
+  const name = failedId ?? first?.node_id;
+  const copy = readFailureCopy(
     { code: run.error_code, detail: run.error_detail, message: run.error },
-    { step, titleOf: (id) => nodeTitles[id] },
+    {
+      step: (name && titles[name]) ?? t("runs.what.unknown"),
+      titleOf: (id) => titles[id],
+    },
   );
+  // A called graph's engine key can collide with an engine on the open canvas.
+  return localFailure ? copy : { ...copy, engineNodeId: undefined };
 }
 
 /** Exact finished duration in ms; null while still running or invalid. */
@@ -204,12 +214,14 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
   const startedAtMs = Date.parse(run.created_at);
   const finishedAtMs = run.finished_at ? Date.parse(run.finished_at) : null;
   const durationMs = runDurationMs(run);
+  // Only the open graph's node titles are available. Ids are local to a graph.
+  const nodeTitles = run.graph_id === input.openGraphId ? input.nodeTitles : {};
   return {
     id: run.id,
     active,
     tone: status.tone,
     statusWord: t(status.key),
-    what: runWhat(run, input.nodeTitles),
+    what: runWhat(run, nodeTitles),
     graphName:
       input.scope === "all"
         ? (input.graphNames[run.graph_id] ?? t("runs.graph.other"))
@@ -225,12 +237,12 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
         ? finishedAtMs
         : null,
     day: formatDate(run.created_at),
-    targetIds: run.targets
-      .filter((target) => target.call_path.length === 0)
-      .map((target) => target.node_id),
+    targetIds: run.targets.every((target) => target.call_path.length === 0)
+      ? run.targets.map((target) => target.node_id)
+      : null,
     graphId: run.graph_id,
     error: run.error,
-    failure: runFailure(run, input.nodeTitles),
+    failure: runFailure(run, nodeTitles),
     failedNodeId: failedStepId(run),
     items: runItems(run, input),
   };

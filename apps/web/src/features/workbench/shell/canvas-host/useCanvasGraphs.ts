@@ -26,6 +26,8 @@ import {
   type CanvasGraphsControls,
 } from "../panels/steps/canvas-graphs";
 import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { CanvasRunTarget } from "../run/run-launch-types";
+import { GRAPH_FOCUS } from "./fit-obstacles";
 import {
   changeGraphMembers,
   groupCards,
@@ -45,7 +47,7 @@ interface CanvasGraphsInput {
   readonly copyLink?: ((id: string) => void) | null;
   readonly linkTarget?: string | null;
   readonly onMissingGraph?: () => void;
-  readonly definitionId: string | null;
+  readonly definitionKey: string | null;
   readonly document: AuthoredGraphDocument;
   readonly edges: readonly WorkflowEdge[];
   readonly presentation: ArtifactViewerCanvasState;
@@ -58,7 +60,7 @@ interface CanvasGraphsInput {
   readonly fit: (options: CanvasFitViewOptions) => void;
   readonly canEdit: boolean;
   readonly canRun: boolean;
-  readonly runSteps: (ids: readonly string[]) => void;
+  readonly runGraph: (target: CanvasRunTarget) => void;
 }
 
 const NO_SURFACES = {};
@@ -75,7 +77,7 @@ function portLabel(port: CellPort, types: ArtifactTypeCatalog) {
 }
 
 export function useCanvasGraphs({
-  definitionId,
+  definitionKey,
   document,
   edges,
   presentation,
@@ -91,7 +93,7 @@ export function useCanvasGraphs({
   fit,
   canEdit,
   canRun,
-  runSteps,
+  runGraph,
 }: CanvasGraphsInput) {
   const { annotations } = presentation;
   const groups = React.useMemo(() => {
@@ -112,12 +114,12 @@ export function useCanvasGraphs({
   }, [annotations, document.nodes, edges]);
   const [visibility, update] = React.useReducer(
     changeGraphVisibility,
-    definitionId,
+    definitionKey,
     allGraphsVisible,
   );
   // Two definitions may contain copies with identical card and frame ids.
-  if (visibility.definitionId !== definitionId)
-    update({ type: "reset", definitionId });
+  if (visibility.definitionKey !== definitionKey)
+    update({ type: "reset", definitionKey });
   const { hidden, isolated, collapsed } = visibility;
   const projection = React.useMemo(() => {
     if (!scene) return;
@@ -161,8 +163,7 @@ export function useCanvasGraphs({
       requestAnimationFrame(() =>
         fit({
           nodes: ids.map((id) => ({ id })),
-          padding: 0.22,
-          maxZoom: 1.15,
+          ...GRAPH_FOCUS,
           glide: true,
         }),
       );
@@ -200,9 +201,10 @@ export function useCanvasGraphs({
 
   const onRun = React.useCallback(
     (group: CanvasGraphGroup) => {
-      if (canRun && group.nodeIds.length) runSteps(group.nodeIds);
+      if (!canRun || !group.nodeIds.length) return;
+      runGraph({ definitionKey, groupId: group.id, nodeIds: group.nodeIds });
     },
-    [canRun, runSteps],
+    [canRun, definitionKey, runGraph],
   );
 
   const activeId = active?.id ?? null;

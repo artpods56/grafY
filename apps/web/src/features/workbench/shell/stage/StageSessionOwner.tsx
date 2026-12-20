@@ -48,7 +48,11 @@ import { layoutStyles } from "../layout/layout.styles";
 import type { ProjectViewStatus } from "../project-views";
 import { useStageMode } from "./stage-mode";
 import { hasNewerSources } from "./view-source-freshness";
-import { NewSourceDataNotice, ViewUnavailable } from "./UseViewFrame";
+import {
+  NewSourceDataNotice,
+  ViewLoading,
+  ViewUnavailable,
+} from "./UseViewFrame";
 import { noticeTone } from "../notices/notice-model";
 import type { WorkbenchToastManager } from "../notices/NoticeHost";
 import { usePresenceFollow } from "../presence/usePresenceFollow";
@@ -70,10 +74,7 @@ import {
 } from "../run/run-freshness-model";
 import { usePlaceLookupProvisioning } from "../use-place-lookup-provisioning";
 import { useStageLineageLinks } from "../../artifacts/selection-links/useStageLineageLinks";
-import { DecisionQueueBridge } from "./DecisionQueueBridge";
 import { cheapDownstreamTargets } from "./decision-queue-model";
-import { samePaneSource } from "./PaneSourcePicker";
-import { ReviewStageEmpty, SequenceReviewBridge } from "./SequenceReviewBridge";
 import { StageBoundary } from "./StageBoundary";
 import type { OpenReviewOptions, StageChromeStore } from "./stage-chrome-store";
 import {
@@ -85,18 +86,16 @@ import {
 import {
   incomingLineageBadge,
   selectionLineageBadge,
-} from "./stage-flow-model";
+} from "./stage-lineage-labels";
 import type { StageFlowPaneContext } from "./StageFlowPane";
-import { StageHost } from "./StageHost";
 import { listLeafPaneIds } from "./stage-layout-reducer";
 import {
-  StagePaneHost,
   StagePaneProvider,
-  stagePaneTitle,
   type PaneSync,
   type StagePaneActions,
   type StagePaneState,
-} from "./StagePaneHost";
+} from "./stage-pane-context";
+import { stagePaneTitle } from "./stage-pane-title";
 import {
   findCompanionMapSourceForDecisionNode,
   isMapPaneSource,
@@ -119,6 +118,27 @@ import {
   useStartTableReview,
   type UseStartTableReviewInput,
 } from "./useStartTableReview";
+
+// The session keeps listening to view URLs, presence and commands while the
+// canvas is open. Only a visible Stage needs its panes and review editors.
+const CanvasStage = React.lazy(() =>
+  import("./CanvasStage").then(({ CanvasStage }) => ({ default: CanvasStage })),
+);
+const DecisionQueueBridge = React.lazy(() =>
+  import("./DecisionQueueBridge").then(({ DecisionQueueBridge }) => ({
+    default: DecisionQueueBridge,
+  })),
+);
+const SequenceReviewBridge = React.lazy(() =>
+  import("./SequenceReviewBridge").then(({ SequenceReviewBridge }) => ({
+    default: SequenceReviewBridge,
+  })),
+);
+const ReviewStageEmpty = React.lazy(() =>
+  import("./SequenceReviewBridge").then(({ ReviewStageEmpty }) => ({
+    default: ReviewStageEmpty,
+  })),
+);
 
 type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 
@@ -1725,7 +1745,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         actions={stagePaneActions}
         flowContext={flowContext}
       >
-        <StageHost
+        <CanvasStage
           view={stageView}
           compact={compact}
           highlightedPaneId={highlightedFlowPaneId}
@@ -1734,25 +1754,11 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}
-          paneLabel={(pane, index) =>
-            pane.source.kind === "chooser"
-              ? "Open in pane"
-              : (stageOptions.find((option) =>
-                  samePaneSource(option.source, pane.source),
-                )?.label ?? `Pane ${index + 1}`)
-          }
-          renderPane={(pane, meta) => (
-            <StagePaneHost
-              pane={pane}
-              meta={meta}
-              options={stageOptions}
-              openSources={openSources}
-              onSplit={stageSession.splitPane}
-              onClosePane={stageSession.closePane}
-              onToggleMaximize={stageSession.toggleMaximize}
-              onSetSource={setStagePaneSource}
-            />
-          )}
+          options={stageOptions}
+          openSources={openSources}
+          onSplit={stageSession.splitPane}
+          onClosePane={stageSession.closePane}
+          onSetSource={setStagePaneSource}
         />
       </StagePaneProvider>
     ) : emptyReviewOpen ? (
@@ -1783,7 +1789,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         >
           <StageBoundary onClose={closeReview}>
             <StageObservation.Provider value={viewFollow.observation}>
-              {stageReview}
+              <React.Suspense fallback={<ViewLoading />}>
+                {stageReview}
+              </React.Suspense>
             </StageObservation.Provider>
           </StageBoundary>
         </div>

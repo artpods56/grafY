@@ -23,12 +23,12 @@ import {
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   buildStageFlowLayout,
-  selectionLineageBadge,
   stageFlowOpenPanes,
   type StageFlowGraphData,
   type StageFlowNode,
   type StageFlowOpenPane,
 } from "./stage-flow-model";
+import { selectionLineageBadge } from "./stage-lineage-labels";
 import { listLeafPaneIds } from "./stage-layout-reducer";
 import {
   MAX_STAGE_PANES,

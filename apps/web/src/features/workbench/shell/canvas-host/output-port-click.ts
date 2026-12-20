@@ -2,31 +2,19 @@
 
 import * as React from "react";
 
-import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../../artifacts/artifact-card";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import type { XYPosition } from "../../authoring/types";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
-import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
-import {
-  CELL_SIZE,
-  cellToWorldOrigin,
-  type CellRect,
-} from "../../cell-canvas/cell-model";
-import { nearestFreeRect } from "../../cell-canvas/discovery-slot";
+import type {
+  ArtifactPreviewKind,
+  CellExecutionAppendixOutput,
+} from "../../cell-canvas/cell-contracts";
+import { cellToWorldOrigin, type CellRect } from "../../cell-canvas/cell-model";
+import { artifactFootprint, freeArtifactSlot } from "./placement";
 
 /** Cells between a step and the output card placed beside it. */
 export const OUTPUT_CARD_GAP_CELLS = 3;
-
-/**
- * The room an output card is given when it is placed: a text card's default
- * box. A table or a picture card grows past it once it has read its output;
- * the free-space search only needs a footprint to start from.
- */
-export const OUTPUT_CARD_FOOTPRINT_CELLS = {
-  widthCells: DEFAULT_ARTIFACT_CARD_WIDTH / CELL_SIZE,
-  heightCells: 6,
-} as const;
 
 /** What the explicit “Place on canvas” action does. */
 export type OutputPlacementPlan =
@@ -40,6 +28,7 @@ export type OutputPlacementInput = {
   readonly stepId: string;
   /** The output port the row stands for. */
   readonly port: string;
+  readonly previewKind?: ArtifactPreviewKind | null;
   /** The output cards on the canvas and the links that feed them. */
   readonly viewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">;
   /** Every card on the canvas, in cells: where a placed card must not land. */
@@ -58,6 +47,7 @@ export type OutputPlacementInput = {
 export function planOutputPlacement({
   stepId,
   port,
+  previewKind,
   viewers,
   cards,
 }: OutputPlacementInput): OutputPlacementPlan | null {
@@ -73,13 +63,14 @@ export function planOutputPlacement({
 
   const step = cards.find((card) => card.id === stepId);
   if (!step) return null;
-  const slot = nearestFreeRect(
+  const slot = freeArtifactSlot(
     {
       col: step.col + step.widthCells + OUTPUT_CARD_GAP_CELLS,
       row: step.row,
-      ...OUTPUT_CARD_FOOTPRINT_CELLS,
+      ...artifactFootprint(previewKind),
     },
     cards,
+    OUTPUT_CARD_GAP_CELLS,
   );
   return { kind: "place", origin: cellToWorldOrigin(slot.col, slot.row) };
 }
@@ -145,6 +136,7 @@ export function usePlaceOutputPort({
       const plan = planOutputPlacement({
         stepId,
         port: output.port,
+        previewKind: output.preview?.kind,
         viewers: artifactViewers,
         cards,
       });

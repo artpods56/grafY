@@ -72,11 +72,14 @@ test("a historian can open an agent's research View without losing the canvas", 
         ],
       },
     });
-    const tab = screen.getByRole("button", {
+    const picker = browser.locator('[data-view-picker][aria-haspopup="menu"]');
+    await picker.click();
+    const tab = screen.getByRole("menuitem", {
       name: "Historical sources",
       exact: true,
     });
     await expect(tab).toBeVisible();
+    await browser.keyboard.press("Escape");
     await expect(
       browser.locator('[data-view-canvas][aria-pressed="true"]'),
     ).toBeVisible();
@@ -111,7 +114,7 @@ test("a historian can open an agent's research View without losing the canvas", 
     const dialog = screen.getByRole("dialog", { name: "In this project" });
     await dialog.getByRole("button", { name: /^follow your agent$/i }).click();
     await expect(
-      browser.locator('[data-view-tab][aria-pressed="true"]'),
+      browser.locator('[data-view-picker][aria-pressed="true"]'),
     ).toBeVisible();
     await expect(
       screen
@@ -144,7 +147,7 @@ test("a historian can open an agent's research View without losing the canvas", 
       view_id: view.id,
       expected_version: view.version,
     });
-    await expect(tab).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
     await expect(browser.locator('[data-cell-card="true"]')).toHaveCount(2);
   } finally {
     await agent.revoke();

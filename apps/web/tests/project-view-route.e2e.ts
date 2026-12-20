@@ -70,8 +70,9 @@ test("a project View opens its own definition from the main canvas and a direct 
     await expect(
       screen.getByRole("button", { name: "Graph: Canvas", exact: true }),
     ).toBeVisible();
+    await browser.locator('[data-view-picker][aria-haspopup="menu"]').click();
     await screen
-      .getByRole("button", { name: "Historical index", exact: true })
+      .getByRole("menuitem", { name: "Historical index", exact: true })
       .click();
     const seen = browser
       .locator('[data-stage-pane-id="index"]')

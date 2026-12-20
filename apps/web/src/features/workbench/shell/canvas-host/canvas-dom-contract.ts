@@ -14,6 +14,8 @@ export const CELL_CANVAS_ATTR = "data-cell-canvas";
 export const CELL_CANVAS_CHROME_ATTR = "data-cell-canvas-chrome";
 /** Chrome a fit, Show on canvas and placement keep clear of on a phone. */
 export const CANVAS_FIT_CLEARANCE_ATTR = "data-canvas-fit-clearance";
+/** The fraction of the frame a bottom sheet will cover once it settles. */
+export const CANVAS_FIT_SNAP_ATTR = "data-canvas-fit-snap";
 /** A card on the canvas, and the id it carries. */
 export const CELL_CARD_ATTR = "data-cell-card";
 export const CELL_CARD_ID_ATTR = "data-card-id";

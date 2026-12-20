@@ -15,6 +15,7 @@ import type { AttentionItem } from "./steps-model";
 
 const s = stylex.create({
   toggle: {
+    flexShrink: 0,
     justifyContent: "flex-start",
     marginInline: tokens.space2,
     paddingInline: tokens.space1,
@@ -24,7 +25,7 @@ const s = stylex.create({
   count: { color: tokens.colorMuted, fontVariantNumeric: "tabular-nums" },
   chevron: { marginInlineStart: "auto", color: tokens.colorMuted },
   index: {
-    minHeight: 0,
+    minHeight: { default: "32px", "@media (max-width: 620px)": "46px" },
     maxHeight: "min(32%, 200px)",
     overflowY: "auto",
     overscrollBehaviorY: "contain",
@@ -91,8 +92,7 @@ export function AttentionIndex({
       <Button
         variant="ghost"
         size="sm"
-        aria-label={t("steps.attention")}
-        aria-describedby={indexId + "-count"}
+        aria-label={`${t("steps.attention")} ${items.length}`}
         aria-expanded={open}
         aria-controls={indexId}
         xstyle={[s.toggle, phoneTouch.on]}
@@ -104,15 +104,12 @@ export function AttentionIndex({
           {...stylex.props(s.alert)}
         />
         {t("steps.attention")}
-        <span id={indexId + "-count"} {...stylex.props(s.count)}>
-          {items.length}
-        </span>
+        <span {...stylex.props(s.count)}> {items.length}</span>
         <Chevron size={14} aria-hidden="true" {...stylex.props(s.chevron)} />
       </Button>
       <div id={indexId} hidden={!open} {...stylex.props(s.index)}>
         {open &&
-          items.map((item, index) => {
-            const sentenceId = indexId + "-issue-" + index;
+          items.map((item) => {
             const label = t("steps.graph.showFault", {
               step: steps.model.nodes?.get(item.nodeId)?.title ?? item.sentence,
             });
@@ -125,8 +122,7 @@ export function AttentionIndex({
                 <Button
                   variant="ghost"
                   size="xs"
-                  aria-label={label}
-                  aria-describedby={sentenceId}
+                  aria-label={`${item.sentence} · ${label}`}
                   title={
                     item.action === "step.show" && item.actionLabel
                       ? item.actionLabel
@@ -135,7 +131,7 @@ export function AttentionIndex({
                   xstyle={[s.jump, phoneTouch.on]}
                   onClick={() => onShow(item.nodeId)}
                 >
-                  <span id={sentenceId}>{item.sentence}</span>
+                  <span>{item.sentence}</span>
                   <Focus
                     size={13}
                     aria-hidden="true"

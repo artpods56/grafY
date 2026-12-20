@@ -95,7 +95,7 @@ function setup() {
   };
   let saved = presentation;
   const input = {
-    definitionId: "main",
+    definitionKey: "main",
     document: { name: "Main", nodes, edges: [], origins: [], agents: [] },
     presentation,
     edges,
@@ -113,7 +113,7 @@ function setup() {
     ),
     selection: { selectOnly: vi.fn(), clearWorkflowSelection: vi.fn() },
     fit: vi.fn(),
-    runSteps: vi.fn(),
+    runGraph: vi.fn(),
   };
   return { input, title, frame, note, saved: () => saved };
 }
@@ -146,7 +146,7 @@ describe("the live canvas and the Graphs outline", () => {
       other?.nodeIds,
     );
     expect(result.current.visibleGraph?.pipes.map((p) => p.id)).toEqual(["2"]);
-    await rerender({ ...input, definitionId: "legacy-copy", selectedIds: [] });
+    await rerender({ ...input, definitionKey: "legacy-copy", selectedIds: [] });
     expect(result.current.visibleGraph).toBe(input.scene);
     expect(input.commit).not.toHaveBeenCalled();
   });
@@ -180,7 +180,11 @@ describe("the live canvas and the Graphs outline", () => {
     expect(result.current.visibleGraph?.pipes[0]?.sourceCardId).toBe(frame.id);
     capsule().onRun();
     capsule().onCopyLink();
-    expect(input.runSteps).toHaveBeenCalledWith(["ocr", "clean"]);
+    expect(input.runGraph).toHaveBeenCalledWith({
+      definitionKey: "main",
+      groupId: frame.id,
+      nodeIds: ["ocr", "clean"],
+    });
     expect(copyLink).toHaveBeenCalledWith(frame.id);
     act(() => capsule().onToggleIsolate());
     expect(result.current.mutedCardIds).toEqual(new Set(["match", "verify"]));
@@ -190,7 +194,7 @@ describe("the live canvas and the Graphs outline", () => {
     expect(capsule().collapsed).toBe(false);
     expect(result.current.visibleGraph).toBe(input.scene);
     act(() => capsule().onToggleCollapsed());
-    await rerender({ ...readOnly, definitionId: "other" });
+    await rerender({ ...readOnly, definitionKey: "other" });
     expect(capsule().collapsed).toBe(false);
     expect(input.commit).not.toHaveBeenCalled();
   });
@@ -217,7 +221,11 @@ describe("the live canvas and the Graphs outline", () => {
     const { result, rerender } = await renderHook(useCanvasGraphs, input);
     const [named, anonymous] = result.current.controls.groups;
     result.current.controls.onRun(named!);
-    expect(input.runSteps).toHaveBeenCalledWith(["ocr", "clean"]);
+    expect(input.runGraph).toHaveBeenCalledWith({
+      definitionKey: "main",
+      groupId: frame.id,
+      nodeIds: ["ocr", "clean"],
+    });
     result.current.controls.onRename(named!, "Index");
     expect(saved().annotations[0]?.id).toBe(frame.id);
     expect(saved().annotations[0]?.data.title).toBe("Index");
@@ -236,6 +244,27 @@ describe("the live canvas and the Graphs outline", () => {
     expect(saved().annotations.some((a) => a.id === frame.id)).toBe(false);
     expect(input.scene.pipes).toHaveLength(3);
     expect(input.document.nodes).toHaveLength(4);
+  });
+
+  it("runs an inactive zone or outline row without changing selection or camera", async () => {
+    const { input, frame } = setup();
+    const { result } = await renderHook(useCanvasGraphs, {
+      ...input,
+      selectedIds: ["match"],
+    });
+    const [named, active] = result.current.controls.groups;
+    expect(result.current.activeGraph?.id).toBe(active?.id);
+    result.current.namedGraphs.get(frame.id)?.onRun();
+    result.current.controls.onRun(named!);
+    const target = {
+      definitionKey: "main",
+      groupId: frame.id,
+      nodeIds: ["ocr", "clean"],
+    };
+    expect(input.runGraph.mock.calls).toEqual([[target], [target]]);
+    expect(input.selection.selectOnly).not.toHaveBeenCalled();
+    expect(input.fit).not.toHaveBeenCalled();
+    expect(result.current.activeGraph?.id).toBe(active?.id);
   });
 
   it("moves only the selected members and never nests frames", () => {
@@ -278,6 +307,6 @@ describe("the live canvas and the Graphs outline", () => {
     controls.onRename(named, "Rename");
     controls.onRun(named);
     expect(input.commit).not.toHaveBeenCalled();
-    expect(input.runSteps).not.toHaveBeenCalled();
+    expect(input.runGraph).not.toHaveBeenCalled();
   });
 });

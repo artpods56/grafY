@@ -76,7 +76,7 @@ export function ProjectDataGroup({
   const heading = (
     <>
       <span>{title}</span>
-      {count > 0 ? <span {...stylex.props(s.count)}>{count}</span> : null}
+      {count > 0 ? <span {...stylex.props(s.count)}> {count}</span> : null}
     </>
   );
 
@@ -94,7 +94,7 @@ export function ProjectDataGroup({
               size="sm"
               aria-expanded={open}
               aria-controls={content}
-              aria-label={title}
+              aria-label={`${title} ${count}`}
               onClick={() => setCollapsed(!collapsed)}
               xstyle={[s.toggle, phoneTouch.on]}
             >

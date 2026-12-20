@@ -103,7 +103,7 @@ test("a Schema Builder field names its port, and a dragged wire reaches it", asy
   await expect(formatOutput).toHaveCount(1);
   // The saved card keeps the selection, and the selection toolbar replaces the
   // catalog one: clear it so the "Add step" button is there to press.
-  await screen.getByRole("button", { name: "Clear selection" }).click();
+  await browser.keyboard.press("Escape");
 
   // The Schema Builder, written on its own card: type character-by-character
   // to prove focus survives every keystroke, then pick a connected-format type.

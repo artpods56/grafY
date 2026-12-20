@@ -1,0 +1,286 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { SWRConfig } from "swr";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Run } from "@/lib/api";
+
+import { button, cleanup, click, render } from "../../dialogs/test-render";
+import type { RunsPanelContext } from "../panel-module";
+import { RunsPanel } from "./RunsPanel";
+
+const api = vi.hoisted(() => ({
+  listRuns: vi.fn(),
+  getInstanceHistory: vi.fn(),
+}));
+vi.mock("@/lib/api/runs", () => api);
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+function run(overrides: Partial<Run> = {}): Run {
+  return {
+    id: "run-1",
+    workspace_id: "w",
+    project_id: "p",
+    graph_id: "local",
+    targets: [{ node_id: "read", call_path: [] }],
+    status: "succeeded",
+    started_by: null,
+    started_by_user_id: "me",
+    created_at: "2026-12-04T11:58:00Z",
+    finished_at: "2026-12-04T11:58:12Z",
+    error: null,
+    error_code: null,
+    error_detail: null,
+    ...overrides,
+  };
+}
+
+async function mount(
+  runs: readonly Run[],
+  overrides: Partial<RunsPanelContext> = {},
+) {
+  const ctx: RunsPanelContext = {
+    revision: 0,
+    live: true,
+    offline: false,
+    currentUserId: "me",
+    graphNames: { local: "Inbox", other: "Archive" },
+    canStart: true,
+    canCancel: false,
+    ownRunId: null,
+    cancellingRunIds: new Set(),
+    onStop: vi.fn(),
+    onRun: vi.fn(),
+    onRunAgain: vi.fn(),
+    onFailureAction: vi.fn(),
+    ...overrides,
+  };
+  api.listRuns.mockResolvedValue({ runs });
+  await act(async () =>
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <RunsPanel
+          workspaceId="w"
+          projectId="p"
+          graphId="local"
+          nodeTitles={{ read: "Read document", write: "Write table" }}
+          registry={null}
+          canSave
+          refreshToken={0}
+          runs={ctx}
+        />
+      </SWRConfig>,
+    ),
+  );
+  return ctx;
+}
+
+function get(selector: string): HTMLElement {
+  const node = document.querySelector<HTMLElement>(selector);
+  if (!node) throw new Error(`Missing ${selector}`);
+  return node;
+}
+
+describe("RunsPanel", () => {
+  it("shows a stable page count and stops only the permitted run", async () => {
+    const active = run({ status: "running", finished_at: null });
+    const ctx = await mount([active, { ...active, id: "someone-else" }], {
+      ownRunId: active.id,
+      itemsByRun: new Map([
+        [
+          active.id,
+          [{ nodeId: "read", step: "Read document", done: 4, total: 8 }],
+        ],
+      ]),
+    });
+    const row = get("[data-run-row]");
+    expect(row.textContent).toContain("Working 4/8");
+    const progress = get("[data-run-items] [role=progressbar]");
+    expect(progress.getAttribute("aria-label")).toBe("Read document");
+    expect(progress.getAttribute("aria-valuenow")).toBe("4");
+    expect(progress.getAttribute("aria-valuemax")).toBe("8");
+    expect(document.querySelectorAll("button[aria-label=Stop]")).toHaveLength(
+      1,
+    );
+    click(get("button[aria-label=Stop]"));
+    expect(ctx.onStop).toHaveBeenCalledWith(active.id);
+  });
+
+  it("keeps simultaneous mapped steps and their counts separate", async () => {
+    const active = run({ status: "running", finished_at: null });
+    await mount([active], {
+      itemsByRun: new Map([
+        [
+          active.id,
+          [
+            { nodeId: "read", step: "Read document", done: 1, total: 8 },
+            { nodeId: "write", step: "Write table", done: 6, total: 7 },
+          ],
+        ],
+      ]),
+    });
+    const items = [...document.querySelectorAll("[data-run-items]")];
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain("1/8");
+    expect(items[1]?.textContent).toContain("6/7");
+    expect(
+      items.map((item) =>
+        item.querySelector('[role="progressbar"]')?.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Read document", "Write table"]);
+    expect(get("[data-run-row]").textContent).not.toContain("7/15");
+  });
+
+  it("withdraws Stop while cancellation is pending and avoids inventing a total", async () => {
+    const active = run({ status: "running", finished_at: null });
+    await mount([active], {
+      canCancel: true,
+      cancellingRunIds: new Set([active.id]),
+    });
+    expect(get("[data-run-row]").textContent).toContain("Stopping…");
+    expect(get('button[aria-label="Stopping…"]').hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(get("[role=progressbar]").hasAttribute("aria-valuenow")).toBe(false);
+  });
+
+  it("keeps the problem and its remedy in view, technical text behind disclosure", async () => {
+    const ctx = await mount([
+      run({
+        status: "failed",
+        error_code: "missing_input",
+        error: "Technical stack output",
+        error_detail: { port: "Scan", step: { node_id: "read" } },
+      }),
+    ]);
+    const problem = get("[data-run-failure]");
+    expect(problem.textContent).toContain("Read document needs “Scan”");
+    expect(document.body.textContent).not.toContain("Technical stack output");
+    click(button("Show step"));
+    expect(ctx.onFailureAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "step.show",
+        graphId: "local",
+        nodeId: "read",
+      }),
+    );
+    const disclosure = get("[data-run-row] button[aria-expanded]");
+    click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(get("pre").textContent).toBe("Technical stack output");
+    click(disclosure);
+    expect(document.querySelector("pre")).toBeNull();
+  });
+
+  it("does not map a nested failure onto a same-named local node", async () => {
+    await mount([
+      run({
+        status: "failed",
+        error_code: "items_failed",
+        targets: [{ node_id: "read", call_path: ["called"] }],
+        error_detail: {
+          count: 1,
+          total: 8,
+          first: 2,
+          attempted: 8,
+          step: { node_id: "read", call_path: ["called"] },
+        },
+      }),
+    ]);
+    const problem = get("[data-run-failure]");
+    expect(problem.textContent).toContain("7 pages are done");
+    expect(problem.textContent).not.toContain("Read document");
+    expect(problem.querySelector("button")).toBeNull();
+    expect(
+      document.querySelector('button[aria-label="Run these steps again"]'),
+    ).toBeNull();
+  });
+
+  it("keeps a called graph's credential remedy off the local engine", async () => {
+    await mount([
+      run({
+        status: "failed",
+        error_code: "missing_key",
+        error_detail: {
+          node_id: "write",
+          step: { node_id: "read", graph_id: "other" },
+        },
+      }),
+    ]);
+    const problem = get("[data-run-failure]");
+    expect(problem.textContent).not.toContain("Write table");
+    expect(problem.querySelector("button")).toBeNull();
+  });
+
+  it("offers one retry in place and keeps the original unscoped request", async () => {
+    const ctx = await mount([run({ status: "interrupted", targets: [] })]);
+    expect(
+      document.querySelector('button[aria-label="Run these steps again"]'),
+    ).toBeNull();
+    click(button("Run again"));
+    expect(ctx.onRunAgain).toHaveBeenCalledWith("local", []);
+  });
+
+  it("keeps a working step history and offers retry when a sibling request fails", async () => {
+    api.getInstanceHistory
+      .mockResolvedValueOnce({
+        entries: [
+          {
+            run_id: "run-1",
+            id: "h",
+            current: true,
+            recorded_at: "2026-12-04T11:58:02Z",
+          },
+        ],
+      })
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValue({ entries: [] });
+    await mount([run()], {
+      historySteps: [
+        { nodeId: "read", reviewPort: "text" },
+        { nodeId: "write", reviewPort: null },
+      ],
+    });
+    await act(async () => get("[data-run-changed]").click());
+    expect(get("[data-run-changed-step]").textContent).toContain(
+      "Read document",
+    );
+    expect(document.body.textContent).toContain("Couldn't read what changed");
+    expect(document.body.textContent).not.toContain("No step's output changed");
+    await act(async () => button("Try again").click());
+    expect(document.body.textContent).not.toContain(
+      "Couldn't read what changed",
+    );
+    expect(document.body.textContent).toContain("No step's output changed");
+  });
+
+  it("only repeats a scope this graph can reproduce", async () => {
+    const ctx = await mount(
+      [
+        run(),
+        run({ id: "all", targets: [] }),
+        run({
+          id: "nested",
+          targets: [{ node_id: "read", call_path: ["called"] }],
+        }),
+        run({ id: "foreign", graph_id: "other" }),
+      ],
+      { canRepeatAll: false },
+    );
+    await act(async () => button("All graphs").click());
+    expect(get("[data-runs-footer]").textContent).toContain("4 runs");
+    const repeat = 'button[aria-label="Run these steps again"]';
+    expect(document.querySelectorAll(repeat)).toHaveLength(1);
+    click(get(repeat));
+    expect(ctx.onRunAgain).toHaveBeenCalledWith("local", ["read"]);
+    const foreign = [...document.querySelectorAll("[data-run-row]")].find(
+      (row) => row.textContent?.includes("Archive"),
+    );
+    expect(foreign).toBeTruthy();
+    expect(foreign?.textContent).not.toContain("Read document");
+  });
+});

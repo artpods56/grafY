@@ -4,22 +4,24 @@ import { groupCards } from "./canvas-graph-members";
 
 /** View state is local to this definition. Never write these ids to a checkpoint. */
 export interface GraphVisibility {
-  readonly definitionId: string | null;
+  readonly definitionKey: string | null;
   readonly hidden: ReadonlySet<string>;
   readonly collapsed: ReadonlySet<string>;
   readonly isolated: string | null;
 }
 
 type VisibilityAction =
-  | { type: "reset"; definitionId: string | null }
+  | { type: "reset"; definitionKey: string | null }
   | { type: "showAll" }
   | { type: "focus" | "fold" | "hide" | "isolate"; id: string }
   | { type: "reveal"; groupId?: string; expand: boolean };
 
 const EMPTY: ReadonlySet<string> = new Set();
 
-export function allGraphsVisible(definitionId: string | null): GraphVisibility {
-  return { definitionId, hidden: EMPTY, collapsed: EMPTY, isolated: null };
+export function allGraphsVisible(
+  definitionKey: string | null,
+): GraphVisibility {
+  return { definitionKey, hidden: EMPTY, collapsed: EMPTY, isolated: null };
 }
 
 function without(ids: ReadonlySet<string>, id?: string) {
@@ -40,7 +42,7 @@ export function changeGraphVisibility(
   const { hidden, isolated, collapsed } = state;
   switch (action.type) {
     case "reset":
-      return allGraphsVisible(action.definitionId);
+      return allGraphsVisible(action.definitionKey);
     case "showAll":
       return { ...state, hidden: EMPTY, isolated: null };
     case "hide":

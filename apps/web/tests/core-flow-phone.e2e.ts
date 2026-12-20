@@ -42,7 +42,10 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     .locator('[data-cell-card="true"]')
     .filter({ hasText: "Text input" });
   await expect(node).toHaveCount(1);
-  await node.getByRole("textbox").fill("Hello from a phone");
+  // Use the new card's identity so the Run action is still available when a
+  // previous visit to this workspace already cached the same greeting.
+  const cardId = await node.getAttribute("data-card-id");
+  await node.getByRole("textbox").fill(`Hello from a phone · ${cardId}`);
   await node.getByRole("textbox").press("Tab");
   await expectDraftSaved({ screen, browser });
 
@@ -76,6 +79,19 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     .getByRole("toolbar", { name: "Selection actions" })
     .getByRole("button", { name: "Clear selection" })
     .click();
+
+  // The graph layout lives in the draggable sheet header. Tapping the
+  // control must not start a swipe or hide the tab bar underneath the sheet.
+  await tabs.getByRole("button", { name: "Graphs" }).click();
+  await screen.getByRole("radio", { name: "Graph navigator" }).click();
+  const outline = browser.locator('[data-graph-layout="navigator"]');
+  await expect(outline).toBeVisible();
+  await expect(outline).toContainText("Text input");
+  await tabs.getByRole("button", { name: "Data" }).click();
+  await screen.getByRole("tab", { name: "Library" }).click();
+  await expect(browser.locator('[data-files-scope="library"]')).toBeVisible();
+  await screen.getByRole("button", { name: "Hide panel" }).click();
+  await expect(browser.locator("#grafy-side-panel")).toHaveCount(0);
 
   // The View tab opens Review; its ‹ returns to the canvas and the tab bar.
   await screen

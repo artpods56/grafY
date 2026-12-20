@@ -1,35 +1,38 @@
 // @vitest-environment jsdom
 
-import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { cleanup, click, render } from "../dialogs/test-render";
+import { button, cleanup, click, render } from "../dialogs/test-render";
 import { ModeSwitch } from "./ModeSwitch";
 
 afterEach(cleanup);
 
-function radio(name: string): HTMLElement {
-  const found = Array.from(
-    document.querySelectorAll<HTMLElement>('[role="radio"]'),
-  ).find((candidate) => candidate.textContent?.trim() === name);
-  if (!found) throw new Error(`No radio "${name}"`);
-  return found;
-}
-
 describe("ModeSwitch", () => {
-  it("shows Canvas | View in a Mode group with the current mode checked", () => {
+  it("keeps Canvas and Views together at the same level", () => {
     render(<ModeSwitch mode="canvas" onChange={() => undefined} />);
     expect(
-      document.querySelector('[role="radiogroup"]')?.getAttribute("aria-label"),
+      document.querySelector('[role="group"]')?.getAttribute("aria-label"),
     ).toBe("Mode");
-    expect(radio("Canvas").getAttribute("aria-checked")).toBe("true");
-    expect(radio("View").getAttribute("aria-checked")).toBe("false");
+    expect(button("Canvas").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Views").getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("asks for the other mode", () => {
+  it("asks for the other mode and respects unsaved view edits", () => {
     const onChange = vi.fn();
     render(<ModeSwitch mode="canvas" onChange={onChange} />);
-    click(radio("View"));
+    click(button("Views"));
     expect(onChange).toHaveBeenCalledWith("view");
+    cleanup();
+    render(
+      <ModeSwitch
+        mode="view"
+        onChange={onChange}
+        dirtyReason="Reset or save"
+      />,
+    );
+    expect(button("Views").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Canvas").disabled).toBe(true);
+    click(button("Canvas"));
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

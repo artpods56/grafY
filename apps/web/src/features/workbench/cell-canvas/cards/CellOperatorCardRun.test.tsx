@@ -156,6 +156,29 @@ describe("Operator run status", () => {
     expect(document.querySelector("[data-card-live-trail]")).toBeNull();
   });
 
+  it("groups repeated batch messages without losing distinct stages or measured counts", async () => {
+    render({
+      progress: {
+        ...progress,
+        recentMessages: [
+          { ...parsing, sequence: 5 },
+          { ...parsing, sequence: 4 },
+          { ...reading, sequence: 3, current: 5 },
+          { ...reading, sequence: 2 },
+          { ...parsing, sequence: 1 },
+        ],
+      },
+    });
+    await React.act(async () => button("[data-card-live-event]").click());
+    const events = document.querySelectorAll("[data-card-live-trail] li");
+    expect(Array.from(events, (row) => row.textContent)).toEqual([
+      parsing.message + " × 2",
+      reading.message + "5/8",
+      reading.message + "4/8",
+      parsing.message,
+    ]);
+  });
+
   it("prefers mapped Run counts over per-item history and never invents a total", () => {
     render({ progress: { ...progress, current: 21, total: 200 } });
     expect(button("[data-card-live-event]").textContent).toContain("21/200");

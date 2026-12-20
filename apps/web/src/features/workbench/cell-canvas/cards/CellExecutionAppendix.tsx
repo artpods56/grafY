@@ -115,18 +115,27 @@ const s = stylex.create({
     minHeight: "25px",
   },
   content: {
+    position: "relative",
+    paddingInline: "4px",
+    paddingBlock: "2px",
+    boxSizing: "border-box",
     display: "flex",
+    justifyContent: "center",
     flexDirection: "column",
     alignItems: "stretch",
     gap: "1px",
     flex: "1 1 0",
     minWidth: 0,
     textAlign: "left",
-    outlineOffset: "-2px",
     lineHeight: "14px",
     fontWeight: 500,
   },
-  inert: { paddingInline: "4px" },
+  action: {
+    position: "absolute",
+    inset: 0,
+    outlineOffset: "-2px",
+    ":hover": { backgroundColor: tokens.colorHover },
+  },
   preview: { minHeight: "50px" },
   label: { display: "flex", gap: "6px", alignItems: "center", minWidth: 0 },
   type: { flex: "1 2 0" },
@@ -226,7 +235,10 @@ function OutputRow({
   const canPreview = output.count > 0 && onOutputPortClick;
   const inner = (
     <>
-      <span {...stylex.props(s.label)}>
+      <span
+        aria-hidden={canPreview ? true : undefined}
+        {...stylex.props(s.label)}
+      >
         <span {...stylex.props(s.truncate)}>{output.label}</span>
         {!output.preview && type ? (
           <span {...stylex.props(s.muted, s.truncate, s.type)}>{type}</span>
@@ -258,32 +270,28 @@ function OutputRow({
   );
   return (
     <li data-appendix-output={output.port} {...stylex.props(s.item)}>
-      {canPreview ? (
-        <Button
-          size="text"
-          variant="ghost"
-          data-appendix-output-action={output.port}
-          data-cell-touch-pan="true"
-          title={`Preview ${detail}`}
-          aria-label={`Preview ${output.label}`}
-          aria-describedby={output.preview ? previewId : undefined}
-          onClick={() => onOutputPortClick(cardId, output)}
-          xstyle={[s.content, Boolean(output.preview) && s.preview]}
-        >
-          {inner}
-        </Button>
-      ) : (
-        <div
-          title={detail}
-          {...stylex.props(
-            s.content,
-            s.inert,
-            Boolean(output.preview) && s.preview,
-          )}
-        >
-          {inner}
-        </div>
-      )}
+      <div
+        title={canPreview ? undefined : detail}
+        {...stylex.props(s.content, Boolean(output.preview) && s.preview)}
+      >
+        {inner}
+        {/* Keep the data sample in the description. A streaming or long result
+            must never become the name of the action that opens it. */}
+        {canPreview && (
+          <Button
+            size="text"
+            variant="ghost"
+            data-appendix-output-action={output.port}
+            data-cell-touch-pan="true"
+            title={`Preview ${detail}`}
+            aria-label={`Preview ${output.label}`}
+            aria-describedby={output.preview ? previewId : undefined}
+            aria-description={output.preview ? undefined : detail}
+            onClick={() => onOutputPortClick(cardId, output)}
+            xstyle={s.action}
+          />
+        )}
+      </div>
       {output.count > 0 && onPlaceOutputPort ? (
         <IconButton
           size="2xs"

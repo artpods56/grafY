@@ -145,6 +145,7 @@ export function GraphHeading({
         : null;
   const visual = layout === "visual";
   const summary = t("steps.count", { count });
+  const detail = state ? `${summary} · ${state}` : summary;
   const Chevron = disclosure?.expanded ? ChevronDown : ChevronRight;
   return (
     <div {...stylex.props(s.heading, current && s.current, active && s.active)}>
@@ -169,7 +170,7 @@ export function GraphHeading({
       <Button
         variant="ghost"
         size="sm"
-        aria-label={label}
+        aria-label={visual ? `${label} · ${detail}` : label}
         title={label}
         aria-current={active || undefined}
         data-graph-row={graph.id}
@@ -184,9 +185,7 @@ export function GraphHeading({
         <span {...stylex.props(s.stack)}>
           <span {...stylex.props(s.title)}>{graph.title}</span>
           {visual ? (
-            <span {...stylex.props(s.status, s.overflow)}>
-              {[summary, state].filter(Boolean).join(" · ")}
-            </span>
+            <span {...stylex.props(s.status, s.overflow)}> {detail}</span>
           ) : null}
         </span>
       </Button>

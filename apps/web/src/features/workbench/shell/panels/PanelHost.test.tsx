@@ -61,20 +61,25 @@ const context: PanelContext = {
 async function renderPanel(
   panel: WorkbenchPanelState,
   panelContext: PanelContext = context,
-): Promise<void> {
+) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  await React.act(async () => {
-    root.render(<PanelHost panel={panel} context={panelContext} />);
-  });
-  if (!panel.open || panel.view !== "files") return;
+  const render = (next: WorkbenchPanelState) =>
+    React.act(async () => {
+      root.render(<PanelHost panel={next} context={panelContext} />);
+    });
+  await render(panel);
+  if (!panel.open) return render;
+  await React.act(async () => vi.dynamicImportSettled());
+  if (panel.view !== "files") return render;
   await React.act(async () => {
     await vi.waitFor(() =>
       expect(document.body.textContent).toContain("The Library is empty"),
     );
   });
+  return render;
 }
 
 function docked(): HTMLElement | null {
@@ -104,17 +109,11 @@ describe("PanelHost", () => {
   });
 
   it("keeps its contents through the closing slide, then lets them go", async () => {
+    const panel = state();
+    const render = await renderPanel(panel);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const panel = state();
-      const container = document.createElement("div");
-      document.body.append(container);
-      const root = createRoot(container);
-      roots.push(root);
-      const render = (open: boolean) =>
-        root.render(<PanelHost panel={{ ...panel, open }} context={context} />);
-      await React.act(async () => render(true));
-      await React.act(async () => render(false));
+      await render({ ...panel, open: false });
 
       expect(docked()?.dataset.state).toBe("closed");
       expect(docked()?.hasAttribute("inert")).toBe(true);
@@ -172,6 +171,7 @@ describe("PanelHost", () => {
     const sheet = document.getElementById("grafy-side-panel");
     expect(sheet?.getAttribute("data-side")).toBe("bottom");
     expect(sheet?.getAttribute("data-canvas-fit-clearance")).toBe("true");
+    expect(sheet?.getAttribute("data-canvas-fit-snap")).toBe("0.5");
     expect(sheet?.getAttribute("data-panel-view")).toBe("steps");
     const title = sheet?.querySelector("h2");
     expect(title?.textContent).toBe("Graphs");

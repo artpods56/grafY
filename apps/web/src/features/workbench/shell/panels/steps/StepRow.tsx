@@ -70,6 +70,7 @@ const s = stylex.create({
   row: {
     display: "grid",
     gridTemplateColumns: "20px minmax(0, 1fr) 72px 24px",
+    "--rail-anchor": { default: "16px", "@media (max-width: 620px)": "22px" },
     alignItems: "start",
     columnGap: "6px",
     paddingInlineEnd: "6px",
@@ -83,10 +84,13 @@ const s = stylex.create({
   content: {
     gridColumn: "2 / span 3",
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) 72px 24px",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) 72px 24px",
+      "@media (max-width: 620px)": "minmax(0, 1fr) 68px 44px",
+    },
     alignItems: "start",
     columnGap: "6px",
-    paddingBlock: "6px",
+    paddingBlock: { default: "6px", "@media (max-width: 620px)": "0 4px" },
   },
   mainWrap: {
     minWidth: 0,
@@ -199,7 +203,7 @@ const s = stylex.create({
     display: "flex",
     justifyContent: "flex-end",
     alignItems: "center",
-    minHeight: "20px",
+    minHeight: { default: "20px", "@media (max-width: 620px)": "44px" },
     textAlign: "end",
   },
   menuCell: {
@@ -374,7 +378,7 @@ export function StepRow({
                 data-step-row={row.id}
                 title={row.title}
                 onClick={onShow}
-                {...stylex.props(s.main)}
+                {...stylex.props(s.main, phoneTouch.on)}
               >
                 <span {...stylex.props(s.title)}>{row.title}</span>
               </button>
@@ -384,7 +388,7 @@ export function StepRow({
                   aria-expanded={outputsExpanded}
                   aria-label={t("steps.outputsToggle", { step: row.title })}
                   onClick={onToggleOutputs}
-                  {...stylex.props(s.outputsToggle)}
+                  {...stylex.props(s.outputsToggle, phoneTouch.square)}
                 >
                   <ChevronDown
                     size={12}

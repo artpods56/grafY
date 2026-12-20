@@ -113,7 +113,7 @@ describe("Project results", () => {
     const { onShowUse } = mount([named], false, true);
     expect(document.querySelector("[data-files-graph]")).toBeNull();
     expect(document.body.textContent).toContain("Parish register");
-    action("Show step Read document");
+    action("Show step Read document · Rows");
     expect(onShowUse).toHaveBeenCalledWith({
       graphId: "index",
       cardId: null,
@@ -127,7 +127,7 @@ describe("Project results", () => {
   it("can fold the named results and reveal them again", () => {
     mount([named]);
     const toggle = document.querySelector<HTMLElement>(
-      '[data-project-group="results"] button[aria-label="Results"]',
+      '[data-project-group="results"] button[aria-label="Results 1"]',
     )!;
     const content = document.getElementById(
       toggle.getAttribute("aria-controls")!,

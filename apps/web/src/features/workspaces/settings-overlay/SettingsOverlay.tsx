@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ChevronLeft } from "lucide-react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
@@ -22,14 +23,11 @@ import {
   useWorkspaceContext,
   workspaceSelectorLabel,
 } from "../workspace-context";
-import { WorkspaceSettings } from "../WorkspaceSettings";
-import { InvitationsSection } from "./InvitationsSection";
 import { SettingsNav, settingsSectionLabel } from "./SettingsNav";
 import {
   visibleSettingsSections,
   type SettingsSectionId,
 } from "./settings-sections";
-import { TeamsSection } from "./TeamsSection";
 import { useSettingsRoute } from "./use-settings-route";
 
 const s = stylex.create({
@@ -98,36 +96,9 @@ const s = stylex.create({
         "16px 16px calc(24px + env(safe-area-inset-bottom, 0px))",
     },
   },
-  sectionTitle: {
-    margin: 0,
-    color: tokens.colorTextEmphasis,
-    fontSize: "16px",
-    fontWeight: 600,
-    letterSpacing: "-0.01em",
-  },
 });
 
-function SectionBody({
-  section,
-  initialProvider,
-}: {
-  section: SettingsSectionId;
-  initialProvider: string | null;
-}) {
-  if (section === "teams" || section === "invitations") {
-    return (
-      <>
-        <h2 {...stylex.props(s.sectionTitle)}>
-          {settingsSectionLabel(section)}
-        </h2>
-        {section === "teams" ? <TeamsSection /> : <InvitationsSection />}
-      </>
-    );
-  }
-  return (
-    <WorkspaceSettings section={section} initialProvider={initialProvider} />
-  );
-}
+const SectionBody = React.lazy(() => import("./SettingsSectionBody"));
 
 /**
  * Settings as an overlay over the mounted page (W6, §3.7): `?settings={section}`
@@ -249,11 +220,22 @@ export function SettingsOverlay() {
               {online ? null : (
                 <Notice tone="warning">{t("settings.offline")}</Notice>
               )}
-              <SectionBody
-                key={`${workspace.id}:${section}`}
-                section={section}
-                initialProvider={section === "keys" ? initialProvider : null}
-              />
+              <ErrorBoundary
+                boundary="settings"
+                resetKeys={[workspace.id, section]}
+              >
+                <React.Suspense
+                  fallback={<div role="status">{t("settings.loading")}</div>}
+                >
+                  <SectionBody
+                    key={`${workspace.id}:${section}`}
+                    section={section}
+                    initialProvider={
+                      section === "keys" ? initialProvider : null
+                    }
+                  />
+                </React.Suspense>
+              </ErrorBoundary>
             </div>
           )}
         </div>

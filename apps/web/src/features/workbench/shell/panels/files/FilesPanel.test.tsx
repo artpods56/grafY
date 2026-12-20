@@ -196,7 +196,9 @@ describe("FilesPanel", () => {
       />,
     );
     expect(failed).toContain('data-file-chip="failed"');
-    expect(failed).toContain('aria-label="Used by Read document"');
+    expect(failed).toContain(
+      'aria-label="Used by Read document · Failed (page 7)"',
+    );
     expect(failed).toContain("Failed (page 7)");
   });
 

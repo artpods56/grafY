@@ -58,11 +58,11 @@ function block(overrides: Partial<PreflightBlock> = {}): PreflightBlock {
   };
 }
 
-function requestRunAll(
-  overrides: Partial<Extract<RunLaunchAction, { kind: "requestRunAll" }>> = {},
-): Extract<RunLaunchAction, { kind: "requestRunAll" }> {
+function requestRun(
+  overrides: Partial<Extract<RunLaunchAction, { kind: "requestRun" }>> = {},
+): Extract<RunLaunchAction, { kind: "requestRun" }> {
   return {
-    kind: "requestRunAll",
+    kind: "requestRun",
     enabled: true,
     isRunKind: true,
     hasBlockers: false,
@@ -91,12 +91,27 @@ function step(state: RunLaunchState, action: RunLaunchAction) {
 }
 
 describe("runLaunchReducer", () => {
-  describe("requestRunAll", () => {
+  describe("requestRun", () => {
+    it("never interprets an empty explicit scope as running the entire graph", () => {
+      const empty = step(
+        INITIAL_RUN_LAUNCH_STATE,
+        requestRun({ targetNodeIds: [] }),
+      );
+      expect(empty.effects).toEqual([]);
+      const selected = step(
+        INITIAL_RUN_LAUNCH_STATE,
+        requestRun({ targetNodeIds: ["read", "filter"] }),
+      );
+      expect(selected.effects).toEqual([
+        { kind: "runSelected", nodeIds: ["read", "filter"] },
+      ]);
+    });
+
     it("does nothing when Run is disabled", () => {
       const open: RunLaunchState = { kind: "preflight" };
       const result = step(
         open,
-        requestRunAll({
+        requestRun({
           enabled: false,
           hasBlockers: true,
           largeRun: LARGE_RUN,
@@ -110,7 +125,7 @@ describe("runLaunchReducer", () => {
     it("does nothing when the button is not a run", () => {
       const result = step(
         INITIAL_RUN_LAUNCH_STATE,
-        requestRunAll({
+        requestRun({
           isRunKind: false,
           hasBlockers: true,
           largeRun: LARGE_RUN,
@@ -124,14 +139,14 @@ describe("runLaunchReducer", () => {
     it("opens Before you run when something is blocked", () => {
       const desktop = step(
         INITIAL_RUN_LAUNCH_STATE,
-        requestRunAll({ hasBlockers: true, largeRun: LARGE_RUN }),
+        requestRun({ hasBlockers: true, largeRun: LARGE_RUN }),
       );
       expect(desktop.state).toEqual({ kind: "preflight" });
       expect(desktop.effects).toEqual([]);
 
       const compact = step(
         INITIAL_RUN_LAUNCH_STATE,
-        requestRunAll({
+        requestRun({
           hasBlockers: true,
           largeRun: LARGE_RUN,
           compact: true,
@@ -146,7 +161,7 @@ describe("runLaunchReducer", () => {
     it("asks before a large run", () => {
       const desktop = step(
         INITIAL_RUN_LAUNCH_STATE,
-        requestRunAll({ largeRun: LARGE_RUN }),
+        requestRun({ largeRun: LARGE_RUN }),
       );
       expect(desktop.state).toEqual({
         kind: "confirmLargeRun",
@@ -160,7 +175,7 @@ describe("runLaunchReducer", () => {
       const unknown: LargeRun = { count: null, engine: "Mistral OCR" };
       const compact = step(
         INITIAL_RUN_LAUNCH_STATE,
-        requestRunAll({ largeRun: unknown, compact: true }),
+        requestRun({ largeRun: unknown, compact: true }),
       );
       expect(compact.state).toEqual({
         kind: "confirmLargeRun",
@@ -172,17 +187,31 @@ describe("runLaunchReducer", () => {
     });
 
     it("runs immediately when nothing blocks and the run is not large", () => {
-      const idle = step(INITIAL_RUN_LAUNCH_STATE, requestRunAll());
+      const idle = step(INITIAL_RUN_LAUNCH_STATE, requestRun());
       expect(idle.state).toBe(INITIAL_RUN_LAUNCH_STATE);
       expect(idle.effects).toEqual<RunLaunchEffect[]>([{ kind: "runAll" }]);
 
-      const open = step({ kind: "preflight" }, requestRunAll());
+      const open = step({ kind: "preflight" }, requestRun());
       expect(open.state).toBe(INITIAL_RUN_LAUNCH_STATE);
       expect(open.effects).toEqual<RunLaunchEffect[]>([{ kind: "runAll" }]);
     });
   });
 
   describe("requestRunReady", () => {
+    it("does not submit a different group's ready steps from an open preflight", () => {
+      const opened = step(
+        INITIAL_RUN_LAUNCH_STATE,
+        requestRun({ targetNodeIds: ["read", "filter"], hasBlockers: true }),
+      );
+      const changed = step(opened.state, {
+        kind: "requestRunReady",
+        targetNodeIds: ["other"],
+        readyNodeIds: ["other"],
+      });
+      expect(changed.state.kind).toBe("idle");
+      expect(changed.effects).toEqual([]);
+    });
+
     it("runs the ready steps and closes the dialog", () => {
       const readyNodeIds = ["step-a", "step-b"];
       const result = step(
@@ -395,7 +424,7 @@ describe("runLaunchReducer", () => {
       runLaunchReducer,
       INITIAL_RUN_LAUNCH_STATE,
       [
-        requestRunAll({ hasBlockers: true, compact: true }),
+        requestRun({ hasBlockers: true, compact: true }),
         { kind: "requestAddKey", target, compact: false },
         { kind: "dismiss" },
       ],

@@ -322,7 +322,7 @@ describe("Graphs panel", () => {
 
   it("discloses a group's list independently of its canvas capsule and preserves keyboard travel", () => {
     const graphs = mount({ collapsedIds: new Set(["maps"]) });
-    const first = get('[aria-label="Focus Maps"]');
+    const first = get('[aria-label^="Focus Maps"]');
     first.focus();
     React.act(() => {
       first.dispatchEvent(
@@ -363,6 +363,29 @@ describe("Graphs panel", () => {
       "loose",
     );
     expect(document.querySelector('[aria-label="Run graph"]')).toBeNull();
+  });
+
+  it("keeps the active navigator row in view when focus or its filtered position changes", () => {
+    mount();
+    chooseLayout("Graph navigator");
+    const focus = get('[aria-label="Focus Unnamed graph 1"]');
+    const reveal = vi.fn();
+    focus.closest<HTMLElement>("[data-graph-group]")!.scrollIntoView = reveal;
+    click(focus);
+    expect(reveal).toHaveBeenCalledWith({
+      block: "nearest",
+      inline: "nearest",
+    });
+    const search = get<HTMLInputElement>(
+      '[aria-label="Search graphs and steps"]',
+    );
+    reveal.mockClear();
+    typeInto(search, "crop");
+    expect(reveal).toHaveBeenCalledOnce();
+    // Typing more into the same filter should leave manual scrolling alone.
+    reveal.mockClear();
+    typeInto(search, "cro");
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it("previews only internal connections, opens matches and remembers only the layout", () => {
@@ -417,12 +440,12 @@ describe("Graphs panel", () => {
         }),
       });
       chooseLayout(name);
-      const toggle = get('[aria-label="Needs attention"]');
+      const toggle = get('[aria-label^="Needs attention "]');
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(document.querySelectorAll("[data-attention-row]")).toHaveLength(0);
       click(toggle);
-      expect(get('[aria-label="Focus Maps"]')).toBeTruthy();
-      click(get('[aria-label="Show Read document on canvas"]'));
+      expect(get('[aria-label^="Focus Maps"]')).toBeTruthy();
+      click(get('[aria-label$="Show Read document on canvas"]'));
       expect(onShowStep).toHaveBeenCalledWith("read");
       click(button("Retry failed pages"));
       expect(onAttention).toHaveBeenCalledWith(model.attention[0]);
@@ -447,7 +470,7 @@ describe("Graphs panel", () => {
   it("retains the active status filter across layout switches and lets users clear it", () => {
     mount({}, true, true, { model: failedModel() });
     function filter(label: string) {
-      click(get('[aria-label="Filter steps"]'));
+      click(get('[aria-label^="Filter steps"]'));
       const item = Array.from(
         document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
       ).find((item) => item.textContent?.startsWith(label));
@@ -455,7 +478,7 @@ describe("Graphs panel", () => {
       click(item);
     }
     filter("Needs attention");
-    expect(get('[aria-label="Filter steps"]').textContent).toBe(
+    expect(get('[aria-label^="Filter steps"]').textContent).toBe(
       "Needs attention",
     );
     chooseLayout("Visual outline");
@@ -474,10 +497,10 @@ describe("Graphs panel", () => {
     });
     chooseLayout("Graph navigator");
     expect(document.querySelector('[aria-label="Run graph"]')).toBeNull();
-    click(get('[aria-label="Needs attention"]'));
+    click(get('[aria-label^="Needs attention "]'));
     expect(document.body.textContent).not.toContain("Retry failed pages");
     expect(document.body.textContent).not.toContain("Remove from the list");
-    click(get('[aria-label="Show Read document on canvas"]'));
+    click(get('[aria-label$="Show Read document on canvas"]'));
     expect(onShowStep).toHaveBeenCalledWith("read");
     click(button("Review failed pages"));
     expect(onReviewOutput).toHaveBeenCalledWith("read", null, { failed: true });
@@ -485,10 +508,10 @@ describe("Graphs panel", () => {
 
   it("keeps outputs and keyboard travel across groups, filters by title and selects loose steps", () => {
     const graphs = mount();
-    expect(get('[aria-label="Focus Maps"]').getAttribute("aria-current")).toBe(
+    expect(get('[aria-label^="Focus Maps"]').getAttribute("aria-current")).toBe(
       "true",
     );
-    click(get('[aria-label="Focus Maps"]'));
+    click(get('[aria-label^="Focus Maps"]'));
     expect(graphs.onFocus).toHaveBeenCalledWith(graphs.groups[0]);
     expect(get('[data-graph-group="maps"]').textContent).toContain(
       "Transcription",

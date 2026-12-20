@@ -31,7 +31,7 @@ import {
   withLiveLookupPins,
   withPaneConsent,
 } from "./DecisionQueueBridge";
-import { StagePaneProvider, type StagePaneData } from "./StagePaneHost";
+import { StagePaneProvider, type StagePaneData } from "./stage-pane-context";
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import type { StageView } from "./stage-types";

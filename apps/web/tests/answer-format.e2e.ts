@@ -131,7 +131,7 @@ test("pull a new Answer format out of the step that needs one", async ({
   await pane.getByRole("textbox", { name: "Name for field 2" }).fill("town");
   await screen.getByRole("button", { name: "Save", exact: true }).click();
   await expect(screen.getByText("Unsaved changes")).toHaveCount(0);
-  await screen.getByRole("radio", { name: "Canvas", exact: true }).click();
+  await browser.locator("[data-view-canvas]").click();
   const card = browser
     .locator('[data-cell-card="true"]')
     .filter({ hasText: "town" });
@@ -231,6 +231,6 @@ test("loads and runs a saved graph containing Schema Builder", async ({
     screen.getByRole("button", { name: "Up to date" }),
   ).toBeVisible();
   await expect(
-    builder.getByRole("button", { name: "Answer format 1" }),
+    builder.getByRole("button", { name: "Preview Answer format" }),
   ).toBeVisible();
 });

@@ -62,7 +62,10 @@ test("sign in, create a Graph, and run after a live edit", async ({
   const run = node.getByRole("button", { name: "Run Text input", exact: true });
   await expect(run).toBeEnabled();
   const input = node.getByRole("textbox");
-  await input.fill("Hello from the live room");
+  // The dev Workspace can cache the same text across separate Projects.
+  // This edit must produce a new result on each visit to the local stack.
+  const liveText = `Hello from the live room · ${await node.getAttribute("data-card-id")}`;
+  await input.fill(liveText);
   await input.press("ControlOrMeta+A");
   const selectedText = await browser.evaluate(() => {
     const field = document.activeElement;
@@ -76,7 +79,7 @@ test("sign in, create a Graph, and run after a live edit", async ({
       field.selectionEnd ?? 0,
     );
   });
-  expect(selectedText).toBe("Hello from the live room");
+  expect(selectedText).toBe(liveText);
   await input.press("Tab");
   await expect(syncStatus).toHaveText(/Saved/);
   // The project bar's Run names its count in full; the anchored pattern never

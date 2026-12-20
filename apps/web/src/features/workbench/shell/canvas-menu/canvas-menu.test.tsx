@@ -627,6 +627,7 @@ describe("CanvasContextMenu", () => {
       "Group into a list",
       "Tidy up",
       "Duplicate",
+      "Comment",
       "Show on canvas",
       "Delete",
     ]);

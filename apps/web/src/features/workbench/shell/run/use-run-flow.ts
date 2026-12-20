@@ -14,11 +14,15 @@ import {
   type WorkflowNode,
 } from "../../authoring/types";
 import type { RoomInstanceState } from "../../collaboration";
+import { selectedNodeAndAncestorIds } from "../../execution/execution-plan";
 import type { NodeSecretStatusesByNode } from "../../execution/useNodeSecrets";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
+import type { CanvasGraphGroup } from "../panels/steps/canvas-graphs";
 
 import type { LargeRun } from "./LargeRunDialog";
+import type { CanvasRunTarget } from "./run-launch-types";
 import {
+  outOfDateSteps,
   runButtonModel,
   runProgress,
   workingItems,
@@ -36,7 +40,14 @@ import {
 /** A mapped step bound to an engine reads this many items or more: confirm first. */
 export const LARGE_RUN_ITEMS = 50;
 
+type GraphMembers = Pick<CanvasGraphGroup, "title" | "nodeIds">;
+
 export interface RunFlowInput {
+  readonly activeGraph?: GraphMembers | null;
+  readonly canvas?: {
+    readonly definitionKey: string | null;
+    readonly groups: readonly CanvasGraphGroup[];
+  };
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly origins: readonly SavedGraphOrigin[];
@@ -58,17 +69,29 @@ export interface RunFlowInput {
   ) => { readonly done: number; readonly total: number } | null;
 }
 
-export interface RunFlow {
+export interface RunPlan {
   readonly model: RunButtonModel;
+  readonly preflight: RunPreflight;
+  readonly largeRun: LargeRun | null;
+}
+
+interface GraphRunPlan extends RunPlan {
+  readonly targetNodeIds: readonly string[];
+}
+
+export interface RunFlow extends RunPlan {
+  /** null means the server's default scope. An empty graph must never send it. */
+  readonly targetNodeIds: readonly string[] | null;
   /** The open Graph's steps, in canvas order. */
   readonly steps: readonly RunStepFacts[];
-  readonly preflight: RunPreflight;
+  /** The explicit whole-canvas action and unfiltered steps panel diagnostics. */
+  readonly allRun: RunPlan;
+  /** Resolve the exact graph clicked, even if another graph is active. */
+  readonly planForGraph: (target: CanvasRunTarget) => GraphRunPlan | null;
   readonly keys: Readonly<Record<string, EngineKeyState>>;
   readonly states: Readonly<Record<string, RunInstanceFacts>>;
   /** The step working now in your Run, for the run strip. */
   readonly workingStep: string | null;
-  /** A big batch among the out-of-date steps, if any. */
-  readonly largeRun: LargeRun | null;
   /** The engines wired into a step. */
   readonly enginesOf: (nodeId: string) => { id: string; title: string }[];
 }
@@ -79,6 +102,8 @@ export interface RunFlow {
  */
 export function useRunFlow(input: RunFlowInput): RunFlow {
   const {
+    activeGraph,
+    canvas,
     nodes,
     edges,
     origins,
@@ -121,55 +146,129 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     () => engineKeyStates(nodes, savedNodes, nodeSecretStatuses),
     [nodeSecretStatuses, nodes, savedNodes],
   );
-  const candidates = React.useMemo(
-    () =>
-      steps
-        .filter(
-          (step) =>
-            !step.isEngine &&
-            (states[step.id]?.state === "stale" ||
-              states[step.id]?.state === "failed"),
-        )
-        .map((step) => step.id),
+  const allCandidates = React.useMemo(
+    () => outOfDateSteps(steps, states),
     [states, steps],
   );
-  const preflight = React.useMemo(
-    () => runPreflight({ nodes, edges, origins, candidates, keys }),
-    [candidates, edges, keys, nodes, origins],
+  const allPreflight = React.useMemo(
+    () =>
+      runPreflight({ nodes, edges, origins, candidates: allCandidates, keys }),
+    [allCandidates, edges, keys, nodes, origins],
+  );
+  const checkGraph = React.useCallback(
+    (group: GraphMembers) => {
+      const members = new Set(group.nodeIds);
+      const targets = new Set(
+        steps
+          .filter((step) => !step.isEngine && members.has(step.id))
+          .map((step) => step.id),
+      );
+      const graph = { title: group.title, targets };
+      // The server also computes stale dependencies across a zone boundary.
+      // Check them for blockers and cost, but only submit the graph's own steps.
+      const ancestors = selectedNodeAndAncestorIds(nodes, edges, graph.targets);
+      const targetNodeIds = [...graph.targets];
+      const candidates = [
+        ...targetNodeIds,
+        ...allCandidates.filter(
+          (id) => !graph.targets.has(id) && ancestors.has(id),
+        ),
+      ];
+      const { blocked, ready } = runPreflight({
+        nodes,
+        edges,
+        origins,
+        candidates,
+        keys,
+      });
+      const readyTargets = ready.filter((id) => graph.targets.has(id));
+      // A partial run only needs to confirm batches upstream of ready targets.
+      const readyDependencies = blocked.length
+        ? selectedNodeAndAncestorIds(nodes, edges, new Set(readyTargets))
+        : null;
+      return {
+        graph,
+        preflight: { blocked, ready: readyTargets },
+        costCandidates: readyDependencies
+          ? candidates.filter((id) => readyDependencies.has(id))
+          : candidates,
+        targetNodeIds,
+      };
+    },
+    [allCandidates, edges, keys, nodes, origins, steps],
+  );
+  const activeCheck = React.useMemo(
+    () => (activeGraph ? checkGraph(activeGraph) : null),
+    [activeGraph, checkGraph],
   );
 
+  // Both scopes and the steps panel share these lookups during streamed runs.
   const nodeById = React.useMemo(
     () => new Map(nodes.map((node) => [node.id, node])),
     [nodes],
   );
+  const engines = React.useMemo(() => {
+    const byStep = new Map<string, { id: string; title: string }[]>();
+    for (const edge of edges) {
+      if (edge.data?.enabled === false) continue;
+      const source = nodeById.get(edge.source);
+      if (!source || !isServiceProviderNode(source.data.spec)) continue;
+      const list = byStep.get(edge.target) ?? [];
+      list.push({ id: source.id, title: source.data.spec.title });
+      byStep.set(edge.target, list);
+    }
+    return byStep;
+  }, [edges, nodeById]);
   const enginesOf = React.useCallback(
-    (nodeId: string) =>
-      edges.flatMap((edge) => {
-        const source = nodeById.get(edge.source);
-        return edge.target === nodeId &&
-          edge.data?.enabled !== false &&
-          source &&
-          isServiceProviderNode(source.data.spec)
-          ? [{ id: source.id, title: source.data.spec.title }]
-          : [];
-      }),
-    [edges, nodeById],
+    (nodeId: string) => engines.get(nodeId) ?? [],
+    [engines],
   );
 
-  const largeRun = ((): LargeRun | null => {
-    for (const id of candidates) {
-      const [engine] = enginesOf(id);
-      if (!engine) continue;
-      for (const edge of edges) {
-        if (edge.target !== id || edge.data?.enabled === false) continue;
-        const surface = surfaceById[edge.source];
-        const count =
-          surface?.kind === "artifact" ? (surface.itemCount ?? 1) : 0;
-        if (count >= LARGE_RUN_ITEMS) return { count, engine: engine.title };
+  const batches = React.useMemo(() => {
+    const byStep = new Map<string, LargeRun>();
+    const record = (id: string, count: number) => {
+      const engine = engines.get(id)?.[0];
+      if (engine && count >= LARGE_RUN_ITEMS) {
+        byStep.set(id, { count, engine: engine.title });
+      }
+    };
+    // Library drops are origins, not operator edges. A direct list binds a
+    // single value while a mapped list schedules one call per item.
+    for (const origin of origins) {
+      if (origin.collection_mode === "map" && "item_refs" in origin.value) {
+        record(origin.to_node, origin.value.item_refs.length);
       }
     }
+    for (const edge of edges) {
+      if (
+        edge.data?.enabled === false ||
+        edge.data?.collectionMode === "direct" ||
+        byStep.has(edge.target) ||
+        !engines.has(edge.target)
+      )
+        continue;
+      const run = nodeById.get(edge.source)?.data.run;
+      const output =
+        run?.status === "succeeded"
+          ? run.outputs.find((candidate) => candidate.port === edge.sourcePort)
+          : undefined;
+      if (output && "item_refs" in output.value) {
+        record(edge.target, output.value.item_refs.length);
+        continue;
+      }
+      const surface = surfaceById[edge.source];
+      if (surface?.kind === "artifact")
+        record(edge.target, surface.itemCount ?? 1);
+    }
+    return byStep;
+  }, [edges, engines, nodeById, origins, surfaceById]);
+  const largeRunFor = (ids: readonly string[]): LargeRun | null => {
+    for (const id of ids) {
+      const batch = batches.get(id);
+      if (batch) return batch;
+    }
     return null;
-  })();
+  };
 
   const others = React.useMemo(() => {
     const theirs = activeRuns.filter((run) => run.run_id !== ownRunId);
@@ -191,17 +290,47 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
         itemsOf ? workingItems(steps, states, progressSnapshot, itemsOf) : null,
       )
     : null;
-  const model = runButtonModel({
+  const shared = {
     steps,
     states,
-    preflight,
     ownRun: progress ? { progress, stopping } : null,
     others,
     canStart,
     draft,
     // A draft has no instances yet: it is about to save, not up to date.
     saving: (draft || !canRunNow) && !running,
+  };
+  const allRun: RunPlan = {
+    model: runButtonModel({ ...shared, preflight: allPreflight }),
+    preflight: allPreflight,
+    largeRun: largeRunFor(allPreflight.ready),
+  };
+  const graphPlan = ({
+    graph,
+    preflight,
+    costCandidates,
+    targetNodeIds,
+  }: ReturnType<typeof checkGraph>): GraphRunPlan => ({
+    model: runButtonModel({ ...shared, graph, preflight }),
+    preflight,
+    largeRun: largeRunFor(costCandidates),
+    targetNodeIds,
   });
+  const activePlan = activeCheck ? graphPlan(activeCheck) : null;
+  const planForGraph = (target: CanvasRunTarget): GraphRunPlan | null => {
+    if (!canvas || canvas.definitionKey !== target.definitionKey) return null;
+    const current = canvas.groups.find((group) => group.id === target.groupId);
+    if (!current || current.nodeIds.length !== target.nodeIds.length)
+      return null;
+    // A pending confirmation cannot be reused after a member was deleted,
+    // replaced, or moved between groups. Frame ids can repeat in other definitions.
+    const members = new Set(current.nodeIds);
+    if (!target.nodeIds.every((id) => nodeById.has(id) && members.has(id)))
+      return null;
+    return current === activeGraph && activePlan
+      ? activePlan
+      : graphPlan(checkGraph(current));
+  };
   const working = running
     ? steps.find(
         (step) =>
@@ -210,13 +339,14 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
       )
     : undefined;
   return {
-    model,
+    ...(activePlan ?? allRun),
+    targetNodeIds: activePlan?.targetNodeIds ?? null,
+    planForGraph,
     steps,
-    preflight,
+    allRun,
     keys,
     states,
     workingStep: working?.title ?? null,
-    largeRun,
     enginesOf,
   };
 }

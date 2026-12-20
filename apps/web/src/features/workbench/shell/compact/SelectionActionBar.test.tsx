@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cardFacts, testContext } from "../commands/command-test-context";
 import { cleanup, click, render } from "../dialogs/test-render";
 import { buttonNames, spyCommands } from "./compact-test-commands";
-import { SelectionActionBar, selectionBarLayout } from "./SelectionActionBar";
+import { SelectionActionBar } from "./SelectionActionBar";
 
 afterEach(cleanup);
 
@@ -24,7 +24,7 @@ function named(name: string): HTMLButtonElement {
 }
 
 describe("SelectionActionBar", () => {
-  it("shows a step's four primary commands, then More, as Selection actions", () => {
+  it("uses one row for a single step and describes the selection without a count", () => {
     const { commands } = spyCommands(testContext([cardFacts()]));
     render(
       <SelectionActionBar
@@ -35,12 +35,33 @@ describe("SelectionActionBar", () => {
     );
     expect(toolbar().getAttribute("aria-label")).toBe("Selection actions");
     expect(toolbar().getAttribute("data-canvas-fit-clearance")).toBe("true");
-    expect(toolbar().textContent).toContain("1 selected · Read document");
-    const names = buttonNames(toolbar());
-    expect(names[0]).toBe("Clear selection");
-    expect(names).toContain("Open large");
-    expect(names).toContain("Connect…");
-    expect(names.at(-1)).toBe("More");
+    const description = toolbar().getAttribute("aria-describedby");
+    expect(
+      description && document.getElementById(description)?.textContent,
+    ).toBe("Read document");
+    expect(toolbar().textContent).not.toContain("selected");
+    expect(buttonNames(toolbar())).toEqual([
+      "Clear selection",
+      "Add next step",
+      "Run",
+      "Open large",
+      "More",
+    ]);
+  });
+
+  it("shows a count only for multiple cards or connections", () => {
+    const { commands } = spyCommands(
+      testContext([cardFacts()], { pipeCount: 1 }),
+    );
+    render(
+      <SelectionActionBar
+        commands={commands}
+        name={null}
+        onMore={() => undefined}
+      />,
+    );
+    expect(toolbar().textContent).toContain("2 selected");
+    expect(buttonNames(toolbar())).toEqual(["Clear selection", "Run", "More"]);
   });
 
   it("clears from ✕ and sends the rest to More", () => {
@@ -54,8 +75,15 @@ describe("SelectionActionBar", () => {
 
     click(named("More"));
     const [more] = onMore.mock.calls[0] ?? [];
-    expect(more).toEqual(selectionBarLayout(commands).more);
-    expect(more).toContain("canvas.delete");
+    expect(more).toEqual(
+      expect.arrayContaining([
+        "canvas.duplicate",
+        "canvas.comment",
+        "canvas.show",
+        "canvas.connect",
+      ]),
+    );
+    expect(more).not.toContain("canvas.addNextStep");
     expect(more.at(-1)).toBe("canvas.delete");
   });
 

@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 import type { XYPosition } from "../authoring/types";
 import type { CellCardModel } from "../cell-canvas/cell-model";
@@ -137,6 +138,8 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly projectSheetOpen: boolean;
   readonly onOpenProjectSheet: () => void;
   readonly runModel: RunButtonModel;
+  readonly allRunModel?: RunButtonModel;
+  readonly onRunAll?: () => void;
   readonly runSteps: readonly RunStepFacts[];
   readonly runStates: Readonly<Record<string, RunInstanceFacts>>;
   readonly expensiveSteps: ReadonlySet<string>;
@@ -181,6 +184,8 @@ export function WorkbenchProjectBar({
   projectSheetOpen,
   onOpenProjectSheet,
   runModel,
+  allRunModel,
+  onRunAll,
   runSteps,
   runStates,
   expensiveSteps,
@@ -191,6 +196,11 @@ export function WorkbenchProjectBar({
 }: WorkbenchProjectBarProps) {
   const chrome = useStageChromeSelector(stageChrome, selectProjectBarChrome);
   const { actions } = stageChrome;
+  const activeViewTitle = chrome.stageOpen
+    ? savedViews.find((view) => view.id === chrome.activeSavedViewId)?.title ||
+      chrome.suggestedSaveTitle ||
+      t("mode.view")
+    : null;
 
   const projectSyncStatus = syncStatus({
     draft: projectId === null,
@@ -226,6 +236,7 @@ export function WorkbenchProjectBar({
       onExport={onExport}
       projectActions={projectActions}
       graphMenu={graphMenu}
+      activeViewTitle={activeViewTitle}
       sync={projectSyncStatus}
       // On the canvas its own corner shows who is here; Review covers that.
       presenceStore={
@@ -263,6 +274,7 @@ export function WorkbenchProjectBar({
       modeSwitch={
         compact ? null : (
           <ViewBar
+            graphMenu={graphMenu}
             projectViews={projectViews}
             openGraphId={openGraphId}
             switchBlocked={graphMenu.blockedReason}
@@ -296,6 +308,8 @@ export function WorkbenchProjectBar({
       run={
         <RunButton
           model={runModel}
+          allRunModel={allRunModel}
+          onRunAll={onRunAll}
           freshness={freshness}
           compact={compact}
           commands={commands}

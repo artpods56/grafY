@@ -132,19 +132,12 @@ const s = stylex.create({
   count: {
     position: "absolute",
     top: "4px",
-    insetInlineEnd: "calc(50% - 22px)",
-    minWidth: "16px",
-    height: "16px",
-    paddingInline: "4px",
-    boxSizing: "border-box",
-    borderRadius: "999px",
-    backgroundColor: tokens.colorAccent,
-    color: tokens.colorOnAccent,
+    insetInlineStart: "calc(50% + 10px)",
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorWarning,
     fontSize: "10px",
     fontWeight: 600,
-    lineHeight: "16px",
-    textAlign: "center",
-    boxShadow: `0 0 0 2px ${tokens.colorSurface}`,
+    lineHeight: "14px",
   },
   avatar: {
     width: "28px",
@@ -188,6 +181,7 @@ function Badge({ badge }: { badge: PanelBadge | null }) {
   }
   return (
     <span aria-hidden="true" {...stylex.props(s.count)}>
+      {" "}
       {badge.count}
     </span>
   );
@@ -221,11 +215,14 @@ export function ActivityBar({
         const Icon = panel.icon;
         const active = open && view === id;
         const label = t(panel.titleKey);
+        const badge = panel.badge?.(badgeState) ?? null;
         return (
           <button
             key={id}
             type="button"
-            aria-label={label}
+            aria-label={
+              badge?.kind === "count" ? `${label} ${badge.count}` : label
+            }
             aria-pressed={active}
             aria-keyshortcuts={SHORTCUTS[id]}
             aria-controls={active ? SIDE_PANEL_ELEMENT_ID : undefined}
@@ -237,7 +234,7 @@ export function ActivityBar({
             <span aria-hidden="true" {...stylex.props(s.label)}>
               {label}
             </span>
-            <Badge badge={panel.badge?.(badgeState) ?? null} />
+            <Badge badge={badge} />
           </button>
         );
       })}

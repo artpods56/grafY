@@ -63,13 +63,19 @@ export function UseViewFrame({
       {ready ? (
         children
       ) : status === "pending" ? (
-        <div role="status" aria-busy="true" {...stylex.props(s.empty)}>
-          {t("mode.views.loading")}
-        </div>
+        <ViewLoading />
       ) : (
         <ViewUnavailable ambiguous={status === "ambiguous"} />
       )}
     </main>
+  );
+}
+
+export function ViewLoading() {
+  return (
+    <div role="status" aria-busy="true" {...stylex.props(s.empty)}>
+      {t("mode.views.loading")}
+    </div>
   );
 }
 

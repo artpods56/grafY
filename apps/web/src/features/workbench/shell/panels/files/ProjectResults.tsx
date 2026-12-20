@@ -114,7 +114,7 @@ export function ProjectResults({
           step={{
             relation: "result",
             title: origin,
-            label: t("files.result.source", { step: producer.step }),
+            label: t("files.result.source", { step: origin }),
             chip: producer,
             onClick: () =>
               onShowUse({ graphId, cardId: null, nodeId: producer.nodeId }),

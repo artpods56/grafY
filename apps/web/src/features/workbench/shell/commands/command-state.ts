@@ -96,6 +96,7 @@ export interface CommandContext {
   readonly run: {
     readonly canStart: boolean;
     readonly outOfDate: boolean;
+    readonly graphLabel?: string;
     /** Your own Run is active: Stop. */
     readonly ownRunActive: boolean;
     /** Why Run can't start now, from the catalog. */
@@ -303,6 +304,7 @@ function canvasCommandStates(
             (ctx.run.ownRunActive
               ? "canvas.reason.running"
               : "run.button.upToDate"),
+          ctx.run.graphLabel,
         )
       : HIDDEN,
     "run.stop": ctx.run.ownRunActive ? SHOWN : HIDDEN,
@@ -366,6 +368,7 @@ function canvasCommandStates(
     "files.rename": ctx.canEditProject ? SHOWN : HIDDEN,
     "files.move": ctx.canEditProject ? SHOWN : HIDDEN,
     "files.delete": ctx.canEditProject ? SHOWN : HIDDEN,
+    "canvas.comment": held && sel.kind !== "note" ? shown(!edit, edit) : HIDDEN,
     "canvas.duplicate": held && sel.canDuplicate ? shown(!edit, edit) : HIDDEN,
     "canvas.editConnection":
       sel.kind === "pipe"
@@ -440,6 +443,7 @@ const LAYOUTS: Record<
       "step.pasteSettings",
       "step.refresh",
       "canvas.duplicate",
+      "canvas.comment",
       "canvas.delete",
     ],
   },
@@ -450,7 +454,7 @@ const LAYOUTS: Record<
       "canvas.openLarge",
       "canvas.delete",
     ],
-    more: ["canvas.duplicate"],
+    more: ["canvas.duplicate", "canvas.comment"],
   },
   file: {
     primary: ["files.useInStep", "canvas.addNextStep", "canvas.openLarge"],
@@ -458,6 +462,7 @@ const LAYOUTS: Record<
       "output.download",
       "output.saveToLibrary",
       "canvas.duplicate",
+      "canvas.comment",
       "canvas.delete",
     ],
   },
@@ -468,11 +473,21 @@ const LAYOUTS: Record<
       "canvas.openLarge",
       "canvas.ungroup",
     ],
-    more: ["output.download", "canvas.duplicate", "canvas.delete"],
+    more: [
+      "output.download",
+      "canvas.duplicate",
+      "canvas.comment",
+      "canvas.delete",
+    ],
   },
   output: {
     primary: ["canvas.review", "canvas.openLarge", "output.download"],
-    more: ["output.saveToLibrary", "output.edit", "canvas.delete"],
+    more: [
+      "output.saveToLibrary",
+      "output.edit",
+      "canvas.comment",
+      "canvas.delete",
+    ],
   },
   note: { primary: ["canvas.duplicate", "canvas.delete"], more: [] },
   pipe: {
@@ -481,7 +496,12 @@ const LAYOUTS: Record<
   },
   many: {
     primary: ["run.selected", "canvas.group", "canvas.tidyUp", "canvas.delete"],
-    more: ["canvas.duplicate", "step.copySettings", "canvas.show"],
+    more: [
+      "canvas.duplicate",
+      "canvas.comment",
+      "step.copySettings",
+      "canvas.show",
+    ],
   },
 };
 

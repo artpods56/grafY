@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -65,8 +66,10 @@ const s = stylex.create({
     paddingInline: tokens.space3,
     paddingBlock: tokens.space2,
   },
+  headerTools: { flex: 1, minWidth: 0, paddingBlock: 0, paddingInline: 0 },
   search: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: tokens.colorSurfaceSunken,
   },
   name: {
@@ -117,7 +120,73 @@ export function GraphTools({
       count: model.counts.outOfDate,
     },
   ] as const;
-  const current = options.find((option) => option.value === filter);
+  const current =
+    options.find((option) => option.value === filter) ?? options[0];
+  // On a landscape phone the half sheet can only fit two rows below
+  // its header. Keep them available to the graph index.
+  const inHeader = useMediaQuery("(min-width: 560px) and (max-height: 500px)");
+  const tools = (
+    <div {...stylex.props(s.tools, inHeader && s.headerTools)}>
+      <TextInput
+        type="search"
+        aria-label={t("steps.graph.search")}
+        placeholder={t("steps.graph.search")}
+        xstyle={[s.search, phoneTouch.on]}
+        value={query}
+        onChange={(event) => onQuery(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Escape") onQuery("");
+        }}
+      />
+      {model.attention.length || model.counts.outOfDate || filter !== "all" ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              filter === "all" ? (
+                <IconButton
+                  size="sm"
+                  label={t("steps.graph.filter")}
+                  xstyle={phoneTouch.square}
+                />
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`${t("steps.graph.filter")} · ${current.label}`}
+                  xstyle={phoneTouch.on}
+                />
+              )
+            }
+          >
+            <ListFilter size={15} aria-hidden="true" />
+            {filter === "all" ? null : current.label}
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuRadioGroup
+              value={filter}
+              onValueChange={(next: unknown) => {
+                const option = options.find((item) => item.value === next);
+                if (option) onFilter(option.value);
+              }}
+            >
+              {options.map((option) => (
+                <MenuRadioItem
+                  key={option.value}
+                  value={option.value}
+                  hint={String(option.count)}
+                  disabled={!option.count && option.value !== "all"}
+                  closeOnClick
+                >
+                  {option.label}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuContent>
+        </Menu>
+      ) : null}
+    </div>
+  );
   return (
     <>
       <PanelHeader>
@@ -125,6 +194,7 @@ export function GraphTools({
           aria-label={t("steps.graph.layout")}
           size="sm"
           xstyle={s.layouts}
+          segmentXstyle={phoneTouch.on}
           value={layout}
           options={[
             {
@@ -158,69 +228,9 @@ export function GraphTools({
             }
           }}
         />
+        {inHeader && tools}
       </PanelHeader>
-      <div {...stylex.props(s.tools)}>
-        <TextInput
-          type="search"
-          aria-label={t("steps.graph.search")}
-          placeholder={t("steps.graph.search")}
-          xstyle={[s.search, phoneTouch.on]}
-          value={query}
-          onChange={(event) => onQuery(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.key === "Escape") onQuery("");
-          }}
-        />
-        {model.attention.length ||
-        model.counts.outOfDate ||
-        filter !== "all" ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                filter === "all" ? (
-                  <IconButton
-                    size="sm"
-                    label={t("steps.graph.filter")}
-                    xstyle={phoneTouch.square}
-                  />
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    aria-label={t("steps.graph.filter")}
-                    xstyle={phoneTouch.on}
-                  />
-                )
-              }
-            >
-              <ListFilter size={15} aria-hidden="true" />
-              {filter === "all" ? null : current?.label}
-            </MenuTrigger>
-            <MenuContent align="end">
-              <MenuRadioGroup
-                value={filter}
-                onValueChange={(next: unknown) => {
-                  const option = options.find((item) => item.value === next);
-                  if (option) onFilter(option.value);
-                }}
-              >
-                {options.map((option) => (
-                  <MenuRadioItem
-                    key={option.value}
-                    value={option.value}
-                    hint={String(option.count)}
-                    disabled={!option.count && option.value !== "all"}
-                    closeOnClick
-                  >
-                    {option.label}
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
-            </MenuContent>
-          </Menu>
-        ) : null}
-      </div>
+      {!inHeader && tools}
       {onNameSelection ? (
         <Button
           variant="ghost"

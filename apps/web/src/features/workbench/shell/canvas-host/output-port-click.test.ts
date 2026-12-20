@@ -15,7 +15,6 @@ import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { cellToWorldOrigin } from "../../cell-canvas/cell-model";
 import {
-  OUTPUT_CARD_FOOTPRINT_CELLS,
   OUTPUT_CARD_GAP_CELLS,
   planOutputPlacement,
   usePlaceOutputPort,
@@ -109,30 +108,64 @@ describe("planOutputPlacement", () => {
     });
   });
 
-  it("moves the placed card off a card already beside the step", () => {
-    const blocker = {
-      id: "blocker",
-      col: STEP.col + STEP.widthCells + OUTPUT_CARD_GAP_CELLS,
-      row: STEP.row,
-      widthCells: 10,
-      heightCells: 10,
+  it.each([
+    ["text", 10, 6, 0, 0],
+    ["table", 24, 14, 11, 0],
+    ["eval-summary", 24, 14, 0, 7],
+    ["map", 18, 14, 11, 6],
+    ["image", 10, 14, 0, 10],
+  ] as const)(
+    "leaves room for a %s output to render",
+    (previewKind, width, height, dx, dy) => {
+      const blocker = {
+        id: "blocker",
+        col: STEP.col + STEP.widthCells + OUTPUT_CARD_GAP_CELLS + dx,
+        row: STEP.row + dy,
+        widthCells: 10,
+        heightCells: 10,
+      };
+      const plan = planOutputPlacement({
+        stepId: STEP.id,
+        port: "output",
+        previewKind,
+        viewers: viewers([], []),
+        cards: [STEP, blocker],
+      });
+      expect(plan?.kind).toBe("place");
+      if (plan?.kind !== "place") return;
+      const col = plan.origin.x / 25;
+      const row = plan.origin.y / 25;
+      const overlaps =
+        col <= blocker.col + blocker.widthCells &&
+        blocker.col <= col + width &&
+        row <= blocker.row + blocker.heightCells &&
+        blocker.row <= row + height;
+      expect(overlaps).toBe(false);
+    },
+  );
+
+  it("uses free space beyond the graph if the local search is exhausted", () => {
+    const crowded = {
+      id: "group",
+      col: -70,
+      row: -80,
+      widthCells: 180,
+      heightCells: 165,
     };
     const plan = planOutputPlacement({
       stepId: STEP.id,
-      port: "text",
+      port: "output",
+      previewKind: "table",
       viewers: viewers([], []),
-      cards: [STEP, blocker],
+      cards: [STEP, crowded],
     });
-    expect(plan?.kind).toBe("place");
-    if (plan?.kind !== "place") return;
-    const col = plan.origin.x / 25;
-    const row = plan.origin.y / 25;
-    const overlaps =
-      col < blocker.col + blocker.widthCells &&
-      blocker.col < col + OUTPUT_CARD_FOOTPRINT_CELLS.widthCells &&
-      row < blocker.row + blocker.heightCells &&
-      blocker.row < row + OUTPUT_CARD_FOOTPRINT_CELLS.heightCells;
-    expect(overlaps).toBe(false);
+    expect(plan).toEqual({
+      kind: "place",
+      origin: cellToWorldOrigin(
+        crowded.col + crowded.widthCells + OUTPUT_CARD_GAP_CELLS,
+        STEP.row,
+      ),
+    });
   });
 
   it("does nothing for a step that is not on the canvas", () => {

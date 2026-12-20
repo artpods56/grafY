@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
+  ChevronDown,
   Copy,
   CornerDownRight,
   CornerUpLeft,
@@ -13,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { IconButton } from "@/components/ui/button";
 import {
   Menu,
   MenuContent,
@@ -34,19 +36,40 @@ import { projectBarStyles as s } from "./project-bar.styles";
 import type { GraphMenuModel } from "./use-graph-menu";
 
 /** The active graph on the canvas and the Project's callable definitions. */
-export function GraphMenu({ menu }: { menu: GraphMenuModel }) {
+export function GraphMenu({
+  menu,
+  inline = false,
+}: {
+  menu: GraphMenuModel;
+  inline?: boolean;
+}) {
   const { dialog } = menu;
-  const name = menu.breadcrumb ?? menu.openGraph?.name ?? t("graph.canvas");
+  const name = menu.breadcrumb ?? t("graph.canvas");
   return (
     <>
       <Menu open={menu.open} onOpenChange={menu.setOpen}>
-        <MenuTrigger
-          aria-label={menu.triggerLabel}
-          {...stylex.props(s.trigger, s.touch)}
-        >
-          <CrumbChevron open={menu.open} />
-          <span {...stylex.props(s.truncate)}>{name}</span>
-        </MenuTrigger>
+        {inline ? (
+          <MenuTrigger
+            render={
+              <IconButton
+                label={menu.triggerLabel}
+                title={t("graph.list")}
+                size="xs"
+                xstyle={s.touch}
+              />
+            }
+          >
+            <ChevronDown size={13} aria-hidden="true" />
+          </MenuTrigger>
+        ) : (
+          <MenuTrigger
+            aria-label={menu.triggerLabel}
+            {...stylex.props(s.trigger, s.touch)}
+          >
+            <CrumbChevron open={menu.open} />
+            <span {...stylex.props(s.truncate)}>{name}</span>
+          </MenuTrigger>
+        )}
         <MenuContent aria-label={t("graph.list")}>
           {menu.showGraphs ? (
             <MenuItem icon={<Layers size={13} />} onClick={menu.showGraphs}>

@@ -154,6 +154,7 @@ export function StepStatus({ step }: { step: FileChip }) {
         step.state === "working" && s.working,
       )}
     >
+      {" "}
       {step.label}
     </span>
   );
@@ -199,13 +200,18 @@ export function ProjectDataRow({
           variant="plain"
           size="text"
           title={name}
-          aria-label={revealLabel ?? name}
+          aria-label={
+            detail
+              ? `${revealLabel ?? name} · ${detail}`
+              : (revealLabel ?? name)
+          }
           onClick={onShow}
           xstyle={[s.main, phoneTouch.on]}
         >
           <span {...stylex.props(s.name)}>{name}</span>
           {detail ? (
             <span title={detail} {...stylex.props(s.detail)}>
+              {" "}
               {detail}
             </span>
           ) : null}
@@ -216,8 +222,10 @@ export function ProjectDataRow({
               variant="plain"
               size="text"
               title={step.title}
-              aria-label={step.label}
-              aria-description={step.chip.label}
+              aria-label={
+                withNote ? `${step.label} · ${step.chip.label}` : step.label
+              }
+              aria-description={withNote ? undefined : step.chip.label}
               onClick={step.onClick}
               xstyle={[s.step, withNote && s.withNote, phoneTouch.on]}
             >

@@ -144,6 +144,8 @@ export interface RunsPanelContext {
   readonly graphNames: Readonly<Record<string, string>>;
   /** `start_run`: Run, Run again. */
   readonly canStart: boolean;
+  /** Availability of a repeat without explicit targets, across the open definition. */
+  readonly canRepeatAll?: boolean;
   /** `cancel_run`: Stop on others' Runs too. */
   readonly canCancel: boolean;
   /** This tab's Run, which Stop withdraws through the Run flow. */

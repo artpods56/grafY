@@ -39,6 +39,11 @@ export interface RunProgress {
 
 export interface RunButtonInput {
   readonly steps: readonly RunStepFacts[];
+  /** An explicit canvas graph is runnable even when its results are fresh. */
+  readonly graph?: {
+    readonly title: string;
+    readonly targets: ReadonlySet<string>;
+  } | null;
   readonly states: Readonly<Record<string, RunInstanceFacts>>;
   readonly preflight: RunPreflight | null;
   /** Your Run, while it is active. */
@@ -65,8 +70,9 @@ export interface RunButtonModel {
   readonly label: string;
   /** The visible text on a compact bar. */
   readonly shortLabel: string;
-  /** The accessible name: always the full `run.button.label` when it runs. */
+  /** The full action, including the graph title when scoped. */
   readonly ariaLabel: string;
+  readonly graphLabel?: string;
   /** Out-of-date (stale or failed) non-engine steps. */
   readonly count: number;
   /** Their ids, in canvas order. */
@@ -74,10 +80,10 @@ export interface RunButtonModel {
   readonly tone: "primary" | "secondary" | "stop";
   readonly enabled: boolean;
   readonly reasonKey: MessageKey | null;
-  /** The blockers Run would hit: an amber dot when any. */
+  /** The blockers an attempt to run this scope would hit. */
   readonly blocked: readonly PreflightBlock[];
   readonly progress: RunProgress | null;
-  /** "Anna is running 3 steps", for the chip. */
+  /** "Anna is running 3 steps", linked to the Runs panel. */
   readonly othersLabel: string | null;
   /**
    * Steps whose last failure is `items_failed`, in canvas order: what Retry
@@ -117,7 +123,13 @@ export function outOfDateSteps(
 }
 
 export function runButtonModel(input: RunButtonInput): RunButtonModel {
-  const outOfDate = outOfDateSteps(input.steps, input.states);
+  const { graph } = input;
+  const outOfDate = outOfDateSteps(
+    graph
+      ? input.steps.filter((step) => graph.targets.has(step.id))
+      : input.steps,
+    input.states,
+  );
   const count = outOfDate.length;
   const othersLabel =
     input.others && input.others.count > 0
@@ -134,6 +146,9 @@ export function runButtonModel(input: RunButtonInput): RunButtonModel {
     othersLabel,
     reasonKey: null,
     retryFailed: itemsFailedSteps(input.steps, input.states),
+    ...(graph
+      ? { graphLabel: t("run.button.graph", { name: graph.title }) }
+      : {}),
   };
 
   if (!input.canStart) {
@@ -179,6 +194,23 @@ export function runButtonModel(input: RunButtonInput): RunButtonModel {
     };
   }
 
+  if (graph && base.graphLabel) {
+    const reasonKey = !graph.targets.size
+      ? "run.disabled.noGraphSteps"
+      : input.saving || input.draft
+        ? "run.disabled.saving"
+        : null;
+    return {
+      ...base,
+      kind: reasonKey ? "disabled" : "run",
+      label: base.graphLabel,
+      shortLabel: t("run.button.plain"),
+      ariaLabel: base.graphLabel,
+      tone: reasonKey ? "secondary" : "primary",
+      enabled: !reasonKey,
+      reasonKey,
+    };
+  }
   const runLabel = t("run.button.label", { count: Math.max(count, 1) });
   if (input.draft && input.steps.length === 0) {
     return {

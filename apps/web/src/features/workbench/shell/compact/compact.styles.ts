@@ -6,7 +6,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
  * The compact frame's bars and sheets (§3.2, §3.4): the 56px tab bar, the
- * 72px selection action bar that replaces it, and the 48px sheet rows.
+ * selection action bar that replaces it, and the 48px sheet rows.
  *
  * Every control here owns one 44px target rule covering the workbench's 720px
  * family (`phoneTouch.rail`'s query), the whole compact tier (a phone on its
@@ -142,51 +142,28 @@ export const compactStyles = stylex.create({
   count: {
     position: "absolute",
     top: "4px",
-    insetInlineEnd: "calc(50% - 22px)",
-    minWidth: "16px",
-    height: "16px",
-    paddingInline: "4px",
-    boxSizing: "border-box",
-    borderRadius: "999px",
-    backgroundColor: tokens.colorAccent,
-    color: tokens.colorOnAccent,
+    insetInlineStart: "calc(50% + 10px)",
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorWarning,
     fontSize: "10px",
     fontWeight: 600,
-    lineHeight: "16px",
-    textAlign: "center",
+    lineHeight: "14px",
   },
-  /* The selection action bar: a 24px label row over 48px of commands. */
   selectionBar: {
     zIndex: layers.overlayPanel,
     display: "flex",
-    flexDirection: "column",
-    boxShadow: tokens.shadowNodeRaised,
-  },
-  selectionLabelRow: {
-    height: "28px",
-    display: "flex",
+    justifyContent: "space-evenly",
     alignItems: "center",
-    gap: tokens.space1,
-    paddingInline: tokens.space1,
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeSm,
+    minHeight: "var(--grafy-bottom-bar-height, 56px)",
   },
   selectionLabel: {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
+    fontSize: tokens.fontSizeXs,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorMuted,
     whiteSpace: "nowrap",
-    textAlign: "center",
   },
-  selectionName: {
-    color: tokens.colorTextEmphasis,
-    fontWeight: 600,
-  },
-  selectionCommands: {
-    height: "48px",
-    display: "flex",
-    alignItems: "stretch",
+  selectionIcon: {
+    display: { default: "block", "@media (max-width: 360px)": "none" },
   },
   /* Sheet rows (§4 F21): icon 20 + label 14 in 48px rows. */
   rows: {

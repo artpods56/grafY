@@ -57,6 +57,7 @@ const s = stylex.create({
     minHeight: 0,
     display: "flex",
     flexDirection: "column",
+    overflowY: "auto",
   },
   list: {
     flex: 1,
@@ -65,6 +66,8 @@ const s = stylex.create({
     flexDirection: "column",
   },
   standalone: { overflowY: "auto" },
+  outline: { minHeight: "48px" },
+  navigator: { containerType: "size", minHeight: "97px" },
   railList: {
     display: "grid",
     alignContent: "start",
@@ -317,7 +320,14 @@ export function StepsPanel(panel: PanelContext) {
           ref={listRef}
           role="group"
           aria-label={graphs ? t("steps.graph.list") : t("steps.list")}
-          {...stylex.props(s.list, !graphs && s.standalone)}
+          {...stylex.props(
+            s.list,
+            !graphs
+              ? s.standalone
+              : layout === "navigator"
+                ? s.navigator
+                : s.outline,
+          )}
           onKeyDown={(event) => {
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             if (moveFocus(listRef.current, event.key === "ArrowDown" ? 1 : -1))

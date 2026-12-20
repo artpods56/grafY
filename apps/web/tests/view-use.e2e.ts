@@ -168,8 +168,9 @@ test("Edit and Use submit to the same queue and revoking the reviewer grant stop
     );
     const approve = browser.locator("[data-decision-approve]");
     const save = browser.locator("[data-decision-save]");
+    await browser.locator('[data-view-picker][aria-haspopup="menu"]').click();
     await screen
-      .getByRole("button", { name: "Historical gazetteer", exact: true })
+      .getByRole("menuitem", { name: "Historical gazetteer", exact: true })
       .click();
     await expect(queue).toBeVisible();
     await expect(

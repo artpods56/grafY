@@ -79,8 +79,23 @@ test("a named graph stays on the project canvas and carries only its members", a
   const id = (await canvas()).presentation.annotations[0]!.id;
   const frame = browser.locator('[data-annotation-variant="section"]');
   await expect(frame).toHaveCount(1);
+  for (const [label, layout] of [
+    ["Graph navigator", "navigator"],
+    ["Visual outline", "visual"],
+    ["Minimal outline", "minimal"],
+  ] as const) {
+    await screen.getByRole("radio", { name: label, exact: true }).click();
+    await expect(browser.locator("[data-graph-layout]")).toHaveAttribute(
+      "data-graph-layout",
+      layout,
+    );
+    await expect(
+      screen.getByRole("button", { name: /^Focus Gazetteer\b/ }),
+    ).toBeVisible();
+  }
 
-  await button("Clear selection").click();
+  await button("More").click();
+  await screen.getByRole("menuitem", { name: "Clear selection" }).click();
   const integer = await addStep(handles, "Integer");
   await expect.poll(async () => (await canvas()).nodes.length).toBe(2);
   await expect(button("Focus Gazetteer")).toBeVisible();
@@ -96,6 +111,22 @@ test("a named graph stays on the project canvas and carries only its members", a
   await action("Collapse graph");
   await expect(frame).toHaveAttribute("data-graph-collapsed", "true");
   await expect(text).toHaveCount(0);
+  const projectRun = browser
+    .locator("header")
+    .getByRole("button", { name: "Run Gazetteer", exact: true });
+  await expect(projectRun).toBeEnabled();
+  await projectRun.click();
+  await expect(frame).toContainText("1 of 1 step complete");
+  const { runs } = await getJson<{
+    runs: { targets: { node_id: string }[] }[];
+  }>(browser, `/v1/workspaces/${workspaceId}/projects/${projectId}/runs`);
+  expect(runs[0]?.targets.map((target) => target.node_id)).toEqual([
+    originalId,
+  ]);
+  await button("Graph: Gazetteer").click();
+  await screen.getByRole("menuitem", { name: "Show entire canvas" }).click();
+  await expect(button("Graph: Canvas")).toBeVisible();
+  await expect(button("Run 1 step")).toBeEnabled();
   await button("Expand Gazetteer").click();
   await expect(text).toBeVisible();
   await expect(integer).toBeVisible();

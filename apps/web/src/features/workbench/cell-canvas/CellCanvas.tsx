@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { deferWhileFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -31,7 +32,6 @@ import { pipeEmphasis } from "./pipe-emphasis";
 import { CellAnnotationCard } from "./cards/CellAnnotationCard";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
 import { CellCardBoundary } from "./cards/CellCardBoundary";
-import { CellArtifactSequenceSpread } from "./cards/CellArtifactSequenceSpread";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
 import { CellStackTuckLayer, type StackTuck } from "./cards/CellStackTuckLayer";
 import { CellSelectionLinkLayer } from "./CellSelectionLinkLayer";
@@ -168,6 +168,8 @@ declare global {
 
 export interface CellCanvasViewportHandle {
   getViewport(): { x: number; y: number; zoom: number };
+  /** The requested camera position differs from the last rendered frame. */
+  isMoving(): boolean;
   fitBounds(bounds: WorldBounds, paddingRatio?: number, maxZoom?: number): void;
   screenToWorld(clientX: number, clientY: number): WorldPoint;
   worldToScreen(world: WorldPoint): WorldPoint;
@@ -364,6 +366,14 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
 }
 
 export { DEFAULT_CELL_GLASS_LOOK, DEFAULT_CELL_ROUTING };
+
+const CellArtifactSequenceSpread = React.lazy(() =>
+  import("./cards/CellArtifactSequenceSpread").then(
+    ({ CellArtifactSequenceSpread }) => ({
+      default: CellArtifactSequenceSpread,
+    }),
+  ),
+);
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const EMPTY_PORT_IDS: ReadonlySet<string> = new Set();
@@ -1768,6 +1778,15 @@ export function CellCanvas({
     () => ({
       viewportHandle: {
         getViewport: () => ({ ...viewportRef.current }),
+        isMoving: () => {
+          const current = viewportRef.current;
+          const target = getViewport();
+          return (
+            current.x !== target.x ||
+            current.y !== target.y ||
+            current.zoom !== target.zoom
+          );
+        },
         fitBounds: (bounds, paddingRatio, maxZoom) =>
           fitRect(bounds, paddingRatio, maxZoom),
         screenToWorld,
@@ -1792,6 +1811,7 @@ export function CellCanvas({
       fitCards,
       fitGraph,
       fitRect,
+      getViewport,
       resetZoom,
       screenToWorld,
       viewAt,
@@ -2685,10 +2705,6 @@ export function CellCanvas({
           />,
         );
       case "artifact":
-        // While it is spread open, its items stand in for it.
-        if (!focused && spreadOpen && openSequence?.card.id === card.id) {
-          return null;
-        }
         // While it slides under the stack it joined, its tuck stands in.
         if (!focused && tuckingCardIds.has(card.id)) return null;
         return guard(
@@ -2853,7 +2869,11 @@ export function CellCanvas({
               tucks={stackTucks}
               onSettled={onStackTuckSettled}
             />
-            {foregroundCards.map((card) => renderCard(card))}
+            {foregroundCards.map((card) =>
+              spreadOpen && openSequence?.card.id === card.id
+                ? null
+                : renderCard(card),
+            )}
           </div>
         </div>
         <CellViewportLayer layer="over-cards" viewport={viewport}>
@@ -2921,51 +2941,60 @@ export function CellCanvas({
             />
           ) : null}
           {spreadOpen && openSequence ? (
-            <CellArtifactSequenceSpread
+            <ErrorBoundary
               key={openSequence.card.id}
-              card={openSequence.card}
-              surface={openSequence.surface}
-              layout={openSequence.layout}
-              foregroundCards={foregroundCards}
-              screenToWorld={screenToWorld}
-              material={look.material}
-              corners={look.corners}
-              stackStyle={look.stackStyle}
-              cardFill={look.cardFill}
-              well={look.well}
-              externalInsertSlot={
-                spreadInsertTarget?.spreadCardId === openSequence.card.id
-                  ? spreadInsertTarget.slot
-                  : null
-              }
-              onWindowStartChange={setSpreadWindowStart}
-              onClose={closeSequence}
-              onPreferredVisibleCountChange={setSpreadVisibleCount}
-              onMove={editable && onMoveCards ? moveSpreadSequence : undefined}
-              onInspect={
-                onArtifactInspect ??
-                (onOpenInStage ? inspectArtifact : undefined)
-              }
-              onReorder={
-                editable &&
-                openSequenceIsArtifactSequence &&
-                !openSequence.surface.producerLinked
-                  ? onReorderArtifactCardItem
-                  : undefined
-              }
-              onExtract={
-                editable && openSequenceIsArtifactSequence
-                  ? onExtractArtifactCardItem
-                  : undefined
-              }
-              onRemoveItem={
-                editable &&
-                openSequenceIsArtifactSequence &&
-                !openSequence.surface.producerLinked
-                  ? onRemoveArtifactCardItem
-                  : undefined
-              }
-            />
+              boundary="sequence spread"
+              fallback={() => renderCard(openSequence.card)}
+            >
+              <React.Suspense fallback={renderCard(openSequence.card)}>
+                <CellArtifactSequenceSpread
+                  card={openSequence.card}
+                  surface={openSequence.surface}
+                  layout={openSequence.layout}
+                  foregroundCards={foregroundCards}
+                  screenToWorld={screenToWorld}
+                  material={look.material}
+                  corners={look.corners}
+                  stackStyle={look.stackStyle}
+                  cardFill={look.cardFill}
+                  well={look.well}
+                  externalInsertSlot={
+                    spreadInsertTarget?.spreadCardId === openSequence.card.id
+                      ? spreadInsertTarget.slot
+                      : null
+                  }
+                  onWindowStartChange={setSpreadWindowStart}
+                  onClose={closeSequence}
+                  onPreferredVisibleCountChange={setSpreadVisibleCount}
+                  onMove={
+                    editable && onMoveCards ? moveSpreadSequence : undefined
+                  }
+                  onInspect={
+                    onArtifactInspect ??
+                    (onOpenInStage ? inspectArtifact : undefined)
+                  }
+                  onReorder={
+                    editable &&
+                    openSequenceIsArtifactSequence &&
+                    !openSequence.surface.producerLinked
+                      ? onReorderArtifactCardItem
+                      : undefined
+                  }
+                  onExtract={
+                    editable && openSequenceIsArtifactSequence
+                      ? onExtractArtifactCardItem
+                      : undefined
+                  }
+                  onRemoveItem={
+                    editable &&
+                    openSequenceIsArtifactSequence &&
+                    !openSequence.surface.producerLinked
+                      ? onRemoveArtifactCardItem
+                      : undefined
+                  }
+                />
+              </React.Suspense>
+            </ErrorBoundary>
           ) : null}
           <CellRemotePresenceLayer
             peers={remotePeers}

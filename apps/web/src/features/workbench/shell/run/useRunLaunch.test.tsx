@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeSpec } from "@/lib/api";
 
 import type { WorkflowNode } from "../../authoring/types";
 import { renderHook } from "../../test/renderHook";
+import { button, cleanup, click, render } from "../dialogs/test-render";
+import { LargeRunDialog } from "./LargeRunDialog";
 import type { PreflightBlock } from "./run-preflight";
 import { useRunLaunch, type UseRunLaunchInput } from "./useRunLaunch";
+
+afterEach(cleanup);
 
 const MISSING_KEY_BLOCK: PreflightBlock = {
   nodeId: "step-1",
@@ -47,6 +51,7 @@ function baseInput(
   overrides: Partial<UseRunLaunchInput> = {},
 ): UseRunLaunchInput {
   return {
+    definitionKey: "original main",
     nodes: [ENGINE_NODE],
     keys: {
       "engine-1": { kind: "missing", secretName: "OPENAI_API_KEY" },
@@ -65,6 +70,86 @@ function baseInput(
 }
 
 describe("useRunLaunch", () => {
+  it("submits only the active group's targets, even when its confirmation closes synchronously", () => {
+    const input = baseInput({
+      targetNodeIds: ["read", "publish"],
+      largeRun: { count: 80, engine: "OCR" },
+    });
+    function Harness() {
+      const launch = useRunLaunch(input);
+      return (
+        <>
+          <button onClick={launch.startRunFlow}>Run graph</button>
+          <LargeRunDialog
+            run={
+              launch.state.kind === "confirmLargeRun" ? launch.state.run : null
+            }
+            onConfirm={launch.confirmLargeRun}
+            onOpenChange={(open) => {
+              if (!open) launch.dismiss();
+            }}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+    click(button("Run graph"));
+    expect(input.runSelected).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Process 80 items with OCR?");
+    click(button("Run"));
+    expect(input.runSelected).toHaveBeenCalledExactlyOnceWith([
+      "read",
+      "publish",
+    ]);
+    expect(input.runAll).not.toHaveBeenCalled();
+  });
+
+  it("keeps a whole-canvas repeat distinct from a graph, including its own preflight and cost", async () => {
+    const input = baseInput({
+      targetNodeIds: ["local"],
+      allRun: {
+        model: { kind: "run", enabled: true },
+        preflight: { blocked: [MISSING_KEY_BLOCK], ready: ["local", "batch"] },
+        largeRun: { count: 80, engine: "OCR" },
+      },
+    });
+    const hook = await renderHook(useRunLaunch, input);
+    act(() => hook.result.current.startRunFlow());
+    expect(input.runSelected).toHaveBeenCalledExactlyOnceWith(["local"]);
+    act(() => hook.result.current.startRunAll());
+    expect(hook.result.current.state.kind).toBe("preflight");
+    expect(hook.result.current.preflight).toBe(input.allRun?.preflight);
+    act(() => hook.result.current.runReady());
+    expect(hook.result.current.state.kind).toBe("confirmLargeRun");
+    expect(input.runSelected).toHaveBeenCalledOnce();
+    act(() => hook.result.current.confirmLargeRun());
+    expect(input.runSelected).toHaveBeenLastCalledWith(["local", "batch"]);
+    expect(input.runAll).not.toHaveBeenCalled();
+  });
+
+  it("cannot confirm a different graph, all steps or a changed batch using an earlier confirmation", async () => {
+    const input = baseInput({
+      targetNodeIds: ["read"],
+      largeRun: { count: 80, engine: "OCR" },
+    });
+    const hook = await renderHook(useRunLaunch, input);
+    for (const change of [
+      { targetNodeIds: ["other"] },
+      { targetNodeIds: null },
+      { largeRun: { count: 120, engine: "OCR" } },
+      { model: { kind: "disabled", enabled: false } },
+      { preflight: { blocked: [MISSING_KEY_BLOCK], ready: [] } },
+    ]) {
+      await hook.rerender(input);
+      act(() => hook.result.current.startRunFlow());
+      await hook.rerender({ ...input, ...change });
+      act(() => hook.result.current.confirmLargeRun());
+      expect(hook.result.current.state.kind).toBe("idle");
+    }
+    expect(input.runSelected).not.toHaveBeenCalled();
+    expect(input.runAll).not.toHaveBeenCalled();
+  });
+
   it("opens preflight when blocked, transitions cleanly to addKey on fixBlocker, and closes discovery on compact", async () => {
     const closeDiscovery = vi.fn();
     const hook = await renderHook(
@@ -106,6 +191,23 @@ describe("useRunLaunch", () => {
     await hook.unmount();
   });
 
+  it("drops a pending header approval when a copied project reuses every target id", async () => {
+    const input = baseInput({
+      targetNodeIds: ["read"],
+      largeRun: { count: 80, engine: "OCR" },
+    });
+    const hook = await renderHook(useRunLaunch, input);
+    act(() => hook.result.current.startRunFlow());
+    expect(hook.result.current.state.kind).toBe("confirmLargeRun");
+    const confirm = hook.result.current.confirmLargeRun;
+    await hook.rerender({ ...input, definitionKey: "other main" });
+    expect(hook.result.current.state.kind).toBe("idle");
+    act(confirm);
+    expect(input.runSelected).not.toHaveBeenCalled();
+    expect(input.runAll).not.toHaveBeenCalled();
+    await hook.unmount();
+  });
+
   it("gates large-run confirmation and invokes runAll on confirm", async () => {
     const runAll = vi.fn();
     const hook = await renderHook(
@@ -139,6 +241,7 @@ describe("useRunLaunch", () => {
       useRunLaunch,
       baseInput({
         keys: { "engine-1": { kind: "configured" } },
+        preflight: { blocked: [MISSING_KEY_BLOCK], ready: ["step-1"] },
         runSelected,
       }),
     );
@@ -151,6 +254,8 @@ describe("useRunLaunch", () => {
       target: { engineNodeId: "engine-1", secretName: "OPENAI_API_KEY" },
     });
 
+    act(() => hook.result.current.dismiss());
+    act(() => hook.result.current.startRunFlow());
     act(() => {
       hook.result.current.runReady();
     });

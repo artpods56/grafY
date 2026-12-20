@@ -4,9 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectRoomPresenceStore } from "../../collaboration";
 import type { PresenceParticipant } from "../../collaboration";
+import { renderHook } from "../../test/renderHook";
 import { cleanup, click, render } from "../dialogs/test-render";
+import { ModeSwitch } from "./ModeSwitch";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
+import { useGraphMenu } from "./use-graph-menu";
 
 afterEach(cleanup);
 
@@ -58,7 +61,77 @@ function nameButton(name: string): HTMLButtonElement {
   return found;
 }
 
+async function graphMenu(activeName: string | null) {
+  const hook = await renderHook(useGraphMenu, {
+    graphs: [],
+    activeName,
+    openGraphId: null,
+    canEdit: true,
+    canSwitch: true,
+    selectedCall: null,
+    callTrail: [],
+    addGraph: vi.fn(),
+    renameGraph: vi.fn(),
+    duplicateGraph: vi.fn(),
+    removeGraph: vi.fn(),
+    openGraph: vi.fn(),
+    openCall: vi.fn(),
+    backFromCall: vi.fn(),
+  });
+  return hook.result.current;
+}
+
 describe("ProjectBar", () => {
+  it("renders Canvas once and keeps the graph menu accessible alongside Views", async () => {
+    const menu = await graphMenu(null);
+    mount({
+      graphMenu: menu,
+      modeSwitch: (
+        <ModeSwitch graphMenu={menu} mode="canvas" onChange={vi.fn()} />
+      ),
+    });
+    expect(
+      document.querySelector("header")?.textContent?.match(/Canvas/g),
+    ).toHaveLength(1);
+    expect(document.querySelector("[data-project-context]")).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Graph: Canvas"]'),
+    ).not.toBeNull();
+    expect(nameButton("Views")).toBeTruthy();
+  });
+
+  it("uses a single project-level slot for the active graph or view", async () => {
+    const menu = await graphMenu("Invoices");
+    mount({
+      graphMenu: menu,
+      modeSwitch: (
+        <ModeSwitch graphMenu={menu} mode="canvas" onChange={vi.fn()} />
+      ),
+    });
+    expect(
+      document.querySelector('[data-project-context="graph"]')?.textContent,
+    ).toBe("Invoices");
+    cleanup();
+    mount({
+      graphMenu: menu,
+      activeViewTitle: "Review totals",
+      modeSwitch: (
+        <ModeSwitch graphMenu={menu} mode="view" onChange={vi.fn()} />
+      ),
+    });
+    expect(
+      document.querySelector('[data-project-context="view"]')?.textContent,
+    ).toBe("Review totals");
+    expect(document.querySelector("header")?.textContent).not.toContain(
+      "Invoices",
+    );
+    cleanup();
+    mount({ graphMenu: menu, compact: true, activeViewTitle: "Review totals" });
+    expect(document.querySelector("[data-project-context]")?.textContent).toBe(
+      "Review totals",
+    );
+  });
+
   it("says a draft is not saved yet, in the Sync status", () => {
     mount();
     const status = document.querySelector('[role="status"]');

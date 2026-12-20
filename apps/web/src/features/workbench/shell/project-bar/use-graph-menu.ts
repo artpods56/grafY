@@ -108,7 +108,7 @@ export function useGraphMenu({
   const name = openGraph?.name ?? t("graph.main");
   const breadcrumb =
     activeName ??
-    (openGraph === null || openGraph === graphs[0] ? t("graph.canvas") : name);
+    (openGraph === null || openGraph === graphs[0] ? undefined : name);
 
   const backTo = callTrail.at(-1);
   const trailText =
@@ -148,7 +148,7 @@ export function useGraphMenu({
     breadcrumb,
     showGraphs,
     showAll,
-    triggerLabel: t("graph.trigger", { name: breadcrumb }),
+    triggerLabel: t("graph.trigger", { name: breadcrumb ?? t("graph.canvas") }),
     canEdit,
     canSwitch,
     blockedReason: canSwitch ? null : t("graph.switch.blocked"),

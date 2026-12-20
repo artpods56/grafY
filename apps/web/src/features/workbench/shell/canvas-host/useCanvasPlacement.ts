@@ -630,6 +630,7 @@ export function useCanvasPlacement({
       }
       setShapesMenuOpen(false);
       setLibraryOpen(false);
+      return committed ? annotation.id : null;
     },
     [
       canvasCenter,
