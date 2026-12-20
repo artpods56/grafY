@@ -32,7 +32,7 @@ from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeSpec, JsonObject
 from grafy_core.domain.errors import NotFoundError, ObjectAlreadyExistsError
 from grafy_core.domain.uploads import Upload
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import ArtifactRepositoryPort
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.ports.uploads import UploadRepositoryPort, UploadUnitOfWorkPort

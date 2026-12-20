@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_workbench.table.decisions import (
     ReviewEvidence,
     decision_needs_review,

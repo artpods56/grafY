@@ -7,8 +7,8 @@ import pytest
 from grafy_core.artifacts import NodeInput
 from grafy_core.artifacts.conversions import INTEGER_TO_TEXT
 from grafy_core.conversions import Conversion
-from grafy_core.node_context import NodeExecutionContext
-from grafy_core.node_derivation import derive_input_contract
+from grafy_core.nodes.context import NodeExecutionContext
+from grafy_core.nodes.derivation import derive_input_contract
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.edge_transform import EdgeTransform, EdgeTransformError
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork

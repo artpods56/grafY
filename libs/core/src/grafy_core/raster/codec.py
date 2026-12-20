@@ -12,7 +12,7 @@ from typing import Any
 
 from PIL import Image, ImageMath
 
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 
 
 def _scale_16bit_to_8bit(value: Any) -> Any:

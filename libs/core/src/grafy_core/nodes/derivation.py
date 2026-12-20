@@ -5,8 +5,8 @@ from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
 from pydantic import BaseModel, StrictInt, StrictStr
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.declared_values import declared_key
-from grafy_core.node_ports import (
+from grafy_core.nodes.declared_values import declared_key
+from grafy_core.nodes.ports import (
     ArtifactTypeContract,
     ArtifactTypeVariable,
     Binds,

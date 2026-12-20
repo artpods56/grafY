@@ -6,7 +6,7 @@ from typing import Annotated, Protocol, final, override
 from uuid import UUID
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import CropTextReader, ServiceCacheIdentity, TextReading
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import (

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from grafy_core.config_ports import config_input_port_map, is_config_port_name
+from grafy_core.nodes.config_ports import config_input_port_map, is_config_port_name
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey

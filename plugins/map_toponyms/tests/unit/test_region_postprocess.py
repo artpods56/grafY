@@ -3,11 +3,11 @@ from collections.abc import Sequence
 from math import cos, radians, sin
 from uuid import UUID, uuid4
 
-from grafy_core.config_ui import validate_config_ui_schema
+from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.contracts.ocr import PixelPoint, TextRegion, TiffPage
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import NodeExecutionContext
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext
+from grafy_core.nodes.ports import Ref
 from grafy_plugin_map_toponyms.region_postprocess import (
     PostprocessOptions,
     PostprocessRegionsConfig,

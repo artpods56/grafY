@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from grafy_core.artifacts import ArtifactTypeKey
-from grafy_core.config_ports import ConfigInputPort
+from grafy_core.nodes.config_ports import ConfigInputPort
 from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.nodes import (

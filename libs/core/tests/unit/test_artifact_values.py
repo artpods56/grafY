@@ -28,7 +28,7 @@ from grafy_core.artifacts import (
 )
 from grafy_core.documents import FILE_ARTIFACTS, PngFile
 from grafy_core.contracts.files import PNG_FILE
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import Plugin, PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort

@@ -70,7 +70,7 @@ from grafy_core.domain.identity import (
     WorkspacePatPrincipal,
     WorkspaceRole,
 )
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.contracts.table import TABLE_DATA, Table
 from grafy_persistence.database import create_database

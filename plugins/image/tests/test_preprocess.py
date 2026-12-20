@@ -10,8 +10,8 @@ import pytest
 from grafy_core.artifacts import ArtifactRef, JsonObject
 from grafy_core.documents import RasterImage, TiffFile
 from grafy_core.contracts.files import TIFF_FILE
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_core.plugins import Plugin, PluginRegistrationError, PluginRegistry
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.raster.transforms import (

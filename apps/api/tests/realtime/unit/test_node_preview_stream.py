@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from grafy_api.realtime.preview_stream import NodePreviewHub, ProjectNodePreview
-from grafy_core.node_context import (
+from grafy_core.nodes.context import (
     MAX_NODE_PREVIEW_BYTES,
     NodeExecutionContext,
 )

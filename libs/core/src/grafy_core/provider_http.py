@@ -20,7 +20,7 @@ from grafy_core.domain.run_failures import (
     provider_unreachable_failure,
 )
 from grafy_core.egress import EgressRejectedError
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.providers.clients import CONNECT_TIMEOUT_SECONDS, provider_client
 
 # A scan's workers time out together, at the same ceiling. Without the spread they

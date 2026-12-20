@@ -11,7 +11,7 @@ from grafy_core.contracts.ocr import (
     TextRegion,
 )
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -172,9 +172,7 @@ class CraftOutput(NodeOutput):
         PluginRuntimeCapability.NETWORK_EGRESS,
         PluginRuntimeCapability.NODE_SECRETS,
     ),
-    http_egress=NodeHttpEgressContract(
-        fixed_destinations=(LITELLM_ORIGIN,)
-    ),
+    http_egress=NodeHttpEgressContract(fixed_destinations=(LITELLM_ORIGIN,)),
     secret_inputs=(API_KEY,),
 )
 @final

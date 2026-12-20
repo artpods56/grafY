@@ -13,7 +13,7 @@ import httpx2
 import pytest
 from grafy_core.documents import PdfFile
 from grafy_core.domain.run_failures import failure_code_of, failure_detail_of
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.provider_http import ProviderRequest, post_json
 from grafy_core.providers.clients import serve_client
 from grafy_plugin_mistral.ocr import MistralOcrConfig, MistralOcrProviderError

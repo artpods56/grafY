@@ -4,7 +4,7 @@ from io import BytesIO
 from math import atan2, ceil, degrees, floor, hypot
 
 from grafy_core.contracts.ocr import PixelPolygon, TiffPage
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from shapely import Polygon
 

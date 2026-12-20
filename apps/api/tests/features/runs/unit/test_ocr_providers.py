@@ -486,7 +486,7 @@ def harness(tmp_path: Path, tiff_windows: RecordingTiffWindows) -> Harness:
 
 async def _write_raster(values: ArtifactValues) -> ArtifactRef:
     from grafy_core.contracts.artifacts import RASTER_IMAGE
-    from grafy_core.node_context import NodeExecutionContext
+    from grafy_core.nodes.context import NodeExecutionContext
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext
 
@@ -545,7 +545,7 @@ async def test_a_contract_violation_names_the_registered_provider(
     features: frozenset[str],
     message: str,
 ) -> None:
-    from grafy_core.node_ports import ServiceContractKey
+    from grafy_core.nodes.ports import ServiceContractKey
     from grafy_core.contracts.services import BoundServiceProvider
     from grafy_workbench.ocr.nodes import OcrNode
 
@@ -731,7 +731,7 @@ async def test_a_scan_and_a_pdf_both_reach_the_reader(harness: Harness) -> None:
     runner, secrets, uow, values, _store, _registry = harness
     secrets.keys["provider"] = "k"
     from grafy_core.contracts.files import PDF_FILE
-    from grafy_core.node_context import NodeExecutionContext
+    from grafy_core.nodes.context import NodeExecutionContext
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext
 

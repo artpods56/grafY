@@ -15,8 +15,8 @@ from grafy_core.contracts.ocr import (
     TiffPage,
 )
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
 from grafy_core.providers.clients import serve_client
 from grafy_plugin_litellm_ocr.paddle_recognizer import (

@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 
 HexColor = Annotated[StrictStr, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 

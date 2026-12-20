@@ -25,7 +25,7 @@ from pydantic import SecretStr
 from .errors import CredentialChangedError, CredentialValueError
 
 if TYPE_CHECKING:
-    from grafy_core.field_options import FieldOptionsResult
+    from grafy_core.nodes.field_options import FieldOptionsResult
 
     from .field_options import CredentialFieldOptions
     from .records import CredentialRecordCodec

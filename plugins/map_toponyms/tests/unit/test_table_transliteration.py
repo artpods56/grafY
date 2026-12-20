@@ -5,8 +5,8 @@ from grafy_core.contracts.artifacts import MARKDOWN, TEXT_VALUE, MarkdownValue
 from grafy_core.artifacts import ArtifactTypeKey, NoConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import TextReading
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.node_ports import (
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import (
     ExclusiveGroup,
     NodeContractError,
     Ref,

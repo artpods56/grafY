@@ -7,14 +7,14 @@ from typing import Literal, cast, final, override
 
 import grafy_workbench.table.plugin as _table_plugin
 from grafy_core.artifacts import JsonObject, NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui, when_field_eq
+from grafy_core.nodes.config_ui import field_ui, when_field_eq
 from grafy_core.contracts.eval import (
     GeoPointMatchRecord,
     GeoPointRecord,
     GeoPointScorer,
     GeoPointScoreResult,
 )
-from grafy_core.declared_values import note_declaration
+from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.contracts.metrics import (
     EVAL_ITEM_RESULT,
     CounterAggregable,

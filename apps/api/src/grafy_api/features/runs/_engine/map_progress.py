@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Final
 
-from grafy_core.node_context import MAP_ITEMS_PROGRESS_UNIT
+from grafy_core.nodes.context import MAP_ITEMS_PROGRESS_UNIT
 from grafy_core.nodes import NodeExecutionContext
 
 #: The shortest gap between two items counts of one mapped step: at most four

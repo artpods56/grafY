@@ -36,8 +36,8 @@ from grafy_core.lineage import (
     parse_record_lineage_descriptor,
     resolve_lineage,
 )
-from grafy_core.node_context import NodeExecutionContext
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext
+from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node
 from grafy_core.plugins import PluginRegistry
 from grafy_core.runtime.artifact_values import ArtifactValues

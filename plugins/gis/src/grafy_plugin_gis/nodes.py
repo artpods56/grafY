@@ -13,7 +13,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.documents import GeoJsonFile, JsonFile, TiffFile
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.egress import validated_public_destination

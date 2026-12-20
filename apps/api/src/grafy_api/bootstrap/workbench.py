@@ -7,7 +7,7 @@ from pathlib import Path
 from grafy_core.documents import FILE_ARTIFACTS
 from grafy_core.egress import EgressPolicy, default_egress_policy
 from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
-from grafy_core.node_context import NodePreviewReporter, NodeProgressReporter
+from grafy_core.nodes.context import NodePreviewReporter, NodeProgressReporter
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 from grafy_core.ports.node_secrets import (

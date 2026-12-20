@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from grafy_core.node_context import MAP_ITEMS_PROGRESS_UNIT
+from grafy_core.nodes.context import MAP_ITEMS_PROGRESS_UNIT
 
 from grafy_api.realtime.protocol import (
     InstanceKeyEntry,

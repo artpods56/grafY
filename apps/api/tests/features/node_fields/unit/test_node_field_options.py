@@ -20,7 +20,7 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
-from grafy_core.field_options import (
+from grafy_core.nodes.field_options import (
     FieldOption,
     FieldOptionsResult,
     FieldOptionsStatus,

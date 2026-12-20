@@ -6,7 +6,7 @@ from typing import Annotated, Any, ClassVar, Final, Literal, cast, final, overri
 import httpx
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
 from grafy_core.credential_verification import verify_http_credential
 from grafy_core.documents import PdfFile, RasterImage

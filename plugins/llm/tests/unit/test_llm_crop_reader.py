@@ -15,7 +15,7 @@ from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.documents import TiffFile
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import (
     NodeExecutionContext,
     ServiceContractKey,

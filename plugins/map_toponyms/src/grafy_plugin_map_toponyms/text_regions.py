@@ -14,7 +14,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import field_ui, when_field_eq
+from grafy_core.nodes.config_ui import field_ui, when_field_eq
 from grafy_core.contracts.ocr import (
     TextBoxDetector,
     TextRegion,
@@ -23,8 +23,8 @@ from grafy_core.contracts.ocr import (
 )
 from grafy_core.documents import TiffFile
 from grafy_core.contracts.files import TIFF_FILE
-from grafy_core.node_context import UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.provider_cache import ProviderCache
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster

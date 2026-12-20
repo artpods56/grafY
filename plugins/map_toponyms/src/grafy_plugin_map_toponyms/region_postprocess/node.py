@@ -5,7 +5,7 @@ from typing import final, override
 from pydantic import Field
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import (
+from grafy_core.nodes.config_ui import (
     field_ui,
     validate_config_ui_schema,
     when_all,

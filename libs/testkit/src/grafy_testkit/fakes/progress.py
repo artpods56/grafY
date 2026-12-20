@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 
 HEADER_LIMIT = 42
 ProgressEvent = tuple[str, int | None, int | None]

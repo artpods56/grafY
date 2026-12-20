@@ -15,14 +15,14 @@ from grafy_core.contracts.artifacts import (
     NumberValuePayload,
 )
 from grafy_core.artifacts import ArtifactTypeKey, NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ports import (
+from grafy_core.nodes.config_ports import (
     config_input_ports,
     config_port_name,
     is_config_port_name,
     parse_config_port_name,
     scalar_artifact_type,
 )
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.nodes import (
     InputContract,
     InputPortSpec,

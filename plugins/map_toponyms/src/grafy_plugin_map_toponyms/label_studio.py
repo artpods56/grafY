@@ -17,7 +17,7 @@ from weakref import WeakValueDictionary
 
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui, when_field_eq
+from grafy_core.nodes.config_ui import field_ui, when_field_eq
 from grafy_core.contracts.ocr import (
     PixelPoint,
     PixelPolygon,
@@ -36,8 +36,8 @@ from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.egress import EgressRejectedError, PinnedPublicAddressTransport
-from grafy_core.node_context import UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import (
     NodeCachePolicy,

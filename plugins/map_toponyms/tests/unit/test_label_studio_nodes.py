@@ -15,12 +15,12 @@ from grafy_core.egress import (
     EgressRejectedError,
     PinnedPublicAddressTransport,
 )
-from grafy_core.node_context import (
+from grafy_core.nodes.context import (
     NodeExecutionContext,
     UserFacingNodeError,
     bind_node_secrets,
 )
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.ports import Ref
 from grafy_core.plugins import NodeSecretInput
 from grafy_core.ports.node_secrets import UnavailableNodeSecretResolver
 from grafy_core.contracts.table import Table, TableColumn, TableValue

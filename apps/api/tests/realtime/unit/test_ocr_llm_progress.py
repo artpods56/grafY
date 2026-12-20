@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import NodeProgressMessage
 from grafy_api.realtime.run_events import ProjectNodeProgress
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 
 
 class RecordingHub(ProjectRoomHub):

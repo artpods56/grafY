@@ -14,7 +14,7 @@ from grafy_core.credential_verification import UNREACHABLE, verify_http_credenti
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.egress import EgressRejectedError
-from grafy_core.field_options import (
+from grafy_core.nodes.field_options import (
     FieldOption,
     FieldOptionsContext,
     FieldOptionsResult,

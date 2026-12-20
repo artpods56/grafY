@@ -5,7 +5,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from grafy_core.field_options import (
+from grafy_core.nodes.field_options import (
     FieldOptionsContext,
     FieldOptionsStatus,
 )

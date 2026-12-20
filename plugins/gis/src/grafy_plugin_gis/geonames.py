@@ -11,7 +11,7 @@ from typing import Annotated, Final, Literal, final, override
 
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,

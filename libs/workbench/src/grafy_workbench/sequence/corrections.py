@@ -9,7 +9,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.nodes import Binds, RefSequence, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy
 

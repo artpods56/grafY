@@ -15,7 +15,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.nodes import Node, NodeExecutionContext, Plugs
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.contracts.schema import parse_json_schema

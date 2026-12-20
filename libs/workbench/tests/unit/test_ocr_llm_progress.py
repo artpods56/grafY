@@ -5,7 +5,7 @@ from typing import ClassVar
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
 from grafy_core.documents import PdfFile
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes import active_node_context, emit_node_progress
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_testkit.fakes.progress import Reporter, context_for, messages_of

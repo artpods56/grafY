@@ -7,7 +7,7 @@ from typing import cast
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.raster.transforms import (
     VIRTUAL_RASTER,

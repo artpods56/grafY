@@ -19,7 +19,7 @@ from grafy_core.artifacts.collections import (
     JsonCollectionsManifest,
     save_json_collections,
 )
-from grafy_core.declared_values import note_declaration
+from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.ports.storage import StoredFile
 from grafy_core.runtime.artifact_values import (
     Artifact,

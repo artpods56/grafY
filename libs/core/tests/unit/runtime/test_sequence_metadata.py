@@ -13,9 +13,9 @@ from uuid import UUID
 import pytest
 from grafy_core.artifacts import ArtifactRefSequence, NodeInput
 from grafy_core.artifacts.conversions import INTEGER_TO_TEXT
-from grafy_core.node_context import NodeExecutionContext
-from grafy_core.node_derivation import derive_input_contract
-from grafy_core.node_ports import RefSequence
+from grafy_core.nodes.context import NodeExecutionContext
+from grafy_core.nodes.derivation import derive_input_contract
+from grafy_core.nodes.ports import RefSequence
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.edge_transform import EdgeTransform
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork

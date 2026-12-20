@@ -16,20 +16,20 @@ CORE_DIR = REPO_ROOT / "libs" / "core" / "src" / "grafy_core"
 
 FACADE = "nodes"
 SPLIT_MODULES = (
-    "node_ports",
-    "node_context",
-    "node_derivation",
+    "nodes.ports",
+    "nodes.context",
+    "nodes.derivation",
 )
 GRAFY_CORE_PREFIX = "grafy_core."
 ALLOWED_EDGES: dict[str, frozenset[str]] = {
-    "node_ports": frozenset(),
-    "node_context": frozenset(),
-    "node_derivation": frozenset({"node_ports"}),
+    "nodes.ports": frozenset(),
+    "nodes.context": frozenset(),
+    "nodes.derivation": frozenset({"nodes.ports"}),
 }
 EXPECTED_PRIVATE_DEFINITIONS: dict[str, frozenset[str]] = {
-    "node_ports": frozenset(),
-    "node_context": frozenset(),
-    "node_derivation": frozenset(
+    "nodes.ports": frozenset(),
+    "nodes.context": frozenset(),
+    "nodes.derivation": frozenset(
         {
             "_Described",
             "_Member",
@@ -63,7 +63,7 @@ def _source(module: str) -> str:
     path = (
         CORE_DIR / module / "__init__.py"
         if module == FACADE
-        else CORE_DIR / f"{module}.py"
+        else CORE_DIR.joinpath(*module.split(".")).with_suffix(".py")
     )
     return path.read_text(encoding="utf-8")
 
@@ -79,11 +79,15 @@ def _referenced_split_modules(node: ast.AST) -> set[str]:
             module = node.module or ""
         else:
             return set()
-        candidates = (
-            [f"{module}.{alias.name}" for alias in node.names]
-            if module == "grafy_core"
-            else [module]
-        )
+        for alias in node.names:
+            child = f"{module}.{alias.name}"
+            if (
+                child.removeprefix(GRAFY_CORE_PREFIX) in SPLIT_MODULES
+                or module == "grafy_core"
+            ):
+                candidates.append(child)
+            else:
+                candidates.append(module)
     return {
         candidate[len(GRAFY_CORE_PREFIX) :]
         for candidate in candidates
@@ -106,15 +110,18 @@ def _imported_split_modules(tree: ast.Module) -> set[str]:
         ("from .nodes import Node", {"nodes"}),
         ("from . import nodes as facade", {"nodes"}),
         ("from grafy_core import nodes as facade", {"nodes"}),
-        ("from .node_derivation import _concrete_type", {"node_derivation"}),
-        ("from grafy_core.node_derivation import _concrete_type", {"node_derivation"}),
+        ("from .nodes.derivation import _concrete_type", {"nodes.derivation"}),
         (
-            "import grafy_core.node_ports, grafy_core.nodes as facade",
-            {"node_ports", "nodes"},
+            "from grafy_core.nodes.derivation import _concrete_type",
+            {"nodes.derivation"},
         ),
         (
-            "from grafy_core import node_ports, nodes",
-            {"node_ports", "nodes"},
+            "import grafy_core.nodes.ports, grafy_core.nodes as facade",
+            {"nodes.ports", "nodes"},
+        ),
+        (
+            "from grafy_core.nodes import ports, Node",
+            {"nodes.ports", "nodes"},
         ),
         ("from grafy_core.artifacts import ArtifactRef", set[str]()),
         ("from unrelated import nodes", set[str]()),

@@ -3,7 +3,7 @@ from typing import Annotated, final, override
 from grafy_core.contracts.artifacts import IMAGE_REGIONS, ImageRegionSet, MarkdownValue
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature
-from grafy_core.declared_values import note_declaration
+from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.nodes import (
     Node,

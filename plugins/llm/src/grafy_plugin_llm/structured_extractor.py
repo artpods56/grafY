@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import Field, SecretStr, StrictStr, model_validator
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.extract import (
     ExtractionRequest,
     ExtractionResult,

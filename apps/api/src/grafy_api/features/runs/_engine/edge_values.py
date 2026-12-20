@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRefSequence, ArtifactTypeKey, JsonObject
-from grafy_core.config_ports import parse_config_port_name
+from grafy_core.nodes.config_ports import parse_config_port_name
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.runtime.artifact_values import ArtifactValues

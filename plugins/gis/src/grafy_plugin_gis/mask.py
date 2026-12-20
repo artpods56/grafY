@@ -28,11 +28,11 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import PixelAffine, TiffPageOpener
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.raster.masks import (

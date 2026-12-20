@@ -9,7 +9,7 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsNode,
     ReviewEvidence,
 )
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.contracts.table import Table, TableColumn, TableValueType
 from grafy_plugin_map_toponyms.place_matching import (
     MatchPlacesConfig,

@@ -7,8 +7,8 @@ import pytest
 from grafy_core.artifacts import NoConfig
 from grafy_core.contracts.ocr import PixelAffine, TextReading, TiffPage
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_plugin_gis.nodes import (
     TableToGeoFeaturesConfig,
     TableToGeoFeaturesInput,

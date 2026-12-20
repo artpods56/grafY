@@ -13,7 +13,7 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
 )
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.provider_cache import CacheSpec, ProviderCache
 from PIL import Image
 from pydantic import JsonValue, TypeAdapter

@@ -37,7 +37,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -67,7 +67,7 @@ from grafy_core.kernel.results import (
 )
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.kernel.state import InstanceState
-from grafy_core.node_ports import InputContract, InputPortSpec
+from grafy_core.nodes.ports import InputContract, InputPortSpec
 from grafy_core.nodes import Node
 from grafy_core.plugins import (
     NodeCachePolicy,

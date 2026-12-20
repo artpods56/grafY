@@ -5,7 +5,7 @@ from io import BytesIO, StringIO
 from typing import Annotated, cast, final, override
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui, when_port_artifact_type
+from grafy_core.nodes.config_ui import field_ui, when_port_artifact_type
 from grafy_core.documents import CsvFile, XlsxFile
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy

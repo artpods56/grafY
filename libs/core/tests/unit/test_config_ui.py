@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Annotated, Literal, cast
 
 import pytest
-from grafy_core.config_ui import (
+from grafy_core.nodes.config_ui import (
     WidgetKind,
     field_ui,
     validate_config_ui_schema,

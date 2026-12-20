@@ -31,7 +31,7 @@ from grafy_core.nodes import (
     derive_input_contract,
     resolve_node_contracts,
 )
-from grafy_core.declared_values import note_declaration
+from grafy_core.nodes.declared_values import note_declaration
 from pydantic import Field, ValidationError
 
 

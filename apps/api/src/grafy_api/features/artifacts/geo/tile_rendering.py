@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 from typing import Any, cast
 
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.raster.masks import (
     CompiledGeoMask,
 )

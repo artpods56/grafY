@@ -23,7 +23,7 @@ from pydantic import Field, JsonValue, StrictStr, TypeAdapter
 
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import JsonObject, NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui, when_field_truthy
+from grafy_core.nodes.config_ui import field_ui, when_field_truthy
 from grafy_core.contracts.extract import (
     ExtractionRequest,
     StructuredExtractor,

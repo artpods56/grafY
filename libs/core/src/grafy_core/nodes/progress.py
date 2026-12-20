@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from inspect import isawaitable
 
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 
 _active_node: ContextVar[NodeExecutionContext | None] = ContextVar(
     "grafy_active_node_context",

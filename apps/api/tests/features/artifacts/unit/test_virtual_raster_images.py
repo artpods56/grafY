@@ -35,7 +35,7 @@ from grafy_api.ports.tiler import (
     WindowPlacement,
 )
 from grafy_core.artifacts import ArtifactObject, JsonObject
-from grafy_core.declared_values import note_declaration
+from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.documents import TiffFile
 from grafy_core.domain.identity import (
     ActorContext,
@@ -43,8 +43,8 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_core.ports.storage import (
     FileStoragePort,
     SaveFileCommand,

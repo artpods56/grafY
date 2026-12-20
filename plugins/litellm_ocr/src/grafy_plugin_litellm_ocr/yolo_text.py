@@ -7,7 +7,7 @@ from typing import Literal, Self, final, override
 from weakref import WeakValueDictionary
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import (
     PixelPolygon,
     ServiceCacheIdentity,
@@ -15,7 +15,7 @@ from grafy_core.contracts.ocr import (
     TextRegion,
 )
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -107,19 +107,23 @@ def _encode_png(image: Image.Image) -> bytes:
 
 def _open_window_png(png: bytes, *, width: int, height: int) -> Image.Image:
     try:
-        image = Image.open(BytesIO(png))
-        image.load()
+        with Image.open(BytesIO(png)) as source:
+            image = source.convert("RGB")
     except OSError as exc:
-        raise UserFacingNodeError("YOLO26-Text received a malformed window PNG") from exc
+        raise UserFacingNodeError(
+            "YOLO26-Text received a malformed window PNG"
+        ) from exc
     if image.size != (width, height):
         raise UserFacingNodeError("YOLO26-Text window PNG does not match its size")
-    if image.mode != "RGB":
-        image = image.convert("RGB")
     return image
 
 
 def _reject_oversized_image(png: bytes, *, width: int, height: int, label: str) -> None:
-    if len(png) > _MAX_PNG_BYTES or max(width, height) > _MAX_SIDE or width * height > _MAX_PIXELS:
+    if (
+        len(png) > _MAX_PNG_BYTES
+        or max(width, height) > _MAX_SIDE
+        or width * height > _MAX_PIXELS
+    ):
         raise UserFacingNodeError(f"The {label} exceeds YOLO26-Text's image limits")
 
 
@@ -156,7 +160,9 @@ class YoloTextDetector(TextBoxDetector):
     async def detect(self, png: bytes, *, width: int, height: int) -> list[TextRegion]:
         _reject_oversized_image(png, width=width, height=height, label="TIFF window")
         await emit_node_progress(active_node_context(), "Calling YOLO26-Text…")
-        upright = await self._detect_image(png, width=width, height=height, scale=self._scale)
+        upright = await self._detect_image(
+            png, width=width, height=height, scale=self._scale
+        )
         if self._inference_passes == "upright":
             return upright
 
@@ -182,7 +188,9 @@ class YoloTextDetector(TextBoxDetector):
 
         if self._inference_passes == "upright_90_45":
             try:
-                scale_45, canvas, _imgsz45 = rot45_request_scale(width, height, self._scale)
+                scale_45, canvas, _imgsz45 = rot45_request_scale(
+                    width, height, self._scale
+                )
             except (RuntimeError, ValueError) as exc:
                 raise UserFacingNodeError(
                     "This TIFF window cannot run a 45° YOLO26-Text pass"
@@ -192,7 +200,9 @@ class YoloTextDetector(TextBoxDetector):
             _reject_oversized_image(
                 rot45_png, width=canvas, height=canvas, label="45° padded TIFF window"
             )
-            await emit_node_progress(active_node_context(), "Calling YOLO26-Text (45°)…")
+            await emit_node_progress(
+                active_node_context(), "Calling YOLO26-Text (45°)…"
+            )
             for region in await self._detect_image(
                 rot45_png, width=canvas, height=canvas, scale=scale_45
             ):

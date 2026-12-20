@@ -11,12 +11,12 @@ import httpx
 import pytest
 from grafy_core.contracts.ocr import TextRegion, TiffPage
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import (
+from grafy_core.nodes.context import (
     NodeExecutionContext,
     UserFacingNodeError,
     bind_node_secrets,
 )
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.ports import Ref
 from grafy_core.plugins import NodeSecretInput
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache

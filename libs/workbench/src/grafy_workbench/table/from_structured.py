@@ -5,8 +5,8 @@ from typing import Annotated, final, override
 from pydantic import Field, StrictStr
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui, when_field_truthy
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.config_ui import field_ui, when_field_truthy
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.contracts.schema import (

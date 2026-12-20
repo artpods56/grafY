@@ -12,7 +12,7 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.egress import EgressPolicy
-from grafy_core.field_options import FieldOptionsResult, NodeFieldOptionsProvider
+from grafy_core.nodes.field_options import FieldOptionsResult, NodeFieldOptionsProvider
 from grafy_core.plugins import CredentialVerifier, PluginRegistry
 from grafy_core.ports.node_secrets import (
     NodeSecretUnitOfWorkPort,

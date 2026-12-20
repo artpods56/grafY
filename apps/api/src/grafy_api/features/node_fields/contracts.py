@@ -6,7 +6,7 @@ from uuid import UUID
 
 from grafy_core.domain.credentials import EncryptedCredential
 from grafy_core.domain.node_secrets import JsonValue
-from grafy_core.field_options import (
+from grafy_core.nodes.field_options import (
     FieldOptionsResult,
     FieldOptionsStatus,
     NodeFieldOptionsProvider,

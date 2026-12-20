@@ -19,9 +19,9 @@ from typing import Annotated, Literal, cast, final, override
 from pydantic import Field, StringConstraints, ValidationError
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.lineage import PortExplicitLineage
-from grafy_core.node_context import (
+from grafy_core.nodes.context import (
     MAX_NODE_ERROR_MESSAGE_LENGTH,
     UserFacingNodeError,
 )

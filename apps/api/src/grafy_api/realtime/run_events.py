@@ -8,7 +8,7 @@ from grafy_core.domain.identity import ActorContext
 from grafy_core.domain.run_failures import FailureDetail
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 
 from grafy_api.features.runs.contracts import InstanceStateSnapshot

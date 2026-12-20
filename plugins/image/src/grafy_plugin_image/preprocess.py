@@ -14,7 +14,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.config_ui import (
+from grafy_core.nodes.config_ui import (
     field_ui,
     validate_config_ui_schema,
     when_all,
@@ -22,8 +22,8 @@ from grafy_core.config_ui import (
     when_field_truthy,
 )
 from grafy_core.documents import RasterImage, TiffFile
-from grafy_core.node_context import UserFacingNodeError
-from grafy_core.node_ports import ExclusiveGroup, Ref, RequiresInput
+from grafy_core.nodes.context import UserFacingNodeError
+from grafy_core.nodes.ports import ExclusiveGroup, Ref, RequiresInput
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.raster.transforms import (

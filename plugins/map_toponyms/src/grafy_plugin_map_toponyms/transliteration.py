@@ -8,10 +8,10 @@ from pydantic import Field, StrictStr, StringConstraints
 
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
-from grafy_core.config_ui import field_ui
+from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import TextReading
 from grafy_core.lineage import PortIdentityLineage
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import (
     ExclusiveGroup,
     Node,

@@ -31,7 +31,7 @@ from grafy_core.contracts.artifacts import (
     TEXT_VALUE,
 )
 from grafy_core.artifacts import ArtifactTypeKey
-from grafy_core.node_ports import InputPortSpec, PortShape
+from grafy_core.nodes.ports import InputPortSpec, PortShape
 
 
 CONFIG_PORT_PREFIX: Final = "config."

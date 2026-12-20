@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from grafy_core.node_context import NodeExecutionContext
+from grafy_core.nodes.context import NodeExecutionContext
 from pydantic import BaseModel, ConfigDict
 
 type NodePreviewKey = tuple[UUID, UUID, str, str]

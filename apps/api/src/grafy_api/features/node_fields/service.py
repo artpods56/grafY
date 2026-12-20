@@ -8,7 +8,7 @@ comes back.
 
 from uuid import UUID
 
-from grafy_core.field_options import (
+from grafy_core.nodes.field_options import (
     FieldOption,
     FieldOptionsResult,
     FieldOptionsStatus,

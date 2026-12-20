@@ -3,7 +3,7 @@
 from io import BytesIO
 
 from grafy_core.contracts.ocr import TiffWindowEmptyChecker
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from PIL import Image
 
 from grafy_api.features.artifacts.geo.raster_masks import (

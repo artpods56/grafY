@@ -14,7 +14,7 @@ from typing import Any, cast
 from pydantic import JsonValue
 from pydantic_core import CoreSchema, core_schema
 
-from grafy_core.node_ports import ServiceContractKey
+from grafy_core.nodes.ports import ServiceContractKey
 
 _MARKER = "__service_contract__"
 

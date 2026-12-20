@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 from grafy_core.egress import EgressRejectedError
-from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.provider_http import ProviderRequest, post_json
 from grafy_core.providers.clients import (
     aclose_provider_clients,

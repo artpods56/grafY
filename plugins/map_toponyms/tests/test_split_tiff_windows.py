@@ -14,8 +14,8 @@ from grafy_core.contracts.ocr import (
     TiffPage,
 )
 from grafy_core.documents import TiffFile
-from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.node_ports import Ref
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
 from grafy_plugin_map_toponyms.text_regions import (
     DetectInWindowsConfig,
     DetectInWindowsInput,
