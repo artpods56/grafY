@@ -27,15 +27,36 @@ def test_generated_sdk_and_blocking_bindings_are_current() -> None:
     }
 
 
+def _path_template(expression: ast.expr) -> str:
+    if isinstance(expression, ast.Constant):
+        assert isinstance(expression.value, str)
+        return expression.value
+    assert isinstance(expression, ast.JoinedStr)
+    parts: list[str] = []
+    for part in expression.values:
+        if isinstance(part, ast.Constant):
+            assert isinstance(part.value, str)
+            parts.append(part.value)
+            continue
+        assert isinstance(part, ast.FormattedValue)
+        call = part.value
+        assert isinstance(call, ast.Call)
+        assert isinstance(call.func, ast.Name) and call.func.id == "segment"
+        (argument,) = call.args
+        assert isinstance(argument, ast.Name)
+        parts.append("{" + argument.id + "}")
+    return "".join(parts)
+
+
 def test_every_openapi_operation_has_one_sdk_method() -> None:
     schema = json.loads((ROOT / "apps/web/openapi/grafy.json").read_bytes())
     # This inventory deliberately does not use the generator's route grouping.
     operations = sorted(
-        (op["operationId"].split("_v1_")[0], verb.upper())
-        for path in schema["paths"].values()
+        (op["operationId"].split("_v1_")[0], verb.upper(), route)
+        for route, path in schema["paths"].items()
         for verb, op in path.items()
     )
-    methods: list[tuple[str, str]] = []
+    methods: list[tuple[str, str, str]] = []
     for path in (ROOT / CLIENT / "_endpoints").glob("*.py"):
         for function in ast.walk(ast.parse(path.read_bytes())):
             if not isinstance(
@@ -50,9 +71,11 @@ def test_every_openapi_operation_has_one_sdk_method() -> None:
                 and node.func.attr == "_request"
             ]
             assert len(calls) == 1
-            name, method = calls[0].args[:2]
+            name, method, url = calls[0].args[:3]
             assert ast.literal_eval(name) == function.name
-            methods.append((function.name, ast.literal_eval(method)))
+            methods.append(
+                (function.name, ast.literal_eval(method), _path_template(url))
+            )
     assert sorted(methods) == operations
 
 
