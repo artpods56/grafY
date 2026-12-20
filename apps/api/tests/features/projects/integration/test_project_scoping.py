@@ -25,19 +25,17 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.contracts import IssuedSession
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_client.errors import error_body
-from grafy_core.application.identity import IdentityService
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.identity import User, Workspace, WorkspaceKind, WorkspaceRole
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 from grafy_testkit.api.app import (
+    auth_service,
     client_with_overrides,
     create_db_url,
     db,
@@ -55,19 +53,6 @@ PAT_WITHOUT_PROJECTS: wire.PersonalAccessTokenScope = "view_artifacts"
 
 def _csrf(issued: IssuedSession) -> dict[str, str]:
     return {"Origin": "http://testserver", "X-CSRF-Token": issued.csrf_value}
-
-
-def _auth_service(settings: Settings, database: Database) -> AuthService:
-    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(database.sessions)
-
-    return AuthService(
-        provider_factory=OidcProvider,
-        auth=settings.auth,
-        public_origin=settings.app.public_origin,
-        unit_of_work_factory=unit_of_work_factory,
-        identity_service=IdentityService(unit_of_work_factory),
-    )
 
 
 @dataclass(frozen=True)
@@ -262,7 +247,7 @@ def _stage(
 async def _sessions(
     settings: Settings, database: Database, matrix: Matrix
 ) -> dict[str, IssuedSession]:
-    auth = _auth_service(settings, database)
+    auth = auth_service(settings, database)
     return {
         "owner_a": await auth.issue_session(matrix.owner_a.id),
         "viewer_a": await auth.issue_session(matrix.viewer_a.id),
@@ -729,12 +714,12 @@ def test_workspace_listings_never_carry_another_workspaces_projects(
 
         assert [item.id for item in in_b.projects] == [stage.project_b]
         assert [item.id for item in in_a.projects] == [stage.project_a]
-        assert [
-            folder.id
-            for folder in stage.api.projects.list_project_folders(
-                workspace_id=stage.b, headers=stage.as_("both")
-            ).data.folders
-        ] == [stage.folder_b]
+
+        folders = stage.api.projects.list_project_folders(
+            workspace_id=stage.b, headers=stage.as_("both")
+        )
+
+        assert [folder.id for folder in folders.data.folders] == [stage.folder_b]
 
 
 def test_project_browser_lists_only_the_workspaces_the_caller_can_see(
@@ -770,24 +755,23 @@ def test_viewer_is_forbidden_from_every_mutating_project_route(
     with stage_for(tmp_path, f"viewer-{name}.sqlite3") as stage:
         _assert_status(_find(VIEWER_DENIED, name).send(stage), 403, name)
         # The Project is untouched on the way out, not just refused on the way in.
-        assert (
-            stage.api.projects.get_project(
-                workspace_id=stage.a, project_id=stage.project_a
-            ).data.name
-            == "Project in A"
+        after_update = stage.api.projects.get_project(
+            workspace_id=stage.a, project_id=stage.project_a
         )
+
+        assert after_update.data.name == "Project in A"
 
 
 @pytest.mark.parametrize("name", _names(EDITOR_DENIED))
 def test_editor_cannot_delete_a_project(tmp_path: Path, name: str) -> None:
     with stage_for(tmp_path, f"editor-{name}.sqlite3") as stage:
         _assert_status(_find(EDITOR_DENIED, name).send(stage), 403, name)
-        assert (
-            stage.api.projects.get_project(
-                workspace_id=stage.a, project_id=stage.project_a
-            ).data.name
-            == "Project in A"
+
+        after_delete = stage.api.projects.get_project(
+            workspace_id=stage.a, project_id=stage.project_a
         )
+
+        assert after_delete.data.name == "Project in A"
 
 
 @pytest.mark.parametrize("name", _names(PAT_DENIED))
@@ -866,14 +850,14 @@ def test_a_token_that_may_edit_but_not_checkpoint_cannot_restore(
         before = projects.get_project_head(
             workspace_id=stage.a, project_id=stage.project_a, headers=headers
         ).data
-        assert (
-            stage.api.raw.post(
-                f"/v1/workspaces/{stage.a}/projects/{stage.project_a}/checkpoints",
-                json=_where_the_head_is(before).model_dump(mode="json"),
-                headers=headers,
-            ).status_code
-            == 403
-        ), (
+
+        invalid_checkpoint = stage.api.raw.post(
+            f"/v1/workspaces/{stage.a}/projects/{stage.project_a}/checkpoints",
+            json=_where_the_head_is(before).model_dump(mode="json"),
+            headers=headers,
+        )
+
+        assert invalid_checkpoint.status_code == 403, (
             "the checkpoint route must refuse this token first, or the pair proves nothing"
         )
 
@@ -896,12 +880,12 @@ def test_a_token_that_may_edit_but_not_checkpoint_cannot_restore(
         assert after.room_epoch == before.room_epoch
         assert after.collaboration_sequence == before.collaboration_sequence
         assert after.checkpoint_revision == 2
-        assert [
-            item.revision
-            for item in projects.list_project_checkpoints(
-                workspace_id=stage.a, project_id=stage.project_a, headers=headers
-            ).data.checkpoints
-        ] == [1, 2]
+
+        checkpoints = projects.list_project_checkpoints(
+            workspace_id=stage.a, project_id=stage.project_a, headers=headers
+        )
+
+        assert [item.revision for item in checkpoints.data.checkpoints] == [1, 2]
 
 
 def test_a_token_that_may_create_but_not_checkpoint_cannot_create(
@@ -923,12 +907,11 @@ def test_a_token_that_may_create_but_not_checkpoint_cannot_create(
         _assert_status(refused, 403, "create with a create-only token")
         assert error_body(refused).code == "identity.capability_denied"
         # Refused before opening anything, so the refusal leaves no Project to undo.
-        assert [
-            item.id
-            for item in stage.api.projects.list_projects(
-                workspace_id=stage.a, headers=stage.as_("owner_a")
-            ).data.projects
-        ] == [stage.project_a]
+        visible = stage.api.projects.list_projects(
+            workspace_id=stage.a, headers=stage.as_("owner_a")
+        )
+
+        assert [item.id for item in visible.data.projects] == [stage.project_a]
 
 
 def test_a_token_that_may_create_but_not_checkpoint_cannot_copy(
@@ -960,12 +943,11 @@ def test_a_token_that_may_create_but_not_checkpoint_cannot_copy(
         _assert_status(refused, 403, "copy with a create-only token")
         assert error_body(refused).code == "identity.capability_denied"
         # Refused before staging anything, so no second Project was opened to undo.
-        assert [
-            item.id
-            for item in stage.api.projects.list_projects(
-                workspace_id=stage.a, headers=headers
-            ).data.projects
-        ] == [stage.project_a]
+        visible = stage.api.projects.list_projects(
+            workspace_id=stage.a, headers=headers
+        )
+
+        assert [item.id for item in visible.data.projects] == [stage.project_a]
 
 
 def test_copy_rejects_a_token_without_view_scope(tmp_path: Path) -> None:
@@ -992,12 +974,12 @@ def test_copy_rejects_a_token_without_view_scope(tmp_path: Path) -> None:
         )
         _assert_status(refused, 403, "copy without view scope")
         assert error_body(refused).code == "identity.capability_denied"
-        assert [
-            item.id
-            for item in stage.api.projects.list_projects(
-                workspace_id=stage.a, headers=stage.as_("owner_a")
-            ).data.projects
-        ] == [stage.project_a]
+
+        visible = stage.api.projects.list_projects(
+            workspace_id=stage.a, headers=stage.as_("owner_a")
+        )
+
+        assert [item.id for item in visible.data.projects] == [stage.project_a]
 
 
 def test_a_token_scoped_for_checkpointing_is_served_the_routes_that_need_it(
@@ -1069,12 +1051,10 @@ def test_a_token_scoped_for_checkpointing_is_served_the_routes_that_need_it(
             headers=headers,
         ).data
         assert copied.name == "Opened by a copy"
-        assert {
-            item.name
-            for item in projects.list_projects(
-                workspace_id=stage.a, headers=headers
-            ).data.projects
-        } == {
+
+        visible = projects.list_projects(workspace_id=stage.a, headers=headers)
+
+        assert {item.name for item in visible.data.projects} == {
             "Project in A",
             "Checkpointed at birth",
             "Opened by a copy",

@@ -147,13 +147,18 @@ issues a scoped PAT after the `dev` user signs in once. See
   variations of the same rule. Keep dependent steps such as granting and
   revoking access together when the transition is the behavior under test.
   Give each step its own Act and Assert when an intermediate outcome matters.
-  Share repetitive setup through fixtures or helpers while keeping the
-  operation under test visible.
+  Share repeated preparation through fixtures or helpers. Keep the operation
+  under test visible. For a credential creation test a builder can return
+  the request, then the test calls `create_shared_credential` itself. A helper
+  that also sends the request belongs only in tests that need an existing
+  credential.
 - Write API setup and successful REST calls with the typed `GrafyClient`.
   Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
   `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.
   For blocking tests use `builtin_sdk` or `sdk(browser)` and call `api.<domain>`.
-  Build requests with `grafy_client.wire`. Keep WebSockets on the browser.
+  For custom dependencies use `sdk_with_overrides` from `grafy_testkit.api.app`.
+  Build requests with `grafy_client.wire`. Use `api.browser` for WebSockets and
+  portal calls. The `project_room` fixture shares its browser with `project_room.api`.
 - **Default to typed assertions for application behavior.** Read `result.data`
   attributes directly. Compare IDs as UUIDs (`folder.parent_id == parent.id`)
   and timestamps as datetimes (`folder.created_at.utcoffset() == timedelta(0)`).

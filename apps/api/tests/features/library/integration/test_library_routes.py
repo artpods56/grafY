@@ -7,47 +7,15 @@ artifacts share.
 
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_client import wire
 from grafy_client.errors import error_body
 from grafy_core.domain.identity import (
-    ActorContext,
     WorkspaceCapability,
-    WorkspacePatPrincipal,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
-from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID
-
-CSV_BYTES = b"station,salinity\nA,34.2\n"
-
-
-def _upload(api: TestSDK, filename: str) -> wire.ImageUploadItemResponse:
-    reserved = api.uploads.create_upload(
-        workspace_id=WORKSPACE_ID,
-        body=wire.CreateUploadRequest(
-            filename=filename,
-            byte_size=len(CSV_BYTES),
-            content_type="text/csv",
-        ),
-    )
-    assert reserved.status_code == 201, reserved.text
-    target = reserved.data
-    sent = api.raw.request(
-        target.method,
-        target.url,
-        content=CSV_BYTES,
-        headers=target.headers or None,
-    )
-    if sent.status_code >= 400:
-        raise AssertionError(sent.text)
-    completed = api.uploads.complete_upload(
-        workspace_id=WORKSPACE_ID,
-        upload_id=target.upload_id,
-    )
-    assert completed.status_code == 200, completed.text
-    return completed.data
+from grafy_testkit.api.app import override_workspace_pat
+from grafy_testkit.api.library import save_csv_to_library, upload_csv
+from grafy_testkit.api.sdk import TestSDK
+from grafy_testkit.identity import WORKSPACE_ID
 
 
 def _instance_body(**overrides: object) -> dict[str, object]:
@@ -122,23 +90,6 @@ def test_an_instance_save_needs_a_bounded_name_and_a_fingerprint(
     assert bad_fingerprint.status_code == 422
 
 
-def _library_artifact(api: TestSDK, filename: str = "measurements.csv") -> UUID:
-    """Upload a real file and save it to the Library, returning its artifact id."""
-
-    uploaded = _upload(api, filename)
-    artifact_id = uploaded.artifact_id
-    assert artifact_id is not None
-    saved = api.library.save_library_artifact_from_upload(
-        workspace_id=WORKSPACE_ID,
-        body=wire.SaveUploadedArtifactRequest(
-            artifact_id=artifact_id,
-            original_filename=uploaded.filename,
-        ),
-    )
-    assert saved.status_code == 200, saved.text
-    return artifact_id
-
-
 def _library_ids(api: TestSDK) -> set[str]:
     response = api.library.list_library_artifacts(workspace_id=WORKSPACE_ID)
     assert response.status_code == 200, response.text
@@ -208,8 +159,11 @@ def _project_showing_artifact(
 
 
 def test_deleting_a_library_artifact_removes_it(builtin_sdk: TestSDK) -> None:
-    artifact_id = _library_artifact(builtin_sdk)
-    assert str(artifact_id) in _library_ids(builtin_sdk)
+    artifact_id = save_csv_to_library(builtin_sdk)
+
+    saved_ids = _library_ids(builtin_sdk)
+
+    assert str(artifact_id) in saved_ids
 
     response = builtin_sdk.library.delete_library_artifact(
         workspace_id=WORKSPACE_ID,
@@ -218,7 +172,10 @@ def test_deleting_a_library_artifact_removes_it(builtin_sdk: TestSDK) -> None:
 
     assert response.status_code == 204, response.text
     assert response.content == b""
-    assert str(artifact_id) not in _library_ids(builtin_sdk)
+
+    remaining_ids = _library_ids(builtin_sdk)
+
+    assert str(artifact_id) not in remaining_ids
     # The artifact row is gone, not merely unfiled.
     detail = builtin_sdk.raw.get(
         f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact_id}"
@@ -242,7 +199,7 @@ def test_deleting_an_artifact_that_was_never_saved_is_not_found(
 ) -> None:
     """An artifact only in Files is not the Library's to delete."""
 
-    uploaded = _upload(builtin_sdk, "not-saved.csv")
+    uploaded = upload_csv(builtin_sdk, "not-saved.csv")
     artifact_id = uploaded.artifact_id
     assert artifact_id is not None
 
@@ -266,7 +223,7 @@ def test_deleting_an_artifact_that_was_never_saved_is_not_found(
 def test_deleting_an_artifact_a_project_shows_is_refused(
     builtin_sdk: TestSDK,
 ) -> None:
-    artifact_id = _library_artifact(builtin_sdk)
+    artifact_id = save_csv_to_library(builtin_sdk)
     _project_showing_artifact(
         builtin_sdk,
         name="Salinity study",
@@ -282,7 +239,9 @@ def test_deleting_an_artifact_a_project_shows_is_refused(
     assert body["code"] == "library.artifact_in_use"
     assert "Salinity study" in body["detail"]
     # The refusal is the whole response: the artifact stays where it was.
-    assert str(artifact_id) in _library_ids(builtin_sdk)
+    saved_ids = _library_ids(builtin_sdk)
+
+    assert str(artifact_id) in saved_ids
 
 
 def test_deleting_an_artifact_after_its_project_is_gone_succeeds(
@@ -290,7 +249,7 @@ def test_deleting_an_artifact_after_its_project_is_gone_succeeds(
 ) -> None:
     """Unlinking the saved work is the other way to clear the refusal."""
 
-    artifact_id = _library_artifact(builtin_sdk)
+    artifact_id = save_csv_to_library(builtin_sdk)
     graph = _project_showing_artifact(
         builtin_sdk,
         name="Salinity study",
@@ -331,37 +290,21 @@ def test_deleting_an_artifact_after_its_project_is_gone_succeeds(
     )
 
     assert deleted.status_code == 204, deleted.text
-    assert str(artifact_id) not in _library_ids(builtin_sdk)
 
+    remaining_ids = _library_ids(builtin_sdk)
 
-def _acting_with_only(
-    client: TestClient,
-    capabilities: set[WorkspaceCapability],
-) -> None:
-    """Send the next requests as a workspace token that grants only these."""
-
-    principal = WorkspacePatPrincipal(
-        actor=ActorContext(
-            user_id=TEST_USER_ID,
-            credential_reference="test-workspace-token",
-        ),
-        workspace_id=WORKSPACE_ID,
-        capabilities=frozenset(capabilities),
-        token_id=uuid4(),
-    )
-    assert isinstance(client.app, FastAPI)
-    client.app.dependency_overrides[workspace_actor] = lambda: principal
+    assert str(artifact_id) not in remaining_ids
 
 
 def test_deleting_a_library_artifact_needs_graph_edit_right(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
     """Reading the Library stays a smaller permission than emptying it."""
 
-    api = sdk(builtin_client)
-    artifact_id = _library_artifact(api)
+    api = builtin_sdk
+    artifact_id = save_csv_to_library(api)
 
-    _acting_with_only(builtin_client, {WorkspaceCapability.VIEW_ARTIFACTS})
+    override_workspace_pat(api, {WorkspaceCapability.VIEW_ARTIFACTS})
 
     refused = api.raw.delete(
         f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/{artifact_id}"
@@ -369,4 +312,7 @@ def test_deleting_a_library_artifact_needs_graph_edit_right(
 
     assert refused.status_code == 403
     assert error_body(refused).code == "identity.capability_denied"
-    assert str(artifact_id) in _library_ids(api)
+
+    visible_ids = _library_ids(api)
+
+    assert str(artifact_id) in visible_ids

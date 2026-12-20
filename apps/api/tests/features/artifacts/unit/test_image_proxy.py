@@ -333,15 +333,19 @@ async def test_conditional_get_checks_access_before_skipping_upstream(
     assert response.status_code == 304 and response.content == b""
     assert len(proxy.requests) == 1
     proxy.identity.allowed = False
-    assert (await proxy.client.raw.get(url, headers=headers)).status_code == 403
+
+    forbidden = await proxy.client.raw.get(url, headers=headers)
+
+    assert forbidden.status_code == 403
     assert len(proxy.requests) == 1
 
 
 async def test_other_workspace_cannot_read_or_get_304(proxy: Harness) -> None:
     url = proxy.path.replace(str(WS), str(UUID(int=9))) + "/tiles/0/0/0.jpg"
-    assert (
-        await proxy.client.raw.get(url, headers={"If-None-Match": "*"})
-    ).status_code == 404
+
+    hidden = await proxy.client.raw.get(url, headers={"If-None-Match": "*"})
+
+    assert hidden.status_code == 404
     assert not proxy.requests
 
 
@@ -352,7 +356,10 @@ async def test_pat_without_view_scope_is_denied(proxy: Harness) -> None:
         capabilities=frozenset(),
         token_id=UUID(int=8),
     )
-    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 403
+
+    forbidden = await proxy.client.raw.get(proxy.path + "/info")
+
+    assert forbidden.status_code == 403
     assert not proxy.requests
 
 
@@ -361,7 +368,10 @@ async def test_no_actor_cannot_read(proxy: Harness) -> None:
         raise HTTPException(401, "Authentication required")
 
     proxy.app.dependency_overrides[workspace_actor] = unauthenticated
-    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 401
+
+    no_session = await proxy.client.raw.get(proxy.path + "/info")
+
+    assert no_session.status_code == 401
     assert not proxy.requests
 
 
@@ -377,7 +387,9 @@ async def test_no_actor_cannot_read(proxy: Harness) -> None:
     ],
 )
 async def test_invalid_parameters_never_call_tiler(proxy: Harness, suffix: str) -> None:
-    assert (await proxy.client.raw.get(proxy.path + suffix)).status_code == 422
+    invalid = await proxy.client.raw.get(proxy.path + suffix)
+
+    assert invalid.status_code == 422
     assert not proxy.requests
 
 
@@ -437,7 +449,10 @@ async def test_invalid_upstream_success_is_rejected(proxy: Harness, fault: str) 
         suffix = "/info"
         proxy.content_type = "application/json"
         proxy.body = b"{}"
-    assert (await proxy.client.raw.get(proxy.path + suffix)).status_code == 502
+
+    failed = await proxy.client.raw.get(proxy.path + suffix)
+
+    assert failed.status_code == 502
 
 
 async def test_thumbnail_forwards_edge_and_page(proxy: Harness) -> None:
@@ -450,7 +465,10 @@ async def test_thumbnail_forwards_edge_and_page(proxy: Harness) -> None:
 
 async def test_disabled_proxy_returns_501(proxy: Harness) -> None:
     proxy.config.tiler_url = None
-    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 501
+
+    unsupported = await proxy.client.raw.get(proxy.path + "/info")
+
+    assert unsupported.status_code == 501
     assert not proxy.requests
 
 
@@ -463,7 +481,10 @@ async def test_non_tiff_is_rejected(proxy: Harness, content_type: str) -> None:
         proxy.artifact = artifact
         await proxy.uow.artifacts.add(artifact)
         await proxy.uow.commit()
-    assert (await proxy.client.raw.get(proxy.path + "/info")).status_code == 415
+
+    rejected = await proxy.client.raw.get(proxy.path + "/info")
+
+    assert rejected.status_code == 415
     assert not proxy.requests
 
 

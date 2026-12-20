@@ -14,25 +14,35 @@ from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any, AsyncGenerator
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from pydantic import BaseModel
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
+from grafy_api.adapters.oidc import OidcProvider
+from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.main import create_app
+from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
+from grafy_core.application.identity import IdentityService
 from grafy_core.domain import (
     User,
     Workspace,
-    WorkspaceMembership,
     WorkspaceKind,
+    WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from grafy_core.domain.identity import (
+    ActorContext,
+    WorkspaceCapability,
+    WorkspacePatPrincipal,
+)
 from grafy_persistence.database import Database, create_database
 from grafy_persistence.orm import metadata
-from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncSession
+from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, seed_default_packs
 
@@ -108,6 +118,17 @@ def client_with_overrides(
         yield client
 
 
+@contextmanager
+def sdk_with_overrides(
+    *,
+    settings: Settings,
+    overrides: dict[AppDependency, DependencyOverride] | None = None,
+) -> Iterator[TestSDK]:
+    """Run the app lifespan and share one SDK session with its browser."""
+    with client_with_overrides(settings=settings, overrides=overrides) as browser:
+        yield sdk(browser)
+
+
 async def seed(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> tuple[User, Workspace, WorkspaceMembership]:
@@ -156,6 +177,37 @@ async def seed_shared_workspace(
     return user, workspace, membership
 
 
+async def seed_editor_and_second_workspace(
+    database: Database, *, editor_id: UUID, other_workspace_id: UUID
+) -> None:
+    """Add an editor to the seeded workspace. Only its owner joins the second one."""
+    async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+        await uow.identity.add_user(
+            User(id=editor_id, email="editor@example.test", display_name="Editor")
+        )
+        await uow.identity.add_workspace(
+            Workspace(
+                id=other_workspace_id,
+                slug="other",
+                name="Other",
+                kind=WorkspaceKind.SHARED,
+            )
+        )
+        await uow.identity.add_membership(
+            WorkspaceMembership(
+                workspace_id=WORKSPACE_ID, user_id=editor_id, role=WorkspaceRole.EDITOR
+            )
+        )
+        await uow.identity.add_membership(
+            WorkspaceMembership(
+                workspace_id=other_workspace_id,
+                user_id=TEST_USER_ID,
+                role=WorkspaceRole.OWNER,
+            )
+        )
+        await uow.commit()
+
+
 @asynccontextmanager
 async def db(database_url: str) -> AsyncGenerator[Database]:
     database = create_database(database_url)
@@ -198,3 +250,35 @@ def with_setting_values(settings: Settings, **values: object) -> Settings:
             for section_name, section_values in updates.items()
         }
     )
+
+
+def auth_service(settings: Settings, database: Database) -> AuthService:
+    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
+        return SqlAlchemyUnitOfWork(database.sessions)
+
+    return AuthService(
+        provider_factory=OidcProvider,
+        auth=settings.auth,
+        public_origin=settings.app.public_origin,
+        unit_of_work_factory=unit_of_work_factory,
+        identity_service=IdentityService(unit_of_work_factory),
+    )
+
+
+def override_workspace_pat(
+    api: TestSDK,
+    capabilities: set[WorkspaceCapability],
+) -> None:
+    """Override the actor on a test-scoped app, keeping the real capability checks."""
+
+    principal = WorkspacePatPrincipal(
+        actor=ActorContext(
+            user_id=TEST_USER_ID,
+            credential_reference="test-workspace-token",
+        ),
+        workspace_id=WORKSPACE_ID,
+        capabilities=frozenset(capabilities),
+        token_id=uuid4(),
+    )
+    assert isinstance(api.browser.app, FastAPI)
+    api.browser.app.dependency_overrides[workspace_actor] = lambda: principal

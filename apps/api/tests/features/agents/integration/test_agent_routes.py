@@ -39,19 +39,16 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.features.agents.dependencies import agent_turn_service
 from grafy_api.features.agents.service import AgentService
 from grafy_api.features.auth.contracts import IssuedSession
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.ports.agent_model import AgentTurnModel
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.shared.settings import Settings
 from grafy_client import ApiResponse, wire
 from grafy_client.errors import error_body
 from grafy_core.application.collaboration import CollaborationService
-from grafy_core.application.identity import IdentityService
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.collaboration import (
     AddAgentCommand,
@@ -69,6 +66,7 @@ from grafy_core.domain.identity import ActorContext, User, WorkspaceRole
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 from grafy_testkit.api.app import (
+    auth_service,
     client_with_overrides,
     create_db_url,
     db,
@@ -741,17 +739,7 @@ async def _sessions(
     settings: Settings, database_url: str, cast: Cast
 ) -> dict[str, IssuedSession]:
     async with db(database_url) as database:
-
-        def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
-            return SqlAlchemyUnitOfWork(database.sessions)
-
-        service = AuthService(
-            provider_factory=OidcProvider,
-            auth=settings.auth,
-            public_origin=settings.app.public_origin,
-            unit_of_work_factory=unit_of_work_factory,
-            identity_service=IdentityService(unit_of_work_factory),
-        )
+        service = auth_service(settings, database)
         return {
             "owner": await service.issue_session(cast.owner.id),
             "editor": await service.issue_session(cast.editor.id),
@@ -908,7 +896,9 @@ def settled(script: Script) -> Script:
     transaction. A test that reads the thread on this signal reads what was committed.
     """
 
-    assert script.handed_back.wait(WAIT_SECONDS), "the scripted turn never handed back"
+    handed_back = script.handed_back.wait(WAIT_SECONDS)
+
+    assert handed_back, "the scripted turn never handed back"
     return script
 
 
@@ -936,12 +926,10 @@ def test_a_thread_is_opened_read_and_listed_under_its_agent(tmp_path: Path) -> N
         # Another Agent of the same Project has nothing to do with this thread.
         other_agent = live.conversations(agent=SCRIBE, graph=NOTES)
         assert other_agent.data.conversations == []
-        assert (
-            live.raw_conversation(
-                conversation_id, agent=SCRIBE, graph=NOTES
-            ).status_code
-            == 404
-        )
+
+        wrong_agent = live.raw_conversation(conversation_id, agent=SCRIBE, graph=NOTES)
+
+        assert wrong_agent.status_code == 404
 
         empty = live.events(conversation_id)
         assert empty.status_code == 200, empty.text
@@ -970,30 +958,31 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
         assert sent.status_code == 201, sent.text
         settled(script)
 
-        assert (
-            live.raw_conversation(thread, project=live.other_project).status_code == 404
-        )
-        assert (
-            live.raw_conversation(thread, graph=NOTES, agent=SCRIBE).status_code == 404
-        )
-        assert live.raw_conversation(thread, agent=SCRIBE).status_code == 404
+        wrong_project = live.raw_conversation(thread, project=live.other_project)
+        wrong_graph = live.raw_conversation(thread, graph=NOTES, agent=SCRIBE)
+        wrong_agent = live.raw_conversation(thread, agent=SCRIBE)
+
+        assert wrong_project.status_code == 404
+        assert wrong_graph.status_code == 404
+        assert wrong_agent.status_code == 404
         # A Project of another Workspace reads the same way, from a member of both.
         headers = live.as_("owner")
-        assert (
-            live.raw_conversation(
-                thread, project=live.foreign_project, headers=headers
-            ).status_code
-            == 404
+
+        foreign_read = live.raw_conversation(
+            thread, project=live.foreign_project, headers=headers
         )
-        assert live.raw_events(thread, graph=NOTES, agent=SCRIBE).status_code == 404
-        assert live.raw_active(thread, agent=SCRIBE).status_code == 404
-        assert (
-            live.raw_send(
-                thread, text="Elsewhere.", turn_id="client-2", graph=NOTES, agent=SCRIBE
-            ).status_code
-            == 404
+        wrong_events = live.raw_events(thread, graph=NOTES, agent=SCRIBE)
+        wrong_active = live.raw_active(thread, agent=SCRIBE)
+        wrong_send = live.raw_send(
+            thread, text="Elsewhere.", turn_id="client-2", graph=NOTES, agent=SCRIBE
         )
-        assert live.raw_cancel(thread, agent=SCRIBE).status_code == 404
+        wrong_cancel = live.raw_cancel(thread, agent=SCRIBE)
+
+        assert foreign_read.status_code == 404
+        assert wrong_events.status_code == 404
+        assert wrong_active.status_code == 404
+        assert wrong_send.status_code == 404
+        assert wrong_cancel.status_code == 404
 
         # The write that a body could aim somewhere else: a Stop carrying another thread's
         # turn id is refused rather than stopping that turn. Both threads are the same Agent,
@@ -1002,13 +991,19 @@ def test_a_conversation_is_only_here_when_the_whole_path_matches(
         script_two = live.scripted.add(Script(["Half."], park_after=0))
         running = live.send(elsewhere, text="Second thread.", turn_id="other-1")
         assert running.status_code == 201, running.text
-        assert script_two.parked.wait(WAIT_SECONDS)
+
+        turn_parked = script_two.parked.wait(WAIT_SECONDS)
+
+        assert turn_parked
         running_body = running.data
         turn_id = running_body.id
         refused = live.raw_cancel(thread, turn_id=turn_id)
         assert refused.status_code == 404, refused.text
         assert running_body.status == "running"
-        assert live.cancel(elsewhere, turn_id=turn_id).status_code == 200
+
+        cancellation = live.cancel(elsewhere, turn_id=turn_id)
+
+        assert cancellation.status_code == 200
         script_two.release()
 
 
@@ -1037,7 +1032,9 @@ def test_a_conversation_of_another_workspace_is_not_here_at_all(tmp_path: Path) 
         )
         assert fetched.status_code == 200
         # Addressed from this Workspace, it is simply not there.
-        assert live.raw_conversation(foreign_id, headers=headers).status_code == 404
+        foreign_read = live.raw_conversation(foreign_id, headers=headers)
+
+        assert foreign_read.status_code == 404
 
 
 # --- send, its answer, and its idempotence ------------------------------------
@@ -1083,7 +1080,10 @@ def test_a_send_answers_a_receipt_and_the_answer_arrives_in_the_events(
         assert events[1].payload.text == "The diary says it rained."
         assert isinstance(events[2].payload, wire.TurnOutcomePayload)
         assert events[2].payload.outcome == "completed"
-        assert live.active(thread).data is None
+
+        active_after_send = live.active(thread)
+
+        assert active_after_send.data is None
 
 
 def test_a_repeated_send_answers_the_turn_it_already_made(tmp_path: Path) -> None:
@@ -1142,7 +1142,10 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
         first = live.send(thread, text="First", turn_id="client-1")
         assert first.status_code == 201, first.text
         first_body = first.data
-        assert parked.parked.wait(WAIT_SECONDS)
+
+        turn_parked = parked.parked.wait(WAIT_SECONDS)
+
+        assert turn_parked
 
         busy = live.raw_send(thread, text="Second", turn_id="client-2")
         assert busy.status_code == 409, busy.text
@@ -1176,7 +1179,10 @@ def test_a_stop_is_a_request_and_answering_twice_changes_nothing(
         script = live.scripted.add(Script(["Half."], park_after=0))
         sent = live.send(thread, text="Ask", turn_id="client-1")
         assert sent.status_code == 201, sent.text
-        assert script.parked.wait(WAIT_SECONDS)
+
+        turn_parked = script.parked.wait(WAIT_SECONDS)
+
+        assert turn_parked
 
         first = live.cancel(thread)
         assert first.status_code == 200, first.text
@@ -1207,7 +1213,10 @@ def test_the_events_route_resumes_where_a_reader_stopped(tmp_path: Path) -> None
     with stage(tmp_path) as live:
         thread = opened(live).id
         script = live.scripted.add(Script(["An answer."]))
-        assert live.send(thread, text="Q", turn_id="client-1").status_code == 201
+
+        sent = live.send(thread, text="Q", turn_id="client-1")
+
+        assert sent.status_code == 201
         settled(script)
 
         whole = live.events(thread).data
@@ -1231,7 +1240,10 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
     with stage(tmp_path) as live:
         thread = opened(live).id
         script = live.scripted.add(Script(["First answer."]))
-        assert live.send(thread, text="Q one", turn_id="client-1").status_code == 201
+
+        first_send = live.send(thread, text="Q one", turn_id="client-1")
+
+        assert first_send.status_code == 201
         settled(script)
 
         forked = live.fork(thread, at_sequence=1, title="Continue from the question")
@@ -1248,7 +1260,10 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
         assert [event.sequence for event in copy_events] == [1]
 
         second = live.scripted.add(Script(["Second answer."]))
-        assert live.send(copy.id, text="Q two", turn_id="client-1").status_code == 201
+
+        fork_send = live.send(copy.id, text="Q two", turn_id="client-1")
+
+        assert fork_send.status_code == 201
         settled(second)
         # The source keeps going untouched.
         source_events = live.events(thread).data.events
@@ -1269,7 +1284,10 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
         detail = error_body(refused).detail
         assert isinstance(detail, dict)
         assert detail["code"] == "agent_fork_sequence_unknown"
-        assert live.raw_fork(thread, at_sequence=0).status_code == 422
+
+        invalid_fork = live.raw_fork(thread, at_sequence=0)
+
+        assert invalid_fork.status_code == 422
 
 
 # --- configuration, and the key that never comes back -------------------------
@@ -1302,7 +1320,10 @@ def test_the_model_configuration_is_readable_and_the_key_write_only(
             "configured": True,
         }
         assert AGENT_KEY not in stored.text
-        assert AGENT_KEY not in live.model(agent=SCRIBE, graph=NOTES).text
+
+        model_after_save = live.model(agent=SCRIBE, graph=NOTES)
+
+        assert AGENT_KEY not in model_after_save.text
         configured = live.model(agent=SCRIBE, graph=NOTES)
         assert configured.data.key_configured is True
 
@@ -1312,11 +1333,16 @@ def test_the_model_configuration_is_readable_and_the_key_write_only(
         cleared_model = live.model(agent=SCRIBE, graph=NOTES)
         assert cleared_model.data.key_configured is False
         # Clearing twice is the same answer, because the state a person asked about is the same.
-        assert live.delete_key(agent=SCRIBE, graph=NOTES).status_code == 204
+        key_removal = live.delete_key(agent=SCRIBE, graph=NOTES)
+
+        assert key_removal.status_code == 204
 
         # A card that is not on the canvas has no configuration surface, only a 404.
-        assert live.raw_model(agent="absent").status_code == 404
-        assert live.raw_put_key(AGENT_KEY, agent="absent").status_code == 404
+        missing_model = live.raw_model(agent="absent")
+        missing_key = live.raw_put_key(AGENT_KEY, agent="absent")
+
+        assert missing_model.status_code == 404
+        assert missing_key.status_code == 404
 
 
 def test_an_agent_that_needs_a_key_it_does_not_have_says_so(tmp_path: Path) -> None:
@@ -1340,9 +1366,14 @@ def test_an_agent_that_needs_a_key_it_does_not_have_says_so(tmp_path: Path) -> N
         assert AGENT_KEY not in refused.text
         events = live.events(thread, graph=NOTES, agent=SCRIBE).data.events
         assert events == []
-        assert live.active(thread, graph=NOTES, agent=SCRIBE).data is None
 
-        assert live.put_key(AGENT_KEY, agent=SCRIBE, graph=NOTES).status_code == 200
+        active_after_refusal = live.active(thread, graph=NOTES, agent=SCRIBE)
+
+        assert active_after_refusal.data is None
+
+        key_saved = live.put_key(AGENT_KEY, agent=SCRIBE, graph=NOTES)
+
+        assert key_saved.status_code == 200
         script = live.scripted.add(Script(["With its own key."]))
         sent = live.send(
             thread,
@@ -1353,7 +1384,10 @@ def test_an_agent_that_needs_a_key_it_does_not_have_says_so(tmp_path: Path) -> N
         )
         assert sent.status_code == 201, sent.text
         settled(script)
-        assert live.delete_key(agent=SCRIBE, graph=NOTES).status_code == 204
+
+        key_removed = live.delete_key(agent=SCRIBE, graph=NOTES)
+
+        assert key_removed.status_code == 204
 
 
 # --- capabilities and scopes --------------------------------------------------
@@ -1365,32 +1399,50 @@ def test_reading_a_thread_is_view_project_and_sending_one_is_start_run(
     with stage(tmp_path) as live:
         thread = opened(live, who="owner").id
         script = live.scripted.add(Script(["An answer."]))
-        assert (
-            live.send(
-                thread, text="Q", turn_id="client-1", headers=live.as_("owner")
-            ).status_code
-            == 201
+
+        sent = live.send(
+            thread, text="Q", turn_id="client-1", headers=live.as_("owner")
         )
+
+        assert sent.status_code == 201
         settled(script)
 
         viewer = live.as_("viewer")
-        assert live.conversations(headers=viewer).status_code == 200
-        assert live.conversation(thread, headers=viewer).status_code == 200
-        assert live.events(thread, headers=viewer).status_code == 200
-        assert live.active(thread, headers=viewer).status_code == 200
-        assert live.model(headers=viewer).status_code == 200
+
+        visible_threads = live.conversations(headers=viewer)
+        visible_thread = live.conversation(thread, headers=viewer)
+        visible_events = live.events(thread, headers=viewer)
+        visible_turn = live.active(thread, headers=viewer)
+        visible_model = live.model(headers=viewer)
+
+        assert visible_threads.status_code == 200
+        assert visible_thread.status_code == 200
+        assert visible_events.status_code == 200
+        assert visible_turn.status_code == 200
+        assert visible_model.status_code == 200
 
         refused = live.raw_send(thread, text="Q2", turn_id="client-2", headers=viewer)
         assert refused.status_code == 403, refused.text
-        assert live.raw_start(headers=viewer).status_code == 403
-        assert live.raw_fork(thread, at_sequence=1, headers=viewer).status_code == 403
-        assert live.raw_cancel(thread, headers=viewer).status_code == 403
-        assert live.raw_put_key(AGENT_KEY, headers=viewer).status_code == 403
-        assert live.raw_delete_key(headers=viewer).status_code == 403
+
+        forbidden_create = live.raw_start(headers=viewer)
+        forbidden_fork = live.raw_fork(thread, at_sequence=1, headers=viewer)
+        forbidden_cancel = live.raw_cancel(thread, headers=viewer)
+        forbidden_save = live.raw_put_key(AGENT_KEY, headers=viewer)
+        forbidden_remove = live.raw_delete_key(headers=viewer)
+
+        assert forbidden_create.status_code == 403
+        assert forbidden_fork.status_code == 403
+        assert forbidden_cancel.status_code == 403
+        assert forbidden_save.status_code == 403
+        assert forbidden_remove.status_code == 403
         # An editor, who holds start_run and edit_project, is served by all of them.
         editor = live.as_("editor")
-        assert live.put_key(AGENT_KEY, headers=editor).status_code == 200
-        assert live.delete_key(headers=editor).status_code == 204
+
+        saved_key = live.put_key(AGENT_KEY, headers=editor)
+        removed_key = live.delete_key(headers=editor)
+
+        assert saved_key.status_code == 200
+        assert removed_key.status_code == 204
 
 
 def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
@@ -1405,31 +1457,41 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
     with stage(tmp_path) as live:
         opened_id = opened(live, who="owner").id
         script = live.scripted.add(Script(["An answer."]))
-        assert (
-            live.send(
-                opened_id, text="Q", turn_id="client-1", headers=live.as_("owner")
-            ).status_code
-            == 201
+
+        sent = live.send(
+            opened_id, text="Q", turn_id="client-1", headers=live.as_("owner")
         )
+
+        assert sent.status_code == 201
         settled(script)
 
         run_only = live.token("run-only", "start_run")
-        assert live.raw_conversation(opened_id, headers=run_only).status_code == 403
+
+        forbidden_read = live.raw_conversation(opened_id, headers=run_only)
+
+        assert forbidden_read.status_code == 403
 
         reader = live.token("reader", "view_project")
-        assert live.conversations(headers=reader).status_code == 200
-        assert live.conversation(opened_id, headers=reader).status_code == 200
-        assert live.events(opened_id, headers=reader).status_code == 200
-        assert live.model(headers=reader).status_code == 200
-        assert (
-            live.raw_send(
-                opened_id, text="Q2", turn_id="client-2", headers=reader
-            ).status_code
-            == 403
+
+        visible_threads = live.conversations(headers=reader)
+        visible_thread = live.conversation(opened_id, headers=reader)
+        visible_events = live.events(opened_id, headers=reader)
+        visible_model = live.model(headers=reader)
+        forbidden_send = live.raw_send(
+            opened_id, text="Q2", turn_id="client-2", headers=reader
         )
-        assert live.raw_start(headers=reader).status_code == 403
-        assert live.raw_cancel(opened_id, headers=reader).status_code == 403
-        assert live.raw_put_key(AGENT_KEY, headers=reader).status_code == 403
+        forbidden_create = live.raw_start(headers=reader)
+        forbidden_cancel = live.raw_cancel(opened_id, headers=reader)
+        forbidden_save = live.raw_put_key(AGENT_KEY, headers=reader)
+
+        assert visible_threads.status_code == 200
+        assert visible_thread.status_code == 200
+        assert visible_events.status_code == 200
+        assert visible_model.status_code == 200
+        assert forbidden_send.status_code == 403
+        assert forbidden_create.status_code == 403
+        assert forbidden_cancel.status_code == 403
+        assert forbidden_save.status_code == 403
 
         sender = live.token(
             "sender",
@@ -1441,26 +1503,24 @@ def test_a_token_is_served_by_its_scopes_and_refused_by_the_rest(
         assert sent.status_code == 201, sent.text
         settled(second)
         # A token that may send may not therefore configure the card it is sending to.
-        assert live.raw_put_key(AGENT_KEY, headers=sender).status_code == 403
+        key_without_scope = live.raw_put_key(AGENT_KEY, headers=sender)
+
+        assert key_without_scope.status_code == 403
 
         configurer = live.token(
             "configurer",
             "view_project",
             "edit_project",
         )
-        assert (
-            live.put_key(
-                AGENT_KEY, headers=configurer, agent=SCRIBE, graph=NOTES
-            ).status_code
-            == 200
+
+        saved_key = live.put_key(
+            AGENT_KEY, headers=configurer, agent=SCRIBE, graph=NOTES
         )
-        assert (
-            live.delete_key(headers=configurer, agent=SCRIBE, graph=NOTES).status_code
-            == 204
+        removed_key = live.delete_key(headers=configurer, agent=SCRIBE, graph=NOTES)
+        send_without_scope = live.raw_send(
+            opened_id, text="Q4", turn_id="client-4", headers=configurer
         )
-        assert (
-            live.raw_send(
-                opened_id, text="Q4", turn_id="client-4", headers=configurer
-            ).status_code
-            == 403
-        )
+
+        assert saved_key.status_code == 200
+        assert removed_key.status_code == 204
+        assert send_without_scope.status_code == 403

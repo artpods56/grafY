@@ -47,11 +47,11 @@ def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> Non
         assert page.offset == 2
         assert page.total_rows == 4
         assert page.row_indices == [7, 9]
-        assert (
-            api.raw.post(
-                path,
-                headers=headers,
-                json={"value_filters": [{"column": "n", "op": "gt", "value": True}]},
-            ).status_code
-            == 422
+
+        filtered = api.raw.post(
+            path,
+            headers=headers,
+            json={"value_filters": [{"column": "n", "op": "gt", "value": True}]},
         )
+
+        assert filtered.status_code == 422

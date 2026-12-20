@@ -421,21 +421,23 @@ class RoomHarness:
             finally:
                 room.close()
 
-    def issue_token(self, scopes: Sequence[str]) -> str:
-        """A Workspace PAT with exactly these scopes, as a bearer header value."""
-
+    def issue_token(
+        self,
+        scopes: Sequence[wire.PersonalAccessTokenScope],
+        *,
+        label: str = "run-route-scope",
+    ) -> wire.PersonalAccessTokenCreatedResponse:
+        """Issue a real Workspace PAT for a room participant."""
         response = self.api.workspaces.create_personal_access_token(
             workspace_id=self.workspace_id,
-            body=wire.PersonalAccessTokenCreateRequest.model_validate(
-                {
-                    "label": "run-route-scope",
-                    "scopes": list(scopes),
-                    "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-                }
+            body=wire.PersonalAccessTokenCreateRequest(
+                label=label,
+                scopes=list(scopes),
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
             ),
         )
         assert response.status_code == 201, response.text
-        return response.data.token
+        return response.data
 
     def bearer(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}

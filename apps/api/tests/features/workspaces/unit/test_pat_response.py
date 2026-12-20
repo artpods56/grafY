@@ -25,17 +25,21 @@ def test_pat_response_redacts_the_credential_outside_the_issue_route() -> None:
             "token": raw_token,
         }
     )
-    assert created.token.get_secret_value() == raw_token
-    assert raw_token not in repr(created)
-    assert raw_token not in str(dict(created))
-    assert raw_token not in str(created.model_dump())
-    assert raw_token not in created.model_dump_json()
-    assert raw_token.encode() not in TypeAdapter(
-        PersonalAccessTokenCreatedResponse
-    ).dump_json(created)
-    assert raw_token.encode() not in TypeAdapter(
-        list[PersonalAccessTokenCreatedResponse]
-    ).dump_json([created])
+
+    as_repr = repr(created)
+    as_dict = str(dict(created))
+    as_model = str(created.model_dump())
+    as_json = created.model_dump_json()
+    standalone = TypeAdapter(PersonalAccessTokenCreatedResponse).dump_json(created)
+    nested = TypeAdapter(list[PersonalAccessTokenCreatedResponse]).dump_json([created])
     redacted = created.model_dump_json(exclude={"label"})
+
+    assert created.token.get_secret_value() == raw_token
+    assert raw_token not in as_repr
+    assert raw_token not in as_dict
+    assert raw_token not in as_model
+    assert raw_token not in as_json
+    assert raw_token.encode() not in standalone
+    assert raw_token.encode() not in nested
     assert raw_token not in redacted
     assert '"label"' not in redacted

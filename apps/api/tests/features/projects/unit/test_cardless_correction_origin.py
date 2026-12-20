@@ -19,7 +19,6 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.shared.settings import Settings
@@ -34,8 +33,8 @@ from grafy_core.domain.graph_documents import GraphNode, GraphOrigin, GraphPoint
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-from grafy_testkit.api.app import client_with_overrides
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.app import sdk_with_overrides
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import WORKSPACE_ID, create_schema
@@ -45,7 +44,7 @@ TEXT = ArtifactTypeKey("scalar.text", 1)
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
+def api(tmp_path: Path) -> Iterator[TestSDK]:
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
     asyncio.run(create_schema(database_url))
     deployment = build_selected_system_plugin_deployment()
@@ -54,7 +53,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         workspace=tmp_path / "workbench",
         unit_of_work=SqlAlchemyUnitOfWork(create_database(database_url).sessions),
     )
-    with client_with_overrides(
+    with sdk_with_overrides(
         settings=Settings(
             app=AppConfig(
                 workspace=tmp_path / "workbench",
@@ -62,8 +61,8 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
             )
         ),
         overrides=workbench_dependency_overrides(components),
-    ) as test_client:
-        yield test_client
+    ) as test_api:
+        yield test_api
 
 
 def _create_text(
@@ -88,9 +87,8 @@ def _create_text(
 
 
 def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    api: TestSDK, caplog: pytest.LogCaptureFixture
 ) -> None:
-    api = sdk(client)
     project = api.projects.create_project(
         workspace_id=WORKSPACE_ID,
         body=wire.CreateProjectRequest(name="Parish letters"),
@@ -169,10 +167,10 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
     # Re-deriving again, directly, raises nothing and keeps the instance readable.
     from fastapi import FastAPI
 
-    assert isinstance(client.app, FastAPI)
-    runs = get_resources(client.app).runs
-    assert client.portal is not None
-    client.portal.call(
+    assert isinstance(api.browser.app, FastAPI)
+    runs = get_resources(api.browser.app).runs
+    assert api.browser.portal is not None
+    api.browser.portal.call(
         partial(runs.project_changed, workspace_id=WORKSPACE_ID, project_id=project.id)
     )
     instances = api.runs.list_graph_instances(

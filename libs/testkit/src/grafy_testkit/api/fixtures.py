@@ -16,6 +16,7 @@ from grafy_shared.config import AppConfig
 from pydantic import SecretStr
 
 from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.api.runs import RoomHarness, room_harness
 from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.api.system_plugins import (
     build_selected_system_plugin_deployment,
@@ -50,3 +51,10 @@ def builtin_client(tmp_path: Path) -> Iterator[TestClient]:
 def builtin_sdk(builtin_client: TestClient) -> TestSDK:
     """A typed browser actor on the builtin workbench, scoped to this test."""
     return sdk(builtin_client)
+
+
+@pytest.fixture
+def project_room(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
+    """Run an isolated collaborative project with a controllable node runner."""
+    with room_harness(tmp_path, settings, concurrency=4) as room:
+        yield room

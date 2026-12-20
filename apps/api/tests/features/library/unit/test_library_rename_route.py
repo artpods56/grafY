@@ -186,7 +186,9 @@ async def test_renaming_again_replaces_the_name(library: Library) -> None:
         )
         assert response.status_code == 200, response.text
 
-    assert (await library.names())[library.authored.id] == "Second"
+    updated_names = await library.names()
+
+    assert updated_names[library.authored.id] == "Second"
 
 
 @pytest.mark.parametrize("which", ["foreign", "unsaved", "missing"])

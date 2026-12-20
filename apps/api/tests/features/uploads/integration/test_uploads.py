@@ -44,7 +44,7 @@ from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, UploadConfig
 from grafy_storage import LocalFileObjectStore
-from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.api.app import sdk_with_overrides
 from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
 from grafy_testkit.api.workbench import workbench_dependency_overrides
@@ -228,7 +228,10 @@ async def test_upload_at_exact_byte_limit_is_promoted(tmp_path: Path) -> None:
     assert upload.workspace_id == WORKSPACE_ID
     assert upload.created_by_user_id == TEST_USER_ID
     assert upload.original_filename == "exact.bin"
-    assert await _uploads(uow, WORKSPACE_ID) == [upload]
+
+    uploads = await _uploads(uow, WORKSPACE_ID)
+
+    assert uploads == [upload]
 
 
 async def test_upload_rejects_bytes_that_outgrow_the_declared_size(
@@ -257,7 +260,10 @@ async def test_upload_rejects_bytes_that_outgrow_the_declared_size(
     row = await _upload_row(uow, target.upload_id)
     assert row is not None
     assert row.status is UploadStatus.FAILED
-    assert await _artifacts(uow, BLOB_FILE.key) == []
+
+    stored_artifacts = await _artifacts(uow, BLOB_FILE.key)
+
+    assert stored_artifacts == []
 
 
 async def test_upload_resolves_a_known_extension_case_insensitively(
@@ -293,7 +299,10 @@ async def test_object_key_is_server_chosen_and_ignores_the_filename(
 
     assert upload.object_key == f"objects/{upload.upload_id}"
     assert "passwd" not in upload.object_key
-    assert await _uploads(uow, WORKSPACE_ID) == [upload]
+
+    uploads = await _uploads(uow, WORKSPACE_ID)
+
+    assert uploads == [upload]
 
 
 async def test_upload_rejects_a_known_extension_whose_bytes_disagree(
@@ -322,7 +331,10 @@ async def test_upload_rejects_a_known_extension_whose_bytes_disagree(
         "'scan.png' does not look like a PNG file. "
         "Rename it or convert it, then try again."
     )
-    assert await _artifacts(uow, ArtifactTypeKey("file.png", 1)) == []
+
+    stored_artifacts = await _artifacts(uow, ArtifactTypeKey("file.png", 1))
+
+    assert stored_artifacts == []
     row = await _upload_row(uow, target.upload_id)
     assert row is not None
     assert row.status is UploadStatus.FAILED
@@ -355,7 +367,10 @@ async def test_upload_confirms_a_json_extension_with_its_declared_rule(
 
     with pytest.raises(FileFormatMismatchError, match="does not look like a JSON"):
         await _complete_upload(service, "value.json", b"17")
-    assert len(await _artifacts(uow, key)) == 1
+
+    stored_artifacts = await _artifacts(uow, key)
+
+    assert len(stored_artifacts) == 1
 
 
 async def test_complete_requires_the_bytes_to_have_arrived(tmp_path: Path) -> None:
@@ -436,8 +451,12 @@ async def test_cleanup_reclaims_abandoned_uploads_and_spares_promoted_ones(
     discarded = await service.cleanup_abandoned(older_than=timedelta(0))
 
     assert discarded == 1
-    assert await _upload_row(uow, abandon.upload_id) is None
-    assert await storage.stat(BUCKET, f"objects/{abandon.upload_id}") is None
+
+    remaining_upload = await _upload_row(uow, abandon.upload_id)
+    remaining_object = await storage.stat(BUCKET, f"objects/{abandon.upload_id}")
+
+    assert remaining_upload is None
+    assert remaining_object is None
     remaining = await _stored_files(tmp_path / "objects")
     assert len(remaining) == 1
     assert promoted.object_key in str(remaining[0])
@@ -487,11 +506,18 @@ async def test_a_failed_completion_leaves_the_upload_for_the_cleanup_sweep(
     row = await _upload_row(uow, target.upload_id)
     assert row is not None
     assert row.status is UploadStatus.PENDING
-    assert await _artifacts(uow, ArtifactTypeKey("file.png", 1)) == []
 
-    assert await service.cleanup_abandoned(older_than=timedelta(0)) == 1
-    assert await _upload_row(uow, target.upload_id) is None
-    assert await storage.stat(BUCKET, f"objects/{target.upload_id}") is None
+    stored_artifacts = await _artifacts(uow, ArtifactTypeKey("file.png", 1))
+
+    assert stored_artifacts == []
+
+    cleaned = await service.cleanup_abandoned(older_than=timedelta(0))
+    remaining_upload = await _upload_row(uow, target.upload_id)
+    remaining_object = await storage.stat(BUCKET, f"objects/{target.upload_id}")
+
+    assert cleaned == 1
+    assert remaining_upload is None
+    assert remaining_object is None
 
 
 def _reserve_upload(
@@ -594,8 +620,12 @@ def test_upload_endpoint_rejects_an_oversize_reservation(
     assert response.json() == {
         "detail": ("Upload 'large.bin' exceeds the upload limit of 1048576 bytes")
     }
-    assert asyncio.run(_uploads(uow, WORKSPACE_ID)) == []
-    assert asyncio.run(_stored_files(tmp_path / "objects")) == []
+
+    uploads = asyncio.run(_uploads(uow, WORKSPACE_ID))
+    stored_files = asyncio.run(_stored_files(tmp_path / "objects"))
+
+    assert uploads == []
+    assert stored_files == []
 
 
 def test_upload_endpoint_rejects_an_unparseable_content_length(
@@ -696,7 +726,7 @@ def test_a_stalled_upload_body_is_dropped_rather_than_held_open(
     stalled = components.upload_config.model_copy(
         update={"upload_receive_timeout": timedelta(milliseconds=20)}
     )
-    with client_with_overrides(
+    with sdk_with_overrides(
         settings=Settings(
             app=AppConfig(
                 workspace=tmp_path / "workbench",
@@ -707,8 +737,7 @@ def test_a_stalled_upload_body_is_dropped_rather_than_held_open(
             **workbench_dependency_overrides(components),
             upload_config: lambda: stalled,
         },
-    ) as client:
-        api = sdk(client)
+    ) as api:
         target = _reserve_upload(api, "page.png", len(PNG_BYTES))
         response = api.raw.request(
             target.method,

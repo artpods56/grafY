@@ -5,7 +5,6 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, IssuedSession
 from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.features.auth.http import BROWSER_ABUSE_COOKIE, make_browser_abuse_cookie
@@ -13,7 +12,6 @@ from grafy_api.ports.oidc import OidcProtocolError
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_client.errors import error_body
-from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import (
     OidcLoginTransaction,
     WorkspaceCapability,
@@ -30,9 +28,10 @@ from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_testkit.api.app import (
     app_with_overrides,
-    client_with_overrides,
+    auth_service,
     create_db_url,
     db,
+    sdk_with_overrides,
     seed,
     with_setting_values,
 )
@@ -50,19 +49,6 @@ def _workspace_create_request(slug: str, name: str) -> wire.WorkspaceCreateReque
     return wire.WorkspaceCreateRequest(
         slug=normalize_workspace_slug(slug),
         name=name,
-    )
-
-
-def _auth_service(settings: Settings, database: Database) -> AuthService:
-    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(database.sessions)
-
-    return AuthService(
-        provider_factory=OidcProvider,
-        auth=settings.auth,
-        public_origin=settings.app.public_origin,
-        unit_of_work_factory=unit_of_work_factory,
-        identity_service=IdentityService(unit_of_work_factory),
     )
 
 
@@ -104,14 +90,14 @@ async def test_v1_routes_fail_closed_but_health_is_public(
         )
         _, workspace, _ = await seed(database.sessions)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
+            anonymous_members = api.raw.get(f"/v1/workspaces/{workspace.id}/members")
+            anonymous_workspaces = api.raw.get("/v1/workspaces")
+            anonymous_session = api.raw.get("/v1/auth/session")
 
-            assert (
-                api.raw.get(f"/v1/workspaces/{workspace.id}/members").status_code == 401
-            )
-            assert api.raw.get("/v1/workspaces").status_code == 401
-            assert api.raw.get("/v1/auth/session").status_code == 401
+            assert anonymous_members.status_code == 401
+            assert anonymous_workspaces.status_code == 401
+            assert anonymous_session.status_code == 401
 
 
 async def test_unauthenticated_workspace_failure_is_audited_once(
@@ -124,10 +110,10 @@ async def test_unauthenticated_workspace_failure_is_audited_once(
         )
         _, _, _ = await seed(database.sessions)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
+            invalid_session = api.raw.get("/v1/workspaces")
 
-            assert api.raw.get("/v1/workspaces").status_code == 401
+            assert invalid_session.status_code == 401
 
         async with database.sessions() as session:
             events = list(
@@ -161,11 +147,12 @@ async def test_session_verification_failures_are_rate_limited(
         )
         _, _, _ = await seed(database.sessions)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
+            rejected = api.raw.get("/v1/auth/session")
+            throttled = api.raw.get("/v1/auth/session")
 
-            assert api.raw.get("/v1/auth/session").status_code == 401
-            assert api.raw.get("/v1/auth/session").status_code == 429
+            assert rejected.status_code == 401
+            assert throttled.status_code == 429
 
 
 async def test_cookie_requests_require_exact_origin_and_csrf(
@@ -177,30 +164,26 @@ async def test_cookie_requests_require_exact_origin_and_csrf(
             settings, database_url=SecretStr(database_url)
         )
         user, _, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             payload = _workspace_create_request(slug="team", name="Team")
 
-            assert (
-                api.raw.post(
-                    "/v1/workspaces", json=payload.model_dump(mode="json")
-                ).status_code
-                == 403
+            missing_csrf = api.raw.post(
+                "/v1/workspaces", json=payload.model_dump(mode="json")
             )
-            assert (
-                api.raw.post(
-                    "/v1/workspaces",
-                    json=payload.model_dump(mode="json"),
-                    headers={
-                        "Origin": "http://evil.example",
-                        "X-CSRF-Token": issued.csrf_value,
-                    },
-                ).status_code
-                == 403
+            foreign_origin = api.raw.post(
+                "/v1/workspaces",
+                json=payload.model_dump(mode="json"),
+                headers={
+                    "Origin": "http://evil.example",
+                    "X-CSRF-Token": issued.csrf_value,
+                },
             )
+
+            assert missing_csrf.status_code == 403
+            assert foreign_origin.status_code == 403
 
         async with database.sessions() as session:
             events = list(
@@ -228,10 +211,9 @@ async def test_authenticated_csrf_failure_is_audited_once_at_auth_boundary(
             settings, database_url=SecretStr(database_url)
         )
         user, _, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
 
             response = api.raw.post(
@@ -272,7 +254,7 @@ async def test_session_idle_expiry_is_enforced_at_boundary(
             settings, database_url=SecretStr(database_url)
         )
         user, _, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             stored = await uow.identity.get_auth_session(issued.session.id)
             assert stored is not None
@@ -281,11 +263,12 @@ async def test_session_idle_expiry_is_enforced_at_boundary(
             )
             await uow.commit()
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
 
-            assert api.raw.get("/v1/auth/session").status_code == 401
+            expired_session = api.raw.get("/v1/auth/session")
+
+            assert expired_session.status_code == 401
 
 
 async def test_session_absolute_expiry_is_enforced(
@@ -297,18 +280,19 @@ async def test_session_absolute_expiry_is_enforced(
             settings, database_url=SecretStr(database_url)
         )
         user, _, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             stored = await uow.identity.get_auth_session(issued.session.id)
             assert stored is not None
             stored.expires_at = datetime.now(UTC) - timedelta(seconds=1)
             await uow.commit()
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
 
-            assert api.raw.get("/v1/auth/session").status_code == 401
+            invalidated_session = api.raw.get("/v1/auth/session")
+
+            assert invalidated_session.status_code == 401
 
 
 async def test_logout_revokes_the_current_session(
@@ -320,17 +304,16 @@ async def test_logout_revokes_the_current_session(
             settings, database_url=SecretStr(database_url)
         )
         user, _, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
 
-            assert (
-                api.auth.delete_session(headers=_csrf_headers(issued)).status_code
-                == 204
-            )
-            assert api.raw.get("/v1/auth/session").status_code == 401
+            logout = api.auth.delete_session(headers=_csrf_headers(issued))
+            after_logout = api.raw.get("/v1/auth/session")
+
+            assert logout.status_code == 204
+            assert after_logout.status_code == 401
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             session = await uow.identity.get_auth_session(issued.session.id)
@@ -374,11 +357,11 @@ async def test_expired_callback_consumes_transaction_and_releases_reservation(
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
-            client.cookies.set(
+            api.raw.cookies.set(
                 BROWSER_ABUSE_COOKIE,
                 make_browser_abuse_cookie("expired-browser", secret=wrapping_key),
             )
-            client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
+            api.raw.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
 
             response = api.raw.get(
                 "/v1/auth/oidc/callback",
@@ -393,7 +376,10 @@ async def test_expired_callback_consumes_transaction_and_releases_reservation(
 
         assert transaction is not None
         assert transaction.is_consumed
-        assert await auth.abuse.reserve_login("expired-browser", UUID(int=702))
+
+        reserved = await auth.abuse.reserve_login("expired-browser", UUID(int=702))
+
+        assert reserved
 
 
 async def test_callback_failure_before_consumption_preserves_transaction_and_slot(
@@ -440,11 +426,11 @@ async def test_callback_failure_before_consumption_preserves_transaction_and_slo
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
-            client.cookies.set(
+            api.raw.cookies.set(
                 BROWSER_ABUSE_COOKIE,
                 make_browser_abuse_cookie("before-browser", secret=wrapping_key),
             )
-            client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
+            api.raw.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
 
             response = api.raw.get(
                 "/v1/auth/oidc/callback",
@@ -454,7 +440,9 @@ async def test_callback_failure_before_consumption_preserves_transaction_and_slo
             assert response.status_code == 500
             assert OIDC_TRANSACTION_COOKIE not in response.headers.get("set-cookie", "")
 
-        assert not await auth.abuse.reserve_login("before-browser", UUID(int=704))
+        reserved = await auth.abuse.reserve_login("before-browser", UUID(int=704))
+
+        assert not reserved
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             transaction = await uow.identity.get_login_transaction(transaction_id)
@@ -505,11 +493,11 @@ async def test_callback_failure_after_consumption_clears_transaction_and_release
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
-            client.cookies.set(
+            api.raw.cookies.set(
                 BROWSER_ABUSE_COOKIE,
                 make_browser_abuse_cookie("after-browser", secret=wrapping_key),
             )
-            client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
+            api.raw.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
 
             response = api.raw.get(
                 "/v1/auth/oidc/callback",
@@ -520,7 +508,9 @@ async def test_callback_failure_after_consumption_clears_transaction_and_release
             assert OIDC_TRANSACTION_COOKIE in response.headers.get("set-cookie", "")
             assert "Max-Age=0" in response.headers.get("set-cookie", "")
 
-        assert await auth.abuse.reserve_login("after-browser", UUID(int=706))
+        reserved = await auth.abuse.reserve_login("after-browser", UUID(int=706))
+
+        assert reserved
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             transaction = await uow.identity.get_login_transaction(transaction_id)
@@ -538,10 +528,9 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
             settings, database_url=SecretStr(database_url)
         )
         user, workspace, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             created_response = api.workspaces.create_personal_access_token(
                 workspace_id=workspace.id,
@@ -560,7 +549,7 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
             assert created.scopes == ["view_project"]
             assert raw_token.startswith(created.public_prefix)
             assert created_response.text.count(raw_token) == 1
-            client.cookies.clear()
+            api.raw.cookies.clear()
             bearer = {"Authorization": f"Bearer {raw_token}"}
             catalog = api.catalog.list_nodes(workspace_id=workspace.id, headers=bearer)
             assert catalog.status_code == 200
@@ -585,7 +574,7 @@ async def test_pat_create_shows_secret_once_and_revoke_is_audited(
                 token_id=created.id,
                 headers=_csrf_headers(issued),
             )
-            client.cookies.clear()
+            api.raw.cookies.clear()
             rejected_revoked_token = api.raw.get(
                 f"/v1/workspaces/{workspace.id}/nodes",
                 headers=bearer,
@@ -621,10 +610,9 @@ async def test_workspace_route_accepts_personal_access_token_without_browser_coo
             settings, database_url=SecretStr(database_url)
         )
         user, workspace, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             created = api.workspaces.create_personal_access_token(
                 workspace_id=workspace.id,
@@ -636,7 +624,7 @@ async def test_workspace_route_accepts_personal_access_token_without_browser_coo
                 headers=_csrf_headers(issued),
             ).data
             raw_token = created.token
-            client.cookies.clear()
+            api.raw.cookies.clear()
 
             response = api.catalog.list_nodes(
                 workspace_id=workspace.id,
@@ -665,13 +653,12 @@ async def test_owner_can_issue_manage_secrets_personal_access_token(
             workspace=workspace,
             role=WorkspaceRole.EDITOR,
         )
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
-        editor_issued = await _auth_service(app_settings, database).issue_session(
+        issued = await auth_service(app_settings, database).issue_session(user.id)
+        editor_issued = await auth_service(app_settings, database).issue_session(
             editor.id
         )
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             created = api.workspaces.create_personal_access_token(
                 workspace_id=workspace.id,
@@ -710,10 +697,9 @@ async def test_workspace_pat_scope_limits_writes_and_bearer_write_skips_csrf(
             workspace=tmp_path / "workbench",
         )
         user, workspace, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             read_only = api.workspaces.create_personal_access_token(
                 workspace_id=workspace.id,
@@ -735,7 +721,7 @@ async def test_workspace_pat_scope_limits_writes_and_bearer_write_skips_csrf(
             ).data
             read_only_token = read_only.token
             editor_token = editor.token
-            client.cookies.clear()
+            api.raw.cookies.clear()
             png = b"\x89PNG\r\n\x1a\n"
 
             denied = api.raw.post(
@@ -797,10 +783,9 @@ async def test_workspace_route_rejects_ambiguous_and_cross_workspace_pat_use(
             settings, database_url=SecretStr(database_url)
         )
         user, workspace, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             created = api.workspaces.create_personal_access_token(
                 workspace_id=workspace.id,
@@ -817,7 +802,7 @@ async def test_workspace_route_rejects_ambiguous_and_cross_workspace_pat_use(
             ambiguous = api.raw.get(
                 f"/v1/workspaces/{workspace.id}/nodes", headers=authorization
             )
-            client.cookies.clear()
+            api.raw.cookies.clear()
             wrong_workspace = api.raw.get(
                 f"/v1/workspaces/{UUID(int=999)}/nodes", headers=authorization
             )
@@ -840,10 +825,9 @@ async def test_workspace_pat_capability_failure_audit_uses_token_actor(
             settings, database_url=SecretStr(database_url)
         )
         user, workspace, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             created = api.workspaces.create_personal_access_token(
                 workspace_id=workspace.id,
@@ -855,7 +839,7 @@ async def test_workspace_pat_capability_failure_audit_uses_token_actor(
                 headers=_csrf_headers(issued),
             ).data
             raw_token = created.token
-            client.cookies.clear()
+            api.raw.cookies.clear()
 
             denied = api.raw.post(
                 f"/v1/workspaces/{workspace.id}/project-folders",
@@ -919,11 +903,11 @@ async def test_callback_validation_is_bounded_and_consumes_transaction(
             configured_key = app_settings.auth.oidc_auth_wrapping_key
             assert configured_key is not None
             wrapping_key = configured_key.get_secret_value().encode("utf-8")
-            client.cookies.set(
+            api.raw.cookies.set(
                 BROWSER_ABUSE_COOKIE,
                 make_browser_abuse_cookie("testclient", secret=wrapping_key),
             )
-            client.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
+            api.raw.cookies.set(OIDC_TRANSACTION_COOKIE, str(transaction_id))
             first = api.raw.get(
                 "/v1/auth/oidc/callback",
                 params={"state": state_sentinel},
@@ -960,7 +944,10 @@ async def test_callback_validation_is_bounded_and_consumes_transaction(
             ("oidc.login.callback", "rate_limited"),
             ("oidc.login.callback", "validation_failed"),
         }
-        assert await auth.abuse.reserve_login("testclient", UUID(int=43))
+
+        reserved = await auth.abuse.reserve_login("testclient", UUID(int=43))
+
+        assert reserved
 
 
 async def test_login_validation_is_bounded_and_audited(
@@ -976,10 +963,9 @@ async def test_login_validation_is_bounded_and_audited(
         _, _, _ = await seed(database.sessions)
         sentinel = "R" * 2049
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             first = api.raw.get("/v1/auth/oidc/login", params={"return_path": sentinel})
-            client.cookies.clear()
+            api.raw.cookies.clear()
             second = api.raw.get(
                 "/v1/auth/oidc/login", params={"return_path": sentinel}
             )
@@ -1066,10 +1052,9 @@ async def test_auth_http_exception_is_audited_as_authenticated_failure(
             settings, database_url=SecretStr(database_url)
         )
         user, _, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             # A malformed session id cannot be expressed by the typed
             # facade method; exercise that boundary through the raw client.
@@ -1108,10 +1093,9 @@ async def test_workspace_and_pat_request_validation_is_bounded(
             settings, database_url=SecretStr(database_url)
         )
         user, workspace, _ = await seed(database.sessions)
-        issued = await _auth_service(app_settings, database).issue_session(user.id)
+        issued = await auth_service(app_settings, database).issue_session(user.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(issued)
             # Rejected payloads cannot be expressed by the typed request
             # models; exercise those boundaries through the raw client.
@@ -1178,13 +1162,12 @@ async def test_workspace_failure_audits_preserve_route_metadata(
         await seeder.membership(
             user=viewer, workspace=workspace, role=WorkspaceRole.VIEWER
         )
-        viewer_issued = await _auth_service(app_settings, database).issue_session(
+        viewer_issued = await auth_service(app_settings, database).issue_session(
             viewer.id
         )
         missing_workspace_id = UUID(int=999)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.authenticate(viewer_issued)
             capability = api.raw.post(
                 f"/v1/workspaces/{workspace.id}/invitations",
@@ -1269,8 +1252,7 @@ async def test_dev_login_signs_in_named_local_users_without_the_provider(
             auth_dev_login=True,
         )
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             login = api.raw.get(
                 "/v1/auth/oidc/login",
                 params={"return_path": "/sandbox"},
@@ -1322,11 +1304,12 @@ async def test_login_without_dev_flag_never_issues_a_session(
         )
         _, _, _ = await seed(database.sessions)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
+        with sdk_with_overrides(settings=app_settings) as api:
             api.raw.get(
                 "/v1/auth/oidc/login",
                 params={"as": "dev"},
             )
 
-            assert api.raw.get("/v1/auth/session").status_code == 401
+            missing_session = api.raw.get("/v1/auth/session")
+
+            assert missing_session.status_code == 401

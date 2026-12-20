@@ -14,17 +14,12 @@ from grafy_api.features.credentials.field_options import MAX_CURATED_OPTIONS
 from grafy_api.features.credentials.service import CredentialService
 from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
-from grafy_client import ApiResponse, wire
+from grafy_client import wire
 from grafy_core.domain.credentials import EncryptedCredential
 from grafy_core.domain.identity import (
     ActorContext,
-    User,
-    Workspace,
     WorkspaceCapability,
-    WorkspaceKind,
-    WorkspaceMembership,
     WorkspacePatPrincipal,
-    WorkspaceRole,
 )
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
@@ -32,10 +27,11 @@ from grafy_testkit.api.app import (
     app_with_overrides,
     create_db_url,
     db,
+    seed_editor_and_second_workspace,
     seed_shared_workspace,
 )
 from grafy_testkit.api.sdk import TestSDK, sdk
-from grafy_testkit.identity import TEST_USER_ID, WORKSPACE_ID, browser_actor_override
+from grafy_testkit.identity import WORKSPACE_ID, browser_actor_override
 from pydantic import SecretStr
 
 PROVIDER_KEY = "test-provider-key"
@@ -76,26 +72,9 @@ async def catalog(tmp_path: Path) -> AsyncIterator[Catalog]:
         def uow_factory() -> SqlAlchemyUnitOfWork:
             return SqlAlchemyUnitOfWork(database.sessions)
 
-        async with uow_factory() as uow:
-            await uow.identity.add_user(
-                User(id=EDITOR, email="editor@example.test", display_name="Editor")
-            )
-            await uow.identity.add_workspace(
-                Workspace(
-                    id=OTHER, slug="other", name="Other", kind=WorkspaceKind.SHARED
-                )
-            )
-            await uow.identity.add_membership(
-                WorkspaceMembership(
-                    workspace_id=OTHER, user_id=TEST_USER_ID, role=WorkspaceRole.OWNER
-                )
-            )
-            await uow.identity.add_membership(
-                WorkspaceMembership(
-                    workspace_id=WORKSPACE_ID, user_id=EDITOR, role=WorkspaceRole.EDITOR
-                )
-            )
-            await uow.commit()
+        await seed_editor_and_second_workspace(
+            database, editor_id=EDITOR, other_workspace_id=OTHER
+        )
 
         vault = CredentialService(
             unit_of_work_factory=uow_factory,
@@ -124,37 +103,24 @@ async def catalog(tmp_path: Path) -> AsyncIterator[Catalog]:
             yield Catalog(app, sdk(client), seen, uow_factory)
 
 
-def _save(
-    catalog: Catalog, *, models: list[str] | None = None
-) -> ApiResponse[wire.CredentialResponse]:
-    return catalog.api.credentials.create_shared_credential(
-        workspace_id=WORKSPACE_ID,
-        body=wire.CreateCredentialRequest(
-            provider_kind="openai_compatible",
-            label="Model catalog",
-            value=PROVIDER_KEY,
-            verify_config={"base_url": ENDPOINT},
-            field_option_filters={"model": models} if models is not None else {},
-        ),
-    )
-
-
-def _set_filters(
-    catalog: Catalog, credential_id: UUID, filters: wire.FieldOptionFilters
-) -> ApiResponse[wire.CredentialResponse]:
-    return catalog.api.credentials.update_shared_credential(
-        workspace_id=WORKSPACE_ID,
-        credential_id=credential_id,
-        body=wire.UpdateCredentialRequest(field_option_filters=filters),
+def _model_catalog(*, models: list[str] | None = None) -> wire.CreateCredentialRequest:
+    return wire.CreateCredentialRequest(
+        provider_kind="openai_compatible",
+        label="Model catalog",
+        value=PROVIDER_KEY,
+        verify_config={"base_url": ENDPOINT},
+        field_option_filters={"model": models} if models is not None else {},
     )
 
 
 async def test_saving_a_credential_normalizes_and_persists_model_choices(
     catalog: Catalog,
 ) -> None:
-    choices = [" model-b ", "", "model-a", "model-b"]
+    request = _model_catalog(models=[" model-b ", "", "model-a", "model-b"])
 
-    saved = _save(catalog, models=choices)
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=request
+    )
     record = await catalog.stored(saved.data.id)
 
     assert saved.status_code == 201
@@ -180,7 +146,9 @@ async def test_saving_a_credential_normalizes_and_persists_model_choices(
 async def test_invalid_filters_are_rejected_without_disclosing_the_key(
     catalog: Catalog, filters: dict[str, list[str | int]]
 ) -> None:
-    saved = _save(catalog).data
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog()
+    ).data
 
     refused = catalog.api.raw.patch(
         f"/v1/workspaces/{WORKSPACE_ID}/credentials/{saved.id}",
@@ -195,11 +163,19 @@ async def test_invalid_filters_are_rejected_without_disclosing_the_key(
 async def test_changing_filters_preserves_verification_and_encrypted_value(
     catalog: Catalog,
 ) -> None:
-    saved = _save(catalog, models=["model-a", "model-b"])
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog(models=["model-a", "model-b"])
+    )
     credential_id = saved.data.id
     before = await catalog.stored(credential_id)
 
-    updated = _set_filters(catalog, credential_id, {"model": ["custom-model"]})
+    updated = catalog.api.credentials.update_shared_credential(
+        workspace_id=WORKSPACE_ID,
+        credential_id=credential_id,
+        body=wire.UpdateCredentialRequest(
+            field_option_filters={"model": ["custom-model"]}
+        ),
+    )
     listing = catalog.api.credentials.list_shared_credentials(workspace_id=WORKSPACE_ID)
     after = await catalog.stored(credential_id)
 
@@ -232,9 +208,15 @@ async def test_changing_filters_preserves_verification_and_encrypted_value(
 async def test_an_empty_model_list_is_still_a_curated_preference(
     catalog: Catalog,
 ) -> None:
-    saved = _save(catalog, models=["custom-model"]).data
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog(models=["custom-model"])
+    ).data
 
-    emptied = _set_filters(catalog, saved.id, {"model": []})
+    emptied = catalog.api.credentials.update_shared_credential(
+        workspace_id=WORKSPACE_ID,
+        credential_id=saved.id,
+        body=wire.UpdateCredentialRequest(field_option_filters={"model": []}),
+    )
     record = await catalog.stored(saved.id)
 
     assert emptied.status_code == 200
@@ -244,10 +226,20 @@ async def test_an_empty_model_list_is_still_a_curated_preference(
 
 
 async def test_removing_curation_restores_the_live_catalog(catalog: Catalog) -> None:
-    saved = _save(catalog, models=["custom-model"]).data
-    _set_filters(catalog, saved.id, {"model": []})
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog(models=["custom-model"])
+    ).data
+    catalog.api.credentials.update_shared_credential(
+        workspace_id=WORKSPACE_ID,
+        credential_id=saved.id,
+        body=wire.UpdateCredentialRequest(field_option_filters={"model": []}),
+    )
 
-    cleared = _set_filters(catalog, saved.id, {})
+    cleared = catalog.api.credentials.update_shared_credential(
+        workspace_id=WORKSPACE_ID,
+        credential_id=saved.id,
+        body=wire.UpdateCredentialRequest(field_option_filters={}),
+    )
 
     assert cleared.status_code == 200
     assert cleared.response.json()["field_option_filters"] == {}
@@ -274,7 +266,9 @@ async def test_removing_curation_restores_the_live_catalog(catalog: Catalog) -> 
 async def test_saved_options_share_the_verification_rate_limit(
     catalog: Catalog,
 ) -> None:
-    saved = _save(catalog).data
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog()
+    ).data
     catalog.api.credentials.list_saved_credential_field_options(
         workspace_id=WORKSPACE_ID, credential_id=saved.id, field_name="model"
     )
@@ -306,7 +300,9 @@ async def test_saved_options_require_authentication_even_for_unknown_credentials
 async def test_wrong_workspace_or_unknown_field_skips_the_provider(
     catalog: Catalog, workspace_id: UUID, field: str
 ) -> None:
-    saved = _save(catalog).data
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog()
+    ).data
 
     refused = catalog.api.raw.get(
         f"/v1/workspaces/{workspace_id}/credentials/{saved.id}/field-options/{field}"
@@ -332,7 +328,9 @@ async def test_wrong_workspace_or_unknown_field_skips_the_provider(
 async def test_saved_options_require_credential_access(
     catalog: Catalog, principal: ActorContext | WorkspacePatPrincipal
 ) -> None:
-    saved = _save(catalog).data
+    saved = catalog.api.credentials.create_shared_credential(
+        workspace_id=WORKSPACE_ID, body=_model_catalog()
+    ).data
     catalog.app.dependency_overrides[workspace_actor] = lambda: principal
 
     refused = catalog.api.raw.get(

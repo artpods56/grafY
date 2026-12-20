@@ -10,8 +10,6 @@ from typing import Any, cast
 
 import httpx2
 from fastapi.testclient import TestClient
-from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import (
@@ -21,17 +19,18 @@ from grafy_core.domain.identity import (
     WorkspaceKind,
     WorkspaceRole,
 )
-from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 from pydantic import SecretStr
 
 from grafy_testkit.api.app import (
+    auth_service,
     client_with_overrides,
     create_db_url,
     db,
     with_setting_values,
 )
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 
 EDITOR_SCOPES = (
@@ -50,6 +49,24 @@ READER_SCOPES = (
 )
 BLIND_SCOPES = (WorkspaceCapability.VIEW_PROJECT,)
 ACCEPT = "application/json, text/event-stream"
+
+
+def call_mcp_tool(
+    api: TestSDK, token: str, name: str, arguments: dict[str, object]
+) -> dict[str, Any]:
+    """Call a tool on a live SDK session and preserve MCP-level errors."""
+    response = api.raw.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        headers={"Accept": ACCEPT, "Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+    return cast(dict[str, Any], response.json()["result"])
 
 
 @dataclass(frozen=True)
@@ -106,19 +123,6 @@ class Stage:
         return structured.get("result", structured)
 
 
-def _auth_service(settings: Settings, database: Database) -> AuthService:
-    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(database.sessions)
-
-    return AuthService(
-        provider_factory=OidcProvider,
-        auth=settings.auth,
-        public_origin=settings.app.public_origin,
-        unit_of_work_factory=unit_of_work_factory,
-        identity_service=IdentityService(unit_of_work_factory),
-    )
-
-
 @contextmanager
 def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
     database_url = create_db_url(tmp_path, name)
@@ -147,7 +151,7 @@ def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
                 await seeder.membership(
                     user=owner, workspace=target, role=WorkspaceRole.OWNER
                 )
-            auth = _auth_service(settings, database)
+            auth = auth_service(settings, database)
             identity = IdentityService(lambda: SqlAlchemyUnitOfWork(database.sessions))
             raw_tokens: list[str] = []
             for label, scopes in (

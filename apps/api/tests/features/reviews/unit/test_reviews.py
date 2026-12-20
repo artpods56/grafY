@@ -15,24 +15,18 @@ real app: a Project with the review step and a wired items table, then
 * capability and workspace isolation (403/404), foreign PAT session 404.
 """
 
-import asyncio
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from grafy_api.bootstrap.resources import get_resources
-from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.reviews._engine.inspection import view_version
 from grafy_api.shared.app_state import get_identity
 from grafy_api.shared.auth_dependencies import workspace_actor
-from grafy_api.shared.settings import Settings
-from grafy_client import ApiResponse, wire
+from grafy_client import wire
 from grafy_client.errors import error_body
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.contracts.table import TABLE_DATA, Table
@@ -74,19 +68,13 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
-from grafy_shared.config import AppConfig
-from grafy_testkit.api.app import client_with_overrides
-from grafy_testkit.api.sdk import TestSDK, sdk
-from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
-from grafy_testkit.api.workbench import workbench_dependency_overrides
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     ActorSwitcher,
     browser_actor_override,
-    create_schema,
 )
 from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
@@ -94,7 +82,6 @@ from grafy_workbench.table.decisions import (
     ApplyTableDecisionsNode,
     ReviewEvidence,
 )
-from pydantic import SecretStr
 
 OTHER_WORKSPACE = UUID(int=0x9902)
 TOKEN_ID = UUID(int=0x5150)
@@ -129,43 +116,14 @@ HUMAN_DECISION_COLUMNS: list[dict[str, str]] = [
 ]
 
 
-@pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
-    database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
-    asyncio.run(create_schema(database_url))
-    deployment = build_selected_system_plugin_deployment()
-    components = build_workbench_components(
-        plugin_registry=deployment.registry,
-        workspace=tmp_path / "workbench",
-        unit_of_work=SqlAlchemyUnitOfWork(create_database(database_url).sessions),
-    )
-    with client_with_overrides(
-        settings=Settings(
-            app=AppConfig(
-                workspace=tmp_path / "workbench",
-                database_url=SecretStr(database_url),
-            )
-        ),
-        overrides=workbench_dependency_overrides(components),
-    ) as test_client:
-        yield test_client
+def _app(client: TestSDK) -> FastAPI:
+    return cast("FastAPI", client.browser.app)
 
 
-# --- helpers -----------------------------------------------------------------
-
-
-def _app(client: TestClient) -> FastAPI:
-    return cast("FastAPI", client.app)
-
-
-def _portal(client: TestClient):
-    portal = client.portal
+def _portal(client: TestSDK):
+    portal = client.browser.portal
     assert portal is not None
     return portal
-
-
-def _api(client: TestClient) -> TestSDK:
-    return sdk(client)
 
 
 def _base(project_id: UUID, node_id: str = REVIEW_NODE) -> str:
@@ -175,8 +133,8 @@ def _base(project_id: UUID, node_id: str = REVIEW_NODE) -> str:
     )
 
 
-def _head(client: TestClient, project_id: UUID) -> wire.ProjectHeadResponse:
-    response = _api(client).projects.get_project_head(
+def _head(client: TestSDK, project_id: UUID) -> wire.ProjectHeadResponse:
+    response = client.projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=project_id
     )
     if response.status_code != 200:
@@ -191,8 +149,8 @@ def _graph(head: wire.ProjectHeadResponse, graph_id: str = "main") -> GraphDocum
     return GraphDocument.model_validate(document.model_dump(mode="json"))
 
 
-def _create_project(client: TestClient) -> UUID:
-    response = _api(client).projects.create_project(
+def _create_project(client: TestSDK) -> UUID:
+    response = client.projects.create_project(
         workspace_id=WORKSPACE_ID, body=wire.CreateProjectRequest(name="Field notes")
     )
     if response.status_code != 201:
@@ -201,11 +159,10 @@ def _create_project(client: TestClient) -> UUID:
 
 
 def _submit(
-    client: TestClient, project_id: UUID, commands: Sequence[ProjectCommand]
+    client: TestSDK, project_id: UUID, commands: Sequence[ProjectCommand]
 ) -> None:
-    api = _api(client)
     head = _head(client, project_id)
-    response = api.projects.submit_project_commands(
+    response = client.projects.submit_project_commands(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         body=wire.SubmitProjectCommandRequest.model_validate(
@@ -222,9 +179,9 @@ def _submit(
 
 
 def _create_table(
-    client: TestClient, columns: list[dict[str, str]], rows: list[dict[str, Any]]
+    client: TestSDK, columns: list[dict[str, str]], rows: list[dict[str, Any]]
 ) -> UUID:
-    response = _api(client).artifacts.create_artifact(
+    response = client.artifacts.create_artifact(
         workspace_id=WORKSPACE_ID,
         body=wire.CreateArtifactRequest.model_validate(
             {
@@ -244,7 +201,7 @@ def _ref(artifact_id: UUID) -> ArtifactRef:
 
 
 def _add_review_node(
-    client: TestClient,
+    client: TestSDK,
     project_id: UUID,
     *,
     items_artifact_id: UUID | None = None,
@@ -288,7 +245,7 @@ def _add_review_node(
 
 
 def _set_table_origin(
-    client: TestClient,
+    client: TestSDK,
     project_id: UUID,
     artifact_id: UUID,
     node_id: str = REVIEW_NODE,
@@ -324,7 +281,7 @@ def _set_table_origin(
     _submit(client, project_id, [InGraphCommand(graph_id="main", command=command)])
 
 
-def _human_decisions_artifact(client: TestClient, rows: list[dict[str, Any]]) -> UUID:
+def _human_decisions_artifact(client: TestSDK, rows: list[dict[str, Any]]) -> UUID:
     normalized = [
         {column["id"]: None for column in HUMAN_DECISION_COLUMNS}
         | {"based_on_hash": "0" * 64}
@@ -334,7 +291,7 @@ def _human_decisions_artifact(client: TestClient, rows: list[dict[str, Any]]) ->
     return _create_table(client, HUMAN_DECISION_COLUMNS, normalized)
 
 
-def _add_view(client: TestClient, project_id: UUID) -> GraphPresentationView:
+def _add_view(client: TestSDK, project_id: UUID) -> GraphPresentationView:
     head = _head(client, project_id)
     graph = _graph(head)
     view = GraphPresentationView(
@@ -363,57 +320,20 @@ def _add_view(client: TestClient, project_id: UUID) -> GraphPresentationView:
     return view
 
 
-def _get_decisions(
-    client: TestClient,
-    project_id: UUID,
-    *,
-    status: wire.StatusFilter | None = None,
-    record_key: str | None = None,
-) -> ApiResponse[wire.ReviewDecisionsResponse]:
-    return _api(client).reviews.list_review_decisions(
+class ReviewTarget(TypedDict):
+    workspace_id: UUID
+    project_id: UUID
+    graph_id: str
+    node_id: str
+
+
+def _review_target(project_id: UUID) -> ReviewTarget:
+    return ReviewTarget(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         graph_id="main",
         node_id=REVIEW_NODE,
-        status=status,
-        record_key=record_key,
     )
-
-
-def _get_decisions_raw(
-    client: TestClient,
-    project_id: UUID,
-    *,
-    status: str | None = None,
-    record_key: str | None = None,
-    node_id: str = REVIEW_NODE,
-) -> httpx.Response:
-    params: dict[str, str] = {}
-    if status is not None:
-        params["status"] = status
-    if record_key is not None:
-        params["record_key"] = record_key
-    return _api(client).raw.get(
-        f"{_base(project_id, node_id)}/decisions", params=params or None
-    )
-
-
-def _propose(
-    client: TestClient, project_id: UUID, payload: dict[str, object]
-) -> ApiResponse[wire.ProposeReviewDecisionsResponse]:
-    return _api(client).reviews.propose_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
-        body=wire.ProposeReviewDecisionsRequest.model_validate(payload),
-    )
-
-
-def _propose_raw(
-    client: TestClient, project_id: UUID, payload: dict[str, object]
-) -> httpx.Response:
-    return _api(client).raw.post(f"{_base(project_id)}/proposals", json=payload)
 
 
 def _item_hash(rows: list[dict[str, Any]]) -> str:
@@ -438,68 +358,20 @@ def _change(
     }
 
 
-def _save_review(
-    client: TestClient,
-    project_id: UUID,
+def _decision_batch(
     *changes: dict[str, object],
     base: UUID | str | None = None,
     reset: tuple[str, ...] = (),
-) -> ApiResponse[wire.SubmitReviewDecisionsResponse]:
-    return _api(client).reviews.submit_review_decisions(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
-        body=wire.SubmitReviewDecisionsRequest.model_validate(
-            {
-                "expected_decisions_artifact_id": str(base) if base else None,
-                "changes": changes,
-                "reset_keys": reset,
-            }
-        ),
-    )
-
-
-def _save_review_raw(
-    client: TestClient,
-    project_id: UUID,
-    *changes: dict[str, object],
-    base: UUID | str | None = None,
-    reset: tuple[str, ...] = (),
-) -> httpx.Response:
-    return _api(client).raw.post(
-        f"{_base(project_id)}/decisions",
-        json={
-            "expected_decisions_artifact_id": str(base) if base else None,
-            "changes": changes,
-            "reset_keys": reset,
-        },
-    )
-
-
-def _handback(
-    client: TestClient, project_id: UUID, record_key: str, note: str
-) -> ApiResponse[wire.ReviewHandbackResponse]:
-    return _api(client).reviews.handback_review_decision(
-        workspace_id=WORKSPACE_ID,
-        project_id=project_id,
-        graph_id="main",
-        node_id=REVIEW_NODE,
-        body=wire.ReviewHandbackRequest(record_key=record_key, note=note),
-    )
-
-
-def _handback_raw(
-    client: TestClient, project_id: UUID, record_key: str, note: str
-) -> httpx.Response:
-    return _api(client).raw.post(
-        f"{_base(project_id)}/decisions/handback",
-        json={"record_key": record_key, "note": note},
-    )
+) -> dict[str, object]:
+    return {
+        "expected_decisions_artifact_id": str(base) if base else None,
+        "changes": changes,
+        "reset_keys": reset,
+    }
 
 
 def _use_pat(
-    client: TestClient,
+    client: TestSDK,
     capabilities: frozenset[WorkspaceCapability],
     *,
     token_id: UUID = TOKEN_ID,
@@ -515,11 +387,11 @@ def _use_pat(
     )
 
 
-def _use_browser(client: TestClient) -> None:
+def _use_browser(client: TestSDK) -> None:
     _app(client).dependency_overrides[workspace_actor] = browser_actor_override
 
 
-def _load_table(client: TestClient, artifact_id: UUID) -> Table:
+def _load_table(client: TestSDK, artifact_id: UUID) -> Table:
     async def load() -> Table:
         tables = get_resources(_app(client)).workbench.artifact_tables
         artifact = await tables.get(WORKSPACE_ID, artifact_id)
@@ -530,7 +402,7 @@ def _load_table(client: TestClient, artifact_id: UUID) -> Table:
     return _portal(client).call(load)
 
 
-def _run_node(client: TestClient, items: Table, decisions: Table | None):
+def _run_node(client: TestSDK, items: Table, decisions: Table | None):
     async def run():
         return await ApplyTableDecisionsNode().run(
             NodeExecutionContext(workspace_id=WORKSPACE_ID),
@@ -548,7 +420,7 @@ def _run_node(client: TestClient, items: Table, decisions: Table | None):
 
 
 def _setup_project(
-    client: TestClient, *, with_items: bool = True
+    client: TestSDK, *, with_items: bool = True
 ) -> tuple[UUID, UUID | None]:
     project_id = _create_project(client)
     items_artifact_id = (
@@ -577,10 +449,10 @@ _EVIDENCE: dict[str, Any] = {
 # --- listing and counts ------------------------------------------------------
 
 
-def test_list_decisions_on_a_fresh_node_is_an_empty_queue(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
+def test_list_decisions_on_a_fresh_node_is_an_empty_queue(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
 
-    response = _get_decisions(client, project_id)
+    response = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
 
     assert response.status_code == 200, response.text
     body = response.data
@@ -600,20 +472,19 @@ def test_list_decisions_on_a_fresh_node_is_an_empty_queue(client: TestClient) ->
 
 
 def test_list_decisions_falls_back_to_the_decisions_rows_without_items(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client, with_items=False)
-    proposals = _propose_raw(
-        client,
-        project_id,
-        {"proposals": [{"record_key": "x"}, {"record_key": "y"}]},
+    project_id, _ = _setup_project(builtin_sdk, with_items=False)
+    proposals = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals",
+        json={"proposals": [{"record_key": "x"}, {"record_key": "y"}]},
     )
     assert proposals.status_code == 409, proposals.text
     artifact = _human_decisions_artifact(
-        client, [_change("x", "proposed"), _change("y", "proposed")]
+        builtin_sdk, [_change("x", "proposed"), _change("y", "proposed")]
     )
-    _set_table_origin(client, project_id, artifact)
-    body = _get_decisions(client, project_id).data
+    _set_table_origin(builtin_sdk, project_id, artifact)
+    body = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id)).data
     assert body.evidence_hashes == {}
     assert body.counts.total == 2
     assert body.counts.proposed == 2
@@ -624,25 +495,26 @@ def test_list_decisions_falls_back_to_the_decisions_rows_without_items(
 # --- proposals -----------------------------------------------------------------
 
 
-def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> None:
-    project_id, items_artifact_id = _setup_project(client)
+def test_batch_proposals_round_trip_evidence_and_hashes(builtin_sdk: TestSDK) -> None:
+    project_id, items_artifact_id = _setup_project(builtin_sdk)
 
-    proposals = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [
-                {
-                    "record_key": "a",
-                    "lon": 11.0,
-                    "lat": 12.0,
-                    "note": "matches the ledger",
-                    "field_overrides": {"name": "Alpha (ledger)"},
-                    "evidence": _EVIDENCE,
-                },
-                {"record_key": "b"},
-            ]
-        },
+    proposals = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [
+                    {
+                        "record_key": "a",
+                        "lon": 11.0,
+                        "lat": 12.0,
+                        "note": "matches the ledger",
+                        "field_overrides": {"name": "Alpha (ledger)"},
+                        "evidence": _EVIDENCE,
+                    },
+                    {"record_key": "b"},
+                ]
+            }
+        ),
     )
 
     assert proposals.status_code == 200, proposals.text
@@ -658,7 +530,7 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
         "total": 3,
     }
 
-    result = _get_decisions(client, project_id)
+    result = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
     listed = result.data
     assert listed.decisions_artifact_id == body.decisions_artifact_id
     by_key = {record.record_key: record for record in listed.decisions}
@@ -699,68 +571,88 @@ def test_batch_proposals_round_trip_evidence_and_hashes(client: TestClient) -> N
         assert by_key[key].based_on_hash == listed.evidence_hashes[key].item
 
     # Filters: the counts always describe the full queue, decisions are filtered.
-    filtered = _get_decisions(client, project_id, status="proposed").data
+    filtered = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="proposed"
+    ).data
     assert [record.record_key for record in filtered.decisions] == ["a", "b"]
     assert filtered.counts.proposed == 2
-    assert _get_decisions(client, project_id, status="verified").data.decisions == []
-    one = _get_decisions(client, project_id, record_key="a").data
+
+    verified = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="verified"
+    )
+
+    assert verified.data.decisions == []
+    one = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="a"
+    ).data
     assert [record.record_key for record in one.decisions] == ["a"]
 
 
-def test_proposals_accept_a_batch_of_fifty(client: TestClient) -> None:
-    project_id = _create_project(client)
+def test_proposals_accept_a_batch_of_fifty(builtin_sdk: TestSDK) -> None:
+    project_id = _create_project(builtin_sdk)
     rows = [dict(ITEMS_ROWS[0], seat_id=f"r-{index:02d}") for index in range(50)]
     _add_review_node(
-        client, project_id, items_artifact_id=_create_table(client, ITEMS_COLUMNS, rows)
+        builtin_sdk,
+        project_id,
+        items_artifact_id=_create_table(builtin_sdk, ITEMS_COLUMNS, rows),
     )
 
-    proposals = _propose(
-        client,
-        project_id,
-        {"proposals": [{"record_key": f"r-{index:02d}"} for index in range(50)]},
+    proposals = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {"proposals": [{"record_key": f"r-{index:02d}"} for index in range(50)]}
+        ),
     )
 
     assert proposals.status_code == 200, proposals.text
     assert len(proposals.data.proposed_keys) == 50
-    listed = _get_decisions(client, project_id).data
+    listed = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data
     assert len(listed.decisions) == 50
     assert listed.counts.total == 50
     assert listed.counts.pending == 0
     assert listed.counts.proposed == 50
 
 
-def test_duplicate_record_keys_in_one_batch_are_refused(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
+def test_duplicate_record_keys_in_one_batch_are_refused(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
 
-    response = _propose_raw(
-        client,
-        project_id,
-        {"proposals": [{"record_key": "a"}, {"record_key": "a"}]},
+    response = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals",
+        json={"proposals": [{"record_key": "a"}, {"record_key": "a"}]},
     )
 
     assert response.status_code == 422, response.text
-    assert _get_decisions(client, project_id).data.decisions == []
+
+    remaining = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert remaining.data.decisions == []
 
 
 def test_reproposing_over_a_proposed_or_handback_row_is_allowed(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
-    first = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [
-                {
-                    "record_key": "a",
-                    "evidence": {"summary": "first pass", "confidence": 0.5},
-                }
-            ]
-        },
+    project_id, _ = _setup_project(builtin_sdk)
+    first = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [
+                    {
+                        "record_key": "a",
+                        "evidence": {"summary": "first pass", "confidence": 0.5},
+                    }
+                ]
+            }
+        ),
     )
     assert first.status_code == 200, first.text
 
-    handed = _handback(client, project_id, "a", "look again")
+    handed = builtin_sdk.reviews.handback_review_decision(
+        **_review_target(project_id),
+        body=wire.ReviewHandbackRequest(record_key="a", note="look again"),
+    )
     assert handed.status_code == 200, handed.text
     handed_body = handed.data
     assert handed_body.decision.decision_status == "handback"
@@ -769,26 +661,31 @@ def test_reproposing_over_a_proposed_or_handback_row_is_allowed(
     assert handed_body.decision.evidence is not None
     assert handed_body.decision.evidence.summary == "first pass"
 
-    listed = _get_decisions(client, project_id, status="handback").data
+    listed = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="handback"
+    ).data
     assert [record.record_key for record in listed.decisions] == ["a"]
     assert listed.counts.handback == 1
     assert listed.counts.proposed == 0
 
     # The agent re-proposes cleanly on top of the handback.
-    again = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [
-                {
-                    "record_key": "a",
-                    "evidence": {"summary": "second pass", "confidence": 0.8},
-                }
-            ]
-        },
+    again = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [
+                    {
+                        "record_key": "a",
+                        "evidence": {"summary": "second pass", "confidence": 0.8},
+                    }
+                ]
+            }
+        ),
     )
     assert again.status_code == 200, again.text
-    record = _get_decisions(client, project_id, record_key="a").data.decisions[0]
+    record = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="a"
+    ).data.decisions[0]
     assert record.decision_status == "proposed"
     assert record.evidence is not None
     assert record.evidence.summary == "second pass"
@@ -802,11 +699,11 @@ def test_reproposing_over_a_proposed_or_handback_row_is_allowed(
     "human_status", ["approved", "picked", "manual_pin", "edited", "rejected"]
 )
 def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
-    client: TestClient, human_status: str
+    builtin_sdk: TestSDK, human_status: str
 ) -> None:
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     human = _human_decisions_artifact(
-        client,
+        builtin_sdk,
         [
             {
                 "record_key": "a",
@@ -820,13 +717,14 @@ def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
             }
         ],
     )
-    _set_table_origin(client, project_id, human)
-    before = _get_decisions(client, project_id).response.json()
+    _set_table_origin(builtin_sdk, project_id, human)
+    before = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).response.json()
 
-    response = _propose_raw(
-        client,
-        project_id,
-        {"proposals": [{"record_key": "a", "note": "agent disagrees"}]},
+    response = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals",
+        json={"proposals": [{"record_key": "a", "note": "agent disagrees"}]},
     )
 
     assert response.status_code == 409, response.text
@@ -834,14 +732,16 @@ def test_proposing_over_a_human_decision_is_a_409_and_changes_nothing(
     assert isinstance(detail, str)
     assert "already has a human decision" in detail
     assert "hand it back" in detail
-    after = _get_decisions(client, project_id).response.json()
+    after = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).response.json()
     assert after == before
 
 
-def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
+def test_handback_then_repropose_unlocks_the_record(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
     human = _human_decisions_artifact(
-        client,
+        builtin_sdk,
         [
             {
                 "record_key": "a",
@@ -857,16 +757,19 @@ def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
             }
         ],
     )
-    _set_table_origin(client, project_id, human)
-    assert (
-        _propose_raw(
-            client, project_id, {"proposals": [{"record_key": "a"}]}
-        ).status_code
-        == 409
+    _set_table_origin(builtin_sdk, project_id, human)
+
+    forbidden_proposal = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals", json={"proposals": [{"record_key": "a"}]}
     )
 
+    assert forbidden_proposal.status_code == 409
+
     # The human hands the record back; everything but status/note/decider is kept.
-    handed = _handback(client, project_id, "a", "not sure, re-check")
+    handed = builtin_sdk.reviews.handback_review_decision(
+        **_review_target(project_id),
+        body=wire.ReviewHandbackRequest(record_key="a", note="not sure, re-check"),
+    )
     assert handed.status_code == 200, handed.text
     decision = handed.data.decision
     assert decision.decision_status == "handback"
@@ -879,24 +782,42 @@ def test_handback_then_repropose_unlocks_the_record(client: TestClient) -> None:
     assert decision.decided_by == "Owner"
 
     # Now a proposal over the same key is accepted again.
-    reproposed = _propose(
-        client, project_id, {"proposals": [{"record_key": "a", "note": "agent again"}]}
+    reproposed = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {"proposals": [{"record_key": "a", "note": "agent again"}]}
+        ),
     )
     assert reproposed.status_code == 200, reproposed.text
-    record = _get_decisions(client, project_id, record_key="a").data.decisions[0]
+    record = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="a"
+    ).data.decisions[0]
     assert record.decision_status == "proposed"
     assert record.decision_note == "agent again"
 
 
-def test_handback_without_a_proposal_requires_a_live_item(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
-    assert _handback_raw(client, project_id, "zz", "unknown").status_code == 422
-    response = _handback(client, project_id, "a", "handed back without a proposal")
+def test_handback_without_a_proposal_requires_a_live_item(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
+
+    unknown_handback = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions/handback",
+        json={"record_key": "zz", "note": "unknown"},
+    )
+
+    assert unknown_handback.status_code == 422
+    response = builtin_sdk.reviews.handback_review_decision(
+        **_review_target(project_id),
+        body=wire.ReviewHandbackRequest(
+            record_key="a", note="handed back without a proposal"
+        ),
+    )
     assert response.status_code == 200, response.text
     decision = response.data.decision
     assert decision.record_key == "a"
     assert decision.decision_status == "handback"
-    listed = _get_decisions(client, project_id, status="handback").data
+    listed = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="handback"
+    ).data
     assert listed.decisions == [decision]
     assert decision.based_on_hash == listed.evidence_hashes["a"].item
 
@@ -905,45 +826,57 @@ def test_handback_without_a_proposal_requires_a_live_item(client: TestClient) ->
 
 
 def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, items_artifact_id = _setup_project(client)
+    project_id, items_artifact_id = _setup_project(builtin_sdk)
     assert items_artifact_id is not None
-    proposal = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [
-                {
-                    "record_key": "a",
-                    "lon": 91.0,
-                    "lat": 82.0,
-                    "field_overrides": {"name": "agent edit"},
-                    "evidence": _EVIDENCE,
-                }
-            ]
-        },
+    proposal = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [
+                    {
+                        "record_key": "a",
+                        "lon": 91.0,
+                        "lat": 82.0,
+                        "field_overrides": {"name": "agent edit"},
+                        "evidence": _EVIDENCE,
+                    }
+                ]
+            }
+        ),
     )
     assert proposal.status_code == 200
-    human = _save_review(
-        client,
-        project_id,
-        _change(
-            "c",
-            decision_lon=51.0,
-            decision_lat=52.0,
-            field_overrides={"name": "Human name"},
+    human = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(
+                _change(
+                    "c",
+                    decision_lon=51.0,
+                    decision_lat=52.0,
+                    field_overrides={"name": "Human name"},
+                ),
+                base=proposal.data.decisions_artifact_id,
+            )
         ),
-        base=proposal.data.decisions_artifact_id,
     )
     assert human.status_code == 200
-    assert _handback(client, project_id, "b", "re-check").status_code == 200
-    artifact_id = _get_decisions(client, project_id).data.decisions_artifact_id
+
+    handback_result = builtin_sdk.reviews.handback_review_decision(
+        **_review_target(project_id),
+        body=wire.ReviewHandbackRequest(record_key="b", note="re-check"),
+    )
+
+    assert handback_result.status_code == 200
+    artifact_id = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data.decisions_artifact_id
     assert artifact_id is not None
 
-    items = _load_table(client, items_artifact_id)
-    decisions = _load_table(client, artifact_id)
-    output = _run_node(client, items, decisions)
+    items = _load_table(builtin_sdk, items_artifact_id)
+    decisions = _load_table(builtin_sdk, artifact_id)
+    output = _run_node(builtin_sdk, items, decisions)
 
     gold = {row["seat_id"]: row for row in output.decisions.rows}
     assert set(gold) == {"c"}
@@ -964,32 +897,43 @@ def test_apply_decisions_node_never_applies_proposed_or_handback_rows(
     assert resolved["a"]["decision_status"] not in {"approved"}
 
 
-def test_promoted_rows_apply_once_a_human_verifies_them(client: TestClient) -> None:
-    project_id, items_artifact_id = _setup_project(client)
+def test_promoted_rows_apply_once_a_human_verifies_them(builtin_sdk: TestSDK) -> None:
+    project_id, items_artifact_id = _setup_project(builtin_sdk)
     assert items_artifact_id is not None
-    proposal = _propose(
-        client, project_id, {"proposals": [{"record_key": "a", "lon": 91.0}]}
+    proposal = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {"proposals": [{"record_key": "a", "lon": 91.0}]}
+        ),
     )
     assert proposal.status_code == 200
-    handback = _handback(client, project_id, "a", "re-check")
+    handback = builtin_sdk.reviews.handback_review_decision(
+        **_review_target(project_id),
+        body=wire.ReviewHandbackRequest(record_key="a", note="re-check"),
+    )
     assert handback.status_code == 200
-    human = _save_review(
-        client,
-        project_id,
-        _change(
-            "a",
-            "edited",
-            decision_lon=21.0,
-            decision_lat=22.0,
-            field_overrides={"name": "Verified name"},
+    human = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(
+                _change(
+                    "a",
+                    "edited",
+                    decision_lon=21.0,
+                    decision_lat=22.0,
+                    field_overrides={"name": "Verified name"},
+                ),
+                base=handback.data.decisions_artifact_id,
+            )
         ),
-        base=handback.data.decisions_artifact_id,
     )
     assert human.status_code == 200
     artifact_id = human.data.decisions_artifact_id
 
     output = _run_node(
-        client, _load_table(client, items_artifact_id), _load_table(client, artifact_id)
+        builtin_sdk,
+        _load_table(builtin_sdk, items_artifact_id),
+        _load_table(builtin_sdk, artifact_id),
     )
 
     resolved = {row["seat_id"]: row for row in output.resolved.rows}
@@ -1003,11 +947,11 @@ def test_promoted_rows_apply_once_a_human_verifies_them(client: TestClient) -> N
 # --- inspection context capture -------------------------------------------------
 
 
-def test_proposal_captures_the_active_view_session(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
-    view = _add_view(client, project_id)
+def test_proposal_captures_the_active_view_session(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
+    view = _add_view(builtin_sdk, project_id)
     _use_pat(
-        client,
+        builtin_sdk,
         frozenset(
             {
                 WorkspaceCapability.VIEW_PROJECT,
@@ -1016,7 +960,7 @@ def test_proposal_captures_the_active_view_session(client: TestClient) -> None:
             }
         ),
     )
-    opened = _api(client).view_sessions.open_view_session(
+    opened = builtin_sdk.view_sessions.open_view_session(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         body=wire.ViewSessionCreateRequest(graph_id="main", view_id="view-1"),
@@ -1024,17 +968,20 @@ def test_proposal_captures_the_active_view_session(client: TestClient) -> None:
     assert opened.status_code == 201, opened.text
     session_id = str(opened.data.session_id)
 
-    response = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [{"record_key": "a"}],
-            "session_id": session_id,
-        },
+    response = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [{"record_key": "a"}],
+                "session_id": session_id,
+            }
+        ),
     )
 
     assert response.status_code == 200, response.text
-    record = _get_decisions(client, project_id, record_key="a").data.decisions[0]
+    record = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="a"
+    ).data.decisions[0]
     context = record.inspection_context
     assert context is not None
     assert context.graph_id == "main"
@@ -1046,12 +993,12 @@ def test_proposal_captures_the_active_view_session(client: TestClient) -> None:
 
 
 def test_explicit_inspection_context_wins_over_session_capture(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
-    _add_view(client, project_id)
+    project_id, _ = _setup_project(builtin_sdk)
+    _add_view(builtin_sdk, project_id)
     _use_pat(
-        client,
+        builtin_sdk,
         frozenset(
             {
                 WorkspaceCapability.VIEW_PROJECT,
@@ -1060,7 +1007,7 @@ def test_explicit_inspection_context_wins_over_session_capture(
             }
         ),
     )
-    opened = _api(client).view_sessions.open_view_session(
+    opened = builtin_sdk.view_sessions.open_view_session(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         body=wire.ViewSessionCreateRequest(graph_id="main", view_id="view-1"),
@@ -1073,25 +1020,28 @@ def test_explicit_inspection_context_wins_over_session_capture(
         "panes": [],
     }
 
-    response = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [{"record_key": "a", "inspection_context": explicit}],
-            "session_id": str(opened.data.session_id),
-        },
+    response = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [{"record_key": "a", "inspection_context": explicit}],
+                "session_id": str(opened.data.session_id),
+            }
+        ),
     )
 
     assert response.status_code == 200, response.text
-    record = _get_decisions(client, project_id, record_key="a").data.decisions[0]
+    record = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="a"
+    ).data.decisions[0]
     assert record.inspection_context is not None
     assert record.inspection_context.view_id == "view-other"
     assert record.inspection_context.view_version == "0123456789abcdef"
 
 
-def test_a_foreign_pat_session_is_not_found(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
-    _add_view(client, project_id)
+def test_a_foreign_pat_session_is_not_found(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
+    _add_view(builtin_sdk, project_id)
     full = frozenset(
         {
             WorkspaceCapability.VIEW_PROJECT,
@@ -1099,8 +1049,8 @@ def test_a_foreign_pat_session_is_not_found(client: TestClient) -> None:
             WorkspaceCapability.EDIT_PROJECT,
         }
     )
-    _use_pat(client, full)
-    opened = _api(client).view_sessions.open_view_session(
+    _use_pat(builtin_sdk, full)
+    opened = builtin_sdk.view_sessions.open_view_session(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
         body=wire.ViewSessionCreateRequest(graph_id="main", view_id="view-1"),
@@ -1109,99 +1059,121 @@ def test_a_foreign_pat_session_is_not_found(client: TestClient) -> None:
     session_id = str(opened.data.session_id)
 
     # Another token of the same user cannot read that session: 404, no hint.
-    _use_pat(client, full, token_id=FOREIGN_TOKEN_ID)
-    response = _propose_raw(
-        client,
-        project_id,
-        {"proposals": [{"record_key": "a"}], "session_id": session_id},
+    _use_pat(builtin_sdk, full, token_id=FOREIGN_TOKEN_ID)
+    response = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals",
+        json={"proposals": [{"record_key": "a"}], "session_id": session_id},
     )
     assert response.status_code == 404, response.text
 
     # An unknown session id is a 404 too.
-    response = _propose_raw(
-        client,
-        project_id,
-        {"proposals": [{"record_key": "a"}], "session_id": str(uuid4())},
+    response = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals",
+        json={"proposals": [{"record_key": "a"}], "session_id": str(uuid4())},
     )
     assert response.status_code == 404, response.text
-    assert _get_decisions(client, project_id).data.decisions == []
+
+    remaining = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert remaining.data.decisions == []
 
 
 # --- capabilities and isolation --------------------------------------------------
 
 
-def test_capability_gating_on_read_and_write(client: TestClient) -> None:
-    project_id, _ = _setup_project(client)
+def test_capability_gating_on_read_and_write(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
     read_caps = frozenset(
         {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}
     )
 
-    _use_pat(client, read_caps)
-    assert _get_decisions(client, project_id).status_code == 200
-    refused = _propose_raw(client, project_id, {"proposals": [{"record_key": "a"}]})
+    _use_pat(builtin_sdk, read_caps)
+
+    visible = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert visible.status_code == 200
+    refused = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals", json={"proposals": [{"record_key": "a"}]}
+    )
     assert refused.status_code == 403, refused.text
-    assert _handback_raw(client, project_id, "a", "x").status_code == 403
+
+    forbidden_handback = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions/handback", json={"record_key": "a", "note": "x"}
+    )
+
+    assert forbidden_handback.status_code == 403
 
     _use_pat(
-        client,
+        builtin_sdk,
         frozenset({WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.EDIT_PROJECT}),
     )
-    assert _get_decisions_raw(client, project_id).status_code == 403
-    assert (
-        _propose_raw(
-            client, project_id, {"proposals": [{"record_key": "a"}]}
-        ).status_code
-        == 403
+
+    forbidden_read = builtin_sdk.raw.get(f"{_base(project_id)}/decisions")
+    forbidden_proposal = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals", json={"proposals": [{"record_key": "a"}]}
     )
+
+    assert forbidden_read.status_code == 403
+    assert forbidden_proposal.status_code == 403
 
     # The full browser role can do both.
-    _use_browser(client)
-    assert _get_decisions(client, project_id).status_code == 200
-    assert (
-        _propose(client, project_id, {"proposals": [{"record_key": "a"}]}).status_code
-        == 200
+    _use_browser(builtin_sdk)
+
+    visible = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+    allowed_proposal = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {"proposals": [{"record_key": "a"}]}
+        ),
     )
 
+    assert visible.status_code == 200
+    assert allowed_proposal.status_code == 200
 
-def test_workspace_project_graph_and_node_isolation(client: TestClient) -> None:
-    api = _api(client)
-    project_id, _ = _setup_project(client)
-    other_project = _create_project(client)
+
+def test_workspace_project_graph_and_node_isolation(builtin_sdk: TestSDK) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
+    other_project = _create_project(builtin_sdk)
 
     # Another workspace: 404, for a PAT bound elsewhere and for the browser.
     _use_pat(
-        client,
+        builtin_sdk,
         frozenset(
             {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}
         ),
         workspace_id=OTHER_WORKSPACE,
     )
-    response = api.raw.get(
+    response = builtin_sdk.raw.get(
         f"/v1/workspaces/{OTHER_WORKSPACE}/projects/{project_id}"
         f"/graphs/main/reviews/{REVIEW_NODE}/decisions"
     )
     assert response.status_code == 404, response.text
-    _use_browser(client)
-    response = api.raw.get(
+    _use_browser(builtin_sdk)
+    response = builtin_sdk.raw.get(
         f"/v1/workspaces/{uuid4()}/projects/{project_id}"
         f"/graphs/main/reviews/{REVIEW_NODE}/decisions"
     )
     assert response.status_code == 404, response.text
 
     # Unknown project, graph and node.
-    assert _get_decisions_raw(client, uuid4()).status_code == 404
-    response = api.raw.get(
+    missing_project = builtin_sdk.raw.get(f"{_base(uuid4())}/decisions")
+
+    assert missing_project.status_code == 404
+    response = builtin_sdk.raw.get(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/nope/reviews/{REVIEW_NODE}/decisions"
     )
     assert response.status_code == 404, response.text
-    assert _get_decisions(client, project_id).status_code == 200  # sanity
-    response = api.raw.get(f"{_base(project_id, 'missing')}/decisions")
+
+    visible = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert visible.status_code == 200
+    response = builtin_sdk.raw.get(f"{_base(project_id, 'missing')}/decisions")
     assert response.status_code == 404, response.text
 
     # A node that is not a review step: 422.
-    head = _head(client, project_id)
+    head = _head(builtin_sdk, project_id)
     _submit(
-        client,
+        builtin_sdk,
         project_id,
         [
             InGraphCommand(
@@ -1220,16 +1192,20 @@ def test_workspace_project_graph_and_node_isolation(client: TestClient) -> None:
         ],
     )
     del head
-    response = api.raw.get(f"{_base(project_id, 'plain')}/decisions")
+    response = builtin_sdk.raw.get(f"{_base(project_id, 'plain')}/decisions")
     assert response.status_code == 422, response.text
     detail = error_body(response).detail
     assert isinstance(detail, str)
     assert "table.apply_decisions" in detail
-    refused = _propose_raw(client, other_project, {"proposals": [{"record_key": "a"}]})
+    refused = builtin_sdk.raw.post(
+        f"{_base(other_project)}/proposals", json={"proposals": [{"record_key": "a"}]}
+    )
     assert refused.status_code == 404
 
 
-def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) -> None:
+def test_stale_decisions_are_visible_but_no_longer_verified(
+    builtin_sdk: TestSDK,
+) -> None:
     items_rows = [
         *ITEMS_ROWS,
         {"seat_id": "d", "name": "Delta", "longitude": 7.0, "latitude": 8.0},
@@ -1237,16 +1213,16 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
         {"seat_id": "f", "name": "Foxtrot", "longitude": 11.0, "latitude": 12.0},
         {"seat_id": "g", "name": "Unsaved", "longitude": 13.0, "latitude": 14.0},
     ]
-    project_id = _create_project(client)
-    items_artifact_id = _create_table(client, ITEMS_COLUMNS, items_rows)
-    _add_review_node(client, project_id, items_artifact_id=items_artifact_id)
+    project_id = _create_project(builtin_sdk)
+    items_artifact_id = _create_table(builtin_sdk, ITEMS_COLUMNS, items_rows)
+    _add_review_node(builtin_sdk, project_id, items_artifact_id=items_artifact_id)
     rows_by_key = {row["seat_id"]: row for row in items_rows}
 
     def stale_hash(key: str) -> str:
         return _item_hash([{**rows_by_key[key], "name": "Changed"}])
 
     artifact = _human_decisions_artifact(
-        client,
+        builtin_sdk,
         [
             {
                 "record_key": "a",
@@ -1289,9 +1265,9 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
             },
         ],
     )
-    _set_table_origin(client, project_id, artifact)
+    _set_table_origin(builtin_sdk, project_id, artifact)
 
-    result = _get_decisions(client, project_id)
+    result = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
     listed = result.data
 
     assert result.response.json()["counts"] == {
@@ -1339,36 +1315,43 @@ def test_stale_decisions_are_visible_but_no_longer_verified(client: TestClient) 
         "rejected": set(),
     }
     for status, expected_keys in expected_filters.items():
-        response = _get_decisions(client, project_id, status=status)
+        response = builtin_sdk.reviews.list_review_decisions(
+            **_review_target(project_id), status=status
+        )
         assert response.status_code == 200, response.text
         filtered = response.data
         assert {record.record_key for record in filtered.decisions} == expected_keys
         assert filtered.counts == listed.counts
 
-    assert _get_decisions(client, project_id, record_key="g").data.decisions == []
-    assert _get_decisions(client, project_id, record_key="gone").data.decisions == [
-        records["gone"]
-    ]
+    for_g = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="g"
+    )
+    for_gone = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="gone"
+    )
+
+    assert for_g.data.decisions == []
+    assert for_gone.data.decisions == [records["gone"]]
     assert listed.decisions_artifact_id == artifact
 
 
 def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     candidate = {**ITEMS_ROWS[0], "candidate_id": "c1", "longitude": 30.25}
     columns = [
         *ITEMS_COLUMNS,
         {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
     ]
-    original = _create_table(client, columns, [candidate])
-    _set_table_origin(client, project_id, original, port="candidates")
-    queue = _get_decisions(client, project_id).data
+    original = _create_table(builtin_sdk, columns, [candidate])
+    _set_table_origin(builtin_sdk, project_id, original, port="candidates")
+    queue = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id)).data
     assert queue.candidates_artifact_id == original
     assert queue.related_candidate_keys == [("a", "c1")]
     snapshot = queue.evidence_hashes["a"].related["c1"]
     saved = _human_decisions_artifact(
-        client,
+        builtin_sdk,
         [
             {
                 "record_key": "a",
@@ -1380,32 +1363,45 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
             }
         ],
     )
-    _set_table_origin(client, project_id, saved)
-    current = _get_decisions(client, project_id, status="verified")
+    _set_table_origin(builtin_sdk, project_id, saved)
+    current = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="verified"
+    )
     assert current.data.counts.verified == 1
     assert current.response.json()["decisions"][0]["needs_review"] is False
 
-    replaced = _create_table(client, columns, [{**candidate, "longitude": 32.75}])
-    _set_table_origin(client, project_id, replaced, port="candidates")
-    stale = _get_decisions(client, project_id, status="pending").data
+    replaced = _create_table(builtin_sdk, columns, [{**candidate, "longitude": 32.75}])
+    _set_table_origin(builtin_sdk, project_id, replaced, port="candidates")
+    stale = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="pending"
+    ).data
     assert stale.counts.verified == 0
     assert stale.decisions_artifact_id == saved
     assert stale.decisions[0].needs_review
-    assert (
-        _propose_raw(
-            client, project_id, {"proposals": [{"record_key": "a"}]}
-        ).status_code
-        == 409
+
+    refused_proposal = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals", json={"proposals": [{"record_key": "a"}]}
     )
-    accepted = _propose(client, project_id, {"proposals": [{"record_key": "b"}]})
+
+    assert refused_proposal.status_code == 409
+    accepted = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {"proposals": [{"record_key": "b"}]}
+        ),
+    )
     assert accepted.status_code == 200
     assert accepted.data.counts.verified == 0
-    reread = _get_decisions(client, project_id, record_key="a").data
+    reread = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), record_key="a"
+    ).data
     assert reread.decisions == stale.decisions
     assert reread.decisions[0].based_on_hash == snapshot
 
-    _set_table_origin(client, project_id, original, port="candidates")
-    restored = _get_decisions(client, project_id, status="verified").data
+    _set_table_origin(builtin_sdk, project_id, original, port="candidates")
+    restored = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id), status="verified"
+    ).data
     assert restored.decisions == current.data.decisions
 
 
@@ -1413,12 +1409,11 @@ def test_review_checks_the_picked_candidate_on_reads_and_proposal_writes(
 
 
 def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = _api(client)
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     viewer = ActorSwitcher(uuid4())
-    identity = get_identity(_app(client))
+    identity = get_identity(_app(builtin_sdk))
 
     async def seed_viewer() -> None:
         async with identity.identity_uow_factory() as uow:
@@ -1447,21 +1442,32 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
             can_submit_decisions=allowed,
         )
 
-    _portal(client).call(seed_viewer)
-    _app(client).dependency_overrides[workspace_actor] = viewer.actor
-    before = _head(client, project_id)
-    assert _get_decisions(client, project_id).status_code == 200
-    assert _save_review_raw(client, project_id, _change()).status_code == 403
-    _portal(client).call(allow_reviews, True)
+    _portal(builtin_sdk).call(seed_viewer)
+    _app(builtin_sdk).dependency_overrides[workspace_actor] = viewer.actor
+    before = _head(builtin_sdk, project_id)
 
-    saved = _save_review(client, project_id, _change())
+    visible = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+    forbidden_save = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+    )
+
+    assert visible.status_code == 200
+    assert forbidden_save.status_code == 403
+    _portal(builtin_sdk).call(allow_reviews, True)
+
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(_change())
+        ),
+    )
     assert saved.status_code == 200, saved.text
     result = saved.data
     assert result.decisions[0].decided_by == "Viktoria"
     assert result.decisions[0].decided_at
     assert saved.response.json()["decisions"][0]["needs_review"] is False
     assert len(result.content_hash) == 64
-    after = _head(client, project_id)
+    after = _head(builtin_sdk, project_id)
     assert after.collaboration_sequence == before.collaboration_sequence + 1
     original = _graph(before)
     updated = _graph(after)
@@ -1485,7 +1491,7 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
             "commands": [rename.model_dump(mode="json")],
         }
     )
-    command = api.raw.post(
+    command = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/commands",
         json=body.model_dump(mode="json"),
     )
@@ -1493,7 +1499,7 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
 
     async def submit_directly() -> None:
         with pytest.raises(CapabilityDeniedError):
-            await get_resources(_app(client)).collaboration.submit_commands(
+            await get_resources(_app(builtin_sdk)).collaboration.submit_commands(
                 actor=viewer.actor(),
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
@@ -1503,10 +1509,12 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
                 commands=(rename,),
             )
 
-    _portal(client).call(submit_directly)
-    denied = _propose_raw(client, project_id, {"proposals": [{"record_key": "b"}]})
+    _portal(builtin_sdk).call(submit_directly)
+    denied = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals", json={"proposals": [{"record_key": "b"}]}
+    )
     assert denied.status_code == 403, denied.text
-    authored = api.raw.post(
+    authored = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/artifacts",
         json={
             "artifact_type": TABLE_DATA.key.id,
@@ -1516,21 +1524,24 @@ def test_reviewer_can_submit_only_decisions_and_loses_access_on_revoke(
         },
     )
     assert authored.status_code == 403, authored.text
-    _portal(client).call(allow_reviews, False)
-    denied = _save_review_raw(
-        client, project_id, _change("b"), base=result.decisions_artifact_id
+    _portal(builtin_sdk).call(allow_reviews, False)
+    denied = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions",
+        json=_decision_batch(_change("b"), base=result.decisions_artifact_id),
     )
     assert denied.status_code == 403
-    assert (
-        _head(client, project_id).collaboration_sequence == after.collaboration_sequence
-    )
+
+    after_refusal = _head(builtin_sdk, project_id)
+
+    assert after_refusal.collaboration_sequence == after.collaboration_sequence
 
 
-def test_submit_decisions_rejects_pat_and_foreign_workspace(client: TestClient) -> None:
-    api = _api(client)
-    project_id, _ = _setup_project(client)
+def test_submit_decisions_rejects_pat_and_foreign_workspace(
+    builtin_sdk: TestSDK,
+) -> None:
+    project_id, _ = _setup_project(builtin_sdk)
     other_url = _base(project_id).replace(str(WORKSPACE_ID), str(OTHER_WORKSPACE))
-    foreign = api.raw.post(
+    foreign = builtin_sdk.raw.post(
         f"{other_url}/decisions",
         json={
             "expected_decisions_artifact_id": None,
@@ -1539,38 +1550,51 @@ def test_submit_decisions_rejects_pat_and_foreign_workspace(client: TestClient) 
         },
     )
     assert foreign.status_code == 404, foreign.text
-    _use_pat(client, frozenset(WorkspaceCapability))
-    denied = _save_review_raw(client, project_id, _change())
+    _use_pat(builtin_sdk, frozenset(WorkspaceCapability))
+    denied = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+    )
     assert denied.status_code == 403, denied.text
-    _use_browser(client)
-    assert _get_decisions(client, project_id).data.decisions == []
+    _use_browser(builtin_sdk)
+
+    remaining = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert remaining.data.decisions == []
 
 
 def test_submit_decisions_preserves_evidence_and_unedited_rows_and_resets_only_requested_keys(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, items_id = _setup_project(client)
+    project_id, items_id = _setup_project(builtin_sdk)
     assert items_id is not None
-    proposal = _propose(
-        client,
-        project_id,
-        {
-            "proposals": [
-                {
-                    "record_key": "a",
-                    "evidence": _EVIDENCE,
-                    "inspection_context": {"graph_id": "main", "view_id": "places"},
-                },
-                {"record_key": "b", "note": "Still checking"},
-            ]
-        },
+    proposal = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {
+                "proposals": [
+                    {
+                        "record_key": "a",
+                        "evidence": _EVIDENCE,
+                        "inspection_context": {"graph_id": "main", "view_id": "places"},
+                    },
+                    {"record_key": "b", "note": "Still checking"},
+                ]
+            }
+        ),
     )
     assert proposal.status_code == 200, proposal.text
     prior_id = proposal.data.decisions_artifact_id
-    prior = _get_decisions(client, project_id).data.decisions
+    prior = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data.decisions
     approved = _change(field_overrides={"name": "Alpha village"})
     pinned = _change("c", "manual_pin", decision_lon=30.25, decision_lat=54)
-    saved = _save_review(client, project_id, approved, pinned, base=prior_id)
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(approved, pinned, base=prior_id)
+        ),
+    )
     assert saved.status_code == 200, saved.text
     data = saved.data
     assert data.decisions_artifact_id != prior_id
@@ -1580,35 +1604,51 @@ def test_submit_decisions_preserves_evidence_and_unedited_rows_and_resets_only_r
     assert a.evidence == prior[0].evidence
     assert b == prior[1]
     assert c.decision_status == "manual_pin"
-    assert _get_decisions(client, project_id).data.decisions == data.decisions
-    old = _load_table(client, prior_id)
+
+    reloaded = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert reloaded.data.decisions == data.decisions
+    old = _load_table(builtin_sdk, prior_id)
     assert old.rows[0]["decision_status"] == "proposed"
-    new = _load_table(client, data.decisions_artifact_id)
-    applied = _run_node(client, _load_table(client, items_id), new)
+    new = _load_table(builtin_sdk, data.decisions_artifact_id)
+    applied = _run_node(builtin_sdk, _load_table(builtin_sdk, items_id), new)
     assert [row["name"] for row in applied.decisions.rows] == ["Alpha village", "Gamma"]
     assert applied.decisions.rows[1]["longitude"] == 30.25
 
     # Two clients read the same old table. A stale reset cannot delete a new decision.
-    conflict = _save_review_raw(client, project_id, reset=("a",), base=prior_id)
+    conflict = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions",
+        json=_decision_batch(reset=("a",), base=prior_id),
+    )
     assert conflict.status_code == 409, conflict.text
-    assert _save_review_raw(client, project_id, _change("b")).status_code == 409
-    reset = _save_review(
-        client, project_id, reset=("a",), base=data.decisions_artifact_id
+
+    conflict = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change("b"))
+    )
+
+    assert conflict.status_code == 409
+    reset = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(reset=("a",), base=data.decisions_artifact_id)
+        ),
     )
     assert reset.status_code == 200, reset.text
     assert reset.data.decisions == [
         b,
         c,
     ]
-    assert _get_decisions(client, project_id).data.decisions == [b, c]
+
+    reloaded = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert reloaded.data.decisions == [b, c]
 
 
 def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = _api(client)
-    project_id, _ = _setup_project(client)
-    before = _head(client, project_id)
+    project_id, _ = _setup_project(builtin_sdk)
+    before = _head(builtin_sdk, project_id)
     invalid = [
         _change("not-an-item"),
         _change(status="proposed"),
@@ -1630,39 +1670,56 @@ def test_submit_decisions_protects_user_data_and_rejects_bad_deltas(
         _change(needs_review=False),
     ]
     for change in invalid:
-        bad = _save_review_raw(client, project_id, change)
+        bad = builtin_sdk.raw.post(
+            f"{_base(project_id)}/decisions", json=_decision_batch(change)
+        )
         assert bad.status_code == 422, (change, bad.text)
-    assert _save_review_raw(client, project_id).status_code == 422
-    assert _save_review_raw(client, project_id, _change(), _change()).status_code == 422
-    assert (
-        _save_review_raw(client, project_id, _change(), reset=("a",)).status_code == 422
+
+    empty_batch = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch()
     )
-    assert _save_review_raw(client, project_id, reset=("a",)).status_code == 422
-    missing_base = api.raw.post(
+    duplicate_keys = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change(), _change())
+    )
+    conflicting_reset = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change(), reset=("a",))
+    )
+    missing_reset = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(reset=("a",))
+    )
+
+    assert empty_batch.status_code == 422
+    assert duplicate_keys.status_code == 422
+    assert conflicting_reset.status_code == 422
+    assert missing_reset.status_code == 422
+    missing_base = builtin_sdk.raw.post(
         f"{_base(project_id)}/decisions",
         json={"changes": [_change()], "reset_keys": []},
     )
     assert missing_base.status_code == 422
     for digest in ("", "stale", "related:" + "0" * 64):
-        assert (
-            _save_review_raw(
-                client, project_id, _change(based_on_hash=digest)
-            ).status_code
-            == 422
+        invalid_digest = builtin_sdk.raw.post(
+            f"{_base(project_id)}/decisions",
+            json=_decision_batch(_change(based_on_hash=digest)),
         )
+
+        assert invalid_digest.status_code == 422
     for digest in ("0" * 64, _change("b")["based_on_hash"]):
-        stale = _save_review_raw(client, project_id, _change(based_on_hash=digest))
+        stale = builtin_sdk.raw.post(
+            f"{_base(project_id)}/decisions",
+            json=_decision_batch(_change(based_on_hash=digest)),
+        )
         assert stale.status_code == 409, stale.text
-    assert (
-        _head(client, project_id).collaboration_sequence
-        == before.collaboration_sequence
-    )
+
+    after_rejections = _head(builtin_sdk, project_id)
+
+    assert after_rejections.collaboration_sequence == before.collaboration_sequence
 
 
 def test_submit_decisions_note_only_keeps_stale_hashes(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     previous = [
         _change(based_on_hash="a" * 64, field_overrides={"name": "Old Alpha"}),
         _change(
@@ -1674,10 +1731,15 @@ def test_submit_decisions_note_only_keeps_stale_hashes(
         ),
         _change("deleted", based_on_hash="c" * 64),
     ]
-    prior = _human_decisions_artifact(client, previous)
-    _set_table_origin(client, project_id, prior)
+    prior = _human_decisions_artifact(builtin_sdk, previous)
+    _set_table_origin(builtin_sdk, project_id, prior)
     noted = [dict(record, decision_note="Check the map") for record in previous[:2]]
-    saved = _save_review(client, project_id, *noted, base=prior)
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(*noted, base=prior)
+        ),
+    )
     assert saved.status_code == 200, saved.text
     data = saved.data
     a, b, orphan = data.decisions
@@ -1688,30 +1750,45 @@ def test_submit_decisions_note_only_keeps_stale_hashes(
     assert a.decision_note == b.decision_note == "Check the map"
     assert orphan.record_key == "deleted"
     base = data.decisions_artifact_id
-    pruned = _save_review(client, project_id, base=base, reset=("deleted",))
+    pruned = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(base=base, reset=("deleted",))
+        ),
+    )
     assert pruned.status_code == 200
     base = str(pruned.data.decisions_artifact_id)
     changed = dict(
         noted[0], field_overrides={"name": "New Alpha"}, decision_note="changed"
     )
-    assert _save_review_raw(client, project_id, changed, base=base).status_code == 409
-    confirmed = _save_review(client, project_id, _change(), base=base)
+
+    stale_update = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(changed, base=base)
+    )
+
+    assert stale_update.status_code == 409
+    confirmed = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(_change(), base=base)
+        ),
+    )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.response.json()["decisions"][0]["needs_review"] is False
 
 
 def test_submit_decisions_validates_chosen_related_row_and_source(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     columns = [
         *ITEMS_COLUMNS,
         {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
     ]
     candidate = {**ITEMS_ROWS[0], "candidate_id": "c1", "longitude": 30.25}
-    original = _create_table(client, columns, [candidate])
-    _set_table_origin(client, project_id, original, port="candidates")
-    queue = _get_decisions(client, project_id).data
+    original = _create_table(builtin_sdk, columns, [candidate])
+    _set_table_origin(builtin_sdk, project_id, original, port="candidates")
+    queue = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id)).data
     assert queue.candidates_artifact_id == original
     assert queue.related_candidate_keys == [("a", "c1")]
     snapshot = queue.evidence_hashes["a"].related["c1"]
@@ -1726,50 +1803,73 @@ def test_submit_decisions_validates_chosen_related_row_and_source(
         [candidate, candidate],
         [{**candidate, "longitude": 31}],
     ]:
-        table = _create_table(client, columns, candidates)
-        _set_table_origin(client, project_id, table, port="candidates")
-        rejected = _save_review_raw(client, project_id, pick)
+        table = _create_table(builtin_sdk, columns, candidates)
+        _set_table_origin(builtin_sdk, project_id, table, port="candidates")
+        rejected = builtin_sdk.raw.post(
+            f"{_base(project_id)}/decisions", json=_decision_batch(pick)
+        )
         assert rejected.status_code == 409, rejected.text
 
     _set_table_origin(
-        client,
+        builtin_sdk,
         project_id,
-        _create_table(client, columns, [candidate]),
+        _create_table(builtin_sdk, columns, [candidate]),
         port="candidates",
     )
     no_candidate_digest = _change(
         status="picked", picked_candidate="c1", picked_candidate_source="related"
     )
-    assert _save_review_raw(client, project_id, no_candidate_digest).status_code == 409
-    accepted = _save_review(client, project_id, pick)
+
+    missing_digest = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(no_candidate_digest)
+    )
+
+    assert missing_digest.status_code == 409
+    accepted = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(_decision_batch(pick)),
+    )
     assert accepted.status_code == 200, accepted.text
     assert accepted.response.json()["decisions"][0]["needs_review"] is False
-    assert _get_decisions(client, project_id).data.counts.verified == 1
+
+    verified = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+
+    assert verified.data.counts.verified == 1
 
 
 def test_submit_decisions_fails_closed_on_ambiguous_or_unreadable_tables(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client, with_items=False)
-    assert _save_review_raw(client, project_id, _change()).status_code == 409
-    items_id = _create_table(client, ITEMS_COLUMNS, ITEMS_ROWS)
-    _set_table_origin(client, project_id, items_id, port="items")
-    ambiguous = _human_decisions_artifact(client, [_change(), _change()])
-    malformed = _human_decisions_artifact(client, [_change(status="invalid")])
+    project_id, _ = _setup_project(builtin_sdk, with_items=False)
+
+    stale_update = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+    )
+
+    assert stale_update.status_code == 409
+    items_id = _create_table(builtin_sdk, ITEMS_COLUMNS, ITEMS_ROWS)
+    _set_table_origin(builtin_sdk, project_id, items_id, port="items")
+    ambiguous = _human_decisions_artifact(builtin_sdk, [_change(), _change()])
+    malformed = _human_decisions_artifact(builtin_sdk, [_change(status="invalid")])
     for prior in (items_id, ambiguous, malformed):
-        _set_table_origin(client, project_id, prior)
-        before = _head(client, project_id)
-        refused = _save_review_raw(client, project_id, _change("c"), base=prior)
-        assert refused.status_code == 409, refused.text
-        assert (
-            _head(client, project_id).collaboration_sequence
-            == before.collaboration_sequence
+        _set_table_origin(builtin_sdk, project_id, prior)
+        before = _head(builtin_sdk, project_id)
+        refused = builtin_sdk.raw.post(
+            f"{_base(project_id)}/decisions",
+            json=_decision_batch(_change("c"), base=prior),
         )
+        assert refused.status_code == 409, refused.text
+
+        after_rejections = _head(builtin_sdk, project_id)
+
+        assert after_rejections.collaboration_sequence == before.collaboration_sequence
 
 
-def test_submit_decisions_cannot_replace_a_wired_input(client: TestClient) -> None:
-    project_id, items = _setup_project(client)
-    _add_review_node(client, project_id, node_id="upstream", items_artifact_id=items)
+def test_submit_decisions_cannot_replace_a_wired_input(builtin_sdk: TestSDK) -> None:
+    project_id, items = _setup_project(builtin_sdk)
+    _add_review_node(
+        builtin_sdk, project_id, node_id="upstream", items_artifact_id=items
+    )
     edge = GraphEdge(
         id="manual-source",
         from_node="upstream",
@@ -1778,26 +1878,33 @@ def test_submit_decisions_cannot_replace_a_wired_input(client: TestClient) -> No
         to_port="decisions",
     )
     _submit(
-        client,
+        builtin_sdk,
         project_id,
         [InGraphCommand(graph_id="main", command=AddEdgeCommand(edge=edge))],
     )
-    response = _save_review_raw(client, project_id, _change())
+    response = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change())
+    )
     assert response.status_code == 409, response.text
-    document = _graph(_head(client, project_id))
+    document = _graph(_head(builtin_sdk, project_id))
     assert document.edges == (edge,)
     assert all(o.to_port != "decisions" for o in document.origins)
 
 
 def test_submit_decisions_rechecks_head_and_target_under_lock(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
-    accepted = _save_review(client, project_id, _change())
+    project_id, _ = _setup_project(builtin_sdk)
+    accepted = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(_change())
+        ),
+    )
     assert accepted.status_code == 200, accepted.text
     artifact_id = accepted.data.decisions_artifact_id
-    head = _head(client, project_id)
-    resources = get_resources(_app(client))
+    head = _head(builtin_sdk, project_id)
+    resources = get_resources(_app(builtin_sdk))
 
     async def verify() -> None:
         previous = await resources.workbench.artifact_tables.get(
@@ -1856,18 +1963,19 @@ def test_submit_decisions_rechecks_head_and_target_under_lock(
             with pytest.raises(CollaborationCommandRejectedError):
                 await submit(table)
 
-    _portal(client).call(verify)
-    assert (
-        _head(client, project_id).collaboration_sequence == head.collaboration_sequence
-    )
+    _portal(builtin_sdk).call(verify)
+
+    after_rejection = _head(builtin_sdk, project_id)
+
+    assert after_rejection.collaboration_sequence == head.collaboration_sequence
 
 
 def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     _submit(
-        client,
+        builtin_sdk,
         project_id,
         [
             InGraphCommand(
@@ -1884,9 +1992,12 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
     )
     rows = [ITEMS_ROWS[0], {**ITEMS_ROWS[0], "name": "Second", "longitude": 31}]
     _set_table_origin(
-        client, project_id, _create_table(client, ITEMS_COLUMNS, rows), port="items"
+        builtin_sdk,
+        project_id,
+        _create_table(builtin_sdk, ITEMS_COLUMNS, rows),
+        port="items",
     )
-    queue = _get_decisions(client, project_id).data
+    queue = builtin_sdk.reviews.list_review_decisions(**_review_target(project_id)).data
     assert queue.group_candidate_ids == [rows[0]["name"], "Second"]
     selected = _change(
         status="picked",
@@ -1896,23 +2007,37 @@ def test_submit_decisions_checks_the_whole_group_before_accepting_a_candidate(
     )
     modified = [{**rows[0], "latitude": 10}, rows[1]]
     _set_table_origin(
-        client, project_id, _create_table(client, ITEMS_COLUMNS, modified), port="items"
+        builtin_sdk,
+        project_id,
+        _create_table(builtin_sdk, ITEMS_COLUMNS, modified),
+        port="items",
     )
-    mismatch = _save_review_raw(client, project_id, selected)
+    mismatch = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(selected)
+    )
     assert mismatch.status_code == 409, mismatch.text
     _set_table_origin(
-        client, project_id, _create_table(client, ITEMS_COLUMNS, rows), port="items"
+        builtin_sdk,
+        project_id,
+        _create_table(builtin_sdk, ITEMS_COLUMNS, rows),
+        port="items",
     )
-    absent = _save_review_raw(
-        client, project_id, dict(selected, picked_candidate="Missing")
+    absent = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions",
+        json=_decision_batch(dict(selected, picked_candidate="Missing")),
     )
     assert absent.status_code == 422, absent.text
-    current = _save_review(client, project_id, selected)
+    current = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(selected)
+        ),
+    )
     assert current.status_code == 200, current.text
     assert current.data.decisions[0].picked_candidate == "Second"
 
 
-async def _table_ids(client: TestClient) -> set[UUID]:
+async def _table_ids(client: TestSDK) -> set[UUID]:
     database = get_resources(_app(client)).database
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         tables = await uow.artifacts.list_by_type(WORKSPACE_ID, TABLE_DATA.key)
@@ -1920,16 +2045,16 @@ async def _table_ids(client: TestClient) -> set[UUID]:
 
 
 def test_receipt_failure_rolls_back_table_and_head_before_publication(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    builtin_sdk: TestSDK, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from grafy_api.features.reviews import router
     from grafy_persistence.adapters.repositories.collaboration import (
         SqlCollaborationRepository,
     )
 
-    project_id, _ = _setup_project(client)
-    head = _head(client, project_id)
-    before = _portal(client).call(_table_ids, client)
+    project_id, _ = _setup_project(builtin_sdk)
+    head = _head(builtin_sdk, project_id)
+    before = _portal(builtin_sdk).call(_table_ids, builtin_sdk)
     published = False
 
     async def fail_receipt(self: SqlCollaborationRepository, receipt: object) -> None:
@@ -1942,24 +2067,37 @@ def test_receipt_failure_rolls_back_table_and_head_before_publication(
     monkeypatch.setattr(SqlCollaborationRepository, "add_receipt", fail_receipt)
     monkeypatch.setattr(router, "_publish_write", record_publication)
     with pytest.raises(RuntimeError, match="receipt failure"):
-        _ = _propose(client, project_id, {"proposals": [{"record_key": "a"}]})
+        _ = builtin_sdk.reviews.propose_review_decisions(
+            **_review_target(project_id),
+            body=wire.ProposeReviewDecisionsRequest.model_validate(
+                {"proposals": [{"record_key": "a"}]}
+            ),
+        )
 
     assert not published
-    assert _portal(client).call(_table_ids, client) == before
-    assert _head(client, project_id) == head
+
+    remaining_tables = _portal(builtin_sdk).call(_table_ids, builtin_sdk)
+    unchanged_head = _head(builtin_sdk, project_id)
+
+    assert remaining_tables == before
+    assert unchanged_head == head
 
 
 def test_proposal_retries_against_the_new_items_and_policy(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    builtin_sdk: TestSDK, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project_id, _ = _setup_project(client)
-    initial = _get_decisions(client, project_id).data.evidence_hashes["a"].item
-    replacement = _create_table(
-        client, ITEMS_COLUMNS, [dict(ITEMS_ROWS[0], longitude=9.0)]
+    project_id, _ = _setup_project(builtin_sdk)
+    initial = (
+        builtin_sdk.reviews.list_review_decisions(**_review_target(project_id))
+        .data.evidence_hashes["a"]
+        .item
     )
-    head = _head(client, project_id)
+    replacement = _create_table(
+        builtin_sdk, ITEMS_COLUMNS, [dict(ITEMS_ROWS[0], longitude=9.0)]
+    )
+    head = _head(builtin_sdk, project_id)
     origin = _graph(head).origins[0]
-    collaboration = get_resources(_app(client)).collaboration
+    collaboration = get_resources(_app(builtin_sdk)).collaboration
     submit = collaboration.submit_commands
     attempts = 0
 
@@ -1996,15 +2134,23 @@ def test_proposal_retries_against_the_new_items_and_policy(
             )
         return await submit(**kwargs)
 
-    before = _portal(client).call(_table_ids, client)
+    before = _portal(builtin_sdk).call(_table_ids, builtin_sdk)
     monkeypatch.setattr(collaboration, "submit_commands", move_inputs_on_first_attempt)
-    proposal = _propose(client, project_id, {"proposals": [{"record_key": "a"}]})
+    proposal = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate(
+            {"proposals": [{"record_key": "a"}]}
+        ),
+    )
     assert proposal.status_code == 200, proposal.text
     assert attempts == 2
-    assert _portal(client).call(_table_ids, client) - before == {
-        proposal.data.decisions_artifact_id
-    }
-    current = _get_decisions(client, project_id).data
+
+    stored_tables = _portal(builtin_sdk).call(_table_ids, builtin_sdk)
+
+    assert stored_tables - before == {proposal.data.decisions_artifact_id}
+    current = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data
     assert current.items_artifact_id == replacement
     expected = current.evidence_hashes["a"].item
     assert expected != initial
@@ -2012,14 +2158,19 @@ def test_proposal_retries_against_the_new_items_and_policy(
 
 
 def test_changed_policy_requires_review_and_refuses_ignored_overrides(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
-    saved = _save_review(client, project_id, _change())
+    project_id, _ = _setup_project(builtin_sdk)
+    saved = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(_change())
+        ),
+    )
     assert saved.status_code == 200
     base = str(saved.data.decisions_artifact_id)
     _submit(
-        client,
+        builtin_sdk,
         project_id,
         [
             InGraphCommand(
@@ -2032,51 +2183,69 @@ def test_changed_policy_requires_review_and_refuses_ignored_overrides(
             )
         ],
     )
-    current = _get_decisions(client, project_id).data
+    current = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data
     assert current.decisions[0].needs_review
     digest = current.evidence_hashes["a"].item
-    assert _save_review_raw(client, project_id, _change(), base=base).status_code == 409
-    noted = _save_review(
-        client,
-        project_id,
-        _change(decision_note="Still pending", based_on_hash=digest),
-        base=base,
+
+    stale_update = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions", json=_decision_batch(_change(), base=base)
+    )
+
+    assert stale_update.status_code == 409
+    noted = builtin_sdk.reviews.submit_review_decisions(
+        **_review_target(project_id),
+        body=wire.SubmitReviewDecisionsRequest.model_validate(
+            _decision_batch(
+                _change(decision_note="Still pending", based_on_hash=digest), base=base
+            )
+        ),
     )
     assert noted.status_code == 200
     assert noted.data.decisions[0].based_on_hash == _change()["based_on_hash"]
     assert noted.data.decisions[0].needs_review
     invalid = _change(field_overrides={"name": "New"}, based_on_hash=digest)
-    rejected = _save_review_raw(
-        client, project_id, invalid, base=noted.data.decisions_artifact_id
+    rejected = builtin_sdk.raw.post(
+        f"{_base(project_id)}/decisions",
+        json=_decision_batch(invalid, base=noted.data.decisions_artifact_id),
     )
     assert rejected.status_code == 422
 
 
 def test_proposals_use_the_selected_related_candidate_and_verify_read_hash(
-    client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    project_id, _ = _setup_project(client)
+    project_id, _ = _setup_project(builtin_sdk)
     candidate_id = "related:" + "x" * 247
     columns = [
         *ITEMS_COLUMNS,
         {"id": "candidate_id", "title": "Candidate", "value_type": "text"},
     ]
     row = dict(ITEMS_ROWS[0], candidate_id=candidate_id)
-    table = _create_table(client, columns, [row])
-    _set_table_origin(client, project_id, table, port="candidates")
-    hashes = _get_decisions(client, project_id).data.evidence_hashes["a"]
+    table = _create_table(builtin_sdk, columns, [row])
+    _set_table_origin(builtin_sdk, project_id, table, port="candidates")
+    hashes = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data.evidence_hashes["a"]
     pick = {
         "record_key": "a",
         "picked_candidate_source": "related",
         "picked_candidate": candidate_id,
     }
-    rejected = _propose_raw(
-        client, project_id, {"proposals": [dict(pick, based_on_hash=hashes.item)]}
+    rejected = builtin_sdk.raw.post(
+        f"{_base(project_id)}/proposals",
+        json={"proposals": [dict(pick, based_on_hash=hashes.item)]},
     )
     assert rejected.status_code == 409
-    accepted = _propose(client, project_id, {"proposals": [pick]})
+    accepted = builtin_sdk.reviews.propose_review_decisions(
+        **_review_target(project_id),
+        body=wire.ProposeReviewDecisionsRequest.model_validate({"proposals": [pick]}),
+    )
     assert accepted.status_code == 200
-    record = _get_decisions(client, project_id).data.decisions[0]
+    record = builtin_sdk.reviews.list_review_decisions(
+        **_review_target(project_id)
+    ).data.decisions[0]
     assert record.based_on_hash == hashes.related[candidate_id]
     assert record.picked_candidate == candidate_id
     assert record.picked_candidate_source == "related"

@@ -811,7 +811,10 @@ async def test_a_second_identical_call_never_dials_geonames_again(
 
     # A call is not a Run, and it does not replace what the node last computed.
     assert [row.id for row in route.run_rows] == [run.id]
-    assert await route.store.get_pointer(_key()) == pointer
+
+    current_pointer = await route.store.get_pointer(_key())
+
+    assert current_pointer == pointer
     assert first.data.fingerprint != pointer.last_result_fingerprint
 
 
@@ -855,7 +858,10 @@ async def test_a_call_without_the_username_fails_without_inventing_places(
     assert "GeoNames username" in str(detail["message"])
     assert ("lookup", "username") in route.secrets.lookups
     assert route.geonames.paths == []
-    assert await route.table_artifacts() == []
+
+    stored_tables = await route.table_artifacts()
+
+    assert stored_tables == []
 
 
 @pytest.mark.parametrize(
@@ -888,7 +894,10 @@ async def test_a_spent_credit_limit_fails_rather_than_answering_no_places(
     # The refusal repeats the account name; the tool's answer may not.
     assert ACCOUNT not in response.text
     assert route.geonames.paths == [SEARCH_PATH]
-    assert await route.table_artifacts() == []
+
+    stored_tables = await route.table_artifacts()
+
+    assert stored_tables == []
 
 
 def _inline(
@@ -1001,7 +1010,10 @@ async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
         NAME,
         "Олихів",
     ]
-    assert await route.store.get_pointer(_key()) is None
+
+    pointer = await route.store.get_pointer(_key())
+
+    assert pointer is None
 
 
 @pytest.mark.parametrize(
@@ -1037,12 +1049,11 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
     assert route.run_rows == []
     path = () if node_id is None else (node_id,)
     for node in ("query", "point", NODE_ID, "result"):
-        assert (
-            await route.store.get_pointer(
-                InstanceKey(str(PROJECT_ID), GRAPH_ID, path, node)
-            )
-            is None
+        pointer = await route.store.get_pointer(
+            InstanceKey(str(PROJECT_ID), GRAPH_ID, path, node)
         )
+
+        assert pointer is None
 
 
 async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
@@ -1059,7 +1070,9 @@ async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
     assert set(fingerprints) == set(result.outputs) == {"matches", "query"}
     assert result.fingerprint not in fingerprints.values()
     for fingerprint in fingerprints.values():
-        assert await route.store.get_result(fingerprint) is not None
+        stored_result = await route.store.get_result(fingerprint)
+
+        assert stored_result is not None
     original = project.get_graph(GRAPH_ID).document
     reordered = original.model_copy(update={"nodes": tuple(reversed(original.nodes))})
     route.documents.edit(project.replace_graph_document(GRAPH_ID, reordered))
@@ -1166,7 +1179,10 @@ async def test_inline_json_data_reaches_a_graph_output_with_its_content_identity
     assert ref.artifact_id == uuid5(
         ARGUMENT_ARTIFACT_NAMESPACE, f"{WORKSPACE_ID}:json.data@1:{digest}"
     )
-    assert await route.payload_of(ref) == payload
+
+    stored_payload = await route.payload_of(ref)
+
+    assert stored_payload == payload
 
 
 @pytest.mark.parametrize(

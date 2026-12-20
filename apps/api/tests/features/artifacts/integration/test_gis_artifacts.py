@@ -54,7 +54,7 @@ from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_crypto.grants import Grant
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
-from grafy_testkit.api.sdk import sdk
+from grafy_testkit.api.sdk import TestSDK, sdk
 from pydantic import HttpUrl, SecretStr, ValidationError
 
 FEATURE_KEY = ArtifactTypeKey("geo.feature_collection", 1)
@@ -183,7 +183,7 @@ class TrackingStorage(FileStoragePort):
 def geo_artifact_client(
     tmp_path: Path,
     request: pytest.FixtureRequest,
-) -> Iterator[tuple[TestClient, InMemoryUnitOfWork, TrackingStorage]]:
+) -> Iterator[tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage]]:
     uow = InMemoryUnitOfWork()
     storage = TrackingStorage(LocalFileObjectStore(tmp_path / "objects"))
     application = FastAPI()
@@ -231,7 +231,7 @@ def geo_artifact_client(
     )
     application.include_router(artifacts_router, prefix="/v1")
     with TestClient(application) as client:
-        yield client, uow, storage
+        yield sdk(client), uow, storage
     asyncio.run(wms.close())
     if tiler is not None:
         asyncio.run(tiler.close())
@@ -482,11 +482,10 @@ def _features_url(artifact: ArtifactObject) -> str:
 
 
 def test_feature_collection_renders_as_one_geojson_layer(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     """The descriptor names the collection; its features stay readable one by one."""
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     artifacts = api.artifacts
     features = [
         _point_feature(index, float(index), float(index)) for index in range(65)
@@ -536,12 +535,12 @@ def test_feature_collection_renders_as_one_geojson_layer(
     assert properties["name"] == "point-55"
     assert len(storage.loaded_paths) == 2
     assert sum("/chunks/" in path for path in storage.loaded_paths) == 1
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/features/65"
-        ).status_code
-        == 404
+
+    out_of_bounds = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact.id}/geo/features/65"
     )
+
+    assert out_of_bounds.status_code == 404
 
     query = artifacts.query_geo_features(
         workspace_id=WORKSPACE_ID,
@@ -574,11 +573,10 @@ def test_feature_collection_renders_as_one_geojson_layer(
 
 
 def test_features_geojson_serves_the_stored_collection(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     artifacts = api.artifacts
     features = [_point_feature(1, 5.0, 25.0), _point_feature(2, 6.0, 26.0)]
     collection = asyncio.run(
@@ -607,19 +605,19 @@ def test_features_geojson_serves_the_stored_collection(
         f"/v1/workspaces/{UUID(int=90)}/artifacts/{collection.id}/geo/features.geojson"
     )
     assert other_workspace.status_code == 404
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{UUID(int=91)}/geo/features.geojson"
-        ).status_code
-        == 404
+
+    unknown_source = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{UUID(int=91)}/geo/features.geojson"
     )
+
+    assert unknown_source.status_code == 404
     tiff = asyncio.run(_tiff_artifact(uow))
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/features.geojson"
-        ).status_code
-        == 400
+
+    non_vector = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/features.geojson"
     )
+
+    assert non_vector.status_code == 400
 
     # A collection too large to draw whole is refused before a chunk is read.
     monkeypatch.setattr(geo_feature_data, "GEO_FEATURE_DRAW_MAX_BYTES", 10)
@@ -632,11 +630,10 @@ def test_features_geojson_serves_the_stored_collection(
 
 
 def test_vector_layers_render_from_their_collection_geojson(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
     """A layer draws the collection it references, styled by the layer."""
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     artifacts = api.artifacts
     vector = asyncio.run(
         _feature_artifact(
@@ -720,10 +717,9 @@ def test_vector_layers_render_from_their_collection_geojson(
 
 
 def test_empty_feature_collection_draws_an_empty_layer(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     artifacts = api.artifacts
     artifact = asyncio.run(
         _feature_artifact(
@@ -755,10 +751,9 @@ def test_empty_feature_collection_draws_an_empty_layer(
 
 
 def test_map_document_resolves_ordered_vector_raster_and_wms_layers(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     artifacts = api.artifacts
     first_source = asyncio.run(
         _feature_artifact(
@@ -1021,11 +1016,10 @@ async def test_wms_tile_pins_validated_address_against_dns_rebinding(
 
 @pytest.mark.parametrize("kind", ["tiff", "tiff_layer"])
 def test_dynamic_raster_tiles_use_signed_stored_source(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
     kind: str,
 ) -> None:
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     artifacts = api.artifacts
     source = asyncio.run(_tiff_artifact(uow))
     artifact = source
@@ -1079,37 +1073,30 @@ def test_dynamic_raster_tiles_use_signed_stored_source(
 
 @pytest.mark.parametrize("geo_artifact_client", [True, False], indirect=True)
 def test_plain_tiff_cannot_be_rendered_on_a_map(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
-    client, uow, _ = geo_artifact_client
-    api = sdk(client)
+    api, uow, _ = geo_artifact_client
     tiff = asyncio.run(_tiff_artifact(uow, key="plain.tif"))
 
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/render"
-        ).status_code
-        == 422
+    render = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/render"
     )
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/raster/tilejson.json"
-        ).status_code
-        == 422
+    metadata = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/raster/tilejson.json"
     )
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/raster/2/2/1.png"
-        ).status_code
-        == 422
+    tile = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{tiff.id}/geo/raster/2/2/1.png"
     )
+
+    assert render.status_code == 422
+    assert metadata.status_code == 422
+    assert tile.status_code == 422
 
 
 def test_combined_render_preserves_layer_order_and_workspace_scope(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     vector = asyncio.run(
         _feature_artifact(
             uow,
@@ -1137,21 +1124,22 @@ def test_combined_render_preserves_layer_order_and_workspace_scope(
         "Points",
     ]
     other_workspace = f"/v1/workspaces/{UUID(int=90)}/artifacts/geo/render"
-    assert (
-        api.raw.post(other_workspace, json={"artifact_ids": [str(tiff.id)]}).status_code
-        == 404
+
+    foreign_render = api.raw.post(
+        other_workspace, json={"artifact_ids": [str(tiff.id)]}
     )
-    assert api.raw.post(url, json={"artifact_ids": []}).status_code == 422
-    assert (
-        api.raw.post(url, json={"artifact_ids": [str(tiff.id)] * 65}).status_code == 422
-    )
+    empty = api.raw.post(url, json={"artifact_ids": []})
+    oversized = api.raw.post(url, json={"artifact_ids": [str(tiff.id)] * 65})
+
+    assert foreign_render.status_code == 404
+    assert empty.status_code == 422
+    assert oversized.status_code == 422
 
 
 def test_render_rejects_stale_refs_and_private_wms_hosts(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
-    client, uow, storage = geo_artifact_client
-    api = sdk(client)
+    api, uow, storage = geo_artifact_client
     source = asyncio.run(
         _feature_artifact(
             uow,
@@ -1224,10 +1212,9 @@ def test_render_rejects_stale_refs_and_private_wms_hosts(
 
 
 def test_geo_page_route_is_removed(
-    geo_artifact_client: tuple[TestClient, InMemoryUnitOfWork, TrackingStorage],
+    geo_artifact_client: tuple[TestSDK, InMemoryUnitOfWork, TrackingStorage],
 ) -> None:
-    client, _, _ = geo_artifact_client
-    api = sdk(client)
+    api, _, _ = geo_artifact_client
 
     response = api.raw.get(
         "/v1/workspaces/00000000-0000-0000-0000-000000000007/artifacts/00000000-0000-0000-0000-000000000000/geo/page"

@@ -61,7 +61,7 @@ def _batch_request(
     )
 
 
-def _create(api: TestSDK, name: str = "Field notes") -> wire.ProjectResponse:
+def _existing_project(api: TestSDK, name: str = "Field notes") -> wire.ProjectResponse:
     return api.projects.create_project(
         workspace_id=WORKSPACE_ID, body=wire.CreateProjectRequest(name=name)
     ).data
@@ -86,8 +86,9 @@ def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
+    request = wire.CreateProjectRequest(name="  Field notes  ")
 
-    created = _create(builtin_sdk, "  Field notes  ")
+    created = projects.create_project(workspace_id=WORKSPACE_ID, body=request).data
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -147,7 +148,7 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Whole batch")
+    created = _existing_project(builtin_sdk, "Whole batch")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -204,7 +205,7 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
 
 
 def test_an_empty_command_batch_is_rejected(builtin_sdk: TestSDK) -> None:
-    created = _create(builtin_sdk)
+    created = _existing_project(builtin_sdk)
     head = builtin_sdk.projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -226,7 +227,7 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "One promise")
+    created = _existing_project(builtin_sdk, "One promise")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -289,7 +290,7 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Checkpoints")
+    created = _existing_project(builtin_sdk, "Checkpoints")
     original = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -370,7 +371,7 @@ def test_restore_refuses_to_discard_an_uncheckpointed_draft(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Live draft")
+    created = _existing_project(builtin_sdk, "Live draft")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -400,7 +401,7 @@ def test_restore_refuses_to_discard_an_uncheckpointed_draft(
 
 
 def test_missing_checkpoints_and_projects_are_not_found(builtin_sdk: TestSDK) -> None:
-    created = _create(builtin_sdk, "Unknown revisions")
+    created = _existing_project(builtin_sdk, "Unknown revisions")
     path = f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints"
     missing = f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}/checkpoints"
 
@@ -421,7 +422,7 @@ def test_missing_checkpoints_and_projects_are_not_found(builtin_sdk: TestSDK) ->
 
 
 def test_checkpoint_rejects_an_unobserved_sequence(builtin_sdk: TestSDK) -> None:
-    created = _create(builtin_sdk)
+    created = _existing_project(builtin_sdk)
     head = builtin_sdk.projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -439,7 +440,7 @@ def test_checkpoint_rejects_an_unobserved_sequence(builtin_sdk: TestSDK) -> None
 
 def test_copy_takes_the_head_the_caller_read(builtin_sdk: TestSDK) -> None:
     projects = builtin_sdk.projects
-    source = _create(builtin_sdk, "Copy source")
+    source = _existing_project(builtin_sdk, "Copy source")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=source.id
     ).data
@@ -483,7 +484,7 @@ def test_copy_takes_the_head_the_caller_read(builtin_sdk: TestSDK) -> None:
     assert {item.id for item in listing.data.projects} == {source.id, copied.id}
 
 
-def _create_folder(api: TestSDK) -> wire.ProjectFolderResponse:
+def _existing_project_folder(api: TestSDK) -> wire.ProjectFolderResponse:
     return api.projects.create_project_folder(
         workspace_id=WORKSPACE_ID, body=wire.ProjectFolderWriteRequest(name="Research")
     ).data
@@ -491,7 +492,7 @@ def _create_folder(api: TestSDK) -> wire.ProjectFolderResponse:
 
 def test_renamed_folder_reserves_its_trimmed_name(builtin_sdk: TestSDK) -> None:
     projects = builtin_sdk.projects
-    folder = _create_folder(builtin_sdk)
+    folder = _existing_project_folder(builtin_sdk)
 
     renamed = projects.rename_project_folder(
         workspace_id=WORKSPACE_ID,
@@ -509,8 +510,8 @@ def test_renamed_folder_reserves_its_trimmed_name(builtin_sdk: TestSDK) -> None:
 
 def test_filing_a_project_and_returning_it_to_the_root(builtin_sdk: TestSDK) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "To file")
-    folder = _create_folder(builtin_sdk)
+    created = _existing_project(builtin_sdk, "To file")
+    folder = _existing_project_folder(builtin_sdk)
 
     filed = projects.assign_project_folder(
         workspace_id=WORKSPACE_ID,
@@ -518,6 +519,13 @@ def test_filing_a_project_and_returning_it_to_the_root(builtin_sdk: TestSDK) -> 
         body=wire.AssignProjectFolderRequest(folder_id=folder.id),
     ).data
     row = projects.list_accessible_projects().data.projects[0]
+
+    assert filed.folder_id == folder.id
+    assert row.folder is not None and row.folder.id == folder.id
+    assert row.location.id == WORKSPACE_ID
+    assert row.name == "To file"
+    assert row.archived is False
+
     unfiled = projects.assign_project_folder(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
@@ -525,11 +533,6 @@ def test_filing_a_project_and_returning_it_to_the_root(builtin_sdk: TestSDK) -> 
     ).data
     returned = projects.list_accessible_projects().data.projects[0]
 
-    assert filed.folder_id == folder.id
-    assert row.folder is not None and row.folder.id == folder.id
-    assert row.location.id == WORKSPACE_ID
-    assert row.name == "To file"
-    assert row.archived is False
     assert unfiled.folder_id is None
     assert returned.folder is None
 
@@ -537,7 +540,7 @@ def test_filing_a_project_and_returning_it_to_the_root(builtin_sdk: TestSDK) -> 
 def test_unknown_folder_cannot_be_assigned_renamed_or_deleted(
     builtin_sdk: TestSDK,
 ) -> None:
-    project = _create(builtin_sdk)
+    project = _existing_project(builtin_sdk)
     missing = uuid4()
     path = f"/v1/workspaces/{WORKSPACE_ID}/project-folders/{missing}"
 
@@ -555,7 +558,7 @@ def test_unknown_folder_cannot_be_assigned_renamed_or_deleted(
 
 def test_archive_and_restore_are_visible_in_the_browser(builtin_sdk: TestSDK) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk)
+    created = _existing_project(builtin_sdk)
 
     archived = projects.archive_project(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -574,7 +577,7 @@ def test_archive_and_restore_are_visible_in_the_browser(builtin_sdk: TestSDK) ->
 
 def test_star_and_unstar_are_visible_in_the_browser(builtin_sdk: TestSDK) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk)
+    created = _existing_project(builtin_sdk)
 
     starred = projects.star_project(workspace_id=WORKSPACE_ID, project_id=created.id)
     favorite = projects.list_accessible_projects().data.projects[0]
@@ -593,7 +596,7 @@ def test_opening_a_project_records_the_time_in_the_browser(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk)
+    created = _existing_project(builtin_sdk)
 
     opened = projects.record_project_open(
         workspace_id=WORKSPACE_ID, project_id=created.id
@@ -606,7 +609,7 @@ def test_opening_a_project_records_the_time_in_the_browser(
 
 def test_deleting_a_folder_removes_it_from_the_listing(builtin_sdk: TestSDK) -> None:
     projects = builtin_sdk.projects
-    folder = _create_folder(builtin_sdk)
+    folder = _existing_project_folder(builtin_sdk)
     before = projects.list_project_folders(workspace_id=WORKSPACE_ID)
 
     deleted = projects.delete_project_folder(
@@ -623,7 +626,7 @@ def test_delete_removes_the_project_and_refuses_to_lose_unsaved_work(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Temporary")
+    created = _existing_project(builtin_sdk, "Temporary")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -745,7 +748,7 @@ def test_project_document_round_trips_through_the_head(
     """The document a batch writes is the document the head and checkpoints carry."""
 
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Document shape")
+    created = _existing_project(builtin_sdk, "Document shape")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -789,7 +792,7 @@ def test_project_browser_lists_every_workspace_the_user_can_see(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Browser row")
+    created = _existing_project(builtin_sdk, "Browser row")
     folder = projects.create_project_folder(
         workspace_id=WORKSPACE_ID, body=wire.ProjectFolderWriteRequest(name="Row")
     ).data
@@ -860,7 +863,7 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
     """
 
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Retired module")
+    created = _existing_project(builtin_sdk, "Retired module")
     before = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -930,7 +933,7 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
     """
 
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "Retired module")
+    created = _existing_project(builtin_sdk, "Retired module")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
@@ -1010,7 +1013,7 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
 
     api = sdk(builtin_client)
     projects = api.projects
-    created = _create(api)
+    created = _existing_project(api)
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data

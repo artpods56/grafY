@@ -239,7 +239,10 @@ def test_a_failing_recompute_leaves_a_configured_secret_answered_as_configured(
         configured = stage.bind(stage.credential_id)
 
         assert configured.effective_credential_id == stage.credential_id
-        assert stage.secret_status().secrets[0].configured
+
+        current_status = stage.secret_status()
+
+        assert current_status.secrets[0].configured
         assert _publish_failures(caplog) == 1
         # The failure is not swallowed: the write is answered and the recompute is reported.
         assert PLAINTEXT not in caplog.text
@@ -257,7 +260,10 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
         removed = stage.bind(None)
 
         assert not removed.configured
-        assert stage.secret_status().secrets[0].configured is False
+
+        current_status = stage.secret_status()
+
+        assert current_status.secrets[0].configured is False
         assert _publish_failures(caplog) == 1
 
 

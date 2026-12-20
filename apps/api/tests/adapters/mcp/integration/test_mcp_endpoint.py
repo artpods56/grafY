@@ -218,14 +218,14 @@ def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:
             "X-CSRF-Token": stage.csrf_value,
         }
         other_url = f"/v1/workspaces/{stage.other_workspace.id}/artifacts"
-        assert (
-            api.artifacts.create_artifact(
-                workspace_id=stage.other_workspace.id,
-                headers=browser_headers,
-                body=wire.CreateArtifactRequest.model_validate(text),
-            ).status_code
-            == 201
+
+        foreign_artifact = api.artifacts.create_artifact(
+            workspace_id=stage.other_workspace.id,
+            headers=browser_headers,
+            body=wire.CreateArtifactRequest.model_validate(text),
         )
+
+        assert foreign_artifact.status_code == 201
         for body in (
             derive,
             {"artifact_type": "ocr.tiff_text_regions", "payload": regions},

@@ -292,7 +292,10 @@ async def test_unrelated_edits_retain_and_resolve_secret(
     assert status.head_sequence == 1
     assert status.secrets[0].configured is True
     assert resolved.get_secret_value() == plaintext
-    assert await _binding_count(database, project_id) == 1
+
+    bindings = await _binding_count(database, project_id)
+
+    assert bindings == 1
 
 
 async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
@@ -327,7 +330,10 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
     status = await unavailable_secrets.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
     assert status.secrets == ()
     assert status.unresolved_nodes != ()
-    assert await _binding_count(database, project_id) == 1
+
+    bindings = await _binding_count(database, project_id)
+
+    assert bindings == 1
     with pytest.raises(NodeSecretDeclarationError, match="unavailable operator"):
         await unavailable_secrets.resolve_secret(
             workspace_id=WORKSPACE_ID,
@@ -421,7 +427,10 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
             actor_user_id=TEST_USER_ID,
             expected_head_sequence=7,
         )
-    assert await _binding_count(database, project_id) == 1
+
+    before_unbinding = await _binding_count(database, project_id)
+
+    assert before_unbinding == 1
 
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
@@ -436,7 +445,9 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
     )
     status = await service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
 
-    assert await _binding_count(database, project_id) == 0
+    after_unbinding = await _binding_count(database, project_id)
+
+    assert after_unbinding == 0
     assert status.secrets[0].configured is False
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await service.resolve_secret(
@@ -606,8 +617,12 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                 f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}"
                 f"/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key"
             )
-            assert api.raw.put(legacy_path).status_code == 404
-            assert api.raw.delete(legacy_path).status_code == 404
+
+            legacy_write = api.raw.put(legacy_path)
+            legacy_delete = api.raw.delete(legacy_path)
+
+            assert legacy_write.status_code == 404
+            assert legacy_delete.status_code == 404
 
             status_response = api.node_secrets.get_node_secret_status(
                 workspace_id=WORKSPACE_ID, project_id=project_id
@@ -725,11 +740,10 @@ async def test_deployment_default_requires_binding(
         name="api_key",
         dependencies={},
     )
-    assert (
-        not (await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID))
-        .secrets[0]
-        .configured
-    )
+
+    initial_status = await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+
+    assert not initial_status.secrets[0].configured
     with pytest.raises(NodeSecretUnavailableError):
         await current.resolve_secret(**args)
     await current.set_shared_binding(
@@ -743,19 +757,23 @@ async def test_deployment_default_requires_binding(
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
-    assert (
-        (await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID))
-        .secrets[0]
-        .configured
-    )
+
+    configured_status = await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+
+    assert configured_status.secrets[0].configured
     resolved = await current.resolve_secret_with_config(**args)
     assert resolved.value.get_secret_value() == "default-key"
     assert resolved.config == {"base_url": "https://llm.example/v1"}
     revision = await current.cache_revision(**args)
     assert revision.startswith("default:")
-    assert revision == await current.cache_revision(**args)
 
-    assert revision != await service("rotated-default").cache_revision(**args)
+    repeated_revision = await current.cache_revision(**args)
+
+    assert repeated_revision == revision
+
+    rotated_revision = await service("rotated-default").cache_revision(**args)
+
+    assert revision != rotated_revision
 
     await current.set_shared_binding(
         workspace_id=WORKSPACE_ID,

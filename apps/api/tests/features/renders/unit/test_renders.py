@@ -1526,18 +1526,30 @@ def test_route_authorization_and_tenancy_errors(tmp_path: Path) -> None:
         harness,
         actor=_pat_principal(frozenset({WorkspaceCapability.VIEW_PROJECT})),
     )
-    assert sdk(pat_client).raw.get(_canvas_url()).status_code == 403
+
+    forbidden = sdk(pat_client).raw.get(_canvas_url())
+
+    assert forbidden.status_code == 403
     # Cross-workspace and unknown ids -> 404, never a hint.
     client = _route_client(tmp_path, harness)
     api = sdk(client)
-    assert api.raw.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID)).status_code == 404
-    assert api.raw.get(_canvas_url(project_id=uuid4())).status_code == 404
+
+    foreign_workspace = api.raw.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID))
+    missing_project = api.raw.get(_canvas_url(project_id=uuid4()))
+
+    assert foreign_workspace.status_code == 404
+    assert missing_project.status_code == 404
     unknown_graph = (
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/nope/render"
     )
-    assert api.raw.get(unknown_graph).status_code == 404
-    assert api.raw.get(_view_url("view-nope")).status_code == 404
-    assert api.raw.get(_pane_url("view-main", "nope")).status_code == 404
+
+    missing_graph = api.raw.get(unknown_graph)
+    missing_view = api.raw.get(_view_url("view-nope"))
+    missing_pane = api.raw.get(_pane_url("view-main", "nope"))
+
+    assert missing_graph.status_code == 404
+    assert missing_view.status_code == 404
+    assert missing_pane.status_code == 404
 
 
 def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
@@ -1603,9 +1615,9 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     api = sdk(client)
     session_id = inspection.state.session_id
     # Unknown session -> 404.
-    assert (
-        api.raw.get(_view_url(), params={"session_id": str(uuid4())}).status_code == 404
-    )
+    missing_session = api.raw.get(_view_url(), params={"session_id": str(uuid4())})
+
+    assert missing_session.status_code == 404
     # Browser (no credential) may follow its own workspace session here.
     browser = api.renders.render_view(
         workspace_id=WORKSPACE_ID,
@@ -1625,12 +1637,12 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
         token_id=OTHER_TOKEN_ID,
     )
     foreign_client = _route_client(tmp_path, harness, hub=hub, actor=foreign)
-    assert (
-        sdk(foreign_client)
-        .raw.get(_view_url(), params={"session_id": str(session_id)})
-        .status_code
-        == 404
+
+    foreign_session = sdk(foreign_client).raw.get(
+        _view_url(), params={"session_id": str(session_id)}
     )
+
+    assert foreign_session.status_code == 404
     # The owning PAT reads it.
     owner_client = _route_client(
         tmp_path, harness, hub=hub, actor=_pat_principal(ALL_CAPS)
@@ -1644,12 +1656,11 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     )
     assert owner.status_code == 200
     # A session whose saved View changed -> 409.
-    assert (
-        api.raw.get(
-            _view_url(), params={"session_id": str(changed.state.session_id)}
-        ).status_code
-        == 409
+    stale_session = api.raw.get(
+        _view_url(), params={"session_id": str(changed.state.session_id)}
     )
+
+    assert stale_session.status_code == 409
 
 
 def test_route_busy_503_with_retry_after_and_timeout_504(tmp_path: Path) -> None:

@@ -2,28 +2,22 @@
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from grafy_api.adapters.github_feedback import GitHubFeedbackIssueTracker
-from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.contracts import IssuedSession
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
-from grafy_core.application.identity import IdentityService
-from grafy_core.domain.identity import User, WorkspaceRole
+from grafy_core.domain.identity import WorkspaceRole
 from grafy_core.ports.feedback import FeedbackIssueScreenshot
-from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_testkit.api.app import (
-    client_with_overrides,
+    auth_service,
     create_db_url,
     db,
+    sdk_with_overrides,
     with_setting_values,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.factories.identity import IdentitySeeder
 from pydantic import SecretStr
 
@@ -74,26 +68,6 @@ def _settings(settings: Settings, database_url: str, tmp_path: Path) -> Settings
     )
 
 
-async def _issue(settings: Settings, database: Database, user: User) -> IssuedSession:
-    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(database.sessions)
-
-    auth = AuthService(
-        provider_factory=OidcProvider,
-        auth=settings.auth,
-        public_origin=settings.app.public_origin,
-        unit_of_work_factory=unit_of_work_factory,
-        identity_service=IdentityService(unit_of_work_factory),
-    )
-    return await auth.issue_session(user.id)
-
-
-def _signed_in(client: TestClient, issued: IssuedSession) -> TestSDK:
-    api = sdk(client)
-    api.authenticate(issued)
-    return api
-
-
 async def test_a_member_sends_feedback_and_an_operator_triages_it(
     tmp_path: Path, settings: Settings
 ) -> None:
@@ -107,11 +81,12 @@ async def test_a_member_sends_feedback_and_an_operator_triages_it(
         await seeder.membership(
             user=member, workspace=workspace, role=WorkspaceRole.EDITOR
         )
-        operator_session = await _issue(app_settings, database, operator)
-        member_session = await _issue(app_settings, database, member)
+        auth = auth_service(app_settings, database)
+        operator_session = await auth.issue_session(operator.id)
+        member_session = await auth.issue_session(member.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = _signed_in(client, member_session)
+        with sdk_with_overrides(settings=app_settings) as api:
+            api.authenticate(member_session)
             sent = api.feedback.submit_feedback(
                 data={"report": _report(workspace_id=str(workspace.id))},
                 files={"screenshot": ("shot.png", PNG, "image/png")},
@@ -192,15 +167,22 @@ async def test_a_member_sends_feedback_and_an_operator_triages_it(
             # A row whose object is gone answers 404 rather than failing.
             [stored] = (tmp_path / "workspace").rglob(f"{report_id}.png")
             stored.unlink()
-            assert api.raw.get(f"{report_path}/screenshot").status_code == 404
+
+            missing_screenshot = api.raw.get(f"{report_path}/screenshot")
+
+            assert missing_screenshot.status_code == 404
             stored.write_bytes(PNG)
 
             deleted = api.feedback.delete_feedback_report(
                 report_id=report_id, headers=headers
             )
             assert deleted.status_code == 204
-            assert api.raw.get(report_path).status_code == 404
-            assert api.raw.get(f"{report_path}/screenshot").status_code == 404
+
+            deleted_report = api.raw.get(report_path)
+            deleted_screenshot = api.raw.get(f"{report_path}/screenshot")
+
+            assert deleted_report.status_code == 404
+            assert deleted_screenshot.status_code == 404
             assert list((tmp_path / "workspace").rglob(f"{report_id}.png")) == []
 
 
@@ -213,51 +195,64 @@ async def test_feedback_refuses_bad_screenshots_strangers_workspaces_and_floods(
         seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
         member = await seeder.user(email="member@example.test")
         elsewhere = await seeder.workspace(slug="elsewhere", name="Elsewhere")
-        member_session = await _issue(app_settings, database, member)
+        auth = auth_service(app_settings, database)
+        member_session = await auth.issue_session(member.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = _signed_in(client, member_session)
+        with sdk_with_overrides(settings=app_settings) as api:
+            api.authenticate(member_session)
             headers = _csrf_headers(member_session)
 
-            def send(**kwargs: Any) -> int:
-                return api.raw.post(
-                    "/v1/feedback", headers=headers, **kwargs
-                ).status_code
-
-            def send_valid() -> int:
-                return api.feedback.submit_feedback(
-                    data={"report": _report()}, headers=headers
-                ).status_code
-
-            assert (
-                send(
-                    data={"report": _report()},
-                    files={"screenshot": ("shot.png", JPEG, "image/png")},
-                )
-                == 422
+            mismatched = api.raw.post(
+                "/v1/feedback",
+                headers=headers,
+                data={"report": _report()},
+                files={"screenshot": ("shot.png", JPEG, "image/png")},
             )
-            assert (
-                send(
-                    data={"report": _report()},
-                    files={"screenshot": ("shot.gif", b"GIF89a", "image/gif")},
-                )
-                == 422
+            unsupported = api.raw.post(
+                "/v1/feedback",
+                headers=headers,
+                data={"report": _report()},
+                files={"screenshot": ("shot.gif", b"GIF89a", "image/gif")},
             )
+
+            assert mismatched.status_code == 422
+            assert unsupported.status_code == 422
             too_large = PNG + b"\x00" * (2 * 1024 * 1024)
-            assert (
-                send(
-                    data={"report": _report()},
-                    files={"screenshot": ("shot.png", too_large, "image/png")},
-                )
-                == 413
+
+            oversized = api.raw.post(
+                "/v1/feedback",
+                headers=headers,
+                data={"report": _report()},
+                files={"screenshot": ("shot.png", too_large, "image/png")},
             )
-            assert send(data={"report": _report(workspace_id=str(elsewhere.id))}) == 404
-            assert send(data={"report": _report(message="   ")}) == 422
-            assert send(data={"report": "not json"}) == 422
+            foreign = api.raw.post(
+                "/v1/feedback",
+                headers=headers,
+                data={"report": _report(workspace_id=str(elsewhere.id))},
+            )
+            blank = api.raw.post(
+                "/v1/feedback", headers=headers, data={"report": _report(message="   ")}
+            )
+            malformed = api.raw.post(
+                "/v1/feedback", headers=headers, data={"report": "not json"}
+            )
+
+            assert oversized.status_code == 413
+            assert foreign.status_code == 404
+            assert blank.status_code == 422
+            assert malformed.status_code == 422
 
             for _ in range(20):
-                assert send_valid() == 201
-            assert send(data={"report": _report()}) == 429
+                submitted = api.feedback.submit_feedback(
+                    data={"report": _report()}, headers=headers
+                )
+                assert submitted.status_code == 201
+
+            throttled = api.raw.post(
+                "/v1/feedback", headers=headers, data={"report": _report()}
+            )
+
+            assert throttled.status_code == 429
 
 
 async def test_operator_routes_refuse_everyone_else_and_page_newest_first(
@@ -269,17 +264,18 @@ async def test_operator_routes_refuse_everyone_else_and_page_newest_first(
         seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
         operator = await seeder.user(email=OPERATOR_EMAIL)
         member = await seeder.user(email="member@example.test")
-        operator_session = await _issue(app_settings, database, operator)
-        member_session = await _issue(app_settings, database, member)
+        auth = auth_service(app_settings, database)
+        operator_session = await auth.issue_session(operator.id)
+        member_session = await auth.issue_session(member.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
-            assert api.raw.get("/v1/admin/feedback").status_code == 401
-            assert api.raw.post(
-                "/v1/feedback", data={"report": _report()}
-            ).status_code in {401, 403}
+        with sdk_with_overrides(settings=app_settings) as api:
+            anonymous_listing = api.raw.get("/v1/admin/feedback")
+            anonymous_submit = api.raw.post("/v1/feedback", data={"report": _report()})
 
-            api = _signed_in(client, member_session)
+            assert anonymous_listing.status_code == 401
+            assert anonymous_submit.status_code in {401, 403}
+
+            api.authenticate(member_session)
             headers = _csrf_headers(member_session)
             sent = [
                 api.feedback.submit_feedback(
@@ -291,16 +287,20 @@ async def test_operator_routes_refuse_everyone_else_and_page_newest_first(
             report_path = f"/v1/admin/feedback/{sent[0]}"
             member_status = api.admin.get_operator_status()
             assert member_status.response.json() == {"is_operator": False}
-            assert api.raw.get("/v1/admin/feedback").status_code == 403
-            assert api.raw.get(report_path).status_code == 403
-            assert api.raw.get(f"{report_path}/screenshot").status_code == 403
-            assert (
-                api.raw.patch(
-                    report_path, json={"status": "resolved"}, headers=headers
-                ).status_code
-                == 403
+
+            forbidden_listing = api.raw.get("/v1/admin/feedback")
+            forbidden_detail = api.raw.get(report_path)
+            forbidden_screenshot = api.raw.get(f"{report_path}/screenshot")
+            forbidden_update = api.raw.patch(
+                report_path, json={"status": "resolved"}, headers=headers
             )
-            assert api.raw.delete(report_path, headers=headers).status_code == 403
+            forbidden_delete = api.raw.delete(report_path, headers=headers)
+
+            assert forbidden_listing.status_code == 403
+            assert forbidden_detail.status_code == 403
+            assert forbidden_screenshot.status_code == 403
+            assert forbidden_update.status_code == 403
+            assert forbidden_delete.status_code == 403
 
             api.authenticate(operator_session)
             operator_status = api.admin.get_operator_status()
@@ -331,11 +331,12 @@ async def test_the_issue_tracker_route_is_operator_only_and_409_when_unconfigure
         seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
         operator = await seeder.user(email=OPERATOR_EMAIL)
         member = await seeder.user(email="member@example.test")
-        operator_session = await _issue(app_settings, database, operator)
-        member_session = await _issue(app_settings, database, member)
+        auth = auth_service(app_settings, database)
+        operator_session = await auth.issue_session(operator.id)
+        member_session = await auth.issue_session(member.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = _signed_in(client, member_session)
+        with sdk_with_overrides(settings=app_settings) as api:
+            api.authenticate(member_session)
             sent = api.feedback.submit_feedback(
                 data={"report": _report()},
                 files={"screenshot": ("shot.png", PNG, "image/png")},
@@ -382,8 +383,9 @@ async def test_a_configured_tracker_files_the_issue_and_the_route_links_the_repo
         seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
         operator = await seeder.user(email=OPERATOR_EMAIL)
         member = await seeder.user(email="member@example.test")
-        operator_session = await _issue(app_settings, database, operator)
-        member_session = await _issue(app_settings, database, member)
+        auth = auth_service(app_settings, database)
+        operator_session = await auth.issue_session(operator.id)
+        member_session = await auth.issue_session(member.id)
 
         filed: list[tuple[str, str, FeedbackIssueScreenshot | None]] = []
 
@@ -399,8 +401,8 @@ async def test_a_configured_tracker_files_the_issue_and_the_route_links_the_repo
 
         monkeypatch.setattr(GitHubFeedbackIssueTracker, "file_issue", fake_file_issue)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = _signed_in(client, member_session)
+        with sdk_with_overrides(settings=app_settings) as api:
+            api.authenticate(member_session)
             sent = api.feedback.submit_feedback(
                 data={"report": _report()},
                 files={"screenshot": ("shot.png", PNG, "image/png")},

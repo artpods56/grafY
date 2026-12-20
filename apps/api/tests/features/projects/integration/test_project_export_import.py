@@ -5,11 +5,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from grafy_api.adapters.oidc import OidcProvider
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
-from grafy_core.application.identity import IdentityService
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     AddCallNodeCommand,
@@ -43,12 +40,13 @@ from grafy_core.kernel.project import (
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
 from grafy_testkit.api.app import (
-    client_with_overrides,
+    auth_service,
     create_db_url,
     db,
+    sdk_with_overrides,
     with_setting_values,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import WORKSPACE_ID
 from pydantic import SecretStr
@@ -479,23 +477,14 @@ def test_export_and_import_enforce_tenancy_and_pat_capabilities(
             await seeder.membership(
                 user=owner, workspace=ws_b, role=WorkspaceRole.OWNER
             )
-            auth = AuthService(
-                provider_factory=OidcProvider,
-                auth=settings.auth,
-                public_origin=settings.app.public_origin,
-                unit_of_work_factory=lambda: SqlAlchemyUnitOfWork(database.sessions),
-                identity_service=IdentityService(
-                    lambda: SqlAlchemyUnitOfWork(database.sessions)
-                ),
-            )
+            auth = auth_service(settings, database)
             session = await auth.issue_session(owner.id)
             return ws_a, ws_b, session
 
     ws_a, ws_b, session = asyncio.run(seed())
     csrf = {"Origin": "http://testserver", "X-CSRF-Token": session.csrf_value}
 
-    with client_with_overrides(settings=settings) as client:
-        api = sdk(client)
+    with sdk_with_overrides(settings=settings) as api:
         api.authenticate(session)
         # Create a project in ws_a as owner.
         create_res = api.projects.create_project(
@@ -538,13 +527,12 @@ def test_export_and_import_enforce_tenancy_and_pat_capabilities(
         artifacts_only = issue_pat("artifacts-only", ("view_artifacts",))
 
         # Export requires VIEW_PROJECT.
-        assert (
-            api.raw.get(
-                f"/v1/workspaces/{ws_a.id}/projects/{project_id}/export",
-                headers=artifacts_only,
-            ).status_code
-            == 403
+        forbidden_export = api.raw.get(
+            f"/v1/workspaces/{ws_a.id}/projects/{project_id}/export",
+            headers=artifacts_only,
         )
+
+        assert forbidden_export.status_code == 403
         export_res = api.projects.export_project(
             workspace_id=ws_a.id,
             project_id=project_id,
@@ -554,14 +542,13 @@ def test_export_and_import_enforce_tenancy_and_pat_capabilities(
         exported_json = export_res.response.json()
 
         # Import requires BOTH CREATE_PROJECT and CHECKPOINT_PROJECT.
-        assert (
-            api.raw.post(
-                f"/v1/workspaces/{ws_a.id}/projects/import",
-                json=exported_json,
-                headers=create_only,
-            ).status_code
-            == 403
+        forbidden_import = api.raw.post(
+            f"/v1/workspaces/{ws_a.id}/projects/import",
+            json=exported_json,
+            headers=create_only,
         )
+
+        assert forbidden_import.status_code == 403
         ok_import = api.projects.import_project(
             workspace_id=ws_a.id,
             body=wire.ImportProjectRequest.model_validate(exported_json),

@@ -50,10 +50,17 @@ def test_blocking_calls_use_browser_cookies_and_share_the_lifespan(
     with TestClient(app) as browser:
         api = sdk(browser)
         api.authenticate(session)
-        assert browser.get("/browser").status_code == 200
-        assert api.workspaces.list_workspaces().data[0].role == "viewer"
-        assert api.raw.get("/v1/workspaces").status_code == 200
+
+        browser_response = api.browser.get("/browser")
+        listing = api.workspaces.list_workspaces()
+        raw = api.raw.get("/v1/workspaces")
+
+        assert browser_response.status_code == 200
+        assert listing.data[0].role == "viewer"
+        assert raw.status_code == 200
+
         api.raw.cookies.clear()
+
         assert "grafy_session" not in browser.cookies
 
 
@@ -74,12 +81,15 @@ async def test_isolated_actors_and_checked_and_raw_errors(
         asgi_client(app, session=session) as member,
         asgi_client(app, token=SecretStr("example")) as agent,
     ):
-        assert (await member.raw.get("/who")).json() == {
+        by_session = await member.raw.get("/who")
+        by_token = await agent.raw.get("/who")
+
+        assert by_session.json() == {
             "session": "member",
             "csrf": "session-csrf",
             "pat": None,
         }
-        assert (await agent.raw.get("/who")).json() == {
+        assert by_token.json() == {
             "session": None,
             "csrf": None,
             "pat": "Bearer example",
@@ -102,5 +112,6 @@ async def test_isolated_actors_and_checked_and_raw_errors(
         refusal = await anonymous.raw.get("/v1/workspaces")
         assert error_body(refusal).code == "identity.login_required"
         assert error_body(refusal).detail == "Login needed"
+        other = await anonymous.raw.get("/who")
         with pytest.raises(ValueError):
-            error_body(await anonymous.raw.get("/who"))
+            error_body(other)

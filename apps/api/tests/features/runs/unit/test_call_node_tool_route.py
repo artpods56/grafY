@@ -253,13 +253,19 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
     assert other.data.fingerprint != payload.fingerprint
     # Start, the cached call, and the other page. The repeat does not run.
     assert service.runner.calls == ["detect", "detect", "detect"]
-    assert await service.store.get_pointer(key) == pointer
+
+    current_pointer = await service.store.get_pointer(key)
+
+    assert current_pointer == pointer
     assert service.documents.document.graphs[0].document.nodes[0].config_dict() == saved
     listed = await service.service.list_runs(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
     assert [row.id for row in listed] == [run.id]
-    assert await service.store.get_result(payload.fingerprint) is not None
+
+    stored_result = await service.store.get_result(payload.fingerprint)
+
+    assert stored_result is not None
 
 
 @pytest.mark.parametrize(
@@ -492,5 +498,9 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     assert calls_after.count("in") == 2
     assert "seen-by-call-a" in calls_after
     assert calls_after.count("seen-by-call-a") == 1
-    assert [await service.store.get_pointer(key) for key in keys] == pointers
-    assert await service.store.get_result(first.data.fingerprint) is not None
+
+    updated_pointers = [await service.store.get_pointer(key) for key in keys]
+    stored_result = await service.store.get_result(first.data.fingerprint)
+
+    assert updated_pointers == pointers
+    assert stored_result is not None

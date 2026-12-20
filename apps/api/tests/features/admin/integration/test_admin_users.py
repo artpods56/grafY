@@ -2,22 +2,16 @@
 
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-from grafy_api.adapters.oidc import OidcProvider
 from grafy_api.features.auth.contracts import IssuedSession
-from grafy_api.features.auth.dependencies import AuthService
 from grafy_api.shared.settings import Settings
-from grafy_core.application.identity import IdentityService
-from grafy_core.domain.identity import User
-from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_testkit.api.app import (
-    client_with_overrides,
+    auth_service,
     create_db_url,
     db,
+    sdk_with_overrides,
     with_setting_values,
 )
-from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.factories.identity import IdentitySeeder
 from pydantic import SecretStr
 
@@ -36,26 +30,6 @@ def _settings(settings: Settings, database_url: str) -> Settings:
     )
 
 
-async def _issue(settings: Settings, database: Database, user: User) -> IssuedSession:
-    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(database.sessions)
-
-    auth = AuthService(
-        provider_factory=OidcProvider,
-        auth=settings.auth,
-        public_origin=settings.app.public_origin,
-        unit_of_work_factory=unit_of_work_factory,
-        identity_service=IdentityService(unit_of_work_factory),
-    )
-    return await auth.issue_session(user.id)
-
-
-def _signed_in(client: TestClient, issued: IssuedSession) -> TestSDK:
-    api = sdk(client)
-    api.authenticate(issued)
-    return api
-
-
 async def test_an_operator_disables_and_re_enables_a_user_over_http(
     tmp_path: Path, settings: Settings
 ) -> None:
@@ -65,11 +39,12 @@ async def test_an_operator_disables_and_re_enables_a_user_over_http(
         seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
         operator = await seeder.user(email=OPERATOR_EMAIL)
         target = await seeder.user(email="target@example.test")
-        operator_session = await _issue(app_settings, database, operator)
-        target_session = await _issue(app_settings, database, target)
+        auth = auth_service(app_settings, database)
+        operator_session = await auth.issue_session(operator.id)
+        target_session = await auth.issue_session(target.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = _signed_in(client, operator_session)
+        with sdk_with_overrides(settings=app_settings) as api:
+            api.authenticate(operator_session)
             headers = _csrf_headers(operator_session)
 
             seen = api.admin.get_user(user_id=target.id)
@@ -80,11 +55,17 @@ async def test_an_operator_disables_and_re_enables_a_user_over_http(
             assert disabled.status_code == 200
             assert disabled.data.id == target.id
             assert disabled.data.active is False
-            assert api.admin.get_user(user_id=target.id).data.active is False
+
+            after_disable = api.admin.get_user(user_id=target.id)
+
+            assert after_disable.data.active is False
 
             # The disabled user's own session no longer authenticates.
             api.authenticate(target_session)
-            assert api.raw.get("/v1/auth/session").status_code == 401
+
+            expired_session = api.raw.get("/v1/auth/session")
+
+            assert expired_session.status_code == 401
 
             api.authenticate(operator_session)
             enabled = api.admin.enable_user(user_id=target.id, headers=headers)
@@ -106,31 +87,30 @@ async def test_admin_routes_refuse_non_operators_and_anonymous_callers(
         seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
         member = await seeder.user(email="member@example.test")
         target = await seeder.user(email="target@example.test")
-        member_session = await _issue(app_settings, database, member)
+        auth = auth_service(app_settings, database)
+        member_session = await auth.issue_session(member.id)
 
-        with client_with_overrides(settings=app_settings) as client:
-            api = sdk(client)
-            assert api.raw.get(f"/v1/admin/users/{target.id}").status_code == 401
-            assert api.raw.post(f"/v1/admin/users/{target.id}/disable").status_code in {
-                401,
-                403,
-            }
+        with sdk_with_overrides(settings=app_settings) as api:
+            anonymous_read = api.raw.get(f"/v1/admin/users/{target.id}")
+            anonymous_disable = api.raw.post(f"/v1/admin/users/{target.id}/disable")
 
-            api = _signed_in(client, member_session)
+            assert anonymous_read.status_code == 401
+            assert anonymous_disable.status_code in {401, 403}
+
+            api.authenticate(member_session)
             headers = _csrf_headers(member_session)
-            assert api.raw.get(f"/v1/admin/users/{target.id}").status_code == 403
-            assert (
-                api.raw.post(
-                    f"/v1/admin/users/{target.id}/disable", headers=headers
-                ).status_code
-                == 403
+
+            forbidden_read = api.raw.get(f"/v1/admin/users/{target.id}")
+            forbidden_disable = api.raw.post(
+                f"/v1/admin/users/{target.id}/disable", headers=headers
             )
-            assert (
-                api.raw.post(
-                    f"/v1/admin/users/{target.id}/enable", headers=headers
-                ).status_code
-                == 403
+            forbidden_enable = api.raw.post(
+                f"/v1/admin/users/{target.id}/enable", headers=headers
             )
+
+            assert forbidden_read.status_code == 403
+            assert forbidden_disable.status_code == 403
+            assert forbidden_enable.status_code == 403
 
         async with SqlAlchemyUnitOfWork(database.sessions) as uow:
             stored = await uow.identity.get_user(target.id)

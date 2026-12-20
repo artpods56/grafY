@@ -250,7 +250,10 @@ async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:
     removed = await checks.put([{"item_key": "scan-1", "seen_artifact_id": None}])
 
     assert removed.status_code == 204, removed.text
-    assert [mark.item_key for mark in await checks.marks()] == ["scan-2"]
+
+    remaining = await checks.marks()
+
+    assert [mark.item_key for mark in remaining] == ["scan-2"]
 
 
 async def test_checking_a_new_reading_replaces_the_mark(checks: Checks) -> None:
@@ -305,7 +308,10 @@ async def test_a_malformed_put_is_refused_and_writes_nothing(
     response = await checks.raw_put(items)
 
     assert response.status_code == 422
-    assert await checks.marks() == []
+
+    remaining = await checks.marks()
+
+    assert remaining == []
 
 
 async def test_a_project_of_another_workspace_is_not_found(checks: Checks) -> None:
@@ -317,7 +323,10 @@ async def test_a_project_of_another_workspace_is_not_found(checks: Checks) -> No
 
     assert written.status_code == 404
     assert read.status_code == 404
-    assert await checks.marks() == []
+
+    remaining = await checks.marks()
+
+    assert remaining == []
 
 
 async def test_a_viewer_reads_marks_and_cannot_write_them(checks: Checks) -> None:
@@ -327,17 +336,26 @@ async def test_a_viewer_reads_marks_and_cannot_write_them(checks: Checks) -> Non
     refused = await checks.raw_put([{"item_key": "whole", "seen_artifact_id": None}])
 
     assert refused.status_code == 403
-    assert [mark.item_key for mark in await checks.marks()] == ["whole"]
+
+    remaining = await checks.marks()
+
+    assert [mark.item_key for mark in remaining] == ["whole"]
 
 
 async def test_a_token_reads_and_writes_only_within_its_scope(checks: Checks) -> None:
     await checks.put([{"item_key": "whole", "seen_artifact_id": str(READING)}])
 
     checks.use_token(WorkspaceCapability.VIEW_PROJECT)
-    assert (await checks.raw_get()).status_code == 403
+
+    forbidden = await checks.raw_get()
+
+    assert forbidden.status_code == 403
 
     checks.use_token(WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_RUNS)
-    assert (await checks.get()).status_code == 200
+
+    allowed = await checks.get()
+
+    assert allowed.status_code == 200
     refused = await checks.raw_put([{"item_key": "whole", "seen_artifact_id": None}])
     assert refused.status_code == 403
 

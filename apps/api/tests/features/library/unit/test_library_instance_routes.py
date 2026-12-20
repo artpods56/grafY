@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -57,11 +58,16 @@ class Identity:
         return access
 
 
-type LibrarySetup = tuple[GrafyClient, InMemoryUnitOfWork, Identity, ArtifactObject]
+@dataclass
+class LibrarySetup:
+    client: GrafyClient
+    uow: InMemoryUnitOfWork
+    identity: Identity
+    artifact: ArtifactObject
 
 
 @pytest.fixture
-async def setup(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
+async def library(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
     uow = InMemoryUnitOfWork()
     artifact = ArtifactObject(
         workspace_id=WORKSPACE,
@@ -129,10 +135,10 @@ async def setup(tmp_path: Path) -> AsyncIterator[LibrarySetup]:
 
     register_http_error_handlers(app)
     async with asgi_client(app) as client:
-        yield client, uow, identity, artifact
+        yield LibrarySetup(client, uow, identity, artifact)
 
 
-def body(**overrides: object) -> dict[str, object]:
+def _instance_payload(**overrides: object) -> dict[str, object]:
     value = dict(
         project_id=str(PROJECT),
         graph_id="main",
@@ -145,29 +151,32 @@ def body(**overrides: object) -> dict[str, object]:
 
 
 async def test_saves_exact_prior_result_without_requiring_current_freshness(
-    setup: LibrarySetup,
+    library: LibrarySetup,
 ) -> None:
-    client, uow, _, artifact = setup
-    response = await client.endpoints.library.save_library_artifact_from_instance(
-        workspace_id=WORKSPACE,
-        body=wire.SaveInstanceArtifactRequest.model_validate(body()),
+    response = (
+        await library.client.endpoints.library.save_library_artifact_from_instance(
+            workspace_id=WORKSPACE,
+            body=wire.SaveInstanceArtifactRequest.model_validate(_instance_payload()),
+        )
     )
+
+    async with library.uow as uow:
+        result = await uow.results.get_result(WORKSPACE, FINGERPRINT)
+        stored = await uow.artifacts.get(WORKSPACE, library.artifact.id)
+
     assert response.status_code == 200, response.text
     item = response.data
-    assert item.artifact.artifact_id == artifact.id
+    assert item.artifact.artifact_id == library.artifact.id
     assert item.provenance.source == "instance"
     assert item.provenance.result_fingerprint == FINGERPRINT
     assert item.provenance.project_id == PROJECT
     assert item.provenance.graph_id == "main"
     assert response.response.json()["provenance"]["call_path"] == []
     assert item.provenance.output_port == "value"
-    async with uow as uow:
-        result = await uow.results.get_result(WORKSPACE, FINGERPRINT)
-        assert result is not None
-        assert result.outputs["value"] == artifact.ref()
-        stored = await uow.artifacts.get(WORKSPACE, artifact.id)
-        assert stored is not None
-        assert stored.inline_payload == {"value": 7}
+    assert result is not None
+    assert result.outputs["value"] == library.artifact.ref()
+    assert stored is not None
+    assert stored.inline_payload == {"value": 7}
 
 
 @pytest.mark.parametrize(
@@ -181,70 +190,79 @@ async def test_saves_exact_prior_result_without_requiring_current_freshness(
     ],
 )
 async def test_unknown_or_unscoped_source_is_not_found(
-    setup: LibrarySetup, overrides: dict[str, object]
+    library: LibrarySetup, overrides: dict[str, object]
 ) -> None:
-    client, _, _, _ = setup
-    response = await client.raw.post(
+    response = await library.client.raw.post(
         f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
-        json=body(**overrides),
+        json=_instance_payload(**overrides),
     )
+
     assert response.status_code == 404
 
 
-async def test_cannot_save_another_workspace_result(setup: LibrarySetup) -> None:
-    client, _, _, _ = setup
-    response = await client.raw.post(
-        f"/v1/workspaces/{UUID(int=999)}/library/artifacts/from-instance", json=body()
+async def test_cannot_save_another_workspace_result(library: LibrarySetup) -> None:
+    response = await library.client.raw.post(
+        f"/v1/workspaces/{UUID(int=999)}/library/artifacts/from-instance",
+        json=_instance_payload(),
     )
+
     assert response.status_code == 404
 
 
-async def test_library_write_capability_is_required(setup: LibrarySetup) -> None:
-    client, _, identity, _ = setup
-    identity.role = WorkspaceRole.VIEWER
-    response = await client.raw.post(
-        f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance", json=body()
+async def test_library_write_capability_is_required(library: LibrarySetup) -> None:
+    library.identity.role = WorkspaceRole.VIEWER
+
+    response = await library.client.raw.post(
+        f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
+        json=_instance_payload(),
     )
+
     assert response.status_code == 403
 
 
 async def test_selects_sequence_item_on_server_and_rejects_invalid_selection(
-    setup: LibrarySetup,
+    library: LibrarySetup,
 ) -> None:
-    client, uow, _, artifact = setup
     sequence_fingerprint = "c" * 64
-    async with uow as uow:
+    async with library.uow as uow:
         await uow.results.put_result_if_absent(
             WORKSPACE,
             sequence_fingerprint,
             {
                 "value": ArtifactRefSequence.from_key(
-                    key=artifact.ref().key(), item_refs=[artifact.ref()]
+                    key=library.artifact.ref().key(), item_refs=[library.artifact.ref()]
                 )
             },
             created_at=datetime.now(UTC),
         )
         await uow.commit()
-    response = await client.endpoints.library.save_library_artifact_from_instance(
-        workspace_id=WORKSPACE,
-        body=wire.SaveInstanceArtifactRequest.model_validate(
-            body(result_fingerprint=sequence_fingerprint, item_index=0)
-        ),
+
+    response = (
+        await library.client.endpoints.library.save_library_artifact_from_instance(
+            workspace_id=WORKSPACE,
+            body=wire.SaveInstanceArtifactRequest.model_validate(
+                _instance_payload(result_fingerprint=sequence_fingerprint, item_index=0)
+            ),
+        )
     )
+
     assert response.status_code == 200
     assert response.data.provenance.item_index == 0
     for overrides in [dict(item_index=1), dict(output_port="absent")]:
-        response = await client.raw.post(
+        response = await library.client.raw.post(
             f"/v1/workspaces/{WORKSPACE}/library/artifacts/from-instance",
-            json=body(result_fingerprint=sequence_fingerprint, **overrides),
+            json=_instance_payload(
+                result_fingerprint=sequence_fingerprint, **overrides
+            ),
         )
+
         assert response.status_code == 400
 
 
 async def test_promotes_an_authored_artifact_once_and_lists_its_download_formats(
-    setup: LibrarySetup, tmp_path: Path
+    library: LibrarySetup, tmp_path: Path
 ) -> None:
-    client, uow, _, _ = setup
+    uow = library.uow
     storage = LocalFileObjectStore(tmp_path)
     values = ArtifactValues(
         (), uow=uow, storage=storage, bucket="artifacts", storage_backend="local"
@@ -265,12 +283,16 @@ async def test_promotes_an_authored_artifact_once_and_lists_its_download_formats
         author_id=UUID(int=404),
         authored_by="user",
     )
-    response = await client.endpoints.library.save_library_artifact_from_artifact(
-        workspace_id=WORKSPACE,
-        body=wire.SaveArtifactRequest(
-            artifact_id=artifact.id, name="  Transcription  "
-        ),
+
+    response = (
+        await library.client.endpoints.library.save_library_artifact_from_artifact(
+            workspace_id=WORKSPACE,
+            body=wire.SaveArtifactRequest(
+                artifact_id=artifact.id, name="  Transcription  "
+            ),
+        )
     )
+
     assert response.status_code == 200, response.text
     item = response.data
     assert item.artifact.artifact_id == artifact.id
@@ -282,33 +304,38 @@ async def test_promotes_an_authored_artifact_once_and_lists_its_download_formats
         "txt",
     }
 
-    repeated = await client.endpoints.library.save_library_artifact_from_artifact(
-        workspace_id=WORKSPACE,
-        body=wire.SaveArtifactRequest(artifact_id=artifact.id, name="Another name"),
+    repeated = (
+        await library.client.endpoints.library.save_library_artifact_from_artifact(
+            workspace_id=WORKSPACE,
+            body=wire.SaveArtifactRequest(artifact_id=artifact.id, name="Another name"),
+        )
     )
-    assert repeated.status_code == 200
-    assert repeated.response.json() == response.response.json()
-    listed = await client.endpoints.library.list_library_artifacts(
+    listed = await library.client.endpoints.library.list_library_artifacts(
         workspace_id=WORKSPACE
     )
+
+    assert repeated.status_code == 200
+    assert repeated.response.json() == response.response.json()
     assert listed.response.json()["items"] == [response.response.json()]
 
 
 @pytest.mark.parametrize("case", ["missing", "cross-workspace", "viewer"])
 async def test_artifact_promotion_enforces_scope_and_capability(
-    setup: LibrarySetup, case: str
+    library: LibrarySetup, case: str
 ) -> None:
-    client, uow, identity, artifact = setup
     workspace_id = UUID(int=999) if case == "cross-workspace" else WORKSPACE
-    artifact_id = UUID(int=999) if case == "missing" else artifact.id
+    artifact_id = UUID(int=999) if case == "missing" else library.artifact.id
     if case == "viewer":
-        identity.role = WorkspaceRole.VIEWER
-    response = await client.raw.post(
+        library.identity.role = WorkspaceRole.VIEWER
+
+    response = await library.client.raw.post(
         f"/v1/workspaces/{workspace_id}/library/artifacts/from-artifact",
         json={"artifact_id": str(artifact_id), "name": "Transcription"},
     )
+
+    async with library.uow as uow:
+        stored = await uow.artifacts.get(WORKSPACE, library.artifact.id)
+
     assert response.status_code == (403 if case == "viewer" else 404)
-    async with uow as uow:
-        stored = await uow.artifacts.get(WORKSPACE, artifact.id)
-        assert stored is not None
-        assert stored.library_provenance is None
+    assert stored is not None
+    assert stored.library_provenance is None

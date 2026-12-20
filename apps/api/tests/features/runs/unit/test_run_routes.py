@@ -259,10 +259,15 @@ async def test_the_runs_list_keeps_one_graph_and_pages_back(
             before=before,
         )
 
-    assert ids(await list_runs()) == [newest, side, older, oldest]
-    assert ids(await list_runs(graph_id="main")) == [newest, older, oldest]
-    assert ids(await list_runs(graph_id="main", before=newest)) == [older, oldest]
-    assert ids(await list_runs(before=side)) == [older, oldest]
+    all_runs = await list_runs()
+    main_runs = await list_runs(graph_id="main")
+    older_main = await list_runs(graph_id="main", before=newest)
+    older_runs = await list_runs(before=side)
+
+    assert ids(all_runs) == [newest, side, older, oldest]
+    assert ids(main_runs) == [newest, older, oldest]
+    assert ids(older_main) == [older, oldest]
+    assert ids(older_runs) == [older, oldest]
 
 
 async def test_paging_from_a_run_this_project_does_not_hold_is_404(

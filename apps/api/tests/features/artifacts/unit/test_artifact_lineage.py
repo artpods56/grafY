@@ -47,7 +47,7 @@ from grafy_core.domain.identity import (
 from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
-from grafy_testkit.api.sdk import sdk
+from grafy_testkit.api.sdk import TestSDK, sdk
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000e1")
 OTHER_WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000e2")
@@ -436,7 +436,7 @@ async def _seed(
 @pytest.fixture
 def lineage_client(
     tmp_path: Path,
-) -> Iterator[tuple[TestClient, _SeededLineage]]:
+) -> Iterator[tuple[TestSDK, _SeededLineage]]:
     unit_of_work = InMemoryUnitOfWork()
     storage = LocalFileObjectStore(tmp_path / "objects")
     seeded = asyncio.run(_seed(unit_of_work, storage))
@@ -456,7 +456,7 @@ def lineage_client(
     )
     application.include_router(artifacts_router, prefix="/v1")
     with TestClient(application) as client:
-        yield client, seeded
+        yield sdk(client), seeded
 
 
 def _resolve_url(workspace_id: UUID = WORKSPACE_ID) -> str:
@@ -468,10 +468,9 @@ def _related_url(workspace_id: UUID = WORKSPACE_ID) -> str:
 
 
 def test_row_click_resolves_map_feature_and_upstream_sources(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
     response = api.artifacts.resolve_artifact_lineage(
         workspace_id=WORKSPACE_ID,
         body=wire.ResolveLineageRequest.model_validate(
@@ -552,10 +551,9 @@ def test_row_click_resolves_map_feature_and_upstream_sources(
 
 
 def test_feature_click_resolves_back_to_every_source_row(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
     response = api.artifacts.resolve_artifact_lineage(
         workspace_id=WORKSPACE_ID,
         body=wire.ResolveLineageRequest.model_validate(
@@ -630,10 +628,9 @@ def test_feature_click_resolves_back_to_every_source_row(
 
 
 def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
     response = api.artifacts.get_related_artifact_lineage(
         workspace_id=WORKSPACE_ID,
         body=wire.RelatedLineageRequest.model_validate(
@@ -710,12 +707,11 @@ def test_related_ranks_pipeline_artifacts_and_excludes_unrelated(
 
 
 def test_map_document_is_downstream_of_its_own_feature_collection(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
     """The spec's container edge case: the map holding the active collection."""
 
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
     response = api.artifacts.get_related_artifact_lineage(
         workspace_id=WORKSPACE_ID,
         body=wire.RelatedLineageRequest.model_validate(
@@ -756,10 +752,9 @@ def test_map_document_is_downstream_of_its_own_feature_collection(
 
 
 def test_lineage_never_leaks_across_workspaces(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
 
     resolve_from_foreign = api.raw.post(
         _resolve_url(),
@@ -827,10 +822,9 @@ def test_lineage_never_leaks_across_workspaces(
 
 
 def test_legacy_artifact_reports_artifact_only_lineage(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
 
     resolve = api.artifacts.resolve_artifact_lineage(
         workspace_id=WORKSPACE_ID,
@@ -903,10 +897,9 @@ def test_legacy_artifact_reports_artifact_only_lineage(
 
 
 def test_lineage_requests_validate_strictly(
-    lineage_client: tuple[TestClient, _SeededLineage],
+    lineage_client: tuple[TestSDK, _SeededLineage],
 ) -> None:
-    client, seeded = lineage_client
-    api = sdk(client)
+    api, seeded = lineage_client
     ambiguous_locator = api.raw.post(
         _resolve_url(),
         json={

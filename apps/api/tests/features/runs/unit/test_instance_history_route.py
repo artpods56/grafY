@@ -364,23 +364,34 @@ async def test_a_project_of_another_workspace_is_not_found(history: History) -> 
 async def test_a_viewer_reads_the_history(history: History) -> None:
     history.identity.role = WorkspaceRole.VIEWER
 
-    assert (await history.get()).status_code == 200
+    allowed = await history.get()
+
+    assert allowed.status_code == 200
 
 
 async def test_a_token_needs_both_view_runs_and_view_artifacts(
     history: History,
 ) -> None:
     history.use_token(WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_RUNS)
-    assert (await history.get_raw()).status_code == 403
+
+    forbidden = await history.get_raw()
+
+    assert forbidden.status_code == 403
 
     history.use_token(
         WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS
     )
-    assert (await history.get_raw()).status_code == 403
+
+    forbidden = await history.get_raw()
+
+    assert forbidden.status_code == 403
 
     history.use_token(
         WorkspaceCapability.VIEW_PROJECT,
         WorkspaceCapability.VIEW_RUNS,
         WorkspaceCapability.VIEW_ARTIFACTS,
     )
-    assert (await history.get()).status_code == 200
+
+    allowed = await history.get()
+
+    assert allowed.status_code == 200

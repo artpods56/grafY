@@ -8,16 +8,15 @@ clears itself with nobody acting.
 """
 
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
-from uuid import UUID, uuid4
+from typing import Any
+from uuid import uuid4
 
-import httpx2
 import pytest
 from grafy_api.shared.settings import Settings
 from grafy_client import wire
 from grafy_testkit.api.app import with_setting_values
+from grafy_testkit.api.mcp import ACCEPT, call_mcp_tool
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     Room,
@@ -25,8 +24,10 @@ from grafy_testkit.api.runs import (
     room_harness,
 )
 
-ACCEPT = "application/json, text/event-stream"
-EDIT_SCOPES = ("view_project", "edit_project")
+EDIT_SCOPES: tuple[wire.PersonalAccessTokenScope, ...] = (
+    "view_project",
+    "edit_project",
+)
 
 
 @pytest.fixture
@@ -40,49 +41,12 @@ def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
         yield live
 
 
-def _issue(harness: RoomHarness, scopes: tuple[str, ...]) -> tuple[str, UUID]:
-    response = harness.api.workspaces.create_personal_access_token(
-        workspace_id=harness.workspace_id,
-        body=wire.PersonalAccessTokenCreateRequest.model_validate(
-            {
-                "label": "presence-test",
-                "scopes": list(scopes),
-                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-            }
-        ),
-    )
-    assert response.status_code == 201, response.text
-    return response.data.token, response.data.id
-
-
-def _tool(
-    harness: RoomHarness, token: str, name: str, arguments: dict[str, object]
-) -> dict[str, Any]:
-    response: httpx2.Response = harness.client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": name, "arguments": arguments},
-        },
-        headers={"Accept": ACCEPT, "Authorization": f"Bearer {token}"},
-    )
-    assert response.status_code == 200, response.text
-    return cast(dict[str, Any], response.json()["result"])
-
-
-def _move(harness: RoomHarness, token: str, node_id: str) -> dict[str, Any]:
-    return _tool(
-        harness,
-        token,
-        "move_items",
-        {
-            "project_id": str(harness.project_id),
-            "graph_id": FLOW_GRAPH_ID,
-            "moves": [{"id": node_id, "x": 40.0, "y": 80.0}],
-        },
-    )
+def _move_request(harness: RoomHarness, node_id: str) -> dict[str, object]:
+    return {
+        "project_id": str(harness.project_id),
+        "graph_id": FLOW_GRAPH_ID,
+        "moves": [{"id": node_id, "x": 40.0, "y": 80.0}],
+    }
 
 
 def _agents(participants: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -99,12 +63,15 @@ def _leave_of(room: Room, participant_id: str) -> None:
 def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
     harness: RoomHarness,
 ) -> None:
-    token, token_id = _issue(harness, EDIT_SCOPES)
+    issued = harness.issue_token(EDIT_SCOPES, label="presence-test")
+    token = issued.token
     with harness.open_room(harness.project_id) as owner_room:
         ready = owner_room.expect("room.ready")
         assert _agents(ready["participants"]) == []
 
-        result = _move(harness, token, "first")
+        result = call_mcp_tool(
+            harness.api, token, "move_items", _move_request(harness, "first")
+        )
         assert not result.get("isError"), result
 
         owner_room.until("project.command.accepted")
@@ -123,17 +90,22 @@ def test_an_mcp_edit_shows_the_agent_with_its_focus_in_the_room(
     assert update["cursor"] is None
     assert 0 < update["expires_in_seconds"] <= 1.0
     # Nothing in the frame names the credential.
-    assert str(token_id) not in str(update)
+    assert str(issued.id) not in str(update)
     assert token not in str(update)
 
 
 def test_the_agent_clears_its_focus_and_leaves_on_its_own(
     harness: RoomHarness,
 ) -> None:
-    token, _ = _issue(harness, EDIT_SCOPES)
+    token = harness.issue_token(EDIT_SCOPES, label="presence-test").token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
-        assert not _move(harness, token, "first").get("isError")
+
+        first_move = call_mcp_tool(
+            harness.api, token, "move_items", _move_request(harness, "first")
+        )
+
+        assert not first_move.get("isError")
         agent_id = owner_room.until("presence.join")["participant"][
             "project_room_session_id"
         ]
@@ -153,10 +125,15 @@ def test_the_agent_clears_its_focus_and_leaves_on_its_own(
 def test_a_late_joiner_sees_the_live_agent_and_not_an_expired_one(
     harness: RoomHarness,
 ) -> None:
-    token, _ = _issue(harness, EDIT_SCOPES)
+    token = harness.issue_token(EDIT_SCOPES, label="presence-test").token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
-        assert not _move(harness, token, "second").get("isError")
+
+        second_move = call_mcp_tool(
+            harness.api, token, "move_items", _move_request(harness, "second")
+        )
+
+        assert not second_move.get("isError")
         agent_id = owner_room.until("presence.join")["participant"][
             "project_room_session_id"
         ]
@@ -169,18 +146,22 @@ def test_a_late_joiner_sees_the_live_agent_and_not_an_expired_one(
 
         _leave_of(owner_room, agent_id)
         with harness.open_room(harness.project_id) as after_room:
-            assert _agents(after_room.expect("room.ready")["participants"]) == []
+            ready = after_room.expect("room.ready")
+
+            assert _agents(ready["participants"]) == []
 
 
 def test_a_token_without_edit_scope_shows_nobody(harness: RoomHarness) -> None:
-    reader, _ = _issue(harness, ("view_project",))
+    reader = harness.issue_token(["view_project"], label="presence-test").token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
-        refused = _move(harness, reader, "first")
+        refused = call_mcp_tool(
+            harness.api, reader, "move_items", _move_request(harness, "first")
+        )
         assert refused.get("isError"), refused
         # A read shows nothing either.
-        read = _tool(
-            harness,
+        read = call_mcp_tool(
+            harness.api,
             reader,
             "get_canvas",
             {"project_id": str(harness.project_id), "graph_id": FLOW_GRAPH_ID},
@@ -188,7 +169,9 @@ def test_a_token_without_edit_scope_shows_nobody(harness: RoomHarness) -> None:
         assert not read.get("isError"), read
 
         with harness.open_room(harness.project_id) as probe:
-            assert _agents(probe.expect("room.ready")["participants"]) == []
+            ready = probe.expect("room.ready")
+
+            assert _agents(ready["participants"]) == []
 
 
 def test_a_browser_command_by_the_same_owner_is_not_an_agent(
@@ -221,13 +204,15 @@ def test_a_browser_command_by_the_same_owner_is_not_an_agent(
         owner_room.until("project.command.accepted")
 
         with harness.open_room(harness.project_id) as probe:
-            assert _agents(probe.expect("room.ready")["participants"]) == []
+            ready = probe.expect("room.ready")
+
+            assert _agents(ready["participants"]) == []
 
 
 def test_an_agent_is_scoped_to_its_project_and_workspace(
     harness: RoomHarness,
 ) -> None:
-    token, _ = _issue(harness, EDIT_SCOPES)
+    token = harness.issue_token(EDIT_SCOPES, label="presence-test").token
     foreign = harness.projects["elsewhere"]
     with harness.open_room(
         foreign, workspace_id=harness.foreign_workspace_id
@@ -235,13 +220,18 @@ def test_an_agent_is_scoped_to_its_project_and_workspace(
         foreign_ready = foreign_room.expect("room.ready")
         with harness.open_room(harness.project_id) as home_room:
             _ = home_room.expect("room.ready")
-            assert not _move(harness, token, "first").get("isError")
+
+            moved = call_mcp_tool(
+                harness.api, token, "move_items", _move_request(harness, "first")
+            )
+
+            assert not moved.get("isError")
             home_room.until("presence.join")
 
         # The token is bound to its own Workspace: the foreign Project is refused, and
         # the foreign room never hears of the agent.
-        elsewhere = _tool(
-            harness,
+        elsewhere = call_mcp_tool(
+            harness.api,
             token,
             "move_items",
             {
@@ -255,31 +245,41 @@ def test_an_agent_is_scoped_to_its_project_and_workspace(
         with harness.open_room(
             foreign, workspace_id=harness.foreign_workspace_id
         ) as probe:
-            assert _agents(probe.expect("room.ready")["participants"]) == []
+            ready = probe.expect("room.ready")
+
+            assert _agents(ready["participants"]) == []
 
 
 def test_revoking_the_token_removes_its_agent_at_once(harness: RoomHarness) -> None:
-    token, token_id = _issue(harness, EDIT_SCOPES)
+    issued = harness.issue_token(EDIT_SCOPES, label="presence-test")
+    token = issued.token
     with harness.open_room(harness.project_id) as owner_room:
         _ = owner_room.expect("room.ready")
-        assert not _move(harness, token, "first").get("isError")
+
+        moved = call_mcp_tool(
+            harness.api, token, "move_items", _move_request(harness, "first")
+        )
+
+        assert not moved.get("isError")
         agent_id = owner_room.until("presence.join")["participant"][
             "project_room_session_id"
         ]
 
         revoked = harness.api.workspaces.revoke_personal_access_token(
-            workspace_id=harness.workspace_id, token_id=token_id
+            workspace_id=harness.workspace_id, token_id=issued.id
         )
         assert revoked.status_code == 204, revoked.text
 
         leave = owner_room.until("presence.leave")
         assert leave["project_room_session_id"] == agent_id
         # The revoked token cannot bring it back: the endpoint no longer admits it.
-        gone = harness.client.post(
+        gone = harness.api.raw.post(
             "/mcp",
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
             headers={"Accept": ACCEPT, "Authorization": f"Bearer {token}"},
         )
         assert gone.status_code == 401
         with harness.open_room(harness.project_id) as probe:
-            assert _agents(probe.expect("room.ready")["participants"]) == []
+            ready = probe.expect("room.ready")
+
+            assert _agents(ready["participants"]) == []

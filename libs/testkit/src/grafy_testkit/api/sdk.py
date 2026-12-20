@@ -4,12 +4,12 @@ from collections.abc import Mapping
 from typing import final
 
 import httpx
+from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE, IssuedSession
+from grafy_client import GrafyClient
 from pydantic import SecretStr
 from starlette.testclient import TestClient
 from starlette.types import ASGIApp
 
-from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE, IssuedSession
-from grafy_client import GrafyClient
 from grafy_testkit.api._bindings import Calls
 from grafy_testkit.api._portal import Portal
 
@@ -62,6 +62,7 @@ class TestSDK(Calls):
     __test__ = False
 
     def __init__(self, browser: TestClient) -> None:
+        self.browser = browser
         self.client = GrafyClient(
             base_url=str(browser.base_url),
             transport=httpx.ASGITransport(

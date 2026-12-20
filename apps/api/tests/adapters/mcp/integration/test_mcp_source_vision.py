@@ -250,13 +250,14 @@ def test_a_pdf_page_overview_and_crop(tmp_path: Path) -> None:
         assert left[0] > 240 and left[2] < 15
         assert right[2] > 240 and right[0] < 15
         assert meta["source_kind"] == "pdf" and meta["scale"] == 1.0
-        assert "404" in error_text(
-            stage.tool(
-                "view_source_image",
-                {"artifact_id": artifact_id, "page": 2},
-                token=token,
-            )
+
+        unknown_page = stage.tool(
+            "view_source_image",
+            {"artifact_id": artifact_id, "page": 2},
+            token=token,
         )
+
+        assert "404" in error_text(unknown_page)
 
 
 def test_a_tiled_tiff_region_has_native_pixels_and_georeference(

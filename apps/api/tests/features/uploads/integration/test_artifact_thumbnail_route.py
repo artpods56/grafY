@@ -82,13 +82,12 @@ def test_thumbnail_route_rejects_an_edge_it_does_not_offer(
 ) -> None:
     api, artifact_id, _ = upload_png(builtin_client)
 
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact_id}/thumbnail",
-            params={"edge": 300},
-        ).status_code
-        == 422
+    invalid_edge = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{artifact_id}/thumbnail",
+        params={"edge": 300},
     )
+
+    assert invalid_edge.status_code == 422
 
 
 def test_thumbnail_route_does_not_find_another_artifact(
@@ -96,12 +95,11 @@ def test_thumbnail_route_does_not_find_another_artifact(
 ) -> None:
     api, _, _ = upload_png(builtin_client)
 
-    assert (
-        api.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{UUID(int=0xFF)}/thumbnail"
-        ).status_code
-        == 404
+    missing = api.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{UUID(int=0xFF)}/thumbnail"
     )
+
+    assert missing.status_code == 404
 
 
 def test_content_route_revalidates_stored_bytes(builtin_client: TestClient) -> None:

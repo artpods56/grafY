@@ -5,8 +5,7 @@ import pytest
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.shared.settings import Settings
 from grafy_shared.config import AppConfig
-from grafy_testkit.api.app import client_with_overrides
-from grafy_testkit.api.sdk import TestSDK, sdk
+from grafy_testkit.api.app import sdk_with_overrides
 from grafy_testkit.identity import (
     WORKSPACE_ID,
     browser_actor_override,
@@ -29,7 +28,7 @@ def test_same_catalog_in_every_environment_without_releases(
     monkeypatch.setenv("GRAFY_DEV_PLUGINS", '["external.python", "external.sql"]')
     monkeypatch.setenv("GRAFY_PLUGIN_RUNTIME_ENABLED", "true")
     monkeypatch.setenv("GRAFY_PLUGIN_DOCKER_BINARY", "/no/docker")
-    with client_with_overrides(
+    with sdk_with_overrides(
         settings=Settings(
             app=AppConfig(
                 _env_file=None,  # pyright: ignore[reportCallIssue]
@@ -42,8 +41,7 @@ def test_same_catalog_in_every_environment_without_releases(
             browser_actor: browser_actor_override,
             workspace_actor: browser_actor_override,
         },
-    ) as client:
-        api: TestSDK = sdk(client)
+    ) as api:
         response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
         assert response.status_code == 200, response.text
         nodes = {node.operator_id: node for node in response.data.nodes}
