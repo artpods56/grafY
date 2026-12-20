@@ -150,3 +150,7 @@ extend-select = ["TID252"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+# The tiler lint job also checks libs/crypto, so Ruff can start at the workspace root.
+known-first-party = ["grafy_tiler"]

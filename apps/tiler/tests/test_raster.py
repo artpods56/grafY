@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from grafy_crypto.grants import Grant
+
 from grafy_tiler.raster import (
     PageNotFound,
     SourceError,
@@ -19,7 +20,6 @@ from grafy_tiler.raster import (
     tile_window,
 )
 from grafy_tiler.settings import Settings
-
 from tests.conftest import BUCKET, SHA, Writer
 
 

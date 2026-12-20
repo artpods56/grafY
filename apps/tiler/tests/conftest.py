@@ -18,12 +18,13 @@ import rasterio
 from affine import Affine
 from fastapi import FastAPI
 from grafy_crypto.grants import Grant
-from grafy_tiler.app import create_app
-from grafy_tiler.settings import Settings
 from PIL import Image
 from rasterio.enums import ColorInterp, Resampling
 from rasterio.errors import NotGeoreferencedWarning
 from rasterio.transform import from_origin
+
+from grafy_tiler.app import create_app
+from grafy_tiler.settings import Settings
 
 BUCKET = "workbench-artifacts"
 SIGNING_KEY = "k" * 40

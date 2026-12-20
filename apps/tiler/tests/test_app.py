@@ -7,11 +7,11 @@ import httpx
 import pytest
 from fastapi.routing import APIRoute
 from grafy_crypto.grants import Grant
+from PIL import Image
+
 from grafy_tiler.app import create_app
 from grafy_tiler.service import Overloaded, TileService
 from grafy_tiler.settings import Settings
-from PIL import Image
-
 from tests.conftest import BUCKET, GRANT_HEADER, SIGNING_KEY, Writer
 
 

@@ -15,6 +15,10 @@ import pytest
 import rasterio
 from affine import Affine
 from fastapi import FastAPI
+from PIL import Image
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from rasterio.windows import Window
+
 from grafy_tiler import window as window_module
 from grafy_tiler.service import TileService
 from grafy_tiler.settings import Settings
@@ -23,10 +27,6 @@ from grafy_tiler.window import (
     WindowTooLarge,
     read_window,
 )
-from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from rasterio.windows import Window
-
 from tests.conftest import BUCKET, Writer
 
 WINDOW_HEADER = "X-Grafy-Window"
