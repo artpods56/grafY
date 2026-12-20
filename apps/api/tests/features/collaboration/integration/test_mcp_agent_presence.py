@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_testkit.api.app import with_setting_values
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
@@ -40,17 +41,18 @@ def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
 
 
 def _issue(harness: RoomHarness, scopes: tuple[str, ...]) -> tuple[str, UUID]:
-    response = harness.client.post(
-        f"/v1/workspaces/{harness.workspace_id}/personal-access-tokens",
-        json={
-            "label": "presence-test",
-            "scopes": list(scopes),
-            "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-        },
+    response = harness.api.workspaces.create_personal_access_token(
+        workspace_id=harness.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest.model_validate(
+            {
+                "label": "presence-test",
+                "scopes": list(scopes),
+                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            }
+        ),
     )
     assert response.status_code == 201, response.text
-    body = response.json()
-    return str(body["token"]), UUID(body["id"])
+    return response.data.token, response.data.id
 
 
 def _tool(
@@ -194,23 +196,26 @@ def test_a_browser_command_by_the_same_owner_is_not_an_agent(
 ) -> None:
     with harness.open_room(harness.project_id) as owner_room:
         ready = owner_room.expect("room.ready")
-        response = harness.post(
-            f"/projects/{harness.project_id}/commands",
-            json={
-                "command_id": str(uuid4()),
-                "room_epoch": ready["head"]["room_epoch"],
-                "observed_sequence": ready["head"]["collaboration_sequence"],
-                "commands": [
-                    {
-                        "kind": "in_graph",
-                        "graph_id": FLOW_GRAPH_ID,
-                        "command": {
-                            "kind": "move_nodes",
-                            "positions": [{"node_id": "first", "x": 5.0, "y": 6.0}],
-                        },
-                    }
-                ],
-            },
+        response = harness.api.projects.submit_project_commands(
+            workspace_id=harness.workspace_id,
+            project_id=harness.project_id,
+            body=wire.SubmitProjectCommandRequest.model_validate(
+                {
+                    "command_id": str(uuid4()),
+                    "room_epoch": ready["head"]["room_epoch"],
+                    "observed_sequence": ready["head"]["collaboration_sequence"],
+                    "commands": [
+                        {
+                            "kind": "in_graph",
+                            "graph_id": FLOW_GRAPH_ID,
+                            "command": {
+                                "kind": "move_nodes",
+                                "positions": [{"node_id": "first", "x": 5.0, "y": 6.0}],
+                            },
+                        }
+                    ],
+                }
+            ),
         )
         assert response.status_code == 200, response.text
         owner_room.until("project.command.accepted")
@@ -262,8 +267,8 @@ def test_revoking_the_token_removes_its_agent_at_once(harness: RoomHarness) -> N
             "project_room_session_id"
         ]
 
-        revoked = harness.client.delete(
-            f"/v1/workspaces/{harness.workspace_id}/personal-access-tokens/{token_id}"
+        revoked = harness.api.workspaces.revoke_personal_access_token(
+            workspace_id=harness.workspace_id, token_id=token_id
         )
         assert revoked.status_code == 204, revoked.text
 

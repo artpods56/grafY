@@ -43,6 +43,7 @@ from grafy_api.realtime.sessions import (
     ProjectRoomSession,
 )
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.collaboration.outcomes import CheckpointOutcome
 from grafy_core.domain.collaboration import (
@@ -266,9 +267,13 @@ def test_explicit_checkpoint_broadcasts_metadata_to_every_room_member(
                 "expected_sequence": accepted["sequence"],
             }
 
-            stale = harness.client.post(url, json={**body, "expected_sequence": 0})
+            stale = harness.api.raw.post(url, json={**body, "expected_sequence": 0})
             assert stale.status_code == 409, stale.text
-            response = harness.client.post(url, json=body)
+            response = harness.api.projects.checkpoint_project(
+                workspace_id=harness.workspace_id,
+                project_id=project_id,
+                body=wire.CheckpointProjectRequest.model_validate(body),
+            )
             assert response.status_code == 200, response.text
             frame = {
                 "type": "project.checkpointed",
@@ -280,8 +285,12 @@ def test_explicit_checkpoint_broadcasts_metadata_to_every_room_member(
             assert author.until("project.checkpointed") == frame
             assert peer.until("project.checkpointed") == frame
 
-            repeat = harness.client.post(url, json=body)
-            assert repeat.json() == response.json()
+            repeat = harness.api.projects.checkpoint_project(
+                workspace_id=harness.workspace_id,
+                project_id=project_id,
+                body=wire.CheckpointProjectRequest.model_validate(body),
+            )
+            assert repeat.response.json() == response.response.json()
 
 
 @pytest.mark.parametrize("transport", ["websocket", "rest"])
@@ -301,14 +310,16 @@ def test_automatic_checkpoint_broadcasts_after_command_acceptance(
             if transport == "websocket":
                 room.send(batch)
             else:
-                url = f"/v1/workspaces/{harness.workspace_id}/projects/{project_id}/commands"
-                response = harness.client.post(
-                    url,
-                    json={
-                        key: value
-                        for key, value in batch.items()
-                        if key not in ("type", "protocol_version")
-                    },
+                response = harness.api.projects.submit_project_commands(
+                    workspace_id=harness.workspace_id,
+                    project_id=project_id,
+                    body=wire.SubmitProjectCommandRequest.model_validate(
+                        {
+                            key: value
+                            for key, value in batch.items()
+                            if key not in ("type", "protocol_version")
+                        }
+                    ),
                 )
                 assert response.status_code == 200, response.text
 
@@ -698,9 +709,8 @@ def test_presence_clears_when_access_is_revoked(harness: RoomHarness) -> None:
             owner_room.until("presence.join")
 
             harness.as_user(harness.cast.owner.id)
-            removed = harness.client.delete(
-                f"/v1/workspaces/{harness.workspace_id}/members/"
-                f"{harness.cast.editor.id}"
+            removed = harness.api.workspaces.remove_member(
+                workspace_id=harness.workspace_id, user_id=harness.cast.editor.id
             )
             assert removed.status_code == 204
 
@@ -840,25 +850,25 @@ def test_both_participants_see_both_runs_start_and_finish(
             assert editor_ready["active_runs"] == []
 
             harness.as_user(harness.cast.owner.id)
-            first = _start(harness, project_id, FIRST).json()
-            second = _start(harness, project_id, SECOND).json()
+            first = _start(harness, project_id, FIRST)
+            second = _start(harness, project_id, SECOND)
             assert harness.runner.started(FIRST).wait(10)
             assert harness.runner.started(SECOND).wait(10)
 
             assert sorted(active_ids(harness, project_id)) == sorted(
-                [first["id"], second["id"]]
+                [str(first.id), str(second.id)]
             )
             for room in (owner_room, editor_room):
                 started = {room.until("run.started")["run"]["run_id"] for _ in range(2)}
-                assert started == {first["id"], second["id"]}
+                assert started == {str(first.id), str(second.id)}
 
             # A third participant joining now learns about both from the ready frame.
             harness.as_user(harness.cast.viewer.id)
             with harness.open_room(project_id) as viewer_room:
                 ready = viewer_room.expect("room.ready")
                 assert {item["run_id"] for item in ready["active_runs"]} == {
-                    first["id"],
-                    second["id"],
+                    str(first.id),
+                    str(second.id),
                 }
                 assert {
                     item["starter"]["actor_id"] for item in ready["active_runs"]
@@ -877,7 +887,10 @@ def test_both_participants_see_both_runs_start_and_finish(
                     message = room.next()
                     if message["type"] == "run.finished":
                         statuses[message["run_id"]] = message["status"]
-                assert statuses == {first["id"]: "succeeded", second["id"]: "succeeded"}
+                assert statuses == {
+                    str(first.id): "succeeded",
+                    str(second.id): "succeeded",
+                }
 
 
 def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
@@ -892,14 +905,14 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
     """
 
     project_id = harness.project_id
-    started = _start(harness, project_id, FIRST).json()
+    started = _start(harness, project_id, FIRST)
     assert harness.runner.started(FIRST).wait(10)
 
     with harness.open_room(project_id) as room:
         # This Run started before the join, so the participant learns of it from the
         # ready frame: there is no live run.started for news it missed.
         ready = room.expect("room.ready")
-        assert [item["run_id"] for item in ready["active_runs"]] == [started["id"]]
+        assert [item["run_id"] for item in ready["active_runs"]] == [str(started.id)]
         running = {item["node_id"]: item for item in ready["instances"]}
         assert running[FIRST]["state"] == "running"
 
@@ -928,13 +941,13 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
 
         harness.runner.release(FIRST)
         finished = room.until("run.finished")
-        assert finished["run_id"] == started["id"]
+        assert finished["run_id"] == str(started.id)
         assert finished["status"] == "succeeded"
 
     after = _instances(harness, project_id)
-    assert after[FIRST]["state"] == "stale"
-    assert after[FIRST]["last_result_fingerprint"] is not None
-    assert after[FIRST]["fingerprint"] == moved["fingerprint"]
+    assert after[FIRST].state == "stale"
+    assert after[FIRST].last_result_fingerprint is not None
+    assert after[FIRST].fingerprint == moved["fingerprint"]
 
 
 def test_an_accepted_batch_reaches_a_participant_that_did_not_send_it(
@@ -1578,28 +1591,38 @@ def test_hub_shutdown_does_not_wait_forever_on_a_sender_that_ignores_cancellatio
 
 
 def _start(harness: RoomHarness, project_id: UUID, node_id: str):
-    return harness.post(
-        f"/projects/{project_id}/runs",
-        json={"graph_id": FLOW_GRAPH_ID, "targets": [{"node_id": node_id}]},
-    )
+    return harness.api.runs.start_run(
+        workspace_id=harness.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=node_id)]
+        ),
+    ).data
 
 
 def active_ids(harness: RoomHarness, project_id: UUID) -> list[str]:
-    response = harness.get(f"/projects/{project_id}/runs?active=true")
+    response = harness.api.runs.list_runs(
+        project_id=project_id, workspace_id=harness.workspace_id, active=True
+    )
     assert response.status_code == 200, response.text
-    return [item["id"] for item in response.json()["runs"]]
+    return [str(item.id) for item in response.data.runs]
 
 
-def _instances(harness: RoomHarness, project_id: UUID) -> dict[str, dict[str, Any]]:
-    response = harness.get(f"/projects/{project_id}/graphs/{FLOW_GRAPH_ID}/instances")
+def _instances(
+    harness: RoomHarness, project_id: UUID
+) -> dict[str, wire.InstanceStateResponse]:
+    response = harness.api.runs.list_graph_instances(
+        project_id=project_id, workspace_id=harness.workspace_id, graph_id=FLOW_GRAPH_ID
+    )
     assert response.status_code == 200, response.text
-    return {item["key"]["node_id"]: item for item in response.json()["instances"]}
+    return {item.key.node_id: item for item in response.data.instances}
 
 
 def _change_role(harness: RoomHarness, user_id: UUID, role: WorkspaceRole):
-    response = harness.client.patch(
-        f"/v1/workspaces/{harness.workspace_id}/members/{user_id}",
-        json={"role": role.value},
+    response = harness.api.workspaces.change_member_role(
+        workspace_id=harness.workspace_id,
+        user_id=user_id,
+        body=wire.WorkspaceMemberRoleRequest.model_validate({"role": role.value}),
     )
     assert response.status_code == 200, response.text
     return response

@@ -14,13 +14,12 @@ routes, and the workspace membership routes that revoke access.
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 import pytest
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.domain.collaboration import RenameProjectCommand
-from grafy_core.domain.identity import WorkspaceRole
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     RoomHarness,
@@ -41,13 +40,16 @@ def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
         yield live
 
 
-def start_run(harness: RoomHarness, project_id: UUID, node_id: str) -> dict[str, Any]:
-    response = harness.post(
-        f"/projects/{project_id}/runs",
-        json={"graph_id": FLOW_GRAPH_ID, "targets": [{"node_id": node_id}]},
+def start_run(harness: RoomHarness, project_id: UUID, node_id: str) -> wire.RunResponse:
+    response = harness.api.runs.start_run(
+        project_id=project_id,
+        workspace_id=harness.workspace_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=node_id)]
+        ),
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    return response.data
 
 
 def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
@@ -91,15 +93,17 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
             assert harness.runner.started(FIRST).wait(10)
             owner_started = owner_room.until("run.started")
             editor_started = editor_room.until("run.started")
-            assert owner_started["run"]["run_id"] == run["id"]
-            assert editor_started["run"]["run_id"] == run["id"]
+            assert owner_started["run"]["run_id"] == str(run.id)
+            assert editor_started["run"]["run_id"] == str(run.id)
             assert editor_started["run"]["starter"]["actor_id"] == str(
                 harness.cast.owner.id
             )
-            running = harness.get(
-                f"/projects/{project_id}/graphs/{FLOW_GRAPH_ID}/instances"
-            ).json()["instances"]
-            assert {item["key"]["node_id"]: item["state"] for item in running} == {
+            running = harness.api.runs.list_graph_instances(
+                project_id=project_id,
+                workspace_id=harness.workspace_id,
+                graph_id=FLOW_GRAPH_ID,
+            ).data.instances
+            assert {item.key.node_id: item.state for item in running} == {
                 FIRST: "running",
                 SECOND: "stale",
             }
@@ -107,9 +111,11 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
             # Cancelling is a capability, not authorship: the editor may withdraw a
             # Run the owner started.
             harness.as_user(harness.cast.editor.id)
-            cancelled = harness.post(f"/projects/{project_id}/runs/{run['id']}/cancel")
+            cancelled = harness.api.runs.cancel_run(
+                project_id=project_id, workspace_id=harness.workspace_id, run_id=run.id
+            )
             assert cancelled.status_code == 200, cancelled.text
-            assert cancelled.json()["status"] == "cancelled"
+            assert cancelled.data.status == "cancelled"
             assert editor_room.until("run.finished")["status"] == "cancelled"
             assert owner_room.until("run.finished")["status"] == "cancelled"
             # This Run was the only one that needed that computation, so withdrawing
@@ -130,7 +136,12 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
                     FIRST,
                     SECOND,
                 }
-                assert harness.get(f"/projects/{project_id}/runs").status_code == 200
+                assert (
+                    harness.api.runs.list_runs(
+                        project_id=project_id, workspace_id=harness.workspace_id
+                    ).status_code
+                    == 200
+                )
                 viewer_room.send(
                     command_batch(
                         viewer_ready,
@@ -145,8 +156,8 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
                 assert viewer_room.expect("project.command.rejected")["error_code"] == (
                     "forbidden"
                 )
-                denied = harness.post(
-                    f"/projects/{project_id}/runs",
+                denied = harness.api.raw.post(
+                    harness.path(f"/projects/{project_id}/runs"),
                     json={"graph_id": FLOW_GRAPH_ID, "targets": []},
                 )
                 assert denied.status_code == 403
@@ -175,9 +186,8 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
             # leaves the other participants alone with the head they had.
             harness.as_user(harness.cast.owner.id)
             assert (
-                harness.client.delete(
-                    f"/v1/workspaces/{harness.workspace_id}/members/"
-                    f"{harness.cast.editor.id}"
+                harness.api.workspaces.remove_member(
+                    workspace_id=harness.workspace_id, user_id=harness.cast.editor.id
                 )
             ).status_code == 204
             with pytest.raises(WebSocketDisconnect) as closed:
@@ -196,7 +206,12 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
             assert closed.value.reason == "access_revoked"
 
             harness.as_user(harness.cast.editor.id)
-            assert harness.get(f"/projects/{project_id}/runs").status_code == 404
+            assert (
+                harness.api.raw.get(
+                    harness.path(f"/projects/{project_id}/runs")
+                ).status_code
+                == 404
+            )
             with pytest.raises(WebSocketDenialResponse):
                 with harness.open_room(project_id):
                     pass
@@ -226,11 +241,13 @@ def test_a_project_you_do_not_belong_to_is_not_there_at_all(
     assert denied.value.status_code == 404
     assert (
         denied.value.status_code
-        == harness.get(f"/projects/{harness.project_id}/runs").status_code
+        == harness.api.raw.get(
+            harness.path(f"/projects/{harness.project_id}/runs")
+        ).status_code
     )
     assert (
-        harness.post(
-            f"/projects/{harness.project_id}/runs",
+        harness.api.raw.post(
+            harness.path(f"/projects/{harness.project_id}/runs"),
             json={"graph_id": FLOW_GRAPH_ID, "targets": []},
         ).status_code
         == 404
@@ -249,10 +266,10 @@ def test_a_role_change_narrows_what_the_same_socket_can_do_next_time(
         assert "edit_project" in ready["capabilities"]["capabilities"]
         harness.as_user(harness.cast.owner.id)
         assert (
-            harness.client.patch(
-                f"/v1/workspaces/{harness.workspace_id}/members/"
-                f"{harness.cast.editor.id}",
-                json={"role": WorkspaceRole.VIEWER.value},
+            harness.api.workspaces.change_member_role(
+                workspace_id=harness.workspace_id,
+                user_id=harness.cast.editor.id,
+                body=wire.WorkspaceMemberRoleRequest(role="viewer"),
             )
         ).status_code == 200
         with pytest.raises(WebSocketDisconnect):
@@ -264,8 +281,8 @@ def test_a_role_change_narrows_what_the_same_socket_can_do_next_time(
     assert "edit_project" not in ready["capabilities"]["capabilities"]
     assert "view_runs" in ready["capabilities"]["capabilities"]
     assert (
-        harness.post(
-            f"/projects/{project_id}/runs",
+        harness.api.raw.post(
+            harness.path(f"/projects/{project_id}/runs"),
             json={"graph_id": FLOW_GRAPH_ID, "targets": []},
         ).status_code
         == 403

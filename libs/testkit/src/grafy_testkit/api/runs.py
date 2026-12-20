@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import cached_property
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any
@@ -50,6 +51,7 @@ from grafy_api.realtime.run_events import ProjectRunEvents
 from grafy_api.shared.app_state import get_identity
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
@@ -77,6 +79,7 @@ from grafy_testkit.api.app import (
     db,
     with_setting_values,
 )
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import ActorSwitcher
 
@@ -311,6 +314,10 @@ class RoomHarness:
     in ``thread.join()``. The harness therefore tracks what it handed out and closes it.
     """
 
+    @cached_property
+    def api(self) -> TestSDK:
+        return sdk(self.client)
+
     @property
     def app(self) -> FastAPI:
         return self.client.app  # type: ignore[no-any-return]
@@ -350,12 +357,6 @@ class RoomHarness:
         normalized = suffix if suffix.startswith("/") else f"/{suffix}"
         workspace = self.workspace_id if workspace_id is None else workspace_id
         return f"/v1/workspaces/{workspace}{normalized}"
-
-    def get(self, suffix: str, **kwargs: Any) -> Any:
-        return self.client.get(self.path(suffix), **kwargs)
-
-    def post(self, suffix: str, **kwargs: Any) -> Any:
-        return self.client.post(self.path(suffix), **kwargs)
 
     def connect_room(
         self,
@@ -423,16 +424,18 @@ class RoomHarness:
     def issue_token(self, scopes: Sequence[str]) -> str:
         """A Workspace PAT with exactly these scopes, as a bearer header value."""
 
-        response = self.client.post(
-            f"/v1/workspaces/{self.workspace_id}/personal-access-tokens",
-            json={
-                "label": "run-route-scope",
-                "scopes": list(scopes),
-                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-            },
+        response = self.api.workspaces.create_personal_access_token(
+            workspace_id=self.workspace_id,
+            body=wire.PersonalAccessTokenCreateRequest.model_validate(
+                {
+                    "label": "run-route-scope",
+                    "scopes": list(scopes),
+                    "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+                }
+            ),
         )
         assert response.status_code == 201, response.text
-        return str(response.json()["token"])
+        return response.data.token
 
     def bearer(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}
