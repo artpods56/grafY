@@ -306,6 +306,7 @@ describe("CellOperatorCard", () => {
       html.indexOf("<article"),
     );
     expect(header).toContain("Merge");
+    expect(header).toContain('data-card-operator-icon="true"');
     expect(header).toContain('data-card-status="done"');
     expect(header).toContain("Ready");
     expect(header).toContain('aria-label="Run Merge"');
@@ -343,7 +344,7 @@ describe("CellOperatorCard", () => {
     expect(held).not.toContain('data-card-menu="true"');
   });
 
-  it("shows streamed progress and cancel on a running node that is not selected", () => {
+  it("keeps live messages out of the header while showing progress and cancel", () => {
     const surface = operatorSurface({
       statusLabel: "Running",
       progress: {
@@ -379,9 +380,12 @@ describe("CellOperatorCard", () => {
     };
     const rest = header(false);
     expect(rest).toContain('data-card-live-event="true"');
-    expect(rest).toContain("Parsing OCR pages…");
+    expect(rest).not.toContain("Parsing OCR pages…");
+    expect(rest).toContain("Working 3/12");
     expect(rest).toContain("3/12");
-    expect(rest).toContain('data-card-run-spinner="true"');
+    expect(rest).toContain('role="progressbar"');
+    expect(rest).toContain('aria-valuenow="3"');
+    expect(rest).toContain('aria-valuemax="12"');
     expect(rest).toContain('aria-label="Cancel run for Merge"');
     expect(rest).toContain('title="Cancel run"');
     expect(rest).not.toContain("data-card-header-actions");
@@ -391,6 +395,7 @@ describe("CellOperatorCard", () => {
     expect(selected).toContain('data-card-live-event="true"');
     expect(selected).toContain('data-card-header-actions="true"');
     expect(selected).toContain("Cancel run");
+    expect(selected).not.toContain('aria-label="Run Merge"');
     expect(selected).not.toContain('data-card-status="working"');
   });
 
@@ -398,7 +403,8 @@ describe("CellOperatorCard", () => {
     const surface = operatorSurface({ statusLabel: "Queued" });
     const card = { ...operatorCard(surface), status: "working" as const };
     const { html } = renderOperator(surface, { card, selected: false });
-    expect(html).toContain("Queued…");
+    expect(html).toContain(">Queued<");
+    expect(html).not.toContain('role="progressbar"');
     expect(html).toContain('data-card-run-queued="true"');
     expect(html).not.toContain("Cancel run for Merge");
     expect(html).not.toContain('data-card-header-actions="true"');
@@ -568,14 +574,14 @@ describe("CellOperatorCard", () => {
     expect(html).toContain('role="switch"');
   });
 
-  it("renders a collapsed outputs tray as two cells with dot cluster, count pill, and port summary", () => {
+  it("renders the collapsed outputs tray with a count and port summary in two cells", () => {
     const { html } = renderOperator(operatorSurface());
     // The last band stops at the plate's content edge: 5px short of its cell
     // for the plate's bottom border and the card's 4px bottom inset.
     expect(html).toMatch(
       /data-appendix-band="collapsed"[^>]*data-appendix-kind="output"[^>]*top:329px;height:45px/,
     );
-    expect(html).toContain('data-appendix-dot-cluster="true"');
+    expect(html).not.toContain("data-appendix-dot-cluster");
     expect(html).toContain("Outputs");
     expect(html).toContain('data-appendix-count="true"');
     expect(html).toContain(">6<");
@@ -586,7 +592,7 @@ describe("CellOperatorCard", () => {
     expect(html).not.toContain("output ports");
   });
 
-  it("renders an expanded outputs list over its own cell rows with port colors and counts", () => {
+  it("renders the expanded outputs in their own rows without colored markers", () => {
     const surface = operatorSurface({
       appendix: {
         ...operatorSurface().appendix!,
@@ -610,7 +616,7 @@ describe("CellOperatorCard", () => {
     expect(html).toContain("Page regions · v2");
     expect(html).toContain("2m ago");
     expect(html).toContain('aria-label="Collapse outputs"');
-    expect(html).toContain(
+    expect(html).not.toContain(
       'style="background-color:light-dark(#b46735, #e88a50)"',
     );
     // Deduplicates type hint when it matches the port label (`Text blocks`).
@@ -807,7 +813,8 @@ describe("CellOperatorCard", () => {
     const svcPort = portTag(html, "service");
     expect(svcPort).toContain('data-port-kind="service"');
     expect(svcPort).not.toContain("data-input-node-id");
-    expect(html).toContain("· service");
+    expect(svcPort).toContain("service Chat Model Service");
+    expect(html).not.toContain("· service");
 
     expect(count(html, /data-port-id="incoming::plug-a"/)).toBe(1);
     expect(count(html, /data-port-id="plug-a"/)).toBe(0);
@@ -1178,7 +1185,7 @@ describe("CellArtifactCard", () => {
     // An operator's long title still ellipsizes in a narrow card.
     const { html: operator } = renderOperator(operatorSurface());
     expect(tagWith(operator, "data-card-title", "rest")).toContain(
-      'class="title"',
+      'class="title operatorTitle"',
     );
   });
 
@@ -2628,7 +2635,7 @@ describe("punched wells", () => {
     expect(tagWith(html, "data-instance-plug-add", "images")).toContain(
       "padding-left:30px",
     );
-    // A long label truncates; its tab names it in full.
+    // The full label remains available in a native tooltip on narrow cards.
     expect(tagWith(html, "data-port-tab", "report")).toContain(
       'title="report"',
     );
@@ -3446,7 +3453,7 @@ describe("engine picker and pre-run output dimming", () => {
     const ocrHtml = paintOperator(ocr.card, ocr.surface);
     expect(ocrHtml).toContain('data-port-muted="true"');
     expect(ocrHtml).toContain('data-port-caption="Not produced by Reducto"');
-    expect(ocrHtml).toContain("Not produced by Reducto");
+    expect(ocrHtml).toContain(') · Not produced by Reducto"');
 
     const draw = operatorOf(reducto, "test.draw_boxes");
     expect(

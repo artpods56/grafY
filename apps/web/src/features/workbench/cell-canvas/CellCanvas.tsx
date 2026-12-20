@@ -271,12 +271,13 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     plugId: string,
   ) => void;
   onOperatorToggleAppendix?: (cardId: string) => void;
-  /**
-   * A click on one output row of a card's execution tray. Given, the rows
-   * draw as buttons, on the canvas copy and on the focused copy alike; left
-   * out, they stay plain rows.
-   */
+  /** Preview in the Stage, including on a read-only canvas. */
   onOutputPortClick?: (
+    cardId: string,
+    output: CellExecutionAppendixOutput,
+  ) => void;
+  /** Explicitly place or reveal a linked output card on this canvas. */
+  onPlaceOutputPort?: (
     cardId: string,
     output: CellExecutionAppendixOutput,
   ) => void;
@@ -672,6 +673,7 @@ export function CellCanvas({
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
   onOutputPortClick,
+  onPlaceOutputPort,
   activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
@@ -2664,6 +2666,9 @@ export function CellCanvas({
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
             onOutputPortClick={onOutputPortClick}
+            onPlaceOutputPort={
+              editable && !focused ? onPlaceOutputPort : undefined
+            }
             openServicePortId={focused ? undefined : openServicePortId}
             onPickServiceEngine={
               editable && !focused ? onPickServiceEngine : undefined

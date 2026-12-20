@@ -17,9 +17,9 @@ import { cellToWorldOrigin } from "../../cell-canvas/cell-model";
 import {
   OUTPUT_CARD_FOOTPRINT_CELLS,
   OUTPUT_CARD_GAP_CELLS,
-  planOutputPortClick,
-  useOutputPortClick,
-  type OutputPortClickDeps,
+  planOutputPlacement,
+  usePlaceOutputPort,
+  type OutputPlacementDeps,
 } from "./output-port-click";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -60,10 +60,10 @@ function viewers(
   } as unknown as ArtifactViewerCanvasState;
 }
 
-describe("planOutputPortClick", () => {
+describe("planOutputPlacement", () => {
   it("reveals the output card fed by that port", () => {
     expect(
-      planOutputPortClick({
+      planOutputPlacement({
         stepId: STEP.id,
         port: "text",
         viewers: viewers(
@@ -77,7 +77,7 @@ describe("planOutputPortClick", () => {
 
   it("prefers a card fed the whole output over a projected one", () => {
     expect(
-      planOutputPortClick({
+      planOutputPlacement({
         stepId: STEP.id,
         port: "text",
         viewers: viewers(
@@ -94,7 +94,7 @@ describe("planOutputPortClick", () => {
 
   it("ignores a link whose card is gone and places one beside the step", () => {
     expect(
-      planOutputPortClick({
+      planOutputPlacement({
         stepId: STEP.id,
         port: "text",
         viewers: viewers([], [link("gone", "text")]),
@@ -117,7 +117,7 @@ describe("planOutputPortClick", () => {
       widthCells: 10,
       heightCells: 10,
     };
-    const plan = planOutputPortClick({
+    const plan = planOutputPlacement({
       stepId: STEP.id,
       port: "text",
       viewers: viewers([], []),
@@ -137,7 +137,7 @@ describe("planOutputPortClick", () => {
 
   it("does nothing for a step that is not on the canvas", () => {
     expect(
-      planOutputPortClick({
+      planOutputPlacement({
         stepId: "missing",
         port: "text",
         viewers: viewers([], []),
@@ -147,7 +147,7 @@ describe("planOutputPortClick", () => {
   });
 });
 
-describe("useOutputPortClick", () => {
+describe("usePlaceOutputPort", () => {
   const TEXT: CellExecutionAppendixOutput = {
     port: "text",
     label: "Text",
@@ -164,15 +164,15 @@ describe("useOutputPortClick", () => {
     });
   });
 
-  function mount(initial: OutputPortClickDeps) {
-    const handlers: Array<ReturnType<typeof useOutputPortClick>> = [];
-    function Probe(props: OutputPortClickDeps) {
-      handlers.push(useOutputPortClick(props));
+  function mount(initial: OutputPlacementDeps) {
+    const handlers: Array<ReturnType<typeof usePlaceOutputPort>> = [];
+    function Probe(props: OutputPlacementDeps) {
+      handlers.push(usePlaceOutputPort(props));
       return null;
     }
     const root = createRoot(document.createElement("div"));
     roots.push(root);
-    const render = (deps: OutputPortClickDeps) =>
+    const render = (deps: OutputPlacementDeps) =>
       React.act(() => root.render(React.createElement(Probe, deps)));
     render(initial);
     return { click: () => handlers.at(-1)!(STEP.id, TEXT), render };
@@ -189,18 +189,19 @@ describe("useOutputPortClick", () => {
     const canvas = handle();
     const selectOnly = vi.fn();
     const placeOutputCard = vi.fn(() => null);
-    const beforeReveal = vi.fn();
+    const reveal = vi.fn();
     const { click } = mount({
       artifactViewers: viewers([viewer("card")], [link("card", "text")]),
-      cards: [STEP],
+      cards: [STEP, { ...STEP, id: "card" }],
       canvasSelection: { selectOnly },
       cellCanvasHandle: canvas,
       placeOutputCard,
-      beforeReveal,
+      reveal,
     });
     click();
     click();
-    expect(beforeReveal).toHaveBeenCalledTimes(2);
+    expect(reveal).toHaveBeenCalledTimes(2);
+    expect(reveal).toHaveBeenCalledWith("card");
     expect(selectOnly).toHaveBeenCalledWith({ viewerIds: ["card"] });
     expect(canvas.fitCards).toHaveBeenCalledWith(["card"], 0.3, 0.8, "glide");
     expect(placeOutputCard).not.toHaveBeenCalled();
@@ -209,12 +210,13 @@ describe("useOutputPortClick", () => {
   it("places a card beside the step and centres it once the canvas has it", () => {
     const canvas = handle();
     const placeOutputCard = vi.fn(() => "placed");
-    const deps: OutputPortClickDeps = {
+    const deps: OutputPlacementDeps = {
       artifactViewers: viewers([], []),
       cards: [STEP],
       canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: canvas,
       placeOutputCard,
+      reveal: vi.fn(),
     };
     const { click, render } = mount(deps);
     click();
@@ -226,6 +228,7 @@ describe("useOutputPortClick", () => {
         STEP.row,
       ),
     );
+    expect(deps.reveal).toHaveBeenCalledWith("placed");
     expect(canvas.fitCards).not.toHaveBeenCalled();
     render({
       ...deps,
@@ -242,40 +245,29 @@ describe("useOutputPortClick", () => {
     );
   });
 
-  it("opens Review for a reviewable output instead of revealing a card", () => {
+  it("unfolds a hidden bound card and waits for it before fitting", () => {
     const canvas = handle();
-    const selectOnly = vi.fn();
-    const placeOutputCard = vi.fn(() => null);
-    const beforeReveal = vi.fn();
-    const openReview = vi.fn(() => true);
-    const { click } = mount({
+    const card = { ...STEP, id: "card" };
+    const deps: OutputPlacementDeps = {
       artifactViewers: viewers([viewer("card")], [link("card", "text")]),
-      cards: [STEP],
-      canvasSelection: { selectOnly },
+      cards: [STEP, card],
+      visibleCards: [STEP],
+      canvasSelection: { selectOnly: vi.fn() },
       cellCanvasHandle: canvas,
-      placeOutputCard,
-      beforeReveal,
-      openReview,
-    });
+      placeOutputCard: vi.fn(),
+      reveal: vi.fn(),
+    };
+    const { click, render } = mount(deps);
     click();
-    expect(openReview).toHaveBeenCalledWith(STEP.id, TEXT);
-    expect(beforeReveal).not.toHaveBeenCalled();
-    expect(selectOnly).not.toHaveBeenCalled();
-    expect(placeOutputCard).not.toHaveBeenCalled();
-  });
-
-  it("keeps reveal for an output Review does not read", () => {
-    const canvas = handle();
-    const selectOnly = vi.fn();
-    const { click } = mount({
-      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
-      cards: [STEP],
-      canvasSelection: { selectOnly },
-      cellCanvasHandle: canvas,
-      placeOutputCard: vi.fn(() => null),
-      openReview: () => false,
-    });
-    click();
-    expect(selectOnly).toHaveBeenCalledWith({ viewerIds: ["card"] });
+    expect(deps.reveal).toHaveBeenCalledWith("card");
+    expect(deps.placeOutputCard).not.toHaveBeenCalled();
+    expect(canvas.fitCards).not.toHaveBeenCalled();
+    render({ ...deps, visibleCards: [STEP, card] });
+    expect(canvas.fitCards).toHaveBeenCalledExactlyOnceWith(
+      ["card"],
+      0.3,
+      0.8,
+      "glide",
+    );
   });
 });

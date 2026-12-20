@@ -104,6 +104,7 @@ export interface UseCanvasBindingsInput {
   readonly removeNodeInputPlug: NodeCommands["removeNodeInputPlug"];
   readonly toggleAppendix: (cardId: string) => void;
   readonly onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
+  readonly onPlaceOutputPort: NonNullable<CellCanvasProps["onPlaceOutputPort"]>;
   readonly updateAnnotationColor: ViewerCommands["updateAnnotationColor"];
   readonly updateAnnotationText: ViewerCommands["updateAnnotationText"];
   readonly updateAnnotationTitle: ViewerCommands["updateAnnotationTitle"];
@@ -191,6 +192,7 @@ export function useCanvasBindings({
   removeNodeInputPlug,
   toggleAppendix,
   onOutputPortClick,
+  onPlaceOutputPort,
   updateAnnotationColor,
   updateAnnotationText,
   updateAnnotationTitle,
@@ -604,6 +606,9 @@ export function useCanvasBindings({
             onOperatorRemovePlug: onOperatorRemovePlugStable,
             onOperatorToggleAppendix: toggleAppendix,
             onOutputPortClick,
+            onPlaceOutputPort: localAuthoringEnabled
+              ? onPlaceOutputPort
+              : undefined,
             activeServicePort,
             onPickServiceEngine: localAuthoringEnabled
               ? onPickServiceEngineStable
@@ -670,6 +675,7 @@ export function useCanvasBindings({
       onOperatorRunStable,
       onOperatorUnbindConfigFieldStable,
       onOutputPortClick,
+      onPlaceOutputPort,
       onPaneClickStable,
       onPickServiceEngineStable,
       onRemoveCardsStable,

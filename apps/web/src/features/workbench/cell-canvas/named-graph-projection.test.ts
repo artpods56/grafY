@@ -317,6 +317,35 @@ describe("projectNamedGraphs", () => {
     expect(projected.graph).toBe(graph);
   });
 
+  it("passes the exact exported output to a collapsed graph's single-line sample", () => {
+    const surface = results("Trace", "Text blocks");
+    if (surface.kind !== "operator") throw new Error("Expected an operator");
+    const exported = surface.appendix!.outputs![1]!;
+    exported.preview = {
+      refs: [
+        {
+          artifact_id: "a",
+          artifact_type: "scalar.text",
+          schema_version: 1,
+          content_hash: null,
+        },
+      ],
+      workspaceId: "w",
+      kind: "text",
+      thumbnails: [],
+    };
+    const { summaries } = projectNamedGraphs(
+      {
+        cards: [frame("g", 20), card("in", 22), card("out", 50)],
+        pipes: [wire("export", "in", "out")],
+      },
+      { in: surface },
+      [named("g", "in")],
+      new Set(["g"]),
+    );
+    expect(summaries.get("g")?.resultOutput).toBe(exported);
+  });
+
   it("places even empty capsules clear of each other and of unrelated cards", () => {
     const neighbor = card("neighbor", -80, {
       row: -80,

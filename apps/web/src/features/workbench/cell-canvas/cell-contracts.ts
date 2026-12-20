@@ -364,12 +364,20 @@ export interface CellExecutionAppendixOutput {
   typeKey?: string | null;
   toneColor?: string | null;
   artifactIds: readonly string[];
+  /** Immutable run references. Only the leading items need small pictures. */
+  preview?: {
+    workspaceId: string;
+    refs: readonly ArtifactRef[];
+    kind: ArtifactPreviewKind | null;
+    thumbnails: readonly string[];
+    columnPair?: readonly [string, string];
+  };
 }
 
 export interface CellExecutionAppendixSpec {
   title: string;
   kindBadge: string;
-  /** Exact cell rows allocated to the appendix body (min 2 when collapsed, 3 for single-output, min 4 otherwise). */
+  /** Expanded rows, including the header. A collapsed tray always uses two. */
   heightCells: number;
   collapsed?: boolean;
   summaryText: string;

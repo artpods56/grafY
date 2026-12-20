@@ -141,8 +141,9 @@ describe("CellExecutionAppendix interactions", () => {
     expect(onToggleAppendix).toHaveBeenCalledWith("ocr-1");
   });
 
-  it("caps the header color dot cluster at 4 dots and invokes onOutputPortClick when wired", () => {
+  it("separates preview from placement and keeps counts without decorative dots", () => {
     const onOutputPortClick = vi.fn();
+    const onPlaceOutputPort = vi.fn();
     const fiveOutputs: CellExecutionAppendixOutput[] = [
       ...SAMPLE_OUTPUTS,
       {
@@ -177,13 +178,24 @@ describe("CellExecutionAppendix interactions", () => {
         itemCount: 8,
         outputs: fiveOutputs,
       },
-      { onOutputPortClick },
+      { onOutputPortClick, onPlaceOutputPort },
     );
 
-    const clusterDots = container.querySelectorAll(
-      '[data-appendix-dot-cluster="true"] > span',
+    expect(
+      container.querySelector(
+        "[data-appendix-dot-cluster], [data-appendix-output-dot]",
+      ),
+    ).toBeNull();
+    expect(container.querySelector("[data-appendix-count]")?.textContent).toBe(
+      "8",
     );
-    expect(clusterDots).toHaveLength(4);
+    expect(
+      container.querySelector('[data-appendix-output-count="blocks"]')
+        ?.textContent,
+    ).toBe("2 items");
+    expect(
+      container.querySelector('[data-appendix-output-count="table"]'),
+    ).toBeNull();
 
     const action = container.querySelector<HTMLButtonElement>(
       '[data-appendix-output-action="blocks"]',
@@ -193,6 +205,56 @@ describe("CellExecutionAppendix interactions", () => {
       action?.click();
     });
     expect(onOutputPortClick).toHaveBeenCalledWith("ocr-1", fiveOutputs[1]);
+    expect(onPlaceOutputPort).not.toHaveBeenCalled();
+    const place = container.querySelector<HTMLButtonElement>(
+      '[data-appendix-output-place="blocks"]',
+    );
+    expect(place?.getAttribute("aria-label")).toBe(
+      "Place Text blocks on canvas",
+    );
+    React.act(() => {
+      place?.click();
+    });
+    expect(onPlaceOutputPort).toHaveBeenCalledWith("ocr-1", fiveOutputs[1]);
+    expect(onOutputPortClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a read-only preview without placing or leaking keyboard shortcuts to the canvas", () => {
+    const onOutputPortClick = vi.fn();
+    const { container } = mountAppendix(
+      {
+        kind: "output",
+        title: "Outputs",
+        kindBadge: "Output",
+        heightCells: 4,
+        summaryText: "1 item",
+        outputs: [
+          SAMPLE_OUTPUTS[0]!,
+          { ...SAMPLE_OUTPUTS[1]!, count: 0, artifactIds: [] },
+        ],
+      },
+      { onOutputPortClick },
+    );
+    const keyboard = vi.fn();
+    document.addEventListener("keydown", keyboard);
+    try {
+      const actions = container.querySelectorAll(
+        "[data-appendix-output-action]",
+      );
+      expect(actions).toHaveLength(1);
+      expect(actions[0]?.getAttribute("aria-label")).toBe(
+        "Preview Transcription",
+      );
+      actions[0]?.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "Delete" }),
+      );
+      expect(keyboard).not.toHaveBeenCalled();
+      expect(
+        container.querySelector("[data-appendix-output-place]"),
+      ).toBeNull();
+    } finally {
+      document.removeEventListener("keydown", keyboard);
+    }
   });
 
   it("omits interactive row buttons when onOutputPortClick is not provided", () => {

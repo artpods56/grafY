@@ -2915,6 +2915,35 @@ describe("CellCanvas output rows", () => {
     expect(canvasButtons(container)).toHaveLength(0);
   });
 
+  it("places through a separate control and keeps only preview in read-only mode", () => {
+    const onOutputPortClick = vi.fn();
+    const onPlaceOutputPort = vi.fn();
+    const props = {
+      surfaceById: surfaces,
+      onOutputPortClick,
+      onPlaceOutputPort,
+    };
+    const { container, render } = mountCanvas({ ...props, editable: true });
+    const place = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-appendix-output-place="out"]',
+      );
+    expect(place()).toBeTruthy();
+    React.act(() => place()!.click());
+    expect(onPlaceOutputPort).toHaveBeenCalledExactlyOnceWith(
+      "source",
+      TEXT_OUTPUT,
+    );
+    expect(onOutputPortClick).not.toHaveBeenCalled();
+    render({ ...props, editable: false });
+    expect(place()).toBeNull();
+    React.act(() => canvasButtons(container)[0]!.click());
+    expect(onOutputPortClick).toHaveBeenCalledExactlyOnceWith(
+      "source",
+      TEXT_OUTPUT,
+    );
+  });
+
   it("draws the row as a button that reports the card and output", () => {
     const onOutputPortClick = vi.fn();
     const { container } = mountCanvas({

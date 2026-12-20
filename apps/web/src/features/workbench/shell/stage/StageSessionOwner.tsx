@@ -579,17 +579,23 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     },
     [decisionLeave],
   );
-  const openOutputInReview = React.useCallback(
+  const openOutputInStage = React.useCallback(
     (stepId: string, output: { readonly port: string }) => {
-      if (isDecisionStep(stepId)) {
-        openDecisionQueue(stepId);
-        return true;
-      }
-      if (!isReviewable(stepId, output.port)) return false;
-      openReviewAt(stepId, output.port);
-      return true;
+      if (isDecisionStep(stepId)) return openDecisionQueue(stepId);
+      if (isReviewable(stepId, output.port))
+        return openReviewAt(stepId, output.port);
+      decisionLeave.request({
+        kind: "openSources",
+        sources: [{ kind: "output", nodeId: stepId, port: output.port }],
+      });
     },
-    [isDecisionStep, isReviewable, openDecisionQueue, openReviewAt],
+    [
+      decisionLeave,
+      isDecisionStep,
+      isReviewable,
+      openDecisionQueue,
+      openReviewAt,
+    ],
   );
   const openOutputToEditInReview = React.useCallback(
     (stepId: string, port: string, index: number) => {
@@ -1553,7 +1559,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       openStageDefault,
       openReviewAt,
       openDecisionQueue,
-      openOutputInReview,
+      openOutputInStage,
       openOutputToEditInReview,
       openInStage,
       leaveReview,

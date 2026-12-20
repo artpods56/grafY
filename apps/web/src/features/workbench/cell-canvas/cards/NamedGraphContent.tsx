@@ -45,6 +45,7 @@ import {
 } from "../cell-model";
 import type { NamedGraphPresentation } from "../named-graph-presentation";
 import { PunchedPortSocket } from "../punched-port";
+import { CellOutputPreview } from "./CellOutputPreview";
 import {
   punchedHoleMask,
   stopCardDrag,
@@ -314,7 +315,8 @@ function GraphPort({
 }
 
 function CapsuleSummary({ graph, card, material, pipe, well }: Props) {
-  const { completed, steps, failed, working, result } = graph.summary;
+  const { completed, steps, failed, working, result, resultOutput } =
+    graph.summary;
   return (
     <>
       <div role="status" data-graph-progress="true" {...stylex.props(s.status)}>
@@ -343,7 +345,15 @@ function CapsuleSummary({ graph, card, material, pipe, well }: Props) {
         {result ? (
           <>
             <span {...stylex.props(s.resultLabel)}>Result</span>
-            {result}
+            {resultOutput ? (
+              <CellOutputPreview
+                inline
+                output={resultOutput}
+                fallback={result}
+              />
+            ) : (
+              result
+            )}
           </>
         ) : completed > 0 ? (
           "Expand to inspect results"

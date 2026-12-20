@@ -18,7 +18,7 @@ const stubs = vi.hoisted(() => ({
     onArtifactEdit: undefined as undefined,
     onArtifactDuplicateAndEdit: undefined as undefined,
   },
-  onOutputPortClick: () => {},
+  onPlaceOutputPort: () => {},
   schemaBuilderOpen: () => {},
 }));
 
@@ -26,7 +26,7 @@ vi.mock("./card-commands", () => ({
   useCardCommands: () => stubs.cardVerbs,
 }));
 vi.mock("./output-port-click", () => ({
-  useOutputPortClick: () => stubs.onOutputPortClick,
+  usePlaceOutputPort: () => stubs.onPlaceOutputPort,
 }));
 vi.mock("./useSchemaBuilderConversion", () => ({
   useSchemaBuilderConversion: () => ({
@@ -203,6 +203,8 @@ function makeInput(overrides: Record<string, unknown> = {}) {
     look: {},
     routing: {},
     updateConfig: vi.fn(),
+    onOutputPortClick: vi.fn(),
+    revealCanvasCard: vi.fn(),
     ...overrides,
   };
   return input as unknown as CanvasControllerInput;
@@ -255,6 +257,18 @@ function expectCanvasProps(captures: Captured[]) {
 }
 
 describe("useCanvasController canvasProps bindings", () => {
+  it("keeps Stage previews in read-only mode and hides placement", () => {
+    const preview = vi.fn();
+    const input = makeInput({ onOutputPortClick: preview });
+    const { captures, rerender } = mountController(input);
+    expect(expectCanvasProps(captures).onPlaceOutputPort).toBe(
+      stubs.onPlaceOutputPort,
+    );
+    rerender({ ...input, localAuthoringEnabled: false });
+    expect(expectCanvasProps(captures).onOutputPortClick).toBe(preview);
+    expect(expectCanvasProps(captures).onPlaceOutputPort).toBeUndefined();
+  });
+
   it("holds the canvasProps object while no drawn value moves", () => {
     const input = makeInput();
     const { captures, rerender } = mountController(input);

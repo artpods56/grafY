@@ -28,7 +28,6 @@ import type {
   CellContextualNodeDiscovery,
   ContextualDiscoverySession,
 } from "../../cell-canvas/ContextualNodeDiscovery";
-import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { isAnnotationCard } from "../../cell-canvas/section-containment";
 import {
   cellToWorldOrigin,
@@ -48,7 +47,7 @@ import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
 import { discoveryAnchor } from "./canvas-controller-model";
 import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 import { useCardCommands } from "./card-commands";
-import { useOutputPortClick } from "./output-port-click";
+import { usePlaceOutputPort } from "./output-port-click";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
 import {
@@ -144,8 +143,9 @@ export interface CanvasControllerInput {
   look: NonNullable<CellCanvasProps["look"]>;
   routing: CellCanvasProps["routing"];
   updateConfig: (nodeId: string, name: string, value: unknown) => void;
-  /** Opens Review of a step's output when Review reads it (§8.1). */
-  openReview?: (stepId: string, output: CellExecutionAppendixOutput) => boolean;
+  onOutputPortClick: NonNullable<CellCanvasProps["onOutputPortClick"]>;
+  revealCanvasCard: (id: string) => void;
+  visibleCards?: readonly { readonly id: string }[];
   /** Opens Review in the editor at one item of a step's output (§8.1). */
   openReviewToEdit?: (stepId: string, port: string, index: number) => boolean;
   /** Opens the held cards or steps in the Stage. */
@@ -208,7 +208,9 @@ export function useCanvasController({
   look: cellLook,
   routing: cellRouting,
   updateConfig,
-  openReview,
+  onOutputPortClick,
+  revealCanvasCard,
+  visibleCards,
   openReviewToEdit,
   onOpenInStage,
 }: CanvasControllerInput) {
@@ -620,13 +622,14 @@ export function useCanvasController({
   });
 
   const sceneCards = cellScene?.graph.cards ?? null;
-  const onOutputPortClick = useOutputPortClick({
+  const onPlaceOutputPort = usePlaceOutputPort({
     artifactViewers,
     cards: sceneCards,
     canvasSelection,
     cellCanvasHandle,
     placeOutputCard,
-    openReview,
+    reveal: revealCanvasCard,
+    visibleCards,
   });
 
   const { canvasProps, pickServiceEngine, selectEdgeAttachment } =
@@ -661,6 +664,7 @@ export function useCanvasController({
       removeNodeInputPlug,
       toggleAppendix,
       onOutputPortClick,
+      onPlaceOutputPort,
       updateAnnotationColor,
       updateAnnotationText,
       updateAnnotationTitle,
@@ -780,7 +784,6 @@ export function useCanvasController({
     putFilesInStep,
     addFilesFrom,
     pickServiceEngine,
-    openOutputPort: cellScene ? onOutputPortClick : undefined,
     ungroupArtifactCard: cellScene ? ungroupArtifacts : undefined,
     downloadArtifactCard: cellScene ? cardVerbs.onArtifactDownload : undefined,
     saveArtifactCardToLibrary: cellScene

@@ -785,7 +785,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     look: cellLook,
     routing: cellRouting,
     updateConfig,
-    openReview: stageActions.openOutputInReview,
+    onOutputPortClick: stageActions.openOutputInStage,
+    revealCanvasCard: reveal,
+    visibleCards: visibleGraph?.cards,
     openReviewToEdit: stageActions.openOutputToEditInReview,
     onOpenInStage: stageActions.openInStage,
   });
@@ -1115,7 +1117,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     openCall: (nodeId, calleeGraphId) =>
       stageActions.requestLeave({ kind: "openCall", nodeId, calleeGraphId }),
     placeOutput: (nodeId, port) =>
-      cardProps?.onOutputPortClick?.(nodeId, {
+      cardProps?.onPlaceOutputPort?.(nodeId, {
         port,
         label: port,
         count: 0,

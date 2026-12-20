@@ -25,6 +25,7 @@ export interface NamedGraphSummary {
   readonly failed: number;
   readonly working: number;
   readonly result: string | null;
+  readonly resultOutput?: CellExecutionAppendixOutput;
 }
 
 type Surfaces = Readonly<Record<string, CellCardSurfaceData>>;
@@ -62,9 +63,10 @@ function summarize(
   let completed = 0;
   let failed = 0;
   let working = 0;
-  let external: string | null = null;
-  let terminal: string | null = null;
-  let intermediate: string | null = null;
+  type Result = { text: string; output?: CellExecutionAppendixOutput };
+  let external: Result | undefined;
+  let terminal: Result | undefined;
+  let intermediate: Result | undefined;
   for (const id of group.nodeIds) {
     const card = cards.get(id);
     const surface = surfaces[id];
@@ -91,16 +93,19 @@ function summarize(
       appendix.previewLines?.[0]?.trim() ||
       appendix.summaryText.trim();
     if (!text) continue;
-    if (boundary || (exported.length && !output)) external ??= text;
-    else if (!wires.length) terminal ??= text;
-    else intermediate ??= text;
+    const result = { text, output };
+    if (boundary || (exported.length && !output)) external ??= result;
+    else if (!wires.length) terminal ??= result;
+    else intermediate ??= result;
   }
+  const result = external ?? terminal ?? intermediate;
   return {
     steps,
     completed,
     failed,
     working,
-    result: external ?? terminal ?? intermediate,
+    result: result?.text ?? null,
+    ...(result?.output?.preview && { resultOutput: result.output }),
   };
 }
 
