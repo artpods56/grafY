@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
-from typing import Annotated, ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self, cast
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -39,6 +39,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewer,
     GraphArtifactTypeBinding,
     GraphDocument,
+    AgentContextLink,
     GraphAgent,
     GraphEdge,
     GraphIdentifier,
@@ -530,7 +531,7 @@ def _sanitize_config_value_with_count(value: object) -> tuple[object, int]:
     if isinstance(value, dict):
         sanitized: dict[str, object] = {}
         removed = 0
-        for key, item in value.items():
+        for key, item in cast(dict[str, object], value).items():
             if key in {"upload_key", "artifact_id"}:
                 removed += 1
                 continue
@@ -544,7 +545,7 @@ def _sanitize_config_value_with_count(value: object) -> tuple[object, int]:
     if isinstance(value, list):
         items: list[object] = []
         removed = 0
-        for item in value:
+        for item in cast(list[object], value):
             clean_item, nested_removed = _sanitize_config_value_with_count(item)
             items.append(clean_item)
             removed += nested_removed
@@ -576,7 +577,7 @@ def _without_corrections(node: GraphNode) -> tuple[GraphNode, int]:
     if not isinstance(entries, list) or not entries:
         return node, 0
     config[_CORRECTION_ENTRIES_KEY] = []
-    return node.model_copy(update={"config": config}), len(entries)
+    return node.model_copy(update={"config": config}), len(cast(list[object], entries))
 
 
 PROJECT_EXPORT_FORMAT: Literal["grafy.project"] = "grafy.project"
@@ -644,7 +645,7 @@ def sanitize_document_for_portable_transfer(
     stripped_card_context_links = 0
     sanitized_agents: list[GraphAgent] = []
     for agent in document.agents:
-        kept_context = []
+        kept_context: list[AgentContextLink] = []
         for link in agent.context:
             if link.kind == "library_item":
                 stripped_library_context_links += 1
@@ -1234,27 +1235,30 @@ def _apply_graph_command(
             ),
         )
 
-    if isinstance(command, MoveAnnotationsCommand):
-        for position in command.positions:
-            _annotation_or_raise(document, position.annotation_id)
-        positions = {
-            position.annotation_id: GraphPoint(x=position.x, y=position.y)
-            for position in command.positions
-        }
-        return document.with_topology(
-            presentation=GraphPresentationDocument(
-                viewers=document.presentation.viewers,
-                links=document.presentation.links,
-                bindings=document.presentation.bindings,
-                annotations=tuple(
-                    annotation.model_copy(update={"position": positions[annotation.id]})
-                    if annotation.id in positions
-                    else annotation
-                    for annotation in document.presentation.annotations
+    match command:
+        case MoveAnnotationsCommand():
+            for position in command.positions:
+                _annotation_or_raise(document, position.annotation_id)
+            positions = {
+                position.annotation_id: GraphPoint(x=position.x, y=position.y)
+                for position in command.positions
+            }
+            return document.with_topology(
+                presentation=GraphPresentationDocument(
+                    viewers=document.presentation.viewers,
+                    links=document.presentation.links,
+                    bindings=document.presentation.bindings,
+                    annotations=tuple(
+                        annotation.model_copy(
+                            update={"position": positions[annotation.id]}
+                        )
+                        if annotation.id in positions
+                        else annotation
+                        for annotation in document.presentation.annotations
+                    ),
+                    views=document.presentation.views,
                 ),
-                views=document.presentation.views,
-            ),
-        )
+            )
 
     raise _rejected(
         code="unsupported_command",
@@ -1448,15 +1452,16 @@ def _apply_project_command(
             ),
         )
 
-    if isinstance(command, InGraphCommand):
-        graph = _graph_or_raise(document, command.graph_id)
-        return name, document.replace_graph_document(
-            command.graph_id,
-            apply_graph_command(
-                document=graph.document,
-                command=command.command,
-            ),
-        )
+    match command:
+        case InGraphCommand():
+            graph = _graph_or_raise(document, command.graph_id)
+            return name, document.replace_graph_document(
+                command.graph_id,
+                apply_graph_command(
+                    document=graph.document,
+                    command=command.command,
+                ),
+            )
 
     raise _rejected(
         code="unsupported_command",

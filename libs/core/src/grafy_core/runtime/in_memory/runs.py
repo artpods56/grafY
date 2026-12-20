@@ -9,7 +9,7 @@ from uuid import UUID
 if TYPE_CHECKING:
     from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 
-from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, JsonObject
+from grafy_core.artifacts import ArtifactRefSequence, JsonObject
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.instances import InstanceKey
@@ -140,9 +140,7 @@ class InMemoryResultStoreRepository(ResultStoreRepositoryPort):
                 if isinstance(value, ArtifactRefSequence):
                     if any(ref.artifact_id == artifact_id for ref in value.item_refs):
                         return True
-                elif (
-                    isinstance(value, ArtifactRef) and value.artifact_id == artifact_id
-                ):
+                elif value.artifact_id == artifact_id:
                     return True
         return False
 

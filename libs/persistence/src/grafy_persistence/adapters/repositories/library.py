@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import override
 from uuid import UUID
 from sqlalchemy import (
@@ -26,7 +27,9 @@ def _is_unique_violation(exc: IntegrityError) -> bool:
     )
 
 
-def _folder_from_row(row: Row) -> LibraryFolder:
+def _folder_from_row(
+    row: Row[tuple[UUID, UUID, UUID | None, str, str, datetime, datetime]],
+) -> LibraryFolder:
     return LibraryFolder(
         workspace_id=row.workspace_id,
         name=row.name,

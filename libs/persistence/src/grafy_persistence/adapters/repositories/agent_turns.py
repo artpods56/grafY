@@ -22,7 +22,7 @@ from typing import override
 from uuid import UUID
 
 from sqlalchemy import insert, select, update
-from sqlalchemy.engine import RowMapping
+from sqlalchemy.engine import CursorResult, RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -192,6 +192,8 @@ class SqlAgentTurnRepository(AgentTurnRepositoryPort):
             )
             .values(status=status.value, finished_at=at, outcome_detail=detail)
         )
+        if not isinstance(claimed, CursorResult):
+            raise TypeError("Expected a cursor result for the turn claim")
         if claimed.rowcount != 1:
             return None
         return await self.get(workspace_id, turn_id)

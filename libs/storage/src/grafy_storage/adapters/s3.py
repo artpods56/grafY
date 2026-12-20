@@ -1,9 +1,11 @@
+from __future__ import annotations
+
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from tempfile import SpooledTemporaryFile
-from typing import TYPE_CHECKING, cast, final, override
+from typing import TYPE_CHECKING, Protocol, cast, final, override
 from urllib.parse import urlsplit, urlunsplit
 
 import botocore.session
@@ -23,10 +25,21 @@ from grafy_core.ports.storage import (
 )
 
 if TYPE_CHECKING:
+    from obstore import GetResult
     from obstore.store import ClientConfig, S3Config
 
 _IF_NONE_MATCH = "*"
 _REQUIRED_UPLOAD_HEADERS = {"If-None-Match": _IF_NONE_MATCH}
+
+
+class _PresigningClient(Protocol):
+    def generate_presigned_url(
+        self,
+        ClientMethod: str,
+        Params: Mapping[str, object] | None = None,
+        ExpiresIn: int = 3600,
+        HttpMethod: str | None = None,
+    ) -> str: ...
 
 
 @final
@@ -190,19 +203,16 @@ class S3ObjectStore(FileStoragePort):
         path: str,
         expires_seconds: int,
     ) -> str:
-        client = self._botocore_signer()
-        url = cast(
-            str,
-            client.generate_presigned_url(
-                "put_object",
-                Params={
-                    "Bucket": bucket,
-                    "Key": path,
-                    "IfNoneMatch": _IF_NONE_MATCH,
-                },
-                ExpiresIn=expires_seconds,
-                HttpMethod="PUT",
-            ),
+        client = cast(_PresigningClient, self._botocore_signer())
+        url = client.generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": bucket,
+                "Key": path,
+                "IfNoneMatch": _IF_NONE_MATCH,
+            },
+            ExpiresIn=expires_seconds,
+            HttpMethod="PUT",
         )
         if not self._signing_path_prefix:
             return url
@@ -328,10 +338,10 @@ def _split_signing_endpoint(url: str | None) -> tuple[str | None, str]:
 
 @final
 class _S3ChunkReader:
-    def __init__(self, result: object) -> None:
+    def __init__(self, result: GetResult) -> None:
         self._result = result
-        stream = getattr(result, "stream")(1024 * 1024)
-        self._chunks: Iterator[object] = iter(stream)
+        stream = result.stream(1024 * 1024)
+        self._chunks: Iterator[bytes] = iter(stream)
         self._pending = b""
         self._closed = False
 

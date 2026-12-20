@@ -15,7 +15,7 @@ from typing import override
 from uuid import UUID
 
 from sqlalchemy import insert, select, update
-from sqlalchemy.engine import RowMapping
+from sqlalchemy.engine import CursorResult, RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -148,6 +148,8 @@ class SqlAgentConversationRepository(AgentConversationRepositoryPort):
             )
             .values(next_sequence=event.sequence + 1, updated_at=event.created_at)
         )
+        if not isinstance(claimed, CursorResult):
+            raise TypeError("Expected a cursor result for the conversation claim")
         if claimed.rowcount != 1:
             stored = await self.get(event.workspace_id, event.conversation_id)
             if stored is None:

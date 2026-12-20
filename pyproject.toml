@@ -74,6 +74,8 @@ grafy-plugin-table = { workspace = true }
 dev = [
     "grafy-testkit",
     "asgi-lifespan>=2.1.0",
+    "basedpyright==1.31.4",
+    "botocore-stubs==1.43.126",
     "httpx>=0.28.0",
     "polyfactory>=3.3.0",
     "pyright>=1.1.411",
@@ -109,8 +111,8 @@ include = [
     "plugins/gis/*",
     "apps/api/*",
     "tests/*",
-    "scripts/tests/*",
-    "infra/tests/*",
+    "scripts",
+    "infra",
     "conftest.py",
 ]
 exclude = [
