@@ -9,7 +9,7 @@ import grafy_plugin_gis.wfs as wfs_module
 import httpx
 import pytest
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeSpec
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.contracts.files import BLOB_FILE, TIFF_FILE
 from grafy_core.nodes import (

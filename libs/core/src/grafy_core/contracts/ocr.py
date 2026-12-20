@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from grafy_core.contracts.artifacts import ImageRegionSet, MarkdownValue
 from grafy_core.artifacts import ArtifactRef
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.contracts.services import (
     FrozenJson as FrozenJson,
 )

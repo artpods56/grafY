@@ -34,7 +34,7 @@ from grafy_core.artifacts.conversions import (
     PNG_FILE_TO_RASTER,
     TEXT_FILE_TO_TEXT,
 )
-from grafy_core.documents import (
+from grafy_core.artifacts.documents import (
     FILE_ARTIFACTS,
     RASTER_IMAGE_ARTIFACT,
     PngFile,

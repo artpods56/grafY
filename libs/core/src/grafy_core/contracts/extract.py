@@ -6,7 +6,7 @@ from typing import ClassVar, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 
 from grafy_core.artifacts import JsonObject
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.contracts.services import ServiceCacheIdentity, service_contract
 
 

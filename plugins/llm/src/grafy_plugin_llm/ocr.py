@@ -4,7 +4,7 @@ from uuid import UUID
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import (
     Node,

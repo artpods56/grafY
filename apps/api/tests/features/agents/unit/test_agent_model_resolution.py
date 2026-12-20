@@ -20,7 +20,7 @@ from grafy_api.ports.agent_model import (
     AgentModelConfigurationError,
     ResolvedAgentModel,
 )
-from grafy_core import egress as egress_module
+from grafy_core.providers import egress as egress_module
 from grafy_core.domain.graph_documents import (
     CustomAgentModel,
     DeploymentAgentModel,
@@ -32,7 +32,7 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.egress import EgressPolicy
+from grafy_core.providers.egress import EgressPolicy
 from grafy_core.ports.agent_keys import AgentKeyRepositoryPort
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
 from grafy_shared.config import AgentsConfig

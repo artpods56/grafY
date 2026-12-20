@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from grafy_core.nodes.config_ui import validate_config_ui_schema
 from grafy_core.contracts.ocr import PixelPoint, TextRegion, TiffPage
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_plugin_map_toponyms.region_postprocess import (

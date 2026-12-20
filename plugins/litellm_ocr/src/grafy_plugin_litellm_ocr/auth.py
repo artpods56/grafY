@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 
 import httpx
-from grafy_core.credential_verification import UNREACHABLE
+from grafy_core.providers.verification import UNREACHABLE
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.credentials import CredentialVerificationStatus as Status
 from grafy_core.domain.node_secrets import JsonValue

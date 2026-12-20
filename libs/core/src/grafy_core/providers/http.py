@@ -19,7 +19,7 @@ from grafy_core.domain.run_failures import (
     provider_status_failure,
     provider_unreachable_failure,
 )
-from grafy_core.egress import EgressRejectedError
+from grafy_core.providers.egress import EgressRejectedError
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.providers.clients import CONNECT_TIMEOUT_SECONDS, provider_client
 

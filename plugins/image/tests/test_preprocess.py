@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from grafy_core.artifacts import ArtifactRef, JsonObject
-from grafy_core.documents import RasterImage, TiffFile
+from grafy_core.artifacts.documents import RasterImage, TiffFile
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref

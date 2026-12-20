@@ -16,7 +16,7 @@ from weakref import WeakKeyDictionary
 
 import httpx
 
-from grafy_core.egress import PinnedPublicAddressTransport
+from grafy_core.providers.egress import PinnedPublicAddressTransport
 
 # What one provider dials at a time, across every node in every run on this loop.
 # Measured on the scoped LiteLLM route with the same 1,000 by 1,000 window: one

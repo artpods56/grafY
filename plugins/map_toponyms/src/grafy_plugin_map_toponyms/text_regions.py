@@ -21,12 +21,12 @@ from grafy_core.contracts.ocr import (
     TiffPage,
     TiffPageOpener,
 )
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
-from grafy_core.provider_cache import ProviderCache
+from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.runtime.artifact_values import inline_model_artifact
 from PIL import Image

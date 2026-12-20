@@ -37,7 +37,7 @@ from grafy_core.contracts.ocr import (
     TiffPage,
     TiffPageOpener,
 )
-from grafy_core.documents import (
+from grafy_core.artifacts.documents import (
     FILE_ARTIFACTS,
     RASTER_IMAGE_ARTIFACT,
     PdfFile,
@@ -968,7 +968,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
     async def record_retry(delay: float) -> None:
         delays.append(delay)
 
-    monkeypatch.setattr("grafy_core.provider_http.sleep", record_retry)
+    monkeypatch.setattr("grafy_core.providers.http.sleep", record_retry)
 
     def craft(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"

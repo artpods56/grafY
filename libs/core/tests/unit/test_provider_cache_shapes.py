@@ -1,6 +1,6 @@
 """Two operation shapes on one cache, with synthetic providers.
 
-The point of this file is that nothing about :class:`~grafy_core.provider_cache.ProviderCache`
+The point of this file is that nothing about :class:`~grafy_core.providers.cache.ProviderCache`
 is shaped after a particular node. Both operations below reach a provider through
 the same wrapper and the same store, and differ only in what their caller can
 honestly say a request is:
@@ -26,7 +26,7 @@ from uuid import uuid4
 from pydantic import BaseModel, JsonValue, TypeAdapter
 import pytest
 
-from grafy_core.provider_cache import (
+from grafy_core.providers.cache import (
     CacheSpec,
     InMemoryCacheStore,
     ProviderCache,

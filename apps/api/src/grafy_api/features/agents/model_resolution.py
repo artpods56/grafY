@@ -8,7 +8,7 @@ Two choices reach this owner from the Graph document, and one from the deploymen
   the operator can widen it.
 * `CustomAgentModel` — an endpoint and model whoever configured the Agent chose. The
   document already refused a literal private address and a credential-bearing URL when
-  the Agent was saved (`grafy_core.egress.validated_public_destination`); at dial time
+  the Agent was saved (`grafy_core.providers.egress.validated_public_destination`); at dial time
   the same pinned public-address transport and the same egress restrictions the LLM
   family uses decide whether the name may be reached at all.
 
@@ -33,7 +33,7 @@ from grafy_core.domain.graph_documents import (
     GraphAgent,
 )
 from grafy_core.domain.identity import WorkspaceAccess
-from grafy_core.egress import EgressPolicy
+from grafy_core.providers.egress import EgressPolicy
 from grafy_shared.config import AgentsConfig
 from pydantic import SecretStr
 

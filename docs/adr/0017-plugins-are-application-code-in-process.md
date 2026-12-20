@@ -87,7 +87,7 @@ revisions are kept as they are, not rewritten.
 The sandbox network policy protected internal hosts from user-supplied destinations. Each
 destination now carries that check where it is dialed.
 
-- **One egress guard.** `grafy_core.egress` decides, for every destination named in node
+- **One egress guard.** `grafy_core.providers.egress` decides, for every destination named in node
   configuration, whether the API may dial it: reject embedded credentials, resolve the
   host, refuse the address set unless every answer is a global address, and then hold the
   connection to one of those answers. For HTTP the guard dials the validated address

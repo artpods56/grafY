@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.egress import validated_public_destination
+from grafy_core.providers.egress import validated_public_destination
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort

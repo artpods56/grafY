@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import PixelPolygon, TextRegion, TiffPage, TiffPageOpener
-from grafy_core.credential_verification import verify_http_credential
+from grafy_core.providers.verification import verify_http_credential
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
@@ -22,7 +22,7 @@ from grafy_core.plugins import (
     NodeHttpEgressContract,
     NodeSecretInput,
 )
-from grafy_core.provider_cache import CacheSpec, ProviderCache
+from grafy_core.providers.cache import CacheSpec, ProviderCache
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from PIL import Image, ImageDraw, ImageOps
 from pydantic import (
@@ -38,7 +38,7 @@ from pydantic import (
 
 import grafy_workbench.table.plugin as _table_plugin
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
-from grafy_core.provider_http import ProviderRequest, post_json
+from grafy_core.providers.http import ProviderRequest, post_json
 from grafy_plugin_map_toponyms.text_regions import TiffTextRegions
 
 _ = _table_plugin.__name__

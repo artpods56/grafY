@@ -66,7 +66,7 @@ artifact type dependencies. Scalars unwrap to `str` and `int` as builtins receiv
 them. Structured types become Pydantic classes generated from their payload
 schema and named after their catalog title (`Markdown`, `Table`). `list[T]` is a
 `many` port. Adding a type to the runner is a new release. `text.markdown@1`
-moved into `grafy_core.artifact_contracts` so the Text family and the runner
+moved into `grafy_core.contracts.artifacts` so the Text family and the runner
 carry the same contract.
 
 **Deployment consequence.** Presets appear only where an operator has published

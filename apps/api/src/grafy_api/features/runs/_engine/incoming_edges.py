@@ -9,7 +9,7 @@ from grafy_core.artifacts import (
     ArtifactTypeSpec,
 )
 from grafy_core.artifacts.conversions import CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY
-from grafy_core.conversions import (
+from grafy_core.artifacts.conversion_types import (
     MAX_ARTIFACT_CONVERSION_HOPS,
     ArtifactConversionKey,
     Conversion,

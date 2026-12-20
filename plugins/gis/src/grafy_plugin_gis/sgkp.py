@@ -22,7 +22,10 @@ from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.run_failures import provider_unreachable_failure
-from grafy_core.egress import EgressRejectedError, PinnedPublicAddressTransport
+from grafy_core.providers.egress import (
+    EgressRejectedError,
+    PinnedPublicAddressTransport,
+)
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import (
     NodeCachePolicy,

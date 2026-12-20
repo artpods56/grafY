@@ -14,7 +14,7 @@ from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactObject,
 )
-from grafy_core.documents import (
+from grafy_core.artifacts.documents import (
     FILE_ARTIFACTS,
     CsvFile,
     GeoJsonFile,

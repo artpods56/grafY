@@ -3,7 +3,7 @@ from typing import Self
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
-from grafy_core.conversions import MAX_ARTIFACT_CONVERSION_HOPS
+from grafy_core.artifacts.conversion_types import MAX_ARTIFACT_CONVERSION_HOPS
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphConversion, GraphIdentifier
 from grafy_core.domain.run_failures import FailureCode

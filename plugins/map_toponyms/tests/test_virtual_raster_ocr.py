@@ -16,10 +16,10 @@ from grafy_core.contracts.ocr import (
     TextRegion,
     TiffPage,
 )
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
-from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
+from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,

@@ -14,7 +14,7 @@ from grafy_core.domain.run_failures import (
     provider_status_failure,
     provider_unreachable_failure,
 )
-from grafy_core.egress import (
+from grafy_core.providers.egress import (
     EgressPolicy,
     EgressRejectedError,
     PinnedPublicAddressTransport,

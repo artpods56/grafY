@@ -6,7 +6,7 @@ moves between sections. This parent is a plain ``BaseModel``: it reads no enviro
 itself, which is what keeps it out of the way of everything that needs one section.
 
 This module is the only reader of the whole configuration object. The one runtime
-policy it composes is the egress authority: ``grafy_core.egress`` decides, from
+policy it composes is the egress authority: ``grafy_core.providers.egress`` decides, from
 ``EgressConfig.egress_trusted_destinations``, whether the API may dial a destination a
 node named. Configuration stays a leaf and never imports the application. See
 ``docs/adr/0011-shared-configuration-is-a-leaf-package.md``.

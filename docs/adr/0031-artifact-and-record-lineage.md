@@ -5,7 +5,7 @@
   (results belong to nodes), [ADR 0028](0028-corrections-are-a-step.md)
   (corrections are a step), [ADR 0030](0030-unified-tiling-stage-and-pane-shell.md)
   (unified tiling Stage and PaneShell), `CONTEXT.md` (Artifact, Selection link,
-  Record lineage, Stage), `libs/core/src/grafy_core/lineage.py`,
+  Record lineage, Stage), `libs/core/src/grafy_core/artifacts/lineage.py`,
   `apps/api/src/grafy_api/artifacts/lineage.py`
 
 ## Context

@@ -1,6 +1,6 @@
 """Egress fixtures: a destination an operator trusts, and one they do not.
 
-`grafy_core.egress` decides from the address a name resolves to, so a test that
+`grafy_core.providers.egress` decides from the address a name resolves to, so a test that
 dials a real listener uses one on loopback together with the grant that names it.
 Every grant here is built for one test and handed to the caller under test; nothing
 widens a default, and `no_grants()` is what a deployment with an unset
@@ -19,7 +19,7 @@ from typing import AsyncIterator
 import httpx2
 import pytest
 
-from grafy_core.egress import (
+from grafy_core.providers.egress import (
     TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE,
     EgressPolicy,
     EgressRejectedError,

@@ -10,7 +10,7 @@ from grafy_core.artifacts import (
     ArtifactRefSequence,
     ArtifactTypeKey,
 )
-from grafy_core.conversions import ArtifactConversionKey
+from grafy_core.artifacts.conversion_types import ArtifactConversionKey
 from grafy_core.nodes import (
     InputContract,
     InputPortSpec,

@@ -37,7 +37,7 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.lineage import (
+from grafy_core.artifacts.lineage import (
     ExplicitLineageMapping,
     IdentityLineageMapping,
     LineageSource,

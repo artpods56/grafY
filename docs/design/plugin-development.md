@@ -80,7 +80,7 @@ environment variables containing provider credentials.
 A config field can offer suggestions without the platform learning what they are
 of. The field declares `field_ui(dynamic_options=True)`, the node registers
 `field_options={"model": provider}` where the provider is a
-`grafy_core.field_options.NodeFieldOptionsProvider`, and the Workbench asks
+`grafy_core.nodes.field_options.NodeFieldOptionsProvider`, and the Workbench asks
 `GET …/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options` when
 someone reaches for the picker. Provider models, Label Studio projects, feature
 server layers and bucket names all fit that one shape.
@@ -139,7 +139,7 @@ file-format contracts. Interpretation stays a visible decode or import node.
 
 ## In-process safety constraints
 
-Every URL named in graph configuration must dial through `grafy_core.egress`.
+Every URL named in graph configuration must dial through `grafy_core.providers.egress`.
 The guard resolves and validates the destination, and the connection must use
 that validated address. Only deployment configuration can grant access to a
 private destination. Graph authors and Workspaces cannot widen that grant.

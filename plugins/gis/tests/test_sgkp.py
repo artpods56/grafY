@@ -9,7 +9,7 @@ import httpx
 import pytest
 from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.egress import EgressRejectedError
+from grafy_core.providers.egress import EgressRejectedError
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy, PluginRegistry
 from grafy_core.contracts.table import TABLE_DATA, Table, TableColumn, TableValueType

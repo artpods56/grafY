@@ -5,7 +5,7 @@ from io import BytesIO
 from PIL import Image
 
 from grafy_core.contracts.artifacts import ImagePage, ImageRegion, ImageRegionSet
-from grafy_core.documents import RasterImage
+from grafy_core.artifacts.documents import RasterImage
 from grafy_plugin_image.nodes import (
     CropRegionsConfig,
     CropRegionsInput,

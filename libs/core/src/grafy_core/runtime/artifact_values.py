@@ -23,7 +23,7 @@ from grafy_core.artifacts import (
     JsonObject,
 )
 from grafy_core.domain.errors import NotFoundError
-from grafy_core.lineage import (
+from grafy_core.artifacts.lineage import (
     RECORD_LINEAGE_METADATA_KEY,
     RecordLineageDescriptor,
     build_record_lineage_document,

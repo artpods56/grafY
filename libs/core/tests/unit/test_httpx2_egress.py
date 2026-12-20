@@ -3,7 +3,7 @@
 import httpx2
 import pytest
 
-from grafy_core import egress
+from grafy_core.providers import egress
 
 
 @pytest.mark.parametrize(

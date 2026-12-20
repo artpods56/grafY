@@ -9,8 +9,8 @@ from xml.etree.ElementTree import fromstring
 import httpx
 import pytest
 from grafy_core.contracts.ocr import TextRegion, TiffPage
-from grafy_core.documents import TiffFile
-from grafy_core.egress import (
+from grafy_core.artifacts.documents import TiffFile
+from grafy_core.providers.egress import (
     EgressPolicy,
     EgressRejectedError,
     PinnedPublicAddressTransport,

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from typing import Annotated, Self, cast, final, override
 from uuid import uuid4
 
-import grafy_core.documents as _documents
+import grafy_core.artifacts.documents as _documents
 import grafy_workbench.table.plugin as _table_plugin
 from grafy_core.artifacts import (
     ArtifactRef,
@@ -14,10 +14,10 @@ from grafy_core.artifacts import (
     NodeOutput,
 )
 from grafy_core.nodes.config_ui import field_ui
-from grafy_core.documents import GeoJsonFile, JsonFile, TiffFile
+from grafy_core.artifacts.documents import GeoJsonFile, JsonFile, TiffFile
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.egress import validated_public_destination
-from grafy_core.lineage import PortIdentityLineage
+from grafy_core.providers.egress import validated_public_destination
+from grafy_core.artifacts.lineage import PortIdentityLineage
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,

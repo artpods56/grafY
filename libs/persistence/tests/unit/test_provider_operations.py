@@ -13,7 +13,7 @@ from uuid import UUID
 
 import pytest
 from grafy_core.domain.identity import Workspace, WorkspaceKind
-from grafy_core.provider_cache import (
+from grafy_core.providers.cache import (
     CacheSpec,
     ProviderCache,
     ProviderOperationPayloadTooLargeError,

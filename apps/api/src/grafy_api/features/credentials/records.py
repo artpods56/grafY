@@ -8,7 +8,7 @@ from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from grafy_core.credential_verification import verification_endpoint
+from grafy_core.providers.verification import verification_endpoint
 from grafy_core.domain.credentials import EncryptedCredential
 from grafy_core.domain.node_secrets import JsonValue, canonical_node_secret_dependencies
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError

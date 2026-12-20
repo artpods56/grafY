@@ -13,8 +13,8 @@ from grafy_core.contracts.artifacts import (
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
-from grafy_core.credential_verification import verify_http_credential
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.providers.verification import verify_http_credential
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability

@@ -4,7 +4,7 @@ import pytest
 from pydantic import Field, StrictInt
 
 from grafy_core.artifacts import NoConfig, NodeInput, NodeOutput
-from grafy_core.documents import BlobFile, PngFile, file_artifact
+from grafy_core.artifacts.documents import BlobFile, PngFile, file_artifact
 from grafy_core.contracts.files import BLOB_FILE
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import (

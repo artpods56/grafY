@@ -5,12 +5,12 @@ from uuid import UUID
 
 import httpx2 as httpx
 from grafy_core.contracts.ocr import DocumentOcrResult
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.domain.run_failures import (
     provider_status_failure,
     provider_unreachable_failure,
 )
-from grafy_core.egress import EgressPolicy, EgressRejectedError
+from grafy_core.providers.egress import EgressPolicy, EgressRejectedError
 from grafy_core.nodes import active_node_context, emit_node_progress
 from mistralai.client import UNSET, Mistral
 from mistralai.client import errors as mistral_errors
@@ -19,7 +19,7 @@ from mistralai.client.models.imageurlchunk import ImageURLChunkTypedDict
 from mistralai.client.models.ocrresponse import OCRResponse
 from pydantic import SecretStr
 
-from grafy_core.egress import EgressPinnedHttpx2Transport
+from grafy_core.providers.egress import EgressPinnedHttpx2Transport
 from grafy_plugin_mistral.ocr import (
     MistralOcrConfig,
     MistralOcrProvider,

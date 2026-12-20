@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from grafy_core.artifacts import NoConfig
 from grafy_core.contracts.ocr import PixelPoint, TextReading, TextRegion
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.contracts.table import TableValueType

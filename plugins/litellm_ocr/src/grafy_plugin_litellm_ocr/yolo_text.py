@@ -25,7 +25,7 @@ from grafy_core.nodes import (
 from grafy_core.plugins import (
     NodeHttpEgressContract,
 )
-from grafy_core.provider_http import ProviderRequest, post_json
+from grafy_core.providers.http import ProviderRequest, post_json
 from PIL import Image
 from pydantic import (
     BaseModel,

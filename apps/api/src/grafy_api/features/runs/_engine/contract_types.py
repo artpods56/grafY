@@ -11,7 +11,7 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     JsonObject,
 )
-from grafy_core.conversions import Conversion
+from grafy_core.artifacts.conversion_types import Conversion
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphConversion
 from grafy_core.kernel.instances import ExpandedInstance

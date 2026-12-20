@@ -32,7 +32,7 @@ that makes the split permanent; without it the next convenience property re-coup
 layers.
 
 Runtime policy objects invert instead: application composition passes the trusted
-destinations from `EgressConfig` to `grafy_core.egress.EgressPolicy`.
+destinations from `EgressConfig` to `grafy_core.providers.egress.EgressPolicy`.
 
 **The leaf is why `grafy-shared` has no `grafy-core` dependency.** With a core
 dependency, `grafy_core` and `libs/storage` could never import their own configuration
@@ -80,6 +80,6 @@ now take a narrow carrier (`AuthService.trusted_browser_origins`, `GraphRoomHub.
 
 ## Consequences
 
-Trusted-destination syntax belongs to `grafy_core.egress`, while `EgressConfig` remains a
+Trusted-destination syntax belongs to `grafy_core.providers.egress`, while `EgressConfig` remains a
 leaf. Application composition builds the egress policy at startup, so invalid entries
 fail before the API serves requests.

@@ -14,7 +14,7 @@ from pydantic import (
 )
 
 from grafy_core.artifacts import ArtifactRef
-from grafy_core.egress import validated_public_destination
+from grafy_core.providers.egress import validated_public_destination
 from grafy_core.spatial.bounds import Bounds, validated_bounds
 from grafy_core.spatial.styles import GeoLayerStyle
 

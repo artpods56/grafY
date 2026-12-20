@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from grafy_core.provider_cache import (
+from grafy_core.providers.cache import (
     CacheStore,
     CacheStoreMaintenance,
     ProviderOperationPayloadTooLargeError,
@@ -41,7 +41,7 @@ DEFAULT_MAX_PAYLOAD_BYTES = 2_000_000
 class SqlProviderOperationStore(CacheStore, CacheStoreMaintenance):
     """Workspace-partitioned provider answers in the relational database.
 
-    Failures are raised for :class:`~grafy_core.provider_cache.ProviderCache` to
+    Failures are raised for :class:`~grafy_core.providers.cache.ProviderCache` to
     absorb at the store boundary. This class does not decide whether a failure is
     recoverable and never turns one into an empty answer: a store that swallows its
     own errors would hide them from the one place that logs them.

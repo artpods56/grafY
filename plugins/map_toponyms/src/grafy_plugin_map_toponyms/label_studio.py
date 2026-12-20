@@ -25,17 +25,20 @@ from grafy_core.contracts.ocr import (
     TiffPage,
     TiffPageOpener,
 )
-from grafy_core.credential_verification import (
+from grafy_core.providers.verification import (
     UNREACHABLE,
     unsupported_credential_verifier,
     verification_endpoint,
     verify_http_credential,
 )
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.egress import EgressRejectedError, PinnedPublicAddressTransport
+from grafy_core.providers.egress import (
+    EgressRejectedError,
+    PinnedPublicAddressTransport,
+)
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext

@@ -6,12 +6,12 @@ from uuid import UUID
 import httpx
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcrResult
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.domain.run_failures import (
     provider_status_failure,
     provider_unreachable_failure,
 )
-from grafy_core.egress import (
+from grafy_core.providers.egress import (
     EgressPolicy,
     EgressRejectedError,
     PinnedPublicAddressTransport,

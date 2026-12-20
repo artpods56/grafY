@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 from grafy_core.domain.credentials import EncryptedCredential
 from grafy_core.domain.node_secrets import JsonValue
-from grafy_core.egress import EgressRejectedError
+from grafy_core.providers.egress import EgressRejectedError
 from grafy_core.nodes.field_options import (
     FieldOptionsContext,
     FieldOptionsResult,

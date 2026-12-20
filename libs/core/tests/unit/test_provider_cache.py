@@ -16,7 +16,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_core.provider_cache import (
+from grafy_core.providers.cache import (
     MAX_CANONICAL_IDENTITY_CHARS,
     CacheSpec,
     InMemoryCacheStore,
@@ -521,7 +521,7 @@ async def test_hits_and_misses_are_visible_in_the_log(
         calls += 1
         return "text"
 
-    with caplog.at_level(logging.DEBUG, logger="grafy_core.provider_cache"):
+    with caplog.at_level(logging.DEBUG, logger="grafy_core.providers.cache"):
         await cache.get_or_compute(WORKSPACE, TEXT_SPEC, {"page": 7}, read)
         await cache.get_or_compute(WORKSPACE, TEXT_SPEC, {"page": 7}, read)
 
@@ -557,7 +557,7 @@ async def test_a_caller_that_waited_on_another_is_logged_as_coalesced(
         cache.get_or_compute(WORKSPACE, TEXT_SPEC, {"page": 1}, slow_read)
     )
     await entered.wait()
-    with caplog.at_level(logging.DEBUG, logger="grafy_core.provider_cache"):
+    with caplog.at_level(logging.DEBUG, logger="grafy_core.providers.cache"):
         waiter = asyncio.create_task(
             cache.get_or_compute(WORKSPACE, TEXT_SPEC, {"page": 1}, slow_read)
         )

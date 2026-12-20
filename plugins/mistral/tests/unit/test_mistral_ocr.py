@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import httpx2 as httpx
 import pytest
 from grafy_core.contracts.ocr import DocumentOcrResult
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import NodeExecutionContext, bind_active_node, bind_node_secrets

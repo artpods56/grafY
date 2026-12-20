@@ -30,8 +30,8 @@ from grafy_core.artifacts.conversions import (
     TIFF_FILE_TO_RASTER,
     WEBP_FILE_TO_RASTER,
 )
-from grafy_core.conversions import ArtifactConversionKey, Conversion
-from grafy_core.documents import (
+from grafy_core.artifacts.conversion_types import ArtifactConversionKey, Conversion
+from grafy_core.artifacts.documents import (
     BmpFile,
     GeoJsonFile,
     JpegFile,

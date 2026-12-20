@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from grafy_core.lineage import PortExplicitLineage
+from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_workbench.table.decisions import (
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,

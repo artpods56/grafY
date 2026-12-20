@@ -9,7 +9,7 @@ from grafy_core.contracts.artifacts import (
     RASTER_IMAGE,
     ImageRegionSet,
 )
-from grafy_core.documents import RasterImage, raster_image_artifact
+from grafy_core.artifacts.documents import RasterImage, raster_image_artifact
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from grafy_plugin_litellm_ocr.auth import API_KEY, LITELLM_ORIGIN
 from grafy_plugin_litellm_ocr.declaration import LITELLM_OCR
-from grafy_core.provider_http import ProviderRequest, post_json
+from grafy_core.providers.http import ProviderRequest, post_json
 
 PADDLE_URL = f"{LITELLM_ORIGIN}/v1/ocr/cyrillic/recognize"
 PADDLE_MODEL = (

@@ -21,7 +21,7 @@ from grafy_core.nodes.config_ui import (
     when_field_eq,
     when_field_truthy,
 )
-from grafy_core.documents import RasterImage, TiffFile
+from grafy_core.artifacts.documents import RasterImage, TiffFile
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import ExclusiveGroup, Ref, RequiresInput
 from grafy_core.nodes import Node, NodeExecutionContext

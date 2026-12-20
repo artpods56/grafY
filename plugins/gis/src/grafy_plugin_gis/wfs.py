@@ -4,7 +4,7 @@ from hashlib import sha256
 import httpx
 import truststore
 from grafy_core.artifacts import JsonObject
-from grafy_core.egress import (
+from grafy_core.providers.egress import (
     EgressPolicy,
     EgressRejectedError,
     dial_port,

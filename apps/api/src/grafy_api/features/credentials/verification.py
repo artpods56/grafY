@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from uuid import UUID
 
 import httpx
-from grafy_core.credential_verification import (
+from grafy_core.providers.verification import (
     EGRESS_BLOCKED,
     UNREACHABLE,
 )
@@ -14,7 +14,7 @@ from grafy_core.domain.credentials import (
     CredentialVerificationStatus as Status,
 )
 from grafy_core.domain.node_secrets import JsonValue
-from grafy_core.egress import (
+from grafy_core.providers.egress import (
     EgressPolicy,
     EgressRejectedError,
     PinnedPublicAddressTransport,

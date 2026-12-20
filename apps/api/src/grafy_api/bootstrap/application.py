@@ -18,11 +18,14 @@ from typing import Protocol
 
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import parse_oidc_domain_workspace_grants
-from grafy_core.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE, EgressPolicy
+from grafy_core.providers.egress import (
+    TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE,
+    EgressPolicy,
+)
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.feedback import FeedbackIssueTrackerPort
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
-from grafy_core.provider_cache import ProviderCache
+from grafy_core.providers.cache import ProviderCache
 from grafy_persistence.adapters.repositories.provider_operations import (
     SqlProviderOperationStore,
 )

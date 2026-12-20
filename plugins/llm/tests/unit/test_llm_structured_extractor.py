@@ -14,7 +14,7 @@ from PIL import Image
 from pydantic import SecretStr
 
 from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.nodes import ServiceContractKey
 from grafy_core.contracts.schema import validate_json_schema_value
 from grafy_plugin_llm.openai_client import list_openai_compatible_models

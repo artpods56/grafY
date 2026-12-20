@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import Field
 
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
-from grafy_core.lineage import PortExplicitLineage
+from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.nodes import Node, NodeExecutionContext, Plugs
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 

@@ -6,7 +6,7 @@ import pytest
 from pydantic import SecretStr
 
 from grafy_core.nodes import bind_active_node
-from grafy_core.provider_http import ProviderRequest
+from grafy_core.providers.http import ProviderRequest
 from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL, CraftDetector
 from grafy_plugin_litellm_ocr.paddle_recognizer import (
     PADDLE_MODEL,

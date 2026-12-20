@@ -99,7 +99,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | A test helper used across packages | `libs/testkit/src/grafy_testkit/`, with API fixtures under `api/` |
 
 Core paths below are relative to `libs/core/src/grafy_core/`. Each application
-package composes its service in `__init__.py`.
+package exposes its service in `__init__.py`.
 
 | I want to change | Open first |
 | --- | --- |
@@ -107,8 +107,12 @@ package composes its service in `__init__.py`.
 | Workspace rights, invitations, PAT or provisioning | `application/identity/{authorization,memberships,invitations,tokens,provisioning,administration}.py` |
 | Project browser, folders, archive or favorites | `application/projects/{queries,folders,archive,user_state}.py` |
 | Artifact collections, file access or conversions | `artifacts/{collections,files,conversions}.py` |
+| Artifact files, stored models and lineage | `artifacts/{documents,stored_models,lineage,conversion_types}.py` |
+| Node definitions, execution context or ports | `nodes/{__init__,context,ports,progress,derivation,callable,declared_values,config_ports}.py` |
+| Shared payloads and service contracts | `contracts/{artifacts,files,metrics,schema,services,table,eval,extract,ocr}.py` |
+| Raster encoding, masks and transforms | `raster/{codec,masks,transforms}.py` |
 | Map metadata, styles or storage | `spatial/{maps,metadata,styles,storage}.py`, with shared declarations in `spatial/contracts.py` |
-| Node configuration or provider connection pools | `config_ui.py`, `nodes/{config_predicates,config_extensions}.py`, `providers/clients.py` |
+| Node configuration or provider connection pools | `nodes/{config_ui,config_predicates,config_extensions,field_options}.py`, `providers/{clients,cache,http,egress,verification}.py` |
 | SQL locks, filing, run results or history | `libs/persistence/src/grafy_persistence/adapters/repositories/{collaboration,workspace_memberships,project_filing,project_browser,results,result_pointers}.py` |
 
 Before moving an operator or changing its imports, compare registry digests.

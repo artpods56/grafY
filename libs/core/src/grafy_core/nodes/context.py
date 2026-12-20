@@ -8,7 +8,7 @@ from pydantic import BaseModel, SecretStr
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
-from grafy_core.lineage import (
+from grafy_core.artifacts.lineage import (
     LineageItemKind,
     PortLineageMapping,
     PortLineageRegistration,

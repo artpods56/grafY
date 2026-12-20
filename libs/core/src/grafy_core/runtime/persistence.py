@@ -10,7 +10,7 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     JsonObject,
 )
-from grafy_core.lineage import PortLineageRegistration
+from grafy_core.artifacts.lineage import PortLineageRegistration
 from grafy_core.nodes import (
     NodeExecutionContext,
     OutputContract,
@@ -81,7 +81,11 @@ class OutputPersister:
         metadata: JsonObject | None = None,
     ) -> PersistedNodeOutput | BaseModel:
         return await self.persist_validated(
-            contract, context, contract.model.model_validate(output), provenance, metadata
+            contract,
+            context,
+            contract.model.model_validate(output),
+            provenance,
+            metadata,
         )
 
     async def persist_validated(

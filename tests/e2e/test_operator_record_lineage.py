@@ -22,8 +22,8 @@ from grafy_core.artifacts import (
     NoConfig,
 )
 from grafy_core.contracts.ocr import TextReading
-from grafy_core.documents import TiffFile
-from grafy_core.lineage import (
+from grafy_core.artifacts.documents import TiffFile
+from grafy_core.artifacts.lineage import (
     ExplicitLineageMapping,
     IdentityLineageMapping,
     ItemLocator,

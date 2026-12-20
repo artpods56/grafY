@@ -33,7 +33,7 @@ from grafy_core.artifacts import (
     JsonObject,
 )
 from grafy_core.nodes.declared_values import note_declaration
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import Ref

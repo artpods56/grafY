@@ -30,7 +30,7 @@ from grafy_core.artifacts import (
 )
 from grafy_core.nodes.config_ui import field_ui
 from grafy_core.contracts.ocr import PixelAffine, TiffPageOpener
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext

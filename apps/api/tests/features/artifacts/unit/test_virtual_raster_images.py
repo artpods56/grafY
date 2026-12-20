@@ -36,7 +36,7 @@ from grafy_api.ports.tiler import (
 )
 from grafy_core.artifacts import ArtifactObject, JsonObject
 from grafy_core.nodes.declared_values import note_declaration
-from grafy_core.documents import TiffFile
+from grafy_core.artifacts.documents import TiffFile
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,

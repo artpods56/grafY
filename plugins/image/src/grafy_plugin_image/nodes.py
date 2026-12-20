@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 from grafy_core.contracts.artifacts import IMAGE_REGIONS, ImageRegionSet
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui
-from grafy_core.documents import RasterImage
+from grafy_core.artifacts.documents import RasterImage
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.runtime.artifact_values import inline_model_artifact
 from pydantic import Field, StrictStr, field_validator

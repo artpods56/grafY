@@ -3,12 +3,12 @@
 Some work Grafy does is paid for twice: the same crop of the same scan sent to
 the same provider because a user moved a selection by four pixels, or the calls a
 cancelled run had already completed being paid for again on the next run.
-`grafy_core.provider_cache` keeps a Workspace's answers to provider requests and
+`grafy_core.providers.cache` keeps a Workspace's answers to provider requests and
 hands them back when the request is genuinely the same one.
 
 This document records what may be cached, what a key has to contain, and what the
 cache promises across processes. The mechanism is in
-`libs/core/src/grafy_core/provider_cache.py`; its only storage is the
+`libs/core/src/grafy_core/providers/cache.py`; its only storage is the
 `provider_operations` table.
 
 ## What this is not
@@ -279,7 +279,7 @@ task, so a progress reporter can attribute it to the running item. Nothing in th
 reads it today and nothing will change until someone decides what a cache hit is
 worth showing.
 
-At `DEBUG`, `grafy_core.provider_cache` says which way each call went:
+At `DEBUG`, `grafy_core.providers.cache` says which way each call went:
 
 ```
 provider_cache_miss workspace=<uuid> operation=tiff.window_boxes key=<sha256>

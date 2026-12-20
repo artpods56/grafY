@@ -1,6 +1,6 @@
 """Spreadsheet imports report the read."""
 
-from grafy_core.documents import CsvFile
+from grafy_core.artifacts.documents import CsvFile
 from grafy_plugin_table.nodes import (
     ImportTableNode,
     TableImportConfig,

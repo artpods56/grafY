@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
 from grafy_core.domain.graph_documents import GraphAgent
-from grafy_core.egress import EgressPolicy
+from grafy_core.providers.egress import EgressPolicy
 from pydantic import SecretStr
 from pydantic_ai.models import Model
 

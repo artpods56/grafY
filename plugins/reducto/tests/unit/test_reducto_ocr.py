@@ -12,11 +12,11 @@ import httpx
 import pytest
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
-from grafy_core import egress
+from grafy_core.providers import egress
 from grafy_core.contracts.ocr import DocumentOcrResult
-from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.egress import EgressPolicy, PinnedPublicAddressTransport
+from grafy_core.providers.egress import EgressPolicy, PinnedPublicAddressTransport
 from grafy_core.nodes import (
     NodeExecutionContext,
     UserFacingNodeError,

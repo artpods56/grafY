@@ -6,8 +6,8 @@ import httpx
 import pytest
 from pydantic import AnyHttpUrl, TypeAdapter
 
-from grafy_core import egress as egress_module
-from grafy_core.egress import (
+from grafy_core.providers import egress as egress_module
+from grafy_core.providers.egress import (
     TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE,
     EgressPolicy,
     EgressRejectedError,
@@ -292,7 +292,7 @@ async def test_rejection_logs_host_port_and_reason_for_operators(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     patch_answers(monkeypatch, ["10.255.0.2"])
-    with caplog.at_level(logging.WARNING, logger="grafy_core.egress"):
+    with caplog.at_level(logging.WARNING, logger="grafy_core.providers.egress"):
         with pytest.raises(EgressRejectedError, match="10.255.0.2"):
             await resolved_dial_addresses("internal.example.org", 443)
 
@@ -314,7 +314,7 @@ async def test_dns_failure_logs_rejection_reason(
         raise socket.gaierror(-3, "Temporary failure in name resolution")
 
     monkeypatch.setattr(egress_module, "_lookup", failing_lookup)
-    with caplog.at_level(logging.WARNING, logger="grafy_core.egress"):
+    with caplog.at_level(logging.WARNING, logger="grafy_core.providers.egress"):
         with pytest.raises(EgressRejectedError, match="did not resolve"):
             await resolved_dial_addresses("unresolved.example.org", 443)
 

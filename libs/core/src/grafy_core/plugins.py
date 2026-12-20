@@ -58,7 +58,7 @@ from grafy_core.ports.node_secrets import (
 )
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.ports.uploads import UploadRepositoryPort
-from grafy_core.provider_cache import ProviderCache
+from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import RasterTransform
 from grafy_core.runtime.artifact_values import Artifact, ArtifactValues

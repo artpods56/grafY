@@ -26,7 +26,7 @@ from pydantic import (
 )
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
-from grafy_core.conversions import MAX_ARTIFACT_CONVERSION_HOPS
+from grafy_core.artifacts.conversion_types import MAX_ARTIFACT_CONVERSION_HOPS
 
 GraphIdentifier = Annotated[
     str,
@@ -1050,7 +1050,7 @@ class CustomAgentModel(GraphValue):
     @field_validator("endpoint")
     @classmethod
     def validate_endpoint(cls, value: str) -> str:
-        from grafy_core.egress import validated_public_destination
+        from grafy_core.providers.egress import validated_public_destination
 
         return str(
             validated_public_destination(AnyHttpUrl(value), service_name="Agent")

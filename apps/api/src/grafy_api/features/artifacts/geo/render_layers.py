@@ -5,7 +5,7 @@ from typing import cast
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.egress import validated_public_destination
+from grafy_core.providers.egress import validated_public_destination
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.spatial.contracts import GeoBounds
 from grafy_shared.config.tiler import TilerConfig

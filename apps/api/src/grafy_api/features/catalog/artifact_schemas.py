@@ -8,7 +8,7 @@ from grafy_core.artifacts import (
     ConfirmationRule,
     MaterializedJsonType,
 )
-from grafy_core.conversions import ArtifactConversionKey, Conversion
+from grafy_core.artifacts.conversion_types import ArtifactConversionKey, Conversion
 from pydantic import Field
 
 from grafy_api.features.artifacts.contracts import (

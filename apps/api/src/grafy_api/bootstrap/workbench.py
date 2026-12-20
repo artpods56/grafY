@@ -4,8 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from grafy_core.documents import FILE_ARTIFACTS
-from grafy_core.egress import EgressPolicy, default_egress_policy
+from grafy_core.artifacts.documents import FILE_ARTIFACTS
+from grafy_core.providers.egress import EgressPolicy, default_egress_policy
 from grafy_core.contracts.files import BUILTIN_FILE_FORMATS, build_extension_table
 from grafy_core.nodes.context import NodePreviewReporter, NodeProgressReporter
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
@@ -15,7 +15,7 @@ from grafy_core.ports.node_secrets import (
     UnavailableNodeSecretResolver,
 )
 from grafy_core.ports.storage import FileStoragePort, PresigningStorage
-from grafy_core.provider_cache import ProviderCache
+from grafy_core.providers.cache import ProviderCache
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.materialization import InputMaterializer

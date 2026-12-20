@@ -6,7 +6,7 @@ LLM family dials.
 
 The endpoint may name a destination a node could never reach — a model server on the
 local network is exactly why ``EgressConfig.egress_trusted_destinations`` exists — so
-nothing here rejects a private address. The decision stays with `grafy_core.egress` at
+nothing here rejects a private address. The decision stays with `grafy_core.providers.egress` at
 dial time, which is where an operator grant is consulted and a name's answers are checked
 one by one. What this section does settle, at startup, is that the value is a nameable
 query-free service endpoint: a malformed default should fail the process that was

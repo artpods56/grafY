@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import StringIO
 
 
-from grafy_core.stored_models import load_stored_model
+from grafy_core.artifacts.stored_models import load_stored_model
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.runtime.resolvers import ArtifactContractError, ResolutionError

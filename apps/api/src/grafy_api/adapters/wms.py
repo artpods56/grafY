@@ -3,7 +3,7 @@ import ssl
 import httpx
 import truststore
 
-from grafy_core.egress import (
+from grafy_core.providers.egress import (
     EgressPolicy,
     default_egress_policy,
     dial_port,

@@ -26,7 +26,7 @@ from grafy_core.artifacts import (
     NodeOutput,
 )
 from grafy_core.nodes.declared_values import note_declaration
-from grafy_core.lineage import (
+from grafy_core.artifacts.lineage import (
     RECORD_LINEAGE_FORMAT,
     RECORD_LINEAGE_METADATA_KEY,
     ExplicitLineageMapping,

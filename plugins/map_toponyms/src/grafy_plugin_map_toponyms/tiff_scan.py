@@ -14,7 +14,7 @@ from grafy_core.contracts.ocr import (
     TiffPage,
 )
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
-from grafy_core.provider_cache import CacheSpec, ProviderCache
+from grafy_core.providers.cache import CacheSpec, ProviderCache
 from PIL import Image
 from pydantic import JsonValue, TypeAdapter
 from shapely import (

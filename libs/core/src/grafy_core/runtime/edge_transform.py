@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
-from grafy_core.conversions import Conversion
+from grafy_core.artifacts.conversion_types import Conversion
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.runtime.resolvers import ArtifactContractError

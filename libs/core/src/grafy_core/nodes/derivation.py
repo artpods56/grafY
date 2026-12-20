@@ -607,7 +607,7 @@ def _ref_parameter(member: object) -> tuple[type[object], object] | None:
 def _is_file_base(member: object) -> bool:
     return (
         isinstance(member, type)
-        and member.__module__ == "grafy_core.documents"
+        and member.__module__ == "grafy_core.artifacts.documents"
         and member.__name__ == "File"
     )
 

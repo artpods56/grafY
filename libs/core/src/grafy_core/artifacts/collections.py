@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from grafy_core.stored_models import load_stored_model
+from grafy_core.artifacts.stored_models import load_stored_model
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, JsonObject
 from grafy_core.ports.storage import (
     FileMetadata,

@@ -1,7 +1,7 @@
 from typing import Literal, Self
 from uuid import UUID
 
-from grafy_core.lineage import (
+from grafy_core.artifacts.lineage import (
     ItemLocator,
     RelatedArtifactEntry,
     ResolvedLineageItem,

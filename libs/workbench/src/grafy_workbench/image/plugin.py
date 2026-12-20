@@ -1,4 +1,4 @@
-from grafy_core.documents import RASTER_IMAGE_ARTIFACT
+from grafy_core.artifacts.documents import RASTER_IMAGE_ARTIFACT
 from grafy_core.raster.transforms import VIRTUAL_RASTER_ARTIFACT
 
 from grafy_workbench.image.declaration import IMAGES

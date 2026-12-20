@@ -139,7 +139,7 @@ Edge projection reads artifact rows through the core artifact unit-of-work port,
 preserves exact-reference checks, projection, conversion order and provenance.
 
 Answers already given to a provider are reused below the node, not in the result
-store: `grafy_core.provider_cache` keys one request by Workspace, operation identity
+store: `grafy_core.providers.cache` keys one request by Workspace, operation identity
 and request digest, and a binding wraps the callable it chose. Freshness, statuses
 and Run planning never read it. See
 [provider-operation cache](provider-operation-cache.md) for what a key must contain

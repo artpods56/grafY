@@ -29,15 +29,15 @@ from grafy_core.contracts.extract import (
     StructuredExtractor,
     StructuredExtractorFeature,
 )
-from grafy_core.documents import PdfFile, RasterImage
-from grafy_core.lineage import PortExplicitLineage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
+from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
     UserFacingNodeError,
     bind_active_node,
 )
-from grafy_core.provider_cache import CacheSpec, ProviderCache
+from grafy_core.providers.cache import CacheSpec, ProviderCache
 from grafy_core.contracts.schema import (
     JsonData,
     parse_json_schema,

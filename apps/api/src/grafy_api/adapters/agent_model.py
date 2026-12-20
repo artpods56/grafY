@@ -14,7 +14,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from grafy_api.ports.agent_model import AgentTurnModel, ResolvedAgentModel
-from grafy_core.egress import EgressPinnedHttpx2Transport
+from grafy_core.providers.egress import EgressPinnedHttpx2Transport
 
 
 def build_transport(

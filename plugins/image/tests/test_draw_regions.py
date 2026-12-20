@@ -10,7 +10,7 @@ from grafy_core.contracts.artifacts import (
     ImageRegion,
     ImageRegionSet,
 )
-from grafy_core.documents import RasterImage
+from grafy_core.artifacts.documents import RasterImage
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.ports.storage import (
     FileStoragePort,

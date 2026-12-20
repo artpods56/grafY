@@ -15,10 +15,10 @@ from grafy_core.contracts.extract import (
     StructuredExtractor,
     StructuredExtractorFeature,
 )
-from grafy_core.documents import PdfFile, RasterImage
-from grafy_core.lineage import PortExplicitLineage
+from grafy_core.artifacts.documents import PdfFile, RasterImage
+from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
-from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
+from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.contracts.services import ServiceCacheIdentity
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_workbench.extract.nodes import (

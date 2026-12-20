@@ -8,7 +8,7 @@ from grafy_api.bootstrap.application import workbench_egress_policy
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.shared.settings import Settings
 from grafy_core.domain.identity import parse_oidc_domain_workspace_grants
-from grafy_core.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE
+from grafy_core.providers.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE
 from grafy_shared.config import (
     AgentsConfig,
     AppConfig,
@@ -164,7 +164,7 @@ def test_a_malformed_trusted_egress_destination_names_the_variable_it_came_from(
 ) -> None:
     """The grant list is read while the app starts, and says where it came from.
 
-    The destination grammar belongs to `grafy_core.egress`; the operator still
+    The destination grammar belongs to `grafy_core.providers.egress`; the operator still
     needs to know which variable to fix, and a failure at startup is the only
     moment a malformed grant is cheap to report.
     """

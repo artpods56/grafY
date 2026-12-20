@@ -10,7 +10,7 @@ from grafy_core.domain.credentials import (
     CredentialVerificationStatus as Status,
 )
 from grafy_core.domain.node_secrets import JsonValue
-from grafy_core.egress import EgressRejectedError
+from grafy_core.providers.egress import EgressRejectedError
 from grafy_core.plugins import CredentialVerifier
 
 UNREACHABLE = CredentialVerificationResult(

@@ -26,7 +26,7 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     ArtifactTypeSpec,
 )
-from grafy_core.documents import FILE_ARTIFACTS, PngFile
+from grafy_core.artifacts.documents import FILE_ARTIFACTS, PngFile
 from grafy_core.contracts.files import PNG_FILE
 from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import NodeExecutionContext

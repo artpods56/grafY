@@ -30,7 +30,7 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.domain.runs import RunTarget
-from grafy_core.egress import EgressRejectedError
+from grafy_core.providers.egress import EgressRejectedError
 from grafy_core.nodes import NodeExecutionContext
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork

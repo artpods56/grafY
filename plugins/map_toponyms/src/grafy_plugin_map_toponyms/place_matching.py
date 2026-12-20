@@ -14,7 +14,7 @@ from pydantic import Field, StringConstraints
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.nodes.config_ui import field_ui, when_any, when_field_truthy
-from grafy_core.lineage import PortExplicitLineage
+from grafy_core.artifacts.lineage import PortExplicitLineage
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext, TableReviewHints
 from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType

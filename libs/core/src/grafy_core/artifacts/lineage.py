@@ -30,7 +30,7 @@ from pydantic import (
 
 from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.stored_models import load_stored_model
+from grafy_core.artifacts.stored_models import load_stored_model
 
 RECORD_LINEAGE_FORMAT: Final = "grafy.record-lineage.v1"
 RECORD_LINEAGE_METADATA_KEY: Final = "record_lineage"

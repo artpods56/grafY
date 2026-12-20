@@ -4,7 +4,7 @@ The service closes the caller's seed artifacts over the Workspace's stored
 artifact graph -- ``metadata["provenance"]`` edges, record-lineage sidecar
 sources, and the vector/raster sources unpacked from ``geo.map_document`` and
 ``geo.map_layer`` containers -- loads each record-lineage sidecar, and hands
-the assembled :class:`grafy_core.lineage.LineageArtifactNode` graph to the
+the assembled :class:`grafy_core.artifacts.lineage.LineageArtifactNode` graph to the
 pure core engine. Everything is read through ``uow.artifacts`` under the
 caller's ``workspace_id``, so artifacts of another Workspace never enter the
 graph.
@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.lineage import (
+from grafy_core.artifacts.lineage import (
     ItemLocator,
     LineageArtifactNode,
     RecordLineageDescriptor,

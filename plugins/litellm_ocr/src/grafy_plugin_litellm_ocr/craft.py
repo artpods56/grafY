@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from grafy_plugin_litellm_ocr.auth import API_KEY, LITELLM_ORIGIN
 from grafy_plugin_litellm_ocr.declaration import LITELLM_OCR
-from grafy_core.provider_http import ProviderRequest, post_json
+from grafy_core.providers.http import ProviderRequest, post_json
 
 CRAFT_URL = f"{LITELLM_ORIGIN}/v1/ocr/craft/detect"
 CRAFT_MODEL = "craft-mlt-25k@sha256:4a5efbfb48b4081100544e75e1e2b57f8de3d84f213004b14b85fd4b3748db17"
