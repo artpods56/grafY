@@ -7,6 +7,8 @@ ports. Ports and context import neither each other nor derivation.
 
 import ast
 import importlib
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -250,3 +252,12 @@ def test_facade_exports_are_the_same_objects_as_the_leaf_definitions() -> None:
         assert getattr(facade, name) is getattr(leaf, name), (
             f"facade {name} is not the {module_name} object"
         )
+
+
+def test_service_contracts_can_be_imported_before_the_node_facade() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", "import grafy_core.contracts.services"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr

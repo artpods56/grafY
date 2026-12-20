@@ -3,17 +3,16 @@ from typing import Literal, Self
 from grafy_core.artifacts import (
     ArtifactTypeKey,
 )
-from grafy_core.nodes.config_ports import ConfigInputPort
+from grafy_core.contracts.services import ServiceContract, ServiceContractKey
 from grafy_core.nodes import (
     ArtifactTypeVariable,
     InputPortSpec,
     OutputPortSpec,
     PortShape,
-    ServiceContractKey,
     TableReviewHints,
 )
+from grafy_core.nodes.config_ports import ConfigInputPort
 from grafy_core.plugins import NodeSecretInput
-from grafy_core.contracts.services import ServiceContract
 from pydantic import Field, model_validator
 
 from grafy_api.shared.http_models import (

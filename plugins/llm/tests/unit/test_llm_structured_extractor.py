@@ -8,15 +8,10 @@ from uuid import UUID
 
 import httpx
 import pytest
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
-from PIL import Image
-from pydantic import SecretStr
-
-from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
 from grafy_core.artifacts.documents import PdfFile, RasterImage
-from grafy_core.nodes import ServiceContractKey
+from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
 from grafy_core.contracts.schema import validate_json_schema_value
+from grafy_core.contracts.services import ServiceContractKey
 from grafy_plugin_llm.openai_client import list_openai_compatible_models
 from grafy_plugin_llm.plugin import LLM
 from grafy_plugin_llm.structured_extractor import (
@@ -35,6 +30,10 @@ from grafy_testkit.egress import (
     no_grants,
     trusted_loopback_destination,
 )
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
+from PIL import Image
+from pydantic import SecretStr
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000931")
 API_KEY = "secret-provider-key"

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from grafy_core.nodes import ServiceContractKey
+from grafy_core.contracts.services import ServiceContractKey
 
 type CatalogArea = Literal[
     "documents", "ai", "maps", "tables", "images", "quality", "graph"

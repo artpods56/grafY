@@ -10,6 +10,7 @@ from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.main import create_app
 from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
+from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
     ActorContext,
@@ -17,7 +18,6 @@ from grafy_core.domain.identity import (
     WorkspacePatPrincipal,
     WorkspaceRole,
 )
-from grafy_core.nodes import ServiceContractKey
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, CatalogConfig

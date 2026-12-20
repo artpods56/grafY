@@ -49,7 +49,6 @@ from grafy_core.nodes.ports import (
     RequiresServiceFeature as RequiresServiceFeature,
     ResolvedNodeContracts as ResolvedNodeContracts,
     ServiceContractFeatures as ServiceContractFeatures,
-    ServiceContractKey as ServiceContractKey,
     TableReviewHints as TableReviewHints,
 )
 from grafy_core.nodes.progress import (

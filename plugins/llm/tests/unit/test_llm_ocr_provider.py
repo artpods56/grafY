@@ -10,14 +10,14 @@ import pytest
 from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.node_secrets.resolution import NodeSecretDeploymentDefaults
+from grafy_core.artifacts.documents import PdfFile, RasterImage
 from grafy_core.contracts.artifacts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcrResult
-from grafy_core.artifacts.documents import PdfFile, RasterImage
+from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import (
     NodeExecutionContext,
-    ServiceContractKey,
     bind_active_node,
     bind_node_secret_config,
     bind_node_secrets,

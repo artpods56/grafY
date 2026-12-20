@@ -14,9 +14,23 @@ from typing import Any, cast
 from pydantic import JsonValue
 from pydantic_core import CoreSchema, core_schema
 
-from grafy_core.nodes.ports import ServiceContractKey
-
 _MARKER = "__service_contract__"
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceContractKey:
+    """The id and version of one service contract, without its title or protocol."""
+
+    id: str
+    version: int
+
+    def __post_init__(self) -> None:
+        if self.id.strip() == "" or self.id != self.id.strip() or " " in self.id:
+            raise ValueError("Service contract id must be non-empty without whitespace")
+        if len(self.id) > 255:
+            raise ValueError("Service contract id must be at most 255 characters")
+        if isinstance(self.version, bool) or self.version < 1:
+            raise ValueError("Service contract version must be a positive integer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +237,7 @@ __all__ = [
     "FrozenJson",
     "ServiceCacheIdentity",
     "ServiceContract",
+    "ServiceContractKey",
     "implements_service_contract",
     "marked_contract",
     "produced_contracts",

@@ -11,18 +11,18 @@ from grafy_api.bootstrap.families import build_application_registry
 from grafy_api.features.catalog.definitions import PACKS
 from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.features.node_secrets.resolution import NodeSecretDeploymentDefaults
-from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
+from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.nodes.ports import Ref
 from grafy_core.nodes import (
     NodeExecutionContext,
-    ServiceContractKey,
     bind_active_node,
     bind_node_secret_config,
     bind_node_secrets,
 )
+from grafy_core.nodes.ports import Ref
 from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )

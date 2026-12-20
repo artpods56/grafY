@@ -5,6 +5,12 @@ from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
 from pydantic import BaseModel, StrictInt, StrictStr
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
+from grafy_core.contracts.services import (
+    ServiceContractKey,
+    marked_contract,
+    produced_contracts,
+)
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.nodes.declared_values import declared_key
 from grafy_core.nodes.ports import (
     ArtifactTypeContract,
@@ -23,11 +29,8 @@ from grafy_core.nodes.ports import (
     RequiresInput,
     RequiresServiceFeature,
     ServiceContractFeatures,
-    ServiceContractKey,
     TableReviewHints,
 )
-from grafy_core.contracts.services import marked_contract, produced_contracts
-from grafy_core.contracts.table import TABLE_DATA
 
 
 def derive_input_contract[T: BaseModel](model: type[T]) -> InputContract[T]:

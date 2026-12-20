@@ -545,8 +545,7 @@ async def test_a_contract_violation_names_the_registered_provider(
     features: frozenset[str],
     message: str,
 ) -> None:
-    from grafy_core.nodes.ports import ServiceContractKey
-    from grafy_core.contracts.services import BoundServiceProvider
+    from grafy_core.contracts.services import BoundServiceProvider, ServiceContractKey
     from grafy_workbench.ocr.nodes import OcrNode
 
     _runner, _secrets, _uow, values, _store, _registry = harness

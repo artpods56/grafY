@@ -29,18 +29,18 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.nodes.callable import callable_node_class, own_callable_doc
-from grafy_core.nodes.config_ports import ConfigInputPort, config_input_ports
 from grafy_core.contracts.ocr import TiffPageOpener
-from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.contracts.services import (
+    ServiceContract,
+    ServiceContractKey,
+    marked_contract,
+)
 from grafy_core.domain.credentials import (
     PROVIDER_KIND_PATTERN,
     CredentialVerificationResult,
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.nodes.field_options import NodeFieldOptionsProvider
-from grafy_core.nodes.ports import ServiceContractKey
 from grafy_core.nodes import (
     ArtifactTypeContract,
     ArtifactTypeVariable,
@@ -51,6 +51,10 @@ from grafy_core.nodes import (
     derive_output_contract,
     validate_service_node,
 )
+from grafy_core.nodes.callable import callable_node_class, own_callable_doc
+from grafy_core.nodes.config_ports import ConfigInputPort, config_input_ports
+from grafy_core.nodes.declared_values import note_declaration
+from grafy_core.nodes.field_options import NodeFieldOptionsProvider
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
@@ -62,7 +66,6 @@ from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import RasterTransform
 from grafy_core.runtime.artifact_values import Artifact, ArtifactValues
-from grafy_core.contracts.services import ServiceContract, marked_contract
 
 _MAX_PROJECTION_SCHEMA_DEPTH: Final = 32
 _MAX_FIELD_PROJECTIONS: Final = 1024

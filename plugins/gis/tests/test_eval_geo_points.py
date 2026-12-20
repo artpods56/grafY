@@ -9,10 +9,10 @@ from grafy_core.contracts.metrics import (
     PrCountsAggregable,
     RatioAggregable,
 )
-from grafy_core.nodes.ports import ServiceContractKey
+from grafy_core.contracts.services import ServiceContractKey
+from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.spatial.contracts import GeoFeatureCollection
-from grafy_core.contracts.table import Table, TableColumn, TableValue, TableValueType
 from grafy_plugin_gis.eval_nodes import (
     EvalGeoPointsConfig,
     EvalGeoPointsInput,
