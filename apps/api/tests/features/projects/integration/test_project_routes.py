@@ -6,21 +6,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from grafy_api.features.projects.contracts import ProjectHeadResponse
-from grafy_api.features.projects.document_schemas import (
-    CheckpointProjectRequest,
-    CopyExactHeadRequest,
-    SubmitProjectCommandRequest,
-)
-from grafy_api.features.projects.schemas import (
-    AssignProjectFolderRequest,
-    CreateProjectRequest,
-    ProjectFolderWriteRequest,
-)
+from grafy_client import wire
+from grafy_client.errors import error_body
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
     AddNodeCommand,
-    CommandReceiptOutcome,
     InGraphCommand,
     ProjectCommand,
     RenameGraphCommand,
@@ -28,7 +18,7 @@ from grafy_core.domain.collaboration import (
     ReplaceDocumentCommand,
 )
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
-from grafy_testkit.api.clients import GrafyApi
+from grafy_testkit.api.sdk import TestSDK, sdk
 from grafy_testkit.identity import WORKSPACE_ID
 
 
@@ -55,37 +45,53 @@ def _rename(name: str, expected_name: str) -> RenameProjectCommand:
 
 
 def _batch_request(
-    commands: Sequence[ProjectCommand], room_epoch: UUID, observed_sequence: int
-) -> SubmitProjectCommandRequest:
-    return SubmitProjectCommandRequest(
-        command_id=uuid4(),
-        room_epoch=room_epoch,
-        observed_sequence=observed_sequence,
-        commands=tuple(commands),
+    commands: Sequence[ProjectCommand],
+    room_epoch: UUID,
+    observed_sequence: int,
+    *,
+    command_id: UUID | None = None,
+) -> wire.SubmitProjectCommandRequest:
+    return wire.SubmitProjectCommandRequest.model_validate(
+        {
+            "command_id": uuid4() if command_id is None else command_id,
+            "room_epoch": room_epoch,
+            "observed_sequence": observed_sequence,
+            "commands": [command.model_dump(mode="json") for command in commands],
+        }
     )
 
 
-def _create(api: GrafyApi, name: str = "Field notes"):
-    projects = api.workspace(WORKSPACE_ID).projects
-    created = projects.create_ok(CreateProjectRequest(name=name))
-    return projects, created
+def _create(api: TestSDK, name: str = "Field notes") -> wire.ProjectResponse:
+    return api.projects.create_project(
+        workspace_id=WORKSPACE_ID, body=wire.CreateProjectRequest(name=name)
+    ).data
 
 
-def _checkpoint_request(head: ProjectHeadResponse) -> CheckpointProjectRequest:
-    return CheckpointProjectRequest(
+def _graph(
+    document: wire.ProjectDocument_Output, graph_id: str
+) -> wire.GraphDefinition_Output:
+    return next(graph for graph in document.graphs if graph.id == graph_id)
+
+
+def _checkpoint_request(
+    head: wire.ProjectHeadResponse,
+) -> wire.CheckpointProjectRequest:
+    return wire.CheckpointProjectRequest(
         expected_room_epoch=head.room_epoch,
         expected_sequence=head.collaboration_sequence,
     )
 
 
 def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "  Field notes  ")
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "  Field notes  ")
 
     assert created.name == "Field notes"
-    head = projects.get_head_ok(created.id)
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     assert head.project_id == created.id
     assert head.name == "Field notes"
     # A staged Project is durable before anyone edits it: the first batch is
@@ -95,52 +101,63 @@ def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
     assert head.checkpoint_revision == 1
     assert [graph.id for graph in head.document.graphs] == ["main"]
 
-    listed = projects.list_ok().projects
+    listed = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects
     assert [item.id for item in listed] == [created.id]
     assert listed[0].name == "Field notes"
     assert listed[0].revision == 1
     assert listed[0].draft_pending is False
-    assert projects.get_ok(created.id).name == "Field notes"
+    assert (
+        projects.get_project(workspace_id=WORKSPACE_ID, project_id=created.id).data.name
+        == "Field notes"
+    )
 
 
 def test_create_replays_only_the_promise_it_was_given(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects = api.workspace(WORKSPACE_ID).projects
+    projects = builtin_sdk.projects
     project_id, command_id = uuid4(), uuid4()
-    payload = CreateProjectRequest(
+    payload = wire.CreateProjectRequest(
         name="Replayed", project_id=project_id, command_id=command_id
     )
 
-    first = projects.create_ok(payload)
-    replay = projects.create_ok(payload)
+    first = projects.create_project(workspace_id=WORKSPACE_ID, body=payload).data
+    replay = projects.create_project(workspace_id=WORKSPACE_ID, body=payload).data
     # A second promise under the ids of a creation that already happened is a client
     # bug, not a retry: the batch it replays is a different batch.
-    mismatch = projects.create(payload.model_copy(update={"name": "Mismatched"}))
+    mismatch = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects",
+        json=payload.model_copy(update={"name": "Mismatched"}).model_dump(mode="json"),
+    )
     # Raw, because the request model itself refuses an unpaired pair.
-    unpaired = api.raw.post(
+    unpaired = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects",
         json={"name": "Unpaired", "command_id": str(uuid4())},
     )
 
     assert (first.id, replay.id) == (project_id, project_id)
-    assert projects.list_ok().projects[0].id == project_id
+    assert (
+        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].id
+        == project_id
+    )
     assert mismatch.status_code == 409
     # A command id replays only against a Project id the retry can find it under.
     assert unpaired.status_code == 422
 
 
 def test_command_batch_is_accepted_or_rejected_as_a_whole(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Whole batch")
-    head = projects.get_head_ok(created.id)
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Whole batch")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
 
-    accepted = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    accepted = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (
                 _rename("Renamed once", "Whole batch"),
                 AddGraphCommand(graph_id="notes", name="Notes"),
@@ -152,7 +169,7 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
             head.room_epoch,
             head.collaboration_sequence,
         ),
-    )
+    ).data
     # One batch, one step: three commands, one collaboration sequence.
     assert accepted.head.collaboration_sequence == head.collaboration_sequence + 1
     assert accepted.head.name == "Renamed once"
@@ -160,12 +177,12 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
     assert accepted.receipt.accepted_sequence == accepted.head.collaboration_sequence
     assert accepted.receipt.deduplicated is False
     assert [graph.id for graph in accepted.head.document.graphs] == ["main", "notes"]
-    notes = accepted.head.document.get_graph("notes")
+    notes = _graph(accepted.head.document, "notes")
     assert [node.id for node in notes.document.nodes] == ["source"]
 
-    rejected = projects.submit_commands(
-        created.id,
-        _batch_request(
+    rejected = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
+        json=_batch_request(
             (
                 _rename("Renamed twice", "Renamed once"),
                 RenameGraphCommand(
@@ -174,16 +191,20 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
             ),
             accepted.head.room_epoch,
             accepted.head.collaboration_sequence,
-        ),
+        ).model_dump(mode="json"),
     )
 
     assert rejected.status_code == 422
-    assert "index 1" in rejected.json()["detail"]
-    after = projects.get_head_ok(created.id)
+    detail = error_body(rejected).detail
+    assert isinstance(detail, str)
+    assert "index 1" in detail
+    after = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     assert after.model_dump() == accepted.head.model_dump()
 
     # A batch is never empty: there is nothing to accept and nothing to reject.
-    empty = api.raw.post(
+    empty = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
         json={
             "command_id": str(uuid4()),
@@ -196,37 +217,48 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
 
 
 def test_command_retry_replays_and_a_reused_id_is_refused(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "One promise")
-    head = projects.get_head_ok(created.id)
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "One promise")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     command_id = uuid4()
-    payload = SubmitProjectCommandRequest(
+    payload = _batch_request(
+        (_rename("Promised", "One promise"),),
+        head.room_epoch,
+        head.collaboration_sequence,
         command_id=command_id,
-        room_epoch=head.room_epoch,
-        observed_sequence=head.collaboration_sequence,
-        commands=(_rename("Promised", "One promise"),),
     )
 
-    first = projects.submit_commands_ok(created.id, payload)
-    retry = projects.submit_commands_ok(created.id, payload)
+    first = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
+    ).data
+    retry = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
+    ).data
     assert retry.head.model_dump() == first.head.model_dump()
     assert retry.receipt.outcome == "idempotent_replay"
     assert retry.receipt.deduplicated is True
 
-    mismatch = projects.submit_commands(
-        created.id,
-        payload.model_copy(update={"commands": (_rename("Different", "One promise"),)}),
+    mismatch = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
+        json=_batch_request(
+            (_rename("Different", "One promise"),),
+            payload.room_epoch,
+            payload.observed_sequence,
+            command_id=command_id,
+        ).model_dump(mode="json"),
     )
     assert mismatch.status_code == 409
 
     # A whole-document replace carries no compare-and-set of its own, so it is only
     # accepted at the sequence it was read at: a moved head sends the client back to
     # the head rather than replaying its own.
-    stale = projects.submit_commands(
-        created.id,
-        _batch_request(
+    stale = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
+        json=_batch_request(
             (
                 InGraphCommand(
                     graph_id="main",
@@ -235,22 +267,30 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
             ),
             first.head.room_epoch,
             0,
-        ),
+        ).model_dump(mode="json"),
     )
     assert stale.status_code == 409
-    assert projects.get_head_ok(created.id).collaboration_sequence == 1
+    assert (
+        projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.collaboration_sequence
+        == 1
+    )
 
 
 def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Checkpoints")
-    original = projects.get_head_ok(created.id)
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Checkpoints")
+    original = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
 
-    moved = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    moved = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (
                 _rename("Drafted", "Checkpoints"),
                 AddGraphCommand(graph_id="second", name="Second"),
@@ -258,103 +298,166 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
             original.room_epoch,
             original.collaboration_sequence,
         ),
+    ).data
+    assert (
+        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].draft_pending
+        is True
     )
-    assert projects.list_ok().projects[0].draft_pending is True
 
-    checkpointed = projects.checkpoint_ok(created.id, _checkpoint_request(moved.head))
+    checkpointed = projects.checkpoint_project(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_checkpoint_request(moved.head),
+    ).data
     assert checkpointed.checkpoint_revision == 2
     assert checkpointed.head.checkpoint_sequence == 1
     assert checkpointed.head.checkpoint_revision == 2
-    assert projects.list_ok().projects[0].draft_pending is False
-    assert projects.list_ok().projects[0].revision == 2
+    assert (
+        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].draft_pending
+        is False
+    )
+    assert (
+        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].revision == 2
+    )
 
     # Checkpointing an already-durable head is idempotent, not a second copy.
-    again = projects.checkpoint_ok(created.id, _checkpoint_request(checkpointed.head))
+    again = projects.checkpoint_project(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_checkpoint_request(checkpointed.head),
+    ).data
     assert again.checkpoint_revision == 2
 
-    listed = projects.list_checkpoints_ok(created.id).checkpoints
+    listed = projects.list_project_checkpoints(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data.checkpoints
     assert [item.revision for item in listed] == [1, 2]
-    frozen = projects.get_checkpoint_ok(created.id, 1)
+    frozen = projects.get_project_checkpoint(
+        workspace_id=WORKSPACE_ID, project_id=created.id, revision=1
+    ).data
     assert frozen.name == "Checkpoints"
     assert [graph.id for graph in frozen.document.graphs] == ["main"]
     assert frozen.created_at == listed[0].created_at
 
     # The way back is a new revision, so nothing that followed is erased.
-    restored = projects.restore_checkpoint_ok(
-        created.id, 1, _checkpoint_request(again.head)
-    )
+    restored = projects.restore_project_checkpoint(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        revision=1,
+        body=_checkpoint_request(again.head),
+    ).data
     assert restored.checkpoint_revision == 3
     assert restored.head.name == "Checkpoints"
     assert [graph.id for graph in restored.head.document.graphs] == ["main"]
     # The room reopens rather than rewinds, so every participant rehydrates.
     assert restored.head.room_epoch != original.room_epoch
     assert restored.head.collaboration_sequence == 0
-    assert projects.get_head_ok(created.id).name == "Checkpoints"
+    assert (
+        projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.name
+        == "Checkpoints"
+    )
     assert [
-        item.revision for item in projects.list_checkpoints_ok(created.id).checkpoints
+        item.revision
+        for item in projects.list_project_checkpoints(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.checkpoints
     ] == [1, 2, 3]
 
 
 def test_restore_refuses_to_discard_an_uncheckpointed_draft(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Live draft")
-    head = projects.get_head_ok(created.id)
-    draft = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Live draft")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+    draft = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (_rename("Unsaved work", "Live draft"),),
             head.room_epoch,
             head.collaboration_sequence,
         ),
-    )
+    ).data
 
-    refused = projects.restore_checkpoint(
-        created.id, 1, _checkpoint_request(draft.head)
+    refused = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/1/restore",
+        json=_checkpoint_request(draft.head).model_dump(mode="json"),
     )
 
     assert refused.status_code == 409
-    assert "uncheckpointed" in refused.json()["detail"].lower()
-    assert projects.get_head_ok(created.id).name == "Unsaved work"
+    detail = error_body(refused).detail
+    assert isinstance(detail, str)
+    assert "uncheckpointed" in detail.lower()
+    assert (
+        projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.name
+        == "Unsaved work"
+    )
 
 
 def test_checkpoint_routes_answer_only_for_the_project_that_holds_them(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Unknown revisions")
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Unknown revisions")
 
-    assert projects.get_checkpoint(created.id, 2).status_code == 404
-    assert projects.get_checkpoint(uuid4(), 1).status_code == 404
-    assert projects.list_checkpoints(uuid4()).status_code == 404
     assert (
-        projects.restore_checkpoint(
-            created.id,
-            7,
-            CheckpointProjectRequest(expected_room_epoch=uuid4(), expected_sequence=0),
+        builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/2"
         ).status_code
         == 404
     )
     assert (
-        projects.checkpoint(
-            created.id,
-            CheckpointProjectRequest(
-                expected_room_epoch=projects.get_head_ok(created.id).room_epoch,
+        builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}/checkpoints/1"
+        ).status_code
+        == 404
+    )
+    assert (
+        builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}/checkpoints"
+        ).status_code
+        == 404
+    )
+    assert (
+        builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/7/restore",
+            json=wire.CheckpointProjectRequest(
+                expected_room_epoch=uuid4(), expected_sequence=0
+            ).model_dump(mode="json"),
+        ).status_code
+        == 404
+    )
+    assert (
+        builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints",
+            json=wire.CheckpointProjectRequest(
+                expected_room_epoch=projects.get_project_head(
+                    workspace_id=WORKSPACE_ID, project_id=created.id
+                ).data.room_epoch,
                 expected_sequence=41,
-            ),
+            ).model_dump(mode="json"),
         ).status_code
         == 409
     )
 
 
-def test_copy_takes_the_head_the_caller_read(builtin_client: TestClient) -> None:
-    api = GrafyApi(builtin_client)
-    projects, source = _create(api, "Copy source")
-    head = projects.get_head_ok(source.id)
+def test_copy_takes_the_head_the_caller_read(builtin_sdk: TestSDK) -> None:
+    projects = builtin_sdk.projects
+    source = _create(builtin_sdk, "Copy source")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=source.id
+    ).data
 
-    copied = projects.copy_ok(
-        CopyExactHeadRequest(
+    copied = projects.copy_exact_head(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CopyExactHeadRequest(
             source_workspace_id=WORKSPACE_ID,
             source_project_id=source.id,
             project_id=uuid4(),
@@ -362,161 +465,264 @@ def test_copy_takes_the_head_the_caller_read(builtin_client: TestClient) -> None
             expected_sequence=head.collaboration_sequence,
             command_id=uuid4(),
             name="Copied notes",
-        )
-    )
+        ),
+    ).data
 
     assert copied.name == "Copied notes"
     assert copied.id != source.id
-    copied_head = projects.get_head_ok(copied.id)
+    copied_head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=copied.id
+    ).data
     assert copied_head.document == head.document
     assert copied_head.collaboration_sequence == 0
     assert copied_head.checkpoint_revision == 1
 
-    stale = projects.copy(
-        CopyExactHeadRequest(
+    stale = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/copies",
+        json=wire.CopyExactHeadRequest(
             source_workspace_id=WORKSPACE_ID,
             source_project_id=source.id,
             project_id=uuid4(),
             expected_room_epoch=head.room_epoch,
             expected_sequence=head.collaboration_sequence + 5,
             command_id=uuid4(),
-        )
+        ).model_dump(mode="json"),
     )
     assert stale.status_code == 409
-    assert {item.id for item in projects.list_ok().projects} == {source.id, copied.id}
+    assert {
+        item.id
+        for item in projects.list_projects(workspace_id=WORKSPACE_ID).data.projects
+    } == {source.id, copied.id}
 
 
 def test_filing_archive_and_star_each_have_their_inverse(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    workspace = api.workspace(WORKSPACE_ID)
-    projects, created = _create(api, "To file")
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "To file")
 
-    folder = workspace.project_folders.create_ok(
-        ProjectFolderWriteRequest(name="Research")
+    folder = projects.create_project_folder(
+        workspace_id=WORKSPACE_ID, body=wire.ProjectFolderWriteRequest(name="Research")
+    ).data
+    assert (
+        projects.list_project_folders(workspace_id=WORKSPACE_ID).data.folders[0].id
+        == folder.id
     )
-    assert workspace.project_folders.list_ok().folders[0].id == folder.id
-    renamed = workspace.project_folders.rename_ok(
-        folder.id, ProjectFolderWriteRequest(name="  Fieldwork  ")
-    )
+    renamed = projects.rename_project_folder(
+        workspace_id=WORKSPACE_ID,
+        folder_id=folder.id,
+        body=wire.ProjectFolderWriteRequest(name="  Fieldwork  "),
+    ).data
     assert renamed.name == "Fieldwork"
     assert (
-        workspace.project_folders.create(
-            ProjectFolderWriteRequest(name="Fieldwork")
+        builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/project-folders",
+            json=wire.ProjectFolderWriteRequest(name="Fieldwork").model_dump(
+                mode="json"
+            ),
         ).status_code
         == 409
     )
 
-    filed = projects.assign_folder_ok(
-        created.id, AssignProjectFolderRequest(folder_id=folder.id)
-    )
+    filed = projects.assign_project_folder(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=wire.AssignProjectFolderRequest(folder_id=folder.id),
+    ).data
     assert filed.folder_id == folder.id
-    row = api.project_browser.list_ok().projects[0]
+    row = projects.list_accessible_projects().data.projects[0]
     assert row.folder is not None and row.folder.id == folder.id
     assert row.location.id == WORKSPACE_ID
     assert row.name == "To file"
     assert row.archived is False
 
-    unfiled = projects.assign_folder_ok(
-        created.id, AssignProjectFolderRequest(folder_id=None)
-    )
+    unfiled = projects.assign_project_folder(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=wire.AssignProjectFolderRequest(folder_id=None),
+    ).data
     assert unfiled.folder_id is None
     assert (
-        projects.assign_folder(
-            created.id, AssignProjectFolderRequest(folder_id=uuid4())
+        builtin_sdk.raw.put(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/folder",
+            json=wire.AssignProjectFolderRequest(folder_id=uuid4()).model_dump(
+                mode="json"
+            ),
         ).status_code
         == 404
     )
 
-    assert projects.archive_ok(created.id).archived is True
-    assert api.project_browser.list_ok().projects[0].archived is True
-    assert projects.unarchive_ok(created.id).archived is False
-
-    assert projects.star_ok(created.id).starred is True
-    assert api.project_browser.list_ok().projects[0].starred is True
-    assert projects.unstar_ok(created.id).starred is False
-    assert projects.record_open_ok(created.id).last_opened_at is not None
-
-    assert workspace.project_folders.delete(folder.id).status_code == 204
-    assert workspace.project_folders.list_ok().folders == []
     assert (
-        workspace.project_folders.rename(
-            uuid4(), ProjectFolderWriteRequest(name="x")
+        projects.archive_project(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.archived
+        is True
+    )
+    assert projects.list_accessible_projects().data.projects[0].archived is True
+    assert (
+        projects.restore_project(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.archived
+        is False
+    )
+
+    assert (
+        projects.star_project(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.starred
+        is True
+    )
+    assert projects.list_accessible_projects().data.projects[0].starred is True
+    assert (
+        projects.unstar_project(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.starred
+        is False
+    )
+    assert (
+        projects.record_project_open(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.last_opened_at
+        is not None
+    )
+
+    assert (
+        projects.delete_project_folder(
+            workspace_id=WORKSPACE_ID, folder_id=folder.id
+        ).status_code
+        == 204
+    )
+    assert projects.list_project_folders(workspace_id=WORKSPACE_ID).data.folders == []
+    assert (
+        builtin_sdk.raw.patch(
+            f"/v1/workspaces/{WORKSPACE_ID}/project-folders/{uuid4()}",
+            json=wire.ProjectFolderWriteRequest(name="x").model_dump(mode="json"),
         ).status_code
         == 404
     )
-    assert workspace.project_folders.delete(uuid4()).status_code == 404
+    assert (
+        builtin_sdk.raw.delete(
+            f"/v1/workspaces/{WORKSPACE_ID}/project-folders/{uuid4()}"
+        ).status_code
+        == 404
+    )
 
 
 def test_delete_removes_the_project_and_refuses_to_lose_unsaved_work(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Temporary")
-    head = projects.get_head_ok(created.id)
-    draft = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Temporary")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+    draft = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (_rename("Unsaved", "Temporary"),),
             head.room_epoch,
             head.collaboration_sequence,
         ),
-    )
+    ).data
 
     # Without the sequence the caller read, discarding a draft is refused outright.
-    assert projects.delete(created.id).status_code == 409
+    assert (
+        builtin_sdk.raw.delete(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}"
+        ).status_code
+        == 409
+    )
 
-    aware = projects.delete(
-        created.id,
+    aware = projects.delete_project(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
         expected_room_epoch=draft.head.room_epoch,
         expected_sequence=draft.head.collaboration_sequence,
     )
     assert aware.status_code == 204
-    assert projects.get(created.id).status_code == 404
-    assert projects.get_head(created.id).status_code == 404
-    assert projects.list_ok().projects == []
+    assert (
+        builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}"
+        ).status_code
+        == 404
+    )
+    assert (
+        builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/head"
+        ).status_code
+        == 404
+    )
+    assert projects.list_projects(workspace_id=WORKSPACE_ID).data.projects == []
 
-    half_a_promise = projects.delete(created.id, expected_sequence=1)
+    half_a_promise = builtin_sdk.raw.delete(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}",
+        params={"expected_sequence": "1"},
+    )
     assert half_a_promise.status_code == 422
 
 
 def test_project_routes_answer_404_for_a_project_that_is_not_there(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects = api.workspace(WORKSPACE_ID).projects
     missing = UUID("00000000-0000-0000-0000-000000000404")
-    node_secrets = api.workspace(WORKSPACE_ID).node_secrets
 
     responses = {
-        "get": projects.get(missing),
-        "delete": projects.delete(missing),
-        "head": projects.get_head(missing),
-        "commands": projects.submit_commands(
-            missing,
-            _batch_request((_rename("x", "y"),), uuid4(), 0),
+        "get": builtin_sdk.raw.get(f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}"),
+        "delete": builtin_sdk.raw.delete(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}"
         ),
-        "checkpoint": projects.checkpoint(
-            missing,
-            CheckpointProjectRequest(expected_room_epoch=uuid4(), expected_sequence=0),
+        "head": builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/head"
         ),
-        "checkpoints": projects.list_checkpoints(missing),
-        "checkpoint detail": projects.get_checkpoint(missing, 1),
-        "restore": projects.restore_checkpoint(
-            missing,
-            1,
-            CheckpointProjectRequest(expected_room_epoch=uuid4(), expected_sequence=0),
+        "commands": builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/commands",
+            json=_batch_request((_rename("x", "y"),), uuid4(), 0).model_dump(
+                mode="json"
+            ),
         ),
-        "folder": projects.assign_folder(
-            missing, AssignProjectFolderRequest(folder_id=None)
+        "checkpoint": builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/checkpoints",
+            json=wire.CheckpointProjectRequest(
+                expected_room_epoch=uuid4(), expected_sequence=0
+            ).model_dump(mode="json"),
         ),
-        "archive": projects.archive(missing),
-        "unarchive": projects.unarchive(missing),
-        "star": projects.star(missing),
-        "unstar": projects.unstar(missing),
-        "opened": projects.record_open(missing),
-        "node secrets": node_secrets.list_secrets(missing),
+        "checkpoints": builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/checkpoints"
+        ),
+        "checkpoint detail": builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/checkpoints/1"
+        ),
+        "restore": builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/checkpoints/1/restore",
+            json=wire.CheckpointProjectRequest(
+                expected_room_epoch=uuid4(), expected_sequence=0
+            ).model_dump(mode="json"),
+        ),
+        "folder": builtin_sdk.raw.put(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/folder",
+            json=wire.AssignProjectFolderRequest(folder_id=None).model_dump(
+                mode="json"
+            ),
+        ),
+        "archive": builtin_sdk.raw.put(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/archive"
+        ),
+        "unarchive": builtin_sdk.raw.delete(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/archive"
+        ),
+        "star": builtin_sdk.raw.put(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/star"
+        ),
+        "unstar": builtin_sdk.raw.delete(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/star"
+        ),
+        "opened": builtin_sdk.raw.post(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/opened"
+        ),
+        "node secrets": builtin_sdk.raw.get(
+            f"/v1/workspaces/{WORKSPACE_ID}/projects/{missing}/node-secrets"
+        ),
     }
 
     for context, response in responses.items():
@@ -525,22 +731,27 @@ def test_project_routes_answer_404_for_a_project_that_is_not_there(
             response.status_code,
             response.text,
         )
-    assert str(missing) in responses["get"].json()["detail"]
+    detail = error_body(responses["get"]).detail
+    assert isinstance(detail, str)
+    assert str(missing) in detail
 
 
 def test_project_document_round_trips_through_the_head(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
     """The document a batch writes is the document the head and checkpoints carry."""
 
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Document shape")
-    head = projects.get_head_ok(created.id)
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Document shape")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     document = GraphDocument(nodes=(_node("source"), _node("target")))
 
-    accepted = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    accepted = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (
                 AddGraphCommand(
                     graph_id="wide",
@@ -555,35 +766,44 @@ def test_project_document_round_trips_through_the_head(
             head.room_epoch,
             head.collaboration_sequence,
         ),
+    ).data
+    projects.checkpoint_project(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_checkpoint_request(accepted.head),
     )
-    projects.checkpoint_ok(created.id, _checkpoint_request(accepted.head))
 
-    frozen = projects.get_checkpoint_ok(created.id, 2)
-    graph = frozen.document.get_graph("wide")
+    frozen = projects.get_project_checkpoint(
+        workspace_id=WORKSPACE_ID, project_id=created.id, revision=2
+    ).data
+    graph = _graph(frozen.document, "wide")
     assert [node.id for node in graph.document.nodes] == ["source", "target", "third"]
     assert frozen.document == accepted.head.document
     assert [node.config for node in graph.document.nodes] == [{"text": "draft"}] * 3
 
 
 def test_project_browser_lists_every_workspace_the_user_can_see(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
 ) -> None:
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Browser row")
-    workspace = api.workspace(WORKSPACE_ID)
-    folder = workspace.project_folders.create_ok(ProjectFolderWriteRequest(name="Row"))
-    projects.assign_folder_ok(
-        created.id, AssignProjectFolderRequest(folder_id=folder.id)
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Browser row")
+    folder = projects.create_project_folder(
+        workspace_id=WORKSPACE_ID, body=wire.ProjectFolderWriteRequest(name="Row")
+    ).data
+    projects.assign_project_folder(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=wire.AssignProjectFolderRequest(folder_id=folder.id),
     )
-    projects.star_ok(created.id)
-    projects.record_open_ok(created.id)
+    projects.star_project(workspace_id=WORKSPACE_ID, project_id=created.id)
+    projects.record_project_open(workspace_id=WORKSPACE_ID, project_id=created.id)
 
-    row = api.project_browser.list_ok().projects[0]
+    row = projects.list_accessible_projects().data.projects[0]
     assert row.id == created.id
     assert row.folder is not None and row.folder.name == "Row"
     assert row.starred is True and row.last_opened_at is not None
     assert row.creator is not None
-    summary = projects.list_ok().projects[0]
+    summary = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0]
     # The browser row is the workspace summary plus where it lives and what the
     # acting user made of it.
     assert (
@@ -624,7 +844,7 @@ def _instance_publish_failures(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A notification about a change never re-negotiates the change it reports.
@@ -635,15 +855,18 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
     operator can see reports itself as success.
     """
 
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Retired module")
-    before = projects.get_head_ok(created.id)
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Retired module")
+    before = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
 
     caplog.clear()
     caplog.set_level(logging.ERROR)
-    accepted = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    accepted = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (
                 InGraphCommand(
                     graph_id="main",
@@ -653,10 +876,12 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
             before.room_epoch,
             before.collaboration_sequence,
         ),
-    )
+    ).data
 
-    assert accepted.receipt.outcome is CommandReceiptOutcome.ACCEPTED
-    after = projects.get_head_ok(created.id)
+    assert accepted.receipt.outcome == "accepted"
+    after = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     # Exactly one batch moved the head: the accepted one, and no rolled-back ghost of it.
     assert after.collaboration_sequence == before.collaboration_sequence + 1
     assert "legacy" in [node.id for node in after.document.graphs[0].document.nodes]
@@ -665,17 +890,20 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
 
     # A second, unrelated batch is answered on its own merits. The first failure was
     # about this Project and still is, so it must not latch onto the next request.
-    renamed = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    renamed = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (_rename("Renamed", after.name),),
             after.room_epoch,
             after.collaboration_sequence,
         ),
-    )
+    ).data
 
-    assert renamed.receipt.outcome is CommandReceiptOutcome.ACCEPTED
-    final = projects.get_head_ok(created.id)
+    assert renamed.receipt.outcome == "accepted"
+    final = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     assert final.name == "Renamed"
     assert final.collaboration_sequence == after.collaboration_sequence + 1
 
@@ -687,7 +915,7 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
 
 
 def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
-    builtin_client: TestClient,
+    builtin_sdk: TestSDK,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The restore path owes the same contract as the command path.
@@ -697,12 +925,15 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
     a caller that nothing happened about a Project whose room is already reopened.
     """
 
-    api = GrafyApi(builtin_client)
-    projects, created = _create(api, "Retired module")
-    head = projects.get_head_ok(created.id)
-    with_legacy = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "Retired module")
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+    with_legacy = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (
                 InGraphCommand(
                     graph_id="main",
@@ -712,32 +943,50 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
             head.room_epoch,
             head.collaboration_sequence,
         ),
-    ).head
-    durable = projects.checkpoint_ok(created.id, _checkpoint_request(with_legacy))
-    moved = projects.submit_commands_ok(
-        created.id,
-        _batch_request(
+    ).data.head
+    durable = projects.checkpoint_project(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_checkpoint_request(with_legacy),
+    ).data
+    moved = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_batch_request(
             (_rename("Moved on", "Retired module"),),
             durable.head.room_epoch,
             durable.head.collaboration_sequence,
         ),
-    ).head
-    later = projects.checkpoint_ok(created.id, _checkpoint_request(moved))
+    ).data.head
+    later = projects.checkpoint_project(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=_checkpoint_request(moved),
+    ).data
     assert [
-        item.revision for item in projects.list_checkpoints_ok(created.id).checkpoints
+        item.revision
+        for item in projects.list_project_checkpoints(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.checkpoints
     ] == [1, 2, 3]
 
     caplog.clear()
     caplog.set_level(logging.ERROR)
-    restored = projects.restore_checkpoint_ok(
-        created.id, durable.checkpoint_revision, _checkpoint_request(later.head)
-    )
+    restored = projects.restore_project_checkpoint(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        revision=durable.checkpoint_revision,
+        body=_checkpoint_request(later.head),
+    ).data
 
     # The restore is served: the retained document moved forward under a new revision.
     assert restored.checkpoint_revision == 4
     assert restored.head.name == "Retired module"
     assert [
-        item.revision for item in projects.list_checkpoints_ok(created.id).checkpoints
+        item.revision
+        for item in projects.list_project_checkpoints(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.checkpoints
     ] == [1, 2, 3, 4]
     # The document it restored still holds the operator this build cannot describe, so the
     # recompute did fail — and that failure is reported, not answered with.
@@ -757,8 +1006,12 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
     from fastapi import FastAPI
     from grafy_api.bootstrap.resources import get_resources
 
-    projects, created = _create(GrafyApi(builtin_client))
-    head = projects.get_head_ok(created.id)
+    api = sdk(builtin_client)
+    projects = api.projects
+    created = _create(api)
+    head = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     payload = _batch_request(
         [_rename("Recorded", head.name)], head.room_epoch, head.collaboration_sequence
     )
@@ -771,9 +1024,18 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
     monkeypatch.setattr(resources.auto_checkpointer, "note_head_advanced", note)
     monkeypatch.setattr(resources.runs, "project_changed", rederive)
 
-    accepted = projects.submit_commands_ok(created.id, payload)
-    assert projects.get_head_ok(created.id).name == "Recorded"
-    replay = projects.submit_commands_ok(created.id, payload)
+    accepted = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
+    ).data
+    assert (
+        projects.get_project_head(
+            workspace_id=WORKSPACE_ID, project_id=created.id
+        ).data.name
+        == "Recorded"
+    )
+    replay = projects.submit_project_commands(
+        workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
+    ).data
     assert replay.receipt.outcome == "idempotent_replay"
     assert replay.head == accepted.head
     publish.assert_awaited_once()

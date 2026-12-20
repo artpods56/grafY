@@ -14,16 +14,16 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import FastAPI
-
 from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.features.projects.dependencies import output_check_service
+from grafy_api.features.projects.router import router
 from grafy_api.shared.auth_dependencies import (
     identity_service,
     identity_uow_factory,
     workspace_actor,
 )
-from grafy_api.features.projects.dependencies import output_check_service
-from grafy_api.features.projects.router import router
 from grafy_api.shared.project_scope import project_in_workspace
+from grafy_client import ApiResponse, GrafyClient, wire
 from grafy_core.application.output_checks import OutputCheckService
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import (
@@ -37,6 +37,7 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.domain.projects import Project
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_testkit.api.sdk import asgi_client
 
 WORKSPACE = UUID(int=0x901)
 OTHER_WORKSPACE = UUID(int=0x902)
@@ -125,7 +126,7 @@ async def _project_in_workspace(workspace_id: UUID, project_id: UUID) -> Project
 
 @dataclass
 class Checks:
-    client: httpx.AsyncClient
+    client: GrafyClient
     app: FastAPI
     identity: Identity
     actor: ActorContext = field(default_factory=lambda: ActorContext(user_id=ANNA.id))
@@ -133,10 +134,24 @@ class Checks:
     def path(self, workspace_id: UUID = WORKSPACE) -> str:
         return f"/v1/workspaces/{workspace_id}/projects/{PROJECT.id}/output-checks"
 
-    async def put(
+    async def put(self, items: list[dict[str, object]]) -> ApiResponse[None]:
+        return await self.client.endpoints.projects.put_output_checks(
+            workspace_id=WORKSPACE,
+            project_id=PROJECT.id,
+            body=wire.PutOutputChecksRequest(
+                graph_id="main",
+                node_id="read",
+                port="text",
+                items=[
+                    wire.OutputCheckWriteItem.model_validate(item) for item in items
+                ],
+            ),
+        )
+
+    async def raw_put(
         self, items: list[dict[str, object]], *, workspace_id: UUID = WORKSPACE
     ) -> httpx.Response:
-        return await self.client.put(
+        return await self.client.raw.put(
             self.path(workspace_id),
             json={
                 "graph_id": "main",
@@ -146,16 +161,25 @@ class Checks:
             },
         )
 
-    async def get(self, *, workspace_id: UUID = WORKSPACE) -> httpx.Response:
-        return await self.client.get(
+    async def raw_get(self, *, workspace_id: UUID = WORKSPACE) -> httpx.Response:
+        return await self.client.raw.get(
             self.path(workspace_id),
             params={"graph_id": "main", "node_id": "read", "port": "text"},
         )
 
-    async def marks(self) -> list[dict[str, object]]:
+    async def get(self) -> ApiResponse[wire.OutputCheckListResponse]:
+        return await self.client.endpoints.projects.list_output_checks(
+            workspace_id=WORKSPACE,
+            project_id=PROJECT.id,
+            graph_id="main",
+            node_id="read",
+            port="text",
+        )
+
+    async def marks(self) -> list[wire.OutputCheckResponse]:
         response = await self.get()
         assert response.status_code == 200, response.text
-        return response.json()["checks"]
+        return response.data.checks
 
     def use_token(self, *capabilities: WorkspaceCapability) -> None:
         self.app.dependency_overrides[workspace_actor] = lambda: WorkspacePatPrincipal(
@@ -181,9 +205,7 @@ async def checks() -> AsyncIterator[Checks]:
     )
     app.dependency_overrides[project_in_workspace] = _project_in_workspace
     register_http_error_handlers(app)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with asgi_client(app) as client:
         state = Checks(client, app, identity)
         app.dependency_overrides[workspace_actor] = lambda: state.actor
         yield state
@@ -196,11 +218,14 @@ async def test_a_mark_is_read_back_naming_who_checked_it(checks: Checks) -> None
 
     assert written.status_code == 204, written.text
     [mark] = await checks.marks()
-    assert mark["item_key"] == "scan-2"
-    assert mark["seen_artifact_id"] == str(READING)
-    assert mark["source_sequence_id"] is None
-    assert mark["checked_by"] == {"id": str(ANNA.id), "display_name": "Anna Nowak"}
-    assert mark["checked_at"]
+    assert mark.item_key == "scan-2"
+    assert mark.seen_artifact_id == READING
+    assert mark.source_sequence_id is None
+    assert mark.model_dump(mode="json", exclude_unset=True)["checked_by"] == {
+        "id": str(ANNA.id),
+        "display_name": "Anna Nowak",
+    }
+    assert mark.checked_at
 
 
 async def test_a_former_member_keeps_their_id_and_no_name(checks: Checks) -> None:
@@ -209,7 +234,10 @@ async def test_a_former_member_keeps_their_id_and_no_name(checks: Checks) -> Non
 
     [mark] = await checks.marks()
 
-    assert mark["checked_by"] == {"id": str(FORMER.id), "display_name": None}
+    assert mark.model_dump(mode="json", exclude_unset=True)["checked_by"] == {
+        "id": str(FORMER.id),
+        "display_name": None,
+    }
 
 
 async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:
@@ -223,7 +251,7 @@ async def test_a_put_naming_no_reading_is_the_way_back(checks: Checks) -> None:
     removed = await checks.put([{"item_key": "scan-1", "seen_artifact_id": None}])
 
     assert removed.status_code == 204, removed.text
-    assert [mark["item_key"] for mark in await checks.marks()] == ["scan-2"]
+    assert [mark.item_key for mark in await checks.marks()] == ["scan-2"]
 
 
 async def test_checking_a_new_reading_replaces_the_mark(checks: Checks) -> None:
@@ -232,7 +260,7 @@ async def test_checking_a_new_reading_replaces_the_mark(checks: Checks) -> None:
 
     [mark] = await checks.marks()
 
-    assert mark["seen_artifact_id"] == str(NEW_READING)
+    assert mark.seen_artifact_id == NEW_READING
 
 
 async def test_a_position_mark_reports_the_list_it_was_made_on(
@@ -252,8 +280,8 @@ async def test_a_position_mark_reports_the_list_it_was_made_on(
 
     # A client compares this with the output's own source_sequence_id now: a list
     # read again or reordered has another, and the mark is not shown on it.
-    assert mark["item_key"] == "index:3"
-    assert mark["source_sequence_id"] == "list-before-reorder"
+    assert mark.item_key == "index:3"
+    assert mark.source_sequence_id == "list-before-reorder"
 
 
 @pytest.mark.parametrize(
@@ -275,18 +303,18 @@ async def test_a_position_mark_reports_the_list_it_was_made_on(
 async def test_a_malformed_put_is_refused_and_writes_nothing(
     checks: Checks, items: list[dict[str, object]]
 ) -> None:
-    response = await checks.put(items)
+    response = await checks.raw_put(items)
 
     assert response.status_code == 422
     assert await checks.marks() == []
 
 
 async def test_a_project_of_another_workspace_is_not_found(checks: Checks) -> None:
-    written = await checks.put(
+    written = await checks.raw_put(
         [{"item_key": "whole", "seen_artifact_id": str(READING)}],
         workspace_id=OTHER_WORKSPACE,
     )
-    read = await checks.get(workspace_id=OTHER_WORKSPACE)
+    read = await checks.raw_get(workspace_id=OTHER_WORKSPACE)
 
     assert written.status_code == 404
     assert read.status_code == 404
@@ -297,21 +325,21 @@ async def test_a_viewer_reads_marks_and_cannot_write_them(checks: Checks) -> Non
     await checks.put([{"item_key": "whole", "seen_artifact_id": str(READING)}])
     checks.identity.role = WorkspaceRole.VIEWER
 
-    refused = await checks.put([{"item_key": "whole", "seen_artifact_id": None}])
+    refused = await checks.raw_put([{"item_key": "whole", "seen_artifact_id": None}])
 
     assert refused.status_code == 403
-    assert [mark["item_key"] for mark in await checks.marks()] == ["whole"]
+    assert [mark.item_key for mark in await checks.marks()] == ["whole"]
 
 
 async def test_a_token_reads_and_writes_only_within_its_scope(checks: Checks) -> None:
     await checks.put([{"item_key": "whole", "seen_artifact_id": str(READING)}])
 
     checks.use_token(WorkspaceCapability.VIEW_PROJECT)
-    assert (await checks.get()).status_code == 403
+    assert (await checks.raw_get()).status_code == 403
 
     checks.use_token(WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_RUNS)
     assert (await checks.get()).status_code == 200
-    refused = await checks.put([{"item_key": "whole", "seen_artifact_id": None}])
+    refused = await checks.raw_put([{"item_key": "whole", "seen_artifact_id": None}])
     assert refused.status_code == 403
 
     checks.use_token(WorkspaceCapability.EDIT_PROJECT)
