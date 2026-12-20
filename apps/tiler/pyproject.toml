@@ -68,3 +68,7 @@ typeCheckingMode = "standard"
 reportMissingTypeStubs = false
 include = ["src", "tests", "../../libs/crypto"]
 extraPaths = ["src", "../../libs/crypto/src"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+target-version = "py313"

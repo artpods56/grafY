@@ -5,7 +5,7 @@ Everything here is cheap metadata. Rendering lives in :mod:`grafy_tiler.render`.
 
 import math
 from dataclasses import asdict, dataclass
-from typing import Final, Literal
+from typing import Final, Literal, Self
 
 import numpy as np
 import rasterio
@@ -78,7 +78,7 @@ class ImageInfo:
         return asdict(self)
 
     @classmethod
-    def from_json_dict(cls, data: dict[str, object]) -> ImageInfo:
+    def from_json_dict(cls, data: dict[str, object]) -> Self:
         fields = dict(data)
         for name in ("value_range", "bounds_wgs84"):
             value = fields.get(name)
