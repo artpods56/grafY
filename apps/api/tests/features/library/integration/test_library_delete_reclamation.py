@@ -30,8 +30,8 @@ from grafy_core.artifacts import (
     ArtifactObject,
     LibraryProvenance,
 )
-from grafy_core.domain.uploads import Upload
 from grafy_core.contracts.files import CSV_FILE
+from grafy_core.domain.uploads import Upload
 from grafy_core.ports.storage import SaveFileCommand, StoredFile
 from grafy_core.runtime.artifact_values import ArtifactFiles
 from grafy_persistence.database import Database
@@ -119,16 +119,6 @@ def storage(tmp_path: Path) -> GuardedStorage:
     return GuardedStorage(LocalFileObjectStore(tmp_path / "objects"))
 
 
-def library(uow: PausingUnitOfWork, storage: GuardedStorage) -> LibraryService:
-    return LibraryService(
-        uow,
-        NoExports(),
-        {},
-        storage,
-        artifact_removal=ArtifactMutations(),
-    )
-
-
 def file_row(stored: StoredFile, *, saved: bool = False) -> ArtifactObject:
     return ArtifactObject(
         workspace_id=WORKSPACE_ONE,
@@ -202,9 +192,9 @@ async def test_a_row_committed_between_delete_and_reclaim_keeps_its_bytes(
     uow.pause_after_commit = between_commit_and_reclaim
     async with asyncio.TaskGroup() as group:
         writer = group.create_task(concurrent_writer())
-        await library(uow, storage).delete_artifact(
-            workspace_id=WORKSPACE_ONE, artifact_id=saved.id
-        )
+        await LibraryService(
+            uow, NoExports(), {}, storage, artifact_removal=ArtifactMutations()
+        ).delete_artifact(workspace_id=WORKSPACE_ONE, artifact_id=saved.id)
         assert uow.pause_after_commit is None, "the delete never reached the window"
     produced = writer.result()
 
@@ -224,9 +214,13 @@ async def test_the_last_row_of_a_digest_addressed_object_leaves_its_bytes(
     saved = file_row(stored, saved=True)
     await add_row(database, saved)
 
-    await library(PausingUnitOfWork(database), storage).delete_artifact(
-        workspace_id=WORKSPACE_ONE, artifact_id=saved.id
-    )
+    await LibraryService(
+        PausingUnitOfWork(database),
+        NoExports(),
+        {},
+        storage,
+        artifact_removal=ArtifactMutations(),
+    ).delete_artifact(workspace_id=WORKSPACE_ONE, artifact_id=saved.id)
 
     async with PausingUnitOfWork(database) as check:
         assert await check.artifacts.get(WORKSPACE_ONE, saved.id) is None
@@ -276,9 +270,13 @@ async def test_an_uploads_own_object_is_deleted_after_the_commit(
         assert finalized is not None
         await uow.commit()
 
-    await library(PausingUnitOfWork(database), storage).delete_artifact(
-        workspace_id=WORKSPACE_ONE, artifact_id=saved.id
-    )
+    await LibraryService(
+        PausingUnitOfWork(database),
+        NoExports(),
+        {},
+        storage,
+        artifact_removal=ArtifactMutations(),
+    ).delete_artifact(workspace_id=WORKSPACE_ONE, artifact_id=saved.id)
 
     async with PausingUnitOfWork(database) as check:
         assert await check.artifacts.get(WORKSPACE_ONE, saved.id) is None

@@ -15,7 +15,7 @@ from grafy_client import (
     PaneSelection,
     SelectionItem,
 )
-from grafy_client.client import ProjectClient
+from grafy_client.projects import ProjectClient
 from grafy_client.view_sessions import ViewSessionClient
 from grafy_core.domain.collaboration import AddGraphCommand
 from grafy_core.domain.graph_documents import (
@@ -43,17 +43,6 @@ PLACES = {
 def _error(result: dict[str, Any]) -> str:
     assert result.get("isError"), result
     return cast(str, result["content"][0]["text"])
-
-
-def _boundary(node_id: str, operator_id: str, public_name: str) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=operator_id,
-        operator_version=1,
-        position=GraphPoint(x=0, y=0),
-        config={"public_name": public_name},
-    )
 
 
 def _build_project(stage: Stage, token: str) -> str:
@@ -93,8 +82,22 @@ def _build_project(stage: Stage, token: str) -> str:
         name="Lookup",
         document=GraphDocument(
             nodes=(
-                _boundary("query", "graph.input", "places"),
-                _boundary("result", "graph.output", "candidates"),
+                GraphNode(
+                    kind="builtin",
+                    id="query",
+                    operator_id="graph.input",
+                    operator_version=1,
+                    position=GraphPoint(x=0, y=0),
+                    config={"public_name": "places"},
+                ),
+                GraphNode(
+                    kind="builtin",
+                    id="result",
+                    operator_id="graph.output",
+                    operator_version=1,
+                    position=GraphPoint(x=0, y=0),
+                    config={"public_name": "candidates"},
+                ),
             ),
             edges=(
                 GraphEdge(
@@ -170,7 +173,10 @@ def test_adding_a_card_preserves_existing_views(tmp_path: Path) -> None:
             {**address, "follows": {"node": "two", "port": "value"}},
             token=token,
         )
-        assert _presentation(stage, project_id, token)["views"] == before
+
+        unchanged = _presentation(stage, project_id, token)
+
+        assert unchanged["views"] == before
 
 
 def test_reconnecting_a_named_card_keeps_views_unless_explicitly_cleared(
@@ -216,7 +222,10 @@ def test_reconnecting_a_named_card_keeps_views_unless_explicitly_cleared(
         assert reconnected["views"] == views
 
         apply({"kind": "replace_presentation", "presentation": {**body, "views": []}})
-        assert _presentation(stage, project_id, token)["views"] == []
+
+        remaining = _presentation(stage, project_id, token)
+
+        assert remaining["views"] == []
 
 
 def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
@@ -324,7 +333,9 @@ def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
         assert again["fingerprint"] == called["fingerprint"]
         assert "candidates" not in again
         # No Run was recorded, and the lookup Graph's pointers did not move.
-        assert stage.ok("list_runs", {"project_id": project_id}, token=token) == []
+        runs_after_call = stage.ok("list_runs", {"project_id": project_id}, token=token)
+
+        assert runs_after_call == []
         pointers = stage.ok(
             "list_instances",
             {"project_id": project_id, "graph_id": "lookup"},
@@ -488,63 +499,108 @@ def _leaves(layout: Any) -> list[str]:
     return [*_leaves(layout["first"]), *_leaves(layout["second"])]
 
 
-def test_invalid_targets_and_layouts_are_refused_and_change_nothing(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ({"graph_id": "nope"}, ("no Graph", "nope")),
+        ({"graph_id": "main"}, ("own Graph",)),
+        ({"graph_id": "lookup", "node_id": "ghost"}, ("no node 'ghost'",)),
+        ({"node_id": "ghost"}, ("no node",)),
+        ({"graph_id": "lookup", "output_port": "nothing"}, ("no output 'nothing'",)),
+        ({"graph_id": "lookup", "target_map_pane_ids": ["lookup"]}, ("invalid",)),
+    ],
+    ids=[
+        "unknown-graph",
+        "own-graph",
+        "unknown-node",
+        "missing-node",
+        "unknown-output",
+        "invalid-map-pane",
+    ],
+)
+def test_invalid_tool_target_leaves_the_view_unchanged(
+    tmp_path: Path, source: dict[str, object], expected: tuple[str, ...]
 ) -> None:
-    with stage_for(tmp_path, "mcp-views-invalid.sqlite3") as stage:
+    with stage_for(tmp_path, "mcp-views-target.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        card_id = _card_id(stage, project_id, token)
+        before = _presentation(stage, project_id, token)
+        panes = [
+            {"id": "map", "source": {"kind": "card", "card_id": card_id}},
+            {"id": "lookup", "source": {"kind": "live-tool", **source}},
+        ]
+
+        refused = stage.tool(
+            "save_view",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view": _spec(card_id, panes=panes),
+            },
+            token=token,
+        )
+        after = _presentation(stage, project_id, token)
+
+        message = _error(refused)
+        assert any(fragment in message for fragment in expected), message
+        assert after == before
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"layout": "map"}, "invalid"),
+        ({"layout": {"axis": "row", "first": "map", "second": "map"}}, "invalid"),
+        (
+            {"coordinator": {"kind": "decision-queue", "node_id": "ghost"}},
+            "coordinator",
+        ),
+        (
+            {
+                "panes": [
+                    {"id": "map", "source": {"kind": "card", "card_id": "ghost"}}
+                ],
+                "layout": "map",
+            },
+            "no card",
+        ),
+    ],
+    ids=["unplaced-pane", "duplicate-pane", "missing-coordinator", "missing-card"],
+)
+def test_invalid_layout_leaves_the_view_unchanged(
+    tmp_path: Path, changes: dict[str, object], expected: str
+) -> None:
+    with stage_for(tmp_path, "mcp-views-layout.sqlite3") as stage:
         token = stage.editor_token
         project_id = _build_project(stage, token)
         card_id = _card_id(stage, project_id, token)
         before = _presentation(stage, project_id, token)
 
-        def save(**changes: object) -> str:
-            result = stage.tool(
-                "save_view",
-                {
-                    "project_id": project_id,
-                    "graph_id": "main",
-                    "view": _spec(card_id, **changes),
-                },
-                token=token,
-            )
-            return _error(result)
+        refused = stage.tool(
+            "save_view",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "view": _spec(card_id, **changes),
+            },
+            token=token,
+        )
+        after = _presentation(stage, project_id, token)
 
-        def tool_pane(**source: object) -> list[dict[str, Any]]:
-            return [
-                {"id": "map", "source": {"kind": "card", "card_id": card_id}},
-                {"id": "lookup", "source": {"kind": "live-tool", **source}},
-            ]
+        assert expected in _error(refused)
+        assert after == before
 
-        assert "no Graph" in save(panes=tool_pane(graph_id="nope")) or "nope" in save(
-            panes=tool_pane(graph_id="nope")
-        )
-        assert "own Graph" in save(panes=tool_pane(graph_id="main"))
-        assert "no node 'ghost'" in save(
-            panes=tool_pane(graph_id="lookup", node_id="ghost")
-        )
-        assert "no node" in save(panes=tool_pane(node_id="ghost"))
-        assert "no output 'nothing'" in save(
-            panes=tool_pane(graph_id="lookup", output_port="nothing")
-        )
-        assert "invalid" in save(layout="map")  # `lookup` is not placed
-        assert "invalid" in save(
-            layout={"axis": "row", "first": "map", "second": "map"}
-        )
-        assert "invalid" in save(
-            panes=tool_pane(graph_id="lookup", target_map_pane_ids=["lookup"])
-        )
-        assert "coordinator" in save(
-            coordinator={"kind": "decision-queue", "node_id": "ghost"}
-        )
-        assert "no card" in save(
-            panes=[{"id": "map", "source": {"kind": "card", "card_id": "ghost"}}],
-            layout="map",
-        )
-        assert _presentation(stage, project_id, token) == before
+
+def test_listing_views_of_a_missing_graph_reports_the_graph_id(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-views-missing.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
 
         missing_graph = stage.tool(
             "list_views", {"project_id": project_id, "graph_id": "nope"}, token=token
         )
+
         assert "nope" in _error(missing_graph)
 
 
@@ -588,12 +644,10 @@ def test_replacing_a_view_needs_the_version_you_read(tmp_path: Path) -> None:
             token=token,
         )
         assert "no view 'view-missing'" in _error(no_such)
-        assert (
-            stage.ok("list_views", {"project_id": project_id}, token=token)["views"][0][
-                "title"
-            ]
-            == "Compare"
-        )
+
+        listing = stage.ok("list_views", {"project_id": project_id}, token=token)
+
+        assert listing["views"][0]["title"] == "Compare"
 
         replaced = stage.ok(
             "save_view",
@@ -744,12 +798,11 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
 
         # Reading needs only view_project.
         for token in (stage.reader_token, stage.blind_token):
-            assert stage.ok("list_views", {"project_id": project_id}, token=token)[
-                "views"
-            ]
-            assert (
-                stage.ok("describe_view", args, token=token)["view"]["id"] == view["id"]
-            )
+            listing = stage.ok("list_views", {"project_id": project_id}, token=token)
+            description = stage.ok("describe_view", args, token=token)
+
+            assert listing["views"]
+            assert description["view"]["id"] == view["id"]
 
         # Writing needs edit_project.
         writes: tuple[tuple[str, dict[str, object]], ...] = (
@@ -773,9 +826,9 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
             ("delete_view", {**args, "expected_version": view["version"]}),
         )
         for name, arguments in writes:
-            assert "403" in _error(
-                stage.tool(name, arguments, token=stage.reader_token)
-            )
+            forbidden = stage.tool(name, arguments, token=stage.reader_token)
+
+            assert "403" in _error(forbidden)
         # Calling needs start_run, which the reader lacks, whatever it reads.
         denied = stage.tool(
             "call_view_tool", {**args, "pane_id": "lookup"}, token=stage.reader_token
@@ -801,7 +854,10 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
             token=editor,
         )
         assert "404" in _error(missing)
-        assert stage.ok("list_views", {"project_id": project_id}, token=editor)["views"]
+
+        remaining = stage.ok("list_views", {"project_id": project_id}, token=editor)
+
+        assert remaining["views"]
 
 
 def test_inspection_is_independent_and_explicit_calls_publish_candidates(
@@ -824,12 +880,12 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
         second = stage.ok("open_view_session", target, token=token)
         assert opened["session_id"] != second["session_id"]
         address = {"project_id": project_id, "session_id": opened["session_id"]}
-        assert "403" in _error(
-            stage.tool("open_view_session", target, token=stage.blind_token)
-        )
-        assert "404" in _error(
-            stage.tool("get_view_session", address, token=stage.reader_token)
-        )
+
+        forbidden = stage.tool("open_view_session", target, token=stage.blind_token)
+        hidden = stage.tool("get_view_session", address, token=stage.reader_token)
+
+        assert "403" in _error(forbidden)
+        assert "404" in _error(hidden)
         table = stage.ok(
             "create_artifact",
             {"artifact_type": "table.data", "payload": PLACES},
@@ -876,15 +932,18 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
                 }
             ],
         }
-        assert "together" in _error(stage.tool("call_view_tool", call, token=token))
+
+        missing_revision = stage.tool("call_view_tool", call, token=token)
+
+        assert "together" in _error(missing_revision)
         # A stale expected_revision is the route's own 409, like on PATCH.
-        assert "409" in _error(
-            stage.tool(
-                "call_view_tool",
-                {**call, "expected_revision": opened["revision"]},
-                token=token,
-            )
+        stale_call = stage.tool(
+            "call_view_tool",
+            {**call, "expected_revision": opened["revision"]},
+            token=token,
         )
+
+        assert "409" in _error(stale_call)
         result = stage.ok(
             "call_view_tool",
             {**call, "expected_revision": updated["revision"]},
@@ -917,10 +976,16 @@ def test_inspection_is_independent_and_explicit_calls_publish_candidates(
         assert cleared["panes"][0]["selection"] is None
         assert cleared["panes"][0]["filters"] == filters
         assert cleared["panes"][1]["candidates"] is None
-        assert "409" in _error(stage.tool("update_view_session", clear, token=token))
-        assert stage.ok("close_view_session", address, token=token)["closed"] is True
-        assert "404" in _error(stage.tool("get_view_session", address, token=token))
-        assert _presentation(stage, project_id, token) == before
+
+        stale_update = stage.tool("update_view_session", clear, token=token)
+        closed = stage.ok("close_view_session", address, token=token)
+        missing = stage.tool("get_view_session", address, token=token)
+        after_close = _presentation(stage, project_id, token)
+
+        assert "409" in _error(stale_update)
+        assert closed["closed"] is True
+        assert "404" in _error(missing)
+        assert after_close == before
 
 
 def test_a_result_landing_after_the_session_moved_on_is_a_409_and_never_attaches(

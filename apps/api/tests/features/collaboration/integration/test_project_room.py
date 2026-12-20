@@ -43,6 +43,7 @@ from grafy_api.realtime.sessions import (
     ProjectRoomSession,
 )
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.collaboration.outcomes import CheckpointOutcome
 from grafy_core.domain.collaboration import (
@@ -72,12 +73,6 @@ FIRST = "first"
 SECOND = "second"
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
-
-
-@pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
-    with room_harness(tmp_path, settings, concurrency=4) as live:
-        yield live
 
 
 @pytest.fixture
@@ -129,22 +124,22 @@ def test_the_ready_fixture_is_a_ready_the_protocol_accepts() -> None:
 
 
 def test_ready_admits_a_member_with_the_state_it_cannot_get_elsewhere(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as room:
+    with project_room.open_room(project_id) as room:
         ready = room.expect("room.ready")
 
     assert ready["protocol_version"] == 1
-    assert ready["workspace_id"] == str(harness.workspace_id)
+    assert ready["workspace_id"] == str(project_room.workspace_id)
     assert ready["project_id"] == str(project_id)
-    assert ready["actor"]["actor_id"] == str(harness.cast.owner.id)
+    assert ready["actor"]["actor_id"] == str(project_room.cast.owner.id)
     assert ready["actor"]["display_name"] == "Owner"
     assert ready["capabilities"]["authorization_version"] >= 1
     assert "edit_project" in ready["capabilities"]["capabilities"]
     head = ready["head"]
-    # The opening batch is checkpoint 1 at sequence 0; the Graph the harness added is
+    # The opening batch is checkpoint 1 at sequence 0; the Graph added by the fixture is
     # the one accepted batch since, and nothing was checkpointed after it.
     assert head["collaboration_sequence"] == 1
     assert head["checkpoint_sequence"] == 0
@@ -165,27 +160,33 @@ def test_ready_admits_a_member_with_the_state_it_cannot_get_elsewhere(
     )
 
 
-def test_the_room_rejects_another_origins_page(harness: RoomHarness) -> None:
+def test_the_room_rejects_another_origins_page(project_room: RoomHarness) -> None:
     with pytest.raises(WebSocketDenialResponse) as denied:
-        with harness.open_room(harness.project_id, origin="http://evil.example"):
+        with project_room.open_room(
+            project_room.project_id, origin="http://evil.example"
+        ):
             pass
     assert denied.value.status_code == 403
 
 
-def test_the_room_rejects_someone_who_is_not_a_member(harness: RoomHarness) -> None:
-    harness.as_user(harness.cast.stranger.id)
+def test_the_room_rejects_someone_who_is_not_a_member(
+    project_room: RoomHarness,
+) -> None:
+    project_room.as_user(project_room.cast.stranger.id)
     with pytest.raises(WebSocketDenialResponse) as denied:
-        with harness.open_room(harness.project_id):
+        with project_room.open_room(project_room.project_id):
             pass
     assert denied.value.status_code == 404
 
 
-def test_the_room_rejects_a_project_of_another_workspace(harness: RoomHarness) -> None:
+def test_the_room_rejects_a_project_of_another_workspace(
+    project_room: RoomHarness,
+) -> None:
     """The stranger's Workspace holds a Project too; ours is not readable there."""
 
     with pytest.raises(WebSocketDenialResponse) as denied:
-        with harness.open_room(
-            harness.project_id, workspace_id=harness.foreign_workspace_id
+        with project_room.open_room(
+            project_room.project_id, workspace_id=project_room.foreign_workspace_id
         ):
             pass
     assert denied.value.status_code == 404
@@ -195,14 +196,14 @@ def test_the_room_rejects_a_project_of_another_workspace(harness: RoomHarness) -
 
 
 def test_two_sessions_converge_on_the_accepted_sequence_and_head(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_ready = owner_room.expect("room.ready")
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             assert editor_ready["workspace_id"] == owner_ready["workspace_id"]
             assert editor_ready["project_id"] == owner_ready["project_id"]
@@ -239,25 +240,29 @@ def test_two_sessions_converge_on_the_accepted_sequence_and_head(
             assert [command["name"] for command in owner_accepted["commands"]] == [
                 "Renamed live"
             ]
-            assert owner_accepted["actor"]["actor_id"] == str(harness.cast.editor.id)
+            assert owner_accepted["actor"]["actor_id"] == str(
+                project_room.cast.editor.id
+            )
             assert (
                 owner_accepted["project_room_session_id"]
                 == editor_ready["project_room_session_id"]
             )
 
-    head = _head_of(harness, project_id)
+    head = _head_of(project_room, project_id)
     assert head["collaboration_sequence"] == expected
     assert head["name"] == "Renamed live"
 
 
 def test_explicit_checkpoint_broadcasts_metadata_to_every_room_member(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
-    url = f"/v1/workspaces/{harness.workspace_id}/projects/{project_id}/checkpoints"
-    with harness.open_room(project_id) as author:
+    project_id = project_room.project_id
+    url = (
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/checkpoints"
+    )
+    with project_room.open_room(project_id) as author:
         head = author.expect("room.ready")["head"]
-        with harness.open_room(project_id) as peer:
+        with project_room.open_room(project_id) as peer:
             peer.expect("room.ready")
             author.send(rename({"head": head}, "Ready to snapshot"))
             accepted = author.until("project.command.accepted")
@@ -266,9 +271,15 @@ def test_explicit_checkpoint_broadcasts_metadata_to_every_room_member(
                 "expected_sequence": accepted["sequence"],
             }
 
-            stale = harness.client.post(url, json={**body, "expected_sequence": 0})
+            stale = project_room.api.raw.post(
+                url, json={**body, "expected_sequence": 0}
+            )
             assert stale.status_code == 409, stale.text
-            response = harness.client.post(url, json=body)
+            response = project_room.api.projects.checkpoint_project(
+                workspace_id=project_room.workspace_id,
+                project_id=project_id,
+                body=wire.CheckpointProjectRequest.model_validate(body),
+            )
             assert response.status_code == 200, response.text
             frame = {
                 "type": "project.checkpointed",
@@ -277,11 +288,18 @@ def test_explicit_checkpoint_broadcasts_metadata_to_every_room_member(
                 "checkpoint_sequence": accepted["sequence"],
                 "checkpoint_revision": 2,
             }
-            assert author.until("project.checkpointed") == frame
-            assert peer.until("project.checkpointed") == frame
+            author_frame = author.until("project.checkpointed")
+            peer_frame = peer.until("project.checkpointed")
 
-            repeat = harness.client.post(url, json=body)
-            assert repeat.json() == response.json()
+            assert author_frame == frame
+            assert peer_frame == frame
+
+            repeat = project_room.api.projects.checkpoint_project(
+                workspace_id=project_room.workspace_id,
+                project_id=project_id,
+                body=wire.CheckpointProjectRequest.model_validate(body),
+            )
+            assert repeat.response.json() == response.response.json()
 
 
 @pytest.mark.parametrize("transport", ["websocket", "rest"])
@@ -301,14 +319,16 @@ def test_automatic_checkpoint_broadcasts_after_command_acceptance(
             if transport == "websocket":
                 room.send(batch)
             else:
-                url = f"/v1/workspaces/{harness.workspace_id}/projects/{project_id}/commands"
-                response = harness.client.post(
-                    url,
-                    json={
-                        key: value
-                        for key, value in batch.items()
-                        if key not in ("type", "protocol_version")
-                    },
+                response = harness.api.projects.submit_project_commands(
+                    workspace_id=harness.workspace_id,
+                    project_id=project_id,
+                    body=wire.SubmitProjectCommandRequest.model_validate(
+                        {
+                            key: value
+                            for key, value in batch.items()
+                            if key not in ("type", "protocol_version")
+                        }
+                    ),
                 )
                 assert response.status_code == 200, response.text
 
@@ -355,23 +375,28 @@ def test_last_room_departure_checkpoints_pending_edits(
             room.send(rename(ready, "Last participant"))
             accepted = room.until("project.command.accepted")
             room.until("project.command.receipt")
-            assert _head_of(harness, project_id)["checkpoint_sequence"] == 0
+
+            initial_head = _head_of(harness, project_id)
+
+            assert initial_head["checkpoint_sequence"] == 0
             assert not persisted.is_set()
 
-        assert persisted.wait(20), "leaving the room did not persist its checkpoint"
+        did_persist = persisted.wait(20)
+
+        assert did_persist, "leaving the room did not persist its checkpoint"
         head = _head_of(harness, project_id)
         assert head["name"] == "Last participant"
         assert head["checkpoint_sequence"] == accepted["sequence"]
 
 
 def test_a_command_the_document_refuses_is_answered_without_closing_the_room(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """An unapplicable batch is a rejection on one socket, not a closed room."""
 
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as room:
+    with project_room.open_room(project_id) as room:
         ready = room.expect("room.ready")
         room.send(
             command_batch(
@@ -398,11 +423,14 @@ def test_a_command_the_document_refuses_is_answered_without_closing_the_room(
         accepted = room.expect("project.command.accepted")
 
     assert [command["name"] for command in accepted["commands"]] == ["Still alive"]
-    assert _head_of(harness, project_id)["name"] == "Still alive"
+
+    current_head = _head_of(project_room, project_id)
+
+    assert current_head["name"] == "Still alive"
 
 
 def test_a_batch_the_server_cannot_read_is_rejected_without_closing_the_room(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """A malformed batch is a rejection, not a protocol error.
 
@@ -411,9 +439,9 @@ def test_a_batch_the_server_cannot_read_is_rejected_without_closing_the_room(
     workbench sat in "Stale graph — read only" until a reload.
     """
 
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as room:
+    with project_room.open_room(project_id) as room:
         ready = room.expect("room.ready")
         frame = command_batch(
             ready,
@@ -441,27 +469,30 @@ def test_a_batch_the_server_cannot_read_is_rejected_without_closing_the_room(
 
 
 def test_a_retried_command_replays_and_is_not_fanned_out_twice(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    project_id = project_room.project_id
     submit: dict[str, Any] | None = None
 
-    with harness.open_room(project_id) as first_room:
+    with project_room.open_room(project_id) as first_room:
         ready = first_room.expect("room.ready")
         submit = rename(ready, "Once only")
         first_room.send(submit)
         first_accepted = first_room.expect("project.command.accepted")
-        assert first_room.expect("project.command.receipt")["outcome"] == "accepted"
+
+        receipt = first_room.expect("project.command.receipt")
+
+        assert receipt["outcome"] == "accepted"
         accepted_sequence = first_accepted["sequence"]
 
-    harness.as_user(harness.cast.editor.id)
-    with harness.open_room(project_id) as peer_room:
+    project_room.as_user(project_room.cast.editor.id)
+    with project_room.open_room(project_id) as peer_room:
         peer_ready = peer_room.expect("room.ready")
         assert peer_ready["head"]["collaboration_sequence"] == accepted_sequence
         assert peer_ready["head"]["name"] == "Once only"
 
-        harness.as_user(harness.cast.owner.id)
-        with harness.open_room(project_id) as retry_room:
+        project_room.as_user(project_room.cast.owner.id)
+        with project_room.open_room(project_id) as retry_room:
             retry_ready = retry_room.expect("room.ready")
             assert retry_ready["head"]["collaboration_sequence"] == accepted_sequence
             retry_room.send(submit)
@@ -491,20 +522,20 @@ def test_a_retried_command_replays_and_is_not_fanned_out_twice(
             assert accepted["sequence"] == accepted_sequence + 1
             assert receipt["accepted_sequence"] == accepted_sequence + 1
 
-    head = _head_of(harness, project_id)
+    head = _head_of(project_room, project_id)
     assert head["collaboration_sequence"] == accepted_sequence + 1
     assert head["name"] == "Peer marker"
 
 
 def test_a_viewer_is_refused_a_batch_without_fanning_anything_out(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_ready = owner_room.expect("room.ready")
-        harness.as_user(harness.cast.viewer.id)
-        with harness.open_room(project_id) as viewer_room:
+        project_room.as_user(project_room.cast.viewer.id)
+        with project_room.open_room(project_id) as viewer_room:
             ready = viewer_room.expect("room.ready")
             assert "edit_project" not in ready["capabilities"]["capabilities"]
             refused = rename(ready, "Nope")
@@ -518,7 +549,7 @@ def test_a_viewer_is_refused_a_batch_without_fanning_anything_out(
 
 
 def test_a_batch_committed_while_the_join_snapshot_is_taken_is_not_missed(
-    harness: RoomHarness,
+    project_room: RoomHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The head snapshot and the live fanout cannot leave a participant behind.
@@ -529,13 +560,13 @@ def test_a_batch_committed_while_the_join_snapshot_is_taken_is_not_missed(
     it never learns has moved.
     """
 
-    project_id = harness.project_id
-    collaboration = cast(FastAPI, harness.client.app).state.resources.collaboration
+    project_id = project_room.project_id
+    collaboration = cast(FastAPI, project_room.client.app).state.resources.collaboration
     original = collaboration.get_head
     snapshot_taken = threading.Event()
     release_snapshot = threading.Event()
 
-    joining_as = harness.cast.owner.id
+    joining_as = project_room.cast.owner.id
 
     async def get_head_after_snapshot(
         *, actor: ActorContext, workspace_id: UUID, project_id: UUID
@@ -560,7 +591,7 @@ def test_a_batch_committed_while_the_join_snapshot_is_taken_is_not_missed(
 
     def join_and_read() -> None:
         try:
-            with harness.open_room(project_id) as room:
+            with project_room.open_room(project_id) as room:
                 frames.put(room.next())
                 joined.set()
                 frames.put(room.until("project.command.accepted"))
@@ -571,9 +602,11 @@ def test_a_batch_committed_while_the_join_snapshot_is_taken_is_not_missed(
     receiver = threading.Thread(target=join_and_read, daemon=True)
     receiver.start()
     try:
-        assert snapshot_taken.wait(10), "the join never read the head"
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+        captured = snapshot_taken.wait(10)
+
+        assert captured, "the join never read the head"
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             observed = editor_ready["head"]["collaboration_sequence"]
             raced_id = uuid4()
@@ -593,7 +626,9 @@ def test_a_batch_committed_while_the_join_snapshot_is_taken_is_not_missed(
     finally:
         release_snapshot.set()
 
-    assert joined.wait(10), "the room never finished joining"
+    did_join = joined.wait(10)
+
+    assert did_join, "the room never finished joining"
     if not failures.empty():
         raise failures.get_nowait()
     ready = frames.get(timeout=10)
@@ -614,23 +649,30 @@ def test_a_batch_committed_while_the_join_snapshot_is_taken_is_not_missed(
 
 
 def test_a_role_change_closes_the_room_with_permissions_changed(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
-    harness.as_user(harness.cast.editor.id)
+    project_id = project_room.project_id
+    project_room.as_user(project_room.cast.editor.id)
 
-    with harness.open_room(project_id) as editor_room:
+    with project_room.open_room(project_id) as editor_room:
         editor_room.expect("room.ready")
-        harness.as_user(harness.cast.owner.id)
-        _change_role(harness, harness.cast.editor.id, WorkspaceRole.VIEWER)
+        project_room.as_user(project_room.cast.owner.id)
+        change_role_response = project_room.api.workspaces.change_member_role(
+            workspace_id=project_room.workspace_id,
+            user_id=project_room.cast.editor.id,
+            body=wire.WorkspaceMemberRoleRequest.model_validate(
+                {"role": WorkspaceRole.VIEWER.value}
+            ),
+        )
+        assert change_role_response.status_code == 200, change_role_response.text
 
         with pytest.raises(WebSocketDisconnect) as closed:
             editor_room.next()
         assert closed.value.code == 4003
         assert closed.value.reason == "permissions_changed"
 
-    harness.as_user(harness.cast.editor.id)
-    with harness.open_room(project_id) as viewer_room:
+    project_room.as_user(project_room.cast.editor.id)
+    with project_room.open_room(project_id) as viewer_room:
         ready = viewer_room.expect("room.ready")
     assert "edit_project" not in ready["capabilities"]["capabilities"]
     assert "view_project" in ready["capabilities"]["capabilities"]
@@ -655,9 +697,18 @@ def test_a_heartbeat_revalidates_membership_when_invalidation_was_lost(
     harness.as_user(harness.cast.editor.id)
 
     with harness.connect_room(project_id) as session:
-        assert session.receive_json()["type"] == "room.ready"
+        frame = session.receive_json()
+
+        assert frame["type"] == "room.ready"
         harness.as_user(harness.cast.owner.id)
-        _change_role(harness, harness.cast.editor.id, WorkspaceRole.VIEWER)
+        change_role_response = harness.api.workspaces.change_member_role(
+            workspace_id=harness.workspace_id,
+            user_id=harness.cast.editor.id,
+            body=wire.WorkspaceMemberRoleRequest.model_validate(
+                {"role": WorkspaceRole.VIEWER.value}
+            ),
+        )
+        assert change_role_response.status_code == 200, change_role_response.text
 
         message = session.receive()
         while message["type"] == "websocket.send":
@@ -687,26 +738,28 @@ def test_the_room_keeps_its_own_heartbeat_on_the_wire(
     RoomHeartbeatMessage.model_validate(heartbeat)
 
 
-def test_presence_clears_when_access_is_revoked(harness: RoomHarness) -> None:
-    project_id = harness.project_id
+def test_presence_clears_when_access_is_revoked(project_room: RoomHarness) -> None:
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_room.expect("room.ready")
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             owner_room.until("presence.join")
 
-            harness.as_user(harness.cast.owner.id)
-            removed = harness.client.delete(
-                f"/v1/workspaces/{harness.workspace_id}/members/"
-                f"{harness.cast.editor.id}"
+            project_room.as_user(project_room.cast.owner.id)
+            removed = project_room.api.workspaces.remove_member(
+                workspace_id=project_room.workspace_id,
+                user_id=project_room.cast.editor.id,
             )
             assert removed.status_code == 204
 
             with pytest.raises(WebSocketDisconnect) as closed:
                 while True:
-                    assert editor_room.next()["type"] in {
+                    event = editor_room.next()
+
+                    assert event["type"] in {
                         "presence.update",
                         "room.heartbeat",
                     }
@@ -724,16 +777,16 @@ def test_presence_clears_when_access_is_revoked(harness: RoomHarness) -> None:
 
 
 def test_presence_reaches_the_other_participant_and_the_next_joiner(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_ready = owner_room.expect("room.ready")
         assert len(owner_ready["participants"]) == 1
 
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             assert {
                 item["project_room_session_id"] for item in editor_ready["participants"]
@@ -748,7 +801,7 @@ def test_presence_reaches_the_other_participant_and_the_next_joiner(
                 == editor_ready["project_room_session_id"]
             )
             assert join["participant"]["actor"]["actor_id"] == str(
-                harness.cast.editor.id
+                project_room.cast.editor.id
             )
             # A join says who is here, not where they are: the Graph and the cursor
             # arrive with the first update.
@@ -787,7 +840,7 @@ def test_presence_reaches_the_other_participant_and_the_next_joiner(
 
 
 def test_a_frame_that_is_not_a_room_message_closes_the_room_with_protocol_error(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """One bad frame ends the connection, not the Project.
 
@@ -795,11 +848,11 @@ def test_a_frame_that_is_not_a_room_message_closes_the_room_with_protocol_error(
     their sequence, their head and their Runs.
     """
 
-    project_id = harness.project_id
-    with harness.open_room(project_id) as owner_room:
+    project_id = project_room.project_id
+    with project_room.open_room(project_id) as owner_room:
         owner_ready = owner_room.expect("room.ready")
-        harness.as_user(harness.cast.viewer.id)
-        with harness.open_room(project_id) as viewer_room:
+        project_room.as_user(project_room.cast.viewer.id)
+        with project_room.open_room(project_id) as viewer_room:
             viewer_room.expect("room.ready")
             viewer_room.send({"protocol_version": 1, "type": "graph.command.submit"})
             with pytest.raises(WebSocketDisconnect) as closed:
@@ -821,7 +874,7 @@ def test_a_frame_that_is_not_a_room_message_closes_the_room_with_protocol_error(
 
 
 def test_both_participants_see_both_runs_start_and_finish(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """Two Runs, one Project, two participants: neither view is private.
 
@@ -829,40 +882,58 @@ def test_both_participants_see_both_runs_start_and_finish(
     every participant derives the same canvas from the same frames.
     """
 
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_ready = owner_room.expect("room.ready")
         assert owner_ready["active_runs"] == []
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             assert editor_ready["active_runs"] == []
 
-            harness.as_user(harness.cast.owner.id)
-            first = _start(harness, project_id, FIRST).json()
-            second = _start(harness, project_id, SECOND).json()
-            assert harness.runner.started(FIRST).wait(10)
-            assert harness.runner.started(SECOND).wait(10)
+            project_room.as_user(project_room.cast.owner.id)
+            first = project_room.api.runs.start_run(
+                workspace_id=project_room.workspace_id,
+                project_id=project_id,
+                body=wire.StartRunRequest(
+                    graph_id=FLOW_GRAPH_ID,
+                    targets=[wire.RunTargetRequest(node_id=FIRST)],
+                ),
+            ).data
+            second = project_room.api.runs.start_run(
+                workspace_id=project_room.workspace_id,
+                project_id=project_id,
+                body=wire.StartRunRequest(
+                    graph_id=FLOW_GRAPH_ID,
+                    targets=[wire.RunTargetRequest(node_id=SECOND)],
+                ),
+            ).data
 
-            assert sorted(active_ids(harness, project_id)) == sorted(
-                [first["id"], second["id"]]
-            )
+            first_started = project_room.runner.started(FIRST).wait(10)
+            second_started = project_room.runner.started(SECOND).wait(10)
+
+            assert first_started
+            assert second_started
+
+            running_ids = active_ids(project_room, project_id)
+
+            assert sorted(running_ids) == sorted([str(first.id), str(second.id)])
             for room in (owner_room, editor_room):
                 started = {room.until("run.started")["run"]["run_id"] for _ in range(2)}
-                assert started == {first["id"], second["id"]}
+                assert started == {str(first.id), str(second.id)}
 
             # A third participant joining now learns about both from the ready frame.
-            harness.as_user(harness.cast.viewer.id)
-            with harness.open_room(project_id) as viewer_room:
+            project_room.as_user(project_room.cast.viewer.id)
+            with project_room.open_room(project_id) as viewer_room:
                 ready = viewer_room.expect("room.ready")
                 assert {item["run_id"] for item in ready["active_runs"]} == {
-                    first["id"],
-                    second["id"],
+                    str(first.id),
+                    str(second.id),
                 }
                 assert {
                     item["starter"]["actor_id"] for item in ready["active_runs"]
-                } == {str(harness.cast.owner.id)}
+                } == {str(project_room.cast.owner.id)}
                 # ... and still sees the instance states of every Graph it loaded.
                 assert {item["node_id"] for item in ready["instances"]} == {
                     FIRST,
@@ -870,18 +941,21 @@ def test_both_participants_see_both_runs_start_and_finish(
                 }
                 assert {item["state"] for item in ready["instances"]} == {"running"}
 
-            harness.runner.release(FIRST, SECOND)
+            project_room.runner.release(FIRST, SECOND)
             for room in (owner_room, editor_room):
                 statuses: dict[str, str] = {}
                 while len(statuses) < 2:
                     message = room.next()
                     if message["type"] == "run.finished":
                         statuses[message["run_id"]] = message["status"]
-                assert statuses == {first["id"]: "succeeded", second["id"]: "succeeded"}
+                assert statuses == {
+                    str(first.id): "succeeded",
+                    str(second.id): "succeeded",
+                }
 
 
 def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """Edits never lock the document, and the edit is what makes the result stale.
 
@@ -891,15 +965,24 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
     fingerprint now.
     """
 
-    project_id = harness.project_id
-    started = _start(harness, project_id, FIRST).json()
-    assert harness.runner.started(FIRST).wait(10)
+    project_id = project_room.project_id
+    started = project_room.api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
 
-    with harness.open_room(project_id) as room:
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
+
+    with project_room.open_room(project_id) as room:
         # This Run started before the join, so the participant learns of it from the
         # ready frame: there is no live run.started for news it missed.
         ready = room.expect("room.ready")
-        assert [item["run_id"] for item in ready["active_runs"]] == [started["id"]]
+        assert [item["run_id"] for item in ready["active_runs"]] == [str(started.id)]
         running = {item["node_id"]: item for item in ready["instances"]}
         assert running[FIRST]["state"] == "running"
 
@@ -926,27 +1009,27 @@ def test_an_edit_while_a_run_is_gated_leaves_the_instance_stale_for_everyone(
         moved = _stale_delta_for(room, FIRST)
         assert moved["fingerprint"] != running[FIRST]["fingerprint"]
 
-        harness.runner.release(FIRST)
+        project_room.runner.release(FIRST)
         finished = room.until("run.finished")
-        assert finished["run_id"] == started["id"]
+        assert finished["run_id"] == str(started.id)
         assert finished["status"] == "succeeded"
 
-    after = _instances(harness, project_id)
-    assert after[FIRST]["state"] == "stale"
-    assert after[FIRST]["last_result_fingerprint"] is not None
-    assert after[FIRST]["fingerprint"] == moved["fingerprint"]
+    after = _instances(project_room, project_id)
+    assert after[FIRST].state == "stale"
+    assert after[FIRST].last_result_fingerprint is not None
+    assert after[FIRST].fingerprint == moved["fingerprint"]
 
 
 def test_an_accepted_batch_reaches_a_participant_that_did_not_send_it(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """The room's whole purpose: one accepted batch, every participant told."""
 
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+    with project_room.open_room(project_id) as owner_room:
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             owner_room.expect("room.ready")
 
@@ -979,7 +1062,7 @@ def _registered_room_sessions(harness: RoomHarness) -> list[ProjectRoomSession]:
 
 
 def test_a_room_cancelled_while_it_was_working_still_leaves(
-    harness: RoomHarness,
+    project_room: RoomHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A room cancelled mid-command still leaves, and still tells the peer.
@@ -992,8 +1075,8 @@ def test_a_room_cancelled_while_it_was_working_still_leaves(
     sender task outlived its socket, and the peer went on believing it was there.
     """
 
-    project_id = harness.project_id
-    collaboration = harness.resources.collaboration
+    project_id = project_room.project_id
+    collaboration = project_room.resources.collaboration
     inside_a_command = asyncio.Event()
     abandoned = asyncio.Event()  # set by nobody: the command ends when the room does
 
@@ -1004,17 +1087,17 @@ def test_a_room_cancelled_while_it_was_working_still_leaves(
 
     monkeypatch.setattr(collaboration, "submit_commands", stuck_submit)
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_room.expect("room.ready")
-        harness.as_user(harness.cast.editor.id)
-        editor = harness.connect_room(project_id)
+        project_room.as_user(project_room.cast.editor.id)
+        editor = project_room.connect_room(project_id)
         editor.__enter__()
         ready = editor.receive_json()
         assert ready["type"] == "room.ready"
         owner_room.until("presence.join")
 
         editor.send_json(rename(ready, "Busy"))
-        portal = harness.client.portal
+        portal = project_room.client.portal
         assert portal is not None
         portal.call(inside_a_command.wait)
 
@@ -1037,11 +1120,13 @@ def test_a_room_cancelled_while_it_was_working_still_leaves(
         leave = owner_room.until("presence.leave")
         assert leave["project_room_session_id"] == ready["project_room_session_id"]
 
-    assert _registered_room_sessions(harness) == []
+    remaining_sessions = _registered_room_sessions(project_room)
+
+    assert remaining_sessions == []
 
 
 def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
-    harness: RoomHarness,
+    project_room: RoomHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Leaving a room does not cancel its owned instance publication.
@@ -1051,7 +1136,7 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     await the service-owned tasks before checking that their connections are back.
     """
 
-    database = harness.resources.database
+    database = project_room.resources.database
     pool = database.engine.pool
     real_get_head = SqlCollaborationRepository.get_head
     transaction_open = asyncio.Event()
@@ -1073,15 +1158,15 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
 
     monkeypatch.setattr(SqlCollaborationRepository, "get_head", read_then_wait)
 
-    harness.as_user(harness.cast.owner.id)
-    session = harness.connect_room(harness.project_id)
+    project_room.as_user(project_room.cast.owner.id)
+    session = project_room.connect_room(project_room.project_id)
     session.__enter__()
     ready = session.receive_json()
     assert ready["type"] == "room.ready"
 
     holding = True
     session.send_json(rename(ready, "Abandoned mid-read"))
-    portal = harness.client.portal
+    portal = project_room.client.portal
     assert portal is not None
     portal.call(transaction_open.wait)
 
@@ -1109,14 +1194,14 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     async def settle_and_look_around() -> tuple[int, list[str]]:
         # Publication outlives the departed room, so let its read finish and join
         # the service-owned task before asking whether its connection returned.
-        runtimes = harness.resources.runs._projects.active  # pyright: ignore[reportPrivateUsage]
-        runtime = runtimes[(harness.workspace_id, harness.project_id)]
+        runtimes = project_room.resources.runs._projects.active  # pyright: ignore[reportPrivateUsage]
+        runtime = runtimes[(project_room.workspace_id, project_room.project_id)]
         publishing = runtime.publish_task
         abandoned.set()
         if publishing is not None:
             await publishing
         # Room departure also starts a checkpoint that may still own a connection.
-        await harness.resources.auto_checkpointer.shutdown()
+        await project_room.resources.auto_checkpointer.shutdown()
         await database.cleanups.settle()
         here = asyncio.current_task()
         lingering = [
@@ -1131,7 +1216,7 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
         ]
         return database.cleanups.pending, lingering
 
-    portal = harness.client.portal
+    portal = project_room.client.portal
     assert portal is not None
     pending, lingering = portal.call(settle_and_look_around)
     assert isinstance(pool, QueuePool)
@@ -1141,7 +1226,10 @@ def test_a_room_abandoned_inside_a_transaction_returns_its_connection(
     # returned, because a close left on the loop was cancelled by whoever closed it and then
     # waited for ever. Nothing that owes this database something may still be running here.
     assert lingering == []
-    assert _registered_room_sessions(harness) == []
+
+    remaining_sessions = _registered_room_sessions(project_room)
+
+    assert remaining_sessions == []
 
 
 @pytest.mark.timeout(60)
@@ -1160,7 +1248,10 @@ def test_a_room_the_test_forgot_to_close_cannot_outlive_the_harness(
     with room_harness(tmp_path, settings, concurrency=4) as harness:
         session = harness.connect_room(harness.project_id)
         session.__enter__()
-        assert session.receive_json()["type"] == "room.ready"
+
+        frame = session.receive_json()
+
+        assert frame["type"] == "room.ready"
         # The test forgets it: no ``with``, no ``__exit__``. The harness owns what it
         # handed out, so it closes the room on the way out.
         assert harness.open_sessions == [session]
@@ -1289,12 +1380,12 @@ def test_a_late_presence_update_cannot_recreate_a_closed_participant() -> None:
             ),
         )
         assert late is None
-        assert (
-            await hub.participants_for(
-                workspace_id=session.workspace_id, project_id=session.project_id
-            )
-            == []
+
+        participants = await hub.participants_for(
+            workspace_id=session.workspace_id, project_id=session.project_id
         )
+
+        assert participants == []
         await hub.shutdown()
 
     asyncio.run(exercise())
@@ -1373,12 +1464,12 @@ def test_closing_a_project_room_closes_every_participant() -> None:
             workspace_id=sessions[0].workspace_id, project_id=project_id
         )
         assert all(session.closed for session in sessions)
-        assert (
-            await hub.participants_for(
-                workspace_id=sessions[0].workspace_id, project_id=project_id
-            )
-            == []
+
+        participants = await hub.participants_for(
+            workspace_id=sessions[0].workspace_id, project_id=project_id
         )
+
+        assert participants == []
         await hub.shutdown()
 
     asyncio.run(exercise())
@@ -1577,32 +1668,22 @@ def test_hub_shutdown_does_not_wait_forever_on_a_sender_that_ignores_cancellatio
 # --- Small helpers -----------------------------------------------------------
 
 
-def _start(harness: RoomHarness, project_id: UUID, node_id: str):
-    return harness.post(
-        f"/projects/{project_id}/runs",
-        json={"graph_id": FLOW_GRAPH_ID, "targets": [{"node_id": node_id}]},
-    )
-
-
 def active_ids(harness: RoomHarness, project_id: UUID) -> list[str]:
-    response = harness.get(f"/projects/{project_id}/runs?active=true")
-    assert response.status_code == 200, response.text
-    return [item["id"] for item in response.json()["runs"]]
-
-
-def _instances(harness: RoomHarness, project_id: UUID) -> dict[str, dict[str, Any]]:
-    response = harness.get(f"/projects/{project_id}/graphs/{FLOW_GRAPH_ID}/instances")
-    assert response.status_code == 200, response.text
-    return {item["key"]["node_id"]: item for item in response.json()["instances"]}
-
-
-def _change_role(harness: RoomHarness, user_id: UUID, role: WorkspaceRole):
-    response = harness.client.patch(
-        f"/v1/workspaces/{harness.workspace_id}/members/{user_id}",
-        json={"role": role.value},
+    response = harness.api.runs.list_runs(
+        project_id=project_id, workspace_id=harness.workspace_id, active=True
     )
     assert response.status_code == 200, response.text
-    return response
+    return [str(item.id) for item in response.data.runs]
+
+
+def _instances(
+    harness: RoomHarness, project_id: UUID
+) -> dict[str, wire.InstanceStateResponse]:
+    response = harness.api.runs.list_graph_instances(
+        project_id=project_id, workspace_id=harness.workspace_id, graph_id=FLOW_GRAPH_ID
+    )
+    assert response.status_code == 200, response.text
+    return {item.key.node_id: item for item in response.data.instances}
 
 
 def _next_command_frame(room: Room, *, named: str, limit: int = 20) -> dict[str, Any]:

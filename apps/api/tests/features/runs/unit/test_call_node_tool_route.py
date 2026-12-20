@@ -24,6 +24,8 @@ from grafy_api.features.runs.dependencies import (
 from grafy_api.features.runs.router import router
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.shared.project_scope import project_in_workspace
+from grafy_client import GrafyClient, wire
+from grafy_client.errors import error_body
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,
@@ -33,6 +35,7 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     ARTIFACT_ID,
     LIVE_OPERATOR,
@@ -42,18 +45,18 @@ from grafy_testkit.api.run_harness import (
     RunServiceHarness,
     caller_graph,
     child_graph,
-    document,
     graph,
     harness,
     live_node,
 )
+from grafy_testkit.api.sdk import asgi_client
 
 VIEWER = UUID(int=0xA3)
 TOKEN = UUID(int=0xB1)
 FOREIGN_ID = UUID("00000000-0000-0000-0000-000000000d99")
 MISSING_ID = UUID("00000000-0000-0000-0000-000000000d98")
 
-type RouteSetup = tuple[httpx.AsyncClient, RunServiceHarness, FastAPI]
+type RouteSetup = tuple[GrafyClient, RunServiceHarness, FastAPI]
 
 
 class Identity:
@@ -146,9 +149,7 @@ def _app(service: RunServiceHarness, artifacts: WorkspaceArtifacts) -> FastAPI:
 
 async def _client_for(service: RunServiceHarness) -> AsyncIterator[RouteSetup]:
     app = _app(service, WorkspaceArtifacts())
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with asgi_client(app) as client:
         yield client, service, app
     await service.close()
 
@@ -160,7 +161,7 @@ async def setup(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=document(graph("main", [live_node("detect")])),
+        project=ProjectDocument(graphs=(graph("main", [live_node("detect")]),)),
         registers=(LIVE_OPERATOR,),
     )
     async for item in _client_for(service):
@@ -174,21 +175,15 @@ async def calls(
     service = harness(
         tmp_path,
         monkeypatch,
-        project=document(caller_graph("call-a"), child_graph()),
+        project=ProjectDocument(
+            graphs=(
+                caller_graph("call-a"),
+                child_graph(),
+            )
+        ),
     )
     async for item in _client_for(service):
         yield item
-
-
-def _key(
-    node_id: str, *, graph_id: str = "main", call_path: tuple[str, ...] = ()
-) -> InstanceKey:
-    return InstanceKey(
-        project_id=str(PROJECT_ID),
-        graph_id=graph_id,
-        call_path=call_path,
-        node_id=node_id,
-    )
 
 
 def _detail(response: httpx.Response) -> dict[str, object]:
@@ -207,7 +202,9 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
     await service.running("detect")
     service.release("detect")
     await service.finished(run.id)
-    key = _key("detect")
+    key = InstanceKey(
+        project_id=str(PROJECT_ID), graph_id="main", call_path=(), node_id="detect"
+    )
     pointer = await service.store.get_pointer(key)
     assert pointer is not None
     saved = service.documents.document.graphs[0].document.nodes[0].config_dict()
@@ -216,33 +213,58 @@ async def test_a_call_caches_the_override_and_leaves_the_live_pointer(
         "arguments": [_argument(content_hash="hash-tool")],
         "config_overrides": {"page": 2, "width": 4, "scope": "tool"},
     }
-    first = await client.post(_call_url("main", "detect"), json=body)
-    second = await client.post(_call_url("main", "detect"), json=body)
-    other = await client.post(
-        _call_url("main", "detect"),
-        json={
-            "arguments": [_argument(content_hash="hash-tool")],
-            "config_overrides": {"page": 3},
-        },
+    first = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="detect",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
+    second = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="detect",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
+    other = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="detect",
+        body=wire.CallNodeToolRequest.model_validate(
+            {
+                "arguments": [_argument(content_hash="hash-tool")],
+                "config_overrides": {"page": 3},
+            }
+        ),
     )
 
     assert first.status_code == 200
-    payload = first.json()
-    assert payload["fingerprint"] != pointer.last_result_fingerprint
-    assert payload["outputs"]["result"]["artifact_id"] == str(ARTIFACT_ID)
+    payload = first.data
+    assert payload.fingerprint != pointer.last_result_fingerprint
+    output = payload.outputs["result"]
+    assert isinstance(output, wire.ArtifactRef)
+    assert output.artifact_id == ARTIFACT_ID
     assert second.status_code == 200
-    assert second.json()["fingerprint"] == payload["fingerprint"]
+    assert second.data.fingerprint == payload.fingerprint
     assert other.status_code == 200
-    assert other.json()["fingerprint"] != payload["fingerprint"]
+    assert other.data.fingerprint != payload.fingerprint
     # Start, the cached call, and the other page. The repeat does not run.
     assert service.runner.calls == ["detect", "detect", "detect"]
-    assert await service.store.get_pointer(key) == pointer
+
+    current_pointer = await service.store.get_pointer(key)
+
+    assert current_pointer == pointer
     assert service.documents.document.graphs[0].document.nodes[0].config_dict() == saved
     listed = await service.service.list_runs(
         workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
     )
     assert [row.id for row in listed] == [run.id]
-    assert await service.store.get_result(payload["fingerprint"]) is not None
+
+    stored_result = await service.store.get_result(payload.fingerprint)
+
+    assert stored_result is not None
 
 
 @pytest.mark.parametrize(
@@ -255,7 +277,7 @@ async def test_an_override_outside_config_inputs_is_rejected(
     client, service, _app_ = setup
     value: object = "many" if field_name == "pages" else "https://elsewhere.test"
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={"config_overrides": {field_name: value}},
     )
@@ -274,7 +296,7 @@ async def test_an_override_the_config_model_rejects_is_422(
 ) -> None:
     client, service, _app_ = setup
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={"config_overrides": {"page": page}},
     )
@@ -292,13 +314,15 @@ async def test_an_artifact_from_another_workspace_is_not_found(
 ) -> None:
     client, service, _app_ = setup
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={"arguments": [_argument(artifact_id)]},
     )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Artifact not found"
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert detail == "Artifact not found"
     assert service.runner.calls == []
 
 
@@ -309,7 +333,7 @@ async def test_a_foreign_artifact_inside_a_sequence_is_not_found(
     artifacts = WorkspaceArtifacts()
     app.dependency_overrides[artifact_content_service] = lambda: artifacts
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={
             "arguments": [
@@ -331,7 +355,9 @@ async def test_a_foreign_artifact_inside_a_sequence_is_not_found(
 
     assert artifacts.batches == [(WORKSPACE_ID, (ARTIFACT_ID, FOREIGN_ID))]
     assert response.status_code == 404
-    assert response.json()["detail"] == "Artifact not found"
+    detail = error_body(response).detail
+    assert isinstance(detail, str)
+    assert detail == "Artifact not found"
     assert service.runner.calls == []
 
 
@@ -339,7 +365,7 @@ async def test_a_viewer_cannot_call_a_node(setup: RouteSetup) -> None:
     client, service, app = setup
     app.dependency_overrides[identity_service] = lambda: Identity(WorkspaceRole.VIEWER)
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={"config_overrides": {"page": 2}},
     )
@@ -366,7 +392,7 @@ async def test_a_token_missing_either_capability_cannot_call(
         token_id=TOKEN,
     )
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={"config_overrides": {"page": 2}},
     )
@@ -380,7 +406,7 @@ async def test_a_failing_call_is_422(setup: RouteSetup) -> None:
     _service.runner.fail_with("detect", "the table has no such column")
     _service.release("detect")
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "detect"),
         json={"config_overrides": {"page": 2}},
     )
@@ -394,9 +420,14 @@ async def test_a_failing_call_is_422(setup: RouteSetup) -> None:
 async def test_cancelling_the_request_withdraws_the_call(setup: RouteSetup) -> None:
     client, service, _app_ = setup
     task = asyncio.create_task(
-        client.post(
-            _call_url("main", "detect"),
-            json={"config_overrides": {"page": 2}},
+        client.endpoints.runs.call_node_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id="main",
+            node_id="detect",
+            body=wire.CallNodeToolRequest.model_validate(
+                {"config_overrides": {"page": 2}}
+            ),
         )
     )
     await service.running("detect")
@@ -418,7 +449,7 @@ async def test_a_missing_graph_or_node_is_404(
 ) -> None:
     client, service, _app_ = setup
 
-    response = await client.post(_call_url(graph_id, node_id), json={})
+    response = await client.raw.post(_call_url(graph_id, node_id), json={})
 
     assert response.status_code == 404
     assert _detail(response)["code"] == code
@@ -428,7 +459,7 @@ async def test_a_missing_graph_or_node_is_404(
 async def test_a_call_node_rejects_config_overrides(calls: RouteSetup) -> None:
     client, service, _app_ = calls
 
-    response = await client.post(
+    response = await client.raw.post(
         _call_url("main", "call-a"),
         json={"config_overrides": {"page": 2}},
     )
@@ -454,25 +485,46 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
     service.release("out")
     await service.complete("seen-by-call-a", run_id=run.id)
     keys = [
-        _key(node_id, graph_id="child", call_path=("call-a",))
+        InstanceKey(
+            project_id=str(PROJECT_ID),
+            graph_id="child",
+            call_path=("call-a",),
+            node_id=node_id,
+        )
         for node_id in ("in", "f", "out")
     ]
     pointers = [await service.store.get_pointer(key) for key in keys]
     assert all(pointer is not None for pointer in pointers)
 
     body = {"arguments": [_argument(port="x", content_hash="hash-tool")]}
-    first = await client.post(_call_url("main", "call-a"), json=body)
+    first = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="call-a",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
     calls_after = list(service.runner.calls)
-    second = await client.post(_call_url("main", "call-a"), json=body)
+    second = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="call-a",
+        body=wire.CallNodeToolRequest.model_validate(body),
+    )
 
     assert first.status_code == 200
     assert second.status_code == 200
-    assert second.json()["fingerprint"] == first.json()["fingerprint"]
+    assert second.data.fingerprint == first.data.fingerprint
     # The fake runner stores the boundary output under ``result``, not ``value``.
-    assert first.json()["outputs"] == {}
+    assert first.data.outputs == {}
     assert service.runner.calls == calls_after
     assert calls_after.count("in") == 2
     assert "seen-by-call-a" in calls_after
     assert calls_after.count("seen-by-call-a") == 1
-    assert [await service.store.get_pointer(key) for key in keys] == pointers
-    assert await service.store.get_result(first.json()["fingerprint"]) is not None
+
+    updated_pointers = [await service.store.get_pointer(key) for key in keys]
+    stored_result = await service.store.get_result(first.data.fingerprint)
+
+    assert updated_pointers == pointers
+    assert stored_result is not None

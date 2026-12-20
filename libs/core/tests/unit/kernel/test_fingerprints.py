@@ -14,12 +14,14 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 import pytest
-
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.graph_documents import (
     GraphEdge,
     GraphNode,
+    GraphNodeLayout,
     GraphOrigin,
+    GraphPoint,
+    GraphProjection,
 )
 from grafy_core.kernel.fingerprints import (
     compute_fingerprints,
@@ -32,20 +34,17 @@ from grafy_core.plugins import NodeCachePolicy
 from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_ONE,
     ARTIFACT_ID_TWO,
+    DEFAULT_GRAPH_ID,
+    DEFAULT_PROJECT_ID,
     ExpandedGraphBuilder,
     FakeFacts,
     expand_document,
-    make_artifact,
     make_bindings,
     make_conversions,
     make_edge,
-    make_key,
-    make_layout,
     make_node,
     make_origin,
     make_plugs,
-    make_point,
-    make_projection,
 )
 
 FINGERPRINT_SHAPE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -366,7 +365,7 @@ INVALIDATIONS: tuple[Invalidation, ...] = (
         setup=_unchanged,
         mutate=lambda s: s.with_edge(
             "e-source-target",
-            projection=make_projection(("payload", "amount")),
+            projection=GraphProjection(path=("payload", "amount")),
         ),
         changed=TARGET_AND_DESCENDANTS,
     ),
@@ -694,7 +693,11 @@ ORIGIN_INVALIDATIONS: tuple[Invalidation, ...] = (
         setup=_unchanged,
         mutate=lambda s: s.with_origin(
             ORIGIN_ID,
-            value=make_artifact(ARTIFACT_ID_TWO),
+            value=ArtifactRef(
+                artifact_id=ARTIFACT_ID_TWO,
+                artifact_type="scalar.integer",
+                schema_version=1,
+            ),
         ),
         changed=ORIGIN_AND_CONSUMER,
     ),
@@ -703,7 +706,11 @@ ORIGIN_INVALIDATIONS: tuple[Invalidation, ...] = (
         setup=_unchanged,
         mutate=lambda s: s.with_origin(
             ORIGIN_ID,
-            value=make_artifact(ARTIFACT_ID_ONE, artifact_type="scalar.text"),
+            value=ArtifactRef(
+                artifact_id=ARTIFACT_ID_ONE,
+                artifact_type="scalar.text",
+                schema_version=1,
+            ),
         ),
         changed=ORIGIN_AND_CONSUMER,
     ),
@@ -712,7 +719,11 @@ ORIGIN_INVALIDATIONS: tuple[Invalidation, ...] = (
         setup=_unchanged,
         mutate=lambda s: s.with_origin(
             ORIGIN_ID,
-            value=make_artifact(ARTIFACT_ID_ONE, schema_version=2),
+            value=ArtifactRef(
+                artifact_id=ARTIFACT_ID_ONE,
+                artifact_type="scalar.integer",
+                schema_version=2,
+            ),
         ),
         changed=ORIGIN_AND_CONSUMER,
     ),
@@ -721,7 +732,12 @@ ORIGIN_INVALIDATIONS: tuple[Invalidation, ...] = (
         setup=_unchanged,
         mutate=lambda s: s.with_origin(
             ORIGIN_ID,
-            value=make_artifact(ARTIFACT_ID_ONE, content_hash="c" * 64),
+            value=ArtifactRef(
+                artifact_id=ARTIFACT_ID_ONE,
+                artifact_type="scalar.integer",
+                schema_version=1,
+                content_hash="c" * 64,
+            ),
         ),
         changed=ORIGIN_AND_CONSUMER,
     ),
@@ -848,13 +864,21 @@ def test_two_origins_on_one_slot_keep_the_order_they_were_written_in() -> None:
                 "o-one",
                 "target",
                 to_port="items",
-                value=make_artifact(ARTIFACT_ID_ONE),
+                value=ArtifactRef(
+                    artifact_id=ARTIFACT_ID_ONE,
+                    artifact_type="scalar.integer",
+                    schema_version=1,
+                ),
             ),
             make_origin(
                 "o-two",
                 "target",
                 to_port="items",
-                value=make_artifact(ARTIFACT_ID_TWO),
+                value=ArtifactRef(
+                    artifact_id=ARTIFACT_ID_TWO,
+                    artifact_type="scalar.integer",
+                    schema_version=1,
+                ),
             ),
         ),
     )
@@ -876,8 +900,8 @@ def test_two_origins_on_one_slot_keep_the_order_they_were_written_in() -> None:
 def test_canvas_position_and_layout_never_enter_a_fingerprint() -> None:
     base = _chain()
     before = base.fingerprints()
-    moved = base.with_node(SOURCE, position=make_point(1_240.0, -880.0))
-    resized = moved.with_node(TARGET, layout=make_layout(512.0))
+    moved = base.with_node(SOURCE, position=GraphPoint(x=1_240.0, y=-880.0))
+    resized = moved.with_node(TARGET, layout=GraphNodeLayout(width=512.0))
 
     assert resized.fingerprints() == before
 
@@ -897,12 +921,12 @@ def test_canvas_position_and_layout_never_enter_a_fingerprint() -> None:
         ),
         pytest.param(
             "e-source-target",
-            {"route_offset": make_point(40.0, -18.0)},
+            {"route_offset": GraphPoint(x=40.0, y=-18.0)},
             id="route offset on the first connection",
         ),
         pytest.param(
             "e-target-downstream",
-            {"route_offset": make_point(40.0, -18.0)},
+            {"route_offset": GraphPoint(x=40.0, y=-18.0)},
             id="route offset on the last connection",
         ),
         pytest.param(
@@ -1130,7 +1154,12 @@ def test_a_connection_whose_source_is_not_in_the_graph_is_rejected() -> None:
     builder.add_connection(
         target,
         Connection(
-            source=make_key("ghost"),
+            source=InstanceKey(
+                project_id=DEFAULT_PROJECT_ID,
+                graph_id=DEFAULT_GRAPH_ID,
+                call_path=(),
+                node_id="ghost",
+            ),
             edge=make_edge("e-ghost", "ghost", "target", to_port="value"),
         ),
     )
@@ -1164,7 +1193,19 @@ def test_an_order_that_names_an_unknown_instance_is_rejected() -> None:
     builder.add_instance(make_node("target"))
 
     with pytest.raises(ValueError) as error:
-        compute_fingerprints(builder.build(order=[make_key("nowhere")]), FakeFacts())
+        compute_fingerprints(
+            builder.build(
+                order=[
+                    InstanceKey(
+                        project_id=DEFAULT_PROJECT_ID,
+                        graph_id=DEFAULT_GRAPH_ID,
+                        call_path=(),
+                        node_id="nowhere",
+                    )
+                ]
+            ),
+            FakeFacts(),
+        )
 
     assert "nowhere" in str(error.value)
 
@@ -1291,7 +1332,12 @@ def test_the_digest_scheme_has_a_known_answer() -> None:
                 "o-target",
                 "target",
                 to_port="extra",
-                value=make_artifact(content_hash="c" * 64),
+                value=ArtifactRef(
+                    artifact_id=ARTIFACT_ID_ONE,
+                    artifact_type="scalar.integer",
+                    schema_version=1,
+                    content_hash="c" * 64,
+                ),
             ),
         ),
         refresh_generations={"target": 4},
@@ -1331,10 +1377,22 @@ def test_the_builder_vocabulary_matches_the_pinned_models() -> None:
     origin: GraphOrigin = make_origin(
         "o-shape",
         TARGET,
-        value=make_artifact(ARTIFACT_ID_ONE),
+        value=ArtifactRef(
+            artifact_id=ARTIFACT_ID_ONE,
+            artifact_type="scalar.integer",
+            schema_version=1,
+        ),
     )
-    key: InstanceKey = make_key(SOURCE, call_path=("call-a",), map_index=2)
-    artifact: ArtifactRef = make_artifact(ARTIFACT_ID_ONE)
+    key: InstanceKey = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=("call-a",),
+        node_id=SOURCE,
+        map_index=2,
+    )
+    artifact: ArtifactRef = ArtifactRef(
+        artifact_id=ARTIFACT_ID_ONE, artifact_type="scalar.integer", schema_version=1
+    )
 
     assert node.id == SOURCE
     assert edge.to_port == "value"
@@ -1396,10 +1454,30 @@ def test_only_a_mapped_instance_has_an_item_base() -> None:
 
     assert set(bases) == {READ}
     assert FINGERPRINT_SHAPE.match(bases[READ])
-    assert bases[READ] != fingerprints[make_key(READ)]
+    assert (
+        bases[READ]
+        != fingerprints[
+            InstanceKey(
+                project_id=DEFAULT_PROJECT_ID,
+                graph_id=DEFAULT_GRAPH_ID,
+                call_path=(),
+                node_id=READ,
+            )
+        ]
+    )
     assert (
         map_item_base_fingerprint(
-            graph.instances[make_key(PAGES)], graph, fingerprints, scenario.facts
+            graph.instances[
+                InstanceKey(
+                    project_id=DEFAULT_PROJECT_ID,
+                    graph_id=DEFAULT_GRAPH_ID,
+                    call_path=(),
+                    node_id=PAGES,
+                )
+            ],
+            graph,
+            fingerprints,
+            scenario.facts,
         )
         is None
     )
@@ -1421,13 +1499,22 @@ def test_a_different_mapped_origin_keeps_the_base() -> None:
                 "o-pages",
                 READ,
                 to_port="value",
-                value=make_artifact(artifact_id=ARTIFACT_ID_ONE),
+                value=ArtifactRef(
+                    artifact_id=ARTIFACT_ID_ONE,
+                    artifact_type="scalar.integer",
+                    schema_version=1,
+                ),
                 collection_mode="map",
             ),
         ),
     )
     changed = scenario.with_origin(
-        "o-pages", value=make_artifact(artifact_id=ARTIFACT_ID_TWO)
+        "o-pages",
+        value=ArtifactRef(
+            artifact_id=ARTIFACT_ID_TWO,
+            artifact_type="scalar.integer",
+            schema_version=1,
+        ),
     )
 
     assert changed.fingerprints()[READ] != scenario.fingerprints()[READ]
@@ -1449,7 +1536,7 @@ _BASE_MUTATIONS: list[tuple[str, Callable[[Scenario], Scenario]]] = [
     ),
     (
         "projection",
-        lambda s: s.with_edge("e-pages-read", projection=make_projection(["a"])),
+        lambda s: s.with_edge("e-pages-read", projection=GraphProjection(path=("a",))),
     ),
     ("engine", lambda s: s.with_node(ENGINE, config={"value": 8})),
     (

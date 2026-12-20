@@ -12,9 +12,9 @@ from grafy_api.features.artifacts.content import (
 from grafy_api.features.artifacts.errors import ArtifactResponseTooLargeError
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.artifacts.collections import JSON_COLLECTIONS_STORAGE_FORMAT
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.ports.storage import FileStoragePort, StoredObjectInfo
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
-from grafy_core.contracts.table import TABLE_DATA
 
 
 class TrackingStream(BytesIO):
@@ -149,45 +149,73 @@ async def test_small_inline_content_without_size_metadata_remains_available() ->
     )
 
 
-def _content_service() -> ArtifactContentService:
-    return ArtifactContentService(
+def test_stored_bytes_are_validated_by_their_digest() -> None:
+    service = ArtifactContentService(
         InMemoryUnitOfWork(), cast(FileStoragePort, TrackingStorage(b""))
     )
-
-
-def _stored(
-    *,
-    artifact_type: str = "image.raster",
-    schema_version: int = 1,
-    sha256: str | None = "c" * 64,
-    inline_payload: dict[str, object] | None = None,
-) -> ArtifactObject:
-    return ArtifactObject(
+    artifact = ArtifactObject(
         workspace_id=UUID("00000000-0000-0000-0000-000000000007"),
-        artifact_type=artifact_type,
-        schema_version=schema_version,
+        artifact_type="image.raster",
+        schema_version=1,
         content_type="image/png",
         bucket="artifacts",
         object_key="images/a.png",
-        sha256=sha256,
-        inline_payload=inline_payload,
+        sha256="c" * 64,
+        inline_payload=None,
     )
 
+    etag = service.content_etag(artifact)
 
-def test_stored_bytes_are_validated_by_their_digest() -> None:
-    assert _content_service().content_etag(_stored()) == '"' + "c" * 64 + '"'
+    assert etag == '"' + "c" * 64 + '"'
 
 
 def test_content_without_a_digest_has_no_validator() -> None:
-    assert _content_service().content_etag(_stored(sha256=None)) is None
+    service = ArtifactContentService(
+        InMemoryUnitOfWork(), cast(FileStoragePort, TrackingStorage(b""))
+    )
+    artifact = ArtifactObject(
+        workspace_id=UUID("00000000-0000-0000-0000-000000000007"),
+        artifact_type="image.raster",
+        schema_version=1,
+        content_type="image/png",
+        bucket="artifacts",
+        object_key="images/a.png",
+        sha256=None,
+        inline_payload=None,
+    )
+
+    etag = service.content_etag(artifact)
+
+    assert etag is None
 
 
 def test_derived_content_has_no_validator() -> None:
-    service = _content_service()
-    table = _stored(
+    service = ArtifactContentService(
+        InMemoryUnitOfWork(), cast(FileStoragePort, TrackingStorage(b""))
+    )
+    table = ArtifactObject(
+        workspace_id=UUID("00000000-0000-0000-0000-000000000007"),
         artifact_type=TABLE_DATA.key.id,
         schema_version=TABLE_DATA.key.schema_version,
+        content_type="image/png",
+        bucket="artifacts",
+        object_key="images/a.png",
+        sha256="c" * 64,
+        inline_payload=None,
     )
-    assert service.content_etag(table) is None
-    inline = _stored(inline_payload={"a": 1})
-    assert service.content_etag(inline) is None
+    inline = ArtifactObject(
+        workspace_id=UUID("00000000-0000-0000-0000-000000000007"),
+        artifact_type="image.raster",
+        schema_version=1,
+        content_type="image/png",
+        bucket="artifacts",
+        object_key="images/a.png",
+        sha256="c" * 64,
+        inline_payload={"a": 1},
+    )
+
+    table_etag = service.content_etag(table)
+    inline_etag = service.content_etag(inline)
+
+    assert table_etag is None
+    assert inline_etag is None

@@ -16,15 +16,13 @@ import logging
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.bootstrap.workbench import build_workbench_components
-from grafy_api.features.projects.document_schemas import SubmitProjectCommandRequest
-from grafy_api.features.projects.schemas import CreateProjectRequest
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     AddNodeCommand,
@@ -35,9 +33,9 @@ from grafy_core.domain.graph_documents import GraphNode, GraphOrigin, GraphPoint
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
-from grafy_testkit.api.app import client_with_overrides
-from grafy_testkit.api.clients import GrafyApi
-from grafy_testkit.api.system_plugins import build_selected_system_plugin_deployment
+from grafy_testkit.api.app import sdk_with_overrides
+from grafy_testkit.api.sdk import TestSDK
+from grafy_testkit.api.system_plugins import build_explicit_plugin_registry
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import WORKSPACE_ID, create_schema
 from pydantic import SecretStr
@@ -46,16 +44,15 @@ TEXT = ArtifactTypeKey("scalar.text", 1)
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> Iterator[TestClient]:
+def api(tmp_path: Path) -> Iterator[TestSDK]:
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
     asyncio.run(create_schema(database_url))
-    deployment = build_selected_system_plugin_deployment()
     components = build_workbench_components(
-        plugin_registry=deployment.registry,
+        plugin_registry=build_explicit_plugin_registry(),
         workspace=tmp_path / "workbench",
         unit_of_work=SqlAlchemyUnitOfWork(create_database(database_url).sessions),
     )
-    with client_with_overrides(
+    with sdk_with_overrides(
         settings=Settings(
             app=AppConfig(
                 workspace=tmp_path / "workbench",
@@ -63,44 +60,52 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
             )
         ),
         overrides=workbench_dependency_overrides(components),
-    ) as test_client:
-        yield test_client
-
-
-def _create_text(
-    client: TestClient, value: str, *, derived_from: UUID | None = None
-) -> ArtifactRef:
-    response = client.post(
-        f"/v1/workspaces/{WORKSPACE_ID}/artifacts",
-        json={
-            "artifact_type": TEXT.id,
-            "schema_version": TEXT.schema_version,
-            "payload": {"value": value},
-            "derived_from_artifact_id": (
-                None if derived_from is None else str(derived_from)
-            ),
-            "title": "Letter · page 1 (corrected)",
-        },
-    )
-    assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["derived_from_artifact_id"] == (
-        None if derived_from is None else str(derived_from)
-    )
-    return ArtifactRef.from_key(artifact_id=UUID(body["artifact_id"]), key=TEXT)
+    ) as test_api:
+        yield test_api
 
 
 def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    api: TestSDK, caplog: pytest.LogCaptureFixture
 ) -> None:
-    api = GrafyApi(client)
-    projects = api.workspace(WORKSPACE_ID).projects
-    project = projects.create_ok(CreateProjectRequest(name="Parish letters"))
-    head = projects.get_head_ok(project.id)
-    reading = _create_text(client, "Machine readng")
-    corrected = _create_text(
-        client, "Machine reading", derived_from=reading.artifact_id
+    project = api.projects.create_project(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateProjectRequest(name="Parish letters"),
+    ).data
+    head = api.projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=project.id
+    ).data
+    reading_response = api.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TEXT.id,
+                "schema_version": TEXT.schema_version,
+                "payload": {"value": "Machine readng"},
+                "derived_from_artifact_id": None,
+                "title": "Letter · page 1 (corrected)",
+            }
+        ),
     )
+    assert reading_response.status_code == 201, reading_response.text
+    reading_body = reading_response.data
+    assert reading_body.derived_from_artifact_id is None
+    reading = ArtifactRef.from_key(artifact_id=reading_body.artifact_id, key=TEXT)
+    corrected_response = api.artifacts.create_artifact(
+        workspace_id=WORKSPACE_ID,
+        body=wire.CreateArtifactRequest.model_validate(
+            {
+                "artifact_type": TEXT.id,
+                "schema_version": TEXT.schema_version,
+                "payload": {"value": "Machine reading"},
+                "derived_from_artifact_id": reading.artifact_id,
+                "title": "Letter · page 1 (corrected)",
+            }
+        ),
+    )
+    assert corrected_response.status_code == 201, corrected_response.text
+    corrected_body = corrected_response.data
+    assert corrected_body.derived_from_artifact_id == reading.artifact_id
+    corrected = ArtifactRef.from_key(artifact_id=corrected_body.artifact_id, key=TEXT)
     origin = GraphOrigin(
         id="corrections-corrected",
         to_node="corrected-pages",
@@ -109,33 +114,38 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
         source_card_ids=None,
     )
 
-    with caplog.at_level(logging.ERROR, logger="grafy_api.realtime.publish"):
-        submitted = projects.submit_commands_ok(
-            project.id,
-            SubmitProjectCommandRequest(
-                command_id=uuid4(),
-                room_epoch=head.room_epoch,
-                observed_sequence=head.collaboration_sequence,
-                commands=(
-                    InGraphCommand(
-                        graph_id="main",
-                        command=AddNodeCommand(
-                            node=GraphNode(
-                                kind="builtin",
-                                id="corrected-pages",
-                                operator_id="sequence.slice",
-                                operator_version=1,
-                                config={},
-                                position=GraphPoint(x=0, y=0),
-                            )
-                        ),
-                    ),
-                    InGraphCommand(
-                        graph_id="main", command=AddOriginCommand(origin=origin)
-                    ),
-                ),
+    expected_origin = origin.model_dump(mode="json")
+    commands = (
+        InGraphCommand(
+            graph_id="main",
+            command=AddNodeCommand(
+                node=GraphNode(
+                    kind="builtin",
+                    id="corrected-pages",
+                    operator_id="sequence.slice",
+                    operator_version=1,
+                    config={},
+                    position=GraphPoint(x=0, y=0),
+                )
             ),
-        )
+        ),
+        InGraphCommand(graph_id="main", command=AddOriginCommand(origin=origin)),
+    )
+    with caplog.at_level(logging.ERROR, logger="grafy_api.realtime.publish"):
+        submitted = api.projects.submit_project_commands(
+            workspace_id=WORKSPACE_ID,
+            project_id=project.id,
+            body=wire.SubmitProjectCommandRequest.model_validate(
+                {
+                    "command_id": uuid4(),
+                    "room_epoch": head.room_epoch,
+                    "observed_sequence": head.collaboration_sequence,
+                    "commands": [
+                        command.model_dump(mode="json") for command in commands
+                    ],
+                }
+            ),
+        ).data
 
     # The submit route re-derives instances after the batch and only logs a failure.
     assert not [
@@ -144,23 +154,38 @@ def test_a_cardless_origin_of_a_fresh_artifact_is_accepted_and_rederived(
         if "project_http_instance_publish_failed" in record.getMessage()
     ]
     assert submitted.head.collaboration_sequence == head.collaboration_sequence + 1
-    graph = projects.get_head_ok(project.id).document.get_graph("main")
-    assert graph.document.origins == (origin,)
+    current = api.projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=project.id
+    )
+    graph = next(graph for graph in current.data.document.graphs if graph.id == "main")
+    [stored] = graph.document.origins
+    graphs = current.response.json()["document"]["graphs"]
+    main = next(g for g in graphs if g["id"] == "main")
+    assert main["document"]["origins"] == [expected_origin]
+    assert stored.id == origin.id
+    assert stored.to_node == "corrected-pages"
+    assert stored.to_port == "items"
+    assert stored.source_card_ids is None
+    assert isinstance(stored.value, wire.ArtifactRefSequence)
+    [item] = stored.value.item_refs
+    assert item.artifact_id == corrected.artifact_id
+    assert item.artifact_type == TEXT.id
+    assert item.schema_version == TEXT.schema_version
 
     # Re-deriving again, directly, raises nothing and keeps the instance readable.
     from fastapi import FastAPI
 
-    assert isinstance(client.app, FastAPI)
-    runs = get_resources(client.app).runs
-    assert client.portal is not None
-    client.portal.call(
+    assert isinstance(api.browser.app, FastAPI)
+    runs = get_resources(api.browser.app).runs
+    assert api.browser.portal is not None
+    api.browser.portal.call(
         partial(runs.project_changed, workspace_id=WORKSPACE_ID, project_id=project.id)
     )
-    instances = client.get(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project.id}/graphs/main/instances"
+    instances = api.runs.list_graph_instances(
+        workspace_id=WORKSPACE_ID, project_id=project.id, graph_id="main"
     )
     assert instances.status_code == 200, instances.text
-    [instance] = instances.json()["instances"]
-    assert instance["key"]["node_id"] == "corrected-pages"
-    assert instance["state"] == "stale"
-    assert instance["error_code"] is None
+    [instance] = instances.data.instances
+    assert instance.key.node_id == "corrected-pages"
+    assert instance.state == "stale"
+    assert instance.error_code is None

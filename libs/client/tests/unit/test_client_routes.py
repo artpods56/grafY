@@ -23,6 +23,7 @@ from grafy_client import (
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
 )
+from grafy_testkit.http.transport import FakeTransport
 from pydantic import SecretStr
 
 WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -1116,37 +1117,33 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
 
 
 @pytest.mark.asyncio
-async def test_handback_sends_a_slash_key_in_the_body() -> None:
+async def test_handback_sends_a_slash_key_in_the_body(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     """A key with spaces and slashes addresses one record, never a path detour."""
-    seen: list[tuple[bytes, bytes]] = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append((request.url.raw_path, request.content))
-        return httpx.Response(200, json=_handback_payload(record_key="Site A / plan 3"))
+    transport.replies.append(
+        httpx.Response(200, json=_handback_payload(record_key="Site A / plan 3"))
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        result = await client.reviews.handback(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            "main",
-            "lookup",
-            "Site A / plan 3",
-            note="Needs a paleographer.",
-        )
+    result = await client.reviews.handback(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        "main",
+        "lookup",
+        "Site A / plan 3",
+        note="Needs a paleographer.",
+    )
 
-    path, body = seen[0]
+    (request,) = transport.calls
     assert (
-        path
+        request.url.raw_path
         == (
             f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
             "/graphs/main/reviews/lookup/decisions/handback"
         ).encode()
     )
-    assert b"Site A / plan 3" in body
+    assert b"Site A / plan 3" in request.content
     assert result.decision.record_key == "Site A / plan 3"
 
 
@@ -1156,55 +1153,43 @@ def assert_eq(actual: Any, expected: Any) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ROUTE_CASES, ids=[case.name for case in ROUTE_CASES])
-async def test_client_route_contracts(case: RouteCase) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.headers["Authorization"] == "Bearer nrt_live_secret"
-        assert request.method == case.expected_method
-        assert request.url.path == case.expected_path
-        if case.expected_query is not None:
-            assert parse_qs(request.url.query.decode()) == case.expected_query
-        if case.expected_json is not None:
-            assert json.loads(request.content) == case.expected_json
-        elif case.expect_empty_body:
-            assert request.content == b""
-        if case.response_status == 204:
-            return httpx.Response(204)
-        if case.response_content is not None:
-            return httpx.Response(
-                case.response_status,
-                content=case.response_content,
-                headers=case.response_headers or {"content-type": "application/json"},
-            )
-        return httpx.Response(case.response_status, json=case.response_json)
+async def test_client_route_contracts(
+    case: RouteCase, client: GrafyClient, transport: FakeTransport
+) -> None:
+    if case.response_status == 204:
+        response = httpx.Response(204)
+    elif case.response_content is not None:
+        response = httpx.Response(
+            case.response_status,
+            content=case.response_content,
+            headers=case.response_headers or {"content-type": "application/json"},
+        )
+    else:
+        response = httpx.Response(case.response_status, json=case.response_json)
+    transport.replies.append(response)
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        result = await case.call(client)
+    result = await case.call(client)
 
+    (request,) = transport.calls
+    assert request.headers["Authorization"] == "Bearer nrt_live_secret"
+    assert request.method == case.expected_method
+    assert request.url.path == case.expected_path
+    if case.expected_query is not None:
+        assert parse_qs(request.url.query.decode()) == case.expected_query
+    if case.expected_json is not None:
+        assert json.loads(request.content) == case.expected_json
+    elif case.expect_empty_body:
+        assert request.content == b""
     if case.assert_result is not None:
         case.assert_result(result)
 
 
 @pytest.mark.asyncio
-async def test_review_proposal_keeps_explicit_nulls_in_a_view_session() -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        first, second = body["proposals"]
-        assert "inspection_context" not in first
-        assert first["field_overrides"] == {"name": None}
-        assert second["inspection_context"]["panes"] == [
-            {
-                "pane_id": "p1",
-                "filters": [],
-                "selection": None,
-                "viewport": None,
-                "candidates": None,
-            }
-        ]
-        return httpx.Response(
+async def test_review_proposal_keeps_explicit_nulls_in_a_view_session(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(
+        httpx.Response(
             200,
             json={
                 "decisions_artifact_id": str(ARTIFACT_ID),
@@ -1213,110 +1198,109 @@ async def test_review_proposal_keeps_explicit_nulls_in_a_view_session() -> None:
                 "counts": REVIEW_COUNTS,
             },
         )
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("local-test"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        await client.reviews.propose(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            "main",
-            "lookup",
-            [
-                ReviewProposalItem(record_key="a", field_overrides={"name": None}),
-                ReviewProposalItem(
-                    record_key="b",
-                    inspection_context=InspectionContext(
-                        graph_id="main",
-                        view_id="v1",
-                        panes=(SessionPane(pane_id="p1"),),
-                    ),
+    await client.reviews.propose(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        "main",
+        "lookup",
+        [
+            ReviewProposalItem(record_key="a", field_overrides={"name": None}),
+            ReviewProposalItem(
+                record_key="b",
+                inspection_context=InspectionContext(
+                    graph_id="main",
+                    view_id="v1",
+                    panes=(SessionPane(pane_id="p1"),),
                 ),
-            ],
-        )
+            ),
+        ],
+    )
+
+    (request,) = transport.calls
+    body = json.loads(request.content)
+    first, second = body["proposals"]
+    assert "inspection_context" not in first
+    assert first["field_overrides"] == {"name": None}
+    assert second["inspection_context"]["panes"] == [
+        {
+            "pane_id": "p1",
+            "filters": [],
+            "selection": None,
+            "viewport": None,
+            "candidates": None,
+        }
+    ]
 
 
 @pytest.mark.asyncio
-async def test_verify_secret_redacts_candidate_secret_on_error() -> None:
-    def respond(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+async def test_verify_secret_redacts_candidate_secret_on_error(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(
+        httpx.Response(
             422,
             json={"detail": "Rejected sk-candidate-secret"},
         )
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        with pytest.raises(GrafyClientError) as caught:
-            await client.projects.verify_secret(
-                WORKSPACE_ID,
-                PROJECT_ID,
-                graph_id="main",
-                node_id="llm",
-                secret_name="api_key",
-                value=SecretStr("sk-candidate-secret"),
-            )
+    with pytest.raises(GrafyClientError) as caught:
+        await client.projects.verify_secret(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            graph_id="main",
+            node_id="llm",
+            secret_name="api_key",
+            value=SecretStr("sk-candidate-secret"),
+        )
 
     assert "sk-candidate-secret" not in str(caught.value)
     assert "<redacted>" in str(caught.value)
 
 
 @pytest.mark.asyncio
-async def test_client_guards_reject_empty_inputs_before_request() -> None:
-    def respond(_request: httpx.Request) -> httpx.Response:
-        raise AssertionError("no request expected")
-
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        with pytest.raises(ValueError, match="must not be empty"):
-            await client.projects.verify_secret(
-                WORKSPACE_ID,
-                PROJECT_ID,
-                graph_id="main",
-                node_id="llm",
-                secret_name="api_key",
-                value=SecretStr(""),
-            )
-        with pytest.raises(ValueError, match="artifact_id"):
-            await client.library.move_artifacts(
-                WORKSPACE_ID,
-                artifact_ids=[],
-                folder_id=None,
-            )
-
-
-@pytest.mark.asyncio
-async def test_send_turn_generates_client_turn_id_when_omitted() -> None:
-    seen_ids: list[str] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        seen_ids.append(body["client_turn_id"])
-        return httpx.Response(201, json=_turn_payload("running"))
-
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        await client.agents.send_turn(
+async def test_client_guards_reject_empty_inputs_before_request(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        await client.projects.verify_secret(
             WORKSPACE_ID,
             PROJECT_ID,
             graph_id="main",
-            agent_id="agent-1",
-            conversation_id=CONVERSATION_ID,
-            text="Hi",
+            node_id="llm",
+            secret_name="api_key",
+            value=SecretStr(""),
         )
 
-    assert len(seen_ids) == 1
-    assert UUID(seen_ids[0]).version == 4
+    with pytest.raises(ValueError, match="artifact_id"):
+        await client.library.move_artifacts(
+            WORKSPACE_ID,
+            artifact_ids=[],
+            folder_id=None,
+        )
+
+    assert transport.calls == []
+
+
+@pytest.mark.asyncio
+async def test_send_turn_generates_client_turn_id_when_omitted(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(httpx.Response(201, json=_turn_payload("running")))
+
+    await client.agents.send_turn(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        graph_id="main",
+        agent_id="agent-1",
+        conversation_id=CONVERSATION_ID,
+        text="Hi",
+    )
+
+    assert len(transport.calls) == 1
+    body = json.loads(transport.calls[0].content)
+    assert UUID(body["client_turn_id"]).version == 4
 
 
 SOURCE_VIEW = {
@@ -1338,12 +1322,11 @@ SOURCE_VIEW = {
 
 
 @pytest.mark.asyncio
-async def test_source_info_reads_the_pixel_space() -> None:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(
+async def test_source_info_reads_the_pixel_space(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(
+        httpx.Response(
             200,
             json={
                 "source_kind": "pdf",
@@ -1358,32 +1341,26 @@ async def test_source_info_reads_the_pixel_space() -> None:
                 "max_output_edge": 1024,
             },
         )
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        info = await client.artifacts.source_info(WORKSPACE_ID, ARTIFACT_ID, page=2)
+    info = await client.artifacts.source_info(WORKSPACE_ID, ARTIFACT_ID, page=2)
 
-    assert seen[0].method == "GET"
-    assert seen[0].url.path == (
+    (request,) = transport.calls
+    assert request.method == "GET"
+    assert request.url.path == (
         f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}/source/info"
     )
-    assert parse_qs(seen[0].url.query.decode()) == {"page": ["2"]}
+    assert parse_qs(request.url.query.decode()) == {"page": ["2"]}
     assert (info.source_kind, info.page_count, info.width) == ("pdf", 5, 1190)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("region", [False, True])
 async def test_source_picture_carries_png_bytes_and_its_description(
-    region: bool,
+    region: bool, client: GrafyClient, transport: FakeTransport
 ) -> None:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(
+    transport.replies.append(
+        httpx.Response(
             200,
             content=b"\x89PNG-bytes",
             headers={
@@ -1391,33 +1368,30 @@ async def test_source_picture_carries_png_bytes_and_its_description(
                 "X-Grafy-Source-View": json.dumps(SOURCE_VIEW),
             },
         )
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        if region:
-            image = await client.artifacts.source_region(
-                WORKSPACE_ID,
-                ARTIFACT_ID,
-                x=100,
-                y=200,
-                width=300,
-                height=400,
-                page=1,
-                max_edge=200,
-            )
-        else:
-            image = await client.artifacts.source_view(
-                WORKSPACE_ID, ARTIFACT_ID, page=1, max_edge=200
-            )
+    if region:
+        image = await client.artifacts.source_region(
+            WORKSPACE_ID,
+            ARTIFACT_ID,
+            x=100,
+            y=200,
+            width=300,
+            height=400,
+            page=1,
+            max_edge=200,
+        )
+    else:
+        image = await client.artifacts.source_view(
+            WORKSPACE_ID, ARTIFACT_ID, page=1, max_edge=200
+        )
 
+    (request,) = transport.calls
     suffix = "region" if region else "view"
-    assert seen[0].url.path == (
+    assert request.url.path == (
         f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}/source/{suffix}"
     )
-    query = parse_qs(seen[0].url.query.decode())
+    query = parse_qs(request.url.query.decode())
     assert query["page"] == ["1"] and query["max_edge"] == ["200"]
     assert (query.get("x"), query.get("width")) == (
         (["100"], ["300"]) if region else (None, None)
@@ -1429,41 +1403,35 @@ async def test_source_picture_carries_png_bytes_and_its_description(
 
 
 @pytest.mark.asyncio
-async def test_source_picture_without_a_valid_description_is_an_error() -> None:
-    def respond(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, content=b"png", headers={"Content-Type": "image/png"}
-        )
+async def test_source_picture_without_a_valid_description_is_an_error(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(
+        httpx.Response(200, content=b"png", headers={"Content-Type": "image/png"})
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        with pytest.raises(GrafyClientError, match="without a valid description"):
-            await client.artifacts.source_view(WORKSPACE_ID, ARTIFACT_ID)
+    with pytest.raises(GrafyClientError, match="without a valid description"):
+        await client.artifacts.source_view(WORKSPACE_ID, ARTIFACT_ID)
 
 
 @pytest.mark.asyncio
-async def test_render_without_a_valid_description_is_an_error() -> None:
-    def respond(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, content=b"png", headers={"Content-Type": "image/png"}
-        )
+async def test_render_without_a_valid_description_is_an_error(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(
+        httpx.Response(200, content=b"png", headers={"Content-Type": "image/png"})
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        with pytest.raises(GrafyClientError, match="without a valid description"):
-            await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
+    with pytest.raises(GrafyClientError, match="without a valid description"):
+        await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
 
 
 @pytest.mark.asyncio
-async def test_render_that_is_not_a_png_is_an_error() -> None:
-    def respond(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+async def test_render_that_is_not_a_png_is_an_error(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(
+        httpx.Response(
             200,
             content=b"not a picture",
             headers={
@@ -1471,19 +1439,16 @@ async def test_render_that_is_not_a_png_is_an_error() -> None:
                 "X-Grafy-Render": json.dumps(CANVAS_RENDER),
             },
         )
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        with pytest.raises(GrafyClientError, match="not a PNG"):
-            await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
+    with pytest.raises(GrafyClientError, match="not a PNG"):
+        await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
 
 
 @pytest.mark.asyncio
-async def test_live_calls_post_to_the_node_and_graph_routes() -> None:
-    seen: list[tuple[str, dict[str, Any]]] = []
+async def test_live_calls_post_to_the_node_and_graph_routes(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     output = {
         "artifact_id": str(ARTIFACT_ID),
         "artifact_type": "table.data",
@@ -1491,9 +1456,14 @@ async def test_live_calls_post_to_the_node_and_graph_routes() -> None:
         "content_hash": None,
     }
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append((request.url.path, json.loads(request.content)))
-        return httpx.Response(
+    base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+    inline = ToolCallArgument(
+        to_port="name",
+        inline=InlineToolArgument(artifact_type="scalar.text", payload={"value": "x"}),
+    )
+
+    transport.replies.extend(
+        httpx.Response(
             200,
             json={
                 "fingerprint": "f" * 64,
@@ -1501,49 +1471,40 @@ async def test_live_calls_post_to_the_node_and_graph_routes() -> None:
                 "output_fingerprints": None,
             },
         )
-
-    base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-    inline = ToolCallArgument(
-        to_port="name",
-        inline=InlineToolArgument(artifact_type="scalar.text", payload={"value": "x"}),
+        for _ in range(2)
     )
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        node = await client.runs.call_node(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="lookup",
-            node_id="geonames",
-            arguments=[inline],
-            config_overrides={"limit": 3},
-        )
-        graph = await client.runs.call_graph(
-            WORKSPACE_ID, PROJECT_ID, graph_id="lookup", arguments=[inline]
-        )
 
-    assert seen == [
-        (
-            f"{base}/graphs/lookup/nodes/geonames/call",
-            {
-                "call_path": [],
-                "arguments": [
-                    {
-                        "to_port": "name",
-                        "inline": {
-                            "artifact_type": "scalar.text",
-                            "schema_version": 1,
-                            "payload": {"value": "x"},
-                        },
-                    }
-                ],
-                "config_overrides": {"limit": 3},
+    node = await client.runs.call_node(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        graph_id="lookup",
+        node_id="geonames",
+        arguments=[inline],
+        config_overrides={"limit": 3},
+    )
+    graph = await client.runs.call_graph(
+        WORKSPACE_ID, PROJECT_ID, graph_id="lookup", arguments=[inline]
+    )
+
+    node_request, graph_request = transport.calls
+    assert node_request.url.path == f"{base}/graphs/lookup/nodes/geonames/call"
+    assert graph_request.url.path == f"{base}/graphs/lookup/call"
+    arguments = [
+        {
+            "to_port": "name",
+            "inline": {
+                "artifact_type": "scalar.text",
+                "schema_version": 1,
+                "payload": {"value": "x"},
             },
-        ),
-        (f"{base}/graphs/lookup/call", {"arguments": seen[1][1]["arguments"]}),
+        }
     ]
+    assert json.loads(node_request.content) == {
+        "call_path": [],
+        "arguments": arguments,
+        "config_overrides": {"limit": 3},
+    }
+    assert json.loads(graph_request.content) == {"arguments": arguments}
     assert node.outputs["candidates"] == graph.outputs["candidates"]
 
 
@@ -1553,56 +1514,64 @@ def test_a_call_argument_takes_exactly_one_source() -> None:
 
 
 @pytest.mark.asyncio
-async def test_view_sessions_patch_only_the_supplied_fields() -> None:
+async def test_view_sessions_patch_only_the_supplied_fields(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/view-sessions"
     session = f"{base}/{ROOM_EPOCH}"
-    seen: list[tuple[str, str, object]] = []
+    payload: dict[str, object] = {
+        "session_id": str(ROOM_EPOCH),
+        "graph_id": "g",
+        "view_id": "v",
+        "view_title": "Places",
+        "revision": 1,
+        "active_pane_id": "p",
+        "expires_at": STAMP,
+        "panes": [
+            {
+                "pane_id": "p",
+                "filters": [],
+                "selection": None,
+                "viewport": None,
+                "candidates": None,
+            }
+        ],
+    }
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content) if request.content else None
-        seen.append((request.method, request.url.path, body))
-        if request.method == "DELETE":
-            return httpx.Response(204)
-        return httpx.Response(
-            201 if request.method == "POST" else 200,
-            json={
-                "session_id": str(ROOM_EPOCH),
-                "graph_id": "g",
-                "view_id": "v",
-                "view_title": "Places",
-                "revision": 1,
-                "active_pane_id": "p",
-                "expires_at": STAMP,
-                "panes": [
-                    {
-                        "pane_id": "p",
-                        "filters": [],
-                        "selection": None,
-                        "viewport": None,
-                        "candidates": None,
-                    }
-                ],
-            },
-        )
+    transport.replies.extend(
+        [
+            httpx.Response(201, json=payload),
+            httpx.Response(200, json=payload),
+            httpx.Response(200, json=payload),
+            httpx.Response(204),
+        ]
+    )
 
-    async with GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    ) as client:
-        sessions = client.view_sessions
-        opened = await sessions.open(
-            WORKSPACE_ID, PROJECT_ID, graph_id="g", view_id="v", active_pane_id="p"
+    sessions = client.view_sessions
+    opened = await sessions.open(
+        WORKSPACE_ID, PROJECT_ID, graph_id="g", view_id="v", active_pane_id="p"
+    )
+    current = await sessions.get(WORKSPACE_ID, PROJECT_ID, opened.session_id)
+
+    assert current == opened
+
+    _ = await sessions.update(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        opened.session_id,
+        expected_revision=opened.revision,
+        panes=[PanePatch(pane_id="p", selection=None)],
+    )
+    await sessions.close(WORKSPACE_ID, PROJECT_ID, opened.session_id)
+
+    seen = [
+        (
+            request.method,
+            request.url.path,
+            json.loads(request.content) if request.content else None,
         )
-        assert opened == await sessions.get(WORKSPACE_ID, PROJECT_ID, opened.session_id)
-        _ = await sessions.update(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            opened.session_id,
-            expected_revision=opened.revision,
-            panes=[PanePatch(pane_id="p", selection=None)],
-        )
-        await sessions.close(WORKSPACE_ID, PROJECT_ID, opened.session_id)
+        for request in transport.calls
+    ]
     assert seen == [
         ("POST", base, {"graph_id": "g", "view_id": "v", "active_pane_id": "p"}),
         ("GET", session, None),

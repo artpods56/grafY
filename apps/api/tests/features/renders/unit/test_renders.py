@@ -78,6 +78,7 @@ from grafy_api.features.view_sessions.contracts import (
 )
 from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
+from grafy_client.errors import error_body
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
@@ -130,6 +131,7 @@ from grafy_core.ports.storage import SaveFileCommand
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_shared.config.tiler import TilerConfig
 from grafy_storage import LocalFileObjectStore
+from grafy_testkit.api.sdk import TestSDK
 from PIL import Image
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-0000000000a1")
@@ -148,66 +150,12 @@ TEXT_ID = UUID("00000000-0000-4000-8000-0000000000d4")
 # --- builders ---------------------------------------------------------------
 
 
-def _node(
-    node_id: str,
-    x: float,
-    y: float,
-    *,
-    width: float | None = 320.0,
-    body: float | None = 120.0,
-    appendix: float | None = 160.0,
-    plugs: tuple[str, ...] = (),
-) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id="value.integer",
-        operator_version=1,
-        position=GraphPoint(x=x, y=y),
-        layout=GraphNodeLayout(width=width, body_height=body, appendix_height=appendix),
-        input_plugs=tuple(
-            GraphInputPlug(id=f"{node_id}-plug-{port}", port=port) for port in plugs
-        ),
-    )
-
-
-def _viewer(
-    viewer_id: str,
-    x: float,
-    y: float,
-    *,
-    ref: ArtifactRef | None,
-    title: str = "Card",
-) -> GraphPresentationViewer:
-    return GraphPresentationViewer(
-        id=viewer_id,
-        position=GraphPoint(x=x, y=y),
-        layout=GraphPresentationViewerLayout(
-            width=300.0, body_height=200.0, appendix_height=120.0
-        ),
-        title=title,
-        artifact_ref=ref,
-    )
-
-
-def _table_ref() -> ArtifactRef:
-    return ArtifactRef(
-        artifact_id=TABLE_ID, artifact_type="table.data", schema_version=1
-    )
-
-
-def _geo_ref() -> ArtifactRef:
-    return ArtifactRef(
-        artifact_id=GEO_ID, artifact_type="geo.feature_collection", schema_version=1
-    )
-
-
-def _image_ref() -> ArtifactRef:
-    return ArtifactRef(artifact_id=IMAGE_ID, artifact_type="file.png", schema_version=1)
-
-
-def _leaf(pane_id: str) -> GraphPresentationViewSplitLeaf:
-    return GraphPresentationViewSplitLeaf(kind="leaf", pane_id=pane_id)
+CARD_LAYOUT = GraphPresentationViewerLayout(
+    width=300.0, body_height=200.0, appendix_height=120.0
+)
+TABLE_REF = ArtifactRef(
+    artifact_id=TABLE_ID, artifact_type="table.data", schema_version=1
+)
 
 
 def _main_view() -> GraphPresentationView:
@@ -242,10 +190,10 @@ def _main_view() -> GraphPresentationView:
             id="s2",
             axis="col",
             ratio=0.5,
-            first=_leaf("table-pane"),
-            second=_leaf("tool-pane"),
+            first=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="table-pane"),
+            second=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="tool-pane"),
         ),
-        second=_leaf("map-pane"),
+        second=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="map-pane"),
     )
     return GraphPresentationView(id="view-main", title="Places", root=root, panes=panes)
 
@@ -258,7 +206,10 @@ def _image_view() -> GraphPresentationView:
         ),
     )
     return GraphPresentationView(
-        id="view-img", title="Scan", root=_leaf("img-pane"), panes=(pane,)
+        id="view-img",
+        title="Scan",
+        root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="img-pane"),
+        panes=(pane,),
     )
 
 
@@ -270,7 +221,10 @@ def _output_view() -> GraphPresentationView:
         ),
     )
     return GraphPresentationView(
-        id="view-out", title="Output", root=_leaf("out-pane"), panes=(pane,)
+        id="view-out",
+        title="Output",
+        root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="out-pane"),
+        panes=(pane,),
     )
 
 
@@ -279,15 +233,38 @@ def _flow_view() -> GraphPresentationView:
         id="flow-pane", source=GraphPresentationViewPaneSourceFlow(kind="flow")
     )
     return GraphPresentationView(
-        id="view-flow", title="Flow", root=_leaf("flow-pane"), panes=(pane,)
+        id="view-flow",
+        title="Flow",
+        root=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="flow-pane"),
+        panes=(pane,),
     )
 
 
 def _document() -> GraphDocument:
     return GraphDocument(
         nodes=(
-            _node("a", 0.0, 0.0, plugs=("in",)),
-            _node("b", 500.0, 100.0, plugs=("in",)),
+            GraphNode(
+                kind="builtin",
+                id="a",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=0.0, y=0.0),
+                layout=GraphNodeLayout(
+                    width=320.0, body_height=120.0, appendix_height=160.0
+                ),
+                input_plugs=(GraphInputPlug(id="a-plug-in", port="in"),),
+            ),
+            GraphNode(
+                kind="builtin",
+                id="b",
+                operator_id="value.integer",
+                operator_version=1,
+                position=GraphPoint(x=500.0, y=100.0),
+                layout=GraphNodeLayout(
+                    width=320.0, body_height=120.0, appendix_height=160.0
+                ),
+                input_plugs=(GraphInputPlug(id="b-plug-in", port="in"),),
+            ),
         ),
         edges=(
             GraphEdge(
@@ -300,10 +277,40 @@ def _document() -> GraphDocument:
         ),
         presentation=GraphPresentationDocument(
             viewers=(
-                _viewer("artifact-viewer-card1", 900.0, 0.0, ref=_table_ref()),
-                _viewer("artifact-viewer-card2", 900.0, 500.0, ref=_geo_ref()),
-                _viewer("artifact-viewer-card3", 1400.0, 0.0, ref=_image_ref()),
-                _viewer("artifact-viewer-plain", 1400.0, 500.0, ref=None),
+                GraphPresentationViewer(
+                    id="artifact-viewer-card1",
+                    position=GraphPoint(x=900.0, y=0.0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=TABLE_REF,
+                ),
+                GraphPresentationViewer(
+                    id="artifact-viewer-card2",
+                    position=GraphPoint(x=900.0, y=500.0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=ArtifactRef(
+                        artifact_id=GEO_ID,
+                        artifact_type="geo.feature_collection",
+                        schema_version=1,
+                    ),
+                ),
+                GraphPresentationViewer(
+                    id="artifact-viewer-card3",
+                    position=GraphPoint(x=1400.0, y=0.0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=ArtifactRef(
+                        artifact_id=IMAGE_ID, artifact_type="file.png", schema_version=1
+                    ),
+                ),
+                GraphPresentationViewer(
+                    id="artifact-viewer-plain",
+                    position=GraphPoint(x=1400.0, y=500.0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=None,
+                ),
             ),
             links=(
                 GraphPresentationLink(
@@ -334,29 +341,13 @@ def _document() -> GraphDocument:
     )
 
 
-def _head() -> ProjectHead:
-    return ProjectHead(
-        workspace_id=WORKSPACE_ID,
-        project_id=PROJECT_ID,
-        room_epoch=uuid4(),
-        collaboration_sequence=1,
-        checkpoint_sequence=1,
-        checkpoint_revision=1,
-        name="demo",
-        document=ProjectDocument(
-            graphs=(GraphDefinition(id=GRAPH_ID, name="Main", document=_document()),)
-        ),
-    )
-
-
-def _access() -> WorkspaceAccess:
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=USER_ID, credential_reference="test-session"),
-        workspace_id=WORKSPACE_ID,
-        membership=WorkspaceMembership(
-            workspace_id=WORKSPACE_ID, user_id=USER_ID, role=WorkspaceRole.OWNER
-        ),
-    )
+OWNER_ACCESS = WorkspaceAccess(
+    actor=ActorContext(user_id=USER_ID, credential_reference="test-session"),
+    workspace_id=WORKSPACE_ID,
+    membership=WorkspaceMembership(
+        workspace_id=WORKSPACE_ID, user_id=USER_ID, role=WorkspaceRole.OWNER
+    ),
+)
 
 
 # --- artifact seeding ---------------------------------------------------------
@@ -366,27 +357,6 @@ async def _add_artifact(uow: InMemoryUnitOfWork, artifact: ArtifactObject) -> No
     async with uow as entered:
         await entered.artifacts.add(artifact)
         await entered.commit()
-
-
-def _inline_artifact(
-    artifact_id: UUID,
-    artifact_type: str,
-    payload: JsonObject,
-    *,
-    content_type: str = "application/json",
-) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=WORKSPACE_ID,
-        artifact_type=artifact_type,
-        schema_version=1,
-        content_type=content_type,
-        storage_backend="inline",
-        inline_payload=payload,
-        byte_size=None,
-        sha256=None,
-        metadata={},
-        id=artifact_id,
-    )
 
 
 def _table_payload(rows: int) -> JsonObject:
@@ -401,7 +371,18 @@ def _table_payload(rows: int) -> JsonObject:
 
 
 async def _seed_table(uow: InMemoryUnitOfWork, *, rows: int = 50) -> ArtifactObject:
-    artifact = _inline_artifact(TABLE_ID, "table.data", _table_payload(rows))
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="table.data",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=_table_payload(rows),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=TABLE_ID,
+    )
     artifact = ArtifactObject(
         workspace_id=WORKSPACE_ID,
         artifact_type="table.data",
@@ -545,8 +526,17 @@ async def _seed_image(
 
 
 async def _seed_text(uow: InMemoryUnitOfWork) -> ArtifactObject:
-    artifact = _inline_artifact(
-        TEXT_ID, "scalar.text", cast(JsonObject, {"value": "hello world"})
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="scalar.text",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=cast(JsonObject, {"value": "hello world"}),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=TEXT_ID,
     )
     await _add_artifact(uow, artifact)
     return artifact
@@ -606,7 +596,20 @@ def _make_service(
         uow=uow,
         storage=storage,
         document=document,
-        head=_head(),
+        head=ProjectHead(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            room_epoch=uuid4(),
+            collaboration_sequence=1,
+            checkpoint_sequence=1,
+            checkpoint_revision=1,
+            name="demo",
+            document=ProjectDocument(
+                graphs=(
+                    GraphDefinition(id=GRAPH_ID, name="Main", document=_document()),
+                )
+            ),
+        ),
     )
 
 
@@ -627,7 +630,7 @@ class _FakeRuns:
 
 
 def _table_result() -> StoredResult:
-    outputs: dict[str, ArtifactOutputValue] = {"out": _table_ref()}
+    outputs: dict[str, ArtifactOutputValue] = {"out": TABLE_REF}
     return StoredResult(
         fingerprint="fp",
         outputs=outputs,
@@ -692,14 +695,14 @@ def test_split_tree_row_and_col_exact_geometry() -> None:
         id="s",
         axis="row",
         ratio=0.5,
-        first=_leaf("left"),
+        first=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="left"),
         second=GraphPresentationViewSplitBranch(
             kind="split",
             id="inner",
             axis="col",
             ratio=0.25,
-            first=_leaf("top"),
-            second=_leaf("bottom"),
+            first=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="top"),
+            second=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="bottom"),
         ),
     )
     rects = layout.layout_split_tree(root, RenderRect(x=0, y=0, width=1000, height=600))
@@ -715,8 +718,8 @@ def test_split_tree_arbitrary_ratio_and_clamping() -> None:
         id="s",
         axis="row",
         ratio=0.3,
-        first=_leaf("a"),
-        second=_leaf("b"),
+        first=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="a"),
+        second=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="b"),
     )
     rects = layout.layout_split_tree(
         root, RenderRect(x=10, y=20, width=1000, height=400)
@@ -731,8 +734,8 @@ def test_split_tree_arbitrary_ratio_and_clamping() -> None:
             id="s",
             axis="col",
             ratio=0.95,
-            first=_leaf("a"),
-            second=_leaf("b"),
+            first=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="a"),
+            second=GraphPresentationViewSplitLeaf(kind="leaf", pane_id="b"),
         ),
         RenderRect(x=0, y=0, width=800, height=500),
     )
@@ -782,7 +785,7 @@ def test_canvas_world_bounds_empty_graph_and_focus() -> None:
 async def test_canvas_render_draws_everything(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     render = await harness.service.render_canvas(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -812,7 +815,7 @@ async def test_canvas_render_draws_everything(tmp_path: Path) -> None:
 async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     render = await harness.service.render_canvas(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -828,7 +831,7 @@ async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> No
     assert _non_uniform(_decode(render.png))
     with pytest.raises(RenderError) as error:
         await harness.service.render_canvas(
-            access=_access(),
+            access=OWNER_ACCESS,
             project_id=PROJECT_ID,
             graph_id=GRAPH_ID,
             document=harness.document,
@@ -842,7 +845,7 @@ async def test_canvas_render_focus_subset_and_unknown_node(tmp_path: Path) -> No
 async def test_canvas_render_empty_graph(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     render = await harness.service.render_canvas(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=GraphDocument(),
@@ -859,7 +862,7 @@ async def test_render_pixel_budget_exceeded(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     with pytest.raises(RenderError) as error:
         await harness.service.render_canvas(
-            access=_access(),
+            access=OWNER_ACCESS,
             project_id=PROJECT_ID,
             graph_id=GRAPH_ID,
             document=harness.document,
@@ -899,7 +902,7 @@ async def test_table_pane_render_with_filters_and_selection(tmp_path: Path) -> N
         ),
     )
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -933,7 +936,7 @@ async def test_table_pane_feature_cap_is_max_rows_drawn(tmp_path: Path) -> None:
     view = _view_of(harness.document, "view-main")
     pane = _pane_of(view, "table-pane")
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -984,7 +987,7 @@ async def test_geo_pane_render_with_viewport_selection_and_candidate_pins(
         ),
     )
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1014,7 +1017,7 @@ async def test_geo_pane_feature_cap_truncates(tmp_path: Path) -> None:
     await _seed_geo(harness.uow, harness.storage, count=MAX_GEO_FEATURES_DRAWN + 1)
     view = _view_of(harness.document, "view-main")
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1036,7 +1039,7 @@ async def test_image_pane_render_full_and_viewport_crop(tmp_path: Path) -> None:
     pane = _pane_of(view, "img-pane")
 
     full = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1066,7 +1069,7 @@ async def test_image_pane_render_full_and_viewport_crop(tmp_path: Path) -> None:
         ),
     )
     cropped = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1101,7 +1104,7 @@ async def test_image_pane_oversized_region_falls_back_to_overview(
         ),
     )
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1141,7 +1144,7 @@ async def test_live_tool_pane_shows_candidates_and_never_invokes(
         ),
     )
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1160,7 +1163,7 @@ async def test_live_tool_pane_shows_candidates_and_never_invokes(
     assert _non_uniform(image)
 
     idle = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1177,7 +1180,7 @@ async def test_output_pane_resolves_latest_instance_result(tmp_path: Path) -> No
     await _seed_table(harness.uow, rows=5)
     view = _view_of(harness.document, "view-out")
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1194,7 +1197,7 @@ async def test_output_pane_resolves_latest_instance_result(tmp_path: Path) -> No
 
     # Without any run result the pane falls back to a clean "No output yet" card.
     empty = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1214,7 +1217,7 @@ async def test_fallback_panes_never_crash(tmp_path: Path) -> None:
     await _seed_text(harness.uow)
     view = _view_of(harness.document, "view-flow")
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1240,7 +1243,7 @@ async def test_view_composite_layout_active_pane_and_metadata(tmp_path: Path) ->
     inspection = _inspection(view, active_pane_id="map-pane")
     width, height = 640, 480
     render = await harness.service.render_view(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1287,7 +1290,7 @@ async def test_busy_semaphore_raises_503_with_retry_after(tmp_path: Path) -> Non
     await slots.acquire()
     with pytest.raises(RenderError) as error:
         await harness.service.render_canvas(
-            access=_access(),
+            access=OWNER_ACCESS,
             project_id=PROJECT_ID,
             graph_id=GRAPH_ID,
             document=harness.document,
@@ -1303,7 +1306,7 @@ async def test_render_timeout_raises_504(tmp_path: Path) -> None:
     harness = _make_service(tmp_path, timeout=0.0)
     with pytest.raises(RenderError) as error:
         await harness.service.render_canvas(
-            access=_access(),
+            access=OWNER_ACCESS,
             project_id=PROJECT_ID,
             graph_id=GRAPH_ID,
             document=harness.document,
@@ -1387,21 +1390,6 @@ class _FakeHub:
         return inspection
 
 
-def _browser_actor() -> ActorContext:
-    return ActorContext(user_id=USER_ID, credential_reference="test-session")
-
-
-def _pat_principal(
-    capabilities: frozenset[WorkspaceCapability],
-) -> WorkspacePatPrincipal:
-    return WorkspacePatPrincipal(
-        actor=ActorContext(user_id=USER_ID, credential_reference=f"pat:{TOKEN_ID}"),
-        workspace_id=WORKSPACE_ID,
-        capabilities=capabilities,
-        token_id=TOKEN_ID,
-    )
-
-
 ALL_CAPS = frozenset(
     {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS}
 )
@@ -1422,7 +1410,11 @@ def _route_client(
     app.include_router(renders_router, prefix="/v1")
     app.dependency_overrides[identity_service] = lambda: identity or _FakeIdentity()
     app.dependency_overrides[workspace_actor] = (
-        (lambda: actor) if actor is not None else (lambda: _browser_actor())
+        (lambda: actor)
+        if actor is not None
+        else (
+            lambda: ActorContext(user_id=USER_ID, credential_reference="test-session")
+        )
     )
     app.dependency_overrides[collaboration_service] = lambda: _FakeCollaboration(
         head if head is not None else harness.head
@@ -1458,7 +1450,14 @@ def _pane_url(view_id: str, pane_id: str) -> str:
 def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     client = _route_client(tmp_path, harness)
-    response = client.get(_canvas_url(), params={"width": 320, "height": 256})
+    api = TestSDK(client)
+    response = api.renders.render_canvas(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        width=320,
+        height=256,
+    )
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "image/png"
     assert response.headers["cache-control"] == "private, no-store"
@@ -1468,8 +1467,13 @@ def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
     assert meta.node_count == 2
     assert _non_uniform(_decode(response.content))
 
-    focused = client.get(
-        _canvas_url(), params=[("width", 320), ("height", 256), ("node_ids", "a")]
+    focused = api.renders.render_canvas(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        width=320,
+        height=256,
+        node_ids=["a"],
     )
     assert focused.status_code == 200
     meta = CanvasRenderMeta.model_validate_json(focused.headers[RENDER_HEADER])
@@ -1479,15 +1483,18 @@ def test_canvas_route_returns_png_with_render_header(tmp_path: Path) -> None:
 def test_route_pixel_budget_413_and_invalid_edges_422(tmp_path: Path) -> None:
     harness = _make_service(tmp_path)
     client = _route_client(tmp_path, harness)
-    too_big = client.get(_canvas_url(), params={"width": 1600, "height": 1300})
+    api = TestSDK(client)
+    too_big = api.raw.get(_canvas_url(), params={"width": 1600, "height": 1300})
     assert too_big.status_code == 413
-    assert "pixel budget" in too_big.json()["detail"].lower()
+    detail = error_body(too_big).detail
+    assert isinstance(detail, str)
+    assert "pixel budget" in detail.lower()
     for params in ({"width": 100}, {"width": 1700}, {"height": 255}):
-        response = client.get(_canvas_url(), params=params)
+        response = api.raw.get(_canvas_url(), params=params)
         assert response.status_code == 422, params
-    too_many = client.get(
+    too_many = api.raw.get(
         _canvas_url(),
-        params=[("node_ids", f"n{i}") for i in range(65)],
+        params={"node_ids": [f"n{i}" for i in range(65)]},
     )
     assert too_many.status_code == 422
 
@@ -1500,25 +1507,44 @@ def test_route_authorization_and_tenancy_errors(tmp_path: Path) -> None:
         harness,
         identity=_FakeIdentity(frozenset({WorkspaceCapability.VIEW_PROJECT})),
     )
-    response = client.get(_canvas_url())
+    api = TestSDK(client)
+    response = api.raw.get(_canvas_url())
     assert response.status_code == 403
     # A PAT scoped without view_artifacts -> 403 at the scope intersection.
     pat_client = _route_client(
         tmp_path,
         harness,
-        actor=_pat_principal(frozenset({WorkspaceCapability.VIEW_PROJECT})),
+        actor=WorkspacePatPrincipal(
+            actor=ActorContext(user_id=USER_ID, credential_reference=f"pat:{TOKEN_ID}"),
+            workspace_id=WORKSPACE_ID,
+            capabilities=frozenset({WorkspaceCapability.VIEW_PROJECT}),
+            token_id=TOKEN_ID,
+        ),
     )
-    assert pat_client.get(_canvas_url()).status_code == 403
+
+    forbidden = TestSDK(pat_client).raw.get(_canvas_url())
+
+    assert forbidden.status_code == 403
     # Cross-workspace and unknown ids -> 404, never a hint.
     client = _route_client(tmp_path, harness)
-    assert client.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID)).status_code == 404
-    assert client.get(_canvas_url(project_id=uuid4())).status_code == 404
+    api = TestSDK(client)
+
+    foreign_workspace = api.raw.get(_canvas_url(workspace_id=OTHER_WORKSPACE_ID))
+    missing_project = api.raw.get(_canvas_url(project_id=uuid4()))
+
+    assert foreign_workspace.status_code == 404
+    assert missing_project.status_code == 404
     unknown_graph = (
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/nope/render"
     )
-    assert client.get(unknown_graph).status_code == 404
-    assert client.get(_view_url("view-nope")).status_code == 404
-    assert client.get(_pane_url("view-main", "nope")).status_code == 404
+
+    missing_graph = api.raw.get(unknown_graph)
+    missing_view = api.raw.get(_view_url("view-nope"))
+    missing_pane = api.raw.get(_pane_url("view-main", "nope"))
+
+    assert missing_graph.status_code == 404
+    assert missing_view.status_code == 404
+    assert missing_pane.status_code == 404
 
 
 def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
@@ -1533,13 +1559,15 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     inspection = _inspection(view, active_pane_id="table-pane")
     hub.inspections[inspection.state.session_id] = (None, inspection)
     client = _route_client(tmp_path, harness, hub=hub)
-    response = client.get(
-        _view_url(),
-        params={
-            "width": 320,
-            "height": 256,
-            "session_id": str(inspection.state.session_id),
-        },
+    api = TestSDK(client)
+    response = api.renders.render_view(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        width=320,
+        height=256,
+        session_id=inspection.state.session_id,
     )
     assert response.status_code == 200, response.text
     meta = ViewRenderMeta.model_validate_json(response.headers[RENDER_HEADER])
@@ -1548,13 +1576,15 @@ def test_route_view_and_pane_with_session(tmp_path: Path) -> None:
     assert meta.active_pane_id == "table-pane"
     assert len(meta.panes) == 3
 
-    pane_response = client.get(
-        _pane_url("view-main", "table-pane"),
-        params={
-            "width": 320,
-            "height": 256,
-            "session_id": str(inspection.state.session_id),
-        },
+    pane_response = api.renders.render_pane(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        pane_id="table-pane",
+        width=320,
+        height=256,
+        session_id=inspection.state.session_id,
     )
     assert pane_response.status_code == 200
     pane_meta = PaneRenderMeta.model_validate_json(pane_response.headers[RENDER_HEADER])
@@ -1577,16 +1607,21 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
     hub.inspections[changed.state.session_id] = (None, changed)
 
     client = _route_client(tmp_path, harness, hub=hub)
+    api = TestSDK(client)
     session_id = inspection.state.session_id
     # Unknown session -> 404.
-    assert (
-        client.get(_view_url(), params={"session_id": str(uuid4())}).status_code == 404
-    )
+    missing_session = api.raw.get(_view_url(), params={"session_id": str(uuid4())})
+
+    assert missing_session.status_code == 404
     # Browser (no credential) may follow its own workspace session here.
-    assert (
-        client.get(_view_url(), params={"session_id": str(session_id)}).status_code
-        == 200
+    browser = api.renders.render_view(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        session_id=session_id,
     )
+    assert browser.status_code == 200
     # A foreign PAT sees nothing of the session -> 404.
     foreign = WorkspacePatPrincipal(
         actor=ActorContext(
@@ -1597,41 +1632,54 @@ def test_route_session_missing_foreign_pat_and_changed_view(tmp_path: Path) -> N
         token_id=OTHER_TOKEN_ID,
     )
     foreign_client = _route_client(tmp_path, harness, hub=hub, actor=foreign)
-    assert (
-        foreign_client.get(
-            _view_url(), params={"session_id": str(session_id)}
-        ).status_code
-        == 404
+
+    foreign_session = TestSDK(foreign_client).raw.get(
+        _view_url(), params={"session_id": str(session_id)}
     )
+
+    assert foreign_session.status_code == 404
     # The owning PAT reads it.
     owner_client = _route_client(
-        tmp_path, harness, hub=hub, actor=_pat_principal(ALL_CAPS)
+        tmp_path,
+        harness,
+        hub=hub,
+        actor=WorkspacePatPrincipal(
+            actor=ActorContext(user_id=USER_ID, credential_reference=f"pat:{TOKEN_ID}"),
+            workspace_id=WORKSPACE_ID,
+            capabilities=ALL_CAPS,
+            token_id=TOKEN_ID,
+        ),
     )
-    assert (
-        owner_client.get(
-            _view_url(), params={"session_id": str(session_id)}
-        ).status_code
-        == 200
+    owner = TestSDK(owner_client).renders.render_view(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=GRAPH_ID,
+        view_id=view.id,
+        session_id=session_id,
     )
+    assert owner.status_code == 200
     # A session whose saved View changed -> 409.
-    assert (
-        client.get(
-            _view_url(), params={"session_id": str(changed.state.session_id)}
-        ).status_code
-        == 409
+    stale_session = api.raw.get(
+        _view_url(), params={"session_id": str(changed.state.session_id)}
     )
+
+    assert stale_session.status_code == 409
 
 
 def test_route_busy_503_with_retry_after_and_timeout_504(tmp_path: Path) -> None:
     harness = _make_service(tmp_path, acquire_timeout=0.0, slots=asyncio.Semaphore(0))
     client = _route_client(tmp_path, harness)
-    response = client.get(_canvas_url(), params={"width": 320, "height": 256})
+    response = TestSDK(client).raw.get(
+        _canvas_url(), params={"width": 320, "height": 256}
+    )
     assert response.status_code == 503
     assert response.headers["retry-after"] == "2"
 
     fast = _make_service(tmp_path / "fast", timeout=0.0)
     timeout_client = _route_client(tmp_path / "fast", fast)
-    response = timeout_client.get(_canvas_url(), params={"width": 320, "height": 256})
+    response = TestSDK(timeout_client).raw.get(
+        _canvas_url(), params={"width": 320, "height": 256}
+    )
     assert response.status_code == 504
 
 
@@ -1714,11 +1762,12 @@ async def test_canvas_batches_and_deduplicates_card_metadata(
         update={
             "viewers": (
                 *document.presentation.viewers,
-                _viewer(
-                    "artifact-viewer-duplicate-table",
-                    1800.0,
-                    500.0,
-                    ref=_table_ref(),
+                GraphPresentationViewer(
+                    id="artifact-viewer-duplicate-table",
+                    position=GraphPoint(x=1800.0, y=500.0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=TABLE_REF,
                 ),
             )
         }
@@ -1726,7 +1775,7 @@ async def test_canvas_batches_and_deduplicates_card_metadata(
     document = document.model_copy(update={"presentation": presentation})
 
     render = await harness.service.render_canvas(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=document,
@@ -1748,7 +1797,7 @@ async def test_view_batches_cards_once_and_preserves_missing_panes(
     view = _view_of(harness.document, "view-main")
 
     render = await harness.service.render_view(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1784,7 +1833,7 @@ async def test_view_does_not_fetch_or_render_orphaned_panes(
     view = view.model_copy(update={"panes": (*view.panes, orphan)})
 
     render = await harness.service.render_view(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1807,7 +1856,7 @@ async def test_single_missing_card_uses_batch_and_keeps_title(
     view = _view_of(harness.document, "view-main")
 
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1834,7 +1883,7 @@ async def test_output_pane_keeps_instance_then_single_get_behavior(
     view = _view_of(harness.document, "view-out")
 
     render = await harness.service.render_pane(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=harness.document,
@@ -1871,7 +1920,7 @@ async def test_cancellation_propagates_and_releases_shared_slot(
     )
     task = asyncio.create_task(
         harness.service.render_canvas(
-            access=_access(),
+            access=OWNER_ACCESS,
             project_id=PROJECT_ID,
             graph_id=GRAPH_ID,
             document=harness.document,
@@ -1989,8 +2038,20 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
     document = GraphDocument(
         presentation=GraphPresentationDocument(
             viewers=(
-                _viewer("artifact-viewer-card3", 0, 0, ref=artifact.ref()),
-                _viewer("artifact-viewer-copy", 500, 0, ref=artifact.ref()),
+                GraphPresentationViewer(
+                    id="artifact-viewer-card3",
+                    position=GraphPoint(x=0, y=0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=artifact.ref(),
+                ),
+                GraphPresentationViewer(
+                    id="artifact-viewer-copy",
+                    position=GraphPoint(x=500, y=0),
+                    layout=CARD_LAYOUT,
+                    title="Card",
+                    artifact_ref=artifact.ref(),
+                ),
             ),
             views=(view,),
         )
@@ -2019,7 +2080,7 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
     monkeypatch.setattr(InMemoryArtifactRepository, "get", tracked_get)
     monkeypatch.setattr(InMemoryArtifactRepository, "get_many", tracked_many)
     canvas = await harness.service.render_canvas(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=document,
@@ -2032,7 +2093,7 @@ async def test_seeded_cards_share_one_metadata_query_per_render(
     assert single == []
 
     rendered = await harness.service.render_view(
-        access=_access(),
+        access=OWNER_ACCESS,
         project_id=PROJECT_ID,
         graph_id=GRAPH_ID,
         document=document,

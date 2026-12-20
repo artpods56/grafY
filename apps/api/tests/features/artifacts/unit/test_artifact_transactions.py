@@ -11,6 +11,7 @@ import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from contextvars import ContextVar
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import TracebackType
@@ -28,8 +29,13 @@ from grafy_api.features.artifacts.geo.raster_masks import (
 )
 from grafy_api.features.artifacts.mutations import ArtifactMutations
 from grafy_api.features.artifacts.tool_arguments import store_tool_argument
+from grafy_core.artifacts import (
+    ArtifactObject,
+    ArtifactTypeSpec,
+    JsonObject,
+    artifact_id,
+)
 from grafy_core.contracts.artifacts import TEXT_VALUE
-from grafy_core.artifacts import ArtifactObject, ArtifactTypeSpec, JsonObject
 from grafy_core.domain.errors import NotFoundError, ObjectAlreadyExistsError
 from grafy_core.domain.uploads import Upload
 from grafy_core.nodes.context import UserFacingNodeError
@@ -188,22 +194,6 @@ def text_artifact(value: str = "source") -> ArtifactObject:
         inline_payload=encoded.inline_payload,
         byte_size=encoded.byte_size,
         sha256=encoded.sha256,
-    )
-
-
-def stored_object(
-    object_key: str, *, workspace_id: UUID = WORKSPACE_ONE
-) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=workspace_id,
-        artifact_type="file.binary",
-        schema_version=1,
-        content_type="application/octet-stream",
-        storage_backend="local",
-        bucket=BUCKET,
-        object_key=object_key,
-        byte_size=4,
-        sha256="b" * 64,
     )
 
 
@@ -464,8 +454,17 @@ async def test_register_and_delete_report_what_the_stored_object_still_serves(
     units: GuardedUnitOfWork,
 ) -> None:
     mutations = ArtifactMutations()
-    first = stored_object("shared.bin")
-    second = stored_object("shared.bin")
+    first = ArtifactObject(
+        workspace_id=WORKSPACE_ONE,
+        artifact_type="file.binary",
+        schema_version=1,
+        content_type="application/octet-stream",
+        bucket=BUCKET,
+        object_key="shared.bin",
+        byte_size=4,
+        sha256="b" * 64,
+    )
+    second = replace(first, id=artifact_id(), metadata={})
     async with units as uow:
         assert await mutations.register(uow, first)
         # The pending registration counts, though nothing is committed yet.
@@ -492,7 +491,16 @@ async def test_register_and_delete_report_what_the_stored_object_still_serves(
         with pytest.raises(NotFoundError):
             _ = await mutations.delete(uow, WORKSPACE_ONE, second)
 
-    added_then_deleted = stored_object("brief.bin")
+    added_then_deleted = ArtifactObject(
+        workspace_id=WORKSPACE_ONE,
+        artifact_type="file.binary",
+        schema_version=1,
+        content_type="application/octet-stream",
+        bucket=BUCKET,
+        object_key="brief.bin",
+        byte_size=4,
+        sha256="b" * 64,
+    )
     async with units as uow:
         await mutations.add(uow, added_then_deleted)
         assert await mutations.delete(uow, WORKSPACE_ONE, added_then_deleted) is None
@@ -540,23 +548,38 @@ async def test_only_an_uploads_own_object_is_released(
     mutations = ArtifactMutations()
 
     upload_id = uuid4()
-    uploaded = stored_object(f"objects/{upload_id}")
+    uploaded = ArtifactObject(
+        workspace_id=WORKSPACE_ONE,
+        artifact_type="file.binary",
+        schema_version=1,
+        content_type="application/octet-stream",
+        bucket=BUCKET,
+        object_key=f"objects/{upload_id}",
+        byte_size=4,
+        sha256="b" * 64,
+    )
     await commit_artifact(units, uploaded)
     await ready_upload(units, uploaded, upload_id=upload_id)
 
     # The key has the upload form, but no upload row names this artifact.
-    lookalike = stored_object(f"objects/{uuid4()}")
+    lookalike = replace(
+        uploaded, id=artifact_id(), metadata={}, object_key=f"objects/{uuid4()}"
+    )
     await commit_artifact(units, lookalike)
 
     # The upload row names this key, but it completed into another artifact.
     elsewhere_id = uuid4()
-    elsewhere = stored_object(f"objects/{elsewhere_id}")
+    elsewhere = replace(
+        uploaded, id=artifact_id(), metadata={}, object_key=f"objects/{elsewhere_id}"
+    )
     await commit_artifact(units, elsewhere)
     await ready_upload(units, uploaded, upload_id=elsewhere_id)
 
     # A pending upload has not stored anything for this artifact yet.
     pending_id = uuid4()
-    pending = stored_object(f"objects/{pending_id}")
+    pending = replace(
+        uploaded, id=artifact_id(), metadata={}, object_key=f"objects/{pending_id}"
+    )
     await commit_artifact(units, pending)
     async with units as uow:
         await uow.uploads.add(
@@ -590,8 +613,23 @@ async def test_legacy_registration_in_another_workspace_keeps_upload_bytes(
 ) -> None:
     mutations = ArtifactMutations()
     upload_id = uuid4()
-    uploaded = stored_object(f"objects/{upload_id}")
-    other = stored_object(f"OBJECTS/{upload_id}", workspace_id=WORKSPACE_TWO)
+    uploaded = ArtifactObject(
+        workspace_id=WORKSPACE_ONE,
+        artifact_type="file.binary",
+        schema_version=1,
+        content_type="application/octet-stream",
+        bucket=BUCKET,
+        object_key=f"objects/{upload_id}",
+        byte_size=4,
+        sha256="b" * 64,
+    )
+    other = replace(
+        uploaded,
+        id=artifact_id(),
+        metadata={},
+        object_key=f"OBJECTS/{upload_id}",
+        workspace_id=WORKSPACE_TWO,
+    )
     await commit_artifact(units, uploaded)
     await ready_upload(units, uploaded, upload_id=upload_id)
     await commit_artifact(units, other)
@@ -609,8 +647,17 @@ async def test_an_upload_object_another_row_still_names_is_kept(
 
     mutations = ArtifactMutations()
     upload_id = uuid4()
-    uploaded = stored_object(f"objects/{upload_id}")
-    registered = stored_object(f"objects/{upload_id}")
+    uploaded = ArtifactObject(
+        workspace_id=WORKSPACE_ONE,
+        artifact_type="file.binary",
+        schema_version=1,
+        content_type="application/octet-stream",
+        bucket=BUCKET,
+        object_key=f"objects/{upload_id}",
+        byte_size=4,
+        sha256="b" * 64,
+    )
+    registered = replace(uploaded, id=artifact_id(), metadata={})
     await commit_artifact(units, uploaded)
     await commit_artifact(units, registered)
     await ready_upload(units, uploaded, upload_id=upload_id)
@@ -676,7 +723,16 @@ async def test_batch_metadata_deduplicates_and_scopes_to_workspace(
     units: GuardedUnitOfWork, storage: SaveHookStorage
 ) -> None:
     own = text_artifact()
-    other = stored_object("foreign", workspace_id=WORKSPACE_TWO)
+    other = ArtifactObject(
+        workspace_id=WORKSPACE_TWO,
+        artifact_type="file.binary",
+        schema_version=1,
+        content_type="application/octet-stream",
+        bucket=BUCKET,
+        object_key="foreign",
+        byte_size=4,
+        sha256="b" * 64,
+    )
     await commit_artifact(units, own)
     await commit_artifact(units, other)
     content = ArtifactContentService(units, storage)

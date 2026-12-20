@@ -105,16 +105,6 @@ async def _fake_uow[T](value: T) -> AsyncIterator[T]:
     yield value
 
 
-def _command() -> SaveFileCommand:
-    return SaveFileCommand(
-        bucket="bucket",
-        path="path",
-        stream=BytesIO(b"data"),
-        content_type="text/plain",
-        metadata={},
-    )
-
-
 async def _assert_blocked(operation: Callable[[], Awaitable[object]]) -> None:
     with pytest.raises(RuntimeError, match="not allowed inside a unit of work"):
         await operation()
@@ -125,9 +115,17 @@ async def test_violations_never_call_the_delegate() -> None:
     delegate = RecordingStorage()
     storage = GuardedStorage(delegate)
 
+    command = SaveFileCommand(
+        bucket="bucket",
+        path="path",
+        stream=BytesIO(b"data"),
+        content_type="text/plain",
+        metadata={},
+    )
+
     async with guarded_uow(_fake_uow("uow")):
         assert active_uows.get() == 1
-        await _assert_blocked(lambda: storage.save(_command()))
+        await _assert_blocked(lambda: storage.save(command))
         await _assert_blocked(lambda: storage.move("bucket", "source", "destination"))
         await _assert_blocked(lambda: storage.load("bucket", "path"))
         await _assert_blocked(lambda: storage.open_chunks("bucket", "path"))
@@ -143,20 +141,33 @@ async def test_violations_never_call_the_delegate() -> None:
 async def test_operations_pass_through_outside_a_uow() -> None:
     delegate = RecordingStorage()
     storage = GuardedStorage(delegate)
-    command = _command()
+    command = SaveFileCommand(
+        bucket="bucket",
+        path="path",
+        stream=BytesIO(b"data"),
+        content_type="text/plain",
+        metadata={},
+    )
 
-    assert await storage.save(command) is delegate.stored_file
-    assert await storage.move("bucket", "source", "destination") is None
+    saved = await storage.save(command)
+    moved = await storage.move("bucket", "source", "destination")
     loaded = await storage.load("bucket", "path")
-    assert loaded.read() == b"loaded"
+    content = loaded.read()
     loaded.close()
     chunks = await storage.open_chunks("bucket", "path")
-    assert chunks.read() == b"chunks"
+    chunk_content = chunks.read()
     chunks.close()
-    assert await storage.stat("bucket", "path") is delegate.object_info
-    assert await storage.load_range("bucket", "path", 1, 3) == b"range"
-    assert await storage.delete("bucket", "path") is None
+    info = await storage.stat("bucket", "path")
+    segment = await storage.load_range("bucket", "path", 1, 3)
+    deleted = await storage.delete("bucket", "path")
 
+    assert saved is delegate.stored_file
+    assert moved is None
+    assert content == b"loaded"
+    assert chunk_content == b"chunks"
+    assert info is delegate.object_info
+    assert segment == b"range"
+    assert deleted is None
     assert delegate.calls == [
         ("save", (command,)),
         ("move", ("bucket", "source", "destination")),

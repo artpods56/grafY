@@ -10,7 +10,6 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactObject,
 )
@@ -22,7 +21,7 @@ from grafy_core.artifacts.documents import (
     TiffFile,
     XlsxFile,
 )
-from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
+from grafy_core.contracts.artifacts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.contracts.files import (
     BMP_FILE,
     CSV_FILE,
@@ -34,14 +33,14 @@ from grafy_core.contracts.files import (
     WEBP_FILE,
     XLSX_FILE,
 )
+from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
+from grafy_core.contracts.table import TABLE_DATA
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry
-from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.resolvers import ArtifactContractError
-from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_LAYER,
@@ -106,29 +105,13 @@ def workbook_bytes(
     return buffer.getvalue()
 
 
-def node_context() -> NodeExecutionContext:
-    return NodeExecutionContext(
-        workspace_id=TEST_WORKSPACE_ID,
-        node_id="replacement-file-node",
-    )
-
-
-def file_values(storage: FileStoragePort, uow: InMemoryUnitOfWork) -> ArtifactValues:
-    """The declarations the runtime uses to turn a seeded file artifact into a value."""
-
-    return ArtifactValues(
-        FILE_ARTIFACTS,
-        uow=uow,
-        storage=storage,
-        bucket="artifacts",
-        storage_backend="local",
-    )
-
-
 @pytest.mark.asyncio
 async def test_table_import_dispatches_on_the_declared_format_not_the_filename(
     tmp_path: Path,
 ) -> None:
+    node_context = NodeExecutionContext(
+        workspace_id=TEST_WORKSPACE_ID, node_id="replacement-file-node"
+    )
     storage = LocalFileObjectStore(tmp_path / "objects")
     uow = InMemoryUnitOfWork()
     csv_ref = await seed_file_artifact(
@@ -151,18 +134,25 @@ async def test_table_import_dispatches_on_the_declared_format_not_the_filename(
         original_filename="places.csv",
     )
     node = ImportTableNode()
-    csv_document = await file_values(storage, uow).resolve(csv_ref, TEST_WORKSPACE_ID)
-    xlsx_document = await file_values(storage, uow).resolve(xlsx_ref, TEST_WORKSPACE_ID)
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
+    )
+    csv_document = await values.resolve(csv_ref, TEST_WORKSPACE_ID)
+    xlsx_document = await values.resolve(xlsx_ref, TEST_WORKSPACE_ID)
     assert isinstance(csv_document, CsvFile)
     assert isinstance(xlsx_document, XlsxFile)
 
     csv_output = await node.run(
-        node_context(),
+        node_context,
         node.config_contract.model.model_validate({}),
         TableImportInput(file=csv_document),
     )
     xlsx_output = await node.run(
-        node_context(),
+        node_context,
         node.config_contract.model.model_validate({}),
         TableImportInput(file=xlsx_document),
     )
@@ -187,6 +177,9 @@ async def test_table_import_dispatches_on_the_declared_format_not_the_filename(
 async def test_table_import_applies_delimiter_header_and_empty_row_parameters(
     tmp_path: Path,
 ) -> None:
+    node_context = NodeExecutionContext(
+        workspace_id=TEST_WORKSPACE_ID, node_id="replacement-file-node"
+    )
     storage = LocalFileObjectStore(tmp_path / "objects")
     uow = InMemoryUnitOfWork()
     ref = await seed_file_artifact(
@@ -197,21 +190,27 @@ async def test_table_import_applies_delimiter_header_and_empty_row_parameters(
         content=b"Places of the region\nname;population\nBelynichi;10\n;\n",
     )
     node = ImportTableNode()
-    document = await file_values(storage, uow).resolve(ref, TEST_WORKSPACE_ID)
+    document = await ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
+    ).resolve(ref, TEST_WORKSPACE_ID)
     assert isinstance(document, CsvFile)
 
     default_output = await node.run(
-        node_context(),
+        node_context,
         node.config_contract.model.model_validate({}),
         TableImportInput(file=document),
     )
     configured_output = await node.run(
-        node_context(),
+        node_context,
         TableImportConfig(delimiter=";", header_row=2, skip_empty_rows=True),
         TableImportInput(file=document),
     )
     kept_output = await node.run(
-        node_context(),
+        node_context,
         TableImportConfig(delimiter=";", header_row=2, skip_empty_rows=False),
         TableImportInput(file=document),
     )
@@ -234,6 +233,9 @@ async def test_table_import_applies_delimiter_header_and_empty_row_parameters(
 async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_one(
     tmp_path: Path,
 ) -> None:
+    node_context = NodeExecutionContext(
+        workspace_id=TEST_WORKSPACE_ID, node_id="replacement-file-node"
+    )
     storage = LocalFileObjectStore(tmp_path / "objects")
     uow = InMemoryUnitOfWork()
     ref = await seed_file_artifact(
@@ -257,20 +259,25 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
         content=b"PK\x03\x04not-a-workbook",
     )
     node = ImportTableNode()
-    document = await file_values(storage, uow).resolve(ref, TEST_WORKSPACE_ID)
-    broken_document = await file_values(storage, uow).resolve(
-        broken_ref, TEST_WORKSPACE_ID
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
     )
+    document = await values.resolve(ref, TEST_WORKSPACE_ID)
+    broken_document = await values.resolve(broken_ref, TEST_WORKSPACE_ID)
     assert isinstance(document, XlsxFile)
     assert isinstance(broken_document, XlsxFile)
 
     active = await node.run(
-        node_context(),
+        node_context,
         TableImportConfig(),
         TableImportInput(file=document),
     )
     selected = await node.run(
-        node_context(),
+        node_context,
         TableImportConfig(sheet_name="Places"),
         TableImportInput(file=document),
     )
@@ -280,13 +287,13 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
 
     with pytest.raises(TableFileImportError, match="no worksheet named 'Missing'"):
         _ = await node.run(
-            node_context(),
+            node_context,
             TableImportConfig(sheet_name="Missing"),
             TableImportInput(file=document),
         )
     with pytest.raises(TableFileImportError, match="not a readable XLSX workbook"):
         _ = await node.run(
-            node_context(),
+            node_context,
             TableImportConfig(),
             TableImportInput(file=broken_document),
         )
@@ -296,6 +303,9 @@ async def test_table_import_selects_the_named_sheet_and_rejects_a_zip_without_on
 async def test_geojson_parse_accepts_both_declared_container_types(
     tmp_path: Path,
 ) -> None:
+    node_context = NodeExecutionContext(
+        workspace_id=TEST_WORKSPACE_ID, node_id="replacement-file-node"
+    )
     storage = LocalFileObjectStore(tmp_path / "objects")
     uow = InMemoryUnitOfWork()
     geojson_ref = await seed_file_artifact(
@@ -315,20 +325,25 @@ async def test_geojson_parse_accepts_both_declared_container_types(
         original_filename="cities.json",
     )
     node = ParseGeoJsonNode()
-    geojson_document = await file_values(storage, uow).resolve(
-        geojson_ref, TEST_WORKSPACE_ID
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
     )
-    json_document = await file_values(storage, uow).resolve(json_ref, TEST_WORKSPACE_ID)
+    geojson_document = await values.resolve(geojson_ref, TEST_WORKSPACE_ID)
+    json_document = await values.resolve(json_ref, TEST_WORKSPACE_ID)
     assert isinstance(geojson_document, GeoJsonFile)
     assert isinstance(json_document, JsonFile)
 
     geojson = await node.run(
-        node_context(),
+        node_context,
         node.config_contract.model.model_validate({}),
         GeoJsonParseInput(file=geojson_document),
     )
     plain_json = await node.run(
-        node_context(),
+        node_context,
         node.config_contract.model.model_validate({}),
         GeoJsonParseInput(file=json_document),
     )
@@ -343,6 +358,9 @@ async def test_geojson_parse_accepts_both_declared_container_types(
 async def test_geojson_parse_validates_the_document_shape_at_run_time(
     tmp_path: Path,
 ) -> None:
+    node_context = NodeExecutionContext(
+        workspace_id=TEST_WORKSPACE_ID, node_id="replacement-file-node"
+    )
     storage = LocalFileObjectStore(tmp_path / "objects")
     uow = InMemoryUnitOfWork()
     array_ref = await seed_file_artifact(
@@ -362,24 +380,27 @@ async def test_geojson_parse_validates_the_document_shape_at_run_time(
         original_filename="projected.geojson",
     )
     node = ParseGeoJsonNode()
-    array_document = await file_values(storage, uow).resolve(
-        array_ref, TEST_WORKSPACE_ID
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
     )
-    projected_document = await file_values(storage, uow).resolve(
-        projected_ref, TEST_WORKSPACE_ID
-    )
+    array_document = await values.resolve(array_ref, TEST_WORKSPACE_ID)
+    projected_document = await values.resolve(projected_ref, TEST_WORKSPACE_ID)
     assert isinstance(array_document, JsonFile)
     assert isinstance(projected_document, GeoJsonFile)
 
     with pytest.raises(GeoJsonParseError, match="not a valid GeoJSON"):
         _ = await node.run(
-            node_context(),
+            node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=array_document),
         )
     with pytest.raises(GeoJsonParseError, match="outside WGS84"):
         _ = await node.run(
-            node_context(),
+            node_context,
             node.config_contract.model.model_validate({}),
             GeoJsonParseInput(file=projected_document),
         )
@@ -400,7 +421,13 @@ async def test_a_tiff_map_source_is_read_from_the_object_it_already_used(
         content=b"II*\x00geotiff-bytes",
         original_filename="scan.tif",
     )
-    values = file_values(storage, uow)
+    values = ArtifactValues(
+        FILE_ARTIFACTS,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
+    )
 
     resolved = await values.resolve(original, TEST_WORKSPACE_ID)
     assert isinstance(resolved, TiffFile)
@@ -424,7 +451,13 @@ async def test_file_artifact_reader_fails_closed_without_stored_bytes() -> None:
         await entered.commit()
 
     with pytest.raises(ArtifactContractError, match="has no stored object"):
-        await file_values(storage, uow).resolve(artifact.ref(), TEST_WORKSPACE_ID)
+        await ArtifactValues(
+            FILE_ARTIFACTS,
+            uow=uow,
+            storage=storage,
+            bucket="artifacts",
+            storage_backend="local",
+        ).resolve(artifact.ref(), TEST_WORKSPACE_ID)
 
 
 def test_replacement_nodes_declare_their_catalog_contracts() -> None:

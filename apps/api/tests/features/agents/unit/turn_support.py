@@ -53,7 +53,6 @@ from grafy_core.domain.agent_keys import EncryptedAgentKey
 from grafy_core.domain.agent_turns import AgentTurn
 from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.graph_documents import (
-    CustomAgentModel,
     DeploymentAgentModel,
     GraphAgent,
     GraphDocument,
@@ -86,47 +85,12 @@ T0 = datetime(2026, 9, 1, 10, 0, tzinfo=UTC)
 DEFAULT_INTERVAL = 0.075
 
 
-def access(
-    user_id: UUID = AUTHOR, role: WorkspaceRole = WorkspaceRole.EDITOR
-) -> WorkspaceAccess:
-    """One member's own rights. What a role grants is exactly what these two owners
-    re-check; the narrower scope a token carries is the route's to intersect."""
-
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=user_id),
-        workspace_id=WORKSPACE,
-        membership=WorkspaceMembership(
-            workspace_id=WORKSPACE, user_id=user_id, role=role
-        ),
-    )
-
-
-def other_workspace_access() -> WorkspaceAccess:
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=AUTHOR),
-        workspace_id=OTHER_WORKSPACE,
-        membership=WorkspaceMembership(
-            workspace_id=OTHER_WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
-        ),
-    )
-
-
-def agent(
-    *,
-    agent_id: str = AGENT_ID,
-    instructions: str = INSTRUCTIONS,
-    model: object | None = None,
-) -> GraphAgent:
-    return GraphAgent(
-        id=agent_id,
-        name=agent_id.title(),
-        instructions=instructions,
-        model=DeploymentAgentModel() if model is None else model,  # type: ignore[arg-type]
-    )
-
-
-def custom_agent_model() -> CustomAgentModel:
-    return CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini")
+RESEARCH_AGENT = GraphAgent(
+    id=AGENT_ID,
+    name=AGENT_ID.title(),
+    instructions=INSTRUCTIONS,
+    model=DeploymentAgentModel(),
+)
 
 
 def head(
@@ -148,7 +112,9 @@ def head(
                     id=GRAPH_ID,
                     name="Main",
                     document=GraphDocument(
-                        agents=tuple(agents if agents is not None else (agent(),)),
+                        agents=tuple(
+                            agents if agents is not None else (RESEARCH_AGENT,)
+                        ),
                         nodes=tuple(nodes),
                     ),
                 ),
@@ -497,6 +463,13 @@ class TurnHarness:
         toolbox_factory: AgentToolboxFactory | None = None,
         context_reader: AgentContextReader | None = None,
     ) -> None:
+        self.editor = WorkspaceAccess(
+            actor=ActorContext(user_id=AUTHOR),
+            workspace_id=WORKSPACE,
+            membership=WorkspaceMembership(
+                workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.EDITOR
+            ),
+        )
         self.toolbox_factory = toolbox_factory
         self.context_reader = context_reader
         self.head = head(agents=agents, nodes=nodes)
@@ -622,7 +595,7 @@ class TurnHarness:
         self, conversation_id: UUID, text: str, turn_id: str = "client-1"
     ) -> AgentTurn:
         return await self.service.send(
-            access=access(),
+            access=self.editor,
             conversation_id=conversation_id,
             client_turn_id=turn_id,
             text=text,
@@ -633,7 +606,7 @@ class TurnHarness:
     ) -> AgentTurn:
         conversation = await self.thread()
         return await self.service.send(
-            access=access(),
+            access=self.editor,
             conversation_id=conversation.id,
             client_turn_id=turn_id,
             text=text,
@@ -656,7 +629,7 @@ class TurnHarness:
             for script in self.scripts:
                 script.release()
         settled = await self.service.wait_for_turn(
-            access=access(), conversation_id=conversation_id
+            access=self.editor, conversation_id=conversation_id
         )
         await self.service.wait_for_notifications(timeout_seconds=0.25)
         return settled
@@ -745,11 +718,9 @@ __all__ = [
     "OTHER_WORKSPACE",
     "TurnHarness",
     "TurnUnitOfWork",
-    "access",
-    "agent",
-    "custom_agent_model",
+    "RESEARCH_AGENT",
+    "CUSTOM_ENDPOINT",
     "head",
     "no_dangling_turns",
-    "other_workspace_access",
     "with_document",
 ]

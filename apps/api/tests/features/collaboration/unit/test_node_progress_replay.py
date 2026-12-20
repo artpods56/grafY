@@ -16,7 +16,6 @@ from grafy_api.realtime.protocol import (
     InstanceKeyEntry,
     InstancesChangedMessage,
     InstanceStateEntry,
-    InstanceStateName,
     NodeProgressMessage,
     RoomReadyMessage,
     RunFinishedMessage,
@@ -29,34 +28,6 @@ _FRAMES_PER_INSTANCE = 20
 _INSTANCES_PER_PROJECT = 128
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
-
-
-def _key(project_id: UUID, node_id: str) -> InstanceKeyEntry:
-    return InstanceKeyEntry(
-        project_id=project_id,
-        graph_id="graph",
-        node_id=node_id,
-    )
-
-
-def _progress(
-    project_id: UUID,
-    node_id: str,
-    *,
-    sequence: int,
-    computation_id: UUID,
-    fingerprint: str = "fp",
-    message: str = "Scanning",
-) -> NodeProgressMessage:
-    return NodeProgressMessage(
-        instance=_key(project_id, node_id),
-        fingerprint=fingerprint,
-        computation_id=computation_id,
-        sequence=sequence,
-        message=message,
-        current=sequence,
-        total=30,
-    )
 
 
 def _session(workspace_id: UUID, project_id: UUID) -> ProjectRoomSession:
@@ -90,68 +61,58 @@ def _delivered(session: ProjectRoomSession) -> list[str]:
     return types
 
 
-def _state(
-    project_id: UUID,
-    node_id: str,
-    state: InstanceStateName,
-    *,
-    fingerprint: str = "fp",
-) -> InstanceStateEntry:
-    return InstanceStateEntry(
-        project_id=project_id,
-        graph_id="graph",
-        node_id=node_id,
-        state=state,
-        fingerprint=fingerprint,
-    )
-
-
-async def _publish(
-    hub: ProjectRoomHub,
-    workspace_id: UUID,
-    project_id: UUID,
-    message: NodeProgressMessage,
-) -> None:
-    await hub.publish_node_progress(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        message=message,
-    )
-
-
 async def test_room_ready_replays_only_the_active_instance_oldest_first() -> None:
     hub = ProjectRoomHub()
     workspace_id = uuid4()
     project_id = uuid4()
     other_project = uuid4()
     computation = uuid4()
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(project_id, "ocr", sequence=1, computation_id=computation),
-    )
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(
-            project_id,
-            "ocr",
-            sequence=2,
-            computation_id=computation,
-            message="Parsing",
+    for sequence, message in ((1, "Scanning"), (2, "Parsing")):
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
+                fingerprint="fp",
+                computation_id=computation,
+                sequence=sequence,
+                message=message,
+                current=sequence,
+                total=30,
+            ),
+        )
+    await hub.publish_node_progress(
+        workspace_id=workspace_id,
+        project_id=other_project,
+        message=NodeProgressMessage(
+            instance=InstanceKeyEntry(
+                project_id=other_project, graph_id="graph", node_id="ocr"
+            ),
+            fingerprint="fp",
+            computation_id=uuid4(),
+            sequence=9,
+            message="Scanning",
+            current=9,
+            total=30,
         ),
     )
-    await _publish(
-        hub,
-        workspace_id,
-        other_project,
-        _progress(other_project, "ocr", sequence=9, computation_id=uuid4()),
-    )
     active = (
-        _state(project_id, "ocr", "running"),
-        _state(project_id, "done", "fresh"),
+        InstanceStateEntry(
+            project_id=project_id,
+            graph_id="graph",
+            node_id="ocr",
+            state="running",
+            fingerprint="fp",
+        ),
+        InstanceStateEntry(
+            project_id=project_id,
+            graph_id="graph",
+            node_id="done",
+            state="fresh",
+            fingerprint="fp",
+        ),
     )
 
     frames = await hub.snapshot_node_progress(
@@ -160,12 +121,12 @@ async def test_room_ready_replays_only_the_active_instance_oldest_first() -> Non
 
     assert [frame.sequence for frame in frames] == [1, 2]
     assert [frame.message for frame in frames] == ["Scanning", "Parsing"]
-    assert (
-        await hub.snapshot_node_progress(
-            workspace_id, other_project, active_instances=()
-        )
-        == ()
+
+    other_frames = await hub.snapshot_node_progress(
+        workspace_id, other_project, active_instances=()
     )
+
+    assert other_frames == ()
 
 
 async def test_a_new_computation_replaces_that_instance() -> None:
@@ -174,30 +135,38 @@ async def test_a_new_computation_replaces_that_instance() -> None:
     project_id = uuid4()
     first = uuid4()
     second = uuid4()
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(project_id, "ocr", sequence=1, computation_id=first),
-    )
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(
-            project_id,
-            "ocr",
-            sequence=1,
-            computation_id=second,
-            fingerprint="next",
-            message="Again",
-        ),
-    )
+    for computation, fingerprint, message in (
+        (first, "fp", "Scanning"),
+        (second, "next", "Again"),
+    ):
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
+                fingerprint=fingerprint,
+                computation_id=computation,
+                sequence=1,
+                message=message,
+                current=1,
+                total=30,
+            ),
+        )
 
     frames = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
-        active_instances=(_state(project_id, "ocr", "queued", fingerprint="next"),),
+        active_instances=(
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="queued",
+                fingerprint="next",
+            ),
+        ),
     )
 
     assert [(frame.computation_id, frame.message) for frame in frames] == [
@@ -211,34 +180,60 @@ async def test_the_buffer_is_bounded_per_instance_and_per_project() -> None:
     project_id = uuid4()
     computation = uuid4()
     for sequence in range(1, _FRAMES_PER_INSTANCE + 2):
-        await _publish(
-            hub,
-            workspace_id,
-            project_id,
-            _progress(project_id, "ocr", sequence=sequence, computation_id=computation),
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
+                fingerprint="fp",
+                computation_id=computation,
+                sequence=sequence,
+                message="Scanning",
+                current=sequence,
+                total=30,
+            ),
         )
     ocr = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
-        active_instances=(_state(project_id, "ocr", "running"),),
+        active_instances=(
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="running",
+                fingerprint="fp",
+            ),
+        ),
     )
     assert [frame.sequence for frame in ocr] == list(range(2, _FRAMES_PER_INSTANCE + 2))
 
     for index in range(_INSTANCES_PER_PROJECT + 1):
-        await _publish(
-            hub,
-            workspace_id,
-            project_id,
-            _progress(
-                project_id,
-                f"n{index:03d}",
-                sequence=1,
-                computation_id=uuid4(),
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id=f"n{index:03d}"
+                ),
                 fingerprint=f"fp-{index}",
+                computation_id=uuid4(),
+                sequence=1,
+                message="Scanning",
+                current=1,
+                total=30,
             ),
         )
     active = tuple(
-        _state(project_id, f"n{index:03d}", "running", fingerprint=f"fp-{index}")
+        InstanceStateEntry(
+            project_id=project_id,
+            graph_id="graph",
+            node_id=f"n{index:03d}",
+            state="running",
+            fingerprint=f"fp-{index}",
+        )
         for index in range(_INSTANCES_PER_PROJECT + 1)
     )
     crowded = await hub.snapshot_node_progress(
@@ -268,12 +263,13 @@ async def test_a_mapped_step_keeps_its_items_count_past_the_inner_frames() -> No
     ) -> None:
         nonlocal sequence
         sequence += 1
-        await _publish(
-            hub,
-            workspace_id,
-            project_id,
-            NodeProgressMessage(
-                instance=_key(project_id, "ocr"),
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -293,7 +289,15 @@ async def test_a_mapped_step_keeps_its_items_count_past_the_inner_frames() -> No
     frames = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
-        active_instances=(_state(project_id, "ocr", "running"),),
+        active_instances=(
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="running",
+                fingerprint="fp",
+            ),
+        ),
     )
 
     counts = [frame for frame in frames if frame.unit == "items"]
@@ -313,12 +317,13 @@ async def test_an_items_unit_inside_an_item_is_an_inner_frame() -> None:
     project_id = uuid4()
     computation = uuid4()
     for sequence in range(1, _FRAMES_PER_INSTANCE + 2):
-        await _publish(
-            hub,
-            workspace_id,
-            project_id,
-            NodeProgressMessage(
-                instance=_key(project_id, "ocr"),
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="ocr"
+                ),
                 fingerprint="fp",
                 computation_id=computation,
                 sequence=sequence,
@@ -333,7 +338,15 @@ async def test_an_items_unit_inside_an_item_is_an_inner_frame() -> None:
     frames = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
-        active_instances=(_state(project_id, "ocr", "running"),),
+        active_instances=(
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="running",
+                fingerprint="fp",
+            ),
+        ),
     )
 
     assert [frame.sequence for frame in frames] == list(
@@ -345,25 +358,25 @@ async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
     hub = ProjectRoomHub()
     workspace_id = uuid4()
     project_id = uuid4()
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(project_id, "ocr", sequence=1, computation_id=uuid4()),
-    )
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(
-            project_id,
-            "label",
-            sequence=4,
-            computation_id=uuid4(),
-            fingerprint="label-fp",
-            message="Reading",
-        ),
-    )
+    for node_id, fingerprint, sequence, message in (
+        ("ocr", "fp", 1, "Scanning"),
+        ("label", "label-fp", 4, "Reading"),
+    ):
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id=node_id
+                ),
+                fingerprint=fingerprint,
+                computation_id=uuid4(),
+                sequence=sequence,
+                message=message,
+                current=sequence,
+                total=30,
+            ),
+        )
     await hub.publish_run_finished(
         workspace_id=workspace_id,
         project_id=project_id,
@@ -373,7 +386,15 @@ async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
         workspace_id=workspace_id,
         project_id=project_id,
         message=InstancesChangedMessage(
-            changed=(_state(project_id, "ocr", "fresh"),),
+            changed=(
+                InstanceStateEntry(
+                    project_id=project_id,
+                    graph_id="graph",
+                    node_id="ocr",
+                    state="fresh",
+                    fingerprint="fp",
+                ),
+            ),
             removed=(),
             head_sequence=3,
         ),
@@ -383,8 +404,20 @@ async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
         workspace_id,
         project_id,
         active_instances=(
-            _state(project_id, "ocr", "fresh"),
-            _state(project_id, "label", "running", fingerprint="label-fp"),
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="fresh",
+                fingerprint="fp",
+            ),
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="label",
+                state="running",
+                fingerprint="label-fp",
+            ),
         ),
     )
 
@@ -395,30 +428,32 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
     hub = ProjectRoomHub()
     workspace_id = uuid4()
     project_id = uuid4()
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(project_id, "gone", sequence=1, computation_id=uuid4()),
-    )
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(
-            project_id,
-            "ocr",
-            sequence=2,
-            computation_id=uuid4(),
-            fingerprint="old",
-        ),
-    )
+    for node_id, fingerprint, sequence in (("gone", "fp", 1), ("ocr", "old", 2)):
+        await hub.publish_node_progress(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            message=NodeProgressMessage(
+                instance=InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id=node_id
+                ),
+                fingerprint=fingerprint,
+                computation_id=uuid4(),
+                sequence=sequence,
+                message="Scanning",
+                current=sequence,
+                total=30,
+            ),
+        )
     await hub.publish_instances_changed(
         workspace_id=workspace_id,
         project_id=project_id,
         message=InstancesChangedMessage(
             changed=(),
-            removed=(_key(project_id, "gone"),),
+            removed=(
+                InstanceKeyEntry(
+                    project_id=project_id, graph_id="graph", node_id="gone"
+                ),
+            ),
             head_sequence=4,
         ),
     )
@@ -426,14 +461,34 @@ async def test_snapshot_prunes_a_removed_instance_and_a_stale_fingerprint() -> N
     first = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
-        active_instances=(_state(project_id, "ocr", "running", fingerprint="new"),),
+        active_instances=(
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="running",
+                fingerprint="new",
+            ),
+        ),
     )
     second = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
         active_instances=(
-            _state(project_id, "gone", "running"),
-            _state(project_id, "ocr", "running", fingerprint="old"),
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="gone",
+                state="running",
+                fingerprint="fp",
+            ),
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="running",
+                fingerprint="old",
+            ),
         ),
     )
 
@@ -447,9 +502,21 @@ async def test_the_buffer_does_not_replace_live_delivery() -> None:
     project_id = uuid4()
     session = _session(workspace_id, project_id)
     await hub.join(session)
-    frame = _progress(project_id, "ocr", sequence=1, computation_id=uuid4())
+    frame = NodeProgressMessage(
+        instance=InstanceKeyEntry(
+            project_id=project_id, graph_id="graph", node_id="ocr"
+        ),
+        fingerprint="fp",
+        computation_id=uuid4(),
+        sequence=1,
+        message="Scanning",
+        current=1,
+        total=30,
+    )
 
-    await _publish(hub, workspace_id, project_id, frame)
+    await hub.publish_node_progress(
+        workspace_id=workspace_id, project_id=project_id, message=frame
+    )
     await hub.publish_run_finished(
         workspace_id=workspace_id,
         project_id=project_id,
@@ -459,7 +526,15 @@ async def test_the_buffer_does_not_replace_live_delivery() -> None:
         workspace_id=workspace_id,
         project_id=project_id,
         message=InstancesChangedMessage(
-            changed=(_state(project_id, "ocr", "fresh"),),
+            changed=(
+                InstanceStateEntry(
+                    project_id=project_id,
+                    graph_id="graph",
+                    node_id="ocr",
+                    state="fresh",
+                    fingerprint="fp",
+                ),
+            ),
             removed=(),
             head_sequence=3,
         ),
@@ -472,11 +547,20 @@ async def test_close_project_forgets_the_buffered_frames() -> None:
     hub = ProjectRoomHub()
     workspace_id = uuid4()
     project_id = uuid4()
-    await _publish(
-        hub,
-        workspace_id,
-        project_id,
-        _progress(project_id, "ocr", sequence=1, computation_id=uuid4()),
+    await hub.publish_node_progress(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        message=NodeProgressMessage(
+            instance=InstanceKeyEntry(
+                project_id=project_id, graph_id="graph", node_id="ocr"
+            ),
+            fingerprint="fp",
+            computation_id=uuid4(),
+            sequence=1,
+            message="Scanning",
+            current=1,
+            total=30,
+        ),
     )
 
     await hub.close_project(workspace_id=workspace_id, project_id=project_id)
@@ -484,7 +568,15 @@ async def test_close_project_forgets_the_buffered_frames() -> None:
     frames = await hub.snapshot_node_progress(
         workspace_id,
         project_id,
-        active_instances=(_state(project_id, "ocr", "running"),),
+        active_instances=(
+            InstanceStateEntry(
+                project_id=project_id,
+                graph_id="graph",
+                node_id="ocr",
+                state="running",
+                fingerprint="fp",
+            ),
+        ),
     )
     assert frames == ()
 
@@ -495,7 +587,17 @@ def test_room_ready_accepts_a_payload_that_omits_node_progress() -> None:
     assert ready.node_progress == ()
     assert ready.model_dump(mode="json")["node_progress"] == []
 
-    frame = _progress(ready.project_id, "first", sequence=1, computation_id=uuid4())
+    frame = NodeProgressMessage(
+        instance=InstanceKeyEntry(
+            project_id=ready.project_id, graph_id="graph", node_id="first"
+        ),
+        fingerprint="fp",
+        computation_id=uuid4(),
+        sequence=1,
+        message="Scanning",
+        current=1,
+        total=30,
+    )
     with_progress = ready.model_copy(update={"node_progress": (frame,)})
     again = RoomReadyMessage.model_validate(with_progress.model_dump(mode="json"))
     assert again.node_progress[0].sequence == 1

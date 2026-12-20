@@ -14,7 +14,6 @@ from types import SimpleNamespace, TracebackType
 from typing import Self
 from uuid import UUID
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from grafy_api.bootstrap.errors import register_http_error_handlers
@@ -26,6 +25,7 @@ from grafy_api.shared.auth_dependencies import (
     workspace_actor,
 )
 from grafy_api.shared.project_scope import project_in_workspace
+from grafy_client import ApiResponse, GrafyClient, wire
 from grafy_core.domain.identity import (
     ActorContext,
     User,
@@ -34,16 +34,16 @@ from grafy_core.domain.identity import (
     WorkspaceMembership,
     WorkspaceRole,
 )
-from grafy_core.domain.runs import RunStatus
+from grafy_core.domain.runs import Run, RunStatus
+from grafy_core.kernel.project import ProjectDocument
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
     WORKSPACE_ID,
     RunServiceHarness,
-    document,
     harness,
     main_graph,
-    run_row,
 )
+from grafy_testkit.api.sdk import asgi_client
 
 MEMBER = UUID(int=0xA1)
 FORMER = UUID(int=0xA2)
@@ -144,14 +144,16 @@ def _people() -> People:
     return people
 
 
-type RouteSetup = tuple[httpx.AsyncClient, RunServiceHarness, People]
+type RouteSetup = tuple[GrafyClient, RunServiceHarness, People]
 
 
 @pytest.fixture
 async def setup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[RouteSetup]:
-    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    service = harness(
+        tmp_path, monkeypatch, project=ProjectDocument(graphs=(main_graph(),))
+    )
     people = _people()
     app = FastAPI()
     app.include_router(router, prefix="/v1")
@@ -165,9 +167,7 @@ async def setup(
         lambda: PeopleUnitOfWork(people)
     )
     register_http_error_handlers(app)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with asgi_client(app) as client:
         yield client, service, people
     await service.close()
 
@@ -180,15 +180,28 @@ def _seed(
     started_by: UUID | None,
     graph_id: str = "main",
 ) -> str:
-    row = run_row(status=RunStatus.SUCCEEDED, graph_id=graph_id)
-    row.id = UUID(int=ident)
-    row.created_at = at
-    row.started_by_user_id = started_by
+    row = Run(
+        id=UUID(int=ident),
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id=graph_id,
+        status=RunStatus.SUCCEEDED,
+        targets=(),
+        created_at=at,
+        started_by_user_id=started_by,
+    )
     service.rows.insert(row)
     return str(row.id)
 
 
 RUNS = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/runs"
+
+
+def _starter(run: wire.RunResponse) -> dict[str, str | None] | None:
+    starter = run.started_by
+    if starter is None:
+        return None
+    return {"id": str(starter.id), "display_name": starter.display_name}
 
 
 async def test_each_run_names_its_starter_and_a_former_member_has_no_name(
@@ -200,10 +213,12 @@ async def test_each_run_names_its_starter_and_a_former_member_has_no_name(
     by_nobody = _seed(service, ident=1, at=NOON - timedelta(hours=2), started_by=None)
     again = _seed(service, ident=4, at=NOON - timedelta(hours=3), started_by=MEMBER)
 
-    response = await client.get(RUNS)
+    response = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
+    )
 
     assert response.status_code == 200
-    starters = {run["id"]: run["started_by"] for run in response.json()["runs"]}
+    starters = {str(run.id): _starter(run) for run in response.data.runs}
     assert starters == {
         by_member: {"id": str(MEMBER), "display_name": "Ada Lovelace"},
         by_former: {"id": str(FORMER), "display_name": None},
@@ -213,9 +228,13 @@ async def test_each_run_names_its_starter_and_a_former_member_has_no_name(
     # The whole page is named in one identity read, not one per Run.
     assert people.reads == 1
 
-    one = await client.get(f"{RUNS}/{by_former}")
+    one = await client.endpoints.runs.get_run(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        run_id=UUID(by_former),
+    )
     assert one.status_code == 200
-    assert one.json()["started_by"] == {"id": str(FORMER), "display_name": None}
+    assert _starter(one.data) == {"id": str(FORMER), "display_name": None}
 
 
 async def test_the_runs_list_keeps_one_graph_and_pages_back(
@@ -233,20 +252,35 @@ async def test_the_runs_list_keeps_one_graph_and_pages_back(
     older = _seed(service, ident=7, at=NOON - timedelta(hours=1), started_by=MEMBER)
     oldest = _seed(service, ident=6, at=NOON - timedelta(hours=2), started_by=MEMBER)
 
-    def ids(response: httpx.Response) -> list[str]:
+    def ids(response: ApiResponse[wire.RunListResponse]) -> list[str]:
         assert response.status_code == 200, response.text
-        return [run["id"] for run in response.json()["runs"]]
+        return [str(run.id) for run in response.data.runs]
 
-    assert ids(await client.get(RUNS)) == [newest, side, older, oldest]
-    assert ids(await client.get(RUNS, params={"graph_id": "main"})) == [
-        newest,
-        older,
-        oldest,
-    ]
-    assert ids(
-        await client.get(RUNS, params={"graph_id": "main", "before": newest})
-    ) == [older, oldest]
-    assert ids(await client.get(RUNS, params={"before": side})) == [older, oldest]
+    all_runs = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+    )
+    main_runs = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+    )
+    older_main = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        before=newest,
+    )
+    older_runs = await client.endpoints.runs.list_runs(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        before=side,
+    )
+
+    assert ids(all_runs) == [newest, side, older, oldest]
+    assert ids(main_runs) == [newest, older, oldest]
+    assert ids(older_main) == [older, oldest]
+    assert ids(older_runs) == [older, oldest]
 
 
 async def test_paging_from_a_run_this_project_does_not_hold_is_404(
@@ -254,6 +288,6 @@ async def test_paging_from_a_run_this_project_does_not_hold_is_404(
 ) -> None:
     client, _service, _people_ = setup
 
-    response = await client.get(RUNS, params={"before": str(UUID(int=0xDEAD))})
+    response = await client.raw.get(RUNS, params={"before": str(UUID(int=0xDEAD))})
 
     assert response.status_code == 404

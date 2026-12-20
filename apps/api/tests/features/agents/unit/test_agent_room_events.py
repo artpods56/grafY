@@ -51,7 +51,6 @@ from apps.api.tests.features.agents.unit.turn_support import (
     RecordingPublisher,
     ScriptedModel,
     TurnHarness,
-    access,
 )
 
 OTHER_PROJECT = UUID(int=899)
@@ -330,7 +329,7 @@ async def test_a_hundred_deltas_never_close_the_room(hub: ProjectRoomHub) -> Non
     harness = TurnHarness(ScriptedModel(chunks=["x"]))
     turn = await harness.send()
     snapshot = await harness.service.active_turn_snapshot(
-        access=access(), conversation_id=turn.conversation_id
+        access=harness.editor, conversation_id=turn.conversation_id
     )
     assert snapshot is not None
     base = snapshot.turn
@@ -341,7 +340,19 @@ async def test_a_hundred_deltas_never_close_the_room(hub: ProjectRoomHub) -> Non
         while reader.outbound.full():
             reader.outbound.get_nowait()
         reader.outbound.put_nowait(None)
-        await events.text_partial(_partial(turn, offset=index, text=f"chunk {index}"))
+        await events.text_partial(
+            AgentTextPartial(
+                workspace_id=WORKSPACE,
+                project_id=PROJECT,
+                graph_id=GRAPH_ID,
+                agent_id=AGENT_ID,
+                conversation_id=turn.conversation_id,
+                turn_id=turn.id,
+                message_id=uuid4(),
+                offset=index,
+                text=f"chunk {index}",
+            )
+        )
     assert not reader.closed
 
 
@@ -396,7 +407,7 @@ async def test_a_cancelled_turn_is_told_once_with_the_text_it_kept(
     await harness.send()
     await publisher.wait_for_partials(1)
     cancelled = await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )
     await harness.service.wait_for_notifications(timeout_seconds=5)
 
@@ -449,8 +460,32 @@ async def test_a_partial_longer_than_one_frame_is_dropped_not_cut(
     harness = TurnHarness(ScriptedModel(chunks=["x"]))
     turn = await harness.send()
 
-    await events.text_partial(_partial(turn, offset=0, text="far too many characters"))
-    await events.text_partial(_partial(turn, offset=0, text="fits"))
+    await events.text_partial(
+        AgentTextPartial(
+            workspace_id=WORKSPACE,
+            project_id=PROJECT,
+            graph_id=GRAPH_ID,
+            agent_id=AGENT_ID,
+            conversation_id=turn.conversation_id,
+            turn_id=turn.id,
+            message_id=uuid4(),
+            offset=0,
+            text="far too many characters",
+        )
+    )
+    await events.text_partial(
+        AgentTextPartial(
+            workspace_id=WORKSPACE,
+            project_id=PROJECT,
+            graph_id=GRAPH_ID,
+            agent_id=AGENT_ID,
+            conversation_id=turn.conversation_id,
+            turn_id=turn.id,
+            message_id=uuid4(),
+            offset=0,
+            text="fits",
+        )
+    )
 
     frames = delivered(reader)
     deltas = [frame for frame in frames if isinstance(frame, AgentDeltaMessage)]
@@ -502,20 +537,3 @@ def _drain_including_sentinels(
         )
         frames.append(item)
     return frames
-
-
-def _partial(turn: AgentTurn, *, offset: int, text: str) -> AgentTextPartial:
-    """One streamed fragment, as the runtime would have offered it. For the rules a full turn
-    cannot put a test in — a frame longer than one may carry, a reader that stopped draining."""
-
-    return AgentTextPartial(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT,
-        graph_id=GRAPH_ID,
-        agent_id=AGENT_ID,
-        conversation_id=turn.conversation_id,
-        turn_id=turn.id,
-        message_id=uuid4(),
-        offset=offset,
-        text=text,
-    )

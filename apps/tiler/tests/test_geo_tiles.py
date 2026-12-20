@@ -9,14 +9,14 @@ import pytest
 import rasterio
 from fastapi import FastAPI
 from grafy_crypto.grants import Grant
-from grafy_tiler import service
-from grafy_tiler.raster import RENDERER_VERSION
-from grafy_tiler.service import Overloaded, RenderPool
 from morecantile import Tile
 from PIL import Image
 from rasterio.transform import Affine, from_bounds
 from rio_tiler.constants import WEB_MERCATOR_TMS
 
+from grafy_tiler import service
+from grafy_tiler.raster import RENDERER_VERSION
+from grafy_tiler.service import Overloaded, RenderPool
 from tests.conftest import BUCKET, GRANT_HEADER, Writer
 
 _TILE = "/geo/tiles/3/4/3"

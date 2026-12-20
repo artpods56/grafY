@@ -19,7 +19,7 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, Self
 from uuid import UUID
@@ -28,7 +28,6 @@ import pytest
 from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.service import RunService
-from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -37,7 +36,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
-from grafy_core.nodes.config_ui import field_ui
+from grafy_core.contracts.artifacts import TEXT_VALUE
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphDocument,
@@ -67,8 +66,9 @@ from grafy_core.kernel.results import (
 )
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
 from grafy_core.kernel.state import InstanceState
-from grafy_core.nodes.ports import InputContract, InputPortSpec
 from grafy_core.nodes import Node
+from grafy_core.nodes.config_ui import field_ui
+from grafy_core.nodes.ports import InputContract, InputPortSpec
 from grafy_core.plugins import (
     NodeCachePolicy,
     NodeHttpEgressContract,
@@ -223,10 +223,6 @@ def graph(
         ),
         refresh_generations=dict(refresh or {}),
     )
-
-
-def document(*graphs: GraphDefinition) -> ProjectDocument:
-    return ProjectDocument(graphs=graphs)
 
 
 def main_graph(*, value: int = 1, with_sink: bool = True) -> GraphDefinition:
@@ -1254,25 +1250,6 @@ def harness(
     )
 
 
-def run_row(
-    *,
-    status: RunStatus = RunStatus.RUNNING,
-    workspace_id: UUID = WORKSPACE_ID,
-    project_id: UUID = PROJECT_ID,
-    graph_id: str = "main",
-) -> Run:
-    """A Run row for seeding the table directly."""
-    return Run(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        graph_id=graph_id,
-        targets=(),
-        started_by_user_id=USER_ID,
-        status=status,
-        created_at=datetime.now(UTC),
-    )
-
-
 def node_ids(snapshots: Iterable[InstanceStateSnapshot]) -> set[str]:
     return {snapshot.key.node_id for snapshot in snapshots}
 
@@ -1308,7 +1285,6 @@ __all__ = [
     "live_node",
     "caller_graph",
     "child_graph",
-    "document",
     "edge",
     "facts_factory",
     "graph",
@@ -1319,7 +1295,6 @@ __all__ = [
     "never_node",
     "node_ids",
     "output_node",
-    "run_row",
     "secret_node",
     "value_node",
 ]

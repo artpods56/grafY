@@ -19,7 +19,6 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
-from grafy_core.contracts.artifacts import INTEGER_VALUE, RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
@@ -41,6 +40,9 @@ from grafy_core.artifacts.documents import (
     RasterImage,
     TxtFile,
 )
+from grafy_core.contracts.artifacts import INTEGER_VALUE, RASTER_IMAGE, TEXT_VALUE
+from grafy_core.contracts.files import PNG_FILE, TXT_FILE
+from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
     GraphArtifactTypeBinding,
@@ -55,7 +57,6 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.contracts.files import PNG_FILE, TXT_FILE
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
@@ -73,10 +74,8 @@ from grafy_core.plugins import (
     PluginRuntimeContext,
 )
 from grafy_core.ports.node_secrets import (
-    NodeSecretResolverPort,
     NodeSecretUnavailableError,
     ResolvedNodeSecret,
-    UnavailableNodeSecretResolver,
 )
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRunError, NodeRuntime
@@ -89,7 +88,6 @@ from grafy_core.runtime.persistence import (
     ArtifactWriteContext,
     OutputPersister,
 )
-from grafy_core.contracts.schema import JSON_SCHEMA
 from grafy_storage import LocalFileObjectStore
 from grafy_workbench.schema import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
@@ -573,26 +571,6 @@ def clear_echo_runs() -> None:
     RASTER_SEQUENCES.clear()
 
 
-def build_factory(
-    *,
-    registry: PluginRegistry,
-    runtime: NodeRuntime,
-    plugin_context: PluginRuntimeContext | None,
-    values: ArtifactValues,
-    node_secrets: NodeSecretResolverPort | None = None,
-    map_item_memo: bool = True,
-) -> NodeComputationRunnerFactory:
-    return NodeComputationRunnerFactory(
-        registry=registry,
-        runtime=runtime,
-        node_secrets=node_secrets or UnavailableNodeSecretResolver(),
-        values=values,
-        max_map_concurrency=2,
-        plugin_context=plugin_context,
-        map_item_memo=map_item_memo,
-    )
-
-
 @pytest.fixture
 def harness(tmp_path: Path) -> Harness:
     uow = InMemoryUnitOfWork()
@@ -621,20 +599,23 @@ def harness(tmp_path: Path) -> Harness:
         materializer=InputMaterializer(values),
         persister=OutputPersister(values),
     )
-    factory = build_factory(
+    factory = NodeComputationRunnerFactory(
         registry=registry,
         runtime=runtime,
-        plugin_context=runtime_context,
-        values=values,
         node_secrets=secrets,
+        values=values,
+        max_map_concurrency=2,
+        plugin_context=runtime_context,
+        map_item_memo=True,
     )
     store = InMemoryResultStore()
-    without_memo = build_factory(
+    without_memo = NodeComputationRunnerFactory(
         registry=registry,
         runtime=runtime,
-        plugin_context=runtime_context,
-        values=values,
         node_secrets=secrets,
+        values=values,
+        max_map_concurrency=2,
+        plugin_context=runtime_context,
         map_item_memo=False,
     )
     return Harness(
@@ -1091,15 +1072,16 @@ async def test_a_runner_with_no_plugin_context_computes_operators_that_need_none
         storage_backend="local",
     )
     secrets = RecordingNodeSecrets()
-    factory = build_factory(
+    factory = NodeComputationRunnerFactory(
         registry=registry,
         runtime=NodeRuntime(
-            materializer=InputMaterializer(values),
-            persister=OutputPersister(values),
+            materializer=InputMaterializer(values), persister=OutputPersister(values)
         ),
-        plugin_context=None,
-        values=values,
         node_secrets=secrets,
+        values=values,
+        max_map_concurrency=2,
+        plugin_context=None,
+        map_item_memo=True,
     )
     store = InMemoryResultStore()
     harness = Harness(

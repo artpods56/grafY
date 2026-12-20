@@ -127,14 +127,6 @@ def secret_document(
     )
 
 
-def project_document(document: GraphDocument) -> ProjectDocument:
-    """One Graph under the id every Project route and run reads by default."""
-
-    return ProjectDocument(
-        graphs=(GraphDefinition(id=MAIN_GRAPH_ID, name="Main", document=document),)
-    )
-
-
 def credential_service(
     database: Database, registry: PluginRegistry, key: SecretStr | None = None
 ) -> CredentialService:
@@ -205,7 +197,17 @@ async def secret_project(
     async with SqlAlchemyUnitOfWork(database.sessions) as uow:
         await stage_project(
             project,
-            project_document(document if document is not None else secret_document()),
+            ProjectDocument(
+                graphs=(
+                    GraphDefinition(
+                        id=MAIN_GRAPH_ID,
+                        name="Main",
+                        document=document
+                        if document is not None
+                        else secret_document(),
+                    ),
+                )
+            ),
             projects=uow.projects,
             collaboration=uow.collaboration,
         )

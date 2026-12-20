@@ -17,19 +17,19 @@ from grafy_api.features.agents.keys import AgentKeyService
 from grafy_api.features.agents.model_resolution import AgentModelResolver
 from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_core.domain.agent_turns import AgentTurnStatus
+from grafy_core.domain.graph_documents import CustomAgentModel, GraphAgent
 from grafy_core.ports.agent_turns import AgentTurnBusyError
 from grafy_shared.config import AgentsConfig
 from pydantic import SecretStr
 
 from apps.api.tests.features.agents.unit.turn_support import (
     AGENT_ID,
+    CUSTOM_ENDPOINT,
     GRAPH_ID,
+    INSTRUCTIONS,
     PROJECT,
     ScriptedModel,
     TurnHarness,
-    access,
-    agent,
-    custom_agent_model,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture, imported to register
@@ -59,7 +59,7 @@ def with_real_key_owner(harness: TurnHarness) -> AgentKeyService:
 async def seal_agent_key(harness: TurnHarness, keys: AgentKeyService) -> None:
     await harness.thread()
     await keys.set_key(
-        access=access(),
+        access=harness.editor,
         project_id=PROJECT,
         graph_id=GRAPH_ID,
         agent_id=AGENT_ID,
@@ -81,7 +81,14 @@ async def test_the_store_refuses_a_unit_of_work_opened_inside_another() -> None:
 async def test_an_agents_own_key_is_read_through_the_admitting_transaction() -> None:
     harness = TurnHarness(
         ScriptedModel(chunks=["Paid for by the Agent."]),
-        agents=[agent(model=custom_agent_model())],
+        agents=[
+            GraphAgent(
+                id=AGENT_ID,
+                name=AGENT_ID.title(),
+                instructions=INSTRUCTIONS,
+                model=CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini"),
+            )
+        ],
     )
     keys = with_real_key_owner(harness)
     await seal_agent_key(harness, keys)
@@ -90,7 +97,7 @@ async def test_an_agents_own_key_is_read_through_the_admitting_transaction() -> 
     settled = await harness.settle()
 
     assert turn.model_source == "agent"
-    assert turn.model_name == custom_agent_model().model
+    assert turn.model_name == "gpt-5-mini"
     assert settled.status is AgentTurnStatus.COMPLETED
     assert await harness.kinds() == [
         "user_message",
@@ -110,7 +117,14 @@ async def test_a_send_whose_key_cannot_be_resolved_writes_nothing_and_holds_noth
 
     harness = TurnHarness(
         ScriptedModel(chunks=["Now it can answer."]),
-        agents=[agent(model=custom_agent_model())],
+        agents=[
+            GraphAgent(
+                id=AGENT_ID,
+                name=AGENT_ID.title(),
+                instructions=INSTRUCTIONS,
+                model=CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini"),
+            )
+        ],
     )
     keys = with_real_key_owner(harness)
     conversation = await harness.thread()
@@ -121,7 +135,7 @@ async def test_a_send_whose_key_cannot_be_resolved_writes_nothing_and_holds_noth
     assert await harness.events() == []
     assert (
         await harness.service.list_turns(
-            access=access(), conversation_id=conversation.id
+            access=harness.editor, conversation_id=conversation.id
         )
         == []
     )
@@ -154,6 +168,6 @@ async def test_a_send_refused_by_another_owners_running_turn_is_answered_as_busy
     kinds = await harness.kinds()
     assert kinds == ["user_message"]
     running = await harness.service.list_turns(
-        access=access(), conversation_id=first.conversation_id
+        access=harness.editor, conversation_id=first.conversation_id
     )
     assert [turn.id for turn in running] == [first.id]

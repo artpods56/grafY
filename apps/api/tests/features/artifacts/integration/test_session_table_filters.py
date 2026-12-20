@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
+from grafy_client import wire
 from grafy_testkit.api.mcp import stage_for
+from grafy_testkit.api.sdk import TestSDK
 
 
 def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> None:
@@ -31,21 +33,25 @@ def test_a_filtered_page_can_be_opened_at_an_original_row(tmp_path: Path) -> Non
             {"column": "n", "op": "gte", "value": 3},
             {"column": "n", "op": "in", "value": [1, 3, 5, 7, 9, 10]},
         ]
-        response = stage.client.post(
-            path,
+        api = TestSDK(stage.client)
+        response = api.artifacts.query_table_artifact_page(
+            workspace_id=stage.workspace.id,
+            artifact_id=table["artifact_id"],
             headers=headers,
-            json={"value_filters": filters, "limit": 2, "focus_row_index": 9},
+            body=wire.TableQueryRequest.model_validate(
+                {"value_filters": filters, "limit": 2, "focus_row_index": 9}
+            ),
         )
         assert response.status_code == 200
-        page = response.json()
-        assert page["offset"] == 2
-        assert page["total_rows"] == 4
-        assert page["row_indices"] == [7, 9]
-        assert (
-            stage.client.post(
-                path,
-                headers=headers,
-                json={"value_filters": [{"column": "n", "op": "gt", "value": True}]},
-            ).status_code
-            == 422
+        page = response.data
+        assert page.offset == 2
+        assert page.total_rows == 4
+        assert page.row_indices == [7, 9]
+
+        filtered = api.raw.post(
+            path,
+            headers=headers,
+            json={"value_filters": [{"column": "n", "op": "gt", "value": True}]},
         )
+
+        assert filtered.status_code == 422

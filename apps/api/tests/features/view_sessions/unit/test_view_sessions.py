@@ -50,10 +50,6 @@ OWNER_ID = UUID(int=11)
 FRAME_WAIT_SECONDS = 5.0
 
 
-def _presentation(actor_id: UUID = OWNER_ID) -> ActorPresentation:
-    return ActorPresentation(actor_id=actor_id, display_name="Owner", color="indigo")
-
-
 def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSession:
     websocket = AsyncMock()
     websocket.application_state = WebSocketState.CONNECTED
@@ -64,43 +60,21 @@ def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSessi
         actor_user_id=actor_id,
         credential_reference=f"session:{uuid4()}",
         authorization_version=1,
-        actor_presentation=_presentation(actor_id),
+        actor_presentation=ActorPresentation(
+            actor_id=actor_id, display_name="Owner", color="indigo"
+        ),
         websocket=websocket,
     )
 
 
-def _view(source: Any = None) -> GraphPresentationView:
-    return GraphPresentationView(
-        id="view-1",
-        title="Places",
-        root=GraphPresentationViewSplitLeaf(pane_id="p"),
-        panes=(
-            GraphPresentationViewPane(
-                id="p", source=source or GraphPresentationViewPaneSourceFlow()
-            ),
-        ),
-    )
-
-
-def _open(inspection: ViewInspection | None = None) -> ViewInspection:
-    return inspection or open_inspection(
-        _view(), ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
-    )
-
-
-def _select(revision: int) -> ViewSessionPatchRequest:
-    return ViewSessionPatchRequest(
-        expected_revision=revision,
-        active_pane_id="p",
-        panes=(
-            ViewSessionPanePatch(
-                pane_id="p",
-                selection=ViewSessionSelection(
-                    items=(ViewSessionItem(kind="row", index=0),)
-                ),
-            ),
-        ),
-    )
+FLOW_VIEW = GraphPresentationView(
+    id="view-1",
+    title="Places",
+    root=GraphPresentationViewSplitLeaf(pane_id="p"),
+    panes=(
+        GraphPresentationViewPane(id="p", source=GraphPresentationViewPaneSourceFlow()),
+    ),
+)
 
 
 async def _publish(
@@ -114,7 +88,7 @@ async def _publish(
     return await hub.apply_agent_activity(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        actor=_presentation(user_id),
+        actor=ActorPresentation(actor_id=user_id, display_name="Owner", color="indigo"),
         user_id=user_id,
         credential_reference=token,
         activity=AgentActivity(graph_id=inspection.state.graph_id),
@@ -150,14 +124,36 @@ def test_two_sessions_of_one_token_share_nothing_and_another_token_sees_neither(
     async def exercise() -> None:
         hub = ProjectRoomHub()
         project_id = uuid4()
-        first = _open()
-        second = _open()
+        first = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
+        second = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         assert first.state.session_id != second.state.session_id
         await _publish(hub, project_id, first)
         await _publish(hub, project_id, second)
 
         # The owner reads both; each patch touches only its own session.
-        await _publish(hub, project_id, update_inspection(first, _select(1)))
+        await _publish(
+            hub,
+            project_id,
+            update_inspection(
+                first,
+                ViewSessionPatchRequest(
+                    expected_revision=1,
+                    active_pane_id="p",
+                    panes=(
+                        ViewSessionPanePatch(
+                            pane_id="p",
+                            selection=ViewSessionSelection(
+                                items=(ViewSessionItem(kind="row", index=0),)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
         mine = await hub.view_inspection(
             WORKSPACE_ID,
             project_id,
@@ -215,9 +211,25 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
     async def exercise() -> None:
         hub = ProjectRoomHub()
         project_id = uuid4()
-        inspection = _open()
+        inspection = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         await _publish(hub, project_id, inspection)
-        moved = update_inspection(inspection, _select(1))
+        moved = update_inspection(
+            inspection,
+            ViewSessionPatchRequest(
+                expected_revision=1,
+                active_pane_id="p",
+                panes=(
+                    ViewSessionPanePatch(
+                        pane_id="p",
+                        selection=ViewSessionSelection(
+                            items=(ViewSessionItem(kind="row", index=0),)
+                        ),
+                    ),
+                ),
+            ),
+        )
         await _publish(hub, project_id, moved)
         # The same update again is based on a revision that is no longer current.
         with pytest.raises(SessionConflict):
@@ -235,7 +247,9 @@ def test_a_publish_based_on_a_passed_revision_is_a_conflict() -> None:
 
 
 def test_candidates_are_refused_on_a_pane_that_is_not_a_live_tool() -> None:
-    inspection = _open()
+    inspection = open_inspection(
+        FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+    )
     with pytest.raises(InvalidInspection, match="live tool"):
         _ = update_inspection(
             inspection,
@@ -253,7 +267,16 @@ def test_candidates_are_refused_on_a_pane_that_is_not_a_live_tool() -> None:
 
 def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> None:
     inspection = open_inspection(
-        _view(GraphPresentationViewPaneSourceLiveTool(node_id="n")),
+        GraphPresentationView(
+            id="view-1",
+            title="Places",
+            root=GraphPresentationViewSplitLeaf(pane_id="p"),
+            panes=(
+                GraphPresentationViewPane(
+                    id="p", source=GraphPresentationViewPaneSourceLiveTool(node_id="n")
+                ),
+            ),
+        ),
         ViewSessionCreateRequest(graph_id="flow", view_id="view-1"),
     )
     with_candidates = update_inspection(
@@ -270,12 +293,29 @@ def test_a_live_tool_pane_holds_candidates_and_a_new_selection_clears_them() -> 
     )
     assert with_candidates.state.panes[0].candidates is not None
     assert with_candidates.state.panes[0].candidates.revision == 2
-    cleared = update_inspection(with_candidates, _select(2))
+
+    selection = ViewSessionPatchRequest(
+        expected_revision=2,
+        active_pane_id="p",
+        panes=(
+            ViewSessionPanePatch(
+                pane_id="p",
+                selection=ViewSessionSelection(
+                    items=(ViewSessionItem(kind="row", index=0),)
+                ),
+            ),
+        ),
+    )
+
+    cleared = update_inspection(with_candidates, selection)
+
     assert cleared.state.panes[0].candidates is None
     assert cleared.state.panes[0].selection is not None
     # A stale update is a conflict, not a silent merge.
     with pytest.raises(SessionConflict):
-        _ = update_inspection(with_candidates, _select(1))
+        _ = update_inspection(
+            with_candidates, selection.model_copy(update={"expected_revision": 1})
+        )
 
 
 # --- lifecycle: close, revocation, expiry --------------------------------------
@@ -287,7 +327,9 @@ def test_close_emits_presence_leave_and_later_reads_miss() -> None:
         project_id = uuid4()
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
-        inspection = _open()
+        inspection = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         participant = await _publish(hub, project_id, inspection)
         session_id = str(inspection.state.session_id)
         assert str(participant.project_room_session_id) == session_id
@@ -332,7 +374,9 @@ def test_revoking_the_token_drops_the_session_and_announces_the_leave() -> None:
         project_id = uuid4()
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
-        inspection = _open()
+        inspection = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         await _publish(hub, project_id, inspection)
         _ = _pending(watcher)
 
@@ -367,7 +411,9 @@ def test_an_expired_session_is_swept_out_on_the_next_read_without_anyone_acting(
         project_id = uuid4()
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
-        inspection = _open()
+        inspection = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         await _publish(hub, project_id, inspection)
         _ = _pending(watcher)
 
@@ -392,14 +438,18 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
         project_id = uuid4()
         watcher = _browser(project_id, actor_id=UUID(int=12))
         await hub.join(watcher)
-        first = _open()
+        first = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         await _publish(hub, project_id, first)
 
         # A canvas edit shows the agent on the canvas; the open session stays readable.
         _ = await hub.apply_agent_activity(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,
-            actor=_presentation(),
+            actor=ActorPresentation(
+                actor_id=OWNER_ID, display_name="Owner", color="indigo"
+            ),
             user_id=OWNER_ID,
             credential_reference="pat:one",
             activity=AgentActivity(graph_id="flow", node_ids=("n",)),
@@ -418,7 +468,9 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
 
         # A second session of the same token is an independent participant, and
         # publishing it takes the canvas pointer over to the session's.
-        second = _open()
+        second = open_inspection(
+            FLOW_VIEW, ViewSessionCreateRequest(graph_id="flow", view_id="view-1")
+        )
         await _publish(hub, project_id, second)
         assert second.state.session_id != first.state.session_id
         participants = await hub.participants_for(
@@ -428,7 +480,25 @@ def test_a_canvas_edit_and_a_second_session_leave_the_pointers_consistent() -> N
         assert agents == {first.state.session_id, second.state.session_id}
 
         # Publishing the first session moves its pointer to the new revision.
-        await _publish(hub, project_id, update_inspection(first, _select(1)))
+        await _publish(
+            hub,
+            project_id,
+            update_inspection(
+                first,
+                ViewSessionPatchRequest(
+                    expected_revision=1,
+                    active_pane_id="p",
+                    panes=(
+                        ViewSessionPanePatch(
+                            pane_id="p",
+                            selection=ViewSessionSelection(
+                                items=(ViewSessionItem(kind="row", index=0),)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
         participants = await hub.participants_for(
             workspace_id=WORKSPACE_ID, project_id=project_id
         )

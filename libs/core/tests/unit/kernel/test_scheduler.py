@@ -13,7 +13,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from uuid import UUID
 
 import pytest
-
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.kernel.fingerprints import compute_fingerprints
@@ -36,7 +35,6 @@ from grafy_testkit.kernel.builders import (
     FakeFacts,
     expand_document,
     make_edge,
-    make_key,
     make_node,
 )
 
@@ -45,7 +43,12 @@ HANG_GUARD_SECONDS = 10
 
 
 def _key(node_id: str) -> InstanceKey:
-    return make_key(node_id, project_id=DEFAULT_PROJECT_ID, graph_id=DEFAULT_GRAPH_ID)
+    return InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id=node_id,
+    )
 
 
 def _instance(node_id: str) -> ExpandedInstance:

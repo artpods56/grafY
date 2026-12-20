@@ -83,6 +83,7 @@ API paths below are relative to `apps/api/src/grafy_api/`. See
 | I want to change | Open first |
 | --- | --- |
 | A route, its payload or error response | `features/<feature>/{router,schemas,http_errors}.py` and `apps/api/tests/features/<feature>/` |
+| The Python REST SDK, wire types or a test actor | `libs/client/src/grafy_client/{client,transport}.py`, `scripts/generate_sdk.py`, `libs/testkit/src/grafy_testkit/api/sdk.py` and [ADR 0035](docs/adr/0035-typed-sdk-client-and-testkit.md) |
 | Authentication, PAT scope or Project access | `features/auth/`, `shared/auth_dependencies.py`, `shared/project_scope.py` |
 | Review evidence and acceptance | `features/reviews/`, `features/artifacts/mutations.py`, `libs/core/src/grafy_core/application/collaboration/review.py` |
 | Run admission, cancellation or Agent turns | `features/runs/` or `features/agents/`, then the owner's `_engine/` |
@@ -137,6 +138,52 @@ issues a scoped PAT after the `dev` user signs in once. See
 [local development](docs/how-to-run-local.md) for setup and token revocation.
 
 ## Verifying
+
+- **Use Prepare–Act–Assert in tests.** Prepare the actors, inputs and initial
+  state, perform the operation under test, then assert its observable effects.
+  Separate the phases with blank lines. Give the result a name and keep HTTP
+  calls and state changes out of `assert` expressions.
+- Give each test one behavior. Split independent scenarios and parametrize
+  variations of the same rule. Keep dependent steps such as granting and
+  revoking access together when the transition is the behavior under test.
+  Give each step its own Act and Assert when an intermediate outcome matters.
+- Keep the inputs that explain the expected result and the operation under
+  test visible together. Construct Pydantic models and SDK requests directly
+  in the test, even when a few lines repeat. Reuse a local value for repeated
+  calls in the same scenario. Do not wrap a constructor or a single SDK call
+  just to shorten it. Check the call sites when extracting setup. Readers
+  should still see the relevant defaults, inputs and assertions there.
+  Never normalize a value in setup when testing the application's normalization.
+- Share setup that has its own lifecycle or several steps, such as signing
+  in, opening a room or seeding an existing Project. If the test checks
+  Project creation, call `create_project` directly. A reader should be able
+  to explain the expected result without opening a helper.
+- Write API setup and successful REST calls with the typed `GrafyClient`.
+  Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
+  `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.
+  For blocking tests use `builtin_sdk` or `TestSDK(browser)` and call `api.<domain>`.
+  For custom dependencies use `sdk_with_overrides` from `grafy_testkit.api.app`.
+  Build requests with `grafy_client.wire`. Use `api.browser` for WebSockets and
+  portal calls. The `project_room` fixture shares its browser with `project_room.api`.
+- **Default to typed assertions for application behavior.** Read `result.data`
+  attributes directly. Compare IDs as UUIDs (`folder.parent_id == parent.id`)
+  and timestamps as datetimes (`folder.created_at.utcoffset() == timedelta(0)`).
+  Check `result.status_code` for HTTP status.
+- **Check the HTTP contract on the same response.** Use `result.response.json()`
+  for exact keys, missing fields versus explicit nulls or empty lists, and
+  literal formats such as `result.response.json()["created_at"].endswith("Z")`.
+  Check `secret not in result.text` for leaks anywhere in the response body.
+  Never reconstruct the server's JSON with `result.data.model_dump()` or
+  `model_dump_json()`. SDK validation can discard extra fields, fill defaults
+  and normalize timestamps. Test application-specific serialization policies
+  such as PAT redaction separately on the owning model.
+- Use `.raw` for invalid payloads and expected HTTP errors, with `error_body`
+  from `grafy_client.errors` for the common envelope. A successful typed call
+  already exposes the original HTTP response.
+- After regenerating the web contract run `uv run python -m scripts.generate_sdk`
+  from the root and commit the regenerated Python files. Verify with
+  `uv run python -m scripts.generate_sdk --check`. Keep server and testkit
+  imports out of the SDK.
 
 - Start with `uv run pytest -c pytest.ini apps/api/tests/features/<feature>`
   or `uv run pytest -c pytest.ini libs/<owner>/tests`. For a web change use

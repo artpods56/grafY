@@ -8,9 +8,9 @@ import pytest
 from grafy_api.bootstrap.workbench import build_workbench_components
 from grafy_api.features.node_secrets.dependencies import node_secret_service
 from grafy_api.features.node_secrets.errors import NodeSecretDeclarationError
-from grafy_api.features.node_secrets.schemas import SharedCredentialBindingRequest
 from grafy_api.features.node_secrets.service import NodeSecretService
 from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.application.collaboration import CollaborationService
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.collaboration import InGraphCommand, ReplaceDocumentCommand
@@ -34,7 +34,6 @@ from grafy_testkit.api.app import (
     db,
     seed_shared_workspace,
 )
-from grafy_testkit.api.clients import GrafyApi
 from grafy_testkit.api.node_secrets import (
     SECRET_TEST_PLUGIN,
     WORKSPACE_ID,
@@ -45,6 +44,7 @@ from grafy_testkit.api.node_secrets import (
     secret_registry,
     secret_service,
 )
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.api.workbench import workbench_dependency_overrides
 from grafy_testkit.identity import (
     TEST_COMMAND_HMAC_KEY,
@@ -292,7 +292,10 @@ async def test_unrelated_edits_retain_and_resolve_secret(
     assert status.head_sequence == 1
     assert status.secrets[0].configured is True
     assert resolved.get_secret_value() == plaintext
-    assert await _binding_count(database, project_id) == 1
+
+    bindings = await _binding_count(database, project_id)
+
+    assert bindings == 1
 
 
 async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
@@ -327,7 +330,10 @@ async def test_unavailable_operator_keeps_secret_dormant_until_supported_again(
     status = await unavailable_secrets.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
     assert status.secrets == ()
     assert status.unresolved_nodes != ()
-    assert await _binding_count(database, project_id) == 1
+
+    bindings = await _binding_count(database, project_id)
+
+    assert bindings == 1
     with pytest.raises(NodeSecretDeclarationError, match="unavailable operator"):
         await unavailable_secrets.resolve_secret(
             workspace_id=WORKSPACE_ID,
@@ -421,7 +427,10 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
             actor_user_id=TEST_USER_ID,
             expected_head_sequence=7,
         )
-    assert await _binding_count(database, project_id) == 1
+
+    before_unbinding = await _binding_count(database, project_id)
+
+    assert before_unbinding == 1
 
     await service.set_shared_binding(
         workspace_id=WORKSPACE_ID,
@@ -436,7 +445,9 @@ async def test_unbinding_a_credential_is_gated_on_the_head(
     )
     status = await service.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
 
-    assert await _binding_count(database, project_id) == 0
+    after_unbinding = await _binding_count(database, project_id)
+
+    assert after_unbinding == 0
     assert status.secrets[0].configured is False
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await service.resolve_secret(
@@ -579,38 +590,55 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
             ),
             overrides=overrides,
         ) as client:
-            api = GrafyApi(client)
-            secrets = api.workspace(WORKSPACE_ID).node_secrets
-            assert secrets.list_secrets_ok(project_id).head_sequence == 0
+            api = TestSDK(client)
+            initial_response = api.node_secrets.get_node_secret_status(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert initial_response.status_code == 200
+            assert initial_response.data.head_sequence == 0
 
-            configured = secrets.set_shared_binding_ok(
-                project_id,
-                MAIN_GRAPH_ID,
-                "llm",
-                "api_key",
-                SharedCredentialBindingRequest(
-                    mode=SharedCredentialBindingMode.CREDENTIAL,
+            configured_response = api.node_secrets.set_shared_binding(
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                graph_id=MAIN_GRAPH_ID,
+                node_id="llm",
+                name="api_key",
+                body=wire.SharedCredentialBindingRequest(
+                    mode="credential",
                     credential_id=credential_id,
                     expected_head_sequence=0,
                 ),
             )
+            assert configured_response.status_code == 200
+            configured = configured_response.data
             assert configured.effective_credential_id == credential_id
 
             legacy_path = (
                 f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}"
                 f"/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key"
             )
-            assert client.put(legacy_path).status_code == 404
-            assert client.delete(legacy_path).status_code == 404
 
-            status = secrets.list_secrets_ok(project_id)
+            legacy_write = api.raw.put(legacy_path)
+            legacy_delete = api.raw.delete(legacy_path)
+
+            assert legacy_write.status_code == 404
+            assert legacy_delete.status_code == 404
+
+            status_response = api.node_secrets.get_node_secret_status(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert status_response.status_code == 200
+            status = status_response.data
             assert [
                 (row.node_id, row.name, row.configured, row.effective_source)
                 for row in status.secrets
             ] == [
                 ("llm", "api_key", True, "shared_credential"),
             ]
-            assert status.model_dump(mode="json", exclude={"secrets"}) == {
+            payload = status_response.response.json()
+            assert {
+                key: value for key, value in payload.items() if key != "secrets"
+            } == {
                 "project_id": str(project_id),
                 "graph_id": MAIN_GRAPH_ID,
                 "head_sequence": 0,
@@ -622,8 +650,8 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                     }
                 ],
             }
-            assert plaintext not in status.model_dump_json()
-            assert "do-not-log-this-config-value" not in status.model_dump_json()
+            assert plaintext not in status_response.text
+            assert "do-not-log-this-config-value" not in status_response.text
             unresolved_logs = [
                 record
                 for record in caplog.records
@@ -639,18 +667,30 @@ def test_node_secret_routes_scope_to_the_project_and_never_leak_values(
                 for record in caplog.records
             )
 
-            project = api.workspace(WORKSPACE_ID).projects.get_ok(project_id)
-            assert project.model_dump_json().count(plaintext) == 0
-
-            unbound = secrets.set_shared_binding_ok(
-                project_id,
-                MAIN_GRAPH_ID,
-                "llm",
-                "api_key",
-                SharedCredentialBindingRequest(mode="none", expected_head_sequence=0),
+            project_response = api.projects.get_project(
+                workspace_id=WORKSPACE_ID, project_id=project_id
             )
+            assert project_response.status_code == 200
+            assert plaintext not in project_response.text
+
+            unbound_response = api.node_secrets.set_shared_binding(
+                workspace_id=WORKSPACE_ID,
+                project_id=project_id,
+                graph_id=MAIN_GRAPH_ID,
+                node_id="llm",
+                name="api_key",
+                body=wire.SharedCredentialBindingRequest(
+                    mode="none", expected_head_sequence=0
+                ),
+            )
+            assert unbound_response.status_code == 200
+            unbound = unbound_response.data
             assert not unbound.configured
-            assert secrets.list_secrets_ok(project_id).secrets[0].configured is False
+            final_status = api.node_secrets.get_node_secret_status(
+                workspace_id=WORKSPACE_ID, project_id=project_id
+            )
+            assert final_status.status_code == 200
+            assert final_status.data.secrets[0].configured is False
     finally:
         asyncio.run(database.dispose())
 
@@ -700,11 +740,10 @@ async def test_deployment_default_requires_binding(
         name="api_key",
         dependencies={},
     )
-    assert (
-        not (await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID))
-        .secrets[0]
-        .configured
-    )
+
+    initial_status = await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+
+    assert not initial_status.secrets[0].configured
     with pytest.raises(NodeSecretUnavailableError):
         await current.resolve_secret(**args)
     await current.set_shared_binding(
@@ -718,19 +757,23 @@ async def test_deployment_default_requires_binding(
         actor_user_id=TEST_USER_ID,
         expected_head_sequence=0,
     )
-    assert (
-        (await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID))
-        .secrets[0]
-        .configured
-    )
+
+    configured_status = await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)
+
+    assert configured_status.secrets[0].configured
     resolved = await current.resolve_secret_with_config(**args)
     assert resolved.value.get_secret_value() == "default-key"
     assert resolved.config == {"base_url": "https://llm.example/v1"}
     revision = await current.cache_revision(**args)
     assert revision.startswith("default:")
-    assert revision == await current.cache_revision(**args)
 
-    assert revision != await service("rotated-default").cache_revision(**args)
+    repeated_revision = await current.cache_revision(**args)
+
+    assert repeated_revision == revision
+
+    rotated_revision = await service("rotated-default").cache_revision(**args)
+
+    assert revision != rotated_revision
 
     await current.set_shared_binding(
         workspace_id=WORKSPACE_ID,

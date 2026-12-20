@@ -12,19 +12,17 @@ from grafy_core.contracts.files import ExtensionClaimCollisionError
 from grafy_core.plugins import Plugin, PluginRegistry
 
 
-def _spec(artifact_type_id: str, extensions: tuple[str, ...]) -> ArtifactTypeSpec:
-    return ArtifactTypeSpec(
-        key=ArtifactTypeKey(artifact_type_id, 1),
-        title=f"{artifact_type_id} format",
-        extensions=extensions,
-    )
-
-
 def _registry_with(*claims: tuple[str, tuple[str, ...]]) -> PluginRegistry:
     registry = PluginRegistry()
     for index, (artifact_type_id, extensions) in enumerate(claims):
         plugin = Plugin(slug=f"test.formats{index}", title=f"Test formats {index}")
-        plugin.register_artifact_type(_spec(artifact_type_id, extensions))
+        plugin.register_artifact_type(
+            ArtifactTypeSpec(
+                key=ArtifactTypeKey(artifact_type_id, 1),
+                title=f"{artifact_type_id} format",
+                extensions=extensions,
+            )
+        )
         registry.install(plugin)
     registry.freeze()
     return registry

@@ -14,7 +14,6 @@ from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.graph_documents import (
-    GraphPoint,
     GraphArtifactTypeBinding,
     GraphConversion,
     GraphEdge,
@@ -23,6 +22,7 @@ from grafy_core.domain.graph_documents import (
     GraphNodeKind,
     GraphNodeLayout,
     GraphOrigin,
+    GraphPoint,
     GraphProjection,
 )
 from grafy_core.kernel.facts import FingerprintFacts
@@ -41,21 +41,6 @@ ARTIFACT_ID_ONE = UUID("00000000-0000-0000-0000-000000000401")
 ARTIFACT_ID_TWO = UUID("00000000-0000-0000-0000-000000000402")
 
 type CollectionMode = Literal["direct", "map"]
-
-
-def make_artifact(
-    artifact_id: UUID = ARTIFACT_ID_ONE,
-    *,
-    artifact_type: str = "scalar.integer",
-    schema_version: int = 1,
-    content_hash: str | None = None,
-) -> ArtifactRef:
-    return ArtifactRef(
-        artifact_id=artifact_id,
-        artifact_type=artifact_type,
-        schema_version=schema_version,
-        content_hash=content_hash,
-    )
 
 
 def make_plugs(*slots: tuple[str, str]) -> tuple[GraphInputPlug, ...]:
@@ -85,18 +70,6 @@ def make_conversions(
     )
 
 
-def make_point(x: float, y: float) -> GraphPoint:
-    return GraphPoint(x=x, y=y)
-
-
-def make_layout(width: float) -> GraphNodeLayout:
-    return GraphNodeLayout(width=width)
-
-
-def make_projection(path: Sequence[str]) -> GraphProjection:
-    return GraphProjection(path=tuple(path))
-
-
 def make_node(
     node_id: str,
     *,
@@ -115,7 +88,7 @@ def make_node(
         operator_id=operator_id,
         operator_version=operator_version,
         config={} if config is None else dict(config),
-        position=make_point(position[0], position[1]),
+        position=GraphPoint(x=position[0], y=position[1]),
         layout=None if width is None else GraphNodeLayout(width=width),
         input_plugs=make_plugs(*plugs),
         artifact_type_bindings=make_bindings(*bindings),
@@ -149,7 +122,9 @@ def make_edge(
         ),
         conversion_path=make_conversions(*conversion),
         enabled=enabled,
-        route_offset=None if route_offset is None else make_point(*route_offset),
+        route_offset=None
+        if route_offset is None
+        else GraphPoint(x=route_offset[0], y=route_offset[1]),
     )
 
 
@@ -168,26 +143,15 @@ def make_origin(
         to_node=to_node,
         to_port=to_port,
         to_plug=to_plug,
-        value=make_artifact() if value is None else value,
+        value=ArtifactRef(
+            artifact_id=ARTIFACT_ID_ONE,
+            artifact_type="scalar.integer",
+            schema_version=1,
+        )
+        if value is None
+        else value,
         collection_mode=collection_mode,
         conversion_path=make_conversions(*conversion),
-    )
-
-
-def make_key(
-    node_id: str,
-    *,
-    project_id: str = DEFAULT_PROJECT_ID,
-    graph_id: str = DEFAULT_GRAPH_ID,
-    call_path: tuple[str, ...] = (),
-    map_index: int | None = None,
-) -> InstanceKey:
-    return InstanceKey(
-        project_id=project_id,
-        graph_id=graph_id,
-        call_path=call_path,
-        node_id=node_id,
-        map_index=map_index,
     )
 
 
@@ -246,11 +210,11 @@ class ExpandedGraphBuilder:
         map_index: int | None = None,
         refresh_generation: int = 0,
     ) -> InstanceKey:
-        key = make_key(
-            node.id if node_id is None else node_id,
+        key = InstanceKey(
             project_id=self.project_id,
             graph_id=self.graph_id,
             call_path=call_path,
+            node_id=node.id if node_id is None else node_id,
             map_index=map_index,
         )
         if key in self.instances:
@@ -417,15 +381,10 @@ __all__ = [
     "CollectionMode",
     "expand_document",
     "incoming_order",
-    "make_artifact",
     "make_bindings",
     "make_conversions",
     "make_edge",
-    "make_key",
-    "make_layout",
     "make_node",
     "make_origin",
     "make_plugs",
-    "make_point",
-    "make_projection",
 ]

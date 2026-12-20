@@ -30,7 +30,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from functools import cached_property
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any
@@ -77,6 +77,7 @@ from grafy_testkit.api.app import (
     db,
     with_setting_values,
 )
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import ActorSwitcher
 
@@ -179,17 +180,6 @@ class GatedRunnerFactory:
         return self.runner.run
 
 
-def integer_node(node_id: str, *, value: int = 1) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=OPERATOR_ID,
-        operator_version=OPERATOR_VERSION,
-        config={"value": value},
-        position=GraphPoint(x=0.0, y=0.0),
-    )
-
-
 def flow_document(node_ids: Sequence[str] = ("first", "second")) -> GraphDocument:
     """One Graph with an independent node per name: each is its own computation.
 
@@ -201,7 +191,14 @@ def flow_document(node_ids: Sequence[str] = ("first", "second")) -> GraphDocumen
 
     return GraphDocument(
         nodes=tuple(
-            integer_node(node_id, value=index + 1)
+            GraphNode(
+                kind="builtin",
+                id=node_id,
+                operator_id=OPERATOR_ID,
+                operator_version=OPERATOR_VERSION,
+                config={"value": index + 1},
+                position=GraphPoint(x=0.0, y=0.0),
+            )
             for index, node_id in enumerate(node_ids)
         ),
     )
@@ -311,6 +308,10 @@ class RoomHarness:
     in ``thread.join()``. The harness therefore tracks what it handed out and closes it.
     """
 
+    @cached_property
+    def api(self) -> TestSDK:
+        return TestSDK(self.client)
+
     @property
     def app(self) -> FastAPI:
         return self.client.app  # type: ignore[no-any-return]
@@ -350,12 +351,6 @@ class RoomHarness:
         normalized = suffix if suffix.startswith("/") else f"/{suffix}"
         workspace = self.workspace_id if workspace_id is None else workspace_id
         return f"/v1/workspaces/{workspace}{normalized}"
-
-    def get(self, suffix: str, **kwargs: Any) -> Any:
-        return self.client.get(self.path(suffix), **kwargs)
-
-    def post(self, suffix: str, **kwargs: Any) -> Any:
-        return self.client.post(self.path(suffix), **kwargs)
 
     def connect_room(
         self,
@@ -419,20 +414,6 @@ class RoomHarness:
                 yield room
             finally:
                 room.close()
-
-    def issue_token(self, scopes: Sequence[str]) -> str:
-        """A Workspace PAT with exactly these scopes, as a bearer header value."""
-
-        response = self.client.post(
-            f"/v1/workspaces/{self.workspace_id}/personal-access-tokens",
-            json={
-                "label": "run-route-scope",
-                "scopes": list(scopes),
-                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-            },
-        )
-        assert response.status_code == 201, response.text
-        return str(response.json()["token"])
 
     def bearer(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}
@@ -717,6 +698,5 @@ __all__ = [
     "accepted_head",
     "command_batch",
     "flow_document",
-    "integer_node",
     "room_harness",
 ]

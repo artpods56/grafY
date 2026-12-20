@@ -1,5 +1,6 @@
 import asyncio
-from dataclasses import replace
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from grafy_api.features.catalog.packs import CatalogPolicy
 from grafy_api.main import create_app
 from grafy_api.shared.auth_dependencies import workspace_actor
 from grafy_api.shared.settings import Settings
+from grafy_client import ApiResponse, wire
 from grafy_core.contracts.services import ServiceContractKey
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
@@ -22,14 +24,14 @@ from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, CatalogConfig
 from grafy_shared.config.catalog import CatalogOverrides
-from grafy_testkit.api.app import client_with_overrides
+from grafy_testkit.api.app import sdk_with_overrides
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.factories.identity import IdentitySeeder
 from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     browser_actor_override,
     create_schema,
-    workspace_api_path,
 )
 from pydantic import SecretStr
 
@@ -176,9 +178,16 @@ def test_task_definitions_cover_every_listed_node_and_validate_references() -> N
         CatalogPolicy(registry, overrides, packs, without_lists)
 
 
-def test_pack_subscriptions_change_discovery_without_omitting_nodes(
-    tmp_path: Path,
-) -> None:
+@dataclass
+class Catalog:
+    api: TestSDK
+    viewer_id: UUID
+    other_id: UUID
+    actor: ActorContext | WorkspacePatPrincipal
+
+
+@pytest.fixture
+def catalog(tmp_path: Path) -> Iterator[Catalog]:
     path = tmp_path / "catalog.toml"
     path.write_text(
         '[defaults]\nworkspace_packs = ["ai"]\n'
@@ -211,152 +220,242 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             await database.dispose()
 
     viewer_id, other_id = asyncio.run(seed_other_workspace())
-    actor: ActorContext | WorkspacePatPrincipal = browser_actor_override()
-    with client_with_overrides(
-        settings=settings, overrides={workspace_actor: lambda: actor}
-    ) as client:
-        packs_url = workspace_api_path("/packs")
-        nodes_url = workspace_api_path("/nodes")
-        packs = client.get(packs_url).json()
-        assert [pack["slug"] for pack in packs] == [
-            "essentials",
-            "document_ocr",
-            "ai",
-            "maps",
-            "map_toponyms",
-            "subgraphs",
-            "evaluation",
-        ]
-        assert [pack["slug"] for pack in packs if pack["subscribed"]] == [
-            "essentials",
-            "document_ocr",
-        ]
+    with sdk_with_overrides(
+        settings=settings, overrides={workspace_actor: lambda: state.actor}
+    ) as api:
+        state = Catalog(api, viewer_id, other_id, browser_actor_override())
+        yield state
 
-        def get_nodes():
-            response = client.get(nodes_url)
-            assert response.status_code == 200
-            return {node["operator_id"]: node for node in response.json()["nodes"]}
 
-        before = get_nodes()
-        assert len(before) == 70
-        assert before["image.preprocess"]["pack_slugs"] == [
-            "essentials",
-            "map_toponyms",
-        ]
-        assert before["image.preprocess"]["task_slugs"] == [
-            "find_map_text",
-            "mark_up_images",
-        ]
-        assert before["text.input"]["task_slugs"] == [
-            "extract_structured",
-            "reuse_graphs",
-        ]
-        catalog = client.get(nodes_url).json()
-        assert catalog["areas"][0] == {"slug": "documents", "title": "Documents"}
-        tasks = {task["slug"]: task for task in catalog["tasks"]}
-        # A deployment-disabled pack takes its tasks out of the catalog.
-        assert "label_studio" not in tasks
-        assert tasks["read_document"]["catalog_visible"]
-        assert not tasks["extract_structured"]["catalog_visible"]
-        assert not tasks["score_results"]["catalog_visible"]
-        assert tasks["read_document"]["engine_contracts"] == [
-            {"id": "ocr.document", "version": 1}
-        ]
-        assert not before["eval.text"]["catalog_visible"]
-        # Review places a Corrections step; the step library does not offer it.
-        assert not before["sequence.apply_corrections"]["catalog_visible"]
-        assert not before["eval.scorer.text_cer"]["catalog_visible"]
-        assert before["table.import"]["catalog_visible"]
-        assert before["mistral.ocr.provider"]["catalog_visible"]
-        assert not before["text.input"]["catalog_visible"]
-        assert before["text.input"]["pack_slugs"] == ["ai", "subgraphs"]
-        assert before["text.transliterate_cyrillic"]["pack_slugs"] == [
-            "document_ocr",
-            "map_toponyms",
-        ]
+def _nodes(
+    response: ApiResponse[wire.NodeRegistryResponse],
+) -> dict[str, wire.NodeSpecResponse]:
+    # The SDK defaults both flags to True if the server omits them.
+    assert response.status_code == 200
+    for node in response.response.json()["nodes"]:
+        assert "catalog_visible" in node
+        assert "runnable" in node
+    return {node.operator_id: node for node in response.data.nodes}
 
-        assert (
-            client.put(
-                f"{packs_url}/essentials", json={"subscribed": False}
-            ).status_code
-            == 400
+
+def test_default_packs_include_essentials(catalog: Catalog) -> None:
+    packs_response = catalog.api.catalog.list_packs(workspace_id=WORKSPACE_ID)
+
+    assert packs_response.status_code == 200
+    packs = packs_response.data
+    assert [pack.slug for pack in packs] == [
+        "essentials",
+        "document_ocr",
+        "ai",
+        "maps",
+        "map_toponyms",
+        "subgraphs",
+        "evaluation",
+    ]
+    assert [pack.slug for pack in packs if pack.subscribed] == [
+        "essentials",
+        "document_ocr",
+    ]
+
+
+def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) -> None:
+    api = catalog.api
+
+    catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+
+    before = _nodes(catalog_response)
+    assert len(before) == 70
+    assert before["image.preprocess"].pack_slugs == [
+        "essentials",
+        "map_toponyms",
+    ]
+    assert before["image.preprocess"].task_slugs == [
+        "find_map_text",
+        "mark_up_images",
+    ]
+    assert before["text.input"].task_slugs == [
+        "extract_structured",
+        "reuse_graphs",
+    ]
+    data = catalog_response.data
+    assert catalog_response.response.json()["areas"][0] == {
+        "slug": "documents",
+        "title": "Documents",
+    }
+    tasks = {task.slug: task for task in data.tasks}
+    # A deployment-disabled pack takes its tasks out of the catalog.
+    assert "label_studio" not in tasks
+    assert tasks["read_document"].catalog_visible
+    assert not tasks["extract_structured"].catalog_visible
+    assert not tasks["score_results"].catalog_visible
+    read_document = next(
+        task
+        for task in catalog_response.response.json()["tasks"]
+        if task["slug"] == "read_document"
+    )
+    assert read_document["engine_contracts"] == [{"id": "ocr.document", "version": 1}]
+    assert not before["eval.text"].catalog_visible
+    # Review places a Corrections step; the step library does not offer it.
+    assert not before["sequence.apply_corrections"].catalog_visible
+    assert not before["eval.scorer.text_cer"].catalog_visible
+    assert before["table.import"].catalog_visible
+    assert before["mistral.ocr.provider"].catalog_visible
+    assert not before["text.input"].catalog_visible
+    assert before["text.input"].pack_slugs == ["ai", "subgraphs"]
+    assert before["text.transliterate_cyrillic"].pack_slugs == [
+        "document_ocr",
+        "map_toponyms",
+    ]
+
+
+def test_pack_changes_reject_mandatory_disabled_unknown_and_extra_fields(
+    catalog: Catalog,
+) -> None:
+    api = catalog.api
+
+    essentials = api.raw.put(
+        f"/v1/workspaces/{WORKSPACE_ID}/packs/essentials", json={"subscribed": False}
+    )
+    unknown = [
+        api.raw.put(
+            f"/v1/workspaces/{WORKSPACE_ID}/packs/{slug}", json={"subscribed": True}
         )
-        for slug in ("label_studio", "typo"):
-            assert (
-                client.put(f"{packs_url}/{slug}", json={"subscribed": True}).status_code
-                == 404
-            )
-        assert (
-            client.put(
-                f"{packs_url}/ai",
-                json={"subscribed": True, "workspace_id": str(WORKSPACE_ID)},
-            ).status_code
-            == 422
-        )
-        for slug, subscribed in (
-            ("ai", True),
-            ("ai", True),
-            ("map_toponyms", True),
-            ("document_ocr", False),
-            ("evaluation", True),
-        ):
-            response = client.put(
-                f"{packs_url}/{slug}", json={"subscribed": subscribed}
-            )
-            assert response.status_code == 200, response.text
-            assert response.json()["subscribed"] is subscribed
+        for slug in ("label_studio", "typo")
+    ]
+    extra_field = api.raw.put(
+        f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
+        json={"subscribed": True, "workspace_id": str(WORKSPACE_ID)},
+    )
 
-        after = get_nodes()
-        assert after.keys() == before.keys()
-        assert all(node["runnable"] for node in after.values())
-        assert after["eval.text"]["catalog_visible"]
-        assert after["eval.scorer.text_cer"]["catalog_visible"]
-        assert after["text.input"]["catalog_visible"]
-        assert after["ocr.craft_provider"]["catalog_visible"]
-        assert after["ocr.yolo26_text_provider"]["catalog_visible"]
-        assert not after["ocr.filter_tiff_jev"]["catalog_visible"]
-        assert not after["ocr.export_label_studio"]["catalog_visible"]
-        assert not after["ocr.read_document"]["catalog_visible"]
-        assert not after["mistral.ocr.provider"]["catalog_visible"]
+    assert essentials.status_code == 400
+    assert [response.status_code for response in unknown] == [404, 404]
+    assert extra_field.status_code == 422
 
-        for operator_id in ("eval.tiff_regions", "eval.tiff_ocr", "eval.geo_points"):
-            assert after[operator_id]["pack_slugs"] == ["evaluation"]
-            assert after[operator_id]["catalog_visible"]
-        assert after["ocr.detect_tiff_text_in_windows"]["catalog_visible"]
-        response = client.put(f"{packs_url}/evaluation", json={"subscribed": False})
-        assert response.status_code == 200
-        hidden = get_nodes()["eval.tiff_ocr"]
-        assert not hidden["catalog_visible"]
-        assert hidden["runnable"]
 
-        actor = ActorContext(user_id=viewer_id)
-        assert client.get(packs_url).status_code == 200
-        assert (
-            client.put(f"{packs_url}/ai", json={"subscribed": False}).status_code == 403
-        )
-        actor = WorkspacePatPrincipal(
-            actor=ActorContext(user_id=TEST_USER_ID),
-            token_id=UUID(int=99),
+def test_pack_subscriptions_change_discovery_without_omitting_nodes(
+    catalog: Catalog,
+) -> None:
+    api = catalog.api
+    before = _nodes(api.catalog.list_nodes(workspace_id=WORKSPACE_ID))
+
+    for slug, subscribed in (
+        ("ai", True),
+        ("ai", True),
+        ("map_toponyms", True),
+        ("document_ocr", False),
+        ("evaluation", True),
+    ):
+        response = api.catalog.set_pack_subscription(
             workspace_id=WORKSPACE_ID,
-            capabilities=PAT_ALLOWED_CAPABILITIES,
+            pack_slug=slug,
+            body=wire.SetPackSubscriptionRequest(subscribed=subscribed),
         )
-        assert client.get(packs_url).status_code == 200
-        assert (
-            client.put(f"{packs_url}/ai", json={"subscribed": False}).status_code == 403
-        )
-        actor = browser_actor_override()
-        other_packs_url = f"/v1/workspaces/{other_id}/packs"
-        assert client.get(other_packs_url).status_code == 404
-        assert (
-            client.put(f"{other_packs_url}/ai", json={"subscribed": True}).status_code
-            == 404
-        )
-        actor = ActorContext(user_id=viewer_id)
-        assert [
-            pack["slug"]
-            for pack in client.get(other_packs_url).json()
-            if pack["subscribed"]
-        ] == [
-            "essentials",
-            "document_ocr",
-        ]
+
+        assert response.status_code == 200, response.text
+        assert response.data.subscribed is subscribed
+
+    updated = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+
+    after = _nodes(updated)
+    assert after.keys() == before.keys()
+    assert all(node.runnable for node in after.values())
+    assert after["eval.text"].catalog_visible
+    assert after["eval.scorer.text_cer"].catalog_visible
+    assert after["text.input"].catalog_visible
+    assert after["ocr.craft_provider"].catalog_visible
+    assert after["ocr.yolo26_text_provider"].catalog_visible
+    assert not after["ocr.filter_tiff_jev"].catalog_visible
+    assert not after["ocr.export_label_studio"].catalog_visible
+    assert not after["ocr.read_document"].catalog_visible
+    assert not after["mistral.ocr.provider"].catalog_visible
+
+    for operator_id in ("eval.tiff_regions", "eval.tiff_ocr", "eval.geo_points"):
+        assert after[operator_id].pack_slugs == ["evaluation"]
+        assert after[operator_id].catalog_visible
+    assert after["ocr.detect_tiff_text_in_windows"].catalog_visible
+
+    response = api.catalog.set_pack_subscription(
+        workspace_id=WORKSPACE_ID,
+        pack_slug="evaluation",
+        body=wire.SetPackSubscriptionRequest(subscribed=False),
+    )
+    unsubscribed = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+
+    assert response.status_code == 200
+    hidden = _nodes(unsubscribed)["eval.tiff_ocr"]
+    assert not hidden.catalog_visible
+    assert hidden.runnable
+
+
+@pytest.fixture
+def subscribed_catalog(catalog: Catalog) -> Catalog:
+    """The owner enables AI here. The other workspace keeps its defaults."""
+    enabled = catalog.api.catalog.set_pack_subscription(
+        workspace_id=WORKSPACE_ID,
+        pack_slug="ai",
+        body=wire.SetPackSubscriptionRequest(subscribed=True),
+    )
+    assert enabled.data.subscribed
+    return catalog
+
+
+def test_viewer_can_list_but_not_change_packs(subscribed_catalog: Catalog) -> None:
+    api = subscribed_catalog.api
+    subscribed_catalog.actor = ActorContext(user_id=subscribed_catalog.viewer_id)
+
+    viewer_listing = api.catalog.list_packs(workspace_id=WORKSPACE_ID)
+    viewer_update = api.raw.put(
+        f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
+        json={"subscribed": False},
+    )
+
+    assert viewer_listing.status_code == 200
+    assert any(pack.slug == "ai" and pack.subscribed for pack in viewer_listing.data)
+    assert viewer_update.status_code == 403
+
+
+def test_full_scope_pat_can_list_but_not_change_packs(
+    subscribed_catalog: Catalog,
+) -> None:
+    api = subscribed_catalog.api
+    subscribed_catalog.actor = WorkspacePatPrincipal(
+        actor=ActorContext(user_id=TEST_USER_ID),
+        token_id=UUID(int=99),
+        workspace_id=WORKSPACE_ID,
+        capabilities=PAT_ALLOWED_CAPABILITIES,
+    )
+
+    pat_listing = api.catalog.list_packs(workspace_id=WORKSPACE_ID)
+    pat_update = api.raw.put(
+        f"/v1/workspaces/{WORKSPACE_ID}/packs/ai",
+        json={"subscribed": False},
+    )
+
+    assert pat_listing.status_code == 200
+    assert any(pack.slug == "ai" and pack.subscribed for pack in pat_listing.data)
+    assert pat_update.status_code == 403
+
+
+def test_pack_subscriptions_are_scoped_to_workspace_membership(
+    subscribed_catalog: Catalog,
+) -> None:
+    api = subscribed_catalog.api
+    other_id = subscribed_catalog.other_id
+
+    foreign_listing = api.raw.get(f"/v1/workspaces/{other_id}/packs")
+    foreign_update = api.raw.put(
+        f"/v1/workspaces/{other_id}/packs/ai", json={"subscribed": True}
+    )
+
+    assert foreign_listing.status_code == 404
+    assert foreign_update.status_code == 404
+
+    subscribed_catalog.actor = ActorContext(user_id=subscribed_catalog.viewer_id)
+
+    other_packs = api.catalog.list_packs(workspace_id=other_id)
+
+    assert other_packs.status_code == 200
+    assert [pack.slug for pack in other_packs.data if pack.subscribed] == [
+        "essentials",
+        "document_ocr",
+    ]

@@ -21,11 +21,9 @@ from grafy_core.runtime.in_memory import InMemoryDataStore, InMemoryUnitOfWork
 from grafy_testkit.kernel.builders import make_node
 
 from apps.api.tests.features.agents.unit.turn_support import (
+    RESEARCH_AGENT,
     ScriptedModel,
     TurnHarness,
-)
-from apps.api.tests.features.agents.unit.turn_support import (
-    agent as agent_with,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
@@ -74,7 +72,7 @@ async def test_a_turn_tells_the_model_its_context_and_reads_it_for_that_turn() -
     model = ScriptedModel(chunks=["Understood."])
     harness = TurnHarness(
         model,
-        agents=[agent_with().model_copy(update={"context": (link,)})],
+        agents=[RESEARCH_AGENT.model_copy(update={"context": (link,)})],
         context_reader=reader,
     )
 
@@ -115,17 +113,6 @@ class FakeRuns:
         return SimpleNamespace(state=state), result
 
 
-def text_object(text: str) -> ArtifactObject:
-    return ArtifactObject(
-        workspace_id=WORKSPACE,
-        artifact_type="scalar.text",
-        schema_version=1,
-        content_type="application/json",
-        storage_backend="inline",
-        inline_payload={"value": text},
-    )
-
-
 async def reader_over(store: InMemoryDataStore, runs: FakeRuns) -> ProjectContextReader:
     return ProjectContextReader(
         runs=runs,  # type: ignore[arg-type]
@@ -139,9 +126,30 @@ async def test_the_reader_tells_each_kind_what_it_holds_now() -> None:
     store = InMemoryDataStore()
     runs = FakeRuns()
     async with InMemoryUnitOfWork(store) as uow:
-        node_text = text_object("from the node")
-        card_text = text_object("from the card")
-        library_text = text_object("from the Library")
+        node_text = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "from the node"},
+        )
+        card_text = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "from the card"},
+        )
+        library_text = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "from the Library"},
+        )
         for artifact in (node_text, card_text, library_text):
             await uow.artifacts.add(artifact)
         await uow.commit()
@@ -270,8 +278,22 @@ async def test_a_node_output_sequence_is_flattened_onto_the_block() -> None:
     store = InMemoryDataStore()
     runs = FakeRuns()
     async with InMemoryUnitOfWork(store) as uow:
-        first = text_object("letter a")
-        second = text_object("letter b")
+        first = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "letter a"},
+        )
+        second = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "letter b"},
+        )
         for artifact in (first, second):
             await uow.artifacts.add(artifact)
         await uow.commit()
@@ -313,8 +335,22 @@ async def test_a_node_output_sequence_is_flattened_onto_the_block() -> None:
 async def test_a_card_sequence_is_flattened_onto_the_block() -> None:
     store = InMemoryDataStore()
     async with InMemoryUnitOfWork(store) as uow:
-        first = text_object("one")
-        second = text_object("two")
+        first = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "one"},
+        )
+        second = ArtifactObject(
+            workspace_id=WORKSPACE,
+            artifact_type="scalar.text",
+            schema_version=1,
+            content_type="application/json",
+            storage_backend="inline",
+            inline_payload={"value": "two"},
+        )
         for artifact in (first, second):
             await uow.artifacts.add(artifact)
         await uow.commit()

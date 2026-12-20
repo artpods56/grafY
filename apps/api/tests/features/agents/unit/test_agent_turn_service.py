@@ -39,13 +39,23 @@ from grafy_core.domain.agent_conversations import (
 )
 from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.errors import CapabilityDeniedError, NotFoundError
-from grafy_core.domain.identity import WorkspaceRole
+from grafy_core.domain.graph_documents import CustomAgentModel, GraphAgent
+from grafy_core.domain.identity import (
+    ActorContext,
+    WorkspaceAccess,
+    WorkspaceMembership,
+    WorkspaceRole,
+)
 from grafy_core.ports.agent_turns import AgentTurnBusyError
 
 from apps.api.tests.features.agents.unit.turn_support import (
+    AGENT_ID,
+    AUTHOR,
+    CUSTOM_ENDPOINT,
     DEFAULT_INTERVAL,
     DIAL_KEY,
     INSTRUCTIONS,
+    OTHER_WORKSPACE,
     WORKSPACE,
     BrokenResolver,
     FakeClock,
@@ -53,10 +63,6 @@ from apps.api.tests.features.agents.unit.turn_support import (
     ScriptedModel,
     ScriptedResolver,
     TurnHarness,
-    access,
-    agent,
-    custom_agent_model,
-    other_workspace_access,
     stored_outcome,
     stored_text,
 )
@@ -237,7 +243,7 @@ async def test_a_cancelled_partial_stays_in_history_and_is_labelled_as_cut_short
     await harness.send("Which ships?")
     await harness.publisher.wait_for_partials()
     cancelled = await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )
     assert cancelled.status is AgentTurnStatus.CANCELLED
 
@@ -285,9 +291,11 @@ async def test_the_snapshot_a_turn_runs_on_is_the_one_it_was_accepted_with() -> 
     await moving.parked.wait()
     # The canvas moves while the turn is in flight: renamed, re-instructed, re-pointed.
     await harness.edit_canvas(
-        agent(
+        GraphAgent(
+            id=AGENT_ID,
+            name=AGENT_ID.title(),
             instructions="Be exhaustive and cite every folio.",
-            model=custom_agent_model(),
+            model=CustomAgentModel(endpoint=CUSTOM_ENDPOINT, model="gpt-5-mini"),
         )
     )
     moving.release()
@@ -441,7 +449,7 @@ async def test_cancelling_before_the_first_chunk_keeps_the_question_and_says_so(
     await model.started.wait()
 
     cancelled = await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )
 
     assert cancelled.status is AgentTurnStatus.CANCELLED
@@ -467,7 +475,7 @@ async def test_cancelling_mid_stream_keeps_what_arrived_and_closes_the_client() 
     await harness.publisher.wait_for_partials(2)
 
     cancelled = await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )
 
     assert cancelled.status is AgentTurnStatus.CANCELLED
@@ -493,10 +501,10 @@ async def test_cancelling_is_idempotent_and_names_the_same_ending_twice() -> Non
     conversation_id = (await harness.thread()).id
 
     first = await harness.service.cancel(
-        access=access(), conversation_id=conversation_id
+        access=harness.editor, conversation_id=conversation_id
     )
     second = await harness.service.cancel(
-        access=access(), conversation_id=conversation_id
+        access=harness.editor, conversation_id=conversation_id
     )
 
     assert first.status is second.status is AgentTurnStatus.CANCELLED
@@ -513,7 +521,7 @@ async def test_a_stop_button_after_the_answer_rewrites_nothing() -> None:
     assert answered.status is AgentTurnStatus.COMPLETED
 
     again = await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )
 
     assert again.id == answered.id
@@ -650,7 +658,7 @@ async def test_an_agent_taken_off_the_canvas_answers_nothing_and_keeps_its_histo
         "turn_outcome",
     ]
     assert (
-        await harness.service.get_turn(access=access(), turn_id=turn.id)
+        await harness.service.get_turn(access=harness.editor, turn_id=turn.id)
     ).status is (AgentTurnStatus.COMPLETED)
     # A fresh question has nobody to ask, and says who is missing.
     with pytest.raises(NotFoundError, match="Agent"):
@@ -685,7 +693,13 @@ async def test_sending_and_cancelling_need_start_run_and_reading_needs_view_proj
     model = ScriptedModel(chunks=["An answer."])
     harness = TurnHarness(model, interval=FAST)
     conversation_id = (await harness.thread()).id
-    viewer = access(role=WorkspaceRole.VIEWER)
+    viewer = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.VIEWER
+        ),
+    )
 
     with pytest.raises(CapabilityDeniedError) as denied_send:
         await harness.service.send(
@@ -731,17 +745,24 @@ async def test_an_empty_message_is_refused_before_anything_is_written() -> None:
 async def test_a_receipt_is_not_readable_across_workspaces_and_a_wrong_id_is_named() -> (
     None
 ):
+    foreign_owner = WorkspaceAccess(
+        actor=ActorContext(user_id=AUTHOR),
+        workspace_id=OTHER_WORKSPACE,
+        membership=WorkspaceMembership(
+            workspace_id=OTHER_WORKSPACE, user_id=AUTHOR, role=WorkspaceRole.OWNER
+        ),
+    )
     harness = TurnHarness(ScriptedModel(chunks=["An answer."]), interval=FAST)
     turn = await harness.send()
     await harness.settle()
 
     with pytest.raises(NotFoundError, match="Agent turn"):
-        await harness.service.get_turn(access=other_workspace_access(), turn_id=turn.id)
+        await harness.service.get_turn(access=foreign_owner, turn_id=turn.id)
     with pytest.raises(NotFoundError, match="Agent conversation"):
         await harness.send_to(UUID(int=4242), "hello")
     with pytest.raises(NotFoundError, match="Agent conversation"):
         await harness.service.list_turns(
-            access=other_workspace_access(), conversation_id=(await harness.thread()).id
+            access=foreign_owner, conversation_id=(await harness.thread()).id
         )
     # A conversation whose turns another Workspace owns is not a list to be given.
     assert harness.service.running_turn_ids == ()
@@ -839,7 +860,7 @@ async def test_a_running_turn_can_be_read_back_while_it_streams() -> None:
     await harness.publisher.wait_for_partials()
 
     snapshot = await harness.service.active_turn_snapshot(
-        access=access(), conversation_id=conversation_id
+        access=harness.editor, conversation_id=conversation_id
     )
 
     assert isinstance(snapshot, AgentTurnSnapshot)
@@ -856,7 +877,7 @@ async def test_a_running_turn_can_be_read_back_while_it_streams() -> None:
     # A finished turn has no in-flight text and answers nothing rather than answering empty.
     assert (
         await harness.service.active_turn_snapshot(
-            access=access(), conversation_id=conversation_id
+            access=harness.editor, conversation_id=conversation_id
         )
     ) is None
 
@@ -951,7 +972,7 @@ async def test_the_system_note_about_a_cut_short_reply_is_not_stored_or_republis
     await harness.send("asked")
     await first.started.wait()
     await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )
 
     harness.restart(ScriptedModel(chunks=["next"], park_after=0), interval=FAST)
@@ -968,5 +989,5 @@ async def test_the_system_note_about_a_cut_short_reply_is_not_stored_or_republis
     events = await harness.events()
     assert all(told[0] not in str(event.payload) for event in events)
     await harness.service.cancel(
-        access=access(), conversation_id=(await harness.thread()).id
+        access=harness.editor, conversation_id=(await harness.thread()).id
     )

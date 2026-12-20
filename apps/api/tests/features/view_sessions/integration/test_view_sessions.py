@@ -11,77 +11,46 @@ every read runs is already past the deadline. No test here sleeps; each waits on
 the room frame or the HTTP answer that is about to come.
 """
 
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any, cast
 from uuid import UUID
 
-import httpx2
 import pytest
-from grafy_api.shared.settings import Settings
+from grafy_client import wire
+from grafy_testkit.api.mcp import call_mcp_tool
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
-    Room,
     RoomHarness,
-    room_harness,
 )
 
-ACCEPT = "application/json, text/event-stream"
-AGENT_SCOPES = ("view_project", "view_artifacts", "edit_project", "start_run")
-READER_SCOPES = ("view_project", "view_artifacts")
+AGENT_SCOPES: tuple[wire.PersonalAccessTokenScope, ...] = (
+    "view_project",
+    "view_artifacts",
+    "edit_project",
+    "start_run",
+)
+READER_SCOPES: tuple[wire.PersonalAccessTokenScope, ...] = (
+    "view_project",
+    "view_artifacts",
+)
 
 
-@pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
-    with room_harness(tmp_path, settings, concurrency=4) as live:
-        yield live
-
-
-def _issue(harness: RoomHarness, scopes: tuple[str, ...]) -> tuple[str, UUID]:
-    response = harness.client.post(
-        f"/v1/workspaces/{harness.workspace_id}/personal-access-tokens",
-        json={
-            "label": "view-session-test",
-            "scopes": list(scopes),
-            "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-        },
-    )
-    assert response.status_code == 201, response.text
-    body = response.json()
-    return str(body["token"]), UUID(body["id"])
-
-
-def _tool(
-    harness: RoomHarness, token: str, name: str, arguments: dict[str, object]
-) -> dict[str, Any]:
-    response: httpx2.Response = harness.client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": name, "arguments": arguments},
-        },
-        headers={"Accept": ACCEPT, "Authorization": f"Bearer {token}"},
-    )
-    assert response.status_code == 200, response.text
-    return cast(dict[str, Any], response.json()["result"])
-
-
-def _ok(
-    harness: RoomHarness, token: str, name: str, arguments: dict[str, object]
+def _successful_tool_result(
+    harness: RoomHarness,
+    token: str,
+    name: str,
+    arguments: dict[str, object],
 ) -> Any:
-    result = _tool(harness, token, name, arguments)
+    result = call_mcp_tool(harness.api, token, name, arguments)
     assert not result.get("isError"), result
     structured = cast(dict[str, Any], result["structuredContent"])
     return structured.get("result", structured)
 
 
-def _save_view(harness: RoomHarness, token: str) -> str:
+def _saved_view_id(harness: RoomHarness, token: str) -> str:
     """A saved view on the room Graph: a flow pane and a live-tool pane on a node."""
     project_id = str(harness.project_id)
-    saved = _ok(
+    saved = _successful_tool_result(
         harness,
         token,
         "save_view",
@@ -105,98 +74,103 @@ def _sessions_path(harness: RoomHarness) -> str:
     return harness.path(f"/projects/{harness.project_id}/view-sessions")
 
 
-def _session_path(harness: RoomHarness, session_id: str) -> str:
+def _session_path(harness: RoomHarness, session_id: str | UUID) -> str:
     return f"{_sessions_path(harness)}/{session_id}"
-
-
-def _open(harness: RoomHarness, token: str, view_id: str) -> dict[str, Any]:
-    response = harness.client.post(
-        _sessions_path(harness),
-        headers=harness.bearer(token),
-        json={"graph_id": FLOW_GRAPH_ID, "view_id": view_id, "active_pane_id": "p"},
-    )
-    assert response.status_code == 201, response.text
-    return cast(dict[str, Any], response.json())
-
-
-def _get(harness: RoomHarness, session_id: str, token: str | None = None) -> Any:
-    headers = harness.bearer(token) if token is not None else {}
-    return harness.client.get(_session_path(harness, session_id), headers=headers)
-
-
-def _patch(
-    harness: RoomHarness, session_id: str, token: str, body: dict[str, Any]
-) -> Any:
-    return harness.client.patch(
-        _session_path(harness, session_id),
-        headers=harness.bearer(token),
-        json=body,
-    )
-
-
-def _delete(harness: RoomHarness, session_id: str, token: str) -> Any:
-    return harness.client.delete(
-        _session_path(harness, session_id), headers=harness.bearer(token)
-    )
-
-
-def _leave_of(room: Room, participant_id: str) -> dict[str, Any]:
-    """Wait for this participant's ``presence.leave``; other leaves are not it."""
-    while room.until("presence.leave")["project_room_session_id"] != participant_id:
-        pass
-    return {"type": "presence.leave", "project_room_session_id": participant_id}
 
 
 # --- isolation and authority ---------------------------------------------------
 
 
 def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    agent, _ = _issue(harness, AGENT_SCOPES)
-    reader, _ = _issue(harness, READER_SCOPES)
-    view_id = _save_view(harness, agent)
+    api = project_room.api
+    agent_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(AGENT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert agent_response.status_code == 201, agent_response.text
+    agent = agent_response.data.token
+    reader_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(READER_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert reader_response.status_code == 201, reader_response.text
+    reader = reader_response.data.token
+    view_id = _saved_view_id(project_room, agent)
 
-    first = _open(harness, agent, view_id)
-    second = _open(harness, agent, view_id)
-    assert first["session_id"] != second["session_id"]
-    assert first["revision"] == 1 and first["view_id"] == view_id
+    request = wire.ViewSessionCreateRequest(
+        graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+    )
+    headers = project_room.bearer(agent)
+
+    created = api.view_sessions.open_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        headers=headers,
+        body=request,
+    )
+    reopened = api.view_sessions.open_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        headers=headers,
+        body=request,
+    )
+
+    assert created.status_code == 201
+    assert reopened.status_code == 201
+    first, second = created.data, reopened.data
+    assert first.session_id != second.session_id
+    assert first.revision == 1 and first.view_id == view_id
 
     # Another token with full read access sees nothing of the session.
     for response in (
-        _get(harness, first["session_id"], reader),
-        _patch(
-            harness,
-            first["session_id"],
-            reader,
-            {"expected_revision": 1, "panes": []},
+        api.raw.get(
+            _session_path(project_room, first.session_id),
+            headers=project_room.bearer(reader),
         ),
-        _delete(harness, first["session_id"], reader),
+        api.raw.patch(
+            _session_path(project_room, first.session_id),
+            headers=project_room.bearer(reader),
+            json={"expected_revision": 1, "panes": []},
+        ),
+        api.raw.delete(
+            _session_path(project_room, first.session_id),
+            headers=project_room.bearer(reader),
+        ),
     ):
         assert response.status_code == 404, response.text
 
     # A browser session of the same owner may follow (GET) but never manage.
-    followed = _get(harness, first["session_id"])
+    followed = api.view_sessions.get_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=first.session_id,
+    )
     assert followed.status_code == 200, followed.text
-    assert followed.json()["session_id"] == first["session_id"]
-    assert (
-        harness.client.post(
-            _sessions_path(harness),
-            json={"graph_id": FLOW_GRAPH_ID, "view_id": view_id},
-        ).status_code
-        == 403
+    assert followed.data.session_id == first.session_id
+
+    browser_open = api.raw.post(
+        _sessions_path(project_room),
+        json={"graph_id": FLOW_GRAPH_ID, "view_id": view_id},
     )
-    assert (
-        harness.client.patch(
-            _session_path(harness, first["session_id"]),
-            json={"expected_revision": 1, "panes": []},
-        ).status_code
-        == 403
+    browser_patch = api.raw.patch(
+        _session_path(project_room, first.session_id),
+        json={"expected_revision": 1, "panes": []},
     )
-    assert (
-        harness.client.delete(_session_path(harness, first["session_id"])).status_code
-        == 403
-    )
+    browser_close = api.raw.delete(_session_path(project_room, first.session_id))
+
+    assert browser_open.status_code == 403
+    assert browser_patch.status_code == 403
+    assert browser_close.status_code == 403
 
     # The two sessions of one token share nothing.
     selection = {
@@ -205,25 +179,55 @@ def test_sessions_are_isolated_and_only_the_owner_token_may_manage_one(
             {"pane_id": "p", "selection": {"items": [{"kind": "row", "index": 0}]}}
         ],
     }
-    patched = _patch(harness, first["session_id"], agent, selection)
+    patched = api.view_sessions.update_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=first.session_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionPatchRequest.model_validate(selection),
+    )
     assert patched.status_code == 200, patched.text
-    assert patched.json()["revision"] == 2
-    untouched = _get(harness, second["session_id"], agent)
+    assert patched.data.revision == 2
+    untouched = api.view_sessions.get_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=second.session_id,
+        headers=project_room.bearer(agent),
+    )
     assert untouched.status_code == 200
-    assert untouched.json()["revision"] == 1
-    assert all(pane["selection"] is None for pane in untouched.json()["panes"])
+    assert untouched.data.revision == 1
+    assert all(pane.selection is None for pane in untouched.data.panes)
 
 
 # --- optimistic concurrency and stale candidates -------------------------------
 
 
 def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    agent, _ = _issue(harness, AGENT_SCOPES)
-    view_id = _save_view(harness, agent)
-    opened = _open(harness, agent, view_id)
-    session_id = opened["session_id"]
+    api = project_room.api
+    agent_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(AGENT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert agent_response.status_code == 201, agent_response.text
+    agent = agent_response.data.token
+    view_id = _saved_view_id(project_room, agent)
+    opened_response = project_room.api.view_sessions.open_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionCreateRequest(
+            graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+        ),
+    )
+    assert opened_response.status_code == 201, opened_response.text
+    opened = opened_response.data
+    session_id = opened.session_id
 
     candidates = {
         "expected_revision": 1,
@@ -239,75 +243,130 @@ def test_a_stale_revision_is_a_409_and_a_selection_change_clears_candidates(
             }
         ],
     }
-    stored = _patch(harness, session_id, agent, candidates)
+    stored = api.view_sessions.update_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=session_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionPatchRequest.model_validate(candidates),
+    )
     assert stored.status_code == 200, stored.text
-    assert stored.json()["revision"] == 2
-    tool_pane = next(p for p in stored.json()["panes"] if p["pane_id"] == "tool")
-    assert tool_pane["candidates"]["rows"][0]["label"] == "Kraków"
-    assert tool_pane["candidates"]["revision"] == 2
+    assert stored.data.revision == 2
+    tool_pane = next(p for p in stored.data.panes if p.pane_id == "tool")
+    tool_candidates = tool_pane.candidates
+    if tool_candidates is None:
+        raise AssertionError("The live-tool pane has no candidates")
+    assert tool_candidates.rows[0].label == "Kraków"
+    assert tool_candidates.revision == 2
 
     # The same revision again is a conflict on the route.
-    stale = _patch(harness, session_id, agent, candidates)
+    stale = api.raw.patch(
+        _session_path(project_room, session_id),
+        headers=project_room.bearer(agent),
+        json=candidates,
+    )
     assert stale.status_code == 409, stale.text
 
     # Moving the selection clears the prior candidates, so nothing stale lingers.
-    moved = _patch(
-        harness,
-        session_id,
-        agent,
-        {
-            "expected_revision": 2,
-            "panes": [
-                {"pane_id": "p", "selection": {"items": [{"kind": "row", "index": 3}]}}
-            ],
-        },
+    moved = api.view_sessions.update_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=session_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionPatchRequest.model_validate(
+            {
+                "expected_revision": 2,
+                "panes": [
+                    {
+                        "pane_id": "p",
+                        "selection": {"items": [{"kind": "row", "index": 3}]},
+                    }
+                ],
+            }
+        ),
     )
     assert moved.status_code == 200, moved.text
-    assert moved.json()["revision"] == 3
-    panes = {p["pane_id"]: p for p in moved.json()["panes"]}
-    assert panes["p"]["selection"]["items"][0]["index"] == 3
-    assert panes["tool"]["candidates"] is None
+    assert moved.data.revision == 3
+    panes = {p.pane_id: p for p in moved.data.panes}
+    selection = panes["p"].selection
+    if selection is None:
+        raise AssertionError("The moved pane has no selection")
+    assert selection.items[0].index == 3
+    assert panes["tool"].candidates is None
 
     # The same for a filter change: new candidates, then a filter clears them.
-    restocked = _patch(
-        harness, session_id, agent, candidates | {"expected_revision": 3}
+    restocked = api.view_sessions.update_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=session_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionPatchRequest.model_validate(
+            candidates | {"expected_revision": 3}
+        ),
     )
     assert restocked.status_code == 200, restocked.text
-    assert restocked.json()["revision"] == 4
-    filtered = _patch(
-        harness,
-        session_id,
-        agent,
-        {
-            "expected_revision": 4,
-            "panes": [
-                {
-                    "pane_id": "p",
-                    "filters": [{"column": "label", "op": "contains", "value": "Krak"}],
-                }
-            ],
-        },
+    assert restocked.data.revision == 4
+    filtered = api.view_sessions.update_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=session_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionPatchRequest.model_validate(
+            {
+                "expected_revision": 4,
+                "panes": [
+                    {
+                        "pane_id": "p",
+                        "filters": [
+                            {"column": "label", "op": "contains", "value": "Krak"}
+                        ],
+                    }
+                ],
+            }
+        ),
     )
     assert filtered.status_code == 200, filtered.text
-    panes = {p["pane_id"]: p for p in filtered.json()["panes"]}
-    assert panes["p"]["filters"] == [
+    panes = {p.pane_id: p for p in filtered.data.panes}
+    pane_payload = next(
+        pane for pane in filtered.response.json()["panes"] if pane["pane_id"] == "p"
+    )
+    assert pane_payload["filters"] == [
         {"column": "label", "op": "contains", "value": "Krak"}
     ]
-    assert panes["tool"]["candidates"] is None
+    assert panes["tool"].candidates is None
 
 
 # --- close, revocation and expiry at the room -----------------------------------
 
 
 def test_close_emits_presence_leave_and_subsequent_reads_are_404(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    agent, _ = _issue(harness, AGENT_SCOPES)
-    view_id = _save_view(harness, agent)
-    with harness.open_room(harness.project_id) as room:
+    api = project_room.api
+    agent_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(AGENT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert agent_response.status_code == 201, agent_response.text
+    agent = agent_response.data.token
+    view_id = _saved_view_id(project_room, agent)
+    with project_room.open_room(project_room.project_id) as room:
         _ = room.expect("room.ready")
-        opened = _open(harness, agent, view_id)
-        session_id = str(opened["session_id"])
+        opened_response = project_room.api.view_sessions.open_view_session(
+            workspace_id=project_room.workspace_id,
+            project_id=project_room.project_id,
+            headers=project_room.bearer(agent),
+            body=wire.ViewSessionCreateRequest(
+                graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+            ),
+        )
+        assert opened_response.status_code == 201, opened_response.text
+        opened = opened_response.data
+        session_id = str(opened.session_id)
 
         join = room.until("presence.join")["participant"]
         assert join["source"] == "agent"
@@ -321,69 +380,149 @@ def test_close_emits_presence_leave_and_subsequent_reads_are_404(
             "pane_id": "p",
         }
 
-        assert _get(harness, session_id, agent).status_code == 200
-        assert _delete(harness, session_id, agent).status_code == 204
-        assert _leave_of(room, session_id) is not None
+        active = api.view_sessions.get_view_session(
+            workspace_id=project_room.workspace_id,
+            project_id=project_room.project_id,
+            session_id=session_id,
+            headers=project_room.bearer(agent),
+        )
+        closed = api.view_sessions.close_view_session(
+            workspace_id=project_room.workspace_id,
+            project_id=project_room.project_id,
+            session_id=session_id,
+            headers=project_room.bearer(agent),
+        )
+        departure = room.until("presence.leave")
 
-        assert _get(harness, session_id, agent).status_code == 404
-        assert _get(harness, session_id).status_code == 404
+        assert active.status_code == 200
+        assert closed.status_code == 204
+        assert departure["project_room_session_id"] == session_id
+
+        owner_read = api.raw.get(
+            _session_path(project_room, session_id), headers=project_room.bearer(agent)
+        )
+        browser_read = api.raw.get(_session_path(project_room, session_id))
+
+        assert owner_read.status_code == 404
+        assert browser_read.status_code == 404
 
 
 def test_revoking_the_pat_drops_the_session_and_announces_the_leave(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    agent, token_id = _issue(harness, AGENT_SCOPES)
-    view_id = _save_view(harness, agent)
-    with harness.open_room(harness.project_id) as room:
+    api = project_room.api
+    issued_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(AGENT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert issued_response.status_code == 201, issued_response.text
+    issued = issued_response.data
+    agent = issued.token
+    view_id = _saved_view_id(project_room, agent)
+    with project_room.open_room(project_room.project_id) as room:
         _ = room.expect("room.ready")
-        opened = _open(harness, agent, view_id)
-        session_id = str(opened["session_id"])
+        opened_response = project_room.api.view_sessions.open_view_session(
+            workspace_id=project_room.workspace_id,
+            project_id=project_room.project_id,
+            headers=project_room.bearer(agent),
+            body=wire.ViewSessionCreateRequest(
+                graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+            ),
+        )
+        assert opened_response.status_code == 201, opened_response.text
+        opened = opened_response.data
+        session_id = str(opened.session_id)
         _ = room.until("presence.join")
         _ = room.until("presence.update")
 
-        revoked = harness.client.delete(
-            f"/v1/workspaces/{harness.workspace_id}/personal-access-tokens/{token_id}"
+        revoked = api.workspaces.revoke_personal_access_token(
+            workspace_id=project_room.workspace_id, token_id=issued.id
         )
         assert revoked.status_code == 204, revoked.text
 
         # The room is told at once, and every later read misses — even a browser's.
-        assert _leave_of(room, session_id) is not None
-        assert _get(harness, session_id).status_code == 404
-        assert _get(harness, session_id, agent).status_code == 401
+        departure = room.until("presence.leave")
+        browser_read = api.raw.get(_session_path(project_room, session_id))
+        owner_read = api.raw.get(
+            _session_path(project_room, session_id), headers=project_room.bearer(agent)
+        )
+
+        assert departure["project_room_session_id"] == session_id
+        assert browser_read.status_code == 404
+        assert owner_read.status_code == 401
 
 
 def test_an_expired_session_is_dropped_on_the_next_read(
-    harness: RoomHarness, monkeypatch: pytest.MonkeyPatch
+    project_room: RoomHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A zero TTL makes the deadline the moment of the open, so the sweep every
     # read runs is already past it: no timer wait, no sleep.
+    api = project_room.api
     monkeypatch.setattr("grafy_api.realtime.pat_presence.SESSION_TTL_SECONDS", 0.0)
-    agent, _ = _issue(harness, AGENT_SCOPES)
-    view_id = _save_view(harness, agent)
-    with harness.open_room(harness.project_id) as room:
+    agent_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(AGENT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert agent_response.status_code == 201, agent_response.text
+    agent = agent_response.data.token
+    view_id = _saved_view_id(project_room, agent)
+    with project_room.open_room(project_room.project_id) as room:
         _ = room.expect("room.ready")
-        opened = _open(harness, agent, view_id)
-        session_id = str(opened["session_id"])
+        opened_response = project_room.api.view_sessions.open_view_session(
+            workspace_id=project_room.workspace_id,
+            project_id=project_room.project_id,
+            headers=project_room.bearer(agent),
+            body=wire.ViewSessionCreateRequest(
+                graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+            ),
+        )
+        assert opened_response.status_code == 201, opened_response.text
+        opened = opened_response.data
+        session_id = str(opened.session_id)
         _ = room.until("presence.join")
         _ = room.until("presence.update")
 
         # The read itself sweeps: the session is gone and the room was told.
-        assert _get(harness, session_id).status_code == 404
-        assert _get(harness, session_id, agent).status_code == 404
-        assert _leave_of(room, session_id) is not None
+        browser_read = api.raw.get(_session_path(project_room, session_id))
+        owner_read = api.raw.get(
+            _session_path(project_room, session_id), headers=project_room.bearer(agent)
+        )
+        departure = room.until("presence.leave")
+
+        assert browser_read.status_code == 404
+        assert owner_read.status_code == 404
+        assert departure["project_room_session_id"] == session_id
 
 
 # --- the saved View changing under an active session -----------------------------
 
 
 def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    agent, _ = _issue(harness, AGENT_SCOPES)
-    project_id = str(harness.project_id)
-    view_id = _save_view(harness, agent)
-    version = _ok(
-        harness,
+    api = project_room.api
+    agent_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="view-session-test",
+            scopes=list(AGENT_SCOPES),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert agent_response.status_code == 201, agent_response.text
+    agent = agent_response.data.token
+    project_id = str(project_room.project_id)
+    view_id = _saved_view_id(project_room, agent)
+    version = _successful_tool_result(
+        project_room,
         agent,
         "describe_view",
         {
@@ -393,13 +532,29 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
         },
     )["version"]
 
-    edited = _open(harness, agent, view_id)
-    session_id = str(edited["session_id"])
-    assert _get(harness, session_id).status_code == 200
+    edited_response = project_room.api.view_sessions.open_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionCreateRequest(
+            graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+        ),
+    )
+    assert edited_response.status_code == 201, edited_response.text
+    edited = edited_response.data
+    session_id = str(edited.session_id)
+
+    followed = api.view_sessions.get_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=session_id,
+    )
+
+    assert followed.status_code == 200
 
     # Someone revises the saved layout under the active session.
-    _ = _ok(
-        harness,
+    _ = _successful_tool_result(
+        project_room,
         agent,
         "revise_view",
         {
@@ -410,44 +565,69 @@ def test_a_view_edit_or_delete_invalidates_the_session_but_close_still_works(
             "operations": [{"op": "set_title", "title": "Renamed"}],
         },
     )
-    assert _get(harness, session_id, agent).status_code == 409
-    assert _get(harness, session_id).status_code == 409
-    assert (
-        _patch(
-            harness,
-            session_id,
-            agent,
-            {"expected_revision": edited["revision"], "panes": []},
-        ).status_code
-        == 409
+
+    stale_owner = api.raw.get(
+        _session_path(project_room, session_id), headers=project_room.bearer(agent)
     )
+    stale_browser = api.raw.get(_session_path(project_room, session_id))
+    stale_edit = api.raw.patch(
+        _session_path(project_room, session_id),
+        headers=project_room.bearer(agent),
+        json={"expected_revision": edited.revision, "panes": []},
+    )
+
+    assert stale_owner.status_code == 409
+    assert stale_browser.status_code == 409
+    assert stale_edit.status_code == 409
     # Closing is still possible after the View changed.
-    assert _delete(harness, session_id, agent).status_code == 204
-    assert _get(harness, session_id).status_code == 404
+    closed = api.view_sessions.close_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=session_id,
+        headers=project_room.bearer(agent),
+    )
+    after_close = api.raw.get(_session_path(project_room, session_id))
+
+    assert closed.status_code == 204
+    assert after_close.status_code == 404
 
     # The same when the View is deleted outright.
-    removed = _open(harness, agent, view_id)
-    removed_id = str(removed["session_id"])
-    _ = _ok(
-        harness,
+    removed_response = project_room.api.view_sessions.open_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        headers=project_room.bearer(agent),
+        body=wire.ViewSessionCreateRequest(
+            graph_id=FLOW_GRAPH_ID, view_id=view_id, active_pane_id="p"
+        ),
+    )
+    assert removed_response.status_code == 201, removed_response.text
+    removed = removed_response.data
+    removed_id = str(removed.session_id)
+    target: dict[str, object] = {
+        "project_id": project_id,
+        "graph_id": FLOW_GRAPH_ID,
+        "view_id": view_id,
+    }
+    current = _successful_tool_result(project_room, agent, "describe_view", target)
+
+    _successful_tool_result(
+        project_room,
         agent,
         "delete_view",
-        {
-            "project_id": project_id,
-            "graph_id": FLOW_GRAPH_ID,
-            "view_id": view_id,
-            "expected_version": _ok(
-                harness,
-                agent,
-                "describe_view",
-                {
-                    "project_id": project_id,
-                    "graph_id": FLOW_GRAPH_ID,
-                    "view_id": view_id,
-                },
-            )["version"],
-        },
+        {**target, "expected_version": current["version"]},
     )
-    assert _get(harness, removed_id).status_code == 409
-    assert _get(harness, removed_id, agent).status_code == 409
-    assert _delete(harness, removed_id, agent).status_code == 204
+
+    removed_browser = api.raw.get(_session_path(project_room, removed_id))
+    removed_owner = api.raw.get(
+        _session_path(project_room, removed_id), headers=project_room.bearer(agent)
+    )
+    removed_close = api.view_sessions.close_view_session(
+        workspace_id=project_room.workspace_id,
+        project_id=project_room.project_id,
+        session_id=removed_id,
+        headers=project_room.bearer(agent),
+    )
+
+    assert removed_browser.status_code == 409
+    assert removed_owner.status_code == 409
+    assert removed_close.status_code == 204

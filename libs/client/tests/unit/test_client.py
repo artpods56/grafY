@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from grafy_client import (
 )
 from grafy_core.domain.collaboration import RenameProjectCommand
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_testkit.http.transport import FakeTransport
 from pydantic import SecretStr
 
 WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -228,31 +230,29 @@ def test_client_rejects_unsafe_base_urls(base_url: str, message: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_client_allows_plain_http_only_for_loopback_development() -> None:
+async def test_client_allows_plain_http_only_for_loopback_development(
+    transport: FakeTransport,
+) -> None:
     async with GrafyClient(
         base_url="http://127.0.0.1:8000",
         token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json={})),
+        transport=transport,
     ) as client:
         assert "http://127.0.0.1:8000" in repr(client)
 
 
 @pytest.mark.asyncio
-async def test_catalog_uses_bearer_pat_and_returns_typed_snapshot() -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.method == "GET"
-        assert request.url.path == f"/v1/workspaces/{WORKSPACE_ID}/nodes"
-        assert request.headers["Authorization"] == "Bearer nrt_live_secret"
-        return httpx.Response(200, json=_catalog_payload())
+async def test_catalog_uses_bearer_pat_and_returns_typed_snapshot(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    transport.replies.append(httpx.Response(200, json=_catalog_payload()))
 
-    client = GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=httpx.MockTransport(respond),
-    )
+    catalog = await client.catalog.get(WORKSPACE_ID)
 
-    async with client:
-        catalog = await client.catalog.get(WORKSPACE_ID)
+    (request,) = transport.calls
+    assert request.method == "GET"
+    assert request.url.path == f"/v1/workspaces/{WORKSPACE_ID}/nodes"
+    assert request.headers["Authorization"] == "Bearer nrt_live_secret"
 
     assert [(pack.slug, pack.always_on, pack.subscribed) for pack in catalog.packs] == [
         ("essentials", True, True),
@@ -326,30 +326,15 @@ def _run_payload(status: str) -> dict[str, object]:
     }
 
 
-def _client(handler: httpx.MockTransport) -> GrafyClient:
-    return GrafyClient(
-        base_url="https://grafy.test",
-        token=SecretStr("nrt_live_secret"),
-        transport=handler,
-    )
-
-
-async def test_create_artifact_returns_an_exact_typed_reference() -> None:
+async def test_create_artifact_returns_an_exact_typed_reference(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     prior = UUID(int=10)
     artifact_id = UUID(int=11)
     digest = "f" * 64
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.method == "POST"
-        assert request.url.path == f"/v1/workspaces/{WORKSPACE_ID}/artifacts"
-        assert json.loads(request.content) == {
-            "artifact_type": "scalar.text",
-            "schema_version": 1,
-            "payload": {"value": "Revised"},
-            "derived_from_artifact_id": str(prior),
-            "title": "Second draft",
-        }
-        return httpx.Response(
+    transport.replies.append(
+        httpx.Response(
             201,
             json={
                 "artifact_id": str(artifact_id),
@@ -360,15 +345,26 @@ async def test_create_artifact_returns_an_exact_typed_reference() -> None:
                 "created_at": "2026-09-01T10:00:00Z",
             },
         )
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        created = await client.artifacts.create_artifact(
-            WORKSPACE_ID,
-            artifact_type="scalar.text",
-            payload={"value": "Revised"},
-            derived_from_artifact_id=prior,
-            title="Second draft",
-        )
+    created = await client.artifacts.create_artifact(
+        WORKSPACE_ID,
+        artifact_type="scalar.text",
+        payload={"value": "Revised"},
+        derived_from_artifact_id=prior,
+        title="Second draft",
+    )
+
+    (request,) = transport.calls
+    assert request.method == "POST"
+    assert request.url.path == f"/v1/workspaces/{WORKSPACE_ID}/artifacts"
+    assert json.loads(request.content) == {
+        "artifact_type": "scalar.text",
+        "schema_version": 1,
+        "payload": {"value": "Revised"},
+        "derived_from_artifact_id": str(prior),
+        "title": "Second draft",
+    }
 
     assert created.artifact_id == artifact_id
     assert created.content_hash == digest
@@ -377,37 +373,13 @@ async def test_create_artifact_returns_an_exact_typed_reference() -> None:
 
 
 @pytest.mark.asyncio
-async def test_project_create_and_commands_use_the_project_contract() -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        base = f"/v1/workspaces/{WORKSPACE_ID}/projects"
-        if request.method == "POST" and request.url.path == base:
-            assert json.loads(request.content) == {
-                "name": "Vision E2E",
-                "graph_id": "main",
-                "graph_name": "Main",
-            }
-            return httpx.Response(
-                201,
-                json={
-                    "id": str(PROJECT_ID),
-                    "name": "Vision E2E",
-                    "created_at": "2026-09-01T10:00:00Z",
-                    "updated_at": "2026-09-01T10:00:00Z",
-                },
-            )
-        if request.url.path == f"{base}/{PROJECT_ID}/head":
-            return httpx.Response(200, json=_head_payload())
-        assert request.url.path == f"{base}/{PROJECT_ID}/commands"
+async def test_project_create_and_commands_use_the_project_contract(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    base = f"/v1/workspaces/{WORKSPACE_ID}/projects"
+
+    def accept(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        assert body["room_epoch"] == str(ROOM_EPOCH)
-        assert body["observed_sequence"] == 0
-        assert body["commands"] == [
-            {
-                "kind": "rename_project",
-                "name": "Renamed",
-                "expected_name": "Vision E2E",
-            }
-        ]
         return httpx.Response(
             200,
             json={
@@ -422,15 +394,54 @@ async def test_project_create_and_commands_use_the_project_contract() -> None:
             },
         )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        project = await client.projects.create(WORKSPACE_ID, name="Vision E2E")
-        head = await client.projects.head(WORKSPACE_ID, project.id)
-        submitted = await client.projects.submit_commands(
-            WORKSPACE_ID,
-            project.id,
-            head=head,
-            commands=[RenameProjectCommand(name="Renamed", expected_name="Vision E2E")],
-        )
+    transport.replies.extend(
+        [
+            httpx.Response(
+                201,
+                json={
+                    "id": str(PROJECT_ID),
+                    "name": "Vision E2E",
+                    "created_at": "2026-09-01T10:00:00Z",
+                    "updated_at": "2026-09-01T10:00:00Z",
+                },
+            ),
+            httpx.Response(200, json=_head_payload()),
+            accept,
+        ]
+    )
+
+    project = await client.projects.create(WORKSPACE_ID, name="Vision E2E")
+    head = await client.projects.head(WORKSPACE_ID, project.id)
+    submitted = await client.projects.submit_commands(
+        WORKSPACE_ID,
+        project.id,
+        head=head,
+        commands=[RenameProjectCommand(name="Renamed", expected_name="Vision E2E")],
+    )
+
+    create, read, submit = transport.calls
+    assert create.method == "POST"
+    assert create.url.path == base
+    assert json.loads(create.content) == {
+        "name": "Vision E2E",
+        "graph_id": "main",
+        "graph_name": "Main",
+    }
+    assert read.method == "GET"
+    assert read.url.path == f"{base}/{PROJECT_ID}/head"
+    assert submit.method == "POST"
+    assert submit.url.path == f"{base}/{PROJECT_ID}/commands"
+    body = json.loads(submit.content)
+    assert body["room_epoch"] == str(ROOM_EPOCH)
+    assert body["observed_sequence"] == 0
+    assert body["commands"] == [
+        {
+            "kind": "rename_project",
+            "name": "Renamed",
+            "expected_name": "Vision E2E",
+        }
+    ]
+    assert str(submitted.receipt.command_id) == body["command_id"]
 
     assert project.id == PROJECT_ID
     assert submitted.head.collaboration_sequence == 1
@@ -438,18 +449,20 @@ async def test_project_create_and_commands_use_the_project_contract() -> None:
 
 
 @pytest.mark.asyncio
-async def test_empty_command_batch_is_refused_before_the_request() -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        raise AssertionError("no request expected")
+async def test_empty_command_batch_is_refused_before_the_request(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
+    head = ProjectHead.model_validate(_head_payload())
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        with pytest.raises(ValueError, match="must not be empty"):
-            await client.projects.submit_commands(
-                WORKSPACE_ID,
-                PROJECT_ID,
-                head=ProjectHead.model_validate(_head_payload()),
-                commands=[],
-            )
+    with pytest.raises(ValueError, match="must not be empty"):
+        await client.projects.submit_commands(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            head=head,
+            commands=[],
+        )
+
+    assert transport.calls == []
 
 
 UPLOAD_ID = "77777777-7777-4777-8777-777777777777"
@@ -468,23 +481,15 @@ def _upload_item() -> dict[str, object]:
 
 @pytest.mark.asyncio
 async def test_upload_streams_a_file_to_the_api_target_then_completes(
-    tmp_path: Path,
+    tmp_path: Path, client: GrafyClient, transport: FakeTransport
 ) -> None:
     source = tmp_path / "scan.tif"
     source.write_bytes(b"TIFFBYTES")
-    seen: list[tuple[str, str]] = []
     uploads = f"/v1/workspaces/{WORKSPACE_ID}/uploads"
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append((request.method, request.url.path))
-        assert request.headers["Authorization"] == "Bearer nrt_live_secret"
-        if request.url.path == uploads:
-            assert json.loads(request.content) == {
-                "filename": "scan.tif",
-                "byte_size": 9,
-                "content_type": "image/tiff",
-            }
-            return httpx.Response(
+    transport.replies.extend(
+        [
+            httpx.Response(
                 201,
                 json={
                     "kind": "api",
@@ -494,36 +499,41 @@ async def test_upload_streams_a_file_to_the_api_target_then_completes(
                     "expires_at": "2026-09-01T10:15:00Z",
                     "headers": {},
                 },
-            )
-        if request.method == "PUT":
-            assert request.headers["Content-Length"] == "9"
-            assert request.read() == b"TIFFBYTES"
-            return httpx.Response(204)
-        return httpx.Response(200, json=_upload_item())
+            ),
+            httpx.Response(204),
+            httpx.Response(200, json=_upload_item()),
+        ]
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        upload = await client.uploads.upload(WORKSPACE_ID, source, chunk_bytes=4)
+    upload = await client.uploads.upload(WORKSPACE_ID, source, chunk_bytes=4)
 
-    assert seen == [
+    assert [(request.method, request.url.path) for request in transport.calls] == [
         ("POST", uploads),
         ("PUT", f"{uploads}/{UPLOAD_ID}/content"),
         ("POST", f"{uploads}/{UPLOAD_ID}/complete"),
     ]
+    for request in transport.calls:
+        assert request.headers["Authorization"] == "Bearer nrt_live_secret"
+    start, content, _ = transport.calls
+    assert json.loads(start.content) == {
+        "filename": "scan.tif",
+        "byte_size": 9,
+        "content_type": "image/tiff",
+    }
+    assert content.headers["Content-Length"] == "9"
+    assert content.content == b"TIFFBYTES"
     assert upload.artifact_type == "file.tiff@1"
 
 
 @pytest.mark.asyncio
-async def test_upload_to_signed_storage_never_sends_the_bearer_token() -> None:
+async def test_upload_to_signed_storage_never_sends_the_bearer_token(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     signed = "https://storage.test/workbench-artifacts/objects/x?X-Amz-Signature=s"
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "storage.test":
-            assert "Authorization" not in request.headers
-            assert request.headers["If-None-Match"] == "*"
-            assert request.read() == b"a,b\n1,2\n"
-            return httpx.Response(200)
-        if request.url.path.endswith("/uploads"):
-            return httpx.Response(
+    transport.replies.extend(
+        [
+            httpx.Response(
                 201,
                 json={
                     "kind": "storage",
@@ -533,19 +543,32 @@ async def test_upload_to_signed_storage_never_sends_the_bearer_token() -> None:
                     "expires_at": "2026-09-01T10:15:00Z",
                     "headers": {"If-None-Match": "*"},
                 },
-            )
-        return httpx.Response(200, json={**_upload_item(), "filename": "t.csv"})
+            ),
+            httpx.Response(200),
+            httpx.Response(200, json={**_upload_item(), "filename": "t.csv"}),
+        ]
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        upload = await client.uploads.upload(
-            WORKSPACE_ID, b"a,b\n1,2\n", filename="t.csv"
-        )
+    upload = await client.uploads.upload(WORKSPACE_ID, b"a,b\n1,2\n", filename="t.csv")
 
+    start, put, complete = transport.calls
+    assert start.url.path == f"/v1/workspaces/{WORKSPACE_ID}/uploads"
+    assert put.method == "PUT"
+    assert str(put.url) == signed
+    assert "Authorization" not in put.headers
+    assert put.headers["If-None-Match"] == "*"
+    assert put.content == b"a,b\n1,2\n"
+    assert (
+        complete.url.path
+        == f"/v1/workspaces/{WORKSPACE_ID}/uploads/{UPLOAD_ID}/complete"
+    )
     assert upload.filename == "t.csv"
 
 
 @pytest.mark.asyncio
-async def test_a_token_resolves_its_one_workspace() -> None:
+async def test_a_token_resolves_its_one_workspace(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     workspace = {
         "id": str(WORKSPACE_ID),
         "slug": "lab",
@@ -555,12 +578,12 @@ async def test_a_token_resolves_its_one_workspace() -> None:
         "capabilities": ["view_project"],
     }
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v1/workspaces"
-        return httpx.Response(200, json=[workspace])
+    transport.replies.append(httpx.Response(200, json=[workspace]))
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        current = await client.workspaces.current()
+    current = await client.workspaces.current()
+
+    (request,) = transport.calls
+    assert request.url.path == "/v1/workspaces"
 
     assert current.id == WORKSPACE_ID
     assert current.capabilities == ("view_project",)
@@ -574,33 +597,35 @@ def _head_with_graph(sequence: int, document: dict[str, object]) -> dict[str, ob
 
 
 @pytest.mark.asyncio
-async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints() -> None:
+async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
-    sent: list[object] = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"{base}/head":
-            return httpx.Response(200, json=_head_with_graph(0, {}))
-        if request.url.path == f"{base}/commands":
-            body = json.loads(request.content)
-            sent.append(body["commands"])
-            return httpx.Response(
-                200,
-                json={
-                    "head": _head_with_graph(1, {"nodes": []}),
-                    "receipt": {
-                        "command_id": body["command_id"],
-                        "outcome": "accepted",
-                        "accepted_sequence": 1,
-                        "room_epoch": str(ROOM_EPOCH),
-                        "deduplicated": False,
-                    },
+    def accept(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "head": _head_with_graph(1, {"nodes": []}),
+                "receipt": {
+                    "command_id": body["command_id"],
+                    "outcome": "accepted",
+                    "accepted_sequence": 1,
+                    "room_epoch": str(ROOM_EPOCH),
+                    "deduplicated": False,
                 },
-            )
-        assert request.url.path == f"{base}/checkpoints"
-        assert json.loads(request.content)["expected_sequence"] == 1
-        checkpointed = {**_head_with_graph(1, {}), "checkpoint_sequence": 1}
-        return httpx.Response(200, json={"head": checkpointed})
+            },
+        )
+
+    checkpointed = {**_head_with_graph(1, {}), "checkpoint_sequence": 1}
+    transport.replies.extend(
+        [
+            httpx.Response(200, json=_head_with_graph(0, {})),
+            accept,
+            httpx.Response(200, json={"head": checkpointed}),
+        ]
+    )
 
     document = GraphDocument(
         nodes=(
@@ -614,16 +639,21 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints() -> None:
             ),
         )
     )
-    async with _client(httpx.MockTransport(respond)) as client:
-        head = await client.projects.upsert_graph(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            document=document,
-            name="Renamed",
-        )
 
-    commands = cast(list[dict[str, Any]], sent[0])
+    head = await client.projects.upsert_graph(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        graph_id="main",
+        document=document,
+        name="Renamed",
+    )
+
+    read, submit, checkpoint = transport.calls
+    assert read.url.path == f"{base}/head"
+    assert submit.url.path == f"{base}/commands"
+    assert checkpoint.url.path == f"{base}/checkpoints"
+    assert json.loads(checkpoint.content)["expected_sequence"] == 1
+    commands = json.loads(submit.content)["commands"]
     assert [command["kind"] for command in commands] == ["in_graph", "rename_graph"]
     assert commands[0]["command"]["kind"] == "replace_document"
     assert commands[1] == {
@@ -636,17 +666,14 @@ async def test_upsert_graph_replaces_a_changed_graph_and_checkpoints() -> None:
 
 
 @pytest.mark.asyncio
-async def test_table_query_and_geo_render_use_the_artifact_routes() -> None:
+async def test_table_query_and_geo_render_use_the_artifact_routes(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     artifact = f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}"
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"{artifact}/table/query":
-            body = json.loads(request.content)
-            assert body["filter_groups"] == [
-                {"rows": [{"values": {"column_2": "roman"}}]}
-            ]
-            assert body["highlight_groups"] == []
-            return httpx.Response(
+    transport.replies.extend(
+        [
+            httpx.Response(
                 200,
                 json={
                     "columns": [
@@ -662,59 +689,69 @@ async def test_table_query_and_geo_render_use_the_artifact_routes() -> None:
                     "column_limit": 25,
                     "total_columns": 1,
                 },
-            )
-        assert request.url.path == f"{artifact}/geo/render"
-        return httpx.Response(
-            200,
-            json={
-                "artifact_id": ARTIFACT_ID,
-                "kind": "raster_scan",
-                "basemap": "none",
-                "initial_bounds": [14.0, 49.0, 24.0, 55.0],
-                "layers": [{"id": "scan"}],
-            },
-        )
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "artifact_id": ARTIFACT_ID,
+                    "kind": "raster_scan",
+                    "basemap": "none",
+                    "initial_bounds": [14.0, 49.0, 24.0, 55.0],
+                    "layers": [{"id": "scan"}],
+                },
+            ),
+        ]
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        page = await client.artifacts.table_query(
-            WORKSPACE_ID, UUID(ARTIFACT_ID), filter_rows=[{"column_2": "roman"}]
-        )
-        render = await client.artifacts.geo_render(WORKSPACE_ID, UUID(ARTIFACT_ID))
+    page = await client.artifacts.table_query(
+        WORKSPACE_ID, UUID(ARTIFACT_ID), filter_rows=[{"column_2": "roman"}]
+    )
+    render = await client.artifacts.geo_render(WORKSPACE_ID, UUID(ARTIFACT_ID))
 
+    query, geo = transport.calls
+    assert query.url.path == f"{artifact}/table/query"
+    body = json.loads(query.content)
+    assert body["filter_groups"] == [{"rows": [{"values": {"column_2": "roman"}}]}]
+    assert body["highlight_groups"] == []
+    assert geo.url.path == f"{artifact}/geo/render"
     assert page.row_indices == (0,)
     assert page.rows[0]["column_2"].display == "roman"
     assert render.initial_bounds == (14.0, 49.0, 24.0, 55.0)
 
 
 @pytest.mark.asyncio
-async def test_secret_verification_error_keeps_context_and_redacts_secrets() -> None:
+async def test_secret_verification_error_keeps_context_and_redacts_secrets(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     request_id = "33333333-3333-4333-8333-333333333333"
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.method == "POST"
-        assert request.url.path == (
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/main/"
-            "nodes/llm/secrets/api_key/verify"
-        )
-        assert json.loads(request.content) == {
-            "value": "sk-test-sensitive",
-        }
-        return httpx.Response(
+    transport.replies.append(
+        httpx.Response(
             422,
             headers={"X-Request-ID": request_id},
             json={"detail": "Provider rejected sk-test-sensitive"},
         )
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        with pytest.raises(GrafyClientError) as caught:
-            await client.projects.verify_secret(
-                WORKSPACE_ID,
-                PROJECT_ID,
-                graph_id="main",
-                node_id="llm",
-                secret_name="api_key",
-                value=SecretStr("sk-test-sensitive"),
-            )
+    with pytest.raises(GrafyClientError) as caught:
+        await client.projects.verify_secret(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            graph_id="main",
+            node_id="llm",
+            secret_name="api_key",
+            value=SecretStr("sk-test-sensitive"),
+        )
+
+    (request,) = transport.calls
+    assert request.method == "POST"
+    assert request.url.path == (
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/main/"
+        "nodes/llm/secrets/api_key/verify"
+    )
+    assert json.loads(request.content) == {
+        "value": "sk-test-sensitive",
+    }
 
     error = caught.value
     assert error.operation == "verify node secret"
@@ -727,45 +764,57 @@ async def test_secret_verification_error_keeps_context_and_redacts_secrets() -> 
 
 
 @pytest.mark.asyncio
-async def test_run_start_wait_and_cancel() -> None:
-    polls = iter(["running", "succeeded"])
+async def test_run_start_wait_and_cancel(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     runs = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/runs"
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.method == "POST" and request.url.path == runs:
-            assert json.loads(request.content) == {
-                "graph_id": "main",
-                "targets": [{"node_id": "text", "call_path": []}],
-            }
-            return httpx.Response(201, json=_run_payload("running"))
-        assert request.url.path == f"{runs}/{RUN_ID}"
-        return httpx.Response(200, json=_run_payload(next(polls)))
+    transport.replies.extend(
+        [
+            httpx.Response(201, json=_run_payload("running")),
+            httpx.Response(200, json=_run_payload("running")),
+            httpx.Response(200, json=_run_payload("succeeded")),
+        ]
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        run = await client.runs.start(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            targets=[RunTarget(node_id="text")],
-        )
-        finished = await client.runs.wait(
-            WORKSPACE_ID, PROJECT_ID, run.id, timeout=5, poll_interval=0
-        )
+    run = await client.runs.start(
+        WORKSPACE_ID,
+        PROJECT_ID,
+        graph_id="main",
+        targets=[RunTarget(node_id="text")],
+    )
+    finished = await client.runs.wait(
+        WORKSPACE_ID, PROJECT_ID, run.id, timeout=5, poll_interval=0
+    )
 
+    start, first_poll, second_poll = transport.calls
+    assert start.method == "POST"
+    assert start.url.path == runs
+    assert json.loads(start.content) == {
+        "graph_id": "main",
+        "targets": [{"node_id": "text", "call_path": []}],
+    }
+    for poll in (first_poll, second_poll):
+        assert poll.method == "GET"
+        assert poll.url.path == f"{runs}/{RUN_ID}"
     assert not run.terminal
     assert finished.status == "succeeded"
     assert finished.terminal
 
 
 @pytest.mark.asyncio
-async def test_run_wait_reports_id_and_last_status_on_timeout() -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=_run_payload("running"))
+async def test_run_wait_reports_id_and_last_status_on_timeout(
+    client: GrafyClient, transport: FakeTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    transport.replies.append(httpx.Response(200, json=_run_payload("running")))
 
-    async with _client(httpx.MockTransport(respond)) as client:
+    with monkeypatch.context() as clock:
+        clock.setattr(loop, "time", lambda: start + len(transport.calls))
         with pytest.raises(ExecutionTimeoutError) as caught:
             await client.runs.wait(
-                WORKSPACE_ID, PROJECT_ID, RUN_ID, timeout=0.01, poll_interval=0
+                WORKSPACE_ID, PROJECT_ID, RUN_ID, timeout=1, poll_interval=0
             )
 
     assert str(RUN_ID) in str(caught.value)
@@ -773,54 +822,61 @@ async def test_run_wait_reports_id_and_last_status_on_timeout() -> None:
 
 
 @pytest.mark.asyncio
-async def test_run_cancel_and_instance_states() -> None:
+async def test_run_cancel_and_instance_states(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"{base}/runs/{RUN_ID}/cancel":
-            assert request.method == "POST"
-            return httpx.Response(200, json=_run_payload("cancelled"))
-        assert request.url.path == f"{base}/graphs/main/instances"
-        return httpx.Response(
-            200,
-            json={
-                "instances": [
-                    {
-                        "key": {
-                            "project_id": str(PROJECT_ID),
-                            "graph_id": "main",
-                            "call_path": [],
-                            "node_id": "text",
-                            "map_index": None,
-                        },
-                        "state": "stale",
-                        "fingerprint": "abc",
-                        "last_result_fingerprint": None,
-                        "error": None,
-                        "error_code": None,
-                        "error_detail": None,
-                    }
-                ]
-            },
-        )
+    transport.replies.extend(
+        [
+            httpx.Response(200, json=_run_payload("cancelled")),
+            httpx.Response(
+                200,
+                json={
+                    "instances": [
+                        {
+                            "key": {
+                                "project_id": str(PROJECT_ID),
+                                "graph_id": "main",
+                                "call_path": [],
+                                "node_id": "text",
+                                "map_index": None,
+                            },
+                            "state": "stale",
+                            "fingerprint": "abc",
+                            "last_result_fingerprint": None,
+                            "error": None,
+                            "error_code": None,
+                            "error_detail": None,
+                        }
+                    ]
+                },
+            ),
+        ]
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        cancelled = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
-        states = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
+    cancelled = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
+    states = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
 
+    cancel, instances = transport.calls
+    assert cancel.method == "POST"
+    assert cancel.url.path == f"{base}/runs/{RUN_ID}/cancel"
+    assert instances.url.path == f"{base}/graphs/main/instances"
     assert cancelled.status == "cancelled"
     assert [(state.key.node_id, state.state) for state in states] == [("text", "stale")]
 
 
-async def test_failed_runs_and_instances_say_why() -> None:
+async def test_failed_runs_and_instances_say_why(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     """MCP reads Runs and instances through these models: the codes must parse."""
 
     base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
     detail: dict[str, object] = {"secret_name": "api_key", "node_id": "engine"}
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.url.path == f"{base}/runs/{RUN_ID}/cancel":
-            return httpx.Response(
+    transport.replies.extend(
+        [
+            httpx.Response(
                 200,
                 json={
                     **_run_payload("failed"),
@@ -828,47 +884,52 @@ async def test_failed_runs_and_instances_say_why() -> None:
                     "error_code": "missing_key",
                     "error_detail": {**detail, "failed_steps": 1},
                 },
-            )
-        return httpx.Response(
-            200,
-            json={
-                "instances": [
-                    {
-                        "key": {
-                            "project_id": str(PROJECT_ID),
-                            "graph_id": "main",
-                            "call_path": [],
-                            "node_id": "text",
-                            "map_index": None,
-                        },
-                        "state": "failed",
-                        "fingerprint": "abc",
-                        "last_result_fingerprint": None,
-                        "error": "engine could not resolve its API key",
-                        "error_code": "missing_key",
-                        "error_detail": detail,
-                    }
-                ]
-            },
-        )
+            ),
+            httpx.Response(
+                200,
+                json={
+                    "instances": [
+                        {
+                            "key": {
+                                "project_id": str(PROJECT_ID),
+                                "graph_id": "main",
+                                "call_path": [],
+                                "node_id": "text",
+                                "map_index": None,
+                            },
+                            "state": "failed",
+                            "fingerprint": "abc",
+                            "last_result_fingerprint": None,
+                            "error": "engine could not resolve its API key",
+                            "error_code": "missing_key",
+                            "error_detail": detail,
+                        }
+                    ]
+                },
+            ),
+        ]
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        run = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
-        (state,) = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
+    run = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
+    (state,) = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
 
+    cancel, instances = transport.calls
+    assert cancel.method == "POST"
+    assert cancel.url.path == f"{base}/runs/{RUN_ID}/cancel"
+    assert instances.url.path == f"{base}/graphs/main/instances"
     assert run.error_code == "missing_key"
     assert run.error_detail == {**detail, "failed_steps": 1}
     assert state.error_code == "missing_key"
     assert state.error_detail == detail
 
 
-async def test_runs_page_back_through_one_graph_and_name_their_starter() -> None:
+async def test_runs_page_back_through_one_graph_and_name_their_starter(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     starter = UUID(int=0xA1)
-    seen: list[dict[str, str]] = []
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(dict(request.url.params))
-        return httpx.Response(
+    transport.replies.extend(
+        httpx.Response(
             200,
             json={
                 "runs": [
@@ -880,13 +941,15 @@ async def test_runs_page_back_through_one_graph_and_name_their_starter() -> None
                 ]
             },
         )
+        for _ in range(2)
+    )
 
-    async with _client(httpx.MockTransport(respond)) as client:
-        (run,) = await client.runs.list(
-            WORKSPACE_ID, PROJECT_ID, graph_id="main", before=RUN_ID
-        )
-        await client.runs.list(WORKSPACE_ID, PROJECT_ID)
+    (run,) = await client.runs.list(
+        WORKSPACE_ID, PROJECT_ID, graph_id="main", before=RUN_ID
+    )
+    await client.runs.list(WORKSPACE_ID, PROJECT_ID)
 
+    seen = [dict(request.url.params) for request in transport.calls]
     assert seen == [{"graph_id": "main", "before": str(RUN_ID)}, {}]
     assert run.started_by is not None
     assert run.started_by.id == starter
@@ -1003,17 +1066,16 @@ async def test_an_in_process_client_still_sends_bytes_to_its_own_api_route() -> 
     ]
 
 
-async def test_project_export_and_import_client_methods() -> None:
+async def test_project_export_and_import_client_methods(
+    client: GrafyClient, transport: FakeTransport
+) -> None:
     project_id = UUID("33333333-3333-4333-8333-333333333333")
     imported_id = UUID("44444444-4444-4444-8444-444444444444")
     command_id = UUID("55555555-5555-4555-8555-555555555555")
-    requests_seen: list[tuple[str, str, dict[str, object] | None]] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content) if request.content else None
-        requests_seen.append((request.method, str(request.url.raw_path, "utf-8"), body))
-        if request.method == "GET" and "/export" in request.url.path:
-            return httpx.Response(
+    transport.replies.extend(
+        [
+            httpx.Response(
                 200,
                 json={
                     "format": "grafy.project",
@@ -1042,15 +1104,13 @@ async def test_project_export_and_import_client_methods() -> None:
                         ]
                     },
                 },
-            )
-        if request.method == "POST" and request.url.path.endswith("/projects/import"):
-            assert body is not None
-            return httpx.Response(
+            ),
+            httpx.Response(
                 201,
                 json={
                     "project": {
                         "id": str(imported_id),
-                        "name": body["name"],
+                        "name": "Prod Project",
                         "created_at": "2026-11-25T10:00:00Z",
                         "updated_at": "2026-11-25T10:00:00Z",
                     },
@@ -1066,24 +1126,20 @@ async def test_project_export_and_import_client_methods() -> None:
                         }
                     ],
                 },
-            )
-        return httpx.Response(404)
+            ),
+        ]
+    )
 
-    async with GrafyClient(
-        base_url="http://127.0.0.1",
-        token=SecretStr("grafy_pat_test"),
-        transport=httpx.MockTransport(handler),
-    ) as client:
-        exported = await client.projects.export_project(
-            WORKSPACE_ID, project_id, revision=2
-        )
-        imported = await client.projects.import_project(
-            WORKSPACE_ID,
-            exported,
-            name="Prod Project",
-            project_id=imported_id,
-            command_id=command_id,
-        )
+    exported = await client.projects.export_project(
+        WORKSPACE_ID, project_id, revision=2
+    )
+    imported = await client.projects.import_project(
+        WORKSPACE_ID,
+        exported,
+        name="Prod Project",
+        project_id=imported_id,
+        command_id=command_id,
+    )
 
     assert exported.format == "grafy.project"
     assert exported.format_version == 1
@@ -1092,14 +1148,20 @@ async def test_project_export_and_import_client_methods() -> None:
     assert imported.project.name == "Prod Project"
     assert len(imported.warnings) == 1
     assert imported.warnings[0].code == "unknown_operator"
-    assert requests_seen[0][0] == "GET"
-    assert (
-        requests_seen[0][1]
-        == f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/export?revision=2"
+
+    export_request, import_request = transport.calls
+    assert export_request.method == "GET"
+    assert export_request.url.raw_path.decode() == (
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/export?revision=2"
     )
-    assert requests_seen[1][0] == "POST"
-    assert requests_seen[1][1] == f"/v1/workspaces/{WORKSPACE_ID}/projects/import"
-    assert requests_seen[1][2] is not None
-    assert requests_seen[1][2]["name"] == "Prod Project"
-    assert requests_seen[1][2]["project_id"] == str(imported_id)
-    assert requests_seen[1][2]["command_id"] == str(command_id)
+    assert import_request.method == "POST"
+    assert (
+        import_request.url.raw_path.decode()
+        == f"/v1/workspaces/{WORKSPACE_ID}/projects/import"
+    )
+    body = json.loads(import_request.content)
+    assert body is not None
+    assert body["format"] == "grafy.project"
+    assert body["name"] == "Prod Project"
+    assert body["project_id"] == str(imported_id)
+    assert body["command_id"] == str(command_id)

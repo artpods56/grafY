@@ -6,15 +6,9 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import SecretStr, TypeAdapter
-
-from grafy_api.shared.settings import Settings
 from grafy_api.shared.auth_dependencies import browser_actor, listing_principal
-from grafy_api.features.workspaces.schemas import (
-    WorkspaceMemberResponse,
-    WorkspaceResponse,
-)
+from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
     User,
@@ -26,17 +20,17 @@ from grafy_core.domain.identity import (
 from grafy_persistence.database import create_database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
+from grafy_testkit.api.app import sdk_with_overrides
+from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import (
     TEST_USER_ID,
     WORKSPACE_ID,
     ActorSwitcher,
     create_schema,
-    workspace_api_path,
 )
-from grafy_testkit.api.app import client_with_overrides
+from pydantic import SecretStr
 
 VIEWER_ID = UUID(int=2)
-MEMBER = workspace_api_path(f"members/{VIEWER_ID}")
 GRANT = {"role": "viewer", "can_submit_decisions": True}
 SUBMIT = WorkspaceCapability.SUBMIT_DECISIONS
 
@@ -60,87 +54,140 @@ async def _seed_viewer(url: str) -> None:
 
 
 @pytest.fixture
-def members(tmp_path: Path) -> Iterator[tuple[TestClient, ActorSwitcher]]:
+def members(tmp_path: Path) -> Iterator[tuple[TestSDK, ActorSwitcher]]:
     url = f"sqlite+aiosqlite:///{tmp_path / 'members.sqlite3'}"
     asyncio.run(_seed_viewer(url))
     switcher = ActorSwitcher(TEST_USER_ID)
-    with client_with_overrides(
+    with sdk_with_overrides(
         settings=Settings(
             app=AppConfig(workspace=tmp_path / "workspace", database_url=SecretStr(url))
         ),
         overrides={browser_actor: switcher.actor, listing_principal: switcher.actor},
-    ) as client:
-        yield client, switcher
+    ) as api:
+        yield api, switcher
 
 
-def _capabilities(client: TestClient) -> frozenset[WorkspaceCapability]:
-    response = client.get("/v1/workspaces")
+def _capabilities(api: TestSDK) -> frozenset[WorkspaceCapability]:
+    response = api.workspaces.list_workspaces()
     assert response.status_code == 200
-    (workspace,) = TypeAdapter(list[WorkspaceResponse]).validate_json(response.content)
+    (workspace,) = response.data
     assert workspace.id == WORKSPACE_ID
-    return frozenset(workspace.capabilities)
+    return frozenset(
+        WorkspaceCapability(capability) for capability in workspace.capabilities
+    )
 
 
 def test_owner_can_grant_and_revoke_just_decisions(
-    members: tuple[TestClient, ActorSwitcher],
+    members: tuple[TestSDK, ActorSwitcher],
 ) -> None:
-    client, switcher = members
+    api, switcher = members
     viewer_caps = capabilities_for_role(WorkspaceRole.VIEWER)
     assert SUBMIT not in viewer_caps
-    assert SUBMIT in _capabilities(client)
+
+    owner_caps = _capabilities(api)
+
+    assert SUBMIT in owner_caps
     switcher.as_user(VIEWER_ID)
-    assert _capabilities(client) == viewer_caps
-    assert client.patch(MEMBER, json=GRANT).status_code == 403
+
+    initial_caps = _capabilities(api)
+    self_grant = api.raw.patch(
+        f"/v1/workspaces/{WORKSPACE_ID}/members/{VIEWER_ID}", json=GRANT
+    )
+
+    assert initial_caps == viewer_caps
+    assert self_grant.status_code == 403
 
     switcher.as_user(TEST_USER_ID)
     for body in (GRANT, GRANT, {"role": "viewer"}):
-        response = client.patch(MEMBER, json=body)
+        response = api.workspaces.change_member_role(
+            workspace_id=WORKSPACE_ID,
+            user_id=VIEWER_ID,
+            body=wire.WorkspaceMemberRoleRequest.model_validate(body),
+        )
         assert response.status_code == 200
-        member = WorkspaceMemberResponse.model_validate_json(response.content)
-        assert member.role is WorkspaceRole.VIEWER
+        member = response.data
+        assert member.role == WorkspaceRole.VIEWER.value
         assert member.can_submit_decisions is True
         assert member.authorization_version == 2
-    listed = client.get(workspace_api_path("members"))
+    listed = api.workspaces.list_members(workspace_id=WORKSPACE_ID)
     assert listed.status_code == 200
-    rows = TypeAdapter(list[WorkspaceMemberResponse]).validate_json(listed.content)
+    rows = listed.data
     assert {row.user.id for row in rows if row.can_submit_decisions} == {
         TEST_USER_ID,
         VIEWER_ID,
     }
 
     switcher.as_user(VIEWER_ID)
-    assert _capabilities(client) == viewer_caps | {SUBMIT}
-    assert client.patch(MEMBER, json={"role": "editor"}).status_code == 403
+
+    granted_caps = _capabilities(api)
+    self_promotion = api.raw.patch(
+        f"/v1/workspaces/{WORKSPACE_ID}/members/{VIEWER_ID}",
+        json={"role": "editor"},
+    )
+
+    assert granted_caps == viewer_caps | {SUBMIT}
+    assert self_promotion.status_code == 403
     switcher.as_user(TEST_USER_ID)
-    response = client.patch(
-        MEMBER, json={"role": "viewer", "can_submit_decisions": False}
+    response = api.workspaces.change_member_role(
+        workspace_id=WORKSPACE_ID,
+        user_id=VIEWER_ID,
+        body=wire.WorkspaceMemberRoleRequest.model_validate(
+            {"role": "viewer", "can_submit_decisions": False}
+        ),
     )
     assert response.status_code == 200
-    member = WorkspaceMemberResponse.model_validate_json(response.content)
+    member = response.data
     assert member.authorization_version == 3
     assert member.can_submit_decisions is False
     switcher.as_user(VIEWER_ID)
-    assert _capabilities(client) == viewer_caps
+
+    revoked_caps = _capabilities(api)
+
+    assert revoked_caps == viewer_caps
 
 
 def test_review_access_does_not_follow_role_changes_or_removal(
-    members: tuple[TestClient, ActorSwitcher],
+    members: tuple[TestSDK, ActorSwitcher],
 ) -> None:
-    client, _ = members
-    assert client.patch(MEMBER, json=GRANT).status_code == 200
-    promoted = client.patch(MEMBER, json={"role": "editor"})
-    assert promoted.status_code == 200
-    assert promoted.json()["can_submit_decisions"] is True
-    demoted = client.patch(MEMBER, json={"role": "viewer"})
-    assert demoted.status_code == 200
-    assert demoted.json()["can_submit_decisions"] is False
-    assert demoted.json()["authorization_version"] == 4
-    assert client.patch(MEMBER, json=GRANT).status_code == 200
-    assert client.delete(MEMBER).status_code == 204
-    assert client.patch(MEMBER, json=GRANT).status_code == 404
-    rows = TypeAdapter(list[WorkspaceMemberResponse]).validate_json(
-        client.get(workspace_api_path("members")).content
+    api, _ = members
+
+    role_change = api.workspaces.change_member_role(
+        workspace_id=WORKSPACE_ID,
+        user_id=VIEWER_ID,
+        body=wire.WorkspaceMemberRoleRequest.model_validate(GRANT),
     )
+
+    assert role_change.status_code == 200
+    promoted = api.workspaces.change_member_role(
+        workspace_id=WORKSPACE_ID,
+        user_id=VIEWER_ID,
+        body=wire.WorkspaceMemberRoleRequest(role="editor"),
+    )
+    assert promoted.status_code == 200
+    assert promoted.data.can_submit_decisions is True
+    demoted = api.workspaces.change_member_role(
+        workspace_id=WORKSPACE_ID,
+        user_id=VIEWER_ID,
+        body=wire.WorkspaceMemberRoleRequest(role="viewer"),
+    )
+    assert demoted.status_code == 200
+    assert demoted.data.can_submit_decisions is False
+    assert demoted.data.authorization_version == 4
+
+    grant = api.workspaces.change_member_role(
+        workspace_id=WORKSPACE_ID,
+        user_id=VIEWER_ID,
+        body=wire.WorkspaceMemberRoleRequest.model_validate(GRANT),
+    )
+    removal = api.workspaces.remove_member(workspace_id=WORKSPACE_ID, user_id=VIEWER_ID)
+    missing = api.raw.patch(
+        f"/v1/workspaces/{WORKSPACE_ID}/members/{VIEWER_ID}", json=GRANT
+    )
+
+    assert grant.status_code == 200
+    assert removal.status_code == 204
+    assert missing.status_code == 404
+    rows = api.workspaces.list_members(workspace_id=WORKSPACE_ID).data
     removed = next(row for row in rows if row.user.id == VIEWER_ID)
     assert removed.revoked_at is not None
     assert removed.can_submit_decisions is False
@@ -148,17 +195,24 @@ def test_review_access_does_not_follow_role_changes_or_removal(
 
 
 def test_review_grant_is_strict_and_unavailable_as_a_token_scope(
-    members: tuple[TestClient, ActorSwitcher],
+    members: tuple[TestSDK, ActorSwitcher],
 ) -> None:
-    client, _ = members
-    assert client.patch(MEMBER, json={**GRANT, "role": "editor"}).status_code == 409
-    assert (
-        client.patch(MEMBER, json={**GRANT, "can_submit_decisions": "true"}).status_code
-        == 422
+    api, _ = members
+
+    invalid_role = api.raw.patch(
+        f"/v1/workspaces/{WORKSPACE_ID}/members/{VIEWER_ID}",
+        json={**GRANT, "role": "editor"},
     )
+    invalid_flag = api.raw.patch(
+        f"/v1/workspaces/{WORKSPACE_ID}/members/{VIEWER_ID}",
+        json={**GRANT, "can_submit_decisions": "true"},
+    )
+
+    assert invalid_role.status_code == 409
+    assert invalid_flag.status_code == 422
     assert SUBMIT not in PAT_ALLOWED_CAPABILITIES
-    token = client.post(
-        workspace_api_path("personal-access-tokens"),
+    token = api.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/personal-access-tokens",
         json={
             "label": "Review",
             "scopes": [SUBMIT.value],

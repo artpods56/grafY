@@ -10,8 +10,14 @@ import httpx
 import pytest
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeSpec
 from grafy_core.artifacts.documents import TiffFile
-from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.contracts.files import BLOB_FILE, TIFF_FILE
+from grafy_core.contracts.table import (
+    TABLE_DATA,
+    Table,
+    TableColumn,
+    TableValueType,
+)
+from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import (
     NodeExecutionContext,
     Ref,
@@ -24,6 +30,7 @@ from grafy_core.plugins import (
     NodeHttpEgressInput,
     PluginRegistry,
 )
+from grafy_core.providers.egress import EgressPolicy
 from grafy_core.raster.transforms import VIRTUAL_RASTER
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -41,12 +48,6 @@ from grafy_core.spatial.contracts import (
     GeoRasterMosaicSource,
     GeoRasterStyle,
     GeoVectorStyle,
-)
-from grafy_core.contracts.table import (
-    TABLE_DATA,
-    Table,
-    TableColumn,
-    TableValueType,
 )
 from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
@@ -93,7 +94,6 @@ from grafy_plugin_gis.wfs import WFS_IMPORT_MAX_FEATURES, WfsClient, WfsImportEr
 from grafy_storage import LocalFileObjectStore
 from grafy_testkit.egress import (
     loopback_http_listener,
-    no_grants,
     resolve_loopback_host,
     trusted_loopback_network,
 )
@@ -1094,7 +1094,7 @@ async def test_wfs_import_dials_a_named_private_service_only_with_the_operator_g
         assert request.headers["host"] == f"wfs.internal:{listener.port}"
 
         with pytest.raises(WfsImportError, match="non-public address 127.0.0.1"):
-            await fetch(no_grants())
+            await fetch(EgressPolicy())
 
         assert len(listener.requests) == 1
 

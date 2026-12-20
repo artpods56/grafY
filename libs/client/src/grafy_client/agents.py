@@ -1,4 +1,3 @@
-from typing import cast
 from uuid import UUID, uuid4
 
 from grafy_client.models import (
@@ -7,20 +6,10 @@ from grafy_client.models import (
     AgentConversationEvents,
     AgentModel,
     AgentTurn,
+    array_items,
+    object_fields,
 )
 from grafy_client.transport import HttpTransport
-
-
-def _items(payload: object) -> list[object]:
-    if not isinstance(payload, list):
-        raise TypeError(f"Expected a JSON array, got {type(payload).__name__}")
-    return cast(list[object], payload)
-
-
-def _mapping(payload: object) -> dict[str, object]:
-    if not isinstance(payload, dict):
-        raise TypeError(f"Expected a JSON object, got {type(payload).__name__}")
-    return cast(dict[str, object], payload)
 
 
 class AgentClient:
@@ -78,7 +67,7 @@ class AgentClient:
         )
         return [
             AgentConversation.model_validate(item)
-            for item in _items(_mapping(payload)["conversations"])
+            for item in array_items(object_fields(payload)["conversations"])
         ]
 
     async def get_conversation(

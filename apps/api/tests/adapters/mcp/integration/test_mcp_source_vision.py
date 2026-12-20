@@ -17,8 +17,10 @@ from uuid import uuid4
 import pytest
 from grafy_api.bootstrap.resources import get_resources
 from grafy_api.features.auth.contracts import CSRF_COOKIE, SESSION_COOKIE
+from grafy_client import wire
 from grafy_testkit.api.mcp import Stage, stage_for
 from grafy_testkit.api.pixel_tiler import GEO_AFFINE, GEO_BOUNDS, GEO_CRS, PixelTiler
+from grafy_testkit.api.sdk import TestSDK
 from PIL import Image, ImageChops
 
 SOURCE_TOOLS = {"get_source_info", "view_source_image", "view_source_region"}
@@ -169,15 +171,21 @@ def test_a_region_off_the_page_or_over_budget_is_a_readable_error(
         artifact_id = upload(stage, "plate.png", encoded(gradient(300, 200), "PNG"))
         token = stage.reader_token
 
-        def region(**box: int) -> dict[str, Any]:
-            return stage.tool(
-                "view_source_region", {"artifact_id": artifact_id, **box}, token=token
-            )
+        off_page = stage.tool(
+            "view_source_region",
+            {"artifact_id": artifact_id, "x": 250, "y": 0, "width": 100, "height": 10},
+            token=token,
+        )
+        too_many_pixels = stage.tool(
+            "view_source_region",
+            {"artifact_id": artifact_id, "x": 0, "y": 0, "width": 1001, "height": 1000},
+            token=token,
+        )
 
-        off = error_text(region(x=250, y=0, width=100, height=10))
+        off = error_text(off_page)
         assert "outside the page" in off and "300 x 200" in off
-        big = error_text(region(x=0, y=0, width=1001, height=1000))
-        assert "at most 1000000 pixels" in big
+        assert "at most 1000000 pixels" in error_text(too_many_pixels)
+
         missing_page = stage.tool(
             "view_source_image", {"artifact_id": artifact_id, "page": 1}, token=token
         )
@@ -248,13 +256,14 @@ def test_a_pdf_page_overview_and_crop(tmp_path: Path) -> None:
         assert left[0] > 240 and left[2] < 15
         assert right[2] > 240 and right[0] < 15
         assert meta["source_kind"] == "pdf" and meta["scale"] == 1.0
-        assert "404" in error_text(
-            stage.tool(
-                "view_source_image",
-                {"artifact_id": artifact_id, "page": 2},
-                token=token,
-            )
+
+        unknown_page = stage.tool(
+            "view_source_image",
+            {"artifact_id": artifact_id, "page": 2},
+            token=token,
         )
+
+        assert "404" in error_text(unknown_page)
 
 
 def test_a_tiled_tiff_region_has_native_pixels_and_georeference(
@@ -331,35 +340,34 @@ def browser_upload(stage: Stage, workspace_id: str, filename: str, body: bytes) 
     stage.client.cookies.set(CSRF_COOKIE, stage.csrf_value)
     headers = {"Origin": "http://testserver", "X-CSRF-Token": stage.csrf_value}
     try:
-        reserved = stage.client.post(
-            f"/v1/workspaces/{workspace_id}/uploads",
+        api = TestSDK(stage.client)
+        reserved = api.uploads.create_upload(
+            workspace_id=workspace_id,
             headers=headers,
-            json={
-                "filename": filename,
-                "byte_size": len(body),
-                "content_type": "image/png",
-            },
+            body=wire.CreateUploadRequest(
+                filename=filename, byte_size=len(body), content_type="image/png"
+            ),
         )
         assert reserved.status_code in {200, 201}, reserved.text
-        target = reserved.json()
-        assert target["kind"] == "api", target
-        sent = stage.client.request(
-            target["method"],
-            target["url"],
+        target = reserved.data
+        assert target.kind == "api", target
+        sent = api.raw.request(
+            target.method,
+            target.url,
             headers={
                 **headers,
-                **target.get("headers", {}),
+                **target.headers,
                 "Content-Type": "image/png",
             },
             content=body,
         )
         assert sent.status_code < 300, sent.text
-        done = stage.client.post(
-            f"/v1/workspaces/{workspace_id}/uploads/{target['upload_id']}/complete",
-            headers=headers,
+        done = api.uploads.complete_upload(
+            workspace_id=workspace_id, upload_id=target.upload_id, headers=headers
         )
         assert done.status_code in {200, 201}, done.text
-        return cast(str, done.json()["artifact_id"])
+        assert done.data.artifact_id is not None
+        return str(done.data.artifact_id)
     finally:
         stage.client.cookies.clear()
 
@@ -375,8 +383,10 @@ def test_another_workspaces_image_is_invisible(tmp_path: Path) -> None:
         )
         token = stage.editor_token
         # The artifact really is there: its own Workspace renders it.
-        own = stage.client.get(
-            f"/v1/workspaces/{stage.workspace.id}/artifacts/{mine}/source/view",
+        api = TestSDK(stage.client)
+        own = api.artifacts.source_view(
+            workspace_id=stage.workspace.id,
+            artifact_id=mine,
             headers={"Authorization": f"Bearer {token}"},
         )
         assert own.status_code == 200, own.text
@@ -391,7 +401,7 @@ def test_another_workspaces_image_is_invisible(tmp_path: Path) -> None:
             assert not any(block["type"] == "image" for block in result["content"])
 
         # The route refuses a token addressed at the other Workspace outright.
-        crossing = stage.client.get(
+        crossing = api.raw.get(
             f"/v1/workspaces/{stage.other_workspace.id}/artifacts/{theirs}/source/view",
             headers={"Authorization": f"Bearer {token}"},
         )

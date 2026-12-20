@@ -13,14 +13,6 @@ from uuid import UUID
 import pytest
 from grafy_api.features.runs.errors import NodeComputationError
 from grafy_api.features.runs.node_runner import NodeComputationRunnerFactory
-from grafy_core.contracts.artifacts import (
-    BOOLEAN_VALUE,
-    INTEGER_VALUE,
-    MARKDOWN,
-    NUMBER_VALUE,
-    TEXT_VALUE,
-    MarkdownValue,
-)
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -28,6 +20,14 @@ from grafy_core.artifacts import (
     NodeConfig,
     NodeInput,
     NodeOutput,
+)
+from grafy_core.contracts.artifacts import (
+    BOOLEAN_VALUE,
+    INTEGER_VALUE,
+    MARKDOWN,
+    NUMBER_VALUE,
+    TEXT_VALUE,
+    MarkdownValue,
 )
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
@@ -321,17 +321,27 @@ def harness(tmp_path: Path) -> Harness:
     return Harness(uow=uow, values=values, store=store, runner=runner)
 
 
-def _node(
-    node_id: str, operator_id: str, config: Mapping[str, object] | None = None
-) -> GraphNode:
-    return GraphNode(
-        kind="builtin",
-        id=node_id,
-        operator_id=operator_id,
-        operator_version=1,
-        config=dict(config or {}),
-        position=GraphPoint(x=0, y=0),
-    )
+GREETING_NODE = GraphNode(
+    kind="builtin",
+    id="greet",
+    operator_id="test.greet",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
+PREFIX_PROVIDER = GraphNode(
+    kind="builtin",
+    id="engine",
+    operator_id="test.prefix_provider",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
+PREFIX_CONSUMER = GraphNode(
+    kind="builtin",
+    id="use",
+    operator_id="test.use_prefix",
+    operator_version=1,
+    position=GraphPoint(x=0, y=0),
+)
 
 
 def _conversions(*ids: str) -> tuple[GraphConversion, ...]:
@@ -397,7 +407,14 @@ async def test_library_origins_set_every_scalar_kind_of_setting(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        _node("greet", "test.greet", {"greeting": "typed", "times": 1}),
+        GraphNode(
+            kind="builtin",
+            id="greet",
+            operator_id="test.greet",
+            operator_version=1,
+            config={"greeting": "typed", "times": 1},
+            position=GraphPoint(x=0, y=0),
+        ),
         origins=(
             _origin(
                 "greet", "config.greeting", await harness.write(TEXT_VALUE.key, "hey")
@@ -420,7 +437,7 @@ async def test_library_origins_set_every_scalar_kind_of_setting(
 async def test_a_converted_origin_sets_a_text_setting(harness: Harness) -> None:
     number = await harness.write(INTEGER_VALUE.key, 42)
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(
             _origin(
                 "greet",
@@ -441,7 +458,7 @@ async def test_a_markdown_origin_sets_a_text_setting_to_its_source(
 ) -> None:
     note = await harness.write(MARKDOWN.key, MarkdownValue(markdown=" héllo \n"))
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(
             _origin(
                 "greet",
@@ -461,8 +478,15 @@ async def test_a_markdown_wire_converted_to_text_sets_a_setting(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        _node("note", "test.markdown_pin", {"markdown": " héllo \n"}),
-        _node("greet", "test.greet"),
+        GraphNode(
+            kind="builtin",
+            id="note",
+            operator_id="test.markdown_pin",
+            operator_version=1,
+            config={"markdown": " héllo \n"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GREETING_NODE,
         edges=(
             _edge(
                 "note",
@@ -484,7 +508,7 @@ async def test_an_integer_origin_widens_into_a_number_setting(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(
             _origin(
                 "greet",
@@ -502,8 +526,22 @@ async def test_an_integer_origin_widens_into_a_number_setting(
 
 async def test_an_upstream_output_sets_a_setting(harness: Harness) -> None:
     graph = _expand(
-        _node("word", "test.word", {"word": "hello"}),
-        _node("greet", "test.greet", {"greeting": "typed"}),
+        GraphNode(
+            kind="builtin",
+            id="word",
+            operator_id="test.word",
+            operator_version=1,
+            config={"word": "hello"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="greet",
+            operator_id="test.greet",
+            operator_version=1,
+            config={"greeting": "typed"},
+            position=GraphPoint(x=0, y=0),
+        ),
         edges=(_edge("word", "text", "greet", "config.greeting"),),
     )
     _ = await harness.compute_and_store(graph, "word")
@@ -517,7 +555,7 @@ async def test_a_wired_value_breaking_a_constraint_is_an_invalid_setting(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(
             _origin("greet", "config.times", await harness.write(INTEGER_VALUE.key, 9)),
         ),
@@ -536,7 +574,7 @@ async def test_a_mapped_list_into_a_setting_is_refused(harness: Harness) -> None
     second = await harness.write(TEXT_VALUE.key, "b")
     items = ArtifactRefSequence.from_key(key=TEXT_VALUE.key, item_refs=[first, second])
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(_origin("greet", "config.greeting", items, collection_mode="map"),),
     )
 
@@ -546,7 +584,7 @@ async def test_a_mapped_list_into_a_setting_is_refused(harness: Harness) -> None
 
 async def test_a_value_of_the_wrong_type_is_refused(harness: Harness) -> None:
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(
             _origin("greet", "config.times", await harness.write(TEXT_VALUE.key, "2")),
         ),
@@ -558,7 +596,7 @@ async def test_a_value_of_the_wrong_type_is_refused(harness: Harness) -> None:
 
 async def test_an_unknown_setting_is_refused(harness: Harness) -> None:
     graph = _expand(
-        _node("greet", "test.greet"),
+        GREETING_NODE,
         origins=(
             _origin(
                 "greet", "config.missing", await harness.write(TEXT_VALUE.key, "x")
@@ -575,8 +613,22 @@ async def test_an_unknown_setting_is_refused(harness: Harness) -> None:
 
 async def test_a_library_origin_sets_a_provider_setting(harness: Harness) -> None:
     graph = _expand(
-        _node("engine", "test.prefix_provider", {"label": "typed"}),
-        _node("use", "test.use_prefix", {"text": "body"}),
+        GraphNode(
+            kind="builtin",
+            id="engine",
+            operator_id="test.prefix_provider",
+            operator_version=1,
+            config={"label": "typed"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="use",
+            operator_id="test.use_prefix",
+            operator_version=1,
+            config={"text": "body"},
+            position=GraphPoint(x=0, y=0),
+        ),
         edges=(_edge("engine", "prefixer", "use", "prefixer"),),
         origins=(
             _origin(
@@ -592,8 +644,8 @@ async def test_a_library_origin_sets_a_provider_setting(harness: Harness) -> Non
 
 async def test_a_converted_origin_sets_a_provider_setting(harness: Harness) -> None:
     graph = _expand(
-        _node("engine", "test.prefix_provider"),
-        _node("use", "test.use_prefix"),
+        PREFIX_PROVIDER,
+        PREFIX_CONSUMER,
         edges=(_edge("engine", "prefixer", "use", "prefixer"),),
         origins=(
             _origin(
@@ -612,9 +664,23 @@ async def test_a_converted_origin_sets_a_provider_setting(harness: Harness) -> N
 
 async def test_an_upstream_output_sets_a_provider_setting(harness: Harness) -> None:
     graph = _expand(
-        _node("word", "test.word", {"word": "wired"}),
-        _node("engine", "test.prefix_provider", {"label": "typed"}),
-        _node("use", "test.use_prefix"),
+        GraphNode(
+            kind="builtin",
+            id="word",
+            operator_id="test.word",
+            operator_version=1,
+            config={"word": "wired"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        GraphNode(
+            kind="builtin",
+            id="engine",
+            operator_id="test.prefix_provider",
+            operator_version=1,
+            config={"label": "typed"},
+            position=GraphPoint(x=0, y=0),
+        ),
+        PREFIX_CONSUMER,
         edges=(
             _edge("word", "text", "engine", "config.label"),
             _edge("engine", "prefixer", "use", "prefixer"),
@@ -633,8 +699,8 @@ async def test_a_wired_provider_value_breaking_a_constraint_names_the_engine(
     harness: Harness,
 ) -> None:
     graph = _expand(
-        _node("engine", "test.prefix_provider"),
-        _node("use", "test.use_prefix"),
+        PREFIX_PROVIDER,
+        PREFIX_CONSUMER,
         edges=(_edge("engine", "prefixer", "use", "prefixer"),),
         origins=(
             _origin(
@@ -658,8 +724,8 @@ async def test_a_mapped_list_into_a_provider_setting_is_refused(
     first = await harness.write(TEXT_VALUE.key, "a")
     items = ArtifactRefSequence.from_key(key=TEXT_VALUE.key, item_refs=[first])
     graph = _expand(
-        _node("engine", "test.prefix_provider"),
-        _node("use", "test.use_prefix"),
+        PREFIX_PROVIDER,
+        PREFIX_CONSUMER,
         edges=(_edge("engine", "prefixer", "use", "prefixer"),),
         origins=(_origin("engine", "config.label", items, collection_mode="map"),),
     )
@@ -675,8 +741,8 @@ async def test_a_mapped_list_into_a_provider_setting_is_refused(
 
 async def test_a_provider_still_takes_no_ordinary_input(harness: Harness) -> None:
     graph = _expand(
-        _node("engine", "test.prefix_provider"),
-        _node("use", "test.use_prefix"),
+        PREFIX_PROVIDER,
+        PREFIX_CONSUMER,
         edges=(_edge("engine", "prefixer", "use", "prefixer"),),
         origins=(_origin("engine", "label", await harness.write(TEXT_VALUE.key, "x")),),
     )

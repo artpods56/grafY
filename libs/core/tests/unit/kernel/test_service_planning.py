@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 
+from grafy_core.artifacts import ArtifactRef
 from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.planning import plan_run
@@ -17,7 +18,6 @@ from grafy_testkit.kernel.builders import (
     ARTIFACT_ID_TWO,
     ExpandedGraphBuilder,
     FakeFacts,
-    make_artifact,
     make_node,
     make_origin,
 )
@@ -257,7 +257,9 @@ async def test_an_origin_on_a_provider_setting_moves_provider_and_consumer() -> 
             "label-origin",
             "provider",
             to_port="config.label",
-            value=make_artifact(artifact_id, artifact_type="scalar.text"),
+            value=ArtifactRef(
+                artifact_id=artifact_id, artifact_type="scalar.text", schema_version=1
+            ),
         )
         instances = dict(builder_graph.instances)
         instances[keys["provider"]] = replace(provider, origins=(origin,))

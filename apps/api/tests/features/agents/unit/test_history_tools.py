@@ -21,7 +21,7 @@ from grafy_core.domain.agent_conversations import (
     event_payload_from_storage,
     event_payload_to_storage,
 )
-from pydantic import JsonValue, ValidationError
+from pydantic import ValidationError
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -51,34 +51,39 @@ def events(*payloads: AgentConversationEventPayload) -> list[AgentConversationEv
     ]
 
 
-def call(
-    call_id: str, name: str = "read_text", **arguments: JsonValue
-) -> ToolCallPayload:
-    return ToolCallPayload(
-        call_id=call_id, tool_id="t1", tool_name=name, arguments=arguments
-    )
-
-
-def result(call_id: str, text: str = "hello", name: str = "read_text"):
-    return ToolResultPayload(
-        call_id=call_id,
-        tool_id="t1",
-        tool_name=name,
-        ok=True,
-        fingerprint="f" * 64,
-        model_view=text,
-    )
-
-
 def test_the_calls_of_one_response_and_their_results_are_one_message_each() -> None:
     messages = history_messages(
         events(
             UserMessagePayload(text="What do the two letters say?"),
             AssistantMessagePayload(text="Let me read them."),
-            call("a", path="one"),
-            call("b", path="two"),
-            result("a", "dear sir"),
-            result("b", "dear madam"),
+            ToolCallPayload(
+                call_id="a",
+                tool_id="t1",
+                tool_name="read_text",
+                arguments={"path": "one"},
+            ),
+            ToolCallPayload(
+                call_id="b",
+                tool_id="t1",
+                tool_name="read_text",
+                arguments={"path": "two"},
+            ),
+            ToolResultPayload(
+                call_id="a",
+                tool_id="t1",
+                tool_name="read_text",
+                ok=True,
+                fingerprint="f" * 64,
+                model_view="dear sir",
+            ),
+            ToolResultPayload(
+                call_id="b",
+                tool_id="t1",
+                tool_name="read_text",
+                ok=True,
+                fingerprint="f" * 64,
+                model_view="dear madam",
+            ),
             AssistantMessagePayload(text="They greet different people."),
             TurnOutcomePayload(outcome=AgentConversationTurnOutcome.COMPLETED),
         )
@@ -125,7 +130,13 @@ def test_a_failed_call_is_told_to_the_model_as_a_failure() -> None:
     )
 
     messages = history_messages(
-        events(UserMessagePayload(text="go"), call("a"), failed)
+        events(
+            UserMessagePayload(text="go"),
+            ToolCallPayload(
+                call_id="a", tool_id="t1", tool_name="read_text", arguments={}
+            ),
+            failed,
+        )
     )
 
     returned = messages[-1].parts[0]
@@ -138,8 +149,17 @@ def test_a_confirmation_adds_nothing_and_the_reply_follows_the_results() -> None
     messages = history_messages(
         events(
             UserMessagePayload(text="go"),
-            call("a"),
-            result("a"),
+            ToolCallPayload(
+                call_id="a", tool_id="t1", tool_name="read_text", arguments={}
+            ),
+            ToolResultPayload(
+                call_id="a",
+                tool_id="t1",
+                tool_name="read_text",
+                ok=True,
+                fingerprint="f" * 64,
+                model_view="hello",
+            ),
             ConfirmationRequestedPayload(tool_calls=10, limit=10),
             TurnOutcomePayload(outcome=AgentConversationTurnOutcome.COMPLETED),
             UserMessagePayload(text="yes, carry on"),
@@ -159,8 +179,17 @@ def test_a_turn_that_did_not_finish_is_still_labelled_after_its_tool_calls() -> 
     messages = history_messages(
         events(
             UserMessagePayload(text="go"),
-            call("a"),
-            result("a"),
+            ToolCallPayload(
+                call_id="a", tool_id="t1", tool_name="read_text", arguments={}
+            ),
+            ToolResultPayload(
+                call_id="a",
+                tool_id="t1",
+                tool_name="read_text",
+                ok=True,
+                fingerprint="f" * 64,
+                model_view="hello",
+            ),
             TurnOutcomePayload(outcome=AgentConversationTurnOutcome.CANCELLED),
         )
     )
@@ -197,7 +226,12 @@ def test_payloads_round_trip_through_storage() -> None:
         artifact_id=uuid4(), artifact_type="scalar.text", schema_version=1
     )
     payloads: list[AgentConversationEventPayload] = [
-        call("a", path="one", count=3, nested={"k": [1, 2]}),
+        ToolCallPayload(
+            call_id="a",
+            tool_id="t1",
+            tool_name="read_text",
+            arguments={"path": "one", "count": 3, "nested": {"k": [1, 2]}},
+        ),
         ToolResultPayload(
             call_id="a",
             tool_id="t1",

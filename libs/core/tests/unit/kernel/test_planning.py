@@ -14,9 +14,9 @@ from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 import pytest
-
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.graph_documents import GraphNode
 from grafy_core.kernel.fingerprints import (
     compute_fingerprints,
     map_item_base_fingerprints,
@@ -31,11 +31,11 @@ from grafy_core.kernel.scheduler import (
     Scheduler,
     build_scheduler,
 )
-from grafy_core.domain.graph_documents import GraphNode
 from grafy_testkit.kernel.builders import (
+    DEFAULT_GRAPH_ID,
+    DEFAULT_PROJECT_ID,
     ExpandedGraphBuilder,
     FakeFacts,
-    make_key,
     make_node,
 )
 
@@ -301,7 +301,12 @@ async def test_two_instances_with_one_content_and_one_upstream_share_a_computati
 async def test_a_target_that_is_not_in_the_graph_is_rejected() -> None:
     builder, _ = _chain()
     graph = builder.build()
-    outside = make_key("outside")
+    outside = InstanceKey(
+        project_id=DEFAULT_PROJECT_ID,
+        graph_id=DEFAULT_GRAPH_ID,
+        call_path=(),
+        node_id="outside",
+    )
 
     with pytest.raises(ValueError, match="outside"):
         await _plan(graph, [outside], InMemoryResultStore())

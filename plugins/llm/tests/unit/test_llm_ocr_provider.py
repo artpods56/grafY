@@ -25,6 +25,7 @@ from grafy_core.nodes import (
 from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
+from grafy_core.providers.egress import EgressPolicy
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import (
     OCR_API_KEY,
@@ -45,7 +46,6 @@ from grafy_shared.config.catalog import CatalogOverrides
 from grafy_shared.config.providers import ProviderSecretsConfig
 from grafy_testkit.egress import (
     loopback_http_listener,
-    no_grants,
     trusted_loopback_destination,
 )
 from grafy_workbench.ocr.nodes import OcrConfig, OcrInput, OcrNode
@@ -831,7 +831,7 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
         with pytest.raises(
             VisionLlmOcrProviderError, match="may not be dialed"
         ) as raised:
-            await read(no_grants())
+            await read(EgressPolicy())
         assert "127.0.0.1" in str(raised.value)
         assert API_KEY not in str(raised.value)
         assert len(listener.requests) == 1

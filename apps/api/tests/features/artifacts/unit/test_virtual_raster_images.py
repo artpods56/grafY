@@ -36,7 +36,6 @@ from grafy_api.ports.tiler import (
     WindowPlacement,
 )
 from grafy_core.artifacts import ArtifactObject, JsonObject
-from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.domain.identity import (
     ActorContext,
@@ -45,6 +44,7 @@ from grafy_core.domain.identity import (
     WorkspaceRole,
 )
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.declared_values import note_declaration
 from grafy_core.nodes.ports import Ref
 from grafy_core.ports.storage import (
     FileStoragePort,
@@ -187,16 +187,6 @@ def _grayscale() -> RasterTransformStep:
     return _step("image.grayscale", GrayscaleConfig())
 
 
-def _access() -> WorkspaceAccess:
-    return WorkspaceAccess(
-        actor=ActorContext(user_id=USER),
-        workspace_id=WS,
-        membership=WorkspaceMembership(
-            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
-        ),
-    )
-
-
 def _tiler_config() -> TilerConfig:
     return TilerConfig(
         _env_file=None,  # pyright: ignore[reportCallIssue]
@@ -248,7 +238,14 @@ class CanvasTiler:
         self.thumbnails: list[tuple[int, bytes]] = []
         self.closed = False
 
-    def _info(self) -> ImageInfoResponse:
+    def _affine(
+        self, col: int, row: int
+    ) -> tuple[float, float, float, float, float, float]:
+        a, b, c, d, e, f = self.page_affine
+        return (a, b, a * col + b * row + c, d, e, d * col + e * row + f)
+
+    async def info(self, source: TiffSource) -> ImageInfoResponse:
+        del source
         return ImageInfoResponse(
             width=self.image.width,
             height=self.image.height,
@@ -261,16 +258,6 @@ class CanvasTiler:
             georeferenced=True,
             bounds_wgs84=(10.0, 40.0, 11.0, 41.0),
         )
-
-    def _affine(
-        self, col: int, row: int
-    ) -> tuple[float, float, float, float, float, float]:
-        a, b, c, d, e, f = self.page_affine
-        return (a, b, a * col + b * row + c, d, e, d * col + e * row + f)
-
-    async def info(self, source: TiffSource) -> ImageInfoResponse:
-        del source
-        return self._info()
 
     async def tile(
         self,
@@ -873,6 +860,13 @@ async def test_thumbnail_uses_the_derived_etag() -> None:
 
 
 async def test_read_window_crops_the_padded_transform_and_shifts_the_affine() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     image = Image.new("RGB", (200, 120))
     pixels: list[tuple[int, int, int]] = [
         (40 + x, 80 + y // 2, 30) for y in range(120) for x in range(200)
@@ -881,7 +875,7 @@ async def test_read_window_crops_the_padded_transform_and_shifts_the_affine() ->
     steps = [_normalize(25)]
     harness = await _make(image, steps, max_level=0)
     window = await harness.images.read_window(
-        _access(), harness.virtual.id, col=40, row=10, width=30, height=20, page=0
+        viewer_access, harness.virtual.id, col=40, row=10, width=30, height=20, page=0
     )
     assert window.placement.col == 40
     assert window.placement.row == 10
@@ -1113,16 +1107,23 @@ async def test_thumbnail_service_routes_a_virtual_raster_to_the_image_service() 
 
 
 async def test_source_views_describe_overview_and_region() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     image = Image.new("RGB", (80, 40), (200, 20, 20))
     harness = await _make(image, [_grayscale()], max_level=0)
-    described = await harness.views.info(_access(), harness.virtual.id, page=0)
+    described = await harness.views.info(viewer_access, harness.virtual.id, page=0)
     assert described.source_kind == "tiff"
     assert described.width == 80
     assert described.height == 40
     assert described.media_type == "image/tiff"
 
     overview = await harness.views.overview(
-        _access(), harness.virtual.id, page=0, max_edge=128
+        viewer_access, harness.virtual.id, page=0, max_edge=128
     )
     assert overview.meta.source_kind == "tiff"
     assert overview.meta.source_width == 80
@@ -1130,7 +1131,7 @@ async def test_source_views_describe_overview_and_region() -> None:
     assert _rgb(picture, 1, 1)[0] == _rgb(picture, 1, 1)[1] == _rgb(picture, 1, 1)[2]
 
     region = await harness.views.region(
-        _access(),
+        viewer_access,
         harness.virtual.id,
         page=0,
         region=SourceRegionResponse(x=10, y=4, width=20, height=12),
@@ -1163,6 +1164,13 @@ async def test_large_window_splits_padded_read_and_keeps_full_halo() -> None:
     # A standard 1000x1000 detection window with halo=25 requires a 1050x1050
     # padded read (1,102,500 px > tiler's 1,000,000 px cap). The API must split
     # the padded read into <=1M sub-windows instead of dropping the halo.
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     side = 1080
     grad_x = Image.linear_gradient("L").resize((side, side), Image.Resampling.BILINEAR)
     grad_y = grad_x.transpose(Image.Transpose.ROTATE_90)
@@ -1171,7 +1179,13 @@ async def test_large_window_splits_padded_read_and_keeps_full_halo() -> None:
     harness = await _make(image, steps, max_level=2)
 
     window = await harness.images.read_window(
-        _access(), harness.virtual.id, col=40, row=40, width=1000, height=1000, page=0
+        viewer_access,
+        harness.virtual.id,
+        col=40,
+        row=40,
+        width=1000,
+        height=1000,
+        page=0,
     )
     # Two abutting strips cover 1050x1050 while each stays <= 1,000,000 pixels.
     assert len(harness.tiler.windows) >= 2
@@ -1271,12 +1285,19 @@ async def test_cross_workspace_root_tiff_returns_404() -> None:
 
 
 async def test_rotated_affine_shifts_cross_terms_accurately() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     rotated = (2.0, 0.5, 1000.0, -0.3, -2.0, 5000.0)
     image = Image.new("RGB", (160, 120), (140, 140, 140))
     harness = await _make(image, [_normalize(25)], max_level=0)
     harness.tiler.page_affine = rotated
     window = await harness.images.read_window(
-        _access(), harness.virtual.id, col=40, row=30, width=30, height=20, page=0
+        viewer_access, harness.virtual.id, col=40, row=30, width=30, height=20, page=0
     )
     a, b, c, d, e, f = rotated
     expected_affine = (a, b, a * 40 + b * 30 + c, d, e, d * 40 + e * 30 + f)
@@ -1351,6 +1372,13 @@ async def test_sub_halo_edge_tile_and_missing_neighbor_404_clamp_cleanly() -> No
 
 
 async def test_corrupt_tiler_bytes_map_to_422_not_500() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     harness = await _make(
         Image.new("RGB", (32, 32), (10, 20, 30)), [_grayscale()], max_level=0
     )
@@ -1371,7 +1399,7 @@ async def test_corrupt_tiler_bytes_map_to_422_not_500() -> None:
 
     with pytest.raises(ImageProxyError) as win_err:
         await harness.images.read_window(
-            _access(), harness.virtual.id, col=0, row=0, width=16, height=16, page=0
+            viewer_access, harness.virtual.id, col=0, row=0, width=16, height=16, page=0
         )
     assert win_err.value.status == 422
 
@@ -1514,11 +1542,18 @@ async def test_masked_thumbnail_returns_rgba_with_transparent_outside() -> None:
 
 
 async def test_disjoint_native_window_skips_reads_and_shifts_placement() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     harness = await _make_masked(
         Image.new("RGB", (512, 512), (10, 200, 30)), steps=[_grayscale()]
     )
     window = await harness.images.read_window(
-        _access(),
+        viewer_access,
         harness.virtual.id,
         col=300,
         row=300,
@@ -1552,13 +1587,20 @@ async def test_disjoint_native_window_skips_reads_and_shifts_placement() -> None
 
 
 async def test_boundary_native_window_applies_preprocess_before_mask() -> None:
+    viewer_access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
     harness = await _make_masked(
         Image.new("RGB", (512, 512), (10, 200, 30)),
         steps=[_normalize(25), _grayscale()],
         pixel_bounds=(50.0, 30.0, 100.0, 80.0),
     )
     window = await harness.images.read_window(
-        _access(),
+        viewer_access,
         harness.virtual.id,
         col=40,
         row=20,

@@ -46,7 +46,6 @@ from grafy_testkit.api.run_harness import (
     build_catalog,
     caller_graph,
     child_graph,
-    document,
     edge,
     facts_factory,
     graph,
@@ -107,7 +106,7 @@ async def test_a_boundary_node_has_an_identity_of_its_own(
         with pytest.raises(UnknownOperatorError):
             catalog.registry.node_registration(operator_id, 1)
 
-    project = document(child_graph())
+    project = ProjectDocument(graphs=(child_graph(),))
     facts = await facts_for(catalog, project)
     boundary = expanded(project, "child").instances[
         instance(expanded(project, "child"), "in")
@@ -123,8 +122,10 @@ async def test_the_two_boundaries_are_distinguished_by_operator_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    facts = await facts_for(catalog, document(child_graph()))
-    child = expanded(document(child_graph()), "child")
+    project = ProjectDocument(graphs=(child_graph(),))
+
+    facts = await facts_for(catalog, project)
+    child = expanded(project, "child")
     feed = child.instances[instance(child, "in")].node
     publish = child.instances[instance(child, "out")].node
 
@@ -139,10 +140,13 @@ async def test_a_boundary_node_keeps_its_result_through_an_explicit_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    facts = await facts_for(catalog, document(boundary_and_never()))
-    plain = expanded(document(boundary_and_never()), "child")
+    project = ProjectDocument(graphs=(boundary_and_never(),))
+
+    facts = await facts_for(catalog, project)
+    plain = expanded(project, "child")
     refreshed = expanded(
-        document(boundary_and_never(refresh={"in": 3, "keep": 3})), "child"
+        ProjectDocument(graphs=(boundary_and_never(refresh={"in": 3, "keep": 3}),)),
+        "child",
     )
 
     # ``EXACT`` means the refresh generation never enters the digest: what the
@@ -176,7 +180,7 @@ async def test_a_registered_node_answers_from_the_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    project = document(main_graph())
+    project = ProjectDocument(graphs=(main_graph(),))
     facts = await facts_for(catalog, project)
     view = expanded(project)
     reusable = view.instances[instance(view, "value")].node
@@ -194,7 +198,12 @@ async def test_two_instances_of_one_node_answer_the_same_wherever_they_sit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    project = document(caller_graph("call-a", "call-b"), child_graph())
+    project = ProjectDocument(
+        graphs=(
+            caller_graph("call-a", "call-b"),
+            child_graph(),
+        )
+    )
     facts = await facts_for(catalog, project)
     view = expanded(project, "main")
     first = view.instances[instance(view, "f", ("call-a",))].node
@@ -214,7 +223,9 @@ async def test_an_unregistered_operator_is_rejected_and_never_defaulted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    broken = document(graph("main", [value_node("v"), ghost_node("g")]))
+    broken = ProjectDocument(
+        graphs=(graph("main", [value_node("v"), ghost_node("g")]),)
+    )
 
     # The document cannot be described, so no facts can be handed out for any of
     # it: a Run that got as far as planning would be fingerprinting a guess.
@@ -229,7 +240,7 @@ async def test_an_unregistered_operator_is_rejected_at_every_question(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    facts = await facts_for(catalog, document(main_graph()))
+    facts = await facts_for(catalog, ProjectDocument(graphs=(main_graph(),)))
     ghost = ghost_node("g")
 
     for ask in (facts.implementation_digest, facts.cache_policy):
@@ -247,7 +258,7 @@ async def test_a_known_operator_at_an_unknown_version_is_unknown_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    facts = await facts_for(catalog, document(main_graph()))
+    facts = await facts_for(catalog, ProjectDocument(graphs=(main_graph(),)))
     stale = value_node("v").model_copy(update={"operator_version": 2})
 
     for ask in (facts.implementation_digest, facts.cache_policy):
@@ -265,7 +276,9 @@ async def test_a_config_the_operator_contract_refuses_is_an_invalid_document(
     )
 
     with pytest.raises(RunRejectedError) as raised:
-        await facts_for(catalog, document(graph("child", [impossible])))
+        await facts_for(
+            catalog, ProjectDocument(graphs=(graph("child", [impossible]),))
+        )
 
     assert raised.value.code == "invalid_document"
     assert raised.value.node_id == "f"
@@ -316,7 +329,7 @@ async def test_a_node_with_no_declared_secret_costs_no_reading(
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
     secrets = FakeSecretRevisionResolver()
-    project = document(main_graph())
+    project = ProjectDocument(graphs=(main_graph(),))
 
     facts = await facts_for(catalog, project, secrets)
     view = expanded(project)
@@ -331,7 +344,7 @@ async def test_a_secret_is_read_once_per_node_under_its_declared_dependencies(
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
     secrets = FakeSecretRevisionResolver({"api_key": "revision-9"})
-    project = document(child_graph())
+    project = ProjectDocument(graphs=(child_graph(),))
 
     facts = await facts_for(catalog, project, secrets)
     view = expanded(project, "child")
@@ -351,7 +364,7 @@ async def test_a_secret_dependency_includes_what_the_contract_defaults(
     # a default, and that default is what the secret was actually read under, so
     # the effective configuration is the only honest source of dependencies.
     unconfigured = secret_node("f").model_copy(update={"config": {}})
-    project = document(graph("child", [unconfigured]))
+    project = ProjectDocument(graphs=(graph("child", [unconfigured]),))
 
     await facts_for(catalog, project, secrets)
 
@@ -365,7 +378,12 @@ async def test_a_graph_called_twice_runs_under_one_secret_revision(
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
     secrets = FakeSecretRevisionResolver({"api_key": "shared-revision"})
-    project = document(caller_graph("call-a", "call-b"), child_graph())
+    project = ProjectDocument(
+        graphs=(
+            caller_graph("call-a", "call-b"),
+            child_graph(),
+        )
+    )
 
     facts = await facts_for(catalog, project, secrets)
     view = expanded(project, "main")
@@ -386,7 +404,7 @@ async def test_the_secret_revision_is_read_under_the_project_that_owns_the_node(
     catalog = build_catalog(tmp_path, monkeypatch)
     secrets = FakeSecretRevisionResolver()
 
-    await facts_for(catalog, document(child_graph()), secrets)
+    await facts_for(catalog, ProjectDocument(graphs=(child_graph(),)), secrets)
 
     assert {call[0] for call in secrets.calls} == {str(PROJECT_ID)}
 
@@ -397,7 +415,7 @@ async def test_an_unset_secret_is_a_revision_of_its_own(
     catalog = build_catalog(tmp_path, monkeypatch)
     unset = FakeSecretRevisionResolver()
     unset.unset.add("api_key")
-    project = document(child_graph())
+    project = ProjectDocument(graphs=(child_graph(),))
 
     facts = await facts_for(catalog, project, unset)
     view = expanded(project, "child")
@@ -420,8 +438,11 @@ async def test_two_calls_of_one_value_run_under_one_secret_and_one_fingerprint(
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
     secrets = FakeSecretRevisionResolver({"api_key": "revision-1"})
-    same_value = document(
-        caller_graph("call-a", "call-b", mark="one-value"), child_graph()
+    same_value = ProjectDocument(
+        graphs=(
+            caller_graph("call-a", "call-b", mark="one-value"),
+            child_graph(),
+        )
     )
     facts = await facts_for(catalog, same_value, secrets)
     view = expanded(same_value, "main")
@@ -443,7 +464,7 @@ async def test_the_facts_carry_no_way_to_rewrite_their_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    project = document(child_graph())
+    project = ProjectDocument(graphs=(child_graph(),))
     facts = await facts_for(
         catalog, project, FakeSecretRevisionResolver({"api_key": "revision-1"})
     )
@@ -467,7 +488,12 @@ async def test_a_call_node_names_a_graph_and_not_an_operator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog = build_catalog(tmp_path, monkeypatch)
-    project = document(caller_graph("call-a"), child_graph())
+    project = ProjectDocument(
+        graphs=(
+            caller_graph("call-a"),
+            child_graph(),
+        )
+    )
 
     # ``call-a`` places Graph ``child``: its ``operator_id`` is a Graph id with no
     # registration and no digest, and that must not read as ``unknown_operator``.

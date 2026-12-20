@@ -1,8 +1,9 @@
 from datetime import datetime
-from typing import ClassVar, Literal, Self
+from typing import ClassVar, Literal, Self, cast
 from uuid import UUID
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
+from grafy_core.contracts.table import TableIdentityHint
 from grafy_core.domain.agent_conversations import AgentConversationEventPayload
 from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.credentials import (
@@ -11,8 +12,19 @@ from grafy_core.domain.credentials import (
 )
 from grafy_core.kernel.project import ProjectDocument
 from grafy_core.nodes import PortShape, TableReviewHints
-from grafy_core.contracts.table import TableIdentityHint
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+def array_items(payload: object) -> list[object]:
+    if not isinstance(payload, list):
+        raise TypeError(f"Expected a JSON array, got {type(payload).__name__}")
+    return cast(list[object], payload)
+
+
+def object_fields(payload: object) -> dict[str, object]:
+    if not isinstance(payload, dict):
+        raise TypeError(f"Expected a JSON object, got {type(payload).__name__}")
+    return cast(dict[str, object], payload)
 
 
 class ClientModel(BaseModel):

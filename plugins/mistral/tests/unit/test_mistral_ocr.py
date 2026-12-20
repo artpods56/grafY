@@ -8,34 +8,33 @@ from uuid import UUID, uuid4
 
 import httpx2 as httpx
 import pytest
-from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.artifacts.documents import PdfFile, RasterImage
+from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import NodeExecutionContext, bind_active_node, bind_node_secrets
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.ports.storage import SaveFileCommand, StoredFile, StoredObjectInfo
+from grafy_core.providers.egress import EgressPolicy
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_plugin_mistral import ocr_sdk
 from grafy_plugin_mistral.declaration import MISTRAL
 from grafy_plugin_mistral.ocr import (
     API_KEY,
     MistralOcrConfig,
-    MistralProviderInput,
-    MistralOcrProviderNode,
     MistralOcrProviderError,
+    MistralOcrProviderNode,
+    MistralProviderInput,
     build_ocr_output,
 )
 from grafy_plugin_mistral.ocr_sdk import MistralOcrSdkProvider
-from mistralai.client.models.ocrresponse import OCRResponse
-from pydantic import SecretStr, ValidationError
-
 from grafy_testkit.egress import (
     loopback_http_listener,
-    no_grants,
     trusted_loopback_destination,
 )
+from mistralai.client.models.ocrresponse import OCRResponse
+from pydantic import SecretStr, ValidationError
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000911")
 
@@ -574,7 +573,7 @@ async def test_provider_dials_a_self_hosted_endpoint_only_when_the_operator_allo
         with pytest.raises(
             MistralOcrProviderError, match="may not be dialed"
         ) as raised:
-            await process(no_grants())
+            await process(EgressPolicy())
 
         assert "127.0.0.1" in str(raised.value)
         assert len(listener.requests) == 1

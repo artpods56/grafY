@@ -2,17 +2,16 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from pydantic import SecretStr
-
-from grafy_api.shared.settings import Settings
 from grafy_api.shared.auth_dependencies import browser_actor, workspace_actor
+from grafy_api.shared.settings import Settings
 from grafy_shared.config import AppConfig
+from grafy_testkit.api.app import sdk_with_overrides
 from grafy_testkit.identity import (
+    WORKSPACE_ID,
     browser_actor_override,
     create_schema,
-    workspace_api_path,
 )
-from grafy_testkit.api.app import client_with_overrides
+from pydantic import SecretStr
 
 
 @pytest.mark.parametrize("environment", ["development", "production"])
@@ -29,7 +28,7 @@ def test_same_catalog_in_every_environment_without_releases(
     monkeypatch.setenv("GRAFY_DEV_PLUGINS", '["external.python", "external.sql"]')
     monkeypatch.setenv("GRAFY_PLUGIN_RUNTIME_ENABLED", "true")
     monkeypatch.setenv("GRAFY_PLUGIN_DOCKER_BINARY", "/no/docker")
-    with client_with_overrides(
+    with sdk_with_overrides(
         settings=Settings(
             app=AppConfig(
                 _env_file=None,  # pyright: ignore[reportCallIssue]
@@ -42,15 +41,19 @@ def test_same_catalog_in_every_environment_without_releases(
             browser_actor: browser_actor_override,
             workspace_actor: browser_actor_override,
         },
-    ) as client:
-        response = client.get(workspace_api_path("/nodes"))
+    ) as api:
+        response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
         assert response.status_code == 200, response.text
-        nodes = {node["operator_id"]: node for node in response.json()["nodes"]}
+        nodes = {node.operator_id: node for node in response.data.nodes}
         assert "gis.raster_scan.import" not in nodes
-        assert nodes["gis.map.raster_layer"]["origin"] == "builtin"
-        assert nodes["image.draw_regions"]["origin"] == "builtin"
+        origins = {
+            node["operator_id"]: node["origin"]
+            for node in response.response.json()["nodes"]
+        }
+        assert origins["gis.map.raster_layer"] == "builtin"
+        assert origins["image.draw_regions"] == "builtin"
         assert (
-            nodes["llm.structured_extractor.provider"]["secret_inputs"][0]["name"]
+            nodes["llm.structured_extractor.provider"].secret_inputs[0].name
             == "api_key"
         )
         assert not any(operator.startswith(("python.", "sql.")) for operator in nodes)

@@ -105,18 +105,6 @@ def _assert_transaction_cookie_cleared(response: ClientResponse) -> None:
     assert "Max-Age=0" in cookie
 
 
-def _verification_failure(
-    status: CredentialVerificationStatus,
-) -> CredentialVerificationFailedError:
-    return CredentialVerificationFailedError(
-        CredentialVerificationResult(
-            status=status,
-            message="The provider could not be reached",
-            account_hint="acct-1234",
-        )
-    )
-
-
 @pytest.fixture
 def client() -> Iterator[ErrorClient]:
     app = FastAPI()
@@ -179,7 +167,13 @@ def test_credential_verification_failure_offers_unverified_save_when_unreachable
     response = _raising(
         client,
         "unreachable",
-        _verification_failure(CredentialVerificationStatus.UNREACHABLE),
+        CredentialVerificationFailedError(
+            CredentialVerificationResult(
+                status=CredentialVerificationStatus.UNREACHABLE,
+                message="The provider could not be reached",
+                account_hint="acct-1234",
+            )
+        ),
     )
 
     assert response.status_code == 422
@@ -201,7 +195,13 @@ def test_credential_verification_failure_refuses_unverified_save_when_invalid(
     response = _raising(
         client,
         "invalid",
-        _verification_failure(CredentialVerificationStatus.INVALID),
+        CredentialVerificationFailedError(
+            CredentialVerificationResult(
+                status=CredentialVerificationStatus.INVALID,
+                message="The provider could not be reached",
+                account_hint="acct-1234",
+            )
+        ),
     )
 
     assert response.status_code == 422

@@ -50,13 +50,11 @@ from apps.api.tests.features.agents.unit.test_toolbox import (
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     GRAPH_ID,
+    RESEARCH_AGENT,
     WORKSPACE,
     ScriptedModel,
     TurnHarness,
     stored_outcome,
-)
-from apps.api.tests.features.agents.unit.turn_support import (
-    agent as agent_with,
 )
 from apps.api.tests.features.agents.unit.turn_support import (
     no_dangling_turns as no_dangling_turns,  # noqa: F401 - autouse fixture
@@ -137,12 +135,6 @@ class Computation:
         )
 
 
-def tool_link() -> AgentToolLink:
-    return AgentToolLink(
-        id="t1", node_id="search", name="search_letters", filled_ports=("query",)
-    )
-
-
 def harness(
     rounds: Sequence[Round], computation: Computation
 ) -> tuple[TurnHarness, RoundsModel]:
@@ -167,8 +159,18 @@ def harness(
             views=FakeViews(),
         )
 
-    configured = agent_with()
-    configured = configured.model_copy(update={"tools": (tool_link(),)})
+    configured = RESEARCH_AGENT.model_copy(
+        update={
+            "tools": (
+                AgentToolLink(
+                    id="t1",
+                    node_id="search",
+                    name="search_letters",
+                    filled_ports=("query",),
+                ),
+            )
+        }
+    )
     return (
         TurnHarness(
             model,
@@ -342,7 +344,9 @@ async def test_cancelling_during_a_call_withdraws_it_and_stores_no_result() -> N
 
     await harness_.send()
     await asyncio.wait_for(computation.entered.wait(), 5)
-    await harness_.service.cancel(access=_access(), conversation_id=conversation.id)
+    await harness_.service.cancel(
+        access=harness_.editor, conversation_id=conversation.id
+    )
     turn = await harness_.settle(release=False)
 
     assert turn.status is AgentTurnStatus.CANCELLED
@@ -412,12 +416,6 @@ async def test_a_deployment_without_tools_answers_in_plain_text() -> None:
     ]
 
 
-def _access():
-    from unit.turn_support import access
-
-    return access()
-
-
 assert GRAPH_ID  # the Graph the tool's node lives on
 
 
@@ -468,27 +466,6 @@ RETURNED = UUID(int=40)
 OUTSIDER = UUID(int=90)
 
 
-def _readable(
-    artifact_id: UUID,
-    *,
-    artifact_type: str,
-    schema_version: int,
-    content_type: str,
-    inline_payload: dict[str, object] | None,
-) -> ArtifactObject:
-    return ArtifactObject(
-        id=artifact_id,
-        workspace_id=WORKSPACE,
-        artifact_type=artifact_type,
-        schema_version=schema_version,
-        content_type=content_type,
-        storage_backend="inline" if inline_payload is not None else "local",
-        inline_payload=inline_payload,
-        bucket=None if inline_payload is not None else "artifacts",
-        object_key=None if inline_payload is not None else artifact_id.hex,
-    )
-
-
 class ConnectedCards:
     def __init__(self, ref: ArtifactRef) -> None:
         self.ref = ref
@@ -499,26 +476,38 @@ class ConnectedCards:
 
 async def test_a_turn_writes_a_page_from_context_and_tool_results() -> None:
     written = FakeArtifacts()
-    written.by_id[CONNECTED] = _readable(
-        CONNECTED,
+    written.by_id[CONNECTED] = ArtifactObject(
+        id=CONNECTED,
+        workspace_id=WORKSPACE,
         artifact_type="scalar.text",
         schema_version=2,
         content_type="application/json",
+        storage_backend="inline",
         inline_payload={"value": "risen"},
+        bucket=None,
+        object_key=None,
     )
-    written.by_id[RETURNED] = _readable(
-        RETURNED,
+    written.by_id[RETURNED] = ArtifactObject(
+        id=RETURNED,
+        workspace_id=WORKSPACE,
         artifact_type="table.data",
         schema_version=1,
         content_type="application/octet-stream",
+        storage_backend="local",
         inline_payload=None,
+        bucket="artifacts",
+        object_key=RETURNED.hex,
     )
-    written.by_id[OUTSIDER] = _readable(
-        OUTSIDER,
+    written.by_id[OUTSIDER] = ArtifactObject(
+        id=OUTSIDER,
+        workspace_id=WORKSPACE,
         artifact_type="scalar.text",
         schema_version=1,
         content_type="application/json",
+        storage_backend="inline",
         inline_payload={"value": "outside"},
+        bucket=None,
+        object_key=None,
     )
     article = "<article>{{baptisms}}{{found}}</article>"
     section = "<section>{{found}}</section>"
@@ -578,9 +567,16 @@ async def test_a_turn_writes_a_page_from_context_and_tool_results() -> None:
             views=FakeViews(),
         )
 
-    configured = agent_with().model_copy(
+    configured = RESEARCH_AGENT.model_copy(
         update={
-            "tools": (tool_link(),),
+            "tools": (
+                AgentToolLink(
+                    id="t1",
+                    node_id="search",
+                    name="search_letters",
+                    filled_ports=("query",),
+                ),
+            ),
             "context": (
                 AgentContextLink(
                     id="c1", kind="card", card_id="artifact-viewer-card-1"

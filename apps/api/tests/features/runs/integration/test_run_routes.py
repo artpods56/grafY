@@ -17,13 +17,13 @@ frame the room sends once the row behind it is already written.
 """
 
 import asyncio
-from collections.abc import Iterator
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import pytest
-from grafy_api.shared.settings import Settings
+from grafy_client import wire
+from grafy_client.errors import error_body
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
     InGraphCommand,
@@ -31,15 +31,15 @@ from grafy_core.domain.collaboration import (
     RemoveNodesCommand,
     UpdateNodeConfigurationCommand,
 )
-from grafy_core.domain.graph_documents import GraphDocument
+from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
+    OPERATOR_ID,
+    OPERATOR_VERSION,
     Room,
     RoomHarness,
     accepted_head,
     command_batch,
-    integer_node,
-    room_harness,
 )
 from starlette.testclient import WebSocketDenialResponse
 
@@ -48,75 +48,14 @@ SECOND = "second"
 FRAME_LIMIT = 60
 
 
-@pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
-    with room_harness(tmp_path, settings, concurrency=4) as live:
-        yield live
-
-
-def start_url(project_id: UUID, run_id: UUID | None = None) -> str:
-    if run_id is None:
-        return f"/projects/{project_id}/runs"
-    return f"/projects/{project_id}/runs/{run_id}"
-
-
-def start_run(
-    harness: RoomHarness,
-    project_id: UUID,
-    node_id: str | None = None,
-    **kwargs: Any,
-):
-    targets = [] if node_id is None else [{"node_id": node_id}]
-    return harness.post(
-        start_url(project_id),
-        json={"graph_id": FLOW_GRAPH_ID, "targets": targets},
-        **kwargs,
-    )
-
-
-def active_run_ids(harness: RoomHarness, project_id: UUID) -> list[str]:
-    response = harness.get(f"{start_url(project_id)}?active=true")
-    assert response.status_code == 200, response.text
-    return [item["id"] for item in response.json()["runs"]]
-
-
-def instances_of(
-    harness: RoomHarness,
-    project_id: UUID,
-    *,
-    graph_id: str = FLOW_GRAPH_ID,
-    headers: dict[str, str] | None = None,
-) -> dict[str, dict[str, Any]]:
-    response = harness.client.get(
-        harness.path(f"/projects/{project_id}/graphs/{graph_id}/instances"),
-        headers=headers,
-    )
-    assert response.status_code == 200, response.text
-    return {item["key"]["node_id"]: item for item in response.json()["instances"]}
-
-
-def instance_result(
-    harness: RoomHarness,
-    project_id: UUID,
-    node_id: str,
-    *,
-    headers: dict[str, str] | None = None,
-    call_path: tuple[str, ...] = (),
-):
-    query = f"?graph_id={FLOW_GRAPH_ID}&node_id={node_id}" + "".join(
-        f"&call_path={step}" for step in call_path
-    )
-    return harness.client.get(
-        harness.path(f"/projects/{project_id}/instance-result{query}"), headers=headers
-    )
-
-
-def wait_for_finished(websocket: Room, run_id: str, *, limit: int = FRAME_LIMIT) -> str:
+def wait_for_finished(
+    websocket: Room, run_id: UUID, *, limit: int = FRAME_LIMIT
+) -> str:
     """The status this Run ended with, taken from the frame that says so."""
 
     for _ in range(limit):
         message = websocket.next()
-        if message["type"] == "run.finished" and message["run_id"] == run_id:
+        if message["type"] == "run.finished" and message["run_id"] == str(run_id):
             return str(message["status"])
     raise AssertionError(f"run {run_id} never finished within {limit} frames")
 
@@ -125,57 +64,99 @@ def wait_for_finished(websocket: Room, run_id: str, *, limit: int = FRAME_LIMIT)
 
 
 def test_start_run_records_the_demand_and_a_joining_room_sees_it_active(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    api = project_room.api
+    project_id = project_room.project_id
 
-    started = start_run(harness, project_id, FIRST)
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    )
     assert started.status_code == 201, started.text
-    run = started.json()
-    assert run["status"] == "running"
-    assert run["graph_id"] == FLOW_GRAPH_ID
-    assert run["project_id"] == str(project_id)
-    assert run["workspace_id"] == str(harness.workspace_id)
-    assert run["started_by_user_id"] == str(harness.cast.owner.id)
-    assert run["targets"] == [{"node_id": FIRST, "call_path": []}]
-    assert run["finished_at"] is None
-    assert harness.runner.started(FIRST).wait(10)
+    run = started.data
+    assert run.status == "running"
+    assert run.graph_id == FLOW_GRAPH_ID
+    assert run.project_id == project_id
+    assert run.workspace_id == project_room.workspace_id
+    assert run.started_by_user_id == project_room.cast.owner.id
+    assert started.response.json()["targets"] == [{"node_id": FIRST, "call_path": []}]
+    assert run.finished_at is None
 
-    assert active_run_ids(harness, project_id) == [run["id"]]
-    assert [
-        item["id"] for item in harness.get(start_url(project_id)).json()["runs"]
-    ] == [run["id"]]
-    one = harness.get(start_url(project_id, UUID(run["id"])))
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
+
+    active_response = api.runs.list_runs(
+        workspace_id=project_room.workspace_id, project_id=project_id, active=True
+    )
+    assert active_response.status_code == 200, active_response.text
+    active = [item.id for item in active_response.data.runs]
+
+    assert active == [run.id]
+    listed = api.runs.list_runs(
+        workspace_id=project_room.workspace_id, project_id=project_id
+    )
+    assert [item.id for item in listed.data.runs] == [run.id]
+    one = api.runs.get_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        run_id=run.id,
+    )
     assert one.status_code == 200, one.text
-    assert one.json()["id"] == run["id"]
+    assert one.data.id == run.id
 
     # A participant that joined after the start still has to learn about it.
-    with harness.open_room(project_id) as websocket:
+    with project_room.open_room(project_id) as websocket:
         ready = websocket.expect("room.ready")
-        assert [item["run_id"] for item in ready["active_runs"]] == [run["id"]]
+        assert [item["run_id"] for item in ready["active_runs"]] == [str(run.id)]
         summary = ready["active_runs"][0]
         assert summary["graph_id"] == FLOW_GRAPH_ID
         assert summary["targets"] == [{"node_id": FIRST, "call_path": []}]
-        assert summary["starter"]["actor_id"] == str(harness.cast.owner.id)
+        assert summary["starter"]["actor_id"] == str(project_room.cast.owner.id)
 
-        harness.runner.release(FIRST)
-        assert wait_for_finished(websocket, run["id"]) == "succeeded"
+        project_room.runner.release(FIRST)
+        outcome = wait_for_finished(websocket, run.id)
 
-    done = harness.get(start_url(project_id, UUID(run["id"]))).json()
-    assert done["status"] == "succeeded"
-    assert done["finished_at"] is not None
-    assert active_run_ids(harness, project_id) == []
+        assert outcome == "succeeded"
+
+    done = api.runs.get_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        run_id=run.id,
+    )
+    assert done.data.status == "succeeded"
+    assert done.data.finished_at is not None
+    active_response = api.runs.list_runs(
+        workspace_id=project_room.workspace_id, project_id=project_id, active=True
+    )
+    assert active_response.status_code == 200, active_response.text
+    active = [item.id for item in active_response.data.runs]
+
+    assert active == []
 
 
 def test_start_run_with_no_targets_demands_the_whole_graph(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    api = project_room.api
+    project_id = project_room.project_id
 
-    assert start_run(harness, project_id).status_code == 201
-    assert harness.runner.started(FIRST).wait(10)
-    assert harness.runner.started(SECOND).wait(10)
-    assert sorted(harness.runner.calls) == [FIRST, SECOND]
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(graph_id=FLOW_GRAPH_ID, targets=[]),
+    )
+    first_started = project_room.runner.started(FIRST).wait(10)
+    second_started = project_room.runner.started(SECOND).wait(10)
+
+    assert started.status_code == 201
+    assert first_started
+    assert second_started
+    assert sorted(project_room.runner.calls) == [FIRST, SECOND]
 
 
 @pytest.mark.parametrize(
@@ -189,17 +170,23 @@ def test_start_run_with_no_targets_demands_the_whole_graph(
     ],
 )
 def test_start_run_says_why_it_refused(
-    harness: RoomHarness,
+    project_room: RoomHarness,
     payload: dict[str, Any],
     code: str,
 ) -> None:
-    refused = harness.post(start_url(harness.project_id), json=payload)
+    api = project_room.api
+    refused = api.raw.post(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_room.project_id}/runs",
+        json=payload,
+    )
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"]["code"] == code
+    detail = error_body(refused).detail
+    assert isinstance(detail, dict)
+    assert detail["code"] == code
 
 
 def test_cancel_run_withdraws_its_own_demand_and_leaves_the_shared_computation(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """Two Runs demand one fingerprint; cancelling one must not stop the work.
 
@@ -208,52 +195,109 @@ def test_cancel_run_withdraws_its_own_demand_and_leaves_the_shared_computation(
     survivor succeeds on the result that computation eventually stored.
     """
 
-    project_id = harness.project_id
+    api = project_room.api
+    project_id = project_room.project_id
 
-    first = start_run(harness, project_id, FIRST).json()
-    second = start_run(harness, project_id, FIRST).json()
-    assert first["id"] != second["id"]
-    assert harness.runner.started(FIRST).wait(10)
+    first = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
+    second = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
+    assert first.id != second.id
+
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
     # One computation for one fingerprint, however many Runs asked for it.
-    assert harness.runner.calls == [FIRST]
-    assert active_run_ids(harness, project_id) == [second["id"], first["id"]]
+    assert project_room.runner.calls == [FIRST]
+    active_response = api.runs.list_runs(
+        workspace_id=project_room.workspace_id, project_id=project_id, active=True
+    )
+    assert active_response.status_code == 200, active_response.text
+    active = [item.id for item in active_response.data.runs]
 
-    with harness.open_room(project_id) as websocket:
+    assert active == [second.id, first.id]
+
+    with project_room.open_room(project_id) as websocket:
         websocket.expect("room.ready")
 
-        cancelled = harness.post(start_url(project_id, UUID(first["id"])) + "/cancel")
+        cancelled = api.runs.cancel_run(
+            workspace_id=project_room.workspace_id,
+            project_id=project_id,
+            run_id=first.id,
+        )
         assert cancelled.status_code == 200, cancelled.text
-        assert cancelled.json()["status"] == "cancelled"
-        assert active_run_ids(harness, project_id) == [second["id"]]
+        assert cancelled.data.status == "cancelled"
+        active_response = api.runs.list_runs(
+            workspace_id=project_room.workspace_id, project_id=project_id, active=True
+        )
+        assert active_response.status_code == 200, active_response.text
+        active = [item.id for item in active_response.data.runs]
+
+        assert active == [second.id]
 
         # What the survivor still needs was never cancelled, and has not run to its
         # end: the cancel withdrew a demand, not a node.
-        assert harness.runner.cancelled == []
-        assert harness.runner.released == []
+        assert project_room.runner.cancelled == []
+        assert project_room.runner.released == []
 
-        harness.runner.release(FIRST)
-        assert wait_for_finished(websocket, first["id"]) == "cancelled"
-        assert wait_for_finished(websocket, second["id"]) == "succeeded"
+        project_room.runner.release(FIRST)
+        outcome = wait_for_finished(websocket, first.id)
 
-    assert harness.runner.cancelled == []
-    assert harness.runner.released == [FIRST]
-    assert instances_of(harness, project_id)[FIRST]["state"] == "fresh"
+        assert outcome == "cancelled"
+        outcome = wait_for_finished(websocket, second.id)
+
+        assert outcome == "succeeded"
+
+    assert project_room.runner.cancelled == []
+    assert project_room.runner.released == [FIRST]
+    instances_response = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        headers=None,
+    )
+    assert instances_response.status_code == 200, instances_response.text
+    instances = {item.key.node_id: item for item in instances_response.data.instances}
+
+    assert instances[FIRST].state == "fresh"
 
 
 # --- Instance state and instance results -------------------------------------
 
 
 def test_graph_instances_are_derived_and_move_with_the_computation(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    api = project_room.api
+    project_id = project_room.project_id
 
-    before = instances_of(harness, project_id)
+    initial = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+    )
+    assert initial.status_code == 200, initial.text
+    before = {item.key.node_id: item for item in initial.data.instances}
     assert sorted(before) == [FIRST, SECOND]
-    assert before[FIRST]["state"] == "stale"
-    assert before[FIRST]["last_result_fingerprint"] is None
-    assert before[FIRST]["error"] is None
-    assert before[FIRST]["key"] == {
+    assert before[FIRST].state == "stale"
+    assert before[FIRST].last_result_fingerprint is None
+    assert before[FIRST].error is None
+    first_key = next(
+        item["key"]
+        for item in initial.response.json()["instances"]
+        if item["key"]["node_id"] == FIRST
+    )
+    assert first_key == {
         "project_id": str(project_id),
         "graph_id": FLOW_GRAPH_ID,
         "call_path": [],
@@ -261,60 +305,134 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
         "map_index": None,
     }
 
-    started = start_run(harness, project_id, FIRST).json()
-    assert harness.runner.started(FIRST).wait(10)
-    running = instances_of(harness, project_id)
-    assert running[FIRST]["state"] == "running"
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
+
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
+    running_response = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        headers=None,
+    )
+    assert running_response.status_code == 200, running_response.text
+    running = {item.key.node_id: item for item in running_response.data.instances}
+    assert running[FIRST].state == "running"
     # The other node did not move: a Run is not a document edit.
-    assert running[SECOND]["state"] == "stale"
-    assert running[SECOND]["fingerprint"] == before[SECOND]["fingerprint"]
-    assert running[FIRST]["fingerprint"] == before[FIRST]["fingerprint"]
+    assert running[SECOND].state == "stale"
+    assert running[SECOND].fingerprint == before[SECOND].fingerprint
+    assert running[FIRST].fingerprint == before[FIRST].fingerprint
 
-    with harness.open_room(project_id) as websocket:
+    with project_room.open_room(project_id) as websocket:
         websocket.expect("room.ready")
-        harness.runner.release(FIRST)
-        assert wait_for_finished(websocket, started["id"]) == "succeeded"
+        project_room.runner.release(FIRST)
+        outcome = wait_for_finished(websocket, started.id)
 
-    after = instances_of(harness, project_id)
-    assert after[FIRST]["state"] == "fresh"
-    assert after[FIRST]["last_result_fingerprint"] is not None
+        assert outcome == "succeeded"
 
-    result = instance_result(harness, project_id, FIRST)
+    after_response = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        headers=None,
+    )
+    assert after_response.status_code == 200, after_response.text
+    after = {item.key.node_id: item for item in after_response.data.instances}
+    assert after[FIRST].state == "fresh"
+    assert after[FIRST].last_result_fingerprint is not None
+
+    result = api.runs.get_instance_result(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=FIRST,
+        call_path=[],
+    )
     assert result.status_code == 200, result.text
-    body = result.json()
-    batch = harness.post(
-        f"/projects/{project_id}/instance-results",
-        json={"graph_id": FLOW_GRAPH_ID, "node_ids": [SECOND, FIRST]},
+    body = result.data
+    batch = api.runs.get_instance_results(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.InstanceResultsRequest(
+            graph_id=FLOW_GRAPH_ID, node_ids=[SECOND, FIRST]
+        ),
     )
     assert batch.status_code == 200, batch.text
-    assert batch.json() == [instance_result(harness, project_id, SECOND).json(), body]
-    assert body["instance"]["state"] == "fresh"
-    assert body["result_fingerprint"] == after[FIRST]["last_result_fingerprint"]
-    assert body["created_at"] is not None
+    second = api.runs.get_instance_result(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=SECOND,
+        call_path=[],
+    )
+    assert batch.response.json() == [second.response.json(), result.response.json()]
+    assert body.instance.state == "fresh"
+    assert body.result_fingerprint == after[FIRST].last_result_fingerprint
+    assert body.created_at is not None
     # The output is addressed by the fingerprint it was computed for.
-    assert body["outputs"]["result"]["content_hash"] == body["result_fingerprint"]
+    assert body.outputs is not None
+    output = body.outputs["result"]
+    assert isinstance(output, wire.ArtifactRef)
+    assert output.content_hash == body.result_fingerprint
 
 
 def test_instance_result_reads_the_last_result_after_the_document_moved(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """A stale instance keeps showing what it last produced; that is the design."""
 
-    project_id = harness.project_id
-    started = start_run(harness, project_id, FIRST).json()
-    assert harness.runner.started(FIRST).wait(10)
+    api = project_room.api
+    project_id = project_room.project_id
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
 
-    with harness.open_room(project_id) as websocket:
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
+
+    with project_room.open_room(project_id) as websocket:
         websocket.expect("room.ready")
-        stored_fingerprint = instances_of(harness, project_id)[FIRST]["fingerprint"]
+        stored_fingerprint_response = api.runs.list_graph_instances(
+            workspace_id=project_room.workspace_id,
+            project_id=project_id,
+            graph_id=FLOW_GRAPH_ID,
+            headers=None,
+        )
+        assert stored_fingerprint_response.status_code == 200, (
+            stored_fingerprint_response.text
+        )
+        stored_fingerprint = {
+            item.key.node_id: item
+            for item in stored_fingerprint_response.data.instances
+        }[FIRST].fingerprint
 
-        harness.runner.release(FIRST)
-        assert wait_for_finished(websocket, started["id"]) == "succeeded"
+        project_room.runner.release(FIRST)
+        outcome = wait_for_finished(websocket, started.id)
 
-    stored = instance_result(harness, project_id, FIRST).json()
-    assert stored["instance"]["state"] == "fresh"
+        assert outcome == "succeeded"
 
-    with harness.open_room(project_id) as websocket:
+    stored = api.runs.get_instance_result(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=FIRST,
+        call_path=[],
+    ).data
+    assert stored.instance.state == "fresh"
+
+    with project_room.open_room(project_id) as websocket:
         ready = websocket.expect("room.ready")
         websocket.send(
             command_batch(
@@ -335,49 +453,77 @@ def test_instance_result_reads_the_last_result_after_the_document_moved(
         websocket.until("project.command.accepted")
         websocket.until("instances.changed")
 
-    after = instances_of(harness, project_id)[FIRST]
-    assert after["state"] == "stale"
-    assert after["fingerprint"] != stored_fingerprint
-
-    reread = instance_result(harness, project_id, FIRST).json()
-    batch = harness.post(
-        f"/projects/{project_id}/instance-results",
-        json={"graph_id": FLOW_GRAPH_ID, "node_ids": [FIRST]},
+    after_response = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        headers=None,
     )
-    assert batch.json() == [reread]
-    assert reread["instance"]["state"] == "stale"
+    assert after_response.status_code == 200, after_response.text
+    after = {item.key.node_id: item for item in after_response.data.instances}[FIRST]
+    assert after.state == "stale"
+    assert after.fingerprint != stored_fingerprint
+
+    single = api.runs.get_instance_result(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=FIRST,
+        call_path=[],
+    )
+    reread = single.data
+    batch = api.runs.get_instance_results(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.InstanceResultsRequest(graph_id=FLOW_GRAPH_ID, node_ids=[FIRST]),
+    )
+    assert batch.response.json() == [single.response.json()]
+    assert reread.instance.state == "stale"
     # The same result as before the edit, read through the instance's own pointer.
-    assert reread["result_fingerprint"] == stored["result_fingerprint"]
-    assert reread["outputs"] == stored["outputs"]
+    assert reread.result_fingerprint == stored.result_fingerprint
+    assert reread.outputs == stored.outputs
 
 
-def test_reads_name_the_reason_they_refused(harness: RoomHarness) -> None:
-    project_id = harness.project_id
+def test_reads_name_the_reason_they_refused(project_room: RoomHarness) -> None:
+    api = project_room.api
+    project_id = project_room.project_id
 
     for ids in ([], [FIRST] * 101, [FIRST, "ghost"]):
-        batch = harness.post(
-            f"/projects/{project_id}/instance-results",
+        batch = api.raw.post(
+            f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-results",
             json={"graph_id": FLOW_GRAPH_ID, "node_ids": ids},
         )
         assert batch.status_code == 422, batch.text
 
-    refused = instance_result(harness, project_id, "ghost")
+    refused = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
+        f"?graph_id={FLOW_GRAPH_ID}&node_id=ghost"
+    )
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"]["code"] == "unknown_target"
+    detail = error_body(refused).detail
+    assert isinstance(detail, dict)
+    assert detail["code"] == "unknown_target"
 
-    refused_call_path = instance_result(
-        harness, project_id, FIRST, call_path=("caller",)
+    refused_call_path = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
+        f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}&call_path=caller"
     )
     assert refused_call_path.status_code == 422, refused_call_path.text
-    assert refused_call_path.json()["detail"]["code"] == "unknown_target"
+    detail = error_body(refused_call_path).detail
+    assert isinstance(detail, dict)
+    assert detail["code"] == "unknown_target"
 
     # A Graph this Project does not hold has no instances, which is the same answer
     # an empty Graph gives: state is derived from instances that exist.
-    empty = harness.get(f"/projects/{project_id}/graphs/absent/instances")
+    empty = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, graph_id="absent"
+    )
     assert empty.status_code == 200, empty.text
-    assert empty.json()["instances"] == []
+    assert empty.data.instances == []
 
-    missing_run = harness.get(start_url(project_id, UUID(int=9)))
+    missing_run = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs/{UUID(int=9)}"
+    )
     assert missing_run.status_code == 404, missing_run.text
 
 
@@ -385,7 +531,7 @@ def test_reads_name_the_reason_they_refused(harness: RoomHarness) -> None:
 
 
 def test_a_project_is_only_ever_the_project_of_its_own_workspace(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """Both directions of the same rule, on every route.
 
@@ -395,37 +541,50 @@ def test_a_project_is_only_ever_the_project_of_its_own_workspace(
     side is named.
     """
 
-    ours = harness.project_id
-    theirs = harness.foreign_project_id
-    here = harness.workspace_id
-    there = harness.foreign_workspace_id
+    api = project_room.api
+    ours = project_room.project_id
+    theirs = project_room.foreign_project_id
+    here = project_room.workspace_id
+    there = project_room.foreign_workspace_id
 
     for workspace_id, project_id in ((there, ours), (here, theirs)):
-        runs = f"/v1/workspaces/{workspace_id}/projects/{project_id}/runs"
-        project = f"/v1/workspaces/{workspace_id}/projects/{project_id}"
-        missing_run = f"{runs}/{UUID(int=1)}"
-
-        started = harness.client.post(
-            runs, json={"graph_id": FLOW_GRAPH_ID, "targets": []}
+        started = api.raw.post(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}/runs",
+            json={"graph_id": FLOW_GRAPH_ID, "targets": []},
         )
         assert started.status_code == 404, started.text
-        assert harness.client.get(runs).status_code == 404
-        assert harness.client.get(f"{runs}?active=true").status_code == 404
-        assert harness.client.get(missing_run).status_code == 404
-        assert harness.client.post(f"{missing_run}/cancel").status_code == 404
-        assert (
-            harness.client.get(
-                f"{project}/graphs/{FLOW_GRAPH_ID}/instances"
-            ).status_code
-            == 404
+
+        missing_runs = api.raw.get(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}/runs"
         )
-        refused = harness.client.get(
-            f"{project}/instance-result?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}"
+        missing_active = api.raw.get(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}/runs?active=true"
+        )
+        missing_detail = api.raw.get(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}/runs/{UUID(int=1)}"
+        )
+        missing_cancel = api.raw.post(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}"
+            f"/runs/{UUID(int=1)}/cancel"
+        )
+        missing_instances = api.raw.get(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}"
+            f"/graphs/{FLOW_GRAPH_ID}/instances"
+        )
+
+        assert missing_runs.status_code == 404
+        assert missing_active.status_code == 404
+        assert missing_detail.status_code == 404
+        assert missing_cancel.status_code == 404
+        assert missing_instances.status_code == 404
+        refused = api.raw.get(
+            f"/v1/workspaces/{workspace_id}/projects/{project_id}/instance-result"
+            f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}"
         )
         assert refused.status_code == 404, refused.text
 
         with pytest.raises(WebSocketDenialResponse) as denial:
-            with harness.connect_room(project_id, workspace_id=workspace_id):
+            with project_room.connect_room(project_id, workspace_id=workspace_id):
                 pass
         assert denial.value.status_code == 404, denial.value.text
 
@@ -434,127 +593,223 @@ def test_a_project_is_only_ever_the_project_of_its_own_workspace(
 
 
 def test_a_viewer_reads_runs_and_cannot_start_or_cancel(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
-    started = start_run(harness, project_id, FIRST).json()
-    assert harness.runner.started(FIRST).wait(10)
-    harness.as_user(harness.cast.viewer)
+    api = project_room.api
+    project_id = project_room.project_id
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+        ),
+    ).data
 
-    assert harness.get(start_url(project_id)).status_code == 200
-    assert instances_of(harness, project_id)[FIRST]["state"] == "running"
-    assert instance_result(harness, project_id, FIRST).status_code == 200
+    run_started = project_room.runner.started(FIRST).wait(10)
 
-    denied_start = start_run(harness, project_id, SECOND)
+    assert run_started
+    project_room.as_user(project_room.cast.viewer)
+
+    listed = api.runs.list_runs(
+        workspace_id=project_room.workspace_id, project_id=project_id
+    )
+    assert listed.status_code == 200
+    instances_response = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        headers=None,
+    )
+    assert instances_response.status_code == 200, instances_response.text
+    instances = {item.key.node_id: item for item in instances_response.data.instances}
+    result = api.runs.get_instance_result(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=FIRST,
+        call_path=[],
+    )
+
+    assert instances[FIRST].state == "running"
+    assert result.status_code == 200
+
+    denied_start = api.raw.post(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs",
+        json={
+            "graph_id": FLOW_GRAPH_ID,
+            "targets": [{"node_id": SECOND}],
+        },
+    )
     assert denied_start.status_code == 403, denied_start.text
-    assert denied_start.json()["code"] == "identity.capability_denied"
+    assert error_body(denied_start).code == "identity.capability_denied"
 
-    denied_cancel = harness.post(start_url(project_id, UUID(started["id"])) + "/cancel")
+    denied_cancel = api.raw.post(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}"
+        f"/runs/{started.id}/cancel"
+    )
     assert denied_cancel.status_code == 403, denied_cancel.text
-    assert denied_cancel.json()["code"] == "identity.capability_denied"
+    assert error_body(denied_cancel).code == "identity.capability_denied"
 
-    harness.runner.release(FIRST)
+    project_room.runner.release(FIRST)
 
 
 def test_a_token_scope_without_view_runs_is_refused_the_run_reads(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """An owner's role is not a blanket grant when the credential is narrower."""
 
-    project_id = harness.project_id
-    headers = harness.bearer(harness.issue_token(["view_project", "view_artifacts"]))
+    api = project_room.api
+    project_id = project_room.project_id
+    headers_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="run-route-scope",
+            scopes=["view_project", "view_artifacts"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert headers_response.status_code == 201, headers_response.text
+    headers = project_room.bearer(headers_response.data.token)
 
-    denied = harness.client.get(harness.path(start_url(project_id)), headers=headers)
+    denied = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs",
+        headers=headers,
+    )
     assert denied.status_code == 403, denied.text
-    denied_active = harness.client.get(
-        harness.path(f"{start_url(project_id)}?active=true"), headers=headers
+    denied_active = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs?active=true",
+        headers=headers,
     )
     assert denied_active.status_code == 403, denied_active.text
-    denied_instances = harness.client.get(
-        harness.path(f"/projects/{project_id}/graphs/{FLOW_GRAPH_ID}/instances"),
+    denied_instances = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}"
+        f"/graphs/{FLOW_GRAPH_ID}/instances",
         headers=headers,
     )
     assert denied_instances.status_code == 403, denied_instances.text
 
 
 def test_a_token_scope_without_view_artifacts_is_refused_the_instance_result(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
-    headers = harness.bearer(harness.issue_token(["view_project", "view_runs"]))
+    api = project_room.api
+    project_id = project_room.project_id
+    headers_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="run-route-scope",
+            scopes=["view_project", "view_runs"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert headers_response.status_code == 201, headers_response.text
+    headers = project_room.bearer(headers_response.data.token)
 
-    assert (
-        harness.client.get(harness.path(start_url(project_id)), headers=headers)
-    ).status_code == 200
-    assert (
-        harness.client.get(
-            harness.path(f"/projects/{project_id}/graphs/{FLOW_GRAPH_ID}/instances"),
-            headers=headers,
-        )
-    ).status_code == 200
+    allowed_runs = api.runs.list_runs(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        headers=headers,
+    )
+    allowed_instances = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        headers=headers,
+    )
 
-    batch = harness.client.post(
-        harness.path(f"/projects/{project_id}/instance-results"),
+    assert allowed_runs.status_code == 200
+    assert allowed_instances.status_code == 200
+
+    batch = api.raw.post(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-results",
         json={"graph_id": FLOW_GRAPH_ID, "node_ids": [FIRST]},
         headers=headers,
     )
     assert batch.status_code == 403, batch.text
 
-    denied = harness.client.get(
-        harness.path(
-            f"/projects/{project_id}/instance-result?graph_id={FLOW_GRAPH_ID}"
-            f"&node_id={FIRST}"
-        ),
+    denied = api.raw.get(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
+        f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}",
         headers=headers,
     )
     assert denied.status_code == 403, denied.text
 
 
 def test_a_token_scope_without_run_capabilities_is_refused_start_and_cancel(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
-    start_only = harness.bearer(harness.issue_token(["view_project", "start_run"]))
-    cancel_only = harness.bearer(harness.issue_token(["view_project", "cancel_run"]))
+    api = project_room.api
+    project_id = project_room.project_id
+    start_only_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="run-route-scope",
+            scopes=["view_project", "start_run"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert start_only_response.status_code == 201, start_only_response.text
+    start_only = project_room.bearer(start_only_response.data.token)
+    cancel_only_response = project_room.api.workspaces.create_personal_access_token(
+        workspace_id=project_room.workspace_id,
+        body=wire.PersonalAccessTokenCreateRequest(
+            label="run-route-scope",
+            scopes=["view_project", "cancel_run"],
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        ),
+    )
+    assert cancel_only_response.status_code == 201, cancel_only_response.text
+    cancel_only = project_room.bearer(cancel_only_response.data.token)
 
-    assert (
-        harness.client.post(
-            harness.path(start_url(project_id)),
-            json={"graph_id": FLOW_GRAPH_ID, "targets": [{"node_id": FIRST}]},
-            headers=start_only,
-        )
-    ).status_code == 201
-    assert (
-        harness.client.post(
-            harness.path(start_url(project_id)),
-            json={"graph_id": FLOW_GRAPH_ID, "targets": []},
-            headers=cancel_only,
-        )
-    ).status_code == 403
+    admitted = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(
+            graph_id=FLOW_GRAPH_ID,
+            targets=[wire.RunTargetRequest(node_id=FIRST)],
+        ),
+        headers=start_only,
+    )
+    refused = api.raw.post(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/runs",
+        json={"graph_id": FLOW_GRAPH_ID, "targets": []},
+        headers=cancel_only,
+    )
 
-    listed = harness.get(start_url(project_id)).json()["runs"]
+    assert admitted.status_code == 201
+    assert refused.status_code == 403
+
+    listed = api.runs.list_runs(
+        workspace_id=project_room.workspace_id, project_id=project_id
+    ).data.runs
     assert len(listed) == 1
-    refused_cancel = harness.client.post(
-        harness.path(start_url(project_id, UUID(listed[0]["id"])) + "/cancel"),
+    refused_cancel = api.raw.post(
+        f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}"
+        f"/runs/{listed[0].id}/cancel",
         headers=start_only,
     )
     assert refused_cancel.status_code == 403, refused_cancel.text
 
-    accepted = harness.post(start_url(project_id, UUID(listed[0]["id"])) + "/cancel")
+    accepted = api.runs.cancel_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        run_id=listed[0].id,
+    )
     assert accepted.status_code == 200, accepted.text
-    harness.runner.release_everything()
+    project_room.runner.release_everything()
 
 
 # --- Instances follow the document -------------------------------------------
 
 
 def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """The way in is the way out: an instance that stops existing is removed."""
 
-    project_id = harness.project_id
-    with harness.open_room(project_id) as websocket:
+    api = project_room.api
+    project_id = project_room.project_id
+    with project_room.open_room(project_id) as websocket:
         ready = websocket.expect("room.ready")
         assert sorted(item["node_id"] for item in ready["instances"]) == [
             FIRST,
@@ -568,7 +823,18 @@ def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
                     AddGraphCommand(
                         graph_id="extra",
                         name="Graph extra",
-                        document=GraphDocument(nodes=(integer_node("only"),)),
+                        document=GraphDocument(
+                            nodes=(
+                                GraphNode(
+                                    kind="builtin",
+                                    id="only",
+                                    operator_id=OPERATOR_ID,
+                                    operator_version=OPERATOR_VERSION,
+                                    config={"value": 1},
+                                    position=GraphPoint(x=0.0, y=0.0),
+                                ),
+                            )
+                        ),
                     )
                 ],
             )
@@ -615,18 +881,20 @@ def test_an_added_graph_adds_an_instance_and_its_removal_removes_it(
         )
         websocket.until("project.command.accepted")
 
-    emptied = harness.get(f"/projects/{project_id}/graphs/extra/instances")
+    emptied = api.runs.list_graph_instances(
+        workspace_id=project_room.workspace_id, project_id=project_id, graph_id="extra"
+    )
     assert emptied.status_code == 200, emptied.text
-    assert emptied.json()["instances"] == []
+    assert emptied.data.instances == []
 
 
 # --- The harness cannot outlive its own gates --------------------------------
 
 
 def test_a_computation_dispatched_after_the_release_sweep_still_finishes(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    """No gate is ever handed out shut once the harness is on its way out.
+    """No gate is ever handed out shut once room teardown starts.
 
     ``room_harness`` opens every gate before it leaves, but the scheduler can still
     dispatch a queued computation during shutdown — withdrawing one Run frees a slot in
@@ -635,18 +903,27 @@ def test_a_computation_dispatched_after_the_release_sweep_still_finishes(
     cancellation reaches, and the loop that owns it pays for it on the way out.
     """
 
-    project_id = harness.project_id
-    harness.runner.release_everything()
+    api = project_room.api
+    project_id = project_room.project_id
+    project_room.runner.release_everything()
 
-    with harness.open_room(project_id) as websocket:
+    with project_room.open_room(project_id) as websocket:
         websocket.expect("room.ready")
-        started = start_run(harness, project_id, FIRST)
+        started = api.runs.start_run(
+            workspace_id=project_room.workspace_id,
+            project_id=project_id,
+            body=wire.StartRunRequest(
+                graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+            ),
+        )
         assert started.status_code == 201, started.text
-        run_id = str(started.json()["id"])
+        run_id = started.data.id
 
-        assert wait_for_finished(websocket, run_id) == "succeeded"
+        outcome = wait_for_finished(websocket, run_id)
 
-    assert harness.runner.released == [FIRST]
+        assert outcome == "succeeded"
+
+    assert project_room.runner.released == [FIRST]
 
 
 def _is_publish(task: asyncio.Task[None]) -> bool:
@@ -656,7 +933,7 @@ def _is_publish(task: asyncio.Task[None]) -> bool:
 
 
 def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
-    harness: RoomHarness,
+    project_room: RoomHarness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A publish holds a database connection; tearing it out loses it.
@@ -672,15 +949,23 @@ def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
     the only way it can fail to finish is by being cancelled.
     """
 
-    project_id = harness.project_id
-    started = start_run(harness, project_id)
+    api = project_room.api
+    project_id = project_room.project_id
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(graph_id=FLOW_GRAPH_ID, targets=[]),
+    )
     assert started.status_code == 201, started.text
-    assert harness.runner.started(FIRST).wait(10)
-    run_id = UUID(started.json()["id"])
+
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
+    run_id = started.data.id
 
     async def test_it() -> None:
-        service = harness.resources.runs
-        key = (harness.workspace_id, project_id)
+        service = project_room.resources.runs
+        key = (project_room.workspace_id, project_id)
         runtime = service._projects.active[key]  # pyright: ignore[reportPrivateUsage]  # shutdown is the subject
 
         owed = runtime.publish_task
@@ -720,12 +1005,12 @@ def test_closing_the_run_service_never_cancels_a_publish_that_is_working(
             "closing tore the watcher out of the finish"
         )
 
-    assert harness.client.portal is not None
-    harness.client.portal.call(test_it)
+    assert project_room.client.portal is not None
+    project_room.client.portal.call(test_it)
 
 
 def test_a_transition_announced_while_closing_asks_for_no_publish(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """A shutdown must not leave a task that outlives the database it writes to.
 
@@ -741,14 +1026,22 @@ def test_a_transition_announced_while_closing_asks_for_no_publish(
     than the one `close()` had waited for.
     """
 
-    project_id = harness.project_id
-    started = start_run(harness, project_id)
+    api = project_room.api
+    project_id = project_room.project_id
+    started = api.runs.start_run(
+        workspace_id=project_room.workspace_id,
+        project_id=project_id,
+        body=wire.StartRunRequest(graph_id=FLOW_GRAPH_ID, targets=[]),
+    )
     assert started.status_code == 201, started.text
-    assert harness.runner.started(FIRST).wait(10)
+
+    run_started = project_room.runner.started(FIRST).wait(10)
+
+    assert run_started
 
     async def test_it() -> None:
-        service = harness.resources.runs
-        runtime = service._projects.active[(harness.workspace_id, project_id)]  # pyright: ignore[reportPrivateUsage]  # shutdown is the subject
+        service = project_room.resources.runs
+        runtime = service._projects.active[(project_room.workspace_id, project_id)]  # pyright: ignore[reportPrivateUsage]  # shutdown is the subject
         owed = runtime.publish_task
         await service.close()
 
@@ -771,5 +1064,5 @@ def test_a_transition_announced_while_closing_asks_for_no_publish(
             "a transition announced after closing started a publish"
         )
 
-    assert harness.client.portal is not None
-    harness.client.portal.call(test_it)
+    assert project_room.client.portal is not None
+    project_room.client.portal.call(test_it)

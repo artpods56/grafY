@@ -7,7 +7,10 @@ name = "grafy-testkit"
 version = "0.1.0"
 requires-python = "==3.14.*"
 dependencies = [
+    "anyio",
     "fastapi",
+    "grafy-client",
+    "httpx",
     "grafy-api",
     "grafy-core",
     "grafy-persistence",
@@ -25,6 +28,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+grafy-client = { workspace = true }
 grafy-shared = { workspace = true }
 grafy-api = { workspace = true }
 grafy-core = { workspace = true }

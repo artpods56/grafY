@@ -28,7 +28,6 @@ from grafy_core.domain.collaboration import (
     InGraphCommand,
     MoveNodePosition,
     MoveNodesCommand,
-    ProjectCommand,
     RemoveEdgesCommand,
     RemoveNodesCommand,
     UpdateNodeConfigurationCommand,
@@ -41,10 +40,6 @@ OWNER_ID = UUID(int=11)
 FRAME_WAIT_SECONDS = 5.0
 
 
-def _presentation(actor_id: UUID = OWNER_ID) -> ActorPresentation:
-    return ActorPresentation(actor_id=actor_id, display_name="Owner", color="indigo")
-
-
 def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSession:
     websocket = AsyncMock()
     websocket.application_state = WebSocketState.CONNECTED
@@ -55,7 +50,9 @@ def _browser(project_id: UUID, *, actor_id: UUID = OWNER_ID) -> ProjectRoomSessi
         actor_user_id=actor_id,
         credential_reference=f"session:{uuid4()}",
         authorization_version=1,
-        actor_presentation=_presentation(actor_id),
+        actor_presentation=ActorPresentation(
+            actor_id=actor_id, display_name="Owner", color="indigo"
+        ),
         websocket=websocket,
     )
 
@@ -86,7 +83,7 @@ async def _act(
     return await hub.apply_agent_activity(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,
-        actor=_presentation(user_id),
+        actor=ActorPresentation(actor_id=user_id, display_name="Owner", color="indigo"),
         user_id=user_id,
         credential_reference=token,
         activity=activity
@@ -98,33 +95,20 @@ async def _act(
     )
 
 
-def _graph(command: Any, graph_id: str = "flow") -> ProjectCommand:
-    return InGraphCommand(graph_id=graph_id, command=command)
-
-
-def _edge(edge_id: str, source: str, target: str) -> GraphEdge:
-    return GraphEdge(
-        id=edge_id,
-        from_node=source,
-        from_port="value",
-        to_node=target,
-        to_port="items",
-    )
-
-
 # --- What an accepted batch says about where the agent worked ----------------------
 
 
 def test_a_move_focuses_the_moved_nodes() -> None:
     activity = agent_activity_of(
         [
-            _graph(
-                MoveNodesCommand(
+            InGraphCommand(
+                graph_id="flow",
+                command=MoveNodesCommand(
                     positions=(
                         MoveNodePosition(node_id="a", x=1, y=2),
                         MoveNodePosition(node_id="b", x=3, y=4),
                     )
-                )
+                ),
             )
         ]
     )
@@ -136,7 +120,22 @@ def test_a_move_focuses_the_moved_nodes() -> None:
 
 
 def test_a_wire_focuses_both_ends_and_names_the_edge() -> None:
-    activity = agent_activity_of([_graph(AddEdgeCommand(edge=_edge("e1", "a", "b")))])
+    activity = agent_activity_of(
+        [
+            InGraphCommand(
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
+            )
+        ]
+    )
     assert activity.node_ids == ("a", "b")
     assert activity.edge_ids == ("e1",)
     assert activity.activity is PresenceActivityKind.CONNECTING
@@ -145,9 +144,21 @@ def test_a_wire_focuses_both_ends_and_names_the_edge() -> None:
 def test_a_node_the_batch_removed_is_not_where_the_agent_is() -> None:
     activity = agent_activity_of(
         [
-            _graph(UpdateNodeConfigurationCommand(node_id="a", field="value", value=1)),
-            _graph(UpdateNodeConfigurationCommand(node_id="b", field="value", value=1)),
-            _graph(RemoveNodesCommand(node_ids=("a",))),
+            InGraphCommand(
+                graph_id="flow",
+                command=UpdateNodeConfigurationCommand(
+                    node_id="a", field="value", value=1
+                ),
+            ),
+            InGraphCommand(
+                graph_id="flow",
+                command=UpdateNodeConfigurationCommand(
+                    node_id="b", field="value", value=1
+                ),
+            ),
+            InGraphCommand(
+                graph_id="flow", command=RemoveNodesCommand(node_ids=("a",))
+            ),
         ]
     )
     assert activity.node_ids == ("b",)
@@ -157,8 +168,21 @@ def test_a_node_the_batch_removed_is_not_where_the_agent_is() -> None:
 def test_a_wire_the_batch_removed_is_not_left_selected() -> None:
     activity = agent_activity_of(
         [
-            _graph(AddEdgeCommand(edge=_edge("e1", "a", "b"))),
-            _graph(RemoveEdgesCommand(edge_ids=("e1",))),
+            InGraphCommand(
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
+            ),
+            InGraphCommand(
+                graph_id="flow", command=RemoveEdgesCommand(edge_ids=("e1",))
+            ),
         ]
     )
     assert activity.edge_ids == ()
@@ -169,9 +193,33 @@ def test_a_wire_the_batch_removed_is_not_left_selected() -> None:
 def test_removing_a_node_takes_its_wires_and_the_connecting_activity_with_it() -> None:
     activity = agent_activity_of(
         [
-            _graph(AddEdgeCommand(edge=_edge("e1", "a", "b"))),
-            _graph(AddEdgeCommand(edge=_edge("e2", "b", "c"))),
-            _graph(RemoveNodesCommand(node_ids=("a",))),
+            InGraphCommand(
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
+            ),
+            InGraphCommand(
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e2",
+                        from_node="b",
+                        from_port="value",
+                        to_node="c",
+                        to_port="items",
+                    )
+                ),
+            ),
+            InGraphCommand(
+                graph_id="flow", command=RemoveNodesCommand(node_ids=("a",))
+            ),
         ]
     )
     assert activity.node_ids == ("b", "c")
@@ -180,28 +228,43 @@ def test_removing_a_node_takes_its_wires_and_the_connecting_activity_with_it() -
 
     activity = agent_activity_of(
         [
-            _graph(AddEdgeCommand(edge=_edge("e1", "a", "b"))),
-            _graph(RemoveNodesCommand(node_ids=("a", "b"))),
+            InGraphCommand(
+                graph_id="flow",
+                command=AddEdgeCommand(
+                    edge=GraphEdge(
+                        id="e1",
+                        from_node="a",
+                        from_port="value",
+                        to_node="b",
+                        to_port="items",
+                    )
+                ),
+            ),
+            InGraphCommand(
+                graph_id="flow", command=RemoveNodesCommand(node_ids=("a", "b"))
+            ),
         ]
     )
     assert activity == AgentActivity(graph_id="flow")
 
 
 def test_a_batch_that_only_removes_shows_the_graph_and_no_focus() -> None:
-    activity = agent_activity_of([_graph(RemoveNodesCommand(node_ids=("a",)))])
+    activity = agent_activity_of(
+        [InGraphCommand(graph_id="flow", command=RemoveNodesCommand(node_ids=("a",)))]
+    )
     assert activity == AgentActivity(graph_id="flow")
 
 
 def test_the_last_graph_of_a_batch_is_the_one_it_worked_in() -> None:
     activity = agent_activity_of(
         [
-            _graph(
-                UpdateNodeConfigurationCommand(node_id="a", field="v", value=1),
+            InGraphCommand(
                 graph_id="one",
+                command=UpdateNodeConfigurationCommand(node_id="a", field="v", value=1),
             ),
-            _graph(
-                UpdateNodeConfigurationCommand(node_id="z", field="v", value=1),
+            InGraphCommand(
                 graph_id="two",
+                command=UpdateNodeConfigurationCommand(node_id="z", field="v", value=1),
             ),
         ]
     )
@@ -211,7 +274,9 @@ def test_the_last_graph_of_a_batch_is_the_one_it_worked_in() -> None:
 
 def test_focus_is_bounded_like_browser_presence() -> None:
     positions = tuple(MoveNodePosition(node_id=f"n{i}", x=0, y=0) for i in range(200))
-    activity = agent_activity_of([_graph(MoveNodesCommand(positions=positions))])
+    activity = agent_activity_of(
+        [InGraphCommand(graph_id="flow", command=MoveNodesCommand(positions=positions))]
+    )
     assert len(activity.node_ids) == 64
 
 

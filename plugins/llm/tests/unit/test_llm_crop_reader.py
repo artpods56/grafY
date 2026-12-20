@@ -27,6 +27,7 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
+from grafy_core.providers.egress import EgressPolicy
 from grafy_plugin_llm.crop_reader import (
     VisionLlmCropReaderConfig,
     VisionLlmCropReaderError,
@@ -58,7 +59,6 @@ from grafy_shared.config.catalog import CatalogOverrides
 from grafy_shared.config.providers import ProviderSecretsConfig
 from grafy_testkit.egress import (
     loopback_http_listener,
-    no_grants,
     trusted_loopback_destination,
 )
 from PIL import Image, ImageDraw
@@ -917,7 +917,7 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
         with pytest.raises(
             VisionLlmCropReaderError, match="may not be dialed"
         ) as blocked:
-            await run(no_grants())
+            await run(EgressPolicy())
         assert "127.0.0.1" in str(blocked.value)
         assert API_KEY not in str(blocked.value)
         assert len(listener.requests) == 1

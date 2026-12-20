@@ -13,7 +13,6 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from grafy_api.bootstrap.errors import register_http_error_handlers
@@ -26,6 +25,8 @@ from grafy_api.shared.auth_dependencies import (
     workspace_actor,
 )
 from grafy_api.shared.project_scope import project_in_workspace
+from grafy_client import GrafyClient, wire
+from grafy_client.errors import error_body
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import (
@@ -41,6 +42,7 @@ from grafy_core.domain.projects import Project
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import InstanceHistoryEntry, StoredResult
 from grafy_core.kernel.state import InstanceState
+from grafy_testkit.api.sdk import asgi_client
 
 WORKSPACE = UUID(int=0x901)
 OTHER_WORKSPACE = UUID(int=0x902)
@@ -131,29 +133,6 @@ async def _project_in_workspace(workspace_id: UUID, project_id: UUID) -> Project
     return PROJECT
 
 
-def _key(node_id: str = "read", call_path: tuple[str, ...] = ()) -> InstanceKey:
-    return InstanceKey(
-        project_id=str(PROJECT.id),
-        graph_id="main",
-        call_path=call_path,
-        node_id=node_id,
-    )
-
-
-def _result(fingerprint: str, artifact: int) -> StoredResult:
-    return StoredResult(
-        fingerprint=fingerprint,
-        outputs={
-            "text": ArtifactRef(
-                artifact_id=UUID(int=artifact),
-                artifact_type="scalar.text",
-                schema_version=1,
-            )
-        },
-        created_at=T1,
-    )
-
-
 @dataclass
 class _Runs:
     """The two outputs of ``read``: ``NEW`` by Anna, then ``OLD`` by a former member."""
@@ -206,28 +185,45 @@ class _Runs:
             started_by_user_id=FORMER.id,
             settings=None,
         )
-        return snapshot, [(newest, _result(NEW, 0xC2)), (oldest, _result(OLD, 0xC1))]
+        return snapshot, [
+            (
+                newest,
+                StoredResult(
+                    fingerprint=NEW,
+                    outputs={
+                        "text": ArtifactRef(
+                            artifact_id=UUID(int=194),
+                            artifact_type="scalar.text",
+                            schema_version=1,
+                        )
+                    },
+                    created_at=T1,
+                ),
+            ),
+            (
+                oldest,
+                StoredResult(
+                    fingerprint=OLD,
+                    outputs={
+                        "text": ArtifactRef(
+                            artifact_id=UUID(int=193),
+                            artifact_type="scalar.text",
+                            schema_version=1,
+                        )
+                    },
+                    created_at=T1,
+                ),
+            ),
+        ]
 
 
 @dataclass
 class History:
-    client: httpx.AsyncClient
+    client: GrafyClient
     app: FastAPI
     identity: Identity
     runs: _Runs
     actor: ActorContext = field(default_factory=lambda: ActorContext(user_id=ANNA.id))
-
-    async def get(
-        self,
-        *,
-        workspace_id: UUID = WORKSPACE,
-        **params: object,
-    ) -> httpx.Response:
-        query: dict[str, object] = {"graph_id": "main", "node_id": "read", **params}
-        return await self.client.get(
-            f"/v1/workspaces/{workspace_id}/projects/{PROJECT.id}/instance-history",
-            params=query,  # type: ignore[arg-type]
-        )
 
     def use_token(self, *capabilities: WorkspaceCapability) -> None:
         self.app.dependency_overrides[workspace_actor] = lambda: WorkspacePatPrincipal(
@@ -252,9 +248,7 @@ async def history() -> AsyncIterator[History]:
     )
     app.dependency_overrides[project_in_workspace] = _project_in_workspace
     register_http_error_handlers(app)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with asgi_client(app) as client:
         state = History(client, app, identity, runs)
         app.dependency_overrides[workspace_actor] = lambda: state.actor
         yield state
@@ -263,21 +257,44 @@ async def history() -> AsyncIterator[History]:
 async def test_entries_come_newest_first_with_who_ran_them_and_their_output(
     history: History,
 ) -> None:
-    response = await history.get()
+    response = await history.client.endpoints.runs.get_instance_history(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT.id,
+        graph_id="main",
+        node_id="read",
+    )
 
     assert response.status_code == 200, response.text
-    newest, oldest = response.json()["entries"]
-    assert newest["fingerprint"] == NEW
-    assert newest["run_id"] == str(RUN_TWO)
-    assert newest["started_by"] == {"id": str(ANNA.id), "display_name": "Anna Nowak"}
-    assert newest["settings"]["config"] == {"language": "pl"}
-    assert newest["outputs"]["text"]["artifact_id"] == str(UUID(int=0xC2))
-    assert newest["current"] is True
+    newest, oldest = response.data.entries
+    assert newest.fingerprint == NEW
+    assert newest.run_id == RUN_TWO
+    assert newest.started_by is not None
+    assert newest.started_by.id == ANNA.id
+    assert newest.started_by.display_name == "Anna Nowak"
+    assert newest.settings is not None
+    assert newest.settings["config"] == {"language": "pl"}
+    assert newest.outputs is not None
+    output = newest.outputs["text"]
+    assert isinstance(output, wire.ArtifactRef)
+    assert output.artifact_id == UUID(int=0xC2)
+    assert newest.current is True
     # A former member keeps their id and no name.
-    assert oldest["started_by"] == {"id": str(FORMER.id), "display_name": None}
-    assert oldest["settings"] is None
-    assert oldest["current"] is False
-    assert history.runs.asked == [(_key(), 20)]
+    assert oldest.started_by is not None
+    assert oldest.started_by.id == FORMER.id
+    assert oldest.started_by.display_name is None
+    assert oldest.settings is None
+    assert oldest.current is False
+    assert history.runs.asked == [
+        (
+            InstanceKey(
+                project_id=str(PROJECT.id),
+                graph_id="main",
+                call_path=(),
+                node_id="read",
+            ),
+            20,
+        )
+    ]
 
 
 async def test_current_follows_the_output_shown_not_the_newest_entry(
@@ -286,39 +303,74 @@ async def test_current_follows_the_output_shown_not_the_newest_entry(
     # An Undo pointed the step back at its older output without a Run.
     history.runs.shown = OLD
 
-    newest, oldest = (await history.get()).json()["entries"]
+    response = await history.client.endpoints.runs.get_instance_history(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT.id,
+        graph_id="main",
+        node_id="read",
+    )
 
-    assert (newest["current"], oldest["current"]) == (False, True)
+    newest, oldest = response.data.entries
+
+    assert (newest.current, oldest.current) == (False, True)
 
 
 async def test_a_callee_instance_and_a_limit_reach_the_service(
     history: History,
 ) -> None:
-    response = await history.get(call_path=["call-1", "call-2"], limit=5)
+    response = await history.client.endpoints.runs.get_instance_history(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT.id,
+        graph_id="main",
+        node_id="read",
+        call_path=["call-1", "call-2"],
+        limit=5,
+    )
 
     assert response.status_code == 200, response.text
-    assert history.runs.asked == [(_key(call_path=("call-1", "call-2")), 5)]
+    assert history.runs.asked == [
+        (
+            InstanceKey(
+                project_id=str(PROJECT.id),
+                graph_id="main",
+                call_path=("call-1", "call-2"),
+                node_id="read",
+            ),
+            5,
+        )
+    ]
 
 
 @pytest.mark.parametrize("limit", [0, 21])
 async def test_a_limit_outside_one_to_twenty_is_refused(
     history: History, limit: int
 ) -> None:
-    response = await history.get(limit=limit)
+    response = await history.client.raw.get(
+        f"/v1/workspaces/{WORKSPACE}/projects/{PROJECT.id}/instance-history",
+        params={"graph_id": "main", "node_id": "read", "limit": limit},
+    )
 
     assert response.status_code == 422
     assert history.runs.asked == []
 
 
 async def test_an_unknown_instance_is_refused_with_its_code(history: History) -> None:
-    response = await history.get(node_id="nowhere")
+    response = await history.client.raw.get(
+        f"/v1/workspaces/{WORKSPACE}/projects/{PROJECT.id}/instance-history",
+        params={"graph_id": "main", "node_id": "nowhere"},
+    )
 
     assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "unknown_target"
+    detail = error_body(response).detail
+    assert isinstance(detail, dict)
+    assert detail["code"] == "unknown_target"
 
 
 async def test_a_project_of_another_workspace_is_not_found(history: History) -> None:
-    response = await history.get(workspace_id=OTHER_WORKSPACE)
+    response = await history.client.raw.get(
+        f"/v1/workspaces/{OTHER_WORKSPACE}/projects/{PROJECT.id}/instance-history",
+        params={"graph_id": "main", "node_id": "read"},
+    )
 
     assert response.status_code == 404
     assert history.runs.asked == []
@@ -327,23 +379,50 @@ async def test_a_project_of_another_workspace_is_not_found(history: History) -> 
 async def test_a_viewer_reads_the_history(history: History) -> None:
     history.identity.role = WorkspaceRole.VIEWER
 
-    assert (await history.get()).status_code == 200
+    allowed = await history.client.endpoints.runs.get_instance_history(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT.id,
+        graph_id="main",
+        node_id="read",
+    )
+
+    assert allowed.status_code == 200
 
 
 async def test_a_token_needs_both_view_runs_and_view_artifacts(
     history: History,
 ) -> None:
     history.use_token(WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_RUNS)
-    assert (await history.get()).status_code == 403
+
+    forbidden = await history.client.raw.get(
+        f"/v1/workspaces/{WORKSPACE}/projects/{PROJECT.id}/instance-history",
+        params={"graph_id": "main", "node_id": "read"},
+    )
+
+    assert forbidden.status_code == 403
 
     history.use_token(
         WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.VIEW_ARTIFACTS
     )
-    assert (await history.get()).status_code == 403
+
+    forbidden = await history.client.raw.get(
+        f"/v1/workspaces/{WORKSPACE}/projects/{PROJECT.id}/instance-history",
+        params={"graph_id": "main", "node_id": "read"},
+    )
+
+    assert forbidden.status_code == 403
 
     history.use_token(
         WorkspaceCapability.VIEW_PROJECT,
         WorkspaceCapability.VIEW_RUNS,
         WorkspaceCapability.VIEW_ARTIFACTS,
     )
-    assert (await history.get()).status_code == 200
+
+    allowed = await history.client.endpoints.runs.get_instance_history(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT.id,
+        graph_id="main",
+        node_id="read",
+    )
+
+    assert allowed.status_code == 200

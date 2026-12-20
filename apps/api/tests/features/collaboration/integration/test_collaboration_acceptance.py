@@ -12,21 +12,14 @@ reached. What is exercised over the wire is this change's surface: the room, the
 routes, and the workspace membership routes that revoke access.
 """
 
-from collections.abc import Iterator
-from pathlib import Path
-from typing import Any
-from uuid import UUID
-
 import pytest
-from grafy_api.shared.settings import Settings
+from grafy_client import wire
 from grafy_core.domain.collaboration import RenameProjectCommand
-from grafy_core.domain.identity import WorkspaceRole
 from grafy_testkit.api.runs import (
     FLOW_GRAPH_ID,
     RoomHarness,
     accepted_head,
     command_batch,
-    room_harness,
 )
 from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
@@ -35,34 +28,19 @@ FIRST = "first"
 SECOND = "second"
 
 
-@pytest.fixture
-def harness(tmp_path: Path, settings: Settings) -> Iterator[RoomHarness]:
-    with room_harness(tmp_path, settings, concurrency=4) as live:
-        yield live
-
-
-def start_run(harness: RoomHarness, project_id: UUID, node_id: str) -> dict[str, Any]:
-    response = harness.post(
-        f"/projects/{project_id}/runs",
-        json={"graph_id": FLOW_GRAPH_ID, "targets": [{"node_id": node_id}]},
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
 def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
-    project_id = harness.project_id
+    project_id = project_room.project_id
 
-    with harness.open_room(project_id) as owner_room:
+    with project_room.open_room(project_id) as owner_room:
         owner_ready = owner_room.expect("room.ready")
         assert owner_ready["head"]["name"] == "Room project"
         assert owner_ready["active_runs"] == []
 
         # The editor joins, sees the same head, and renames the Project.
-        harness.as_user(harness.cast.editor.id)
-        with harness.open_room(project_id) as editor_room:
+        project_room.as_user(project_room.cast.editor.id)
+        with project_room.open_room(project_id) as editor_room:
             editor_ready = editor_room.expect("room.ready")
             assert editor_ready["head"] == owner_ready["head"]
             editor_room.send(
@@ -86,40 +64,61 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
 
             # The owner starts a Run. The editor did not start it and still has to
             # see it, because the canvas is shared, not per-person.
-            harness.as_user(harness.cast.owner.id)
-            run = start_run(harness, project_id, FIRST)
-            assert harness.runner.started(FIRST).wait(10)
+            project_room.as_user(project_room.cast.owner.id)
+            started = project_room.api.runs.start_run(
+                project_id=project_id,
+                workspace_id=project_room.workspace_id,
+                body=wire.StartRunRequest(
+                    graph_id=FLOW_GRAPH_ID,
+                    targets=[wire.RunTargetRequest(node_id=FIRST)],
+                ),
+            )
+            run = started.data
+
+            run_started = project_room.runner.started(FIRST).wait(10)
+
+            assert started.status_code == 201, started.text
+            assert run_started
             owner_started = owner_room.until("run.started")
             editor_started = editor_room.until("run.started")
-            assert owner_started["run"]["run_id"] == run["id"]
-            assert editor_started["run"]["run_id"] == run["id"]
+            assert owner_started["run"]["run_id"] == str(run.id)
+            assert editor_started["run"]["run_id"] == str(run.id)
             assert editor_started["run"]["starter"]["actor_id"] == str(
-                harness.cast.owner.id
+                project_room.cast.owner.id
             )
-            running = harness.get(
-                f"/projects/{project_id}/graphs/{FLOW_GRAPH_ID}/instances"
-            ).json()["instances"]
-            assert {item["key"]["node_id"]: item["state"] for item in running} == {
+            running = project_room.api.runs.list_graph_instances(
+                project_id=project_id,
+                workspace_id=project_room.workspace_id,
+                graph_id=FLOW_GRAPH_ID,
+            ).data.instances
+            assert {item.key.node_id: item.state for item in running} == {
                 FIRST: "running",
                 SECOND: "stale",
             }
 
             # Cancelling is a capability, not authorship: the editor may withdraw a
             # Run the owner started.
-            harness.as_user(harness.cast.editor.id)
-            cancelled = harness.post(f"/projects/{project_id}/runs/{run['id']}/cancel")
+            project_room.as_user(project_room.cast.editor.id)
+            cancelled = project_room.api.runs.cancel_run(
+                project_id=project_id,
+                workspace_id=project_room.workspace_id,
+                run_id=run.id,
+            )
             assert cancelled.status_code == 200, cancelled.text
-            assert cancelled.json()["status"] == "cancelled"
-            assert editor_room.until("run.finished")["status"] == "cancelled"
-            assert owner_room.until("run.finished")["status"] == "cancelled"
+            assert cancelled.data.status == "cancelled"
+            editor_finished = editor_room.until("run.finished")
+            owner_finished = owner_room.until("run.finished")
+
+            assert editor_finished["status"] == "cancelled"
+            assert owner_finished["status"] == "cancelled"
             # This Run was the only one that needed that computation, so withdrawing
             # its demand does stop the work: contrast the Run-routes suite, where two
             # Runs demand one fingerprint and a cancel must not touch it.
-            assert harness.runner.cancelled == [FIRST]
+            assert project_room.runner.cancelled == [FIRST]
 
             # A viewer reads the shared state and changes none of it.
-            harness.as_user(harness.cast.viewer.id)
-            with harness.open_room(project_id) as viewer_room:
+            project_room.as_user(project_room.cast.viewer.id)
+            with project_room.open_room(project_id) as viewer_room:
                 viewer_ready = viewer_room.expect("room.ready")
                 assert viewer_ready["head"]["name"] == "Acceptance project"
                 assert (
@@ -130,7 +129,12 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
                     FIRST,
                     SECOND,
                 }
-                assert harness.get(f"/projects/{project_id}/runs").status_code == 200
+
+                viewer_runs = project_room.api.runs.list_runs(
+                    project_id=project_id, workspace_id=project_room.workspace_id
+                )
+
+                assert viewer_runs.status_code == 200
                 viewer_room.send(
                     command_batch(
                         viewer_ready,
@@ -142,18 +146,19 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
                         ],
                     )
                 )
-                assert viewer_room.expect("project.command.rejected")["error_code"] == (
-                    "forbidden"
-                )
-                denied = harness.post(
-                    f"/projects/{project_id}/runs",
+
+                rejection = viewer_room.expect("project.command.rejected")
+
+                assert rejection["error_code"] == "forbidden"
+                denied = project_room.api.raw.post(
+                    project_room.path(f"/projects/{project_id}/runs"),
                     json={"graph_id": FLOW_GRAPH_ID, "targets": []},
                 )
                 assert denied.status_code == 403
 
                 # A second editor edit while the viewer watches: the viewer is told,
                 # though it could not have made such an edit itself.
-                harness.as_user(harness.cast.editor.id)
+                project_room.as_user(project_room.cast.editor.id)
                 editor_room.send(
                     command_batch(
                         accepted_head(peer_accepted),
@@ -169,20 +174,25 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
                 assert [item["name"] for item in seen["commands"]] == [
                     "Seen by the viewer"
                 ]
-                assert editor_room.until("project.command.accepted")
+                receipt = editor_room.until("project.command.accepted")
+
+                assert receipt
 
             # Revocation closes the room with a reason, takes the Project away, and
             # leaves the other participants alone with the head they had.
-            harness.as_user(harness.cast.owner.id)
-            assert (
-                harness.client.delete(
-                    f"/v1/workspaces/{harness.workspace_id}/members/"
-                    f"{harness.cast.editor.id}"
-                )
-            ).status_code == 204
+            project_room.as_user(project_room.cast.owner.id)
+
+            revocation = project_room.api.workspaces.remove_member(
+                workspace_id=project_room.workspace_id,
+                user_id=project_room.cast.editor.id,
+            )
+
+            assert revocation.status_code == 204
             with pytest.raises(WebSocketDisconnect) as closed:
                 while True:
-                    assert editor_room.next()["type"] in {
+                    event = editor_room.next()
+
+                    assert event["type"] in {
                         "presence.update",
                         "presence.leave",
                         "instances.changed",
@@ -195,22 +205,29 @@ def test_the_project_journey_two_editors_one_run_one_viewer_and_a_revocation(
             assert closed.value.code == 4004
             assert closed.value.reason == "access_revoked"
 
-            harness.as_user(harness.cast.editor.id)
-            assert harness.get(f"/projects/{project_id}/runs").status_code == 404
+            project_room.as_user(project_room.cast.editor.id)
+
+            after_revoke = project_room.api.raw.get(
+                project_room.path(f"/projects/{project_id}/runs")
+            )
+
+            assert after_revoke.status_code == 404
             with pytest.raises(WebSocketDenialResponse):
-                with harness.open_room(project_id):
+                with project_room.open_room(project_id):
                     pass
 
         head = owner_room  # still open, still in sequence with everything accepted
         assert head is not None
 
-    harness.as_user(harness.cast.owner.id)
-    with harness.open_room(project_id) as witness:
-        assert witness.expect("room.ready")["head"]["name"] == "Seen by the viewer"
+    project_room.as_user(project_room.cast.owner.id)
+    with project_room.open_room(project_id) as witness:
+        ready = witness.expect("room.ready")
+
+        assert ready["head"]["name"] == "Seen by the viewer"
 
 
 def test_a_project_you_do_not_belong_to_is_not_there_at_all(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """Tenancy in the room and in the run routes, from the outside in.
 
@@ -219,54 +236,55 @@ def test_a_project_you_do_not_belong_to_is_not_there_at_all(
     gives, so no probe can tell the two apart.
     """
 
-    harness.as_user(harness.cast.stranger.id)
+    project_room.as_user(project_room.cast.stranger.id)
     with pytest.raises(WebSocketDenialResponse) as denied:
-        with harness.open_room(harness.project_id):
+        with project_room.open_room(project_room.project_id):
             pass
     assert denied.value.status_code == 404
-    assert (
-        denied.value.status_code
-        == harness.get(f"/projects/{harness.project_id}/runs").status_code
+
+    missing_run_list = project_room.api.raw.get(
+        project_room.path(f"/projects/{project_room.project_id}/runs")
     )
-    assert (
-        harness.post(
-            f"/projects/{harness.project_id}/runs",
-            json={"graph_id": FLOW_GRAPH_ID, "targets": []},
-        ).status_code
-        == 404
+    missing_run_start = project_room.api.raw.post(
+        project_room.path(f"/projects/{project_room.project_id}/runs"),
+        json={"graph_id": FLOW_GRAPH_ID, "targets": []},
     )
+
+    assert denied.value.status_code == missing_run_list.status_code
+    assert missing_run_start.status_code == 404
 
 
 def test_a_role_change_narrows_what_the_same_socket_can_do_next_time(
-    harness: RoomHarness,
+    project_room: RoomHarness,
 ) -> None:
     """The way down is as real as the way up: editor to viewer, then read only."""
 
-    project_id = harness.project_id
-    harness.as_user(harness.cast.editor.id)
-    with harness.open_room(project_id) as editor_room:
+    project_id = project_room.project_id
+    project_room.as_user(project_room.cast.editor.id)
+    with project_room.open_room(project_id) as editor_room:
         ready = editor_room.expect("room.ready")
         assert "edit_project" in ready["capabilities"]["capabilities"]
-        harness.as_user(harness.cast.owner.id)
-        assert (
-            harness.client.patch(
-                f"/v1/workspaces/{harness.workspace_id}/members/"
-                f"{harness.cast.editor.id}",
-                json={"role": WorkspaceRole.VIEWER.value},
-            )
-        ).status_code == 200
+        project_room.as_user(project_room.cast.owner.id)
+
+        change_role = project_room.api.workspaces.change_member_role(
+            workspace_id=project_room.workspace_id,
+            user_id=project_room.cast.editor.id,
+            body=wire.WorkspaceMemberRoleRequest(role="viewer"),
+        )
+
+        assert change_role.status_code == 200
         with pytest.raises(WebSocketDisconnect):
             editor_room.next()
 
-    harness.as_user(harness.cast.editor.id)
-    with harness.open_room(project_id) as narrowed:
+    project_room.as_user(project_room.cast.editor.id)
+    with project_room.open_room(project_id) as narrowed:
         ready = narrowed.expect("room.ready")
     assert "edit_project" not in ready["capabilities"]["capabilities"]
     assert "view_runs" in ready["capabilities"]["capabilities"]
-    assert (
-        harness.post(
-            f"/projects/{project_id}/runs",
-            json={"graph_id": FLOW_GRAPH_ID, "targets": []},
-        ).status_code
-        == 403
+
+    forbidden_start = project_room.api.raw.post(
+        project_room.path(f"/projects/{project_id}/runs"),
+        json={"graph_id": FLOW_GRAPH_ID, "targets": []},
     )
+
+    assert forbidden_start.status_code == 403
