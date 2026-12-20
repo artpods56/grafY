@@ -139,6 +139,16 @@ issues a scoped PAT after the `dev` user signs in once. See
 
 ## Verifying
 
+- **Use Prepare–Act–Assert in tests.** Prepare the actors, inputs and initial
+  state, perform the operation under test, then assert its observable effects.
+  Separate the phases with blank lines. Give the result a name and keep HTTP
+  calls and state changes out of `assert` expressions.
+- Give each test one behavior. Split independent scenarios and parametrize
+  variations of the same rule. Keep dependent steps such as granting and
+  revoking access together when the transition is the behavior under test.
+  Give each step its own Act and Assert when an intermediate outcome matters.
+  Share repetitive setup through fixtures or helpers while keeping the
+  operation under test visible.
 - Write API setup and successful REST calls with the typed `GrafyClient`.
   Use `asgi_client(app, session=...)` or `asgi_client(app, token=...)` from
   `grafy_testkit.api.sdk` for async actors and call `client.endpoints.<domain>`.

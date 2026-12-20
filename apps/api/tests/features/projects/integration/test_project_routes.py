@@ -86,12 +86,15 @@ def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
     builtin_sdk: TestSDK,
 ) -> None:
     projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "  Field notes  ")
 
-    assert created.name == "Field notes"
+    created = _create(builtin_sdk, "  Field notes  ")
     head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
+    listed = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects
+    detail = projects.get_project(workspace_id=WORKSPACE_ID, project_id=created.id)
+
+    assert created.name == "Field notes"
     assert head.project_id == created.id
     assert head.name == "Field notes"
     # A staged Project is durable before anyone edits it: the first batch is
@@ -100,16 +103,11 @@ def test_create_opens_a_project_with_one_graph_and_its_first_checkpoint(
     assert head.checkpoint_sequence == 0
     assert head.checkpoint_revision == 1
     assert [graph.id for graph in head.document.graphs] == ["main"]
-
-    listed = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects
     assert [item.id for item in listed] == [created.id]
     assert listed[0].name == "Field notes"
     assert listed[0].revision == 1
     assert listed[0].draft_pending is False
-    assert (
-        projects.get_project(workspace_id=WORKSPACE_ID, project_id=created.id).data.name
-        == "Field notes"
-    )
+    assert detail.data.name == "Field notes"
 
 
 def test_create_replays_only_the_promise_it_was_given(
@@ -129,19 +127,19 @@ def test_create_replays_only_the_promise_it_was_given(
         f"/v1/workspaces/{WORKSPACE_ID}/projects",
         json=payload.model_copy(update={"name": "Mismatched"}).model_dump(mode="json"),
     )
-    # Raw, because the request model itself refuses an unpaired pair.
+    listing = projects.list_projects(workspace_id=WORKSPACE_ID)
+
+    assert (first.id, replay.id) == (project_id, project_id)
+    assert listing.data.projects[0].id == project_id
+    assert mismatch.status_code == 409
+
+
+def test_creation_with_a_command_id_requires_a_project_id(builtin_sdk: TestSDK) -> None:
     unpaired = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects",
         json={"name": "Unpaired", "command_id": str(uuid4())},
     )
 
-    assert (first.id, replay.id) == (project_id, project_id)
-    assert (
-        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].id
-        == project_id
-    )
-    assert mismatch.status_code == 409
-    # A command id replays only against a Project id the retry can find it under.
     assert unpaired.status_code == 422
 
 
@@ -170,6 +168,7 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
             head.collaboration_sequence,
         ),
     ).data
+
     # One batch, one step: three commands, one collaboration sequence.
     assert accepted.head.collaboration_sequence == head.collaboration_sequence + 1
     assert accepted.head.name == "Renamed once"
@@ -193,26 +192,33 @@ def test_command_batch_is_accepted_or_rejected_as_a_whole(
             accepted.head.collaboration_sequence,
         ).model_dump(mode="json"),
     )
+    after = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
 
     assert rejected.status_code == 422
     detail = error_body(rejected).detail
     assert isinstance(detail, str)
     assert "index 1" in detail
-    after = projects.get_project_head(
-        workspace_id=WORKSPACE_ID, project_id=created.id
-    ).data
     assert after == accepted.head
 
-    # A batch is never empty: there is nothing to accept and nothing to reject.
+
+def test_an_empty_command_batch_is_rejected(builtin_sdk: TestSDK) -> None:
+    created = _create(builtin_sdk)
+    head = builtin_sdk.projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+
     empty = builtin_sdk.raw.post(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/commands",
         json={
             "command_id": str(uuid4()),
-            "room_epoch": str(after.room_epoch),
-            "observed_sequence": after.collaboration_sequence,
+            "room_epoch": str(head.room_epoch),
+            "observed_sequence": head.collaboration_sequence,
             "commands": [],
         },
     )
+
     assert empty.status_code == 422
 
 
@@ -238,6 +244,7 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
     retry = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
     ).data
+
     assert retry.head == first.head
     assert retry.receipt.outcome == "idempotent_replay"
     assert retry.receipt.deduplicated is True
@@ -251,6 +258,7 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
             command_id=command_id,
         ).model_dump(mode="json"),
     )
+
     assert mismatch.status_code == 409
 
     # A whole-document replace carries no compare-and-set of its own, so it is only
@@ -269,13 +277,12 @@ def test_command_retry_replays_and_a_reused_id_is_refused(
             0,
         ).model_dump(mode="json"),
     )
+    current = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+
     assert stale.status_code == 409
-    assert (
-        projects.get_project_head(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.collaboration_sequence
-        == 1
-    )
+    assert current.collaboration_sequence == 1
 
 
 def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
@@ -299,26 +306,22 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
             original.collaboration_sequence,
         ),
     ).data
-    assert (
-        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].draft_pending
-        is True
-    )
+    draft = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0]
+
+    assert draft.draft_pending is True
 
     checkpointed = projects.checkpoint_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
         body=_checkpoint_request(moved.head),
     ).data
+    summary = projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0]
+
     assert checkpointed.checkpoint_revision == 2
     assert checkpointed.head.checkpoint_sequence == 1
     assert checkpointed.head.checkpoint_revision == 2
-    assert (
-        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].draft_pending
-        is False
-    )
-    assert (
-        projects.list_projects(workspace_id=WORKSPACE_ID).data.projects[0].revision == 2
-    )
+    assert summary.draft_pending is False
+    assert summary.revision == 2
 
     # Checkpointing an already-durable head is idempotent, not a second copy.
     again = projects.checkpoint_project(
@@ -326,15 +329,15 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
         project_id=created.id,
         body=_checkpoint_request(checkpointed.head),
     ).data
-    assert again.checkpoint_revision == 2
-
     listed = projects.list_project_checkpoints(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data.checkpoints
-    assert [item.revision for item in listed] == [1, 2]
     frozen = projects.get_project_checkpoint(
         workspace_id=WORKSPACE_ID, project_id=created.id, revision=1
     ).data
+
+    assert again.checkpoint_revision == 2
+    assert [item.revision for item in listed] == [1, 2]
     assert frozen.name == "Checkpoints"
     assert [graph.id for graph in frozen.document.graphs] == ["main"]
     assert frozen.created_at == listed[0].created_at
@@ -346,24 +349,21 @@ def test_checkpoint_freezes_the_head_and_restore_writes_it_forward(
         revision=1,
         body=_checkpoint_request(again.head),
     ).data
+    current = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+    history = projects.list_project_checkpoints(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data.checkpoints
+
     assert restored.checkpoint_revision == 3
     assert restored.head.name == "Checkpoints"
     assert [graph.id for graph in restored.head.document.graphs] == ["main"]
     # The room reopens rather than rewinds, so every participant rehydrates.
     assert restored.head.room_epoch != original.room_epoch
     assert restored.head.collaboration_sequence == 0
-    assert (
-        projects.get_project_head(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.name
-        == "Checkpoints"
-    )
-    assert [
-        item.revision
-        for item in projects.list_project_checkpoints(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.checkpoints
-    ] == [1, 2, 3]
+    assert current.name == "Checkpoints"
+    assert [item.revision for item in history] == [1, 2, 3]
 
 
 def test_restore_refuses_to_discard_an_uncheckpointed_draft(
@@ -388,64 +388,53 @@ def test_restore_refuses_to_discard_an_uncheckpointed_draft(
         f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/1/restore",
         json=_checkpoint_request(draft.head).model_dump(mode="json"),
     )
+    current = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
 
     assert refused.status_code == 409
     detail = error_body(refused).detail
     assert isinstance(detail, str)
     assert "uncheckpointed" in detail.lower()
-    assert (
-        projects.get_project_head(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.name
-        == "Unsaved work"
-    )
+    assert current.name == "Unsaved work"
 
 
-def test_checkpoint_routes_answer_only_for_the_project_that_holds_them(
-    builtin_sdk: TestSDK,
-) -> None:
-    projects = builtin_sdk.projects
+def test_missing_checkpoints_and_projects_are_not_found(builtin_sdk: TestSDK) -> None:
     created = _create(builtin_sdk, "Unknown revisions")
+    path = f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints"
+    missing = f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}/checkpoints"
 
-    assert (
-        builtin_sdk.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/2"
-        ).status_code
-        == 404
+    revision = builtin_sdk.raw.get(f"{path}/2")
+    detail = builtin_sdk.raw.get(f"{missing}/1")
+    listing = builtin_sdk.raw.get(missing)
+    restore = builtin_sdk.raw.post(
+        f"{path}/7/restore",
+        json=wire.CheckpointProjectRequest(
+            expected_room_epoch=uuid4(), expected_sequence=0
+        ).model_dump(mode="json"),
     )
-    assert (
-        builtin_sdk.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}/checkpoints/1"
-        ).status_code
-        == 404
+
+    assert revision.status_code == 404
+    assert detail.status_code == 404
+    assert listing.status_code == 404
+    assert restore.status_code == 404
+
+
+def test_checkpoint_rejects_an_unobserved_sequence(builtin_sdk: TestSDK) -> None:
+    created = _create(builtin_sdk)
+    head = builtin_sdk.projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
+
+    refused = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints",
+        json=wire.CheckpointProjectRequest(
+            expected_room_epoch=head.room_epoch,
+            expected_sequence=41,
+        ).model_dump(mode="json"),
     )
-    assert (
-        builtin_sdk.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}/checkpoints"
-        ).status_code
-        == 404
-    )
-    assert (
-        builtin_sdk.raw.post(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/7/restore",
-            json=wire.CheckpointProjectRequest(
-                expected_room_epoch=uuid4(), expected_sequence=0
-            ).model_dump(mode="json"),
-        ).status_code
-        == 404
-    )
-    assert (
-        builtin_sdk.raw.post(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints",
-            json=wire.CheckpointProjectRequest(
-                expected_room_epoch=projects.get_project_head(
-                    workspace_id=WORKSPACE_ID, project_id=created.id
-                ).data.room_epoch,
-                expected_sequence=41,
-            ).model_dump(mode="json"),
-        ).status_code
-        == 409
-    )
+
+    assert refused.status_code == 409
 
 
 def test_copy_takes_the_head_the_caller_read(builtin_sdk: TestSDK) -> None:
@@ -467,12 +456,12 @@ def test_copy_takes_the_head_the_caller_read(builtin_sdk: TestSDK) -> None:
             name="Copied notes",
         ),
     ).data
-
-    assert copied.name == "Copied notes"
-    assert copied.id != source.id
     copied_head = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=copied.id
     ).data
+
+    assert copied.name == "Copied notes"
+    assert copied.id != source.id
     assert copied_head.document == head.document
     assert copied_head.collaboration_sequence == 0
     assert copied_head.checkpoint_revision == 1
@@ -488,125 +477,146 @@ def test_copy_takes_the_head_the_caller_read(builtin_sdk: TestSDK) -> None:
             command_id=uuid4(),
         ).model_dump(mode="json"),
     )
+    listing = projects.list_projects(workspace_id=WORKSPACE_ID)
+
     assert stale.status_code == 409
-    assert {
-        item.id
-        for item in projects.list_projects(workspace_id=WORKSPACE_ID).data.projects
-    } == {source.id, copied.id}
+    assert {item.id for item in listing.data.projects} == {source.id, copied.id}
 
 
-def test_filing_archive_and_star_each_have_their_inverse(
-    builtin_sdk: TestSDK,
-) -> None:
-    projects = builtin_sdk.projects
-    created = _create(builtin_sdk, "To file")
-
-    folder = projects.create_project_folder(
+def _create_folder(api: TestSDK) -> wire.ProjectFolderResponse:
+    return api.projects.create_project_folder(
         workspace_id=WORKSPACE_ID, body=wire.ProjectFolderWriteRequest(name="Research")
     ).data
-    assert (
-        projects.list_project_folders(workspace_id=WORKSPACE_ID).data.folders[0].id
-        == folder.id
-    )
+
+
+def test_renamed_folder_reserves_its_trimmed_name(builtin_sdk: TestSDK) -> None:
+    projects = builtin_sdk.projects
+    folder = _create_folder(builtin_sdk)
+
     renamed = projects.rename_project_folder(
         workspace_id=WORKSPACE_ID,
         folder_id=folder.id,
         body=wire.ProjectFolderWriteRequest(name="  Fieldwork  "),
     ).data
-    assert renamed.name == "Fieldwork"
-    assert (
-        builtin_sdk.raw.post(
-            f"/v1/workspaces/{WORKSPACE_ID}/project-folders",
-            json=wire.ProjectFolderWriteRequest(name="Fieldwork").model_dump(
-                mode="json"
-            ),
-        ).status_code
-        == 409
+    duplicate = builtin_sdk.raw.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/project-folders",
+        json={"name": "Fieldwork"},
     )
+
+    assert renamed.name == "Fieldwork"
+    assert duplicate.status_code == 409
+
+
+def test_filing_a_project_and_returning_it_to_the_root(builtin_sdk: TestSDK) -> None:
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk, "To file")
+    folder = _create_folder(builtin_sdk)
 
     filed = projects.assign_project_folder(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
         body=wire.AssignProjectFolderRequest(folder_id=folder.id),
     ).data
-    assert filed.folder_id == folder.id
-    browser = projects.list_accessible_projects()
-    row = browser.data.projects[0]
-    assert row.folder is not None and row.folder.id == folder.id
-    assert row.location.id == WORKSPACE_ID
-    assert row.name == "To file"
-    assert row.archived is False
-
+    row = projects.list_accessible_projects().data.projects[0]
     unfiled = projects.assign_project_folder(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
         body=wire.AssignProjectFolderRequest(folder_id=None),
     ).data
+    returned = projects.list_accessible_projects().data.projects[0]
+
+    assert filed.folder_id == folder.id
+    assert row.folder is not None and row.folder.id == folder.id
+    assert row.location.id == WORKSPACE_ID
+    assert row.name == "To file"
+    assert row.archived is False
     assert unfiled.folder_id is None
-    assert (
-        builtin_sdk.raw.put(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/folder",
-            json=wire.AssignProjectFolderRequest(folder_id=uuid4()).model_dump(
-                mode="json"
-            ),
-        ).status_code
-        == 404
-    )
+    assert returned.folder is None
 
-    assert (
-        projects.archive_project(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.archived
-        is True
-    )
-    assert projects.list_accessible_projects().data.projects[0].archived is True
-    assert (
-        projects.restore_project(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.archived
-        is False
-    )
 
-    assert (
-        projects.star_project(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.starred
-        is True
-    )
-    assert projects.list_accessible_projects().data.projects[0].starred is True
-    assert (
-        projects.unstar_project(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.starred
-        is False
-    )
-    assert (
-        projects.record_project_open(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.last_opened_at
-        is not None
-    )
+def test_unknown_folder_cannot_be_assigned_renamed_or_deleted(
+    builtin_sdk: TestSDK,
+) -> None:
+    project = _create(builtin_sdk)
+    missing = uuid4()
+    path = f"/v1/workspaces/{WORKSPACE_ID}/project-folders/{missing}"
 
-    assert (
-        projects.delete_project_folder(
-            workspace_id=WORKSPACE_ID, folder_id=folder.id
-        ).status_code
-        == 204
+    assignment = builtin_sdk.raw.put(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{project.id}/folder",
+        json={"folder_id": str(missing)},
     )
-    assert projects.list_project_folders(workspace_id=WORKSPACE_ID).data.folders == []
-    assert (
-        builtin_sdk.raw.patch(
-            f"/v1/workspaces/{WORKSPACE_ID}/project-folders/{uuid4()}",
-            json=wire.ProjectFolderWriteRequest(name="x").model_dump(mode="json"),
-        ).status_code
-        == 404
+    rename = builtin_sdk.raw.patch(path, json={"name": "x"})
+    deletion = builtin_sdk.raw.delete(path)
+
+    assert assignment.status_code == 404
+    assert rename.status_code == 404
+    assert deletion.status_code == 404
+
+
+def test_archive_and_restore_are_visible_in_the_browser(builtin_sdk: TestSDK) -> None:
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk)
+
+    archived = projects.archive_project(
+        workspace_id=WORKSPACE_ID, project_id=created.id
     )
-    assert (
-        builtin_sdk.raw.delete(
-            f"/v1/workspaces/{WORKSPACE_ID}/project-folders/{uuid4()}"
-        ).status_code
-        == 404
+    before_restore = projects.list_accessible_projects().data.projects[0]
+    restored = projects.restore_project(
+        workspace_id=WORKSPACE_ID, project_id=created.id
     )
+    after_restore = projects.list_accessible_projects().data.projects[0]
+
+    assert archived.data.archived is True
+    assert before_restore.archived is True
+    assert restored.data.archived is False
+    assert after_restore.archived is False
+
+
+def test_star_and_unstar_are_visible_in_the_browser(builtin_sdk: TestSDK) -> None:
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk)
+
+    starred = projects.star_project(workspace_id=WORKSPACE_ID, project_id=created.id)
+    favorite = projects.list_accessible_projects().data.projects[0]
+    unstarred = projects.unstar_project(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    )
+    removed = projects.list_accessible_projects().data.projects[0]
+
+    assert starred.data.starred is True
+    assert favorite.starred is True
+    assert unstarred.data.starred is False
+    assert removed.starred is False
+
+
+def test_opening_a_project_records_the_time_in_the_browser(
+    builtin_sdk: TestSDK,
+) -> None:
+    projects = builtin_sdk.projects
+    created = _create(builtin_sdk)
+
+    opened = projects.record_project_open(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    )
+    row = projects.list_accessible_projects().data.projects[0]
+
+    assert opened.data.last_opened_at is not None
+    assert row.last_opened_at == opened.data.last_opened_at
+
+
+def test_deleting_a_folder_removes_it_from_the_listing(builtin_sdk: TestSDK) -> None:
+    projects = builtin_sdk.projects
+    folder = _create_folder(builtin_sdk)
+    before = projects.list_project_folders(workspace_id=WORKSPACE_ID)
+
+    deleted = projects.delete_project_folder(
+        workspace_id=WORKSPACE_ID, folder_id=folder.id
+    )
+    after = projects.list_project_folders(workspace_id=WORKSPACE_ID)
+
+    assert before.data.folders[0].id == folder.id
+    assert deleted.status_code == 204
+    assert after.data.folders == []
 
 
 def test_delete_removes_the_project_and_refuses_to_lose_unsaved_work(
@@ -627,39 +637,31 @@ def test_delete_removes_the_project_and_refuses_to_lose_unsaved_work(
         ),
     ).data
 
-    # Without the sequence the caller read, discarding a draft is refused outright.
-    assert (
-        builtin_sdk.raw.delete(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}"
-        ).status_code
-        == 409
-    )
+    path = f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}"
 
+    refused = builtin_sdk.raw.delete(path)
     aware = projects.delete_project(
         workspace_id=WORKSPACE_ID,
         project_id=created.id,
         expected_room_epoch=draft.head.room_epoch,
         expected_sequence=draft.head.collaboration_sequence,
     )
-    assert aware.status_code == 204
-    assert (
-        builtin_sdk.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}"
-        ).status_code
-        == 404
-    )
-    assert (
-        builtin_sdk.raw.get(
-            f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/head"
-        ).status_code
-        == 404
-    )
-    assert projects.list_projects(workspace_id=WORKSPACE_ID).data.projects == []
+    detail = builtin_sdk.raw.get(path)
+    head_after_delete = builtin_sdk.raw.get(f"{path}/head")
+    listing = projects.list_projects(workspace_id=WORKSPACE_ID)
 
-    half_a_promise = builtin_sdk.raw.delete(
-        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}",
-        params={"expected_sequence": "1"},
-    )
+    assert refused.status_code == 409
+    assert aware.status_code == 204
+    assert detail.status_code == 404
+    assert head_after_delete.status_code == 404
+    assert listing.data.projects == []
+
+
+def test_delete_requires_the_epoch_and_sequence_together(builtin_sdk: TestSDK) -> None:
+    path = f"/v1/workspaces/{WORKSPACE_ID}/projects/{uuid4()}"
+
+    half_a_promise = builtin_sdk.raw.delete(path, params={"expected_sequence": "1"})
+
     assert half_a_promise.status_code == 422
 
 
@@ -800,12 +802,13 @@ def test_project_browser_lists_every_workspace_the_user_can_see(
     projects.record_project_open(workspace_id=WORKSPACE_ID, project_id=created.id)
 
     browser = projects.list_accessible_projects()
+    listing = projects.list_projects(workspace_id=WORKSPACE_ID)
+
     row = browser.data.projects[0]
     assert row.id == created.id
     assert row.folder is not None and row.folder.name == "Row"
     assert row.starred is True and row.last_opened_at is not None
     assert row.creator is not None
-    listing = projects.list_projects(workspace_id=WORKSPACE_ID)
     # The browser must return every field of the workspace summary unchanged.
     summary = listing.response.json()["projects"][0]
     browser_row = browser.response.json()["projects"][0]
@@ -878,11 +881,11 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
             before.collaboration_sequence,
         ),
     ).data
-
-    assert accepted.receipt.outcome == "accepted"
     after = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
+
+    assert accepted.receipt.outcome == "accepted"
     # Exactly one batch moved the head: the accepted one, and no rolled-back ghost of it.
     assert after.collaboration_sequence == before.collaboration_sequence + 1
     assert "legacy" in [node.id for node in after.document.graphs[0].document.nodes]
@@ -900,11 +903,11 @@ def test_an_accepted_batch_stays_accepted_when_the_instance_recompute_fails(
             after.collaboration_sequence,
         ),
     ).data
-
-    assert renamed.receipt.outcome == "accepted"
     final = projects.get_project_head(
         workspace_id=WORKSPACE_ID, project_id=created.id
     ).data
+
+    assert renamed.receipt.outcome == "accepted"
     assert final.name == "Renamed"
     assert final.collaboration_sequence == after.collaboration_sequence + 1
 
@@ -964,12 +967,11 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
         project_id=created.id,
         body=_checkpoint_request(moved),
     ).data
-    assert [
-        item.revision
-        for item in projects.list_project_checkpoints(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.checkpoints
-    ] == [1, 2, 3]
+    history = projects.list_project_checkpoints(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data.checkpoints
+
+    assert [item.revision for item in history] == [1, 2, 3]
 
     caplog.clear()
     caplog.set_level(logging.ERROR)
@@ -980,15 +982,14 @@ def test_a_restore_stays_accepted_when_the_instance_recompute_fails(
         body=_checkpoint_request(later.head),
     ).data
 
+    updated_history = projects.list_project_checkpoints(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data.checkpoints
+
     # The restore is served: the retained document moved forward under a new revision.
     assert restored.checkpoint_revision == 4
     assert restored.head.name == "Retired module"
-    assert [
-        item.revision
-        for item in projects.list_project_checkpoints(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.checkpoints
-    ] == [1, 2, 3, 4]
+    assert [item.revision for item in updated_history] == [1, 2, 3, 4]
     # The document it restored still holds the operator this build cannot describe, so the
     # recompute did fail — and that failure is reported, not answered with.
     assert "legacy" in [
@@ -1028,15 +1029,14 @@ def test_http_command_publishes_once_even_when_rederivation_fails(
     accepted = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
     ).data
-    assert (
-        projects.get_project_head(
-            workspace_id=WORKSPACE_ID, project_id=created.id
-        ).data.name
-        == "Recorded"
-    )
+    current = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    ).data
     replay = projects.submit_project_commands(
         workspace_id=WORKSPACE_ID, project_id=created.id, body=payload
     ).data
+
+    assert current.name == "Recorded"
     assert replay.receipt.outcome == "idempotent_replay"
     assert replay.head == accepted.head
     publish.assert_awaited_once()
