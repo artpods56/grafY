@@ -1,6 +1,7 @@
 "use client";
 
 import { formatPercent, t } from "@/lib/i18n";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
@@ -876,6 +877,7 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
         }}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           if (folded && (event.key === "Escape" || event.key === "Enter")) {
             setOpen(false);
           } else if (event.key === "Escape") {
@@ -1194,6 +1196,7 @@ function HandBackControl({
               onChange={(event) => setNote(event.target.value)}
               onKeyDown={(event) => {
                 event.stopPropagation();
+                if (isComposingKeyEvent(event.nativeEvent)) return;
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                   event.preventDefault();
                   submit();

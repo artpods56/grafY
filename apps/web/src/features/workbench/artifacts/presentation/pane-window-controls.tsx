@@ -23,6 +23,11 @@ import { t } from "@/lib/i18n";
 
 import type { PaneMenuItem } from "./chrome-types";
 
+/** Stage supplies its layout actions to every pane, including review slots. */
+export const PaneMoveMenu = React.createContext<(() => React.ReactNode) | null>(
+  null,
+);
+
 export interface PaneWindowControlActions {
   readonly maximized?: boolean;
   readonly onSplitRight?: () => void;
@@ -121,6 +126,7 @@ export function paneWindowControls(
             {menuItems.length > 0 && (hasSplit || onClose) ? (
               <MenuSeparator />
             ) : null}
+            <PaneMoveMenu.Consumer>{(menu) => menu?.()}</PaneMoveMenu.Consumer>
             {onSplitRight ? (
               <MenuItem
                 icon={<Columns2 size={14} />}

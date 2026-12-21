@@ -77,6 +77,7 @@ export const runStyles = stylex.create({
     color: tokens.colorText,
   },
   stripText: {
+    fontVariantNumeric: "tabular-nums",
     flex: 1,
     minWidth: 0,
     overflow: "hidden",

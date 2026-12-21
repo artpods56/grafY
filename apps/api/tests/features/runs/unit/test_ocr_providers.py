@@ -1129,6 +1129,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
     )
     keys = {key.node_id: key for key in graph.instances}
     upstream = {keys["craft"]: "fp-craft"}
+    read_id = tiff.artifact_id
     if version == 2:
         selected = await runner(
             ComputationRequest(
@@ -1138,6 +1139,9 @@ async def test_craft_provider_persists_source_pixel_polygons(
                 service_sources={},
             )
         )
+        area = selected["window"]
+        assert isinstance(area, ArtifactRef)
+        read_id = area.artifact_id
         await store.put_result("fp-select", selected)
         upstream[keys["select"]] = "fp-select"
 
@@ -1155,7 +1159,7 @@ async def test_craft_provider_persists_source_pixel_polygons(
         assert 0.25 <= delays[0] <= 0.5
     else:
         assert delays == []
-    assert tiff_windows.calls == [(WORKSPACE_ID, tiff.artifact_id, window)]
+    assert tiff_windows.calls == [(WORKSPACE_ID, read_id, window)]
     output = outputs["regions"]
     assert isinstance(output, ArtifactRef)
     result = await values.resolve(output, WORKSPACE_ID)

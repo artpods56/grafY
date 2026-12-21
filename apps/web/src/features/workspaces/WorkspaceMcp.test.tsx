@@ -103,3 +103,41 @@ describe("WorkspaceMcp", () => {
     await React.act(async () => root.unmount());
   });
 });
+
+it("clears copy feedback when the snippet changes and reports a refused write", async () => {
+  const writeText = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("denied"));
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await React.act(async () => root.render(<WorkspaceMcp />));
+  const copy = () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Copy snippet"]')!;
+  try {
+    await React.act(async () => copy().click());
+
+    expect(host.textContent).toContain("Copied");
+
+    await React.act(async () =>
+      Array.from(host.querySelectorAll<HTMLElement>('[role="radio"]'))
+        .find((el) => el.textContent === "Codex")!
+        .click(),
+    );
+
+    expect(host.textContent).not.toContain("Copied");
+
+    await React.act(async () => copy().click());
+
+    expect(host.textContent).toContain("Select the text and copy it manually");
+    expect(host.textContent).toContain("[mcp_servers.grafy]");
+  } finally {
+    React.act(() => root.unmount());
+    host.remove();
+  }
+});

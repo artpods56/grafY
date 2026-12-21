@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactTypeSpec } from "@/lib/api";
+import * as artifacts from "@/lib/api/artifacts";
 
 import { ArtifactEditorDialog } from "./ArtifactEditorDialog";
 import { filterAndGroupArtifactTypes } from "./artifact-type-picker";
@@ -19,6 +20,7 @@ afterEach(async () => {
     await act(async () => root.unmount());
   }
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
 function artifactType(
@@ -81,7 +83,7 @@ describe("filterAndGroupArtifactTypes", () => {
   });
 });
 
-describe("ArtifactEditorDialog type picker", () => {
+describe("ArtifactEditorDialog", () => {
   it("lists grouped authorable types, filters by search, and allows changing type", async () => {
     const container = document.createElement("div");
     document.body.append(container);
@@ -154,7 +156,14 @@ describe("ArtifactEditorDialog type picker", () => {
     ).not.toBeNull();
   });
 
-  it("opens Answer format in Fields and gives the schema editor the only mode toggle", async () => {
+  async function openAnswerFormat() {
+    const create = vi.spyOn(artifacts, "createArtifact").mockResolvedValue({
+      artifact_id: "schema",
+      artifact_type: "json.schema",
+      schema_version: 1,
+      created_at: "2026-01-01T00:00:00Z",
+      derived_from_artifact_id: null,
+    });
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -173,6 +182,99 @@ describe("ArtifactEditorDialog type picker", () => {
 
     await act(async () => optionNamed("Answer format")?.click());
     await act(async () => vi.dynamicImportSettled());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const name = dialog.querySelector<HTMLInputElement>(
+      'input[aria-label="Format name"]',
+    )!;
+    return { create, dialog, name };
+  }
+
+  async function pressEnter(target: HTMLElement, keys: KeyboardEventInit) {
+    const event = new KeyboardEvent("keydown", {
+      ...keys,
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      target.dispatchEvent(event);
+    });
+    return event;
+  }
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+  ] as const)(
+    "saves Answer format once on %s+Enter in the dialog",
+    async (_, keys) => {
+      const { create, name } = await openAnswerFormat();
+      await act(async () => {
+        name.focus();
+        setInputValue(name, "Invoice");
+      });
+
+      const event = await pressEnter(name, keys);
+
+      expect(create).toHaveBeenCalledOnce();
+      expect(event.defaultPrevented).toBe(true);
+      const { payload } = create.mock.calls[0]![1];
+      expect(JSON.parse(payload.value as string).title).toBe("Invoice");
+    },
+  );
+
+  it.each(["dialog", "menu", "listbox"])(
+    "leaves Answer format unsaved while another %s is open",
+    async (role) => {
+      const { create, name } = await openAnswerFormat();
+      await act(async () => name.focus());
+      const popup = document.createElement("div");
+      popup.setAttribute("role", role);
+      popup.setAttribute("data-open", "");
+      document.body.append(popup);
+
+      const event = await pressEnter(name, { ctrlKey: true });
+
+      expect(create).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    },
+  );
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "leaves Cmd+Enter to the IME in Answer format (%j)",
+    async (composition) => {
+      const { create, name } = await openAnswerFormat();
+      await act(async () => name.focus());
+
+      const event = await pressEnter(name, { metaKey: true, ...composition });
+
+      expect(create).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    },
+  );
+
+  it("leaves Cmd+Enter to the Type combobox in Answer format", async () => {
+    const { create, dialog } = await openAnswerFormat();
+    const add = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Add field",
+    )!;
+    await act(async () => add.click());
+    const field = dialog.querySelector<HTMLInputElement>(
+      'input[aria-label="Name for field 1"]',
+    )!;
+    await act(async () => setInputValue(field, "amount"));
+    const type = dialog.querySelector<HTMLElement>(
+      '[role="combobox"][aria-label="Type for amount"]',
+    )!;
+    await act(async () => type.focus());
+
+    await pressEnter(type, { metaKey: true });
+
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("opens Answer format in Fields and gives the schema editor the only mode toggle", async () => {
+    await openAnswerFormat();
     const modes = document.body.querySelector(
       '[aria-label="Schema editor mode"]',
     );

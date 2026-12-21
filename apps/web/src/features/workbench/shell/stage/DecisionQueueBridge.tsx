@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -1082,22 +1083,14 @@ function DecisionQueue({
 
   const hasActiveItem = activeItem !== null;
   React.useEffect(() => {
-    const onSaveKey = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      if (event.key.toLowerCase() !== "s") return;
-      if (!canEdit || (!editing && dirtyCount === 0)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void saveAll();
-    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || isComposingKeyEvent(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (!isShortcutTarget(event.target)) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (key === "j") selectNext();
       else if (key === "k") selectPrev();
+      else if (event.repeat) return;
       else if (
         (key === "x" || (useMode && key === "a")) &&
         canEdit &&
@@ -1111,20 +1104,15 @@ function DecisionQueue({
       else return;
       event.preventDefault();
     };
-    window.addEventListener("keydown", onSaveKey, true);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("keydown", onSaveKey, true);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [
     approve,
     canEdit,
-    dirtyCount,
-    editing,
     hasActiveItem,
     reject,
-    saveAll,
     selectNext,
     selectPrev,
     setToolMode,
@@ -2282,6 +2270,9 @@ function DecisionQueue({
         view={stageView}
         compact={compact}
         label={t("review.queue.reviewDecisions")}
+        onSaveShortcut={
+          canEdit && (editing || dirtyCount > 0) ? saveAll : undefined
+        }
         banners={banners}
         highlightedPaneId={highlightedPaneId}
         onMovePane={onMovePane}

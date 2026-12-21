@@ -203,8 +203,9 @@ async def load_geo_raster_info(
             f"Virtual raster source {root.id} is not a file.tiff@1 artifact"
         )
 
-    info = await load_geo_tiff(root, tiler)
-    page_masks = tuple(mask for mask in virtual.masks if mask.page == 0)
+    target_page = virtual.window.page if virtual.window is not None else 0
+    info = await load_geo_tiff(root, tiler, page=target_page)
+    page_masks = tuple(mask for mask in virtual.masks if mask.page == target_page)
     bounds = info.bounds
     if page_masks:
         if mask_cache is None:

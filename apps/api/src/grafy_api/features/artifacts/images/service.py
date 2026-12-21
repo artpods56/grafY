@@ -11,8 +11,11 @@ from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster.masks import RasterMaskCompiler
-from grafy_core.raster.transforms import RasterTransform, derived_raster_digest
-from grafy_core.raster.windows import TiffWindow
+from grafy_core.raster.transforms import (
+    RasterTransform,
+    VirtualRaster,
+    derived_raster_digest,
+)
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.geo.raster_masks import (
@@ -284,32 +287,21 @@ class ArtifactImageService:
     async def window_overview(
         self,
         workspace_id: UUID,
-        value: TiffWindow,
+        artifact: ArtifactObject,
+        value: VirtualRaster,
         *,
         edge: int,
         operation: str,
     ) -> tuple[str, Callable[[], Awaitable[tuple[ImageInfoResponse, bytes]]]]:
         """Resolve the page and cache identity before reading any overview pixels."""
-        ref = value.raster or value.source
-        async with self._uow as uow:
-            artifact = await uow.artifacts.get(workspace_id, ref.artifact_id)
-        if artifact is None:
-            raise ImageProxyError(404, "TIFF window target not found")
-        if artifact.ref().key() != ref.key() or ref.content_hash not in (
-            None,
-            artifact.sha256,
-        ):
-            raise ImageProxyError(422, "Invalid TIFF window target")
+        if value.window is None:
+            raise ImageProxyError(422, "Missing TIFF window")
         target = await self._targets.resolve(
             workspace_id,
             artifact,
             page=value.window.page,
             unsupported_detail="TIFF windows require a TIFF artifact",
         )
-        try:
-            value.validate_source(target.source_ref)
-        except UserFacingNodeError as exc:
-            raise ImageProxyError(422, str(exc)) from exc
         etag = target.source.get_etag(
             operation=operation,
             edge=edge,

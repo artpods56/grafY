@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 
+import { StableLabel } from "@/components/ui/pending";
 import { t } from "@/lib/i18n";
 
 import { projectBarStyles as s } from "./project-bar.styles";
@@ -21,7 +22,18 @@ export function SyncStatus({ status }: { status: SyncStatusValue }) {
       title={status.label}
       {...stylex.props(s.sync, warning && s.syncWarning)}
     >
-      {status.label}
+      {status.kind === "saved" || status.kind === "saving" ? (
+        <StableLabel
+          label={status.label}
+          alternate={
+            status.kind === "saved"
+              ? t("project.sync.saving")
+              : t("project.sync.saved")
+          }
+        />
+      ) : (
+        status.label
+      )}
     </span>
   );
 }

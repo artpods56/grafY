@@ -97,6 +97,26 @@ it("renders a producer-linked boolean as a readout with no switch", async () => 
   expect(onEditingChange).toHaveBeenCalledExactlyOnceWith(false);
 });
 
+it("keeps the number draft while composing", async () => {
+  mount = mountInlineArtifact("scalar.integer", '{"value":2}');
+  const { host, props, render } = mount;
+  await render(<InlineScalarArtifact {...props} numericRange={range} />);
+  const input = host.querySelector<HTMLInputElement>('input[type="text"]')!;
+  await act(async () => {
+    input.focus();
+    enterText(input, "3");
+  });
+
+  await act(async () => {
+    pressKey(input, "Enter", { keyCode: 229 });
+    pressKey(input, "Escape", { isComposing: true });
+  });
+
+  expect(input.value).toBe("3");
+  expect(document.activeElement).toBe(input);
+  expect(createArtifact).not.toHaveBeenCalled();
+});
+
 it("keeps an invalid integer draft visible and saves an out-of-range value on blur", async () => {
   mount = mountInlineArtifact("scalar.integer", '{"value":2}');
   const { host, props, render } = mount;

@@ -33,7 +33,7 @@ from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.shared.project_scope import project_in_workspace
 from grafy_client import GrafyClient, wire
 from grafy_client.errors import error_body
-from grafy_core.artifacts import ArtifactObject
+from grafy_core.artifacts import ArtifactObject, ArtifactRef
 from grafy_core.contracts.ocr import TiffPage
 from grafy_core.domain.identity import (
     ActorContext,
@@ -600,14 +600,16 @@ async def tiff_route(
         self: ArtifactImageService, workspace_id: UUID, artifact_id: UUID, *, page: int
     ) -> TiffPage:
         assert workspace_id == WORKSPACE_ID
-        assert artifact_id in (raster.id, source.id)
+
         return TiffPage(
             900,
             600,
             AsyncMock(return_value=b"pixels"),
             "a" * 64,
             page,
-            source_ref=source.ref() if artifact_id == raster.id else None,
+            source_ref=source.ref(),
+            affine=(0.01, 0, 0, 0, -0.01, 10),
+            crs="EPSG:4326",
         )
 
     monkeypatch.setattr(ArtifactImageService, "open_run_tiff_page", open_page)
@@ -624,9 +626,32 @@ async def tiff_route(
         unit_of_work=uow,
         node_secrets=secrets,
     )
+    features, _ = await components.artifact_authoring.create(
+        WORKSPACE_ID,
+        artifact_type="geo.feature_collection",
+        schema_version=1,
+        author_id=UUID(int=7),
+        authored_by="user",
+        payload={
+            "source_name": "mask",
+            "bounds": [0, 4, 9, 10],
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[0, 4], [9, 4], [9, 10], [0, 10], [0, 4]]],
+                    },
+                }
+            ],
+        },
+    )
     definition = graph(
         "main",
         [
+            make_node("mask", operator_id="gis.raster.mask"),
+            make_node("preprocess", operator_id="image.preprocess"),
             make_node(
                 "split",
                 operator_id="ocr.split_tiff_windows",
@@ -636,7 +661,7 @@ async def tiff_route(
             make_node(
                 "pick",
                 operator_id="sequence.item_at",
-                bindings=[("T", "image.tiff_window", 1)],
+                bindings=[("T", "image.virtual_raster", 1)],
                 config={"index": 1},
             ),
             make_node(
@@ -669,7 +694,11 @@ async def tiff_route(
         ],
         edges=[
             make_edge("items", "split", "pick", from_port="windows", to_port="items"),
-            make_edge("one", "pick", "select", from_port="item", to_port="tiff"),
+            make_edge("masked", "mask", "split", from_port="raster", to_port="window"),
+            make_edge("one", "pick", "preprocess", from_port="item", to_port="tiff"),
+            make_edge(
+                "filtered", "preprocess", "select", from_port="tiff", to_port="tiff"
+            ),
             make_edge(
                 "again", "select", "resplit", from_port="window", to_port="window"
             ),
@@ -689,7 +718,10 @@ async def tiff_route(
                 "other", "craft", "mapped", from_port="detector", to_port="detector"
             ),
         ],
-        origins=[make_origin("input", "split", to_port="window", value=raster.ref())],
+        origins=[
+            make_origin("input", "mask", to_port="raster", value=source.ref()),
+            make_origin("features", "mask", to_port="features", value=features.ref()),
+        ],
     )
     service = RunService(
         documents=FakeProjectDocumentSource(ProjectDocument(graphs=(definition,))),
@@ -721,7 +753,7 @@ async def tiff_route(
 async def test_window_edges_through_the_runner(
     tiff_route: TiffRoute, target: str
 ) -> None:
-    client, uow, source, raster = tiff_route
+    client, uow, source, _ = tiff_route
 
     response = await client.endpoints.runs.call_node_tool(
         workspace_id=WORKSPACE_ID,
@@ -741,7 +773,20 @@ async def test_window_edges_through_the_runner(
             item = await uow.artifacts.get(WORKSPACE_ID, ref.artifact_id)
             assert item is not None and item.inline_payload is not None
             assert item.inline_payload["source"] == source.ref().model_dump(mode="json")
-            assert item.inline_payload["raster"] == raster.ref().model_dump(mode="json")
+            descriptor = item.inline_payload
+            if target != "resplit":
+                selected = await uow.artifacts.get(
+                    WORKSPACE_ID,
+                    ArtifactRef.model_validate(descriptor["raster"]).artifact_id,
+                )
+                assert selected is not None and selected.inline_payload is not None
+                descriptor = selected.inline_payload
+                assert descriptor["window"] == item.inline_payload["window"]
+            assert descriptor["source"] == source.ref().model_dump(mode="json")
+            assert (
+                isinstance(descriptor["masks"], list) and len(descriptor["masks"]) == 1
+            )
+            assert bool(descriptor["steps"]) == (target != "mapped")
             areas.append(item.inline_payload["window"])
     if target == "mapped":
         assert areas == [
@@ -753,13 +798,13 @@ async def test_window_edges_through_the_runner(
 
 
 async def test_live_inline_then_stored_window(tiff_route: TiffRoute) -> None:
-    client, uow, source, raster = tiff_route
+    client, uow, source, _ = tiff_route
     area: dict[str, JsonValue] = dict(page=3, col=40, row=20, width=200, height=120)
     inline = wire.InlineToolArgument(
-        artifact_type="image.tiff_window",
+        artifact_type="image.virtual_raster",
         payload={
             "source": source.ref().model_dump(mode="json"),
-            "raster": raster.ref().model_dump(mode="json"),
+            "steps": [{"transform_id": "image.grayscale"}],
             "window": area,
         },
     )
@@ -796,7 +841,7 @@ async def test_live_inline_then_stored_window(tiff_route: TiffRoute) -> None:
             item = await uow.artifacts.get(WORKSPACE_ID, result.artifact_id)
         assert item is not None and item.inline_payload is not None
         assert item.inline_payload["window"] == area
-        assert item.inline_payload["raster"] == inline.payload["raster"]
+        assert item.inline_payload["raster"] is not None
 
 
 @pytest.mark.parametrize("target", ["split", "detect"])
@@ -828,9 +873,7 @@ async def test_live_scan_defaults_to_full_first_page(
             item = await uow.artifacts.get(WORKSPACE_ID, ref.artifact_id)
             assert item is not None and item.inline_payload is not None
             assert item.inline_payload["source"] == source.ref().model_dump(mode="json")
-            assert item.inline_payload.get("raster") == (
-                raster.ref().model_dump(mode="json") if virtual else None
-            )
+            assert item.inline_payload.get("raster") is None
             areas.append(item.inline_payload["window"])
     if target == "split":
         assert areas == [

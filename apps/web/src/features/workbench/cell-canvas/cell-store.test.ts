@@ -11,6 +11,24 @@ import {
 } from "./cell-store";
 
 describe("cell interaction store", () => {
+  it("shows a marquee preview without publishing its cards or pipes to commands", () => {
+    const store = createCellInteractionStore();
+    store.setSelection({ cardIds: ["a"], pipeIds: ["old"] });
+    const held = store.getSelection();
+
+    store.previewSelection({ cardIds: ["b"], pipeIds: ["new"] });
+
+    expect(store.getCardState("b").selected).toBe(true);
+    expect(store.getPipeState("new").selected).toBe(true);
+    expect(store.getSelection()).toBe(held);
+
+    store.previewSelection(null);
+
+    expect(store.getDisplayedSelection()).toEqual(held);
+    expect(store.getCardState("b").selected).toBe(false);
+    expect(store.getPipeState("new").selected).toBe(false);
+  });
+
   it("publishes selection changes only to changed IDs and preserves equal snapshots", () => {
     const store = createCellInteractionStore();
     const a = vi.fn(() => store.getCardState("a").selected);

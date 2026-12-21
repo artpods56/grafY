@@ -84,9 +84,11 @@ def fit_min_zoom(bounds: GeoBounds) -> int:
     return max(0, math.floor(-math.log2(max(span_x, span_y, 2.0**-22))) - 2)
 
 
-async def load_geo_tiff(artifact: ArtifactObject, tiler: TilerPort) -> GeoTiffInfo:
+async def load_geo_tiff(
+    artifact: ArtifactObject, tiler: TilerPort, *, page: int = 0
+) -> GeoTiffInfo:
     """Footprint and zoom range of one file.tiff@1 read by the tiler."""
-    source = stored_tiff_source(artifact, page=0)
+    source = stored_tiff_source(artifact, page=page)
     known_infos = _infos.setdefault(tiler, OrderedDict())
     key: _InfoKey = (
         source.bucket,

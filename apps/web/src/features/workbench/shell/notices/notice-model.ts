@@ -24,7 +24,7 @@ export type NoticeTone = "success" | "info" | "warning" | "error" | "progress";
 /** What an Undo notice undoes. */
 export type UndoNoticeKind = "tidyUp" | "engineConnect" | "delete";
 
-/** Auto-dismiss after this many ms; 0 stays until closed. */
+/** Minimum visible time in ms. Zero stays until closed. */
 export const NOTICE_DURATION_MS: Readonly<Record<NoticeKind, number>> = {
   success: 4000,
   info: 6000,
@@ -33,7 +33,7 @@ export const NOTICE_DURATION_MS: Readonly<Record<NoticeKind, number>> = {
   progress: 0,
 };
 
-/** At most this many notices show at once, per tier. */
+/** Visible slots before the person expands the stack. */
 export const NOTICE_LIMIT = { wide: 3, compact: 2 } as const;
 
 /** An error offers at most two actions. */
@@ -55,6 +55,7 @@ export interface Notice {
   /** A small label above the title. */
   readonly eyebrow?: string;
   readonly tone?: NoticeTone;
+  readonly priority?: "low" | "high";
   readonly undo?: UndoNoticeKind;
   readonly actions?: readonly NoticeAction[];
   /** The close button's accessible name; absent shows no close button. */
@@ -107,6 +108,7 @@ export function noticeSignature(notice: Notice): string {
     notice.key,
     notice.kind,
     notice.tone ?? "",
+    notice.priority ?? "",
     notice.title,
     notice.description ?? "",
     notice.eyebrow ?? "",
@@ -137,22 +139,50 @@ export interface NoticeToast {
   readonly data: NoticeData;
 }
 
+/** Allow a second per 16 characters, plus two seconds per action.
+ * The ten-second Undo minimum already includes its button.
+ */
+function noticeDuration(
+  kind: NoticeKind,
+  copy: readonly unknown[],
+  actionCount: number,
+): number {
+  const minimum = NOTICE_DURATION_MS[kind];
+  if (!minimum) return 0;
+  const text = copy
+    .filter((part) => typeof part === "string" && part.length > 0)
+    .join(" ");
+  const reading = Math.ceil(text.length / 16) * 1000;
+  const base = kind === "undo" ? 0 : minimum;
+  return Math.max(minimum, Math.max(base, reading) + actionCount * 2000);
+}
+
 /** The toast options for one notice (actions capped at two). */
 export function noticeToast(notice: Notice): NoticeToast {
+  const actions = (notice.actions ?? []).slice(0, NOTICE_MAX_ACTIONS);
   return {
     id: notice.key,
     title: notice.title,
     description: notice.description,
     type: notice.kind,
-    timeout: NOTICE_DURATION_MS[notice.kind],
-    priority: notice.kind === "error" ? "high" : "low",
+    timeout: noticeDuration(
+      notice.kind,
+      [
+        notice.eyebrow,
+        notice.title,
+        notice.description,
+        ...actions.map((action) => action.label),
+      ],
+      actions.length,
+    ),
+    priority: notice.priority ?? (notice.kind === "error" ? "high" : "low"),
     data: {
       channel: notice.channel,
       kind: notice.kind,
       tone: notice.tone ?? noticeTone(notice.kind),
       eyebrow: notice.eyebrow,
       undo: notice.undo,
-      actions: (notice.actions ?? []).slice(0, NOTICE_MAX_ACTIONS),
+      actions,
       dismissLabel: notice.dismissLabel,
     },
   };
@@ -165,29 +195,46 @@ export interface OneOffToast {
   type?: string;
   timeout?: number;
   data?: object;
+  priority?: "low" | "high";
+  actionProps?: { children?: unknown };
 }
 
-/**
- * Fills a one-off toast's gaps: its kind's duration, a dedup id from its
- * words (so two identical notices show as one) and the data the host draws.
- */
-export function withNoticeDefaults<T extends OneOffToast>(
-  options: T,
-): T & { id: string; timeout: number; data: object } {
+/** Only plain information can share an id based on its words. */
+export function withNoticeDefaults<T extends OneOffToast>(options: T) {
   const kind = noticeKindOf(options.type);
+  const data: Partial<NoticeData> = options.data ?? {};
+  const actions = data.actions ?? [];
+  const count = actions.length + (options.actionProps ? 1 : 0);
+  const canDedupe = (kind === "success" || kind === "info") && count === 0;
   const words = [options.title, options.description]
     .map((part) => (typeof part === "string" ? part : ""))
     .join("|");
+  const priority = options.priority ?? (kind === "error" ? "high" : "low");
   return {
     ...options,
-    id: options.id ?? `notice:${kind}:${words}`,
-    timeout: options.timeout ?? NOTICE_DURATION_MS[kind],
-    data: options.data ?? {
+    // Without an explicit id Base UI allocates one per operation.
+    id: options.id ?? (canDedupe ? `notice:${kind}:${words}` : undefined),
+    priority,
+    timeout:
+      options.timeout ??
+      noticeDuration(
+        kind,
+        [
+          data.eyebrow,
+          options.title,
+          options.description,
+          ...actions.map((action) => action.label),
+          options.actionProps?.children,
+        ],
+        count,
+      ),
+    data: {
       channel: null,
       kind,
       tone: noticeTone(kind),
-      actions: [],
+      actions,
       dismissLabel: kind === "error" ? t("notice.dismiss") : undefined,
+      ...data,
     },
   };
 }

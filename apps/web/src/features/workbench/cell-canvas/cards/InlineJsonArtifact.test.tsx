@@ -102,6 +102,26 @@ it("formats drafts by button and shortcut, and ignores whitespace and key order 
   expect(area.value).toBe(JSON.stringify({ first: 1, second: 2 }, null, 2));
 });
 
+it("keeps the JSON draft while composing", async () => {
+  mount = mountInlineArtifact("json.raw", '{"value":1}');
+  const { host, props, render } = mount;
+  await render(<InlineJsonArtifact {...props} />);
+  const area = host.querySelector("textarea")!;
+  await act(async () => {
+    area.focus();
+    enterText(area, '{"value":2}');
+  });
+
+  await act(async () => {
+    pressKey(area, "Enter", { ctrlKey: true, isComposing: true });
+    pressKey(area, "Escape", { keyCode: 229 });
+  });
+
+  expect(area.value).toBe('{"value":2}');
+  expect(document.activeElement).toBe(area);
+  expect(createArtifact).not.toHaveBeenCalled();
+});
+
 it("indents in place and Escape cancels before blur can save", async () => {
   mount = mountInlineArtifact("json.raw", '{"value":1}');
   const { host, props, render } = mount;

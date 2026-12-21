@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { StageViewport } from "./cell-glass-stage";
 import {
+  MIN_CELL_ZOOM,
   fitZoom,
   glideCurve,
   useCellViewport,
@@ -258,37 +259,87 @@ describe("useCellViewport eased motion", () => {
     expect(frames.size).toBe(0);
   });
 
-  it("moves the frame on screen 1:1 with a drag during an ease", () => {
-    const still = mountViewport();
-    const dragged = mountViewport();
-    for (const view of [still, dragged]) {
-      view.wheel({ deltaY: -20, clientX: 200, clientY: 150 });
-    }
-    runFrame();
-    React.act(() => {
-      dragged.hook.onBackgroundPointerDown({
-        button: 1,
-        pointerId: 7,
-        clientX: 0,
-        clientY: 0,
-        preventDefault() {},
-      } as unknown as React.PointerEvent<HTMLElement>);
-      const move = new PointerEvent("pointermove", { clientX: 40, clientY: 0 });
-      // The setup's PointerEvent shim is a MouseEvent, with no pointer id.
-      Object.defineProperty(move, "pointerId", { value: 7 });
-      window.dispatchEvent(move);
-    });
-    runFrame();
+  it.each(["press", "pan", "background"] as const)(
+    "hands a wheel step to a %s at the displayed frame",
+    (gesture) => {
+      const view = mountViewport();
+      view.wheel({ deltaY: -60, clientX: 200, clientY: 150 });
+      runFrame();
+      const frame = view.hook.viewport;
+      const point = view.hook.screenToWorld(400, 300);
 
-    expect(dragged.hook.viewport.zoom).toBeLessThan(
-      dragged.hook.getViewport().zoom,
+      React.act(() => {
+        if (gesture === "press")
+          view.element.dispatchEvent(new PointerEvent("pointerdown"));
+        if (gesture === "pan") view.hook.panBy(40, 0);
+        if (gesture === "background") {
+          view.hook.onBackgroundPointerDown({
+            button: 1,
+            pointerId: 7,
+            clientX: 0,
+            clientY: 0,
+            preventDefault() {},
+          } as unknown as React.PointerEvent<HTMLElement>);
+          const move = new PointerEvent("pointermove", { clientX: 40 });
+          Object.defineProperty(move, "pointerId", { value: 7 });
+          window.dispatchEvent(move);
+        }
+      });
+      runFrames();
+
+      expect(point).toEqual({
+        x: (400 - frame.x) / frame.zoom,
+        y: (300 - frame.y) / frame.zoom,
+      });
+      expect(view.hook.getViewport()).toEqual({
+        ...frame,
+        x: frame.x + (gesture === "press" ? 0 : 40),
+      });
+      expect(view.hook.viewport).toEqual(view.hook.getViewport());
+    },
+  );
+
+  it.each([1, 2])(
+    "holds the wheel frame when React captures pan button %i before the canvas",
+    (button) => {
+      const view = mountViewport();
+      view.wheel({ deltaY: -60, clientX: 200, clientY: 150 });
+      runFrame();
+      const frame = view.hook.viewport;
+      document.body.addEventListener(
+        "pointerdown",
+        (event) => event.stopPropagation(),
+        { capture: true, once: true },
+      );
+
+      React.act(() => {
+        view.element.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, button }),
+        );
+      });
+      runFrames();
+
+      expect(view.hook.getViewport()).toEqual(frame);
+      expect(view.hook.viewport).toEqual(frame);
+    },
+  );
+
+  it("can take over the lowest frame of a ten-screen flight without retaining an invalid zoom", () => {
+    const view = mountViewport();
+    React.act(() =>
+      view.hook.viewAt(10500, 300, 1, undefined, undefined, "glide"),
     );
-    expect(dragged.hook.viewport.zoom).toBe(still.hook.viewport.zoom);
-    expect(dragged.hook.viewport.x).toBeCloseTo(still.hook.viewport.x + 40, 9);
+    for (let i = 0; i < 10; i++) runFrame();
+    const frame = view.hook.viewport;
 
+    React.act(() =>
+      view.element.dispatchEvent(new PointerEvent("pointerdown")),
+    );
     runFrames();
-    expect(dragged.hook.viewport).toEqual(dragged.hook.getViewport());
-    expect(dragged.hook.viewport.x).toBeCloseTo(still.hook.viewport.x + 40, 9);
+
+    expect(frame.zoom).toBe(MIN_CELL_ZOOM);
+    expect(view.hook.viewport).toEqual(frame);
+    expect(view.hook.getViewport()).toEqual(frame);
   });
 
   it("gives way to a viewport set during an ease", () => {

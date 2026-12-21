@@ -8,9 +8,8 @@ a consumer needs to classify or rasterize a window.
 import asyncio
 import json
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, Final, cast, final, override
-from uuid import UUID
 
 from PIL import Image, ImageChops, ImageDraw
 from pydantic import Field, field_validator
@@ -23,7 +22,6 @@ from shapely.ops import transform as transform_geometry
 from shapely.ops import unary_union
 
 from grafy_core.artifacts import (
-    ArtifactRef,
     NodeConfig,
     NodeInput,
     NodeOutput,
@@ -40,9 +38,9 @@ from grafy_core.raster.masks import (
     CompiledPixelMask,
     MaskRelation,
 )
+from grafy_core.raster.window_inputs import ArtifactValueResolver, open_tiff_area
 from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_MASKS,
-    VIRTUAL_RASTER,
     RasterMask,
     VirtualRaster,
 )
@@ -455,9 +453,6 @@ class MaskRasterOutput(NodeOutput):
     ]
 
 
-type ArtifactValueResolver = Callable[[ArtifactRef, UUID], Awaitable[object]]
-
-
 @GIS.node(
     operator_id="gis.raster.mask",
     version=1,
@@ -504,22 +499,12 @@ class MaskRasterNode(Node[MaskRasterConfig, MaskRasterInput, MaskRasterOutput]):
         if not isinstance(resolved_features, GeoFeatureCollection):
             raise UserFacingNodeError("Features input is not a feature collection")
 
-        if inputs.raster.key() == VIRTUAL_RASTER.key:
-            resolved_raster = await self._resolve_artifact(
-                inputs.raster, context.workspace_id
-            )
-            if not isinstance(resolved_raster, VirtualRaster):
-                raise UserFacingNodeError("Input artifact is not a virtual raster")
-            root_source = resolved_raster.source
-            upstream_steps = list(resolved_raster.steps)
-            upstream_masks = list(resolved_raster.masks)
-        else:
-            root_source = Ref[TiffFile].model_validate(inputs.raster.model_dump())
-            upstream_steps = []
-            upstream_masks = []
-
-        page = await self._open_page(
-            context.workspace_id, inputs.raster.artifact_id, page=config.page
+        page, raster, active = await open_tiff_area(
+            self._open_page,
+            self._resolve_artifact,
+            context,
+            inputs.raster,
+            page_number=config.page,
         )
         if page.affine is None or page.crs is None:
             raise UserFacingNodeError(
@@ -530,7 +515,7 @@ class MaskRasterNode(Node[MaskRasterConfig, MaskRasterInput, MaskRasterOutput]):
 
         new_mask = RasterMask(
             features=inputs.features.plain(),
-            page=config.page,
+            page=active.page,
             invert=config.invert,
             simplify_tolerance_px=config.simplify_tolerance_px,
             fill=_parse_fill_color(config.fill_color),
@@ -544,16 +529,16 @@ class MaskRasterNode(Node[MaskRasterConfig, MaskRasterInput, MaskRasterOutput]):
             page_height=page.height,
         )
 
-        combined_masks = [*upstream_masks, new_mask]
+        combined_masks = [*raster.masks, new_mask]
         if len(combined_masks) > MAX_VIRTUAL_RASTER_MASKS:
             raise UserFacingNodeError(
                 f"Virtual raster has {len(combined_masks)} spatial masks "
                 f"(maximum is {MAX_VIRTUAL_RASTER_MASKS})."
             )
 
-        context.output_metadata["step_count"] = len(upstream_steps)
+        context.output_metadata["step_count"] = len(raster.steps)
         context.output_metadata["step_kinds"] = [
-            step.transform_id for step in upstream_steps
+            step.transform_id for step in raster.steps
         ]
         context.output_metadata["mask_count"] = len(combined_masks)
         if compiled.pixel_bounds is not None:
@@ -562,8 +547,9 @@ class MaskRasterNode(Node[MaskRasterConfig, MaskRasterInput, MaskRasterOutput]):
             ]
         return MaskRasterOutput(
             raster=VirtualRaster(
-                source=root_source,
-                steps=upstream_steps,
+                source=raster.source,
+                window=raster.window,
+                steps=raster.steps,
                 masks=combined_masks,
             )
         )

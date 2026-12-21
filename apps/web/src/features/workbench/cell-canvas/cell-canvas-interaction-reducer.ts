@@ -254,8 +254,8 @@ interface DraggingCardsPhase {
   readonly dockingAtPickup: PickupDocking;
   readonly layoutAtPickup: CellRoutingResult;
   readonly foregroundAtPickup: readonly CellCardModel[];
-  readonly obstacleForegroundAtPickup: readonly CellCardModel[];
-  readonly openSpreadAtPickup: OpenSpreadSnapshot | null;
+  readonly spreadCardIdAtPickup: string | null;
+  readonly openSpread: OpenSpreadSnapshot | null;
   readonly mergeable: boolean;
   readonly mergeTargetId: string | null;
   readonly mergeItemCount: number;
@@ -319,8 +319,9 @@ export type CellCanvasGesturePhase =
       readonly pointerId: number;
       readonly start: WorldPoint;
       readonly current: WorldPoint;
-      /** What a Shift press held: the rect adds to it. Empty otherwise. */
-      readonly held: CellSelectionIds;
+      readonly baseline: CellSelectionIds;
+      readonly additive: boolean;
+      readonly preview: CellSelectionIds;
     }
   | DraggingCardsPhase
   | {
@@ -373,6 +374,7 @@ export interface CellCanvasInteractionState {
 export interface CellTouchDownAction {
   readonly kind: "touchDown";
   readonly pointerId: number;
+  readonly isPrimary: boolean;
   readonly clientPoint: WorldPoint;
   readonly cardId: string | null;
   readonly now: number;
@@ -486,6 +488,7 @@ export type CellCanvasInteractionAction =
       readonly worldPoint: WorldPoint;
       readonly now: number;
       readonly openSpread: OpenSpreadSnapshot | null;
+      readonly canMergeArtifactCards?: CanMergeArtifactCards | null;
     }
   | {
       readonly kind: "dragUp";
@@ -575,7 +578,13 @@ export type CellCanvasInteractionEffect =
   | { readonly kind: "cancelDragFrame" }
   | { readonly kind: "panViewportBy"; readonly dx: number; readonly dy: number }
   | { readonly kind: "setViewport"; readonly viewport: CellViewportSnapshot }
-  | { readonly kind: "setStoreMarquee"; readonly rect: CellMarqueeRect | null }
+  | { readonly kind: "setStoreMarquee"; readonly rect: CellMarqueeRect }
+  | { readonly kind: "previewSelection"; readonly selection: CellSelectionIds }
+  | {
+      readonly kind: "finishMarquee";
+      /** On cancellation, restore the current committed selection. */
+      readonly selection: CellSelectionIds | null;
+    }
   | { readonly kind: "commitSelection"; readonly selection: CellSelectionIds }
   | { readonly kind: "toggleCardSelection"; readonly cardId: string }
   | { readonly kind: "clearSelection" }
@@ -1268,7 +1277,7 @@ function resolveLanding(
       !phase.session.movingCardIds.has(card.id),
   );
   return resolveNonOverlappingDelta(
-    phase.obstacleForegroundAtPickup,
+    obstacleForeground(phase.foregroundAtPickup, phase.openSpread),
     phase.session.movingCardIds,
     delta,
     undefined,
@@ -1321,10 +1330,12 @@ function cancelActive(state: State, exec: Exec): State {
       return { ...state, phase: IDLE_PHASE };
     case "marquee":
       exec({ kind: "detachWindowGesture" });
-      exec({ kind: "setStoreMarquee", rect: null });
+      exec({ kind: "finishMarquee", selection: null });
       return { ...state, phase: IDLE_PHASE };
     case "draggingCards":
-      return cancelDrag(state, state.phase, exec);
+      return state.phase.pointerReleased
+        ? finishDrag(state, exec)
+        : cancelDrag(state, state.phase, exec);
     case "resizingCard":
       exec({ kind: "setStoreResizingCard", cardId: null });
       return { ...state, phase: IDLE_PHASE };
@@ -1418,7 +1429,8 @@ function startMarquee(
   exec: Exec,
 ): State {
   const base = cancelActive(state, exec);
-  if (!action.shiftKey) exec({ kind: "clearSelection" });
+  const preview = action.shiftKey ? action.held : NOTHING_HELD;
+  exec({ kind: "previewSelection", selection: preview });
   exec({ kind: "invokePaneClick" });
   const rect = { start: action.worldPoint, current: action.worldPoint };
   exec({ kind: "setStoreMarquee", rect });
@@ -1434,7 +1446,9 @@ function startMarquee(
       pointerId: action.pointerId,
       start: action.worldPoint,
       current: action.worldPoint,
-      held: action.shiftKey ? action.held : NOTHING_HELD,
+      baseline: action.held,
+      additive: action.shiftKey,
+      preview,
     },
   };
 }
@@ -1451,26 +1465,27 @@ function onMarqueeMove(
     return state;
   }
   const rect = { start: state.phase.start, current: action.worldPoint };
-  const { held } = state.phase;
+  const held = state.phase.additive ? state.phase.baseline : NOTHING_HELD;
+  const preview = {
+    cardIds: [
+      ...new Set([
+        ...held.cardIds,
+        ...cardsInMarqueeRect(action.foregroundCards, rect),
+      ]),
+    ],
+    pipeIds: [
+      ...new Set([
+        ...held.pipeIds,
+        ...pipesInMarqueeRect(action.routedPipes, rect),
+      ]),
+    ],
+  };
   exec({ kind: "setStoreMarquee", rect });
-  exec({
-    kind: "commitSelection",
-    selection: {
-      cardIds: [
-        ...new Set([
-          ...held.cardIds,
-          ...cardsInMarqueeRect(action.foregroundCards, rect),
-        ]),
-      ],
-      pipeIds: [
-        ...new Set([
-          ...held.pipeIds,
-          ...pipesInMarqueeRect(action.routedPipes, rect),
-        ]),
-      ],
-    },
-  });
-  return { ...state, phase: { ...state.phase, current: action.worldPoint } };
+  exec({ kind: "previewSelection", selection: preview });
+  return {
+    ...state,
+    phase: { ...state.phase, current: action.worldPoint, preview },
+  };
 }
 
 function onMarqueeEnd(
@@ -1485,7 +1500,7 @@ function onMarqueeEnd(
     return state;
   }
   exec({ kind: "detachWindowGesture" });
-  exec({ kind: "setStoreMarquee", rect: null });
+  exec({ kind: "finishMarquee", selection: state.phase.preview });
   return { ...state, phase: IDLE_PHASE };
 }
 
@@ -1583,11 +1598,8 @@ function onCardPointerDown(
     dockingAtPickup: action.docking,
     layoutAtPickup: action.layout,
     foregroundAtPickup,
-    obstacleForegroundAtPickup: obstacleForeground(
-      foregroundAtPickup,
-      action.openSpread,
-    ),
-    openSpreadAtPickup: action.openSpread,
+    spreadCardIdAtPickup: action.openSpread?.card.id ?? null,
+    openSpread: action.openSpread,
     mergeable,
     mergeTargetId: null,
     mergeItemCount: 0,
@@ -1630,25 +1642,24 @@ function activateDrag(phase: DraggingCardsPhase): DraggingCardsPhase {
 function trackMergeTarget(
   phase: DraggingCardsPhase,
   at: WorldPoint,
-  openSpread: OpenSpreadSnapshot | null,
   exec: Exec,
 ): DraggingCardsPhase {
-  if (!phase.mergeable || !phase.canMergeArtifactCards) return phase;
+  if (!phase.mergeable) return phase;
   const canMerge = phase.canMergeArtifactCards;
-  const pickup = phase.openSpreadAtPickup;
+  const { openSpread, spreadCardIdAtPickup } = phase;
   if (
-    pickup &&
-    pickup.card.id !== phase.anchorCardId &&
+    openSpread &&
+    openSpread.card.id === spreadCardIdAtPickup &&
+    openSpread.card.id !== phase.anchorCardId &&
     phase.hasInsertCallback &&
-    canMerge(phase.anchorCardId, pickup.card.id)
+    canMerge?.(phase.anchorCardId, openSpread.card.id)
   ) {
-    const live = openSpread?.card.id === pickup.card.id ? openSpread : pickup;
     const hit = findSpreadInsertTarget({
-      spreadCardId: pickup.card.id,
-      layout: pickup.layout,
-      windowStart: live.windowStart,
-      itemCount: live.itemCount,
-      cardWidthCells: pickup.card.widthCells,
+      spreadCardId: openSpread.card.id,
+      layout: openSpread.layout,
+      windowStart: openSpread.windowStart,
+      itemCount: openSpread.itemCount,
+      cardWidthCells: openSpread.card.widthCells,
       point: at,
     });
     if (hit) {
@@ -1670,9 +1681,11 @@ function trackMergeTarget(
     next = { ...next, spreadInsert: null };
     exec({ kind: "setSpreadInsertTarget", target: null });
   }
-  if (!phase.hasMergeCallback) return next;
-  const mergeCandidates = pickup
-    ? phase.foregroundAtPickup.filter((card) => card.id !== pickup.card.id)
+  if (!phase.hasMergeCallback || !canMerge) return next;
+  const mergeCandidates = spreadCardIdAtPickup
+    ? phase.foregroundAtPickup.filter(
+        (card) => card.id !== spreadCardIdAtPickup,
+      )
     : phase.foregroundAtPickup;
   const found = findArtifactMergeTarget(
     mergeCandidates,
@@ -1780,7 +1793,12 @@ function onDragMove(
     activated = true;
     exec({ kind: "notifyDragProgress", moves: movesFrom(next) });
   }
-  next = trackMergeTarget(next, action.worldPoint, action.openSpread, exec);
+  if (action.canMergeArtifactCards !== undefined)
+    next = { ...next, canMergeArtifactCards: action.canMergeArtifactCards };
+  // Closing a spread frees its former slots even if the pointer stays put.
+  const layoutChanged = next.openSpread?.layout !== action.openSpread?.layout;
+  next = { ...next, openSpread: action.openSpread };
+  next = trackMergeTarget(next, action.worldPoint, exec);
   const step = updateGroupDragSession(
     next.session,
     next.graphAtPickup.cards,
@@ -1788,9 +1806,11 @@ function onDragMove(
   );
   next = { ...next, session: step.session };
   let rerouteCount = state.rerouteCount;
-  if (step.changedCell) {
+  if (step.changedCell || layoutChanged) {
     next = { ...next, landingDelta: resolveLanding(next, step.snappedDelta) };
     exec({ kind: "notifyDragProgress", moves: movesFrom(next) });
+  }
+  if (step.changedCell) {
     next = morphPipesToCell(next, step.snappedDelta, action.now);
     rerouteCount += 1;
   }
@@ -1808,17 +1828,8 @@ function onDragMove(
   return { ...state, phase: next, dragFrame, rerouteCount };
 }
 
-function finishDrag(
-  state: State,
-  phase: DraggingCardsPhase,
-  exec: Exec,
-): State {
-  exec({ kind: "detachWindowGesture" });
+function finishDrag(state: State, exec: Exec): State {
   exec({ kind: "cancelDragFrame" });
-  exec({ kind: "notifyDragProgress", moves: null });
-  if (phase.landingDelta.col !== 0 || phase.landingDelta.row !== 0) {
-    exec({ kind: "commitMoveCards", moves: movesFrom(phase) });
-  }
   exec({ kind: "setStoreDraggingCards", cardIds: [] });
   return { ...state, phase: IDLE_PHASE, dragFrame: null };
 }
@@ -1886,6 +1897,12 @@ function onDragUp(
     });
     return cleared;
   }
+  // Only the visual settle may be interrupted after release.
+  exec({ kind: "detachWindowGesture" });
+  exec({ kind: "notifyDragProgress", moves: null });
+  if (phase.landingDelta.col !== 0 || phase.landingDelta.row !== 0) {
+    exec({ kind: "commitMoveCards", moves: movesFrom(phase) });
+  }
   const anchorTarget = {
     col: phase.session.anchorInitialCell.col + phase.landingDelta.col,
     row: phase.session.anchorInitialCell.row + phase.landingDelta.row,
@@ -1926,7 +1943,7 @@ function onDragTick(
   const cellSettle = stepCardSettle(state.phase.cellSettle, action.now);
   const built = buildDragFrame(
     { ...state.phase, cellSettle },
-    action.index,
+    state.phase.pointerReleased ? state.phase.indexAtPickup : action.index,
     action.now,
   );
   const stepped: DraggingCardsPhase = {
@@ -1936,7 +1953,7 @@ function onDragTick(
   };
   const morphing = built.pipes.some((motion) => motion.morphing);
   if (state.phase.pointerReleased && !cellSettle.active && !morphing) {
-    return finishDrag(state, stepped, exec);
+    return finishDrag(state, exec);
   }
   if (state.phase.pointerReleased || cellSettle.active || morphing) {
     exec({ kind: "scheduleDragFrame" });
@@ -2279,6 +2296,11 @@ function onTouchDown(
   exec: Exec,
 ): State {
   const first = firstFingerOf(state.phase);
+  // A spread or a viewer can own the first finger. The second may join a
+  // canvas pinch, but must never start a tap of its own.
+  if (!action.isPrimary && !first) return state;
+  if (state.phase.kind === "draggingCards" && state.phase.pointerReleased)
+    return onTouchDown(finishDrag(state, exec), action, exec);
   if (first === null) {
     // A third finger during a pinch, or a finger during a mouse gesture or
     // wiring, leaves the gesture alone.
@@ -2484,6 +2506,12 @@ export const cellCanvasInteractionReducer: EffectReducer<
   CellCanvasInteractionAction,
   CellCanvasInteractionEffect
 > = (state, action, exec) => {
+  if (
+    state.phase.kind === "pinching" &&
+    "asSecondFinger" in action &&
+    action.asSecondFinger
+  )
+    return state;
   switch (action.kind) {
     case "canvasPress":
       return onCanvasPress(state, action, exec);

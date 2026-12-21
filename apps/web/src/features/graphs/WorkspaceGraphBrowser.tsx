@@ -474,9 +474,12 @@ function WorkspaceGraphBrowserContent() {
         ) : (
           <ProjectRows
             rows={rows}
+            searchRef={searchFieldRef}
             workspaceSlug={workspace.slug}
             permissions={permissions}
-            onAction={(action, project) => act(action, actionTarget(project))}
+            onAction={(action, project, returnFocus) =>
+              act(action, actionTarget(project), returnFocus)
+            }
           />
         )}
 
@@ -507,14 +510,20 @@ function WorkspaceGraphBrowserContent() {
  */
 function ProjectRows({
   rows,
+  searchRef,
   workspaceSlug,
   permissions,
   onAction,
 }: {
   rows: readonly ProjectBrowserItem[];
+  searchRef: React.RefObject<HTMLInputElement | null>;
   workspaceSlug: string;
   permissions: ReturnType<typeof projectActionPermissions>;
-  onAction: (action: ProjectAction, project: ProjectBrowserItem) => void;
+  onAction: (
+    action: ProjectAction,
+    project: ProjectBrowserItem,
+    returnFocus?: () => HTMLElement | null,
+  ) => void;
 }) {
   const [focusedId, setFocusedId] = React.useState<string | null>(null);
   const [menuId, setMenuId] = React.useState<string | null>(null);
@@ -523,7 +532,7 @@ function ProjectRows({
   const sentinelRef = React.useRef<HTMLLIElement | null>(null);
   const shown = rows.slice(0, limit);
   const activeId =
-    focusedId !== null && rows.some((row) => row.id === focusedId)
+    focusedId !== null && shown.some((row) => row.id === focusedId)
       ? focusedId
       : (rows[0]?.id ?? null);
 
@@ -538,6 +547,37 @@ function ProjectRows({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [rows.length, limit]);
+
+  const rowDestination = React.useCallback(
+    (row: Element) => {
+      const next = row.nextElementSibling;
+      const neighbor = next?.hasAttribute("data-project-row")
+        ? next
+        : row.previousElementSibling;
+      return neighbor instanceof HTMLElement ? neighbor : searchRef.current;
+    },
+    [searchRef],
+  );
+
+  function captureRowFocus(row: HTMLElement) {
+    const neighbor = rowDestination(row);
+    return () => (row.isConnected ? row : neighbor);
+  }
+
+  // React detaches this stable ref before removing its row. Move only focus
+  // owned by that row, so a filter change leaves the search field alone.
+  const keepFocus = React.useCallback(
+    (row: HTMLLIElement | null) => {
+      if (!row) return;
+      return () => {
+        if (!row.contains(document.activeElement)) return;
+        const next = rowDestination(row);
+        setFocusedId(next?.dataset.projectRow ?? null);
+        next?.focus();
+      };
+    },
+    [rowDestination],
+  );
 
   const focusRow = (id: string) => {
     setFocusedId(id);
@@ -554,13 +594,23 @@ function ProjectRows({
     event: React.KeyboardEvent<HTMLLIElement>,
     project: ProjectBrowserItem,
   ) => {
-    if (event.target !== event.currentTarget) return;
+    if (
+      event.target !== event.currentTarget ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    if (event.shiftKey && event.key !== "F10") return;
     const index = rows.findIndex((row) => row.id === project.id);
     const key = event.key;
     if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
       const next = rows[index + (key === "ArrowDown" ? 1 : -1)];
       if (next) focusRow(next.id);
+    } else if (event.repeat) {
+      return;
     } else if (key === "Enter") {
       event.preventDefault();
       onAction("open", project);
@@ -569,8 +619,14 @@ function ProjectRows({
       onAction("star", project);
     } else if (key === "F2") {
       event.preventDefault();
-      if (permissions.canEdit) onAction("rename", project);
-    } else if (key === ".") {
+      if (permissions.canEdit) {
+        onAction("rename", project, captureRowFocus(event.currentTarget));
+      }
+    } else if (
+      key === "." ||
+      key === "ContextMenu" ||
+      (event.shiftKey && key === "F10")
+    ) {
       event.preventDefault();
       setMenuId(project.id);
     }
@@ -581,7 +637,9 @@ function ProjectRows({
       {shown.map((project) => (
         <li
           key={project.id}
+          ref={keepFocus}
           data-project-row={project.id}
+          aria-keyshortcuts="ContextMenu Shift+F10 . S F2"
           tabIndex={project.id === activeId ? 0 : -1}
           onFocus={() => setFocusedId(project.id)}
           onKeyDown={(event) => onKeyDown(event, project)}
@@ -621,7 +679,10 @@ function ProjectRows({
             permissions={permissions}
             open={menuId === project.id}
             onOpenChange={(open) => setMenuId(open ? project.id : null)}
-            onAction={(action) => onAction(action, project)}
+            onAction={(action, returnFocus) =>
+              onAction(action, project, returnFocus)
+            }
+            captureRowFocus={captureRowFocus}
           />
         </li>
       ))}
@@ -643,8 +704,13 @@ function SkeletonRows() {
     <div role="status" aria-label={t("projects.loading")}>
       <ul aria-hidden="true" {...stylex.props(s.list)}>
         {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-          <li key={index} {...stylex.props(s.row, s.skeletonRow)}>
-            <span {...stylex.props(s.skeleton)} />
+          <li key={index} {...stylex.props(s.row)}>
+            <span {...stylex.props(s.skeleton, s.placeholderAction)} />
+            <span {...stylex.props(s.open)}>
+              <span {...stylex.props(s.skeleton)} />
+              <span {...stylex.props(s.meta, s.skeleton)} />
+            </span>
+            <span {...stylex.props(s.skeleton, s.placeholderAction)} />
           </li>
         ))}
       </ul>
@@ -658,7 +724,15 @@ function LoadingShell() {
       <div {...stylex.props(s.content)}>
         <header {...stylex.props(s.header)}>
           <h1 {...stylex.props(s.title)}>{t("projects.title")}</h1>
+          <span aria-hidden="true" {...stylex.props(s.search)} />
+          <span
+            aria-hidden="true"
+            {...stylex.props(s.skeleton, s.placeholderAction)}
+          />
         </header>
+        <div aria-hidden="true" {...stylex.props(s.bar)}>
+          <span {...stylex.props(s.skeleton)} />
+        </div>
         <SkeletonRows />
       </div>
     </div>
@@ -711,9 +785,26 @@ function ProjectTrash({
         <DialogBody>
           {failed && <p role="alert">{t("projects.actionFailed")}</p>}
           {error ? (
-            <p role="alert">{t("projects.loadFailed")}</p>
-          ) : !data ? (
-            <p role="status">{t("projects.loading")}</p>
+            <Notice
+              tone={data ? "neutral" : "danger"}
+              variant="inline"
+              action={
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => void mutate()}
+                >
+                  {t("projects.tryAgain")}
+                </Button>
+              }
+            >
+              {t(data ? "projects.refreshFailed" : "projects.loadFailed")}
+            </Notice>
+          ) : null}
+          {!data ? (
+            error ? null : (
+              <p role="status">{t("projects.loading")}</p>
+            )
           ) : data.projects.length === 0 ? (
             <p>{t("projects.trash.empty")}</p>
           ) : (

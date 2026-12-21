@@ -136,6 +136,20 @@ export const shell = {
   "stage.splitDown": "Split down",
   "stage.maximize": "Maximize",
   "stage.restore": "Restore",
+  "stage.shownPane": "Shown pane",
+  "stage.resize": "Resize split panes",
+  "stage.movePane": "Move pane",
+  "stage.paneNumber": "Pane {number}",
+  "stage.move.center": "Swap with {label}",
+  "stage.move.left": "Move left of {label}",
+  "stage.move.right": "Move right of {label}",
+  "stage.move.top": "Move above {label}",
+  "stage.move.bottom": "Move below {label}",
+  "stage.dock.left": "Dock along left edge",
+  "stage.dock.right": "Dock along right edge",
+  "stage.dock.top": "Dock along top edge",
+  "stage.dock.bottom": "Dock along bottom edge",
+  "stage.moved": "Pane moved. {label}",
   "stage.showPane": "Show {label}",
   "stage.closePane": "Close pane",
   "stage.paneMenu": "Pane options",
@@ -197,6 +211,9 @@ export const shell = {
   "panel.hide": "Hide panel",
   "panel.toggle": "Show or hide panel",
   "panel.bar": "Project panels",
+  "panel.pixels": "{width} pixels",
+  "panel.expand": "Expand panel",
+  "panel.reduce": "Reduce panel",
   "panel.resize": "Resize panel",
   "panel.working": "Working",
   "panel.opening": "Opening {title}…",
@@ -324,6 +341,9 @@ export const shell = {
   "app.dialog.rename": "Rename",
   "app.dialog.save": "Save",
   "app.dialog.delete": "Delete",
+  "app.dialog.copied": "Copied",
+  "app.dialog.copyFailed":
+    "Couldn’t copy. Select the text and copy it manually.",
   "app.dialog.copy": "Copy",
   "app.title.project": "{project} · {graph} — Grafy",
 
@@ -440,6 +460,8 @@ export const shell = {
     other: "Removed {count} empty previews.",
   },
   "notice.region": "Notifications",
+  "notice.showAll": "Show all notifications ({count})",
+  "notice.showFewer": "Show fewer notifications",
   "notice.dismiss": "Dismiss",
   "notice.dismissNamed": "Dismiss {title}",
   "notice.retry": "Retry",
@@ -469,4 +491,23 @@ export const shell = {
   "canvas.convertSchema.cancel": "Cancel",
   "canvas.convertSchema.converting": "Converting…",
   "canvas.convertSchema.convert": "Convert",
+  "canvas.convertSchema.converted": "Converted to Schema Builder",
+  "canvas.convertSchema.undoFailed": "Couldn't undo the conversion",
+  "canvas.convertSchema.builderChanged":
+    "The Schema Builder or its connections changed.",
+  "canvas.convertSchema.canvasUnavailable":
+    "Return to the original canvas and make sure editing is enabled.",
+  "canvas.convertSchema.canvasChanged":
+    "The card or active canvas changed. Open Convert again.",
+  "canvas.convertSchema.connectionsChanged":
+    "The card's connections changed. Review them before converting.",
+  "canvas.convertSchema.unavailable":
+    "Schema Builder is unavailable in this Workspace.",
+  "canvas.convertSchema.rejected": "The graph rejected the conversion.",
+  "canvas.convertSchema.failed": "Couldn't convert the schema.",
+  "canvas.convertSchema.loadFailed": "Couldn't load the schema.",
+  "canvas.convertSchema.editingPaused": "Editing is currently paused.",
+  "canvas.convertSchema.sourceChanged": "The Answer format card changed.",
+  "canvas.convertSchema.sequence":
+    "This card is part of a list. Disconnect it from that input before converting.",
 } as const satisfies Catalog;

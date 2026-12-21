@@ -88,6 +88,7 @@ export interface LibraryTreeActions {
   /** Null cancels. A refusal keeps the editor and draft available for retry. */
   finishRename: (row: LibraryTreeNode, name: string | null) => Promise<boolean>;
   createSubfolder: (parentId: string) => void;
+  requestMoveFolder: (folderId: string, name: string) => void;
   deleteFolder: (folderId: string) => void;
   /** Asks the panel to confirm taking this artifact out of the Library. */
   requestDeleteArtifact: (artifactId: string) => void;
@@ -221,6 +222,19 @@ export function LibraryTree({
     }
     const index = activeIndex();
     const row = visibleRows[index];
+    if (
+      row &&
+      (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
+    ) {
+      const trigger = rowElements.current
+        .get(row.key)
+        ?.querySelector<HTMLButtonElement>("[data-library-menu]");
+      if (trigger) {
+        event.preventDefault();
+        trigger.click();
+      }
+      return;
+    }
     // `⌘`/`Ctrl` and `Shift` turn an arrow into the same gesture as the click of
     // the same name, so a keyboard can build a selection rather than only a mouse.
     // The arrow still moves first; the gesture then names the row it landed on.
@@ -345,7 +359,7 @@ export function LibraryTree({
         role="tree"
         aria-label="Workspace Library"
         aria-multiselectable
-        aria-keyshortcuts="Control+A Meta+A"
+        aria-keyshortcuts="Control+A Meta+A ContextMenu Shift+F10"
         onKeyDown={onKeyDown}
         {...stylex.props(s.tree)}
       >
@@ -482,6 +496,11 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
               onSelect={() => tree.startRename(folder)}
             />
             <RowMenuItem
+              icon={FolderInput}
+              label={t("files.action.moveToFolder")}
+              onSelect={() => tree.requestMoveFolder(folder.id, folder.name)}
+            />
+            <RowMenuItem
               icon={Trash2}
               label={
                 canDelete ? "Delete folder" : "Delete folder — empty it first"
@@ -587,6 +606,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
     item.artifact.content_url,
   );
   const selected = tree.selectedIds.has(artifactId);
+  const shiftClick = React.useRef(false);
   const blob = isBlobArtifact(item.artifact);
   // A drop on an artifact files into the folder the artifact sits in. At the
   // root the drag falls through to the panel background, which is the root. A
@@ -636,6 +656,9 @@ function FileRow({ file }: { file: LibraryFileNode }) {
     >
       {tree.selecting ? (
         <span
+          onClickCapture={(event) => {
+            shiftClick.current = event.shiftKey;
+          }}
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           {...stylex.props(s.selector)}
@@ -644,7 +667,9 @@ function FileRow({ file }: { file: LibraryFileNode }) {
             checked={selected}
             tabIndex={-1}
             aria-label={t("files.library.toggle", { file: displayName })}
-            onCheckedChange={() => tree.select(artifactId, "toggle")}
+            onCheckedChange={() =>
+              tree.select(artifactId, shiftClick.current ? "range" : "toggle")
+            }
           />
         </span>
       ) : (
@@ -794,6 +819,7 @@ function RowMenu({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 
   return (
@@ -806,6 +832,9 @@ function RowMenu({
     >
       <Menu open={open} onOpenChange={setOpen}>
         <MenuTrigger
+          ref={triggerRef}
+          tabIndex={-1}
+          data-library-menu=""
           render={
             <IconButton
               label={label}
@@ -821,6 +850,19 @@ function RowMenu({
           <MoreHorizontal size={13} />
         </MenuTrigger>
         <MenuContent
+          finalFocus={() => {
+            // The rename editor or a dialog can take focus before the menu exits.
+            if (
+              document.activeElement?.closest(
+                '[role="dialog"], [data-tree-key] input',
+              )
+            )
+              return false;
+            return (
+              triggerRef.current?.closest<HTMLElement>("[data-tree-key]") ??
+              false
+            );
+          }}
           side="bottom"
           align="end"
           sideOffset={4}

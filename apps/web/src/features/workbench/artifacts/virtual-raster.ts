@@ -1,3 +1,4 @@
+import { readTiffWindow } from "./tiff-window";
 import useSWR from "swr";
 
 import type { ArtifactRef } from "@/lib/api/contract";
@@ -20,6 +21,9 @@ function reference(value: unknown, type: string): ArtifactRef {
     invalid();
   return {
     artifact_id: ref.artifact_id,
+    ...(typeof ref.content_hash === "string"
+      ? { content_hash: ref.content_hash }
+      : {}),
     artifact_type: type,
     schema_version: 1,
   };
@@ -86,6 +90,15 @@ function mask(value: unknown) {
 export function parseVirtualRaster(value: unknown) {
   const item = record(value);
   if (!item) invalid();
+  if (
+    Object.keys(item).some(
+      (k) => !["source", "steps", "masks", "window"].includes(k),
+    )
+  )
+    invalid();
+  const window = readTiffWindow(item.window);
+  if (item.window != null && (!window || Object.keys(item.window).length !== 5))
+    invalid();
   const { steps = [], masks = [] } = item;
   if (
     !Array.isArray(steps) ||
@@ -95,6 +108,7 @@ export function parseVirtualRaster(value: unknown) {
   )
     invalid();
   return {
+    window,
     source: reference(item.source, "file.tiff"),
     steps: steps.map(step),
     masks: masks.map(mask),
@@ -109,17 +123,18 @@ export function hasEffectiveLayers(raster: VirtualRaster, page: number) {
   );
 }
 
+export async function fetchVirtualRaster(url: string) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error("Layer details unavailable");
+  return parseVirtualRaster(await response.json());
+}
 export function useVirtualRaster(workspaceId: string, rasterId?: string) {
   return useSWR(
-    rasterId ? (["virtual-raster", workspaceId, rasterId] as const) : null,
-    async ([, workspace, id]) => {
-      const response = await fetch(artifactInlineContentUrl(workspace, id), {
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) throw new Error("Layer details unavailable");
-      return parseVirtualRaster(await response.json());
-    },
+    rasterId ? artifactInlineContentUrl(workspaceId, rasterId) : null,
+    fetchVirtualRaster,
     {
       keepPreviousData: false,
       revalidateIfStale: false,

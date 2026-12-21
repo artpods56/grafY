@@ -21,6 +21,8 @@ import {
   Menu,
   MenuContent,
   MenuItem,
+  MenuLabel,
+  MenuGroup,
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
@@ -36,7 +38,12 @@ import type { ProjectActionPermissions } from "./project-actions";
 export interface ProjectRowMenuProps {
   readonly project: ProjectActionTarget;
   readonly permissions: ProjectActionPermissions;
-  readonly onAction: (action: ProjectAction) => void;
+  readonly onAction: (
+    action: ProjectAction,
+    returnFocus?: () => HTMLElement | null,
+  ) => void;
+  /** Capture the row and its fallback before the action changes the list. */
+  readonly captureRowFocus?: (row: HTMLElement) => () => HTMLElement | null;
   /** Controlled, so `.` on a focused row can open it. */
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
@@ -51,15 +58,28 @@ export interface ProjectRowMenuProps {
 export function ProjectRowMenu({
   project,
   permissions,
-  onAction,
+  onAction: act,
+  captureRowFocus,
   open,
   onOpenChange,
 }: ProjectRowMenuProps) {
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const afterAction = React.useRef<(() => HTMLElement | null) | null>(null);
+  function onAction(action: ProjectAction) {
+    const row = triggerRef.current?.closest<HTMLElement>("[data-project-row]");
+    if (!row || !captureRowFocus) return act(action);
+    const returnFocus = captureRowFocus(row);
+    afterAction.current = returnFocus;
+    act(action, returnFocus);
+  }
+  const reasonId = React.useId();
   const gate = (allowed: boolean, title: string) =>
-    allowed ? {} : { disabled: true, title };
+    allowed ? {} : { disabled: true, title, "aria-describedby": reasonId };
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <MenuTrigger
+        ref={triggerRef}
+        tabIndex={-1}
         render={
           <IconButton
             label={t("projects.menu.label", { name: project.name })}
@@ -74,8 +94,33 @@ export function ProjectRowMenu({
       </MenuTrigger>
       <MenuContent
         aria-label={t("projects.menu.label", { name: project.name })}
+        finalFocus={() => {
+          const returnFocus = afterAction.current;
+          afterAction.current = null;
+          if (!returnFocus)
+            return (
+              triggerRef.current?.closest<HTMLElement>("[data-project-row]") ??
+              true
+            );
+          // The menu can unmount in the same commit as its row. Let the DOM
+          // settle and leave focus alone if a dialog has already taken it.
+          queueMicrotask(() => {
+            if (document.activeElement === document.body)
+              returnFocus()?.focus();
+          });
+          return false;
+        }}
         align="end"
       >
+        {!permissions.canEdit ||
+        !permissions.canDuplicate ||
+        !permissions.canDelete ? (
+          <MenuGroup>
+            <MenuLabel>
+              <span id={reasonId}>{t("projects.denied.summary")}</span>
+            </MenuLabel>
+          </MenuGroup>
+        ) : null}
         <MenuItem
           icon={<FolderOpen size={13} />}
           onClick={() => onAction("open")}

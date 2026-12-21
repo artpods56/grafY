@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SWRConfig, unstable_serialize } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 import type { ArtifactRef, CreateArtifactResponse, TablePage } from "@/lib/api";
 import { pickSelectOption } from "@/components/ui/select.test-helpers";
 import {
@@ -401,6 +403,29 @@ describe("InlineTableArtifact", () => {
   it("loads an externally opened editor when React replays mount effects", async () => {
     await mount({ editing: true }, true);
     expect(find('[role="grid"]')).toBeTruthy();
+  });
+
+  it.each(["− Col", "Cancel"])(
+    "isolates the table's %s button from canvas shortcuts",
+    async (label) => {
+      await mount({ editing: true, focused: true });
+      const target = button(label);
+
+      const escaped = canvasKeysReachingWindow(target);
+
+      expect(escaped).toEqual([]);
+    },
+  );
+
+  it("keeps the active grid edit during IME confirmation and cancellation", async () => {
+    await mount({ editing: true });
+    await press(find('[role="grid"]'), "F2");
+    const editor = find('input[aria-label="Name, row 1"]');
+
+    await press(editor, "Enter", { keyCode: 229 });
+    await press(editor, "Escape", { isComposing: true });
+
+    expect(editor.isConnected).toBe(true);
   });
 
   it("uses compact controls, keeps keyboard events inside the editor, and confirms discard", async () => {

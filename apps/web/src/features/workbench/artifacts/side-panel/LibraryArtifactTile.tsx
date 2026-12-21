@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Crosshair, ExternalLink, LoaderCircle, X } from "lucide-react";
+import { Crosshair, ExternalLink, X } from "lucide-react";
 
 import { Button, ButtonLink, IconButton } from "@/components/ui/button";
+import { DelayedSpinner } from "@/components/ui/pending";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { type LibraryFolder, type PlacedLibraryItem } from "@/lib/api";
 import { artifactContentUrl, artifactThumbnailUrl } from "@/lib/api/artifacts";
@@ -14,10 +15,12 @@ import {
   formatArtifactTypeLabel,
   formatArtifactTypeTooltip,
 } from "../artifact-type-label";
+import { useVirtualRaster } from "../virtual-raster";
+import { numberLabel } from "../tiff-window";
 import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
 import {
   formatLibraryByteSize,
-  isTiffWindowItem,
+  isVirtualRasterItem,
   isBrowserRenderableImage,
   isThumbnailableImage,
   isItemText,
@@ -68,6 +71,10 @@ export function LibraryArtifactTile({
     id: item.artifact.artifact_type,
     schema_version: item.artifact.schema_version,
   };
+  const { data: raster } = useVirtualRaster(
+    workspaceId,
+    isVirtualRasterItem(item) ? item.artifact.artifact_id : undefined,
+  );
   const preview = useTextHead(isItemText(item) ? contentUrl : null);
 
   return (
@@ -90,32 +97,47 @@ export function LibraryArtifactTile({
       </div>
 
       <div {...stylex.props(s.scroll)}>
-        {(isTiffWindowItem(item) || isBrowserRenderableImage(item)) &&
-        previewUrl !== null &&
-        !imageFailed ? (
+        {(isVirtualRasterItem(item) || isBrowserRenderableImage(item)) &&
+        previewUrl !== null ? (
           <span {...stylex.props(s.imageFrame)}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
-            <img
-              src={previewUrl}
-              alt={`Preview of ${name}`}
-              decoding="async"
-              onError={() => setImageFailed(true)}
-              {...stylex.props(s.image)}
-            />
+            {imageFailed ? (
+              t("files.preview.unavailable")
+            ) : (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
+                <img
+                  src={previewUrl}
+                  alt={`Preview of ${name}`}
+                  decoding="async"
+                  onError={() => setImageFailed(true)}
+                  {...stylex.props(s.image)}
+                />
+              </>
+            )}
+            {raster?.window && (
+              <span {...stylex.props(s.factValue)}>
+                Page {raster.window.page + 1} ·{" "}
+                {numberLabel(raster.window.width)} ×{" "}
+                {numberLabel(raster.window.height)} px
+              </span>
+            )}
           </span>
         ) : null}
-        {preview.loading ? (
-          <span role="status" {...stylex.props(s.reading)}>
-            <LoaderCircle
-              size={11}
-              aria-hidden="true"
-              {...stylex.props(panelStyles.spinner)}
-            />
-            Reading preview…
-          </span>
-        ) : null}
-        {preview.text ? (
-          <pre {...stylex.props(s.textPreview)}>{preview.text}</pre>
+        {isItemText(item) ? (
+          <div {...stylex.props(s.textFrame)}>
+            {preview.loading ? (
+              <span role="status" {...stylex.props(s.reading)}>
+                <DelayedSpinner pending size={11} />
+                Reading preview…
+              </span>
+            ) : preview.text !== null ? (
+              <pre {...stylex.props(s.textPreview)}>{preview.text}</pre>
+            ) : (
+              <span {...stylex.props(s.reading)}>
+                {t("files.preview.unavailable")}
+              </span>
+            )}
+          </div>
         ) : null}
 
         <dl {...stylex.props(s.facts)}>
@@ -124,8 +146,8 @@ export function LibraryArtifactTile({
           <dt {...stylex.props(s.factLabel)}>Type</dt>
           <dd {...stylex.props(s.factValue)}>
             <span title={formatArtifactTypeTooltip(artifactType)}>
-              {isTiffWindowItem(item)
-                ? "TIFF window"
+              {isVirtualRasterItem(item)
+                ? "Virtual raster"
                 : formatArtifactTypeLabel(artifactType, artifactTypes)}
             </span>
             {size ? `, ${size}` : null}
@@ -202,7 +224,7 @@ function useTextHead(url: string | null): {
   }, [url]);
 
   return {
-    text: read?.text || null,
+    text: read?.text ?? null,
     loading: url !== null && read === null,
   };
 }
@@ -280,18 +302,21 @@ const s = stylex.create({
   imageFrame: {
     display: "grid",
     placeItems: "center",
-    minHeight: "120px",
+    height: "clamp(120px, 22svh, 220px)",
+    gridTemplateRows: "minmax(0, 1fr)",
     borderRadius: tokens.radiusSm,
     backgroundColor: tokens.colorSurfaceSunken,
   },
   image: {
     display: "block",
     maxWidth: "100%",
-    maxHeight: "220px",
+    height: "100%",
+    width: "100%",
     objectFit: "contain",
   },
+  textFrame: { height: "clamp(80px, 18svh, 160px)" },
   textPreview: {
-    maxHeight: "160px",
+    height: "100%",
     overflowY: "auto",
     margin: 0,
     paddingBlock: tokens.space2,

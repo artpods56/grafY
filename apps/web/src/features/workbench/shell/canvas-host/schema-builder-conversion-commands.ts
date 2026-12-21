@@ -10,6 +10,7 @@ import type {
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import type { SchemaBuilderConversion } from "../../authoring/schema-builder-conversion";
 import { createWorkflowNodeData } from "../../authoring/types";
+import { sameValue } from "../commands/delete-undo";
 
 export function schemaCardOrigins(
   document: AuthoredGraphDocument,
@@ -71,12 +72,29 @@ export function prepareSchemaBuilderCommands({
   return { commands, undo };
 }
 
-export function canUndoSchemaBuilderConversion(
+/** The part of the authored graph that removing this builder would erase. */
+export function schemaBuilderState(
   document: AuthoredGraphDocument,
   nodeId: string,
+) {
+  const builder = document.nodes.find((node) => node.id === nodeId);
+  if (!builder) return null;
+  return {
+    builder,
+    edges: document.edges.filter(
+      (edge) => edge.from_node === nodeId || edge.to_node === nodeId,
+    ),
+    origins: document.origins.filter((origin) => origin.to_node === nodeId),
+  };
+}
+
+export function canUndoSchemaBuilderConversion(
+  document: AuthoredGraphDocument,
+  converted: NonNullable<ReturnType<typeof schemaBuilderState>>,
   origins: readonly AuthoredGraphOrigin[],
 ): boolean {
-  if (!document.nodes.some((node) => node.id === nodeId)) return false;
+  const nodeId = converted.builder.id;
+  if (!sameValue(schemaBuilderState(document, nodeId), converted)) return false;
   return origins.every((origin) => {
     const target = document.nodes.find((node) => node.id === origin.to_node);
     if (

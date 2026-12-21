@@ -424,10 +424,7 @@ function thumbnailUrlFor(
   registry: NodeRegistry,
   edge: ThumbnailEdge,
 ): string | null {
-  if (
-    ref.artifact_type === "image.tiff_window" ||
-    ref.artifact_type === "image.virtual_raster"
-  ) {
+  if (ref.artifact_type === "image.virtual_raster") {
     return artifactThumbnailUrl(workspaceId, ref.artifact_id, edge);
   }
   if (isTiffRef(ref, registry)) {
@@ -444,7 +441,7 @@ function stackImageUrl(
   workspaceId: string,
   registry: NodeRegistry,
 ): string | null {
-  if (ref.artifact_type === "image.tiff_window")
+  if (ref.artifact_type === "image.virtual_raster")
     return artifactThumbnailUrl(workspaceId, ref.artifact_id, 512);
   if (isTiffRef(ref, registry)) {
     return tiffThumbnailUrl(workspaceId, ref.artifact_id);

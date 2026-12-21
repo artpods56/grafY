@@ -14,7 +14,7 @@ from grafy_core.contracts.ocr import (
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.metrics import EvalItemResult
 from grafy_core.nodes.ports import Ref
-from grafy_core.raster.windows import TIFF_WINDOW, TiffWindow
+from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_workbench.eval.nodes import (
@@ -61,7 +61,7 @@ async def test_detect_reference_window(explicit: bool) -> None:
     ) -> TiffPage:
         assert (workspace_id, artifact_id, page) == (
             CTX.workspace_id,
-            SOURCE.artifact_id,
+            UUID(int=7) if explicit else SOURCE.artifact_id,
             2,
         )
         return TiffPage(
@@ -80,15 +80,15 @@ async def test_detect_reference_window(explicit: bool) -> None:
 
     config = DetectInWindowsConfig(strategy="Single crop")
     if explicit:
-        window = TiffWindow.model_validate(
+        window = VirtualRaster.model_validate(
             {"source": SOURCE, "window": WINDOW.model_dump()}
         )
         result = await DetectWindowNode(open_page, AsyncMock(return_value=window)).run(
             CTX,
             config,
             DetectWindowInput(
-                window=Ref[TiffWindow].from_key(
-                    artifact_id=UUID(int=7), key=TIFF_WINDOW.key
+                window=Ref[VirtualRaster].from_key(
+                    artifact_id=UUID(int=7), key=VIRTUAL_RASTER.key
                 ),
                 detector=Detector(),
             ),
@@ -100,6 +100,7 @@ async def test_detect_reference_window(explicit: bool) -> None:
             DetectInWindowsInput(reference=regions(box(50, 52)), detector=Detector()),
         )
 
+    assert result.regions.raster is None
     assert result.regions.source == SOURCE and result.regions.window == WINDOW
     assert result.regions.regions[0].polygon == [(10, 20), (15, 20), (15, 30), (10, 30)]
 

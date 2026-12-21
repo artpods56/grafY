@@ -628,6 +628,31 @@ describe("NodeSelector", () => {
     ).toContain("Enter text");
   });
 
+  it.each(["Enter", "Escape"])(
+    "keeps the step search open on IME %s",
+    async (key) => {
+      const onAddNode = vi.fn();
+      const onOpenChange = vi.fn();
+      await renderSelector({ onAddNode, onOpenChange });
+      await enterSearch("text");
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+
+      await React.act(async () => {
+        searchInput().dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(searchInput().value).toBe("text");
+      expect(onAddNode).not.toHaveBeenCalled();
+      expect(onOpenChange).not.toHaveBeenCalled();
+    },
+  );
+
   it("moves through results from the search field and inserts with Enter", async () => {
     const onAddNode = vi.fn();
     await renderSelector({ onAddNode });

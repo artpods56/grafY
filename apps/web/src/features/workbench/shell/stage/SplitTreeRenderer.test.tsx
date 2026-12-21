@@ -5,6 +5,9 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { paneWindowControls } from "../../artifacts/presentation/pane-window-controls";
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+import { commandsOn } from "../commands/registry";
 import {
   COLLAPSED_RAIL_SIZE,
   computePaneFlipTransform,
@@ -26,6 +29,7 @@ afterEach(() => {
   });
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function mount(element: React.ReactElement) {
@@ -333,6 +337,47 @@ describe("SplitTreeRenderer on a desktop", () => {
     expect(host.querySelectorAll("[data-stage-pane-id]")).toHaveLength(4);
   });
 
+  it("keeps keys on the resize handle away from the canvas", () => {
+    const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
+    const { container } = mount(<SplitTreeRenderer {...props(view)} />);
+    const handle = container.querySelector<HTMLElement>('[role="separator"]')!;
+
+    const keys = canvasKeysReachingWindow(handle);
+
+    expect(keys).toEqual([]);
+  });
+
+  it("keeps all registered canvas and selection shortcuts off the canvas", () => {
+    const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
+    const { container } = mount(<SplitTreeRenderer {...props(view)} />);
+    const handle = separators(container)[0]!;
+    const shortcuts = commandsOn("kbd")
+      .filter(({ group }) => group === "canvas" || group === "selection")
+      .flatMap(({ shortcut }) => shortcut ?? []);
+    const escaped = vi.fn();
+    window.addEventListener("keydown", escaped);
+    try {
+      for (const shortcut of shortcuts) {
+        for (const key of [shortcut.key ?? "", ...(shortcut.alsoKeys ?? [])]) {
+          handle.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              code: shortcut.code,
+              ctrlKey: shortcut.mod,
+              altKey: shortcut.alt,
+              shiftKey: shortcut.shift,
+              bubbles: true,
+            }),
+          );
+        }
+      }
+
+      expect(escaped).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", escaped);
+    }
+  });
+
   it("resizes from the keyboard and resets on a double click", () => {
     const onResizeSplit = vi.fn();
     const { container } = mount(
@@ -551,6 +596,47 @@ describe("SplitTreeRenderer pane drag", () => {
       ...overrides,
     });
   }
+
+  it("keeps the initiating pointer when another presses and cancels", () => {
+    const onMovePane = vi.fn();
+    const { container } = mount(
+      <SplitTreeRenderer {...draggable({ onMovePane })} />,
+    );
+    const first = container.querySelector("[data-title=c]")!;
+    const second = container.querySelector("[data-title=a]")!;
+    const area = container.querySelector<HTMLElement>(
+      "[data-stage-split-area]",
+    )!;
+    const capture = vi.fn();
+    area.setPointerCapture = capture;
+    function send(
+      target: EventTarget,
+      type: string,
+      id: number,
+      x: number,
+      y: number,
+    ) {
+      const event = Object.assign(
+        new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }),
+        { pointerId: id },
+      );
+      React.act(() => {
+        target.dispatchEvent(event);
+      });
+    }
+    send(first, "pointerdown", 1, 750, 450);
+
+    send(second, "pointerdown", 2, 250, 300);
+    send(window, "pointermove", 1, 500, 592);
+    send(window, "pointercancel", 2, 0, 0);
+    send(window, "pointerup", 1, 500, 592);
+
+    expect(capture).toHaveBeenCalledWith(1);
+    expect(onMovePane).toHaveBeenCalledWith("c", {
+      kind: "root",
+      side: "bottom",
+    });
+  });
 
   it("drags a pane by its header across the bottom of the Stage", () => {
     const onMovePane = vi.fn();
@@ -926,4 +1012,218 @@ describe("pane FLIP transitions", () => {
       HTMLElement.prototype.animate = origAnimate;
     }
   });
+});
+
+describe("captured split resize", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  function begin() {
+    vi.useFakeTimers();
+    const onResizeSplit = vi.fn();
+    const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
+    const { container, rerender } = mount(
+      <SplitTreeRenderer {...props(view, { onResizeSplit })} />,
+    );
+    const area = container.querySelector<HTMLElement>(
+      "[data-stage-split-area]",
+    )!;
+    const measure = vi
+      .spyOn(area, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(100, 0, 1000, 600));
+    const paneMeasure = vi.spyOn(
+      paneCell(container, "a"),
+      "getBoundingClientRect",
+    );
+    const handle = container.querySelector<HTMLElement>('[role="separator"]')!;
+    Object.assign(handle, {
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: () => false,
+    });
+    function send(type: string, clientX: number, pointerId = 1) {
+      const event = Object.assign(
+        new MouseEvent(type, { bubbles: true, clientX }),
+        { pointerId },
+      );
+      React.act(() => {
+        handle.dispatchEvent(event);
+      });
+    }
+    send("pointerdown", 604);
+    return { measure, paneMeasure, send, onResizeSplit, rerender, view };
+  }
+
+  it.each(["compact", "document capture loss"])(
+    "rolls back the preview and removes listeners on %s",
+    (reason) => {
+      const { send, onResizeSplit, view, rerender } = begin();
+      send("pointermove", 704);
+      React.act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+
+      if (reason === "compact") {
+        rerender(
+          <SplitTreeRenderer
+            {...props(view, { onResizeSplit, compact: true })}
+          />,
+        );
+      } else {
+        React.act(() => {
+          document.dispatchEvent(
+            Object.assign(new Event("lostpointercapture"), { pointerId: 1 }),
+          );
+        });
+      }
+      send("pointerup", 804);
+
+      expect(onResizeSplit.mock.calls).toEqual([
+        ["s", 0.6],
+        ["s", 0.5],
+      ]);
+    },
+  );
+
+  it("uses the grab offset and coalesces samples without measuring panes", () => {
+    const { send, onResizeSplit, measure, paneMeasure } = begin();
+
+    send("pointermove", 654);
+    send("pointermove", 704);
+    send("pointermove", 800, 2);
+    React.act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+
+    expect(onResizeSplit.mock.calls).toEqual([["s", 0.6]]);
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(paneMeasure).not.toHaveBeenCalled();
+
+    send("pointermove", 754);
+    send("pointerup", 804);
+    React.act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+
+    expect(onResizeSplit.mock.calls).toEqual([
+      ["s", 0.6],
+      ["s", 0.7],
+    ]);
+    expect(paneMeasure).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Escape", "pointercancel", "lostpointercapture"])(
+    "restores the original split on %s",
+    (reason) => {
+      const { send, onResizeSplit } = begin();
+      send("pointermove", 704);
+      React.act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      send("pointermove", 800);
+
+      if (reason === "Escape")
+        React.act(() => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: reason }));
+        });
+      else send(reason, 800);
+      React.act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+
+      expect(onResizeSplit.mock.calls).toEqual([
+        ["s", 0.6],
+        ["s", 0.5],
+      ]);
+    },
+  );
+});
+
+it("offers the same swap command from the pane menu as a center drop", async () => {
+  const onMovePane = vi.fn();
+  const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
+  const { container } = mount(
+    <SplitTreeRenderer
+      {...props(view, {
+        onMovePane,
+        renderPane: () => paneWindowControls({ onClose: vi.fn() }),
+      })}
+    />,
+  );
+  const trigger =
+    container.querySelector<HTMLButtonElement>("[data-pane-menu]")!;
+  const choose = async (label: string) => {
+    const item = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).find((el) => el.textContent === label)!;
+    await React.act(async () => item.click());
+  };
+
+  await React.act(async () => trigger.click());
+  await choose("Move pane");
+  await choose("Pane 2");
+  await choose("Swap with Pane 2");
+
+  expect(onMovePane).toHaveBeenCalledWith("a", {
+    kind: "pane",
+    paneId: "b",
+    zone: "center",
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "Pane 2",
+  );
+});
+
+it("retargets an interrupted swap from its current translated position", () => {
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
+  const original = HTMLElement.prototype.animate;
+  HTMLElement.prototype.animate = animate as unknown as typeof original;
+  vi.stubGlobal(
+    "DOMMatrixReadOnly",
+    class {
+      a = 1;
+      d = 1;
+      e = -100;
+      f = 0;
+    },
+  );
+  let left = 0;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      return new DOMRect(
+        this.dataset.stagePaneId === "a" ? left : 400 - left,
+        0,
+        400,
+        600,
+      );
+    },
+  );
+  const first = (
+    <SplitTreeRenderer
+      {...props(viewOf(split("s", "row", leaf("a"), leaf("b"))))}
+    />
+  );
+  try {
+    const { container, rerender } = mount(first);
+    left = 400;
+    rerender(
+      <SplitTreeRenderer
+        {...props(viewOf(split("s", "row", leaf("b"), leaf("a"))))}
+      />,
+    );
+    paneCell(container, "a").style.transform = "translateX(-100px)";
+    animate.mockClear();
+    left = 0;
+
+    rerender(first);
+
+    expect(animate).toHaveBeenCalledWith(
+      [
+        { transform: "translate3d(300px, 0px, 0)" },
+        { transform: "translate3d(0, 0, 0)" },
+      ],
+      expect.anything(),
+    );
+  } finally {
+    HTMLElement.prototype.animate = original;
+  }
 });

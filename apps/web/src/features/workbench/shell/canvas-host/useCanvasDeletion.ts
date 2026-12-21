@@ -22,6 +22,11 @@ import {
   withoutPresentationSelection,
   type CanvasSelectionCommands,
 } from "../../authoring/workbench-canvas-selection";
+import type { CellSelectionSnapshot } from "../../cell-canvas/cell-contracts";
+import {
+  mayPlaceOnInitiatingCanvas,
+  type CanvasPlacementTarget,
+} from "../initiatingGraphPlacement";
 import { partitionCellRemovals } from "../workbench-cell-canvas";
 import {
   deleteNoticeFor,
@@ -36,6 +41,7 @@ type ToastManager = ReturnType<typeof Toast.createToastManager>;
 
 /** Everything the deletion owner needs from its host. */
 export interface UseCanvasDeletionInput {
+  readonly canvasTargetRef: React.RefObject<CanvasPlacementTarget | null>;
   readonly authoredDocument: AuthoredGraphDocument;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly nodes: readonly WorkflowNode[];
@@ -57,6 +63,7 @@ export interface UseCanvasDeletionInput {
   readonly canvasReady: boolean;
   readonly selectedNodeIds: readonly string[];
   readonly selectedEdgeIdSet: ReadonlySet<string>;
+  readonly selectionScope: CellSelectionSnapshot;
   readonly running?: boolean;
   readonly setPendingConnectionRoute: React.Dispatch<
     React.SetStateAction<PendingConnectionRoute | null>
@@ -79,9 +86,12 @@ export interface CanvasDeletion {
   readonly deleteSelectedNodes: () => void;
   readonly deleteSelection: () => void;
   readonly deleteUndo: {
-    readonly notice: { readonly key: string; readonly lead: string } | null;
-    readonly undo: () => void;
-    readonly dismiss: () => void;
+    readonly notices: readonly {
+      readonly key: string;
+      readonly lead: string;
+    }[];
+    readonly undo: (key: string) => void;
+    readonly dismiss: (key: string) => void;
   };
 }
 
@@ -90,6 +100,7 @@ export interface CanvasDeletion {
  * one-batch-per-task Undo notice.
  */
 export function useCanvasDeletion({
+  canvasTargetRef,
   authoredDocument,
   authoredDocumentRef,
   nodes,
@@ -108,6 +119,7 @@ export function useCanvasDeletion({
   canvasReady,
   selectedNodeIds,
   selectedEdgeIdSet,
+  selectionScope,
   setPendingConnectionRoute,
   setRunError,
   toastManager,
@@ -266,11 +278,14 @@ export function useCanvasDeletion({
   // menu, and the canvas's own ⌫) goes through `removeWithUndo`. The canvas's ⌫
   // reports pipes and cards in two calls, so the removals of one task are
   // gathered and applied once, on a microtask, as one batch with one snapshot.
-  const [deleteNotice, setDeleteNotice] = React.useState<{
-    key: string;
-    lead: string;
-    snapshot: DeleteSnapshot;
-  } | null>(null);
+  const [deleteNotices, setDeleteNotices] = React.useState<
+    {
+      key: string;
+      lead: string;
+      snapshot: DeleteSnapshot;
+      target: CanvasPlacementTarget;
+    }[]
+  >([]);
   const pendingDeleteRef = React.useRef<{
     cards: Set<string>;
     pipes: Set<string>;
@@ -279,8 +294,14 @@ export function useCanvasDeletion({
     const pending = pendingDeleteRef.current;
     pendingDeleteRef.current = null;
     if (!pending || !localAuthoringEnabled) return;
-    const cardIds = [...pending.cards];
-    const pipeIds = [...pending.pipes];
+    const target = canvasTargetRef.current;
+    const cardIds = [...pending.cards].filter((id) =>
+      selectionScope.cardIds.has(id),
+    );
+    const pipeIds = [...pending.pipes].filter((id) =>
+      selectionScope.pipeIds.has(id),
+    );
+    if (!cardIds.length && !pipeIds.length) return;
     const before = {
       document: authoredDocumentRef.current,
       presentation: artifactViewersRef.current,
@@ -302,20 +323,24 @@ export function useCanvasDeletion({
       snapshot = null;
     }
     removeCellElements(cardIds, pipeIds);
-    if (!snapshot) return;
+    if (!snapshot || !target) return;
     const notice = deleteNoticeFor(snapshot, cardIds);
-    setDeleteNotice({
+    const entry = {
       key: createUuid(),
       lead: t(notice.kind, { count: notice.count }),
       snapshot,
-    });
+      target,
+    };
+    setDeleteNotices((current) => [...current, entry]);
   }, [
     artifactOriginCanvasEdges,
     artifactViewersRef,
     authoredDocumentRef,
+    canvasTargetRef,
     localAuthoringEnabled,
     nodesRef,
     removeCellElements,
+    selectionScope,
   ]);
   const removeWithUndo = React.useCallback(
     (cardIds: readonly string[], pipeIds: readonly string[]) => {
@@ -331,35 +356,49 @@ export function useCanvasDeletion({
     },
     [flushDelete],
   );
-  const undoDelete = React.useCallback(() => {
-    const notice = deleteNotice;
-    setDeleteNotice(null);
-    if (!notice) return;
-    const batch = undoBatch(notice.snapshot, {
-      document: authoredDocumentRef.current,
-      presentation: artifactViewersRef.current,
-    });
-    if (!batch || !localAuthoringEnabledRef.current) {
-      toastManager.add({ title: t("notice.undoFailed"), type: "error" });
-      return;
-    }
-    if (batch.commands.length) applyAuthoringCommands(batch.commands);
-    const restoredPresentation = batch.presentation;
-    if (restoredPresentation) commitArtifactViewers(() => restoredPresentation);
-    canvasSelection.selectOnly(batch.restored);
-  }, [
-    applyAuthoringCommands,
-    artifactViewersRef,
-    authoredDocumentRef,
-    canvasSelection,
-    commitArtifactViewers,
-    deleteNotice,
-    localAuthoringEnabledRef,
-    toastManager,
-  ]);
-  const dismissDeleteNotice = React.useCallback(
-    () => setDeleteNotice(null),
-    [],
+  const dismissDeleteNotice = React.useCallback((key: string) => {
+    setDeleteNotices((current) =>
+      current.filter((notice) => notice.key !== key),
+    );
+  }, []);
+  const undoDelete = React.useCallback(
+    (key: string) => {
+      const notice = deleteNotices.find((entry) => entry.key === key);
+      if (!notice) return;
+      dismissDeleteNotice(key);
+      const canRestore = mayPlaceOnInitiatingCanvas({
+        initiating: notice.target,
+        active: canvasTargetRef.current,
+        authoringEnabled: localAuthoringEnabledRef.current,
+      });
+      const batch = canRestore
+        ? undoBatch(notice.snapshot, {
+            document: authoredDocumentRef.current,
+            presentation: artifactViewersRef.current,
+          })
+        : null;
+      if (!batch) {
+        toastManager.add({ title: t("notice.undoFailed"), type: "error" });
+        return;
+      }
+      if (batch.commands.length) applyAuthoringCommands(batch.commands);
+      const restoredPresentation = batch.presentation;
+      if (restoredPresentation)
+        commitArtifactViewers(() => restoredPresentation);
+      canvasSelection.selectOnly(batch.restored);
+    },
+    [
+      applyAuthoringCommands,
+      artifactViewersRef,
+      authoredDocumentRef,
+      canvasSelection,
+      canvasTargetRef,
+      commitArtifactViewers,
+      deleteNotices,
+      dismissDeleteNotice,
+      localAuthoringEnabledRef,
+      toastManager,
+    ],
   );
 
   const deleteSelectedNodes = React.useCallback(() => {
@@ -402,9 +441,7 @@ export function useCanvasDeletion({
     deleteSelectedNodes,
     deleteSelection,
     deleteUndo: {
-      notice: deleteNotice
-        ? { key: deleteNotice.key, lead: deleteNotice.lead }
-        : null,
+      notices: deleteNotices.map(({ key, lead }) => ({ key, lead })),
       undo: undoDelete,
       dismiss: dismissDeleteNotice,
     },

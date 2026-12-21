@@ -17,6 +17,7 @@ import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { stopCanvasShortcut } from "../canvas-shortcuts";
 import type { OpenSequenceSpreadLayout } from "../cell-artifact-stacking";
 import type {
   ArtifactCardSurfaceData,
@@ -959,6 +960,7 @@ export function CellArtifactSequenceSpread({
     });
   };
   const onResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch" && !event.isPrimary) return;
     event.stopPropagation();
     if (event.button !== 0 || closing) return;
     if (
@@ -1684,7 +1686,11 @@ export function CellArtifactSequenceSpread({
         { left: originX, top: originY, width: frameWidth, height: cardHeight },
         s.root,
       )}
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        // A second finger on the resize grip belongs to the canvas pinch.
+        if (event.pointerType === "touch" && !event.isPrimary) return;
+        event.stopPropagation();
+      }}
       onKeyDown={onKeyDown}
     >
       {moveView ? (
@@ -1849,6 +1855,7 @@ export function CellArtifactSequenceSpread({
               // It sits on the right edge, where an end insertion bar draws.
               (closing || externalInsertSlot !== null) && s.fadingOut,
             )}
+            onKeyDown={stopCanvasShortcut}
             onPointerDown={onResizePointerDown}
             onPointerMove={onResizePointerMove}
             onPointerUp={endResize}

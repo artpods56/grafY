@@ -416,6 +416,30 @@ describe("CellContextualNodeDiscovery", () => {
     expect(container.querySelector("[data-discovery-socket]")).toBeNull();
   });
 
+  it.each(["Escape", "Enter"])(
+    "leaves %s to the IME in the contextual picker",
+    async (key) => {
+      const onClose = vi.fn();
+      const onConfirm = vi.fn();
+      await renderDiscovery({ onClose, onConfirm });
+      const input = document.querySelector("input")!;
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        keyCode: 229,
+      });
+
+      await React.act(async () => {
+        input.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onConfirm).not.toHaveBeenCalled();
+    },
+  );
+
   it("highlights the top match, moves with the arrows and places with Enter", async () => {
     const reg = registry();
     const session = sessionFor(reg);

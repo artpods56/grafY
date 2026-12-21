@@ -1258,7 +1258,7 @@ describe("window tool scope", () => {
     nodeSpecFixture({
       operator_id: "ocr.detect_tiff_text",
       operator_version: 2,
-      inputs: [artifactInput("window", "image.tiff_window")],
+      inputs: [artifactInput("window", "image.virtual_raster")],
       outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
     }),
   );
@@ -1284,9 +1284,14 @@ describe("window tool scope", () => {
           {
             to_port: "window",
             inline: {
-              artifact_type: "image.tiff_window",
+              artifact_type: "image.virtual_raster",
               schema_version: 1,
-              payload: { source: TIFF_REF, raster: null, window: WINDOW },
+              payload: {
+                source: TIFF_REF,
+                steps: [],
+                masks: [],
+                window: WINDOW,
+              },
             },
           },
         ],

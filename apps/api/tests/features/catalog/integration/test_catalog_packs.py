@@ -372,7 +372,6 @@ def test_tiff_inputs_keep_their_primary_types_and_accept_scans_and_windows(
 ) -> None:
     tiff = wire.ArtifactTypeKeyResponse(id="file.tiff", schema_version=1)
     raster = wire.ArtifactTypeKeyResponse(id="image.virtual_raster", schema_version=1)
-    window = wire.ArtifactTypeKeyResponse(id="image.tiff_window", schema_version=1)
 
     response = catalog.api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
 
@@ -382,8 +381,8 @@ def test_tiff_inputs_keep_their_primary_types_and_accept_scans_and_windows(
     selector = nodes["image.select_tiff_window", 1]
     scan = next(port for port in selector.inputs if port.name == "tiff")
     assert scan.artifact_type == tiff
-    assert scan.also_accepts == [raster, window]
+    assert scan.also_accepts == [raster]
     for operator in ("ocr.split_tiff_windows", "ocr.detect_tiff_text"):
         area = next(port for port in nodes[operator, 2].inputs if port.name == "window")
-        assert area.artifact_type == window
-        assert area.also_accepts == [tiff, raster]
+        assert area.artifact_type == tiff
+        assert area.also_accepts == [raster]

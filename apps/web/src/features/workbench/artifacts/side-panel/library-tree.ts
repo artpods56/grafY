@@ -96,7 +96,7 @@ function contentTypeOf(item: PlacedLibraryItem): string {
  * bytes look like; every other id names an interpreted payload.
  */
 export function libraryFileIcon(item: PlacedLibraryItem): LibraryFileIcon {
-  if (isTiffWindowItem(item) || isItemImage(item)) return "image";
+  if (isVirtualRasterItem(item) || isItemImage(item)) return "image";
   const mapped = ICON_BY_ARTIFACT_TYPE[artifactTypeId(item)];
   if (mapped) return mapped;
   const contentType = contentTypeOf(item);
@@ -110,9 +110,9 @@ export function libraryFileIcon(item: PlacedLibraryItem): LibraryFileIcon {
   return "other";
 }
 
-export function isTiffWindowItem(item: PlacedLibraryItem) {
+export function isVirtualRasterItem(item: PlacedLibraryItem) {
   return (
-    artifactTypeId(item) === "image.tiff_window" &&
+    artifactTypeId(item) === "image.virtual_raster" &&
     item.artifact.schema_version === 1
   );
 }
@@ -152,12 +152,12 @@ const THUMBNAIL_IMAGE_TYPES = new Set([
 
 export function isThumbnailableImage(item: PlacedLibraryItem): boolean {
   const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
-  return isTiffWindowItem(item) || THUMBNAIL_IMAGE_TYPES.has(mime);
+  return isVirtualRasterItem(item) || THUMBNAIL_IMAGE_TYPES.has(mime);
 }
 
 /** Bytes a browser can show as text: the preview reads the head of these. */
 export function isItemText(item: PlacedLibraryItem): boolean {
-  if (isTiffWindowItem(item)) return false;
+  if (isVirtualRasterItem(item)) return false;
   const contentType = contentTypeOf(item);
   return (
     contentType.startsWith("text/") ||
@@ -264,9 +264,9 @@ export function libraryFileBadge(item: PlacedLibraryItem): LibraryFileBadge {
   let ext: string | null = fromExt?.ext ?? fromMime?.ext ?? null;
   let typeLabel: string = fromExt?.typeLabel ?? fromMime?.typeLabel ?? "";
 
-  if (isTiffWindowItem(item)) {
+  if (isVirtualRasterItem(item)) {
     ext = "TIF";
-    typeLabel = "TIFF window";
+    typeLabel = "Virtual raster";
   }
   if (!typeLabel) {
     if (typeId === "geo.feature_collection") {
@@ -660,4 +660,23 @@ export function libraryFolderPath(
       current.parent_id === null ? undefined : byId.get(current.parent_id);
   }
   return path;
+}
+
+/** A folder and its descendants cannot be destinations for that folder. */
+export function libraryFolderBranch(
+  folders: readonly LibraryFolder[],
+  root: string,
+): ReadonlySet<string> {
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (folder.parent_id === null) continue;
+    const siblings = children.get(folder.parent_id) ?? [];
+    siblings.push(folder.folder_id);
+    children.set(folder.parent_id, siblings);
+  }
+  const branch = new Set([root]);
+  for (const id of branch) {
+    for (const child of children.get(id) ?? []) branch.add(child);
+  }
+  return branch;
 }

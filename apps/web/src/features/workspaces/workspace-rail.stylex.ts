@@ -149,12 +149,12 @@ export const railStyles = stylex.create({
   },
 
   resize: {
-    position: "absolute",
+    position: "fixed",
     top: 0,
-    right: "-3px",
+    left: "calc(var(--grafy-rail-width) - 4px)",
     bottom: 0,
     zIndex: 2,
-    width: "6px",
+    width: { default: "12px", "@media (pointer: coarse)": "24px" },
     cursor: "col-resize",
     touchAction: "none",
     "@media (max-width: 860px)": {
@@ -166,16 +166,23 @@ export const railStyles = stylex.create({
       top: 0,
       bottom: 0,
       left: "2px",
-      width: "1px",
+      width: "2px",
       backgroundColor: "transparent",
       transition: "background-color 140ms ease",
     },
-    ":hover::after": {
-      backgroundColor: tokens.colorBorderStrong,
+    ":focus-visible::after": {
+      backgroundColor: tokens.colorAccent,
+    },
+    "@media (hover: hover) and (pointer: fine)": {
+      ":hover::after": {
+        backgroundColor: tokens.colorBorderStrong,
+        transitionDelay: "120ms",
+      },
     },
   },
   resizeActive: {
     "::after": {
+      transition: "none",
       backgroundColor: tokens.colorAccent,
     },
   },

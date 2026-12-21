@@ -145,6 +145,8 @@ export const review = {
   "review.calledGraph": "Open {graph} on its own to correct its outputs.",
   "review.offline":
     "No connection. Corrections can be saved when you're back online.",
+  "review.queue.editCellHint":
+    "Double-click or press Enter or F2 to edit. Use the left and right arrow keys to move between editable cells.",
   "review.queue.inputsChanged":
     "The review inputs changed. Reopen this view to review the latest data.",
   "review.queue.openSaved": "Open the saved review to submit your decisions.",

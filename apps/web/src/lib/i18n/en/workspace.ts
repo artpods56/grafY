@@ -78,6 +78,7 @@ export const workspace = {
   "projects.copy.note": "Files, corrections and keys stay in {workspace}.",
   "projects.delete.confirm":
     "Move “{name}” to Trash for everyone in {workspace}? It can be restored from Trash in Projects.",
+  "projects.denied.summary": "Some actions require additional permissions.",
   "projects.denied.rename": "You can’t rename this project.",
   "projects.denied.move": "You can’t move this project to a folder.",
   "projects.denied.archive": "You can’t archive this project.",

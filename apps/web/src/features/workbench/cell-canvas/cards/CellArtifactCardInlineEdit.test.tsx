@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 const apiMocks = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   fetchCardText: vi.fn(),
@@ -358,6 +360,22 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     });
   });
 
+  it.each(["Save", "Cancel"])(
+    "isolates the portalled %s button from canvas shortcuts",
+    async (label) => {
+      await renderText();
+      const area = host.querySelector("textarea")!;
+      await React.act(async () => setInputValue(area, "Draft"));
+      const action = Array.from(
+        host.querySelectorAll<HTMLButtonElement>("[data-card-header] button"),
+      ).find((button) => button.textContent === label)!;
+
+      const escaped = canvasKeysReachingWindow(action);
+
+      expect(escaped).toEqual([]);
+    },
+  );
+
   it.each(["Escape", "Cancel"])("cancels via %s", async (action) => {
     const onInlineArtifactSaved = vi.fn();
 
@@ -441,6 +459,27 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     await React.act(async () => {
       setInputValue(input!, "Prompt Template");
     });
+
+    await React.act(async () => {
+      input!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
+      input!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          keyCode: 229,
+          bubbles: true,
+        }),
+      );
+    });
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+
     await React.act(async () => {
       input!.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),

@@ -48,7 +48,7 @@ async def test_window_pane_keeps_native_page_dimensions_for_a_bounded_overview()
     )
     card = await content.thumbnail(WS, artifact)
 
-    assert content_kind_of(artifact) == "image"
+    assert content_kind_of(artifact) == "tiff"
     assert isinstance(pane, ImagePaneSpec) and pane.png is not None
     assert not truncated and "256,128" in summary
     assert (pane.source_width, pane.source_height) == (2048, 1024)

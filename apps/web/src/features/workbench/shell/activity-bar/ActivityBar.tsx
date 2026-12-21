@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { CircleHelp, Settings } from "lucide-react";
 
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { AccountMenu } from "@/features/workspaces/AccountMenu";
 import {
   HelpMenu,
@@ -49,6 +50,10 @@ const s = stylex.create({
     flex: 1,
   },
   item: {
+    ":active:not(:disabled):not([data-disabled]):not([aria-disabled=true])": {
+      backgroundImage:
+        "linear-gradient(light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 12%)) 0 100%)",
+    },
     position: "relative",
     flexShrink: 0,
     flex: "0 0 auto",
@@ -65,11 +70,17 @@ const s = stylex.create({
     borderRadius: tokens.radiusMd,
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHover,
+      },
     },
     color: {
       default: tokens.colorMuted,
-      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorTextEmphasis,
+      },
     },
     fontFamily: "inherit",
     fontSize: tokens.fontSizeXs,
@@ -85,11 +96,17 @@ const s = stylex.create({
   itemActive: {
     backgroundColor: {
       default: tokens.colorAccentSoft,
-      ":hover:not(:disabled)": tokens.colorAccentSoft,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorAccentSoft,
+      },
     },
     color: {
       default: tokens.colorTextEmphasis,
-      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorTextEmphasis,
+      },
     },
     "::before": {
       content: '""',
@@ -208,7 +225,13 @@ export function ActivityBar({
   account,
 }: ActivityBarProps) {
   const menuSide = "right";
-  return (
+  const invitationHint = React.useId();
+  const accountHint = React.useId();
+  const invitations =
+    invitationCount > 0
+      ? t("settings.invitations.count", { count: invitationCount })
+      : undefined;
+  const bar = (
     <nav aria-label={t("panel.bar")} {...stylex.props(s.bar)}>
       {views.map((id) => {
         const panel = PANEL_MODULES[id];
@@ -217,25 +240,26 @@ export function ActivityBar({
         const label = t(panel.titleKey);
         const badge = panel.badge?.(badgeState) ?? null;
         return (
-          <button
-            key={id}
-            type="button"
-            aria-label={
-              badge?.kind === "count" ? `${label} ${badge.count}` : label
-            }
-            aria-pressed={active}
-            aria-keyshortcuts={SHORTCUTS[id]}
-            aria-controls={active ? SIDE_PANEL_ELEMENT_ID : undefined}
-            data-activity-item={id}
-            {...stylex.props(s.item, active && s.itemActive)}
-            onClick={() => onToggleView(id)}
-          >
-            <Icon size={20} aria-hidden="true" />
-            <span aria-hidden="true" {...stylex.props(s.label)}>
-              {label}
-            </span>
-            <Badge badge={badge} />
-          </button>
+          <Tooltip key={id} label={label} shortcut={SHORTCUTS[id]} side="right">
+            <button
+              type="button"
+              aria-label={
+                badge?.kind === "count" ? `${label} ${badge.count}` : label
+              }
+              aria-pressed={active}
+              aria-keyshortcuts={SHORTCUTS[id]}
+              aria-controls={active ? SIDE_PANEL_ELEMENT_ID : undefined}
+              data-activity-item={id}
+              {...stylex.props(s.item, active && s.itemActive)}
+              onClick={() => onToggleView(id)}
+            >
+              <Icon size={20} aria-hidden="true" />
+              <span aria-hidden="true" {...stylex.props(s.label)}>
+                {label}
+              </span>
+              <Badge badge={badge} />
+            </button>
+          </Tooltip>
         );
       })}
       <span aria-hidden="true" {...stylex.props(s.spacer)} />
@@ -258,29 +282,31 @@ export function ActivityBar({
           </button>
         }
       />
-      <button
-        type="button"
-        aria-label={t("settings.open")}
-        title={
-          invitationCount > 0
-            ? t("settings.invitations.count", { count: invitationCount })
-            : undefined
-        }
-        {...stylex.props(s.item)}
-        onClick={onOpenSettings}
+      <Tooltip
+        side="right"
+        label={invitations ?? t("settings.open")}
+        disabled={!invitations}
       >
-        <Settings size={20} aria-hidden="true" />
-        <span aria-hidden="true" {...stylex.props(s.label)}>
-          {t("settings.open")}
-        </span>
-        <Badge
-          badge={
-            invitationCount > 0
-              ? { kind: "count", count: invitationCount }
-              : null
-          }
-        />
-      </button>
+        <button
+          type="button"
+          aria-label={t("settings.open")}
+          aria-describedby={invitations ? invitationHint : undefined}
+          {...stylex.props(s.item)}
+          onClick={onOpenSettings}
+        >
+          <Settings size={20} aria-hidden="true" />
+          <span aria-hidden="true" {...stylex.props(s.label)}>
+            {t("settings.open")}
+          </span>
+          <Badge
+            badge={
+              invitationCount > 0
+                ? { kind: "count", count: invitationCount }
+                : null
+            }
+          />
+        </button>
+      </Tooltip>
       <AccountMenu
         side={menuSide}
         align="end"
@@ -291,6 +317,7 @@ export function ActivityBar({
           <button
             type="button"
             aria-label={t("account.menu")}
+            aria-describedby={accountHint}
             title={account.name}
             {...stylex.props(s.item)}
           >
@@ -300,6 +327,15 @@ export function ActivityBar({
           </button>
         }
       />
+      {invitations ? (
+        <span hidden id={invitationHint}>
+          {invitations}
+        </span>
+      ) : null}
+      <span hidden id={accountHint}>
+        {account.name}
+      </span>
     </nav>
   );
+  return <TooltipProvider>{bar}</TooltipProvider>;
 }

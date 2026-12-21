@@ -206,6 +206,7 @@ export interface CellCanvasHandle {
   /** The world point at the middle of the canvas, and the zoom: what `viewAt` restores. */
   viewCenter(): StageViewport;
   cancelGesture(): void;
+  isMarqueeActive(): boolean;
   /** Opens the port chooser on a card: wiring by name instead of a drag. */
   openPortChooser(cardId: string): void;
 }
@@ -214,6 +215,8 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   graph: CellGraph;
   namedGraphs?: ReadonlyMap<string, NamedGraphPresentation>;
   mutedCardIds?: ReadonlySet<string>;
+  /** A marquee may only pick pipes with both original endpoints visible. */
+  wholePipeIds?: ReadonlySet<string>;
   surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   /** A port to light in a render fixture, using the same key as a wiring target. */
   previewPortKey?: string | null;
@@ -500,6 +503,7 @@ export function cellGraphBounds(cards: readonly CellCardModel[]): WorldBounds {
 type GestureListeners = {
   move: (event: PointerEvent) => void;
   up: (event: PointerEvent) => void;
+  capture: boolean;
 };
 
 function detachGestureListeners(slot: {
@@ -507,9 +511,10 @@ function detachGestureListeners(slot: {
 }): void {
   const listeners = slot.current;
   if (!listeners) return;
-  window.removeEventListener("pointermove", listeners.move);
-  window.removeEventListener("pointerup", listeners.up);
-  window.removeEventListener("pointercancel", listeners.up);
+  window.removeEventListener("pointermove", listeners.move, listeners.capture);
+  window.removeEventListener("pointerup", listeners.up, listeners.capture);
+  window.removeEventListener("pointercancel", listeners.up, listeners.capture);
+  window.removeEventListener("lostpointercapture", listeners.up);
   slot.current = null;
 }
 
@@ -647,6 +652,7 @@ export function CellCanvas({
   graph,
   namedGraphs,
   mutedCardIds,
+  wholePipeIds,
   surfaceById,
   previewPortKey = null,
   look = DEFAULT_CELL_GLASS_LOOK,
@@ -726,6 +732,7 @@ export function CellCanvas({
     panBy,
     scheduleViewport,
     getViewport,
+    takeOver,
     flushPan,
     zoomAtCenter,
     zoomBy,
@@ -775,8 +782,8 @@ export function CellCanvas({
   const [store] = React.useState(createCellInteractionStore);
   const selection = React.useSyncExternalStore(
     store.subscribeSelection,
-    store.getSelection,
-    store.getSelection,
+    store.getDisplayedSelection,
+    store.getDisplayedSelection,
   );
   const marquee = React.useSyncExternalStore(
     store.subscribeMarquee,
@@ -840,7 +847,7 @@ export function CellCanvas({
     typeof detectCellDockedJoins
   > | null>(null);
   const layoutRef = React.useRef<CellRoutingResult | null>(null);
-  const pathsRef = React.useRef<CellPipePaths | null>(null);
+  const selectablePathsRef = React.useRef<CellPipePaths | null>(null);
   const routingRef = React.useRef(routing);
   const viewportRef = React.useRef(viewport);
   const rerouteRef = React.useRef(0);
@@ -932,10 +939,11 @@ export function CellCanvas({
                 isCancel: event.type === "pointercancel",
               });
             };
-            gestureListenersRef.current = { move, up };
-            window.addEventListener("pointermove", move);
-            window.addEventListener("pointerup", up);
-            window.addEventListener("pointercancel", up);
+            // The second finger can land on a grip that stops bubbling.
+            gestureListenersRef.current = { move, up, capture: true };
+            window.addEventListener("pointermove", move, true);
+            window.addEventListener("pointerup", up, true);
+            window.addEventListener("pointercancel", up, true);
             return;
           }
           const pointerId = effect.pointerId;
@@ -959,7 +967,7 @@ export function CellCanvas({
               event.clientY,
             );
             if (effect.gesture === "marquee") {
-              const routedPipes = pathsRef.current;
+              const routedPipes = selectablePathsRef.current;
               if (!routedPipes) return;
               dispatchAction({
                 kind: "marqueeMove",
@@ -978,6 +986,7 @@ export function CellCanvas({
                 worldPoint,
                 now: performance.now(),
                 openSpread: openSpreadRef.current,
+                canMergeArtifactCards: canMergeArtifactCardsRef.current ?? null,
               });
               return;
             }
@@ -1007,13 +1016,15 @@ export function CellCanvas({
               dispatchAction({ kind: "panEnd", pointerId });
               return;
             }
-            if (effect.gesture === "marquee") {
-              dispatchAction({ kind: "marqueeEnd", pointerId });
-              return;
-            }
-            if (effect.gesture === "drag") {
-              if (event.type === "pointercancel") {
+            if (effect.gesture === "marquee" || effect.gesture === "drag") {
+              if (event.type !== "pointerup") {
                 dispatchAction({ kind: "cancelGesture" });
+                return;
+              }
+              // A fast release may arrive before the last move.
+              move(event);
+              if (effect.gesture === "marquee") {
+                dispatchAction({ kind: "marqueeEnd", pointerId });
                 return;
               }
               dispatchAction({
@@ -1034,10 +1045,14 @@ export function CellCanvas({
               isCancel: event.type === "pointercancel",
             });
           };
-          gestureListenersRef.current = { move, up };
-          window.addEventListener("pointermove", move);
-          window.addEventListener("pointerup", up);
-          window.addEventListener("pointercancel", up);
+          // A pan can inherit the finger still captured by a resize grip.
+          const capture = effect.gesture === "pan";
+          gestureListenersRef.current = { move, up, capture };
+          window.addEventListener("pointermove", move, capture);
+          window.addEventListener("pointerup", up, capture);
+          window.addEventListener("pointercancel", up, capture);
+          if (effect.gesture === "marquee")
+            window.addEventListener("lostpointercapture", up);
           return;
         }
         case "detachWindowGesture":
@@ -1076,6 +1091,29 @@ export function CellCanvas({
         case "setStoreMarquee":
           store.setMarquee(effect.rect);
           return;
+        case "previewSelection":
+        case "finishMarquee": {
+          // A fold or isolation can hide cards and turn a previously
+          // selectable pipe into a boundary pipe during the marquee.
+          const held = effect.selection ?? store.getSelection();
+          const visible = {
+            cardIds: [...held.cardIds].filter(
+              (id) =>
+                indexRef.current?.cardsById.has(id) && !mutedCardIds?.has(id),
+            ),
+            pipeIds: [...held.pipeIds].filter((id) =>
+              selectablePathsRef.current?.has(id),
+            ),
+          };
+          if (effect.kind === "previewSelection") {
+            store.previewSelection(visible);
+          } else {
+            commitSelectionRef.current(visible);
+            store.setMarquee(null);
+            store.previewSelection(null);
+          }
+          return;
+        }
         case "commitSelection":
           commitSelectionRef.current(effect.selection);
           return;
@@ -1106,6 +1144,13 @@ export function CellCanvas({
           startStackTucksRef.current(effect.joins);
           return;
         case "commitMergeArtifactCards":
+          if (
+            !canMergeArtifactCardsRef.current?.(
+              effect.cardId,
+              effect.targetCardId,
+            )
+          )
+            return;
           onMergeArtifactCardsRef.current?.(
             effect.cardId,
             effect.targetCardId,
@@ -1113,6 +1158,13 @@ export function CellCanvas({
           );
           return;
         case "commitInsertArtifactCardIntoSequence":
+          if (
+            !canMergeArtifactCardsRef.current?.(
+              effect.cardId,
+              effect.spreadCardId,
+            )
+          )
+            return;
           onInsertArtifactCardIntoSequenceRef.current?.(
             effect.cardId,
             effect.spreadCardId,
@@ -1151,7 +1203,7 @@ export function CellCanvas({
         }
       }
     },
-    [store],
+    [mutedCardIds, store],
   );
 
   const [interaction, dispatch] = useEffectReducer(
@@ -1163,14 +1215,24 @@ export function CellCanvas({
 
   const phase = interaction.phase;
   const resizePreview = phase.kind === "resizingCard" ? phase.preview : null;
-  const movingCardIds =
-    phase.kind === "draggingCards" && phase.movedBeyondClick
-      ? phase.session.movingCardIds
-      : EMPTY_ID_SET;
-  const draggedCardId =
-    phase.kind === "draggingCards" && phase.movedBeyondClick
-      ? phase.anchorCardId
-      : null;
+  const drag = phase.kind === "draggingCards" ? phase : null;
+  const dragIds = drag?.session.movingCardIds;
+  // Isolation can change between pointer events. Cancel the whole move if
+  // any of the cards picked up together has left the active graph.
+  React.useLayoutEffect(() => {
+    if (!dragIds || !mutedCardIds?.size) return;
+    for (const id of dragIds) {
+      if (mutedCardIds.has(id)) {
+        dispatch({ kind: "cancelGesture" });
+        return;
+      }
+    }
+  }, [dispatch, dragIds, mutedCardIds]);
+
+  const movingCardIds = drag?.movedBeyondClick
+    ? drag.session.movingCardIds
+    : EMPTY_ID_SET;
+  const draggedCardId = drag?.movedBeyondClick ? drag.anchorCardId : null;
   const dragFrame = interaction.dragFrame;
   const wiring = React.useMemo(
     () =>
@@ -1186,11 +1248,11 @@ export function CellCanvas({
     [phase],
   );
   const mergeTarget =
-    phase.kind === "draggingCards" && phase.mergeTargetId !== null
-      ? { cardId: phase.mergeTargetId, itemCount: phase.mergeItemCount }
+    drag &&
+    drag.mergeTargetId !== null &&
+    !mutedCardIds?.has(drag.mergeTargetId)
+      ? { cardId: drag.mergeTargetId, itemCount: drag.mergeItemCount }
       : null;
-  const spreadInsertTarget =
-    phase.kind === "draggingCards" ? phase.spreadInsert : null;
   const rerouteCount = interaction.rerouteCount;
   const lastConnectDropEmpty = interaction.lastConnectDropEmpty;
   // A mouse pan, or Space or the Hand tool waiting for one: a cover over the
@@ -1288,6 +1350,15 @@ export function CellCanvas({
         : foregroundCards,
     [foregroundCards, mutedCardIds],
   );
+
+  const canMerge = React.useMemo(() => {
+    if (!editable || !canMergeArtifactCards) return;
+    const ids = new Set(selectableCards.map(({ id }) => id));
+    return (source: string, target: string) =>
+      ids.has(source) &&
+      ids.has(target) &&
+      canMergeArtifactCards(source, target);
+  }, [editable, canMergeArtifactCards, selectableCards]);
 
   // A capsule's sockets represent real endpoints inside the group. Expand to
   // rewire them, so a synthetic endpoint never enters the authored document.
@@ -1438,10 +1509,16 @@ export function CellCanvas({
   ]);
   const selectablePaths = React.useMemo(
     () =>
-      mutedPipeIds.size
-        ? new Map([...drawnPaths].filter(([id]) => !mutedPipeIds.has(id)))
+      wholePipeIds || mutedPipeIds.size
+        ? new Map(
+            [...drawnPaths].filter(
+              ([id]) =>
+                !mutedPipeIds.has(id) &&
+                (!wholePipeIds || wholePipeIds.has(id)),
+            ),
+          )
         : drawnPaths,
-    [drawnPaths, mutedPipeIds],
+    [drawnPaths, mutedPipeIds, wholePipeIds],
   );
 
   const pipeAttachments = React.useMemo(
@@ -1491,7 +1568,7 @@ export function CellCanvas({
     indexRef.current = index;
     dockingRef.current = docking;
     layoutRef.current = restingLayout;
-    pathsRef.current = selectablePaths;
+    selectablePathsRef.current = selectablePaths;
     routingRef.current = routing;
     viewportRef.current = viewport;
     rerouteRef.current = rerouteCount;
@@ -1519,7 +1596,7 @@ export function CellCanvas({
     onSelectionChangeRef.current = onSelectionChange;
     onPaneClickRef.current = onPaneClick;
     onSelectEdgeAttachmentRef.current = onSelectEdgeAttachment;
-    canMergeArtifactCardsRef.current = canMergeArtifactCards;
+    canMergeArtifactCardsRef.current = canMerge;
     onMergeArtifactCardsRef.current = onMergeArtifactCards;
     onInsertArtifactCardIntoSequenceRef.current =
       onInsertArtifactCardIntoSequence;
@@ -1598,8 +1675,11 @@ export function CellCanvas({
       event.preventDefault();
       if (!trackpad) return;
       const { clientX, clientY } = event as SafariGesture;
+      // A native pinch starts from the frame under the fingers, not from the
+      // destination of a wheel ease still in flight.
+      const view = takeOver();
       start = {
-        zoom: getViewport().zoom,
+        zoom: view.zoom,
         world: screenToWorld(clientX, clientY),
       };
     };
@@ -1635,7 +1715,7 @@ export function CellCanvas({
         root.removeEventListener(kind, listener);
       }
     };
-  }, [getViewport, screenToWorld, viewAt]);
+  }, [screenToWorld, takeOver, viewAt]);
 
   // Sync controlled selection props into store without re-emitting onSelectionChange.
   React.useEffect(() => {
@@ -1791,7 +1871,19 @@ export function CellCanvas({
         undefined,
         "glide",
       );
-      if (pipeEnds.every(onScreen)) return;
+      // The fit above only schedules an animated move, so the ends are judged
+      // against where the camera is headed, not the frame still on screen.
+      const destination = getViewport();
+      const onScreenAtDestination = (card: CellCardModel) =>
+        card.col * CELL_SIZE * destination.zoom + destination.x >= 0 &&
+        card.row * CELL_SIZE * destination.zoom + destination.y >= 0 &&
+        (card.col + card.widthCells) * CELL_SIZE * destination.zoom +
+          destination.x <=
+          box.width &&
+        (card.row + card.heightCells) * CELL_SIZE * destination.zoom +
+          destination.y <=
+          box.height;
+      if (pipeEnds.every(onScreenAtDestination)) return;
       viewAt(
         (offScreen.col + offScreen.widthCells / 2) * CELL_SIZE,
         (offScreen.row + offScreen.heightCells / 2) * CELL_SIZE,
@@ -1833,10 +1925,12 @@ export function CellCanvas({
       viewAt,
       viewCenter,
       cancelGesture: () => dispatch({ kind: "cancelGesture" }),
+      isMarqueeActive: () => store.getMarquee() !== null,
       openPortChooser,
     }),
     [
       openPortChooser,
+      store,
       dispatch,
       fitCards,
       fitGraph,
@@ -1975,6 +2069,13 @@ export function CellCanvas({
   );
   /** `Stack N` on a flush run: every card after the first slides under it. */
   const mergeArtifactRun = (chosen: ArtifactMergeSuggestion) => {
+    if (
+      !chosen.cardIds.every(
+        (id) =>
+          id === chosen.targetCardId || canMerge?.(id, chosen.targetCardId),
+      )
+    )
+      return;
     const anchor = index.cardsById.get(chosen.cardIds[0] ?? "");
     if (anchor) {
       const joins = [];
@@ -2008,6 +2109,7 @@ export function CellCanvas({
       return {
         kind: "touchDown",
         pointerId: event.pointerId,
+        isPrimary: event.isPrimary,
         clientPoint: { x: event.clientX, y: event.clientY },
         cardId,
         now: performance.now(),
@@ -2165,6 +2267,7 @@ export function CellCanvas({
       edge: CellResizeEdge,
       event: React.PointerEvent<HTMLDivElement>,
     ) => {
+      if (!store.getCardState(cardId).resizing) return;
       if (event.type === "pointercancel") {
         dispatch({ kind: "cancelGesture" });
         return;
@@ -2176,7 +2279,7 @@ export function CellCanvas({
         worldPoint: screenToWorld(event.clientX, event.clientY),
       });
     },
-    [dispatch, screenToWorld],
+    [dispatch, screenToWorld, store],
   );
 
   const onRootPointerDown = React.useCallback(
@@ -2189,7 +2292,7 @@ export function CellCanvas({
         dispatch(touchDownAction(event, null));
         return;
       }
-      const routedPipes = pathsRef.current;
+      const routedPipes = selectablePathsRef.current;
       if (!routedPipes) return;
       // The middle button would start the browser's autoscroll, and a drag
       // with either side button or Shift would select page text.
@@ -2203,12 +2306,17 @@ export function CellCanvas({
         handTool,
         clientPoint: { x: event.clientX, y: event.clientY },
         worldPoint: screenToWorld(event.clientX, event.clientY),
-        held: { cardIds: [...held.cardIds], pipeIds: [...held.pipeIds] },
+        held: {
+          cardIds: [...held.cardIds],
+          pipeIds: [...held.pipeIds].filter(
+            (id) => !wholePipeIds || wholePipeIds.has(id),
+          ),
+        },
         foregroundCards: foregroundCardsRef.current,
         routedPipes,
       });
     },
-    [dispatch, handTool, screenToWorld, store, touchDownAction],
+    [dispatch, handTool, screenToWorld, store, touchDownAction, wholePipeIds],
   );
 
   // The middle and right buttons pan from anywhere on the canvas, a card's
@@ -2292,7 +2400,10 @@ export function CellCanvas({
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === " ") dispatch({ kind: "spaceUp" });
     };
-    const onBlur = () => dispatch({ kind: "spaceUp" });
+    const onBlur = () => {
+      dispatch({ kind: "spaceUp" });
+      dispatch({ kind: "cancelGesture" });
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -2319,15 +2430,23 @@ export function CellCanvas({
         return;
       }
       if (event.key === "Escape") {
+        const active =
+          phase.kind !== "idle" || gestureListenersRef.current !== null;
         dispatch({ kind: "cancelGesture" });
+        if (active) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
         if (expandedSequenceIdRef.current) {
           // The open spread closes first; the card stays held.
           setExpandedSequenceId(null);
           return;
         }
-        clearSelection();
+        if (!active) clearSelection();
         return;
       }
+      // F and Delete act on the committed selection, hidden by the preview.
+      if (store.getMarquee()) return;
       if (
         (event.key === "f" || event.key === "F") &&
         !event.metaKey &&
@@ -2363,7 +2482,7 @@ export function CellCanvas({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clearSelection, dispatch, openCardsInStage, store]);
+  }, [clearSelection, dispatch, openCardsInStage, phase.kind, store]);
 
   React.useEffect(() => {
     if (!exposeDebugApi) return;
@@ -2417,24 +2536,13 @@ export function CellCanvas({
     : undefined;
 
   const mergeSuggestionsEnabled =
-    editable &&
-    canMergeArtifactCards !== undefined &&
-    onMergeArtifactCardRun !== undefined;
+    editable && canMerge !== undefined && onMergeArtifactCardRun !== undefined;
   const mergeSuggestions = React.useMemo<readonly ArtifactMergeSuggestion[]>(
     () =>
-      mergeSuggestionsEnabled && canMergeArtifactCards
-        ? findArtifactMergeSuggestions(
-            selectableCards,
-            surfaceById,
-            canMergeArtifactCards,
-          )
+      mergeSuggestionsEnabled && canMerge
+        ? findArtifactMergeSuggestions(selectableCards, surfaceById, canMerge)
         : [],
-    [
-      canMergeArtifactCards,
-      selectableCards,
-      mergeSuggestionsEnabled,
-      surfaceById,
-    ],
+    [canMerge, selectableCards, mergeSuggestionsEnabled, surfaceById],
   );
   const showMergeSuggestions =
     movingCardIds.size === 0 && resizePreview === null && wiring === null;
@@ -2500,6 +2608,7 @@ export function CellCanvas({
     layout: OpenSequenceSpreadLayout;
   } | null =
     expandedCard &&
+    !mutedCardIds?.has(expandedCard.id) &&
     expandedSurface?.kind === "artifact" &&
     expandedLayout?.canExpand
       ? { card: expandedCard, surface: expandedSurface, layout: expandedLayout }
@@ -2509,6 +2618,10 @@ export function CellCanvas({
   }
   const spreadOpen =
     openSequence !== null && !movingCardIds.has(openSequence.card.id);
+  const spreadInsertTarget =
+    spreadOpen && drag?.spreadInsert?.spreadCardId === openSequence.card.id
+      ? drag.spreadInsert
+      : null;
   const openSequenceIsArtifactSequence =
     openSequence !== null && (openSequence.surface.itemCount ?? 1) > 1;
 
@@ -2577,7 +2690,20 @@ export function CellCanvas({
     ) : null;
 
   const offsetOf = (card: CellCardModel) => {
-    if (movingCardIds.has(card.id)) return dragFrame?.visualOffset;
+    if (
+      movingCardIds.has(card.id) &&
+      dragFrame &&
+      phase.kind === "draggingCards"
+    ) {
+      // The shell may already have applied the release while the spring
+      // still draws offsets measured from the pickup cells.
+      const initial = phase.session.initialCells.get(card.id);
+      if (!initial || !phase.pointerReleased) return dragFrame.visualOffset;
+      return {
+        x: dragFrame.visualOffset.x + (initial.col - card.col) * CELL_SIZE,
+        y: dragFrame.visualOffset.y + (initial.row - card.row) * CELL_SIZE,
+      };
+    }
     const remotePosition = remoteCardPositions.get(card.id);
     if (!remotePosition) return undefined;
     return {
@@ -3001,11 +3127,7 @@ export function CellCanvas({
                   stackStyle={look.stackStyle}
                   cardFill={look.cardFill}
                   well={look.well}
-                  externalInsertSlot={
-                    spreadInsertTarget?.spreadCardId === openSequence.card.id
-                      ? spreadInsertTarget.slot
-                      : null
-                  }
+                  externalInsertSlot={spreadInsertTarget?.slot ?? null}
                   onWindowStartChange={setSpreadWindowStart}
                   onClose={closeSequence}
                   onPreferredVisibleCountChange={setSpreadVisibleCount}
