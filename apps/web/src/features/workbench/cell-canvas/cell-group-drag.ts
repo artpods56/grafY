@@ -295,3 +295,51 @@ export function computeCellResize(
   }
   return { cardId: card.id, widthCells, heightCells };
 }
+
+/**
+ * Grow the right edge, then the bottom edge. Shrinks apply first so a card
+ * can move past a corner in one gesture. Never force a pre-existing overlap
+ * to shrink the original card or to break a fixed port's height floor.
+ */
+export function limitResizeToFreeCells(
+  card: CellCardModel,
+  requested: CellResizeCommit,
+  obstacles: readonly CellCardModel[],
+): { commit: CellResizeCommit; blocked: CellResizeEdge | null } {
+  let { widthCells, heightCells } = requested;
+  if (widthCells > card.widthCells) {
+    const height = Math.min(heightCells, card.heightCells);
+    for (const other of obstacles) {
+      if (
+        other.id === card.id ||
+        other.row >= card.row + height ||
+        other.row + other.heightCells <= card.row
+      )
+        continue;
+      if (other.col + other.widthCells <= card.col) continue;
+      widthCells = Math.min(
+        widthCells,
+        Math.max(card.widthCells, other.col - card.col),
+      );
+    }
+  }
+  if (heightCells > card.heightCells) {
+    for (const other of obstacles) {
+      if (
+        other.id === card.id ||
+        other.col >= card.col + widthCells ||
+        other.col + other.widthCells <= card.col
+      )
+        continue;
+      if (other.row + other.heightCells <= card.row) continue;
+      heightCells = Math.min(
+        heightCells,
+        Math.max(card.heightCells, other.row - card.row),
+      );
+    }
+  }
+  const east = widthCells !== requested.widthCells;
+  const south = heightCells !== requested.heightCells;
+  const blocked = east && south ? "se" : east ? "e" : south ? "s" : null;
+  return { commit: { cardId: card.id, widthCells, heightCells }, blocked };
+}

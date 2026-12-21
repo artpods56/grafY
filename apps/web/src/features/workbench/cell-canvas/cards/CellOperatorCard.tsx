@@ -145,6 +145,7 @@ export interface CellCardBaseProps {
     port: CellPort,
     event: React.PointerEvent<HTMLButtonElement>,
   ) => void;
+  resizeBlocked?: CellResizeEdge | null;
   onResizeStart?: CellResizeHandler;
   onResizeMove?: CellResizeHandler;
   onResizeEnd?: CellResizeHandler;
@@ -871,6 +872,7 @@ export function CellCardShell({
   activePortKey,
   onCardPointerDown,
   onPortPointerDown,
+  resizeBlocked,
   onResizeStart,
   onResizeMove,
   onResizeEnd,
@@ -1251,6 +1253,7 @@ export function CellCardShell({
           cardId={card.id}
           edge="se"
           visible={selected && !dragging}
+          blocked={resizeBlocked}
           onResizeStart={onResizeStart}
           onResizeMove={onResizeMove}
           onResizeEnd={onResizeEnd}

@@ -35,6 +35,7 @@ import {
 } from "./section-containment";
 import {
   computeCellResize,
+  limitResizeToFreeCells,
   createGroupDragSession,
   partitionSceneForMovingCards,
   resolveNonOverlappingDelta,
@@ -329,6 +330,7 @@ export type CellCanvasGesturePhase =
   | {
       readonly kind: "resizingCard";
       readonly cardSnapshot: CellCardModel;
+      readonly blocked: CellResizeEdge | null;
       readonly edge: CellResizeEdge;
       readonly startWorld: WorldPoint;
       readonly preview: CellResizeCommit;
@@ -521,12 +523,14 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "resizeMove";
+      readonly obstacles?: readonly CellCardModel[];
       readonly cardId: string;
       readonly edge: CellResizeEdge;
       readonly worldPoint: WorldPoint;
     }
   | {
       readonly kind: "resizeEnd";
+      readonly obstacles?: readonly CellCardModel[];
       readonly cardId: string;
       readonly edge: CellResizeEdge;
       readonly worldPoint: WorldPoint;
@@ -2023,6 +2027,7 @@ function onStartResize(
     phase: {
       kind: "resizingCard",
       cardSnapshot: action.card,
+      blocked: null,
       edge: action.edge,
       startWorld: action.startWorld,
       preview,
@@ -2032,14 +2037,21 @@ function onStartResize(
 
 function resizeCommit(
   phase: Extract<CellCanvasGesturePhase, { kind: "resizingCard" }>,
-  edge: CellResizeEdge,
-  worldPoint: WorldPoint,
-): CellResizeCommit {
-  return computeCellResize(
+  action: Extract<
+    CellCanvasInteractionAction,
+    { kind: "resizeMove" | "resizeEnd" }
+  >,
+) {
+  const request = computeCellResize(
     phase.cardSnapshot,
-    edge,
+    action.edge,
     phase.startWorld,
-    worldPoint,
+    action.worldPoint,
+  );
+  return limitResizeToFreeCells(
+    phase.cardSnapshot,
+    request,
+    action.obstacles ?? [],
   );
 }
 
@@ -2061,12 +2073,15 @@ function onResizeMove(
   ) {
     return state;
   }
-  const commit = resizeCommit(state.phase, action.edge, action.worldPoint);
-  if (sameResize(state.phase.preview, commit)) return state;
+  const { commit, blocked } = resizeCommit(state.phase, action);
+  if (sameResize(state.phase.preview, commit)) {
+    if (blocked === state.phase.blocked) return state;
+    return { ...state, phase: { ...state.phase, blocked } };
+  }
   return {
     ...state,
     rerouteCount: state.rerouteCount + 1,
-    phase: { ...state.phase, edge: action.edge, preview: commit },
+    phase: { ...state.phase, edge: action.edge, preview: commit, blocked },
   };
 }
 
@@ -2081,7 +2096,7 @@ function onResizeEnd(
   if (phase.cardSnapshot.id !== action.cardId) {
     return { ...state, phase: IDLE_PHASE };
   }
-  const commit = resizeCommit(phase, action.edge, action.worldPoint);
+  const { commit } = resizeCommit(phase, action);
   if (
     commit.widthCells === phase.cardSnapshot.widthCells &&
     commit.heightCells === phase.cardSnapshot.heightCells

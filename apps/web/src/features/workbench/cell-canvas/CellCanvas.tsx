@@ -853,6 +853,7 @@ export function CellCanvas({
   const graphRef = React.useRef(graph);
   const surfaceByIdRef = React.useRef(surfaceById);
   const marqueeCardsRef = React.useRef<readonly CellCardModel[]>(graph.cards);
+  const foregroundRef = React.useRef<readonly CellCardModel[]>(graph.cards);
   const indexRef = React.useRef<GraphIndex | null>(null);
   const dockingRef = React.useRef<ReturnType<
     typeof detectCellDockedJoins
@@ -1691,6 +1692,7 @@ export function CellCanvas({
     graphRef.current = effectiveGraph;
     surfaceByIdRef.current = surfaceById;
     marqueeCardsRef.current = marqueeCards;
+    foregroundRef.current = foregroundCards;
     indexRef.current = index;
     dockingRef.current = docking;
     layoutRef.current = restingLayout;
@@ -2389,6 +2391,13 @@ export function CellCanvas({
     [dispatch, screenToWorld, touchDownAction],
   );
 
+  // Muted foreground cards still occupy cells. Notes and frames may overlap.
+  const resizeObstacles = React.useCallback(
+    (id: string) =>
+      isAnnotationCard(id, surfaceByIdRef.current) ? [] : foregroundRef.current,
+    [],
+  );
+
   const onResizeMove = React.useCallback(
     (
       cardId: string,
@@ -2397,12 +2406,13 @@ export function CellCanvas({
     ) => {
       dispatch({
         kind: "resizeMove",
+        obstacles: resizeObstacles(cardId),
         cardId,
         edge,
         worldPoint: screenToWorld(event.clientX, event.clientY),
       });
     },
-    [dispatch, screenToWorld],
+    [dispatch, screenToWorld, resizeObstacles],
   );
 
   const onResizeEnd = React.useCallback(
@@ -2418,12 +2428,13 @@ export function CellCanvas({
       }
       dispatch({
         kind: "resizeEnd",
+        obstacles: resizeObstacles(cardId),
         cardId,
         edge,
         worldPoint: screenToWorld(event.clientX, event.clientY),
       });
     },
-    [dispatch, screenToWorld, store],
+    [dispatch, screenToWorld, store, resizeObstacles],
   );
 
   const onRootPointerDown = React.useCallback(
@@ -2933,6 +2944,10 @@ export function CellCanvas({
       : {
           onCardPointerDown,
           onPortPointerDown: editable ? onPortPointerDown : undefined,
+          resizeBlocked:
+            phase.kind === "resizingCard" && phase.cardSnapshot.id === card.id
+              ? phase.blocked
+              : null,
           onResizeStart: editable ? onResizeStart : undefined,
           onResizeMove: editable ? onResizeMove : undefined,
           onResizeEnd: editable ? onResizeEnd : undefined,

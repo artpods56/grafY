@@ -2339,6 +2339,44 @@ describe("CellCanvas", () => {
     }
   });
 
+  it("shows a blocked edge and stops a resize at a muted neighbour", () => {
+    const onResizeCard = vi.fn();
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      onResizeCard,
+      selectedCardIds: new Set(["source"]),
+      mutedCardIds: new Set(["sink"]),
+    });
+    const grip = container.querySelector('[data-resize-card-id="source"]')!;
+    const end = { bubbles: true, clientX: 550, clientY: 200 };
+    React.act(() => {
+      grip.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 350,
+          clientY: 200,
+        }),
+      );
+    });
+
+    React.act(() => {
+      grip.dispatchEvent(new PointerEvent("pointermove", end));
+    });
+
+    expect(grip.getAttribute("data-resize-blocked")).toBe("e");
+
+    React.act(() => {
+      grip.dispatchEvent(new PointerEvent("pointerup", end));
+    });
+
+    expect(onResizeCard).toHaveBeenCalledExactlyOnceWith({
+      cardId: "source",
+      widthCells: 16,
+      heightCells: 6,
+    });
+    expect(grip.hasAttribute("data-resize-blocked")).toBe(false);
+  });
+
   it("cancels card drag and resize on pointercancel without committing", () => {
     const onMoveCards = vi.fn();
     const onResizeCard = vi.fn();

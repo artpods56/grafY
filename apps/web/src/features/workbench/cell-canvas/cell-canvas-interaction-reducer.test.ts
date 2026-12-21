@@ -1234,6 +1234,37 @@ describe("resize", () => {
     expect(wrong.state).toBe(started.state);
   });
 
+  it.each([
+    [card("east", 14, 0), 14, 12, "e"],
+    [card("south", 0, 8), 18, 8, "s"],
+    [card("corner", 14, 8), 18, 8, "s"],
+  ] as const)(
+    "clamps preview and release at $0.id",
+    (other, widthCells, heightCells, blocked) => {
+      const down = begin();
+      const sample = {
+        cardId: "plate",
+        edge: "se",
+        worldPoint: { x: 150, y: 150 },
+        obstacles: [plate, other],
+      } as const;
+
+      const moved = act(down.state, { kind: "resizeMove", ...sample });
+
+      expect(moved.state.phase).toMatchObject({
+        preview: { widthCells, heightCells },
+        blocked,
+      });
+
+      const released = act(moved.state, { kind: "resizeEnd", ...sample });
+
+      expect(released.effects).toContainEqual({
+        kind: "commitResizeCard",
+        commit: { cardId: "plate", widthCells, heightCells },
+      });
+    },
+  );
+
   it("counts a real size change and commits it on release", () => {
     const started = begin();
     const grown = act(started.state, {

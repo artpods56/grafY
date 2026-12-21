@@ -163,6 +163,8 @@ const s = stylex.create({
   },
   // The card plate is inset 4px from the cell box on the sides and bottom and
   // starts 26px down; each grip sits on the plate's edge.
+  blockedEast: { borderRight: `2px solid ${tokens.colorDanger}` },
+  blockedSouth: { borderBottom: `2px solid ${tokens.colorDanger}` },
   gripSe: {
     right: 0,
     bottom: 0,
@@ -316,6 +318,7 @@ export function CellResizeGrip({
   cardId,
   edge = "se",
   visible = true,
+  blocked,
   onResizeStart,
   onResizeMove,
   onResizeEnd,
@@ -323,6 +326,7 @@ export function CellResizeGrip({
   cardId: string;
   edge?: CellResizeEdge;
   visible?: boolean;
+  blocked?: CellResizeEdge | null;
   onResizeStart?: ResizeHandler;
   onResizeMove?: ResizeHandler;
   onResizeEnd?: ResizeHandler;
@@ -361,7 +365,13 @@ export function CellResizeGrip({
       data-cell-resize-grip={edge}
       data-resize-grip={edge}
       data-resize-card-id={cardId}
-      {...stylex.props(s.grip, GRIP_STYLE[edge])}
+      data-resize-blocked={blocked ?? undefined}
+      {...stylex.props(
+        s.grip,
+        GRIP_STYLE[edge],
+        (blocked === "e" || blocked === "se") && s.blockedEast,
+        (blocked === "s" || blocked === "se") && s.blockedSouth,
+      )}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={finish}
