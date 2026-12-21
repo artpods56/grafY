@@ -19,24 +19,26 @@ export type WindowRead = {
 };
 type Dimensions = Size & { col?: number; row?: number };
 
-// Successive unpicked grids cut each axis at the union of their page-aligned
-// boundaries. Scan those intervals independently instead of building every tile.
-function largestSpan(start: number, length: number, steps: number[]) {
-  const end = start + length;
-  const limit = Math.min(length, ...steps);
-  let largest = 0;
-  for (let cursor = start; cursor < end;) {
-    let size = end - cursor;
-    for (const step of steps) size = Math.min(size, step - (cursor % step));
-    largest = Math.max(largest, size);
-    if (largest === limit) break;
-    cursor += size;
-  }
-  return largest;
+// Full cells are interchangeable only when they have the same alignment on
+// every subsequent grid. Their origins repeat at the least common multiple.
+function gridPeriod(step: number, downstream: number) {
+  if (!Number.isFinite(downstream)) return Infinity;
+  let a = step,
+    b = downstream;
+  while (b) [a, b] = [b, a % b];
+  const period = (step / a) * downstream;
+  return Number.isSafeInteger(period) ? period : Infinity;
 }
 
-function* spans(start: number, length: number, step: number, at?: number) {
+function* spans(
+  start: number,
+  length: number,
+  step: number,
+  period: number,
+  at?: number,
+) {
   const end = start + length;
+  const repeat = Math.ceil(start / step) * step + period;
   let cursor =
     at === undefined || at === 0 ? start : start - (start % step) + at * step;
   while (cursor < end) {
@@ -44,11 +46,29 @@ function* spans(start: number, length: number, step: number, at?: number) {
     yield { start: cursor, size };
     if (at !== undefined) return;
     cursor += size;
+    // The trailing partial cell can have a different column count.
+    if (cursor >= repeat) cursor = Math.max(cursor, end - (end % step));
   }
 }
 
-export function effectiveSize(size: Dimensions, splits: Split[] = []): Size {
+export function effectiveSize(
+  size: Dimensions,
+  splits: Split[] = [],
+): Size | "deferred" {
   if (!splits.length) return size;
+  // Preflight runs during render. Bound recursion and charge both candidate
+  // cells and boundary comparisons to the same per-evaluation budget.
+  if (splits.length > 256) return "deferred";
+  let budget = 4096;
+  let xPeriod = 1,
+    yPeriod = 1;
+  const grids: { split: Split; xPeriod: number; yPeriod: number }[] = [];
+  for (const split of [...splits].reverse()) {
+    xPeriod = gridPeriod(split.width, xPeriod);
+    yPeriod = gridPeriod(split.height, yPeriod);
+    grids.push({ split, xPeriod, yPeriod });
+  }
+  grids.reverse();
   const maxWidth = Math.min(size.width, ...splits.map((split) => split.width));
   const maxHeight = Math.min(
     size.height,
@@ -60,37 +80,61 @@ export function effectiveSize(size: Dimensions, splits: Split[] = []): Size {
   const heights = remaining.map((split) => split.height);
   let largest: Size = { width: 0, height: 0 };
 
+  // Successive unpicked grids cut each axis at the union of their page-aligned
+  // boundaries. Scan those intervals independently instead of building every tile.
+  function largestSpan(start: number, length: number, steps: number[]) {
+    if (!steps.length) return length;
+    const end = start + length;
+    const limit = Math.min(length, ...steps);
+    let largest = 0;
+    for (let cursor = start; cursor < end;) {
+      budget -= steps.length;
+      if (budget < 0) return 0;
+      let size = end - cursor;
+      for (const step of steps) size = Math.min(size, step - (cursor % step));
+      largest = Math.max(largest, size);
+      if (largest === limit) break;
+      cursor += size;
+    }
+    return largest;
+  }
+
   // A row-major pick couples the axes through its parent's column count.
   // Visit possible parents lazily, preserving each cell's actual origin.
   function visit(
     { col = 0, row = 0, width, height }: Dimensions,
     depth: number,
   ) {
-    const split = splits[depth];
-    if (!split || depth > lastPick) {
+    const grid = grids[depth];
+    if (!grid || depth > lastPick) {
       const w = largestSpan(col, width, widths);
       const h = largestSpan(row, height, heights);
       if (w * h > largest.width * largest.height)
         largest = { width: w, height: h };
       return;
     }
+    const { split, xPeriod, yPeriod } = grid;
+    const { index } = split;
     const columns = Math.ceil(((col % split.width) + width) / split.width);
-    const xIndex =
-      split.index === undefined ? undefined : split.index % columns;
+    const xIndex = index === undefined ? undefined : index % columns;
     const yIndex =
-      split.index === undefined ? undefined : Math.floor(split.index / columns);
-    for (const y of spans(row, height, split.height, yIndex)) {
-      for (const x of spans(col, width, split.width, xIndex)) {
+      index === undefined ? undefined : Math.floor(index / columns);
+    for (const y of spans(row, height, split.height, yPeriod, yIndex)) {
+      if (--budget < 0) return;
+      for (const x of spans(col, width, split.width, xPeriod, xIndex)) {
+        if (--budget < 0) return;
         if (x.size * y.size <= largest.width * largest.height) continue;
         visit(
           { col: x.start, row: y.start, width: x.size, height: y.size },
           depth + 1,
         );
+        if (budget < 0) return;
         if (largest.width === maxWidth && largest.height === maxHeight) return;
       }
     }
   }
   visit(size, 0);
+  if (budget < 0 && !exceedsSingleCropLimit(largest)) return "deferred";
   return largest;
 }
 
@@ -237,6 +281,7 @@ export function tiffWindowInputs(
         { width, height, col: Number(col ?? 0), row: Number(row ?? 0) },
         splits,
       );
+      if (size === "deferred") return [];
       const count = refs(selector.id, "tiff").length;
       if (pick !== undefined) return count > 0 && pick >= count ? [] : [size];
       return Array.from({ length: Math.max(1, count) }, () => size);

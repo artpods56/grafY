@@ -370,3 +370,58 @@ it("uses the parent cell's column count when picking from nested grids", () => {
 
   expect(size).toEqual({ width: 1200, height: 1200 });
 });
+
+it.each([
+  { side: 6_000_000, depth: 1 },
+  { side: 312_000, depth: 50 },
+])(
+  "bounds the final pick after $depth uncertain grids on a $side px square",
+  ({ side, depth }) => {
+    const uncertain = Array.from({ length: depth }, () => ({
+      width: 1200,
+      height: 1200,
+    }));
+    // Count work instead of timing a render. Fail fast if we scan the page.
+    let reads = 0;
+    const pick = {
+      width: 1800,
+      height: 1800,
+      get index() {
+        if (++reads > 100) throw new Error("Repeated equivalent parent cells");
+        return 1;
+      },
+    };
+
+    const size = effectiveSize({ width: side, height: side }, [
+      ...uncertain,
+      pick,
+    ]);
+
+    // Only parents crossing an 1800 boundary have a second item.
+    expect(size).toEqual({ width: 600, height: 1200 });
+  },
+);
+
+it("keeps a trailing partial parent after skipping repeated alignments", () => {
+  // Full parents have two columns and pick the short first row. The last
+  // parent has one column, so its second item is on the full second row.
+  const area = { row: 600, width: 8400, height: 1800 };
+
+  const size = effectiveSize(area, [
+    { width: 1800, height: 2400 },
+    { width: 1200, height: 1200, index: 1 },
+  ]);
+
+  expect(size).toEqual({ width: 1200, height: 1200 });
+});
+
+it("defers an unresolved pick when the grid period exceeds the scan budget", () => {
+  const area = { width: 12_000_000, height: 1200 };
+
+  const size = effectiveSize(area, [
+    { width: 1200, height: 1200 },
+    { width: 6_000_600, height: 1200, index: 1 },
+  ]);
+
+  expect(size).toBe("deferred");
+});
