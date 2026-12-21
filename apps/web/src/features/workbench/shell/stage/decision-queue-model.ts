@@ -109,6 +109,7 @@ export interface DecisionQueueItem {
   readonly autoResolved: boolean;
   readonly hasNewData: boolean;
   readonly missingCandidate?: boolean;
+  readonly readOnlyCoordinateIds?: readonly string[];
   readonly currentHash: string;
   /** A real label cell, before the display title falls back to the row key. */
   readonly queryLabel?: string | null;

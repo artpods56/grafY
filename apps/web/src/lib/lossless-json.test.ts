@@ -7,6 +7,14 @@ import {
 } from "./lossless-json";
 
 describe("stored JSON numbers", () => {
+  it("reports excessive nesting even for values parsed outside the editor", () => {
+    const value = JSON.parse("[".repeat(15000) + "0" + "]".repeat(15000));
+
+    const error = jsonNumberError(value);
+
+    expect(error).toContain("JSON is nested too deeply");
+  });
+
   it("keeps the original tokens among ordinary numbers, escaped strings and number-like keys", () => {
     const text = String.raw`{"2":1,"id":9007199254740993,"quoted":"\"9007199254740993\"","values":[0,-9.007199254740993E+15,3,9007199254740993.00]}`;
 

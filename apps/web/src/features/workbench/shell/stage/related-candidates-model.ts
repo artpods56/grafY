@@ -17,6 +17,8 @@
  */
 
 import type { ReviewDecisionsResponse } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import {
   parseTablePlaceCandidates,
@@ -24,6 +26,7 @@ import {
 } from "../../artifacts/presentation/place-candidates-model";
 import {
   resolveColumnId,
+  type DecisionQueueItem,
   type TablePayload,
   type TablePayloadColumn,
 } from "./decision-queue-model";
@@ -299,9 +302,8 @@ export function defaultRelatedColumns(index: RelatedCandidatesIndex): string[] {
 /**
  * The item columns whose field edits a new related pick makes stale: the
  * reflected ones whose value differs between the item's candidates, and the
- * item's own point. A column every candidate of the item copies through
- * unchanged (a reference field such as the seat as read) is the item's, not
- * the candidate's, so an edit to it survives a change of choice.
+ * item's own point. Keep edits to shared reference fields, but always drop
+ * both old coordinates together, even if the candidates share one of them.
  */
 export function staleOverrideColumns(
   index: RelatedCandidatesIndex,
@@ -317,7 +319,6 @@ export function staleOverrideColumns(
   const stale = reflectedIds.filter(varies);
   for (const id of itemPointColumns) {
     if (id === null || stale.includes(id)) continue;
-    if (reflectedIds.includes(id) && !varies(id)) continue;
     stale.push(id);
   }
   return stale;
@@ -327,7 +328,7 @@ function sameCell(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (left == null || right == null) return left == right;
   if (typeof left === "object" || typeof right === "object")
-    return JSON.stringify(left) === JSON.stringify(right);
+    return stringifyLosslessJson(left) === stringifyLosslessJson(right);
   return false;
 }
 
@@ -367,7 +368,10 @@ export const RELATED_CANDIDATES_TITLE = "Match candidates";
 export function relatedCandidatesPhase(input: {
   readonly loading: boolean;
   readonly error: string | null;
-  readonly item: { readonly key: string; readonly title: string } | null;
+  readonly item: Pick<
+    DecisionQueueItem,
+    "key" | "title" | "readOnlyCoordinateIds"
+  > | null;
   readonly candidates: ParsedPlaceCandidates;
 }): { readonly phase: PinnedLiveToolPhase; readonly statusLine: string } {
   const { loading, error, item, candidates } = input;
@@ -403,7 +407,15 @@ export function relatedCandidatesPhase(input: {
     };
   }
   return {
-    phase: { kind: "ready", ...base, candidates, artifactRef: null },
+    phase: {
+      kind: "ready",
+      ...base,
+      candidates,
+      artifactRef: null,
+      notice: item.readOnlyCoordinateIds
+        ? t("review.queue.readOnlyCoordinates")
+        : undefined,
+    },
     statusLine: `${count} ${count === 1 ? "candidate" : "candidates"} for ${item.title}.`,
   };
 }

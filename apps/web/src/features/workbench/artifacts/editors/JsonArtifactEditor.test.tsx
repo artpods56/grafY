@@ -62,6 +62,34 @@ describe("parseJsonObject", () => {
 });
 
 describe("JsonArtifactEditor", () => {
+  it.each(["1", "9007199254740993"])(
+    "keeps deeply nested input containing %s and blocks Save",
+    async (number) => {
+      const onDraftChange = vi.fn();
+      const { container, onSave } = await renderEditor({ onDraftChange });
+      const textarea = container.querySelector("textarea")!;
+      const save = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Save",
+      )!;
+      const text = `{"a":${"[".repeat(15000)}${number}${"]".repeat(15000)}}`;
+
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )!.set!.call(textarea, text);
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => save.click());
+
+      expect(save.disabled).toBe(true);
+      expect(textarea.value).toBe(text);
+      expect(container.textContent).toContain("JSON is nested too deeply");
+      expect(onDraftChange).not.toHaveBeenCalled();
+      expect(onSave).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps unchanged table integers exact in the Raw JSON view", async () => {
     const original =
       '{"columns":[{"id":"meta","value_type":"mixed"}],"rows":[{"meta":{"id":9007199254740993}}]}';

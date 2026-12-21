@@ -19,6 +19,7 @@ import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
 import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";
+import { parseLosslessJson } from "@/lib/lossless-json";
 import type {
   GeoMapEditOverlay,
   GeoMapToolMode,
@@ -249,7 +250,14 @@ interface SessionHost {
 }
 
 function loadDecisionArtifact([, workspaceId, artifactId]: ArtifactKey) {
-  return fetchArtifactJsonPayload(workspaceId, artifactId);
+  // Reflected cells belong to the candidate artifact. Keep their exact tokens
+  // here so editing them never requires a fallback read from the items table.
+  return fetchArtifactJsonPayload(
+    workspaceId,
+    artifactId,
+    undefined,
+    parseLosslessJson,
+  );
 }
 
 function initialUi(scope: string): QueueUi {
@@ -344,20 +352,40 @@ function queueRows(
   config: DecisionQueueConfig | null,
   edit: SharedEditState,
   evidence: QueueEvidence | undefined,
+  related: RelatedCandidatesIndex | null,
 ) {
-  return evidence
-    ? buildDecisionQueueRows(table, config, edit, evidence)
-    : EMPTY_ROWS;
+  if (!evidence || !table || !config) return EMPTY_ROWS;
+  const model = buildDecisionQueueRows(table, config, edit, evidence);
+  if (!related) return model;
+  return {
+    ...model,
+    items: projectRelatedPins(model.items, related, table, config),
+  };
+}
+
+// Apply Decisions writes the floating-point pair after typed field overrides.
+// Only two number columns can take that pair without changing the stored type.
+function coordinateColumns(
+  table: TablePayload,
+  config: DecisionQueueConfig | null,
+) {
+  const lon = resolveColumnIdOrNull(table, config?.lonColumn);
+  const lat = resolveColumnIdOrNull(table, config?.latColumn);
+  const x = table.columns.find((column) => column.id === lon);
+  const y = table.columns.find((column) => column.id === lat);
+  const acceptsPoint =
+    lon !== lat && x?.value_type === "number" && y?.value_type === "number";
+  return { lon, lat, acceptsPoint };
 }
 
 function columnViews(
   table: TablePayload | null,
   config: DecisionQueueConfig | null,
   ignored: ReadonlySet<string>,
+  item: DecisionQueueItem | null,
 ): DecisionQueueColumnView[] {
   if (!table) return [];
   const keyId = resolveColumnIdOrNull(table, config?.keyColumn);
-
   return table.columns.map((column) => ({
     id: column.id,
     title: column.title,
@@ -366,6 +394,7 @@ function columnViews(
     editable:
       column.id !== keyId &&
       keyId !== null &&
+      !item?.readOnlyCoordinateIds?.includes(column.id) &&
       !DECISION_COLUMNS.has(column.id) &&
       !ignored.has(column.id),
   }));
@@ -518,13 +547,8 @@ export function useDecisionQueueSession(
   const model =
     itemsArtifactRef && !itemsSwr.data
       ? EMPTY_ROWS
-      : queueRows(loadedTable, config, edit, remote.evidence);
-  // A related row can explicitly clear the source point. Keep the original
-  // as evidence, but do not draw it as the chosen candidate's location.
-  const items =
-    relatedIndex && loadedTable && config
-      ? projectRelatedPins(model.items, relatedIndex, loadedTable, config)
-      : model.items;
+      : queueRows(loadedTable, config, edit, remote.evidence, relatedIndex);
+  const { items } = model;
   // A fully proposed batch still needs human review. Keep an explicit filter.
   const shownUi =
     !scopedUi.filterChosen &&
@@ -603,6 +627,7 @@ export function useDecisionQueueSession(
       configRef.current,
       state,
       remoteRef.current.evidence,
+      relatedRef.current,
     );
   }, []);
 
@@ -744,19 +769,16 @@ export function useDecisionQueueSession(
       if (!candidate || candidate.ambiguous) return;
       const table = tableRef.current;
       const config = configRef.current;
-      const clearOverrides = table
-        ? [
-            resolveColumnIdOrNull(table, config?.lonColumn),
-            resolveColumnIdOrNull(table, config?.latColumn),
-          ].filter((id) => id !== null)
-        : [];
+      if (!table) return;
+      const { lon, lat, acceptsPoint } = coordinateColumns(table, config);
+      const clearOverrides = [lon, lat].filter((id) => id !== null);
       void dispatch({
         type: "pick_candidate",
         clearOverrides,
         candidateId,
         candidateSource: "group",
-        lon: candidate.lon,
-        lat: candidate.lat,
+        lon: acceptsPoint ? candidate.lon : null,
+        lat: acceptsPoint ? candidate.lat : null,
         ...draftInput(item, true),
       });
     },
@@ -789,20 +811,16 @@ export function useDecisionQueueSession(
         return;
       const table = tableRef.current;
       const itemConfig = configRef.current;
-      const keyColumn = table
-        ? (resolveColumnIdOrNull(table, itemConfig?.keyColumn) ?? null)
-        : null;
-      const clearOverrides = table
-        ? staleOverrideColumns(
-            index,
-            item.key,
-            reflectedColumnIds(table.columns, index, keyColumn),
-            [
-              resolveColumnIdOrNull(table, itemConfig?.lonColumn),
-              resolveColumnIdOrNull(table, itemConfig?.latColumn),
-            ],
-          )
-        : [];
+      if (!table) return;
+      const keyColumn = resolveColumnIdOrNull(table, itemConfig?.keyColumn);
+      const { lon, lat, acceptsPoint } = coordinateColumns(table, itemConfig);
+      const hasPoint = acceptsPoint && row.lon !== null && row.lat !== null;
+      const clearOverrides = staleOverrideColumns(
+        index,
+        item.key,
+        reflectedColumnIds(table.columns, index, keyColumn),
+        [lon, lat],
+      );
       const hashes =
         remoteRef.current.evidence!.evidence_hashes[item.key]!.related;
       const hash = Object.hasOwn(hashes, row.id) ? hashes[row.id] : undefined;
@@ -811,8 +829,8 @@ export function useDecisionQueueSession(
         type: "pick_candidate",
         candidateId: row.id,
         candidateSource: "related",
-        lon: row.lon,
-        lat: row.lat,
+        lon: hasPoint ? row.lon : null,
+        lat: hasPoint ? row.lat : null,
         ...draftInput(item),
         basedOnHash: hash,
         clearOverrides,
@@ -842,32 +860,28 @@ export function useDecisionQueueSession(
       const config = configRef.current;
       if (!item || !table) return;
       if (
-        !columnViews(table, config, ignored).some(
+        !columnViews(table, config, ignored, item).some(
           (column) => column.id === columnId && column.editable,
         )
       )
         return;
-      // Apply Decisions writes the point after field overrides. Keep the two
-      // coordinates together, or clear both when either cell is empty.
-      const x = resolveColumnIdOrNull(table, config?.lonColumn);
-      const y = resolveColumnIdOrNull(table, config?.latColumn);
+      // Update only an existing point. A plain cell correction belongs in
+      // field_overrides and must never borrow a coordinate from another row.
+      const { lon, lat, acceptsPoint } = coordinateColumns(table, config);
       let point;
-      if (x && y && (columnId === x || columnId === y)) {
+      if (columnId === lon || columnId === lat) {
         const decision = item.hasNewData ? null : item.decision;
-        const lon =
-          columnId === x
-            ? cellNumber(value)
-            : (decision?.lon ??
-              cellNumber(lookupCell(item.baseRow, decision, x)));
-        const lat =
-          columnId === y
-            ? cellNumber(value)
-            : (decision?.lat ??
-              cellNumber(lookupCell(item.baseRow, decision, y)));
+        const number = cellNumber(value);
         point =
-          lon === null || lat === null
-            ? { lon: null, lat: null }
-            : { lon, lat };
+          acceptsPoint &&
+          number !== null &&
+          decision?.lon != null &&
+          decision.lat != null
+            ? {
+                lon: columnId === lon ? number : decision.lon,
+                lat: columnId === lat ? number : decision.lat,
+              }
+            : { lon: null, lat: null };
       }
       void dispatch({
         type: "edit_field",
@@ -1062,7 +1076,7 @@ export function useDecisionQueueSession(
     error: failure,
     related,
     config,
-    columns: columnViews(loadedTable, config, ignored),
+    columns: columnViews(loadedTable, config, ignored, activeItem),
     items,
     visibleItems,
     activeItem,
@@ -1110,33 +1124,42 @@ function projectRelatedPins(
   table: TablePayload,
   config: DecisionQueueConfig,
 ): readonly DecisionQueueItem[] {
-  const lon = resolveColumnIdOrNull(table, config.lonColumn);
-  const lat = resolveColumnIdOrNull(table, config.latColumn);
-  if (!lon || !lat) return items;
-  const x = index.columns.lonColumn ?? lon;
-  const y = index.columns.latColumn ?? lat;
+  const { lon, lat, acceptsPoint } = coordinateColumns(table, config);
+  const readOnlyCoordinateIds = [lon, lat].filter((id) => id !== null);
+  if (!readOnlyCoordinateIds.length) return items;
   return items.map((item) => {
-    if (
-      item.hasNewData ||
-      !item.decision ||
-      item.decision.lon != null ||
-      item.decision.lat != null
-    )
+    const decision = item.decision;
+    if (item.hasNewData || decision?.pickedCandidateSource !== "related")
       return item;
-    const row = pickedRelatedRow(index, item.key, item.decision);
+    if (acceptsPoint && decision.lon !== null && decision.lat !== null)
+      return item;
+    const row = pickedRelatedRow(index, item.key, decision);
     if (!row) return item;
-    if (
-      (Object.hasOwn(row, x) && row[x] == null) ||
-      (Object.hasOwn(row, y) && row[y] == null)
-    ) {
-      return {
-        ...item,
-        effectivePin: null,
-        effectiveLon: null,
-        effectiveLat: null,
-      };
-    }
-    return item;
+    // The candidate supplies the base values, but overrides use item column ids.
+    const coordinates =
+      lon && lat
+        ? {
+            [lon]: row[index.columns.lonColumn ?? lon],
+            [lat]: row[index.columns.latColumn ?? lat],
+          }
+        : undefined;
+    const longitude = lon
+      ? cellNumber(lookupCell(coordinates, decision, lon))
+      : null;
+    const latitude = lat
+      ? cellNumber(lookupCell(coordinates, decision, lat))
+      : null;
+    const pin =
+      longitude !== null && latitude !== null
+        ? { lon: longitude, lat: latitude }
+        : null;
+    return {
+      ...item,
+      readOnlyCoordinateIds,
+      effectivePin: pin,
+      effectiveLon: pin?.lon ?? null,
+      effectiveLat: pin?.lat ?? null,
+    };
   });
 }
 

@@ -41,31 +41,30 @@ export function parseJsonObject(
   text: string,
   original?: Record<string, unknown>,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
-  let parsed: unknown;
   try {
-    parsed = parseLosslessJson(text);
+    const parsed = parseLosslessJson(text);
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      isStoredNumber(parsed)
+    ) {
+      return {
+        ok: false,
+        error: "JSON must be an object, not an array or value.",
+      };
+    }
+    if (original) {
+      const error = jsonNumberError(parsed, original);
+      if (error) return { ok: false, error };
+    }
+    return { ok: true, value: parsed as Record<string, unknown> };
   } catch (error) {
     return {
       ok: false,
       error: error instanceof Error ? error.message : "This is not valid JSON.",
     };
   }
-  if (
-    parsed === null ||
-    typeof parsed !== "object" ||
-    Array.isArray(parsed) ||
-    isStoredNumber(parsed)
-  ) {
-    return {
-      ok: false,
-      error: "JSON must be an object, not an array or value.",
-    };
-  }
-  if (original) {
-    const error = jsonNumberError(parsed, original);
-    if (error) return { ok: false, error };
-  }
-  return { ok: true, value: parsed as Record<string, unknown> };
 }
 
 export function JsonArtifactEditor({

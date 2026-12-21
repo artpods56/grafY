@@ -750,6 +750,11 @@ export function LiveToolCandidatesPane({
               : phase.message}
           </p>
         ) : null}
+        {phase.kind === "ready" && phase.notice ? (
+          <p role="status" {...stylex.props(s.detail)}>
+            {phase.notice}
+          </p>
+        ) : null}
         {phase.kind === "ready" && rows.length > 0 ? (
           <table
             aria-label={statusLine}

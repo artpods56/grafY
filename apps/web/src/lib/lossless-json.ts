@@ -2,6 +2,9 @@ import { t } from "./i18n";
 
 // Match entire strings first so their contents never count as number tokens.
 const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const INPUT_TOKEN = new RegExp(String.raw`${TOKEN.source}|[[\]{}]`, "g");
+// Bound nesting before restoring tokens or walking a draft in an editor.
+const MAX_JSON_DEPTH = 256;
 
 class StoredNumber {
   readonly source: string;
@@ -25,8 +28,18 @@ export function isStoredNumber(
  */
 export function parseLosslessJson(text: string): unknown {
   const value: unknown = JSON.parse(text);
-  const quoted = text.replace(TOKEN, (token) => {
+  let depth = 0;
+  const quoted = text.replace(INPUT_TOKEN, (token) => {
     if (token.startsWith('"')) return token;
+    if (token === "[" || token === "{") {
+      depth++;
+      if (depth > MAX_JSON_DEPTH) throw new RangeError(t("files.json.tooDeep"));
+      return token;
+    }
+    if (token === "]" || token === "}") {
+      depth--;
+      return token;
+    }
     const number = Number(token);
     if (!Number.isFinite(number))
       throw new RangeError(t("files.json.nonFinite"));
@@ -56,6 +69,7 @@ function restoreNumbers(value: unknown, quoted: unknown): unknown {
 export function jsonNumberError(
   value: unknown,
   original?: unknown,
+  depth = 0,
 ): string | null {
   if (isStoredNumber(value)) {
     if (isStoredNumber(original) && value.source === original.source)
@@ -68,6 +82,7 @@ export function jsonNumberError(
       return t("files.json.unsafeInteger");
   }
   if (value !== null && typeof value === "object") {
+    if (depth >= MAX_JSON_DEPTH) return t("files.json.tooDeep");
     const base =
       original !== null &&
       typeof original === "object" &&
@@ -76,7 +91,7 @@ export function jsonNumberError(
         : null;
     for (const [key, nested] of Object.entries(value)) {
       const previous = base && Object.hasOwn(base, key) ? base[key] : undefined;
-      const error = jsonNumberError(nested, previous);
+      const error = jsonNumberError(nested, previous, depth + 1);
       if (error) return error;
     }
   }

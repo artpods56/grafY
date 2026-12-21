@@ -364,7 +364,7 @@ describe("relatedCandidatesPhase", () => {
 });
 
 describe("staleOverrideColumns", () => {
-  it("keeps edits to what every candidate copies through, drops the rest", () => {
+  it("keeps shared reference edits and drops both coordinates together", () => {
     const index = indexRelatedCandidates(
       {
         columns: [
@@ -403,7 +403,7 @@ describe("staleOverrideColumns", () => {
         ["seat_raw", "ocr_text", "longitude", "latitude"],
         ["longitude", "latitude"],
       ),
-    ).toEqual(["ocr_text", "longitude"]);
+    ).toEqual(["ocr_text", "longitude", "latitude"]);
     // The item's own point is the pick's to set when it is not reflected.
     expect(
       staleOverrideColumns(index, "r1", ["seat_raw"], ["x", null]),
