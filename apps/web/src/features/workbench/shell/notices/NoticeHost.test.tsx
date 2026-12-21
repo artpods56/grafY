@@ -400,6 +400,15 @@ describe("visible time", () => {
       });
     });
     const hits = actionHits();
+    const info = document.querySelector<HTMLElement>(
+      '[data-notice-kind="info"]',
+    )!;
+    vi.spyOn(info, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(300, 50, 80, 40),
+    );
+    const undoHitTest = document.elementsFromPoint;
+    document.elementsFromPoint = (x, y) =>
+      x === 340 && y === 70 ? [info] : undoHitTest.call(document, x, y);
     advance(9999);
 
     hits.unshift(document.createElement("div"));
@@ -412,6 +421,27 @@ describe("visible time", () => {
     advance(1000);
 
     expect(onUndoClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a zero-area notice paused because its actions cannot be reached", () => {
+    const { manager, render } = mount();
+    const onClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add({
+        title: "Converted",
+        type: "undo",
+        actionProps: { children: "Undo" },
+        onClose,
+      });
+    });
+    const row = document.querySelector<HTMLElement>("[data-notice-actions]")!;
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect());
+    document.elementsFromPoint = () => [row];
+
+    advance(30_000);
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("cleans up the shared timer when the host unmounts", () => {

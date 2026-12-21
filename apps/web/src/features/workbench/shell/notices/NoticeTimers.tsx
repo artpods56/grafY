@@ -42,7 +42,8 @@ export function useNoticeWindow() {
 function pointerCanReach(root: HTMLElement, target: HTMLElement) {
   if (typeof document.elementsFromPoint !== "function") return true;
   const { left, top, width, height } = target.getBoundingClientRect();
-  if (!width || !height) return true;
+  // A zero-area notice cannot be clicked, so its actions are not reachable.
+  if (!width || !height) return false;
   const host = root.parentElement;
   // An oversized message can fill the viewport with its centre outside it.
   let y = top + height / 2;
