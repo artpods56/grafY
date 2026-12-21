@@ -170,6 +170,26 @@ describe("InlineTableArtifact", () => {
     return element;
   }
 
+  it("only allows flattening an unscrolled canvas table", async () => {
+    await mount({ selected: false });
+    const viewport = find<HTMLDivElement>('div[aria-label="Table preview"]');
+    expect(viewport.hasAttribute("data-table-at-origin")).toBe(true);
+
+    React.act(() => {
+      viewport.scrollLeft = 80;
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+
+    expect(viewport.hasAttribute("data-table-at-origin")).toBe(false);
+
+    React.act(() => {
+      viewport.scrollLeft = 0;
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+
+    expect(viewport.hasAttribute("data-table-at-origin")).toBe(true);
+  });
+
   function button(label: string) {
     const found = Array.from(host.querySelectorAll("button")).find(
       (item) => item.textContent?.trim() === label,

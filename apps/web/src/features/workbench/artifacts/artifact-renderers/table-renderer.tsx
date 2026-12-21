@@ -1370,6 +1370,14 @@ function TableArtifactRendererState({
             ref={viewportRef}
             role="region"
             aria-label="Table preview"
+            data-table-at-origin={
+              (canvas &&
+                !review &&
+                !focusSignature &&
+                !scrolled.top &&
+                !scrolled.left) ||
+              undefined
+            }
             tabIndex={0}
             inert={rowsCovered}
             className="nodrag nowheel"
