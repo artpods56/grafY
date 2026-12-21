@@ -71,6 +71,7 @@ function makeInput(
   const document = emptyDocument();
   const viewers = emptyViewers();
   return {
+    canvasTargetRef: { current: { kind: "draft", sessionId: "draft" } },
     authoredDocument: document,
     authoredDocumentRef: { current: document },
     nodes: [],
@@ -216,8 +217,8 @@ describe("useCanvasDeletion.removeWithUndo", () => {
       deleteUndo.snapshot,
       ["card-1"],
     );
-    const notice = result.current.deleteUndo.notice;
-    expect(notice).not.toBeNull();
+    const [notice] = result.current.deleteUndo.notices;
+    expect(result.current.deleteUndo.notices).toHaveLength(1);
     expect(typeof notice?.key).toBe("string");
     expect(typeof notice?.lead).toBe("string");
   });
@@ -228,7 +229,7 @@ describe("useCanvasDeletion.removeWithUndo", () => {
     result.current.removeWithUndo([], []);
     await flushMicrotasks();
     expect(deleteUndo.snapshotDelete).not.toHaveBeenCalled();
-    expect(result.current.deleteUndo.notice).toBeNull();
+    expect(result.current.deleteUndo.notices).toHaveLength(0);
   });
 });
 
@@ -238,11 +239,60 @@ describe("useCanvasDeletion.deleteUndo", () => {
     const rendered = await renderHook(useCanvasDeletion, input);
     rendered.result.current.removeWithUndo(["card-1"], []);
     await flushMicrotasks();
-    expect(rendered.result.current.deleteUndo.notice).not.toBeNull();
+    expect(rendered.result.current.deleteUndo.notices).toHaveLength(1);
     // The flush itself applies the (empty) removal batch; the undo starts clean.
     vi.mocked(input.applyAuthoringCommands).mockClear();
-    return rendered;
+    return {
+      ...rendered,
+      key: rendered.result.current.deleteUndo.notices[0]!.key,
+    };
   }
+
+  it("keeps each independent deletion paired with its own snapshot", async () => {
+    const input = makeInput();
+    const first = { tag: "first" };
+    const second = { tag: "second" };
+    deleteUndo.snapshotDelete
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(second);
+    const { result, key } = await deletedWithNotice(input);
+
+    result.current.removeWithUndo(["card-2"], []);
+    await flushMicrotasks();
+
+    const notices = result.current.deleteUndo.notices;
+    expect(notices).toHaveLength(2);
+    const otherKey = notices[1]!.key;
+    expect(otherKey).not.toBe(key);
+
+    React.act(() => result.current.deleteUndo.undo(key));
+
+    expect(deleteUndo.undoBatch).toHaveBeenCalledWith(first, expect.anything());
+    expect(
+      result.current.deleteUndo.notices.map((notice) => notice.key),
+    ).toEqual([otherKey]);
+
+    React.act(() => result.current.deleteUndo.undo(otherKey));
+
+    expect(deleteUndo.undoBatch).toHaveBeenLastCalledWith(
+      second,
+      expect.anything(),
+    );
+    expect(result.current.deleteUndo.notices).toHaveLength(0);
+  });
+
+  it("dismissing an older notice leaves the later Undo intact", async () => {
+    const input = makeInput();
+    const { result, key } = await deletedWithNotice(input);
+    result.current.removeWithUndo(["card-2"], []);
+    await flushMicrotasks();
+    const second = result.current.deleteUndo.notices[1];
+
+    React.act(() => result.current.deleteUndo.dismiss(key));
+
+    expect(result.current.deleteUndo.notices).toEqual([second]);
+    expect(deleteUndo.undoBatch).not.toHaveBeenCalled();
+  });
 
   it("undo during a Run restores commands, presentation and selection", async () => {
     const input = makeInput({ running: true });
@@ -256,11 +306,11 @@ describe("useCanvasDeletion.deleteUndo", () => {
     };
     deleteUndo.batch.restored = restoredSelection;
 
-    const { result } = await deletedWithNotice(input);
+    const { result, key } = await deletedWithNotice(input);
     vi.mocked(input.commitArtifactViewers).mockClear();
 
     await React.act(async () => {
-      result.current.deleteUndo.undo();
+      result.current.deleteUndo.undo(key);
     });
 
     expect(deleteUndo.undoBatch).toHaveBeenCalledWith(
@@ -281,16 +331,16 @@ describe("useCanvasDeletion.deleteUndo", () => {
     expect(input.canvasSelection.selectOnly).toHaveBeenCalledWith(
       restoredSelection,
     );
-    expect(result.current.deleteUndo.notice).toBeNull();
+    expect(result.current.deleteUndo.notices).toHaveLength(0);
   });
 
   it("toasts and keeps nothing when the batch cannot be replayed", async () => {
     const input = makeInput();
-    const { result } = await deletedWithNotice(input);
+    const { result, key } = await deletedWithNotice(input);
     deleteUndo.undoBatch.mockImplementation(() => null);
 
     await React.act(async () => {
-      result.current.deleteUndo.undo();
+      result.current.deleteUndo.undo(key);
     });
 
     expect(input.toastManager.add).toHaveBeenCalledWith({
@@ -299,16 +349,16 @@ describe("useCanvasDeletion.deleteUndo", () => {
     });
     expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
     expect(input.canvasSelection.selectOnly).not.toHaveBeenCalled();
-    expect(result.current.deleteUndo.notice).toBeNull();
+    expect(result.current.deleteUndo.notices).toHaveLength(0);
   });
 
   it("toasts when authoring no longer allows the undo", async () => {
     const input = makeInput();
-    const { result } = await deletedWithNotice(input);
+    const { result, key } = await deletedWithNotice(input);
     input.localAuthoringEnabledRef.current = false;
 
     await React.act(async () => {
-      result.current.deleteUndo.undo();
+      result.current.deleteUndo.undo(key);
     });
 
     expect(input.toastManager.add).toHaveBeenCalledWith({
@@ -318,15 +368,37 @@ describe("useCanvasDeletion.deleteUndo", () => {
     expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
   });
 
+  it("refuses to replay a retained deletion in another Project's graph", async () => {
+    const input = makeInput({
+      canvasTargetRef: {
+        current: { kind: "saved", projectId: "one", graphId: "main" },
+      },
+    });
+    const { result, key } = await deletedWithNotice(input);
+    input.canvasTargetRef.current = {
+      kind: "saved",
+      projectId: "two",
+      graphId: "main",
+    };
+
+    React.act(() => result.current.deleteUndo.undo(key));
+
+    expect(deleteUndo.undoBatch).not.toHaveBeenCalled();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(input.toastManager.add).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error" }),
+    );
+  });
+
   it("dismiss clears the notice without touching the document", async () => {
     const input = makeInput();
-    const { result } = await deletedWithNotice(input);
+    const { result, key } = await deletedWithNotice(input);
 
     await React.act(async () => {
-      result.current.deleteUndo.dismiss();
+      result.current.deleteUndo.dismiss(key);
     });
 
-    expect(result.current.deleteUndo.notice).toBeNull();
+    expect(result.current.deleteUndo.notices).toHaveLength(0);
     expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
     expect(deleteUndo.undoBatch).not.toHaveBeenCalled();
   });

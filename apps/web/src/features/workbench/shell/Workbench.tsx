@@ -1625,7 +1625,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     cleanupToast: cleanup.toast,
     undoCleanup: cleanup.undo,
     dismissCleanupToast: cleanup.dismissToast,
-    deleteNotice: canvas.deleteUndo.notice,
+    deleteNotices: canvas.deleteUndo.notices,
     undoDelete: canvas.deleteUndo.undo,
     dismissDelete: canvas.deleteUndo.dismiss,
   });

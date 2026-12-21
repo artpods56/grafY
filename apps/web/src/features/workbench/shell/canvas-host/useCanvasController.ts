@@ -478,6 +478,7 @@ export function useCanvasController({
     deleteSelection,
     deleteUndo,
   } = useCanvasDeletion({
+    canvasTargetRef,
     authoredDocument,
     authoredDocumentRef,
     nodes,

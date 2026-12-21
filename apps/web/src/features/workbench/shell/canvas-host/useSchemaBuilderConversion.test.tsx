@@ -40,7 +40,7 @@ vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 describe("Schema Builder conversion on the canvas", () => {
-  it("keeps nested schemas inline, rewires consumers, and restores the original with Undo", async () => {
+  async function mount(secondCard = false) {
     const artifact: ArtifactRef = {
       artifact_id: "schema",
       artifact_type: "json.schema",
@@ -112,7 +112,17 @@ describe("Schema Builder conversion on the canvas", () => {
     };
     const initialPresentation: ArtifactViewerCanvasState = {
       views: [],
-      nodes: [original],
+      nodes: secondCard
+        ? [
+            original,
+            {
+              ...original,
+              id: "card-2",
+              selected: false,
+              position: { x: 400, y: 600 },
+            },
+          ]
+        : [original],
       bindings: [],
       edges: [],
       annotations: [],
@@ -203,6 +213,11 @@ describe("Schema Builder conversion on the canvas", () => {
           <button onClick={() => conversion.open(original.id)}>
             Open conversion
           </button>
+          {secondCard && (
+            <button onClick={() => conversion.open("card-2")}>
+              Open second conversion
+            </button>
+          )}
           <ConvertSchemaBuilderDialog {...conversion.dialog} />
           <NoticeHost toastManager={toastManager} notices={[]} />
         </>
@@ -217,18 +232,34 @@ describe("Schema Builder conversion on the canvas", () => {
         button.click();
       });
 
+    await React.act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <Probe />
+        </SWRConfig>,
+      ),
+    );
+    return {
+      graph,
+      initialPresentation,
+      read: () => read(),
+      click,
+      open: () => open,
+      async unmount() {
+        await React.act(async () => root.unmount());
+        host.remove();
+      },
+    };
+  }
+
+  it("keeps nested schemas inline, rewires consumers, and restores the original with Undo", async () => {
+    const { graph, initialPresentation, read, click, open, unmount } =
+      await mount();
     try {
-      await React.act(async () =>
-        root.render(
-          <SWRConfig value={{ provider: () => new Map() }}>
-            <Probe />
-          </SWRConfig>,
-        ),
-      );
-      const initialOpen = open;
+      const initialOpen = open();
       await click("Open conversion");
       await React.act(async () => vi.dynamicImportSettled());
-      expect(open).toBe(initialOpen);
+      expect(open()).toBe(initialOpen);
       expect(document.body.textContent).toContain("customer");
       expect(document.body.textContent).toContain("consume → answer");
       await click("Convert");
@@ -271,8 +302,43 @@ describe("Schema Builder conversion on the canvas", () => {
       expect(read().viewers).toEqual(initialPresentation);
       expect(read().selected).toEqual([]);
     } finally {
-      await React.act(async () => root.unmount());
-      host.remove();
+      await unmount();
+    }
+  });
+
+  it("restores both source cards independently after two conversions", async () => {
+    const { graph, read, click, unmount } = await mount(true);
+    try {
+      await click("Open conversion");
+      await React.act(async () => vi.dynamicImportSettled());
+      await click("Convert");
+
+      await click("Open second conversion");
+      await React.act(async () => vi.dynamicImportSettled());
+      await click("Convert");
+
+      const undo = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          "[data-notice-kind] button",
+        ),
+      ].filter((button) => button.textContent === "Undo");
+      expect(undo).toHaveLength(2);
+      expect(read().viewers.nodes).toEqual([]);
+
+      await React.act(async () => undo[1]!.click());
+
+      expect(read().viewers.nodes.map((node) => node.id)).toEqual(["card"]);
+      expect(read().document.origins).toEqual(graph.origins);
+
+      await React.act(async () => undo[0]!.click());
+
+      expect(read().viewers.nodes.map((node) => node.id)).toEqual([
+        "card",
+        "card-2",
+      ]);
+      expect(read().document).toEqual(graph);
+    } finally {
+      await unmount();
     }
   });
 });

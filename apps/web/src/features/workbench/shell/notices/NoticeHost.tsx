@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { COMPACT_QUERY } from "@/lib/breakpoints";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { layers } from "@/lib/stylex/layers.stylex";
@@ -19,6 +20,12 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { t } from "@/lib/i18n";
 
+import { compactStyles } from "../compact/compact.styles";
+import {
+  NoticeTimers,
+  useNoticeWindow,
+  type TimedNoticeData,
+} from "./NoticeTimers";
 import {
   NOTICE_LIMIT,
   noticeSignature,
@@ -26,21 +33,24 @@ import {
   dedupeNotices,
   withNoticeDefaults,
   type Notice,
-  type NoticeData,
   type NoticeTone,
 } from "./notice-model";
 
 export type WorkbenchToastManager = ReturnType<typeof Toast.createToastManager>;
 
-/**
- * The workbench's toast manager. One-off notices added through it take their
- * kind's duration and a dedup id from their words (`withNoticeDefaults`).
- */
+/** Leave timing to the visible stack, including for one-off notices. */
 export function createNoticeManager(): WorkbenchToastManager {
   const manager = Toast.createToastManager();
   return {
     ...manager,
-    add: (options) => manager.add(withNoticeDefaults(options)),
+    add: (options) => {
+      const toast = withNoticeDefaults(options);
+      return manager.add({
+        ...toast,
+        timeout: 0,
+        data: { ...toast.data, duration: toast.timeout },
+      });
+    },
   };
 }
 
@@ -64,13 +74,21 @@ export function NoticeHost({
   bannerShown = false,
 }: NoticeHostProps) {
   const compact = useMediaQuery(COMPACT_QUERY);
+  const limit = compact ? NOTICE_LIMIT.compact : NOTICE_LIMIT.wide;
+  const [showAll, setShowAll] = React.useState(false);
   return (
     <Toast.Provider
       toastManager={toastManager}
-      limit={compact ? NOTICE_LIMIT.compact : NOTICE_LIMIT.wide}
+      timeout={0}
+      limit={showAll ? Infinity : limit}
     >
       <NoticeSync notices={notices} />
-      <NoticeViewport bannerShown={bannerShown} />
+      <NoticeViewport
+        bannerShown={bannerShown}
+        limit={limit}
+        showAll={showAll}
+        setShowAll={setShowAll}
+      />
     </Toast.Provider>
   );
 }
@@ -79,7 +97,7 @@ export function NoticeHost({
 function NoticeSync({ notices }: { notices: readonly Notice[] }) {
   // The provider's own manager: the shared one subscribes in the provider's
   // effect, which runs after this child's first effect.
-  const { add, close } = Toast.useToastManager<NoticeData>();
+  const { add, close } = Toast.useToastManager<TimedNoticeData>();
   const unique = React.useMemo(() => dedupeNotices(notices), [notices]);
   const latest = React.useRef(new Map<string, Notice>());
   const shown = React.useRef(new Map<string, string>());
@@ -97,8 +115,10 @@ function NoticeSync({ notices }: { notices: readonly Notice[] }) {
       const toast = noticeToast(notice);
       add({
         ...toast,
+        timeout: 0,
         data: {
           ...toast.data,
+          duration: toast.timeout,
           // Actions call the newest handlers, not the ones of the first render.
           actions: toast.data.actions.map((action, index) => ({
             ...action,
@@ -121,16 +141,55 @@ function NoticeSync({ notices }: { notices: readonly Notice[] }) {
   return null;
 }
 
-function NoticeViewport({ bannerShown }: { bannerShown: boolean }) {
-  const { toasts } = Toast.useToastManager<NoticeData>();
+function NoticeViewport({
+  bannerShown,
+  limit,
+  showAll,
+  setShowAll,
+}: {
+  bannerShown: boolean;
+  limit: number;
+  showAll: boolean;
+  setShowAll: (show: boolean) => void;
+}) {
+  const { toasts } = Toast.useToastManager<TimedNoticeData>();
+  const windowState = useNoticeWindow();
+  const count = toasts.filter(
+    (toast) => toast.transitionStatus !== "ending",
+  ).length;
+  React.useEffect(() => {
+    if (count <= limit) setShowAll(false);
+  }, [count, limit, setShowAll]);
   return (
     <Toast.Portal>
       <Toast.Viewport
         aria-label={t("notice.region")}
         data-notice-host="true"
+        render={({ children, ...props }, { expanded }) => (
+          <div {...props}>
+            <NoticeTimers paused={windowState !== "active" || expanded} />
+            {children}
+          </div>
+        )}
         {...stylex.props(s.viewport, bannerShown && s.viewportUnderBanner)}
       >
+        {count > limit && (
+          <Button
+            size="sm"
+            variant="secondary"
+            xstyle={[s.more, compactStyles.target]}
+            aria-expanded={showAll}
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? t("notice.showFewer") : t("notice.showAll", { count })}
+          </Button>
+        )}
         {toasts.map((toast) => {
+          if (
+            toast.transitionStatus === "starting" &&
+            (windowState === "hidden" || toast.limited)
+          )
+            return null;
           const data = toast.data;
           const tone: NoticeTone = data?.tone ?? "info";
           const actions = data?.actions ?? [];
@@ -140,6 +199,18 @@ function NoticeViewport({ bannerShown }: { bannerShown: boolean }) {
               key={toast.id}
               toast={toast}
               swipeDirection="right"
+              onPointerDown={(event) => {
+                // A swipe captures touch movement, which would strand the
+                // rest of a scrolling stack below the fold.
+                const viewport = event.currentTarget.parentElement;
+                if (
+                  event.pointerType === "touch" &&
+                  viewport &&
+                  viewport.scrollHeight > viewport.clientHeight
+                ) {
+                  event.preventBaseUIHandler();
+                }
+              }}
               data-notice-kind={data?.kind ?? toast.type}
               data-notice-undo={data?.undo}
               className={`grafy-workbench-toast ${root.className ?? ""}`}
@@ -161,30 +232,42 @@ function NoticeViewport({ bannerShown }: { bannerShown: boolean }) {
                     <Toast.Description {...stylex.props(s.description)} />
                   ) : null}
                 </span>
-                <span {...stylex.props(s.actions)}>
-                  {toast.actionProps ? (
-                    <Toast.Action {...stylex.props(s.action)} />
-                  ) : null}
-                  {actions.map((action) => (
-                    <button
-                      key={action.label}
-                      type="button"
-                      aria-label={action.ariaLabel}
-                      onClick={action.onClick}
-                      {...stylex.props(s.action)}
-                    >
-                      {action.label}
-                    </button>
-                  ))}
-                  {data?.dismissLabel ? (
-                    <Toast.Close
-                      aria-label={data.dismissLabel}
-                      {...stylex.props(s.close)}
-                    >
-                      <X size={14} />
-                    </Toast.Close>
-                  ) : null}
-                </span>
+                {(toast.actionProps ||
+                  actions.length > 0 ||
+                  data?.dismissLabel) && (
+                  <span
+                    data-notice-actions=""
+                    {...stylex.props(
+                      s.actions,
+                      actions.length > 1 && s.multipleActions,
+                    )}
+                  >
+                    {toast.actionProps ? (
+                      <Toast.Action
+                        {...stylex.props(s.action, compactStyles.target)}
+                      />
+                    ) : null}
+                    {actions.map((action) => (
+                      <button
+                        key={action.label}
+                        type="button"
+                        aria-label={action.ariaLabel}
+                        onClick={action.onClick}
+                        {...stylex.props(s.action, compactStyles.target)}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                    {data?.dismissLabel ? (
+                      <Toast.Close
+                        aria-label={data.dismissLabel}
+                        {...stylex.props(s.close, compactStyles.target)}
+                      >
+                        <X size={14} />
+                      </Toast.Close>
+                    ) : null}
+                  </span>
+                )}
               </Toast.Content>
             </Toast.Root>
           );
@@ -226,20 +309,36 @@ const s = stylex.create({
       [breakpoints.compact]:
         "calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
     },
+    maxHeight: {
+      default: "calc(100dvh - var(--grafy-project-bar-height, 48px) - 24px)",
+      [breakpoints.compact]:
+        "calc(100dvh - var(--grafy-bottom-bar-height, 0px) - 80px - env(safe-area-inset-top, 0px))",
+    },
+    overflowY: "auto",
+    overscrollBehavior: "contain",
     display: "flex",
     flexDirection: "column",
     alignItems: "stretch",
     gap: tokens.space2,
     outline: "none",
-    pointerEvents: "none",
+  },
+  more: {
+    pointerEvents: "auto",
+    alignSelf: "flex-end",
   },
   viewportUnderBanner: {
+    maxHeight: {
+      default: "calc(100dvh - var(--grafy-project-bar-height, 48px) - 60px)",
+      [breakpoints.compact]:
+        "calc(100dvh - var(--grafy-bottom-bar-height, 0px) - 80px - env(safe-area-inset-top, 0px))",
+    },
     top: {
       default: "calc(var(--grafy-project-bar-height, 48px) + 36px + 12px)",
       [breakpoints.compact]: "auto",
     },
   },
   root: {
+    flexShrink: 0,
     width: "100%",
     borderWidth: 1,
     borderStyle: "solid",
@@ -252,7 +351,10 @@ const s = stylex.create({
   },
   content: {
     display: "grid",
-    gridTemplateColumns: "24px minmax(0, 1fr) auto",
+    gridTemplateColumns: {
+      default: "24px minmax(0, 1fr) auto",
+      [breakpoints.compact]: "24px minmax(0, 1fr)",
+    },
     alignItems: "start",
     gap: "10px",
     padding: "12px",
@@ -296,12 +398,19 @@ const s = stylex.create({
     whiteSpace: "pre-wrap",
   },
   actions: {
+    gridColumn: { default: "auto", [breakpoints.compact]: "1 / -1" },
     display: "flex",
+    flexWrap: { default: "nowrap", [breakpoints.compact]: "wrap" },
+    justifyContent: "flex-end",
     alignItems: "center",
     gap: "4px",
   },
+  multipleActions: {
+    gridColumn: "1 / -1",
+  },
   action: {
-    height: "28px",
+    height: { default: "28px", [breakpoints.compact]: "auto" },
+    maxWidth: "100%",
     borderWidth: 0,
     borderRadius: "7px",
     backgroundColor: {
@@ -314,7 +423,8 @@ const s = stylex.create({
     fontWeight: 650,
     paddingInline: "8px",
     cursor: "pointer",
-    whiteSpace: "nowrap",
+    whiteSpace: { default: "nowrap", [breakpoints.compact]: "normal" },
+    overflowWrap: "anywhere",
   },
   close: {
     width: "28px",

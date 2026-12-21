@@ -438,6 +438,8 @@ export const shell = {
     other: "Removed {count} empty previews.",
   },
   "notice.region": "Notifications",
+  "notice.showAll": "Show all notifications ({count})",
+  "notice.showFewer": "Show fewer notifications",
   "notice.dismiss": "Dismiss",
   "notice.dismissNamed": "Dismiss {title}",
   "notice.retry": "Retry",
