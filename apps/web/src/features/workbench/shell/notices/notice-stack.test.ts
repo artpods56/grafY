@@ -3,8 +3,13 @@ import { reduceNoticeStack } from "./notice-stack";
 
 describe("notice stack", () => {
   it("gives a changed notice its new duration without restarting other visible notices", () => {
-    const run = { id: "run", revision: 0, duration: 4000, visible: true };
-    const undo = { id: "undo", revision: 0, duration: 10_000, visible: true };
+    const run = { id: "run", revision: "a:0", duration: 4000, visible: true };
+    const undo = {
+      id: "undo",
+      revision: "b:0",
+      duration: 10_000,
+      visible: true,
+    };
     const previous = reduceNoticeStack(new Map(), {
       now: 0,
       slots: [run, undo],
@@ -12,7 +17,7 @@ describe("notice stack", () => {
 
     const next = reduceNoticeStack(previous, {
       now: 2000,
-      slots: [{ ...run, duration: 8000, revision: 1 }, undo],
+      slots: [{ ...run, duration: 8000, revision: "a:1" }, undo],
     });
 
     expect(next.get("run")).toMatchObject({
@@ -26,7 +31,12 @@ describe("notice stack", () => {
   });
 
   it("forgets a queued notice when its source withdraws it", () => {
-    const slot = { id: "undo", revision: 0, duration: 10_000, visible: false };
+    const slot = {
+      id: "undo",
+      revision: "b:0",
+      duration: 10_000,
+      visible: false,
+    };
     const previous = reduceNoticeStack(new Map(), { now: 0, slots: [slot] });
 
     const next = reduceNoticeStack(previous, { now: 1000, slots: [] });

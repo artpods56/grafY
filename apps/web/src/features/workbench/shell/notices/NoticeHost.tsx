@@ -20,6 +20,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { t } from "@/lib/i18n";
 
+import { createUuid } from "../../authoring/uuid";
 import { compactStyles } from "../compact/compact.styles";
 import {
   NoticeTimers,
@@ -41,14 +42,24 @@ export type WorkbenchToastManager = ReturnType<typeof Toast.createToastManager>;
 /** Leave timing to the visible stack, including for one-off notices. */
 export function createNoticeManager(): WorkbenchToastManager {
   const manager = Toast.createToastManager();
+  const active = new Map<string, string>();
   return {
     ...manager,
     add: (options) => {
       const toast = withNoticeDefaults(options);
+      // An update keeps focus. Once closed, even an identical message needs
+      // a new root because the previous one may still be animating out.
+      const { id } = toast;
+      const instanceId = id ? (active.get(id) ?? createUuid()) : undefined;
+      if (id && instanceId) active.set(id, instanceId);
       return manager.add({
         ...toast,
         timeout: 0,
-        data: { ...toast.data, duration: toast.timeout },
+        data: { ...toast.data, duration: toast.timeout, instanceId },
+        onClose: () => {
+          if (id) active.delete(id);
+          toast.onClose?.();
+        },
       });
     },
   };
@@ -73,22 +84,10 @@ export function NoticeHost({
   notices,
   bannerShown = false,
 }: NoticeHostProps) {
-  const compact = useMediaQuery(COMPACT_QUERY);
-  const limit = compact ? NOTICE_LIMIT.compact : NOTICE_LIMIT.wide;
-  const [showAll, setShowAll] = React.useState(false);
   return (
-    <Toast.Provider
-      toastManager={toastManager}
-      timeout={0}
-      limit={showAll ? Infinity : limit}
-    >
+    <Toast.Provider toastManager={toastManager} timeout={0} limit={Infinity}>
       <NoticeSync notices={notices} />
-      <NoticeViewport
-        bannerShown={bannerShown}
-        limit={limit}
-        showAll={showAll}
-        setShowAll={setShowAll}
-      />
+      <NoticeViewport bannerShown={bannerShown} />
     </Toast.Provider>
   );
 }
@@ -101,6 +100,7 @@ function NoticeSync({ notices }: { notices: readonly Notice[] }) {
   const unique = React.useMemo(() => dedupeNotices(notices), [notices]);
   const latest = React.useRef(new Map<string, Notice>());
   const shown = React.useRef(new Map<string, string>());
+  const active = React.useRef(new Map<string, string>());
   React.useLayoutEffect(() => {
     latest.current = new Map(unique.map((notice) => [notice.key, notice]));
   });
@@ -113,12 +113,15 @@ function NoticeSync({ notices }: { notices: readonly Notice[] }) {
       next.set(notice.key, sig);
       if (shown.current.get(notice.key) === sig) continue;
       const toast = noticeToast(notice);
+      const instanceId = active.current.get(notice.key) ?? createUuid();
+      active.current.set(notice.key, instanceId);
       add({
         ...toast,
         timeout: 0,
         data: {
           ...toast.data,
           duration: toast.timeout,
+          instanceId,
           // Actions call the newest handlers, not the ones of the first render.
           actions: toast.data.actions.map((action, index) => ({
             ...action,
@@ -127,6 +130,7 @@ function NoticeSync({ notices }: { notices: readonly Notice[] }) {
           })),
         },
         onClose: () => {
+          active.current.delete(notice.key);
           // Closed by the person or the timer while still standing.
           latest.current.get(notice.key)?.onDismiss?.();
         },
@@ -141,33 +145,60 @@ function NoticeSync({ notices }: { notices: readonly Notice[] }) {
   return null;
 }
 
-function NoticeViewport({
-  bannerShown,
-  limit,
-  showAll,
-  setShowAll,
-}: {
-  bannerShown: boolean;
-  limit: number;
-  showAll: boolean;
-  setShowAll: (show: boolean) => void;
-}) {
-  const { toasts } = Toast.useToastManager<TimedNoticeData>();
+function NoticeViewport({ bannerShown }: { bannerShown: boolean }) {
+  const { toasts: newestFirst } = Toast.useToastManager<TimedNoticeData>();
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const limit = compact ? NOTICE_LIMIT.compact : NOTICE_LIMIT.wide;
+  const [showAll, setShowAll] = React.useState(false);
+  const more = React.useRef<HTMLButtonElement>(null);
   const windowState = useNoticeWindow();
-  const count = toasts.filter(
-    (toast) => toast.transitionStatus !== "ending",
-  ).length;
-  React.useEffect(() => {
-    if (count <= limit) setShowAll(false);
-  }, [count, limit, setShowAll]);
+  // Base UI's limit uses arrival order only. Give persistent errors the first
+  // slots and use the same order and visibility for rendering and timing.
+  const { toasts, count } = React.useMemo(() => {
+    const errors = [];
+    const rest = [];
+    for (const toast of newestFirst) {
+      if (toast.data?.kind === "error" && !toast.data.duration)
+        errors.push(toast);
+      else rest.push(toast);
+    }
+    let count = 0;
+    const toasts = [...errors, ...rest].map((toast) => {
+      if (toast.transitionStatus === "ending") return toast;
+      count++;
+      return !showAll && count > limit ? { ...toast, limited: true } : toast;
+    });
+    return { toasts, count };
+  }, [newestFirst, showAll, limit]);
+  if (showAll && count <= limit) setShowAll(false);
   return (
     <Toast.Portal>
       <Toast.Viewport
         aria-label={t("notice.region")}
         data-notice-host="true"
+        onKeyDown={(event) => {
+          // Base UI's focus guard skips the button and uses arrival order.
+          if (
+            event.key !== "Tab" ||
+            event.shiftKey ||
+            event.target !== event.currentTarget
+          )
+            return;
+          const first =
+            more.current ??
+            toasts.find(
+              (toast) => toast.transitionStatus !== "ending" && !toast.limited,
+            )?.ref?.current;
+          if (!first) return;
+          event.preventDefault();
+          first.focus();
+        }}
         render={({ children, ...props }, { expanded }) => (
           <div {...props}>
-            <NoticeTimers paused={windowState !== "active" || expanded} />
+            <NoticeTimers
+              toasts={toasts}
+              paused={windowState !== "active" || expanded}
+            />
             {children}
           </div>
         )}
@@ -175,6 +206,7 @@ function NoticeViewport({
       >
         {count > limit && (
           <Button
+            ref={more}
             size="sm"
             variant="secondary"
             xstyle={[s.more, compactStyles.target]}
@@ -196,8 +228,12 @@ function NoticeViewport({
           const root = stylex.props(s.root);
           return (
             <Toast.Root
-              key={toast.id}
+              key={data?.instanceId ?? toast.id}
               toast={toast}
+              // Base UI announces urgent copy separately via role="alert".
+              // Keep its visible controls accessible without repeating it.
+              aria-live={toast.priority === "high" ? "off" : undefined}
+              aria-hidden={false}
               swipeDirection="right"
               onPointerDown={(event) => {
                 // A swipe captures touch movement, which would strand the
@@ -261,6 +297,7 @@ function NoticeViewport({
                     {data?.dismissLabel ? (
                       <Toast.Close
                         aria-label={data.dismissLabel}
+                        aria-hidden={false}
                         {...stylex.props(s.close, compactStyles.target)}
                       >
                         <X size={14} />

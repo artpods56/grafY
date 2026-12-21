@@ -6,6 +6,7 @@ import useSWR from "swr";
 
 import { type NodeSpec } from "@/lib/api";
 import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
+import { t } from "@/lib/i18n";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
@@ -29,6 +30,7 @@ import {
 import {
   canUndoSchemaBuilderConversion,
   prepareSchemaBuilderCommands,
+  schemaBuilderState,
   schemaCardOrigins,
 } from "./schema-builder-conversion-commands";
 import {
@@ -104,24 +106,19 @@ export function useSchemaBuilderConversion({
           sourceArtifact(viewers, card.id)?.artifact_id !==
             request.artifact.artifact_id
         ) {
-          throw new Error(
-            "The card or active canvas changed. Open Convert again.",
-          );
+          throw new Error(t("canvas.convertSchema.canvasChanged"));
         }
         if (
           JSON.stringify(
             schemaCardOrigins(authoredDocumentRef.current, card),
           ) !== JSON.stringify(origins)
         ) {
-          throw new Error(
-            "The card's connections changed. Review them before converting.",
-          );
+          throw new Error(t("canvas.convertSchema.connectionsChanged"));
         }
         return card;
       };
       const convert = () => {
-        if (!spec)
-          throw new Error("Schema Builder is unavailable in this workspace.");
+        if (!spec) throw new Error(t("canvas.convertSchema.unavailable"));
         const card = source();
         const nodeId = `node-${createUuid()}`;
         const { commands, undo } = prepareSchemaBuilderCommands({
@@ -133,11 +130,11 @@ export function useSchemaBuilderConversion({
           idFor: createUuid,
         });
         applyAuthoringCommands(commands);
-        if (
-          !authoredDocumentRef.current.nodes.some((node) => node.id === nodeId)
-        ) {
-          throw new Error("The graph rejected the conversion.");
-        }
+        const converted = schemaBuilderState(
+          authoredDocumentRef.current,
+          nodeId,
+        );
+        if (!converted) throw new Error(t("canvas.convertSchema.rejected"));
         commitArtifactViewers((current) => {
           const cleared = withoutPresentationSelection(current);
           return {
@@ -149,19 +146,28 @@ export function useSchemaBuilderConversion({
         onConverted(card.id);
         const toastId = toastManager.add({
           id: `schema-conversion:${nodeId}`,
-          title: "Converted to Schema Builder",
+          title: t("canvas.convertSchema.converted"),
           type: "undo",
           actionProps: {
-            children: "Undo",
+            children: t("notice.undo"),
             onClick: () => {
-              const current = authoredDocumentRef.current;
+              const viewers = artifactViewersRef.current;
+              const onCanvas = currentCanvas();
               if (
-                !currentCanvas() ||
-                !canUndoSchemaBuilderConversion(current, nodeId, origins)
+                !onCanvas ||
+                viewers.nodes.some((viewer) => viewer.id === card.id) ||
+                viewers.edges.some((edge) => edge.source === nodeId) ||
+                !canUndoSchemaBuilderConversion(
+                  authoredDocumentRef.current,
+                  converted,
+                  origins,
+                )
               ) {
                 toastManager.add({
-                  title: "Could not undo conversion",
-                  description: "The active canvas or its connections changed.",
+                  title: t("canvas.convertSchema.undoFailed"),
+                  description: onCanvas
+                    ? t("canvas.convertSchema.builderChanged")
+                    : t("canvas.convertSchema.canvasUnavailable"),
                   type: "error",
                 });
                 return;
@@ -178,7 +184,6 @@ export function useSchemaBuilderConversion({
                 return {
                   ...cleared,
                   nodes: [...cleared.nodes, { ...card, selected: true }],
-                  edges: cleared.edges.filter((edge) => edge.source !== nodeId),
                 };
               });
               selectOnly({ viewerIds: [card.id] });
@@ -194,7 +199,7 @@ export function useSchemaBuilderConversion({
         send({
           type: "failed",
           requestId: request.id,
-          error: message(error, "Could not convert schema."),
+          error: message(error, t("canvas.convertSchema.failed")),
         });
       }
     },
@@ -223,14 +228,15 @@ export function useSchemaBuilderConversion({
   );
   const origins = card ? schemaCardOrigins(document, card) : [];
   const blockers: string[] = [];
-  if (!spec) blockers.push("Schema Builder is unavailable in this workspace.");
-  if (!localAuthoringEnabled) blockers.push("Editing is currently paused.");
+  if (!spec) blockers.push(t("canvas.convertSchema.unavailable"));
+  if (!localAuthoringEnabled)
+    blockers.push(t("canvas.convertSchema.editingPaused"));
   if (
     request &&
     sourceArtifact(artifactViewers, request.cardId)?.artifact_id !==
       request.artifact.artifact_id
   ) {
-    blockers.push("The source schema card changed.");
+    blockers.push(t("canvas.convertSchema.sourceChanged"));
   }
   if (
     origins.some(
@@ -239,9 +245,7 @@ export function useSchemaBuilderConversion({
         origin.collection_mode === "map",
     )
   ) {
-    blockers.push(
-      "This card contributes to a sequence of artifacts. Disconnect that input to convert.",
-    );
+    blockers.push(t("canvas.convertSchema.sequence"));
   }
   const dialog: ConvertSchemaBuilderDialogProps = {
     open: request !== null,
@@ -254,7 +258,7 @@ export function useSchemaBuilderConversion({
     }),
     blockers,
     error: loadError
-      ? message(loadError, "Could not load schema.")
+      ? message(loadError, t("canvas.convertSchema.loadFailed"))
       : session.kind === "review"
         ? session.error
         : null,

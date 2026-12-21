@@ -14,6 +14,7 @@ import {
 import type {
   AuthoredGraphDocument,
   AuthoredGraphOrigin,
+  GraphCommand,
 } from "../../authoring/graph-document";
 import {
   addNodeCommand,
@@ -150,6 +151,10 @@ describe("Schema Builder conversion on the canvas", () => {
     document.body.append(host);
     const root = createRoot(host);
     let open: ReturnType<typeof useSchemaBuilderConversion>["open"] | undefined;
+    let applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
+    let setPresentation: React.Dispatch<
+      React.SetStateAction<ArtifactViewerCanvasState>
+    >;
     let read = () => ({
       document: graph,
       viewers: initialPresentation,
@@ -179,6 +184,16 @@ describe("Schema Builder conversion on the canvas", () => {
         setSelectedNodeIdSet: setSelected,
         setSelectedEdgeIdSet: setSelectedEdges,
       });
+      setPresentation = setViewers;
+      applyAuthoringCommands = (commands) => {
+        const result = reduceWorkbenchAuthoringState(
+          { document: documentRef.current, nodeOverlays: {}, error: null },
+          { kind: "apply_commands", commands },
+        );
+        if (result.error) throw new Error(result.error);
+        documentRef.current = result.document;
+        setDocument(result.document);
+      };
       const conversion = useSchemaBuilderConversion({
         workspaceId: "ws",
         spec,
@@ -189,15 +204,7 @@ describe("Schema Builder conversion on the canvas", () => {
         localAuthoringEnabled: true,
         localAuthoringEnabledRef: enabled,
         canvasTargetRef: target,
-        applyAuthoringCommands: (commands) => {
-          const result = reduceWorkbenchAuthoringState(
-            { document: documentRef.current, nodeOverlays: {}, error: null },
-            { kind: "apply_commands", commands },
-          );
-          if (result.error) throw new Error(result.error);
-          documentRef.current = result.document;
-          setDocument(result.document);
-        },
+        applyAuthoringCommands,
         commitArtifactViewers: (update) => {
           setViewers(update);
           return true;
@@ -243,6 +250,8 @@ describe("Schema Builder conversion on the canvas", () => {
       graph,
       initialPresentation,
       read: () => read(),
+      applyAuthoringCommands: applyAuthoringCommands!,
+      setPresentation: setPresentation!,
       click,
       open: () => open,
       async unmount() {
@@ -305,6 +314,75 @@ describe("Schema Builder conversion on the canvas", () => {
       await unmount();
     }
   });
+
+  it.each(["configuration", "output connection", "card link"])(
+    "keeps the older builder when its %s changed after two conversions",
+    async (edit) => {
+      const { read, click, applyAuthoringCommands, setPresentation, unmount } =
+        await mount(true);
+      try {
+        await click("Open conversion");
+        await React.act(async () => vi.dynamicImportSettled());
+        await click("Convert");
+        const connection = read().document.edges[0]!;
+        await click("Open second conversion");
+        await React.act(async () => vi.dynamicImportSettled());
+        await click("Convert");
+        React.act(() => {
+          if (edit === "configuration") {
+            applyAuthoringCommands([
+              {
+                kind: "update_node_configuration",
+                node_id: connection.from_node,
+                field: "fields",
+                value: [],
+              },
+            ]);
+          } else if (edit === "output connection") {
+            applyAuthoringCommands([
+              {
+                kind: "update_edge",
+                edge_id: connection.id,
+                update: { enabled: false },
+              },
+            ]);
+          } else {
+            setPresentation((viewers) => ({
+              ...viewers,
+              nodes: [
+                {
+                  id: "preview",
+                  position: { x: 700, y: 200 },
+                  data: { layout: null, mode: null },
+                },
+              ],
+              edges: [
+                {
+                  id: "link",
+                  source: connection.from_node,
+                  target: "preview",
+                  data: { sourcePortName: "json_schema" },
+                },
+              ],
+            }));
+          }
+        });
+        const edited = read();
+        const olderUndo = document.querySelectorAll<HTMLButtonElement>(
+          '[data-notice-kind="undo"] button',
+        )[1]!;
+
+        await React.act(async () => olderUndo.click());
+
+        expect(read()).toEqual(edited);
+        expect(
+          document.querySelector('[data-notice-kind="error"]')?.textContent,
+        ).toContain("The Schema Builder or its connections changed.");
+      } finally {
+        await unmount();
+      }
+    },
+  );
 
   it("restores both source cards independently after two conversions", async () => {
     const { graph, read, click, unmount } = await mount(true);

@@ -1,13 +1,12 @@
-/** Base UI supplies the order and limit, but its own timers run even for
- * limited toasts. Keep the remaining visible time for both paths here. */
+/** Keep the remaining visible time for standing and one-off notices. */
 export interface NoticeSlot {
   readonly id: string;
-  readonly revision: number;
+  readonly revision: string;
   readonly duration: number;
   readonly visible: boolean;
 }
 
-type Countdown = { readonly revision: number } & (
+type Countdown = { readonly revision: string } & (
   | { readonly state: "paused"; readonly remaining: number }
   | { readonly state: "running"; readonly deadline: number }
 );

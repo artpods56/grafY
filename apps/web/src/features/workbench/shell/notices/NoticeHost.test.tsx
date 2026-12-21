@@ -4,6 +4,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+
 import { createNoticeManager, NoticeHost } from "./NoticeHost";
 import { issueNotices, undoNotice, type Notice } from "./notice-model";
 
@@ -95,6 +97,80 @@ describe("NoticeHost", () => {
     expect(noticeRoots()).toHaveLength(1);
   });
 
+  it("keeps a persistent error visible when three newer messages arrive", () => {
+    const { manager, render } = mount();
+    render([
+      {
+        key: "save",
+        channel: "authoring",
+        kind: "error",
+        title: "Couldn't save",
+      },
+    ]);
+
+    React.act(() => {
+      for (const title of ["First", "Second", "Third"]) {
+        manager.add({ title, type: "info" });
+      }
+    });
+
+    const visible = noticeRoots().filter(
+      (root) => !root.hasAttribute("data-limited"),
+    );
+    expect(visible).toHaveLength(3);
+    expect(visible.map((root) => root.textContent)).toContain("Couldn't save");
+  });
+
+  it("keeps the error controls accessible alongside the urgent announcement", () => {
+    const { manager, render } = mount();
+    render([]);
+
+    React.act(() => {
+      manager.add({ title: "Couldn't save", type: "error" });
+    });
+
+    const dismiss = document.querySelector('[aria-label="Dismiss"]')!;
+    expect(dismiss.closest('[aria-hidden="true"]')).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't save",
+    );
+  });
+
+  it("reaches Show all notifications on the first forward Tab after F6", () => {
+    const { manager, render } = mount();
+    render([]);
+    React.act(() => {
+      manager.add({
+        title: "Converted",
+        type: "undo",
+        actionProps: { children: "Undo" },
+      });
+      for (const title of ["First", "Second", "Third"]) {
+        manager.add({ title, type: "error" });
+      }
+    });
+    const host = document.querySelector<HTMLElement>("[data-notice-host]")!;
+    React.act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "F6" }));
+    });
+    expect(document.activeElement).toBe(host);
+
+    React.act(() => {
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      });
+      // jsdom has no native Tab navigation. Base UI puts a focus guard first.
+      if (host.dispatchEvent(tab))
+        host.querySelector<HTMLElement>("[data-base-ui-focus-guard]")!.focus();
+    });
+
+    expect(document.activeElement?.textContent).toBe(
+      "Show all notifications (4)",
+    );
+  });
+
   it.each([
     { type: "undo" },
     { type: "success", actionProps: { children: "Undo" } },
@@ -176,6 +252,26 @@ describe("NoticeHost", () => {
 });
 
 describe("visible time", () => {
+  function observeVisibility() {
+    let reportVisibility: (ratio: number) => void;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        readonly observe: (target: Element) => void;
+        constructor(
+          callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
+        ) {
+          this.observe = (target) => {
+            reportVisibility = (ratio) =>
+              callback([{ target, intersectionRatio: ratio }]);
+          };
+        }
+        disconnect() {}
+      },
+    );
+    return (ratio: number) => reportVisibility(ratio);
+  }
+
   function advance(ms: number) {
     React.act(() => {
       vi.advanceTimersByTime(ms);
@@ -185,6 +281,169 @@ describe("visible time", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  });
+
+  it("preserves the remainder of Delete Undo while a dialog covers the host", async () => {
+    const { render } = mount();
+    const onDismiss = vi.fn();
+    render([
+      undoNotice({
+        undo: "delete",
+        key: "card",
+        title: "Deleted 1 card.",
+        onUndo: vi.fn(),
+        onDismiss,
+      }),
+    ]);
+    const dialog = createRoot(
+      document.body.appendChild(document.createElement("div")),
+    );
+    roots.push(dialog);
+    advance(3000);
+
+    await React.act(async () => {
+      dialog.render(
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Settings</DialogTitle>
+          </DialogContent>
+        </Dialog>,
+      );
+    });
+    advance(20_000);
+
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    await React.act(async () => dialog.render(null));
+    advance(6999);
+
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    advance(1);
+
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("shows and times a repeated message during the previous exit animation", () => {
+    const { manager, render } = mount();
+    const first = { title: "Saved to Library", type: "info" };
+    const onClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add(first);
+    });
+    const [exiting] = noticeRoots();
+    Object.assign(exiting!, { getAnimations: () => [] });
+    advance(6000);
+    expect(exiting?.hasAttribute("data-ending-style")).toBe(true);
+
+    React.act(() => {
+      manager.add({ ...first, onClose });
+    });
+    advance(5999);
+
+    expect(noticeRoots()).toHaveLength(1);
+    expect(noticeRoots()[0]?.hasAttribute("data-starting-style")).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    advance(1);
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps keyboard focus on a repeated message that is still open", () => {
+    const { manager, render } = mount();
+    const message = { title: "Saved to Library", type: "info" };
+    const outside = document.body.appendChild(document.createElement("button"));
+    const onClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add(message);
+    });
+    const root = document.querySelector<HTMLElement>("[data-notice-kind]")!;
+    React.act(() => root.focus());
+
+    React.act(() => {
+      manager.add({ ...message, onClose });
+    });
+    advance(10_000);
+
+    expect(document.activeElement).toBe(root);
+    expect(onClose).not.toHaveBeenCalled();
+
+    React.act(() => outside.focus());
+    advance(6000);
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("gives a replacement its full time when close and add are batched", () => {
+    const { manager, render } = mount();
+    const message = { id: "save", title: "Saved to Library", type: "info" };
+    const onClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add(message);
+    });
+    advance(5000);
+
+    React.act(() => {
+      manager.close(message.id);
+      manager.add({ ...message, onClose });
+    });
+    advance(5999);
+
+    expect(onClose).not.toHaveBeenCalled();
+
+    advance(1);
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("pauses while a native dialog is open even without an inert attribute", () => {
+    const { manager, render } = mount();
+    const onClose = vi.fn();
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    render([]);
+    React.act(() => {
+      manager.add({ title: "Converted", type: "undo", onClose });
+    });
+
+    React.act(() => {
+      dialog.open = true;
+      dialog.dispatchEvent(new Event("toggle"));
+    });
+    advance(20_000);
+
+    expect(onClose).not.toHaveBeenCalled();
+
+    React.act(() => {
+      dialog.open = false;
+      dialog.dispatchEvent(new Event("toggle"));
+    });
+    advance(10_000);
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("times an oversized message without actions once it fills the visible height", () => {
+    const reportVisibility = observeVisibility();
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(184);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(238);
+    const { manager, render } = mount();
+    const onClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add({ title: "Details", type: "info", onClose });
+    });
+    React.act(() => reportVisibility(20 / 238));
+    advance(10_000);
+    expect(onClose).not.toHaveBeenCalled();
+
+    React.act(() => reportVisibility(184 / 238));
+    advance(6000);
+
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("preserves the remainder of a standing Undo while persistent errors hide it", () => {
@@ -261,22 +520,7 @@ describe("visible time", () => {
   });
 
   it("counts time only while the action is visible in a scrolling stack", () => {
-    let reportVisibility: (ratio: number) => void;
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        readonly observe: (target: Element) => void;
-        constructor(
-          callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
-        ) {
-          this.observe = (target) => {
-            reportVisibility = (ratio) =>
-              callback([{ target, intersectionRatio: ratio }]);
-          };
-        }
-        disconnect() {}
-      },
-    );
+    const reportVisibility = observeVisibility();
     const { manager, render } = mount();
     const onClose = vi.fn();
     render([]);
