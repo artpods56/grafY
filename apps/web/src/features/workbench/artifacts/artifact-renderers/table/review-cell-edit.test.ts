@@ -130,6 +130,64 @@ describe("Review cell editing", () => {
       expect(result.state.kind).toBe("idle");
     },
   );
+
+  it("opens a native large numeric response after loading without reloading forever", () => {
+    const source = {
+      ...target,
+      valueType: "number" as const,
+      value: undefined,
+    };
+    const loading = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
+      type: "begin",
+      source,
+    });
+    if (loading.state.kind !== "loading") throw new Error("Expected loading");
+
+    const loaded = runEffectReducer(reduceReviewCellEdit, loading.state, {
+      type: "loaded",
+      target: loading.state.target,
+      cell: {
+        encoding: "native",
+        value: 1e20,
+        column_id: "notes",
+        row_index: 0,
+      },
+    });
+
+    expect(loaded.state.kind).toBe("editing");
+    expect(loaded.effects).toEqual([]);
+  });
+
+  it("normalizes a string-encoded integer from full-cell read so 042 emits no phantom edit", () => {
+    const source = {
+      ...target,
+      valueType: "integer" as const,
+      value: undefined,
+    };
+    const loading = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
+      type: "begin",
+      source,
+    });
+    if (loading.state.kind !== "loading") throw new Error("Expected loading");
+
+    const result = runEffectSequence(reduceReviewCellEdit, loading.state, [
+      {
+        type: "loaded",
+        target: loading.state.target,
+        cell: {
+          encoding: "native",
+          value: "42",
+          column_id: "notes",
+          row_index: 0,
+        },
+      },
+      { type: "draft", text: "042" },
+      { type: "commit" },
+    ]);
+
+    expect(result.effects).toEqual([]);
+    expect(result.state.kind).toBe("idle");
+  });
 });
 
 function sourceTarget({

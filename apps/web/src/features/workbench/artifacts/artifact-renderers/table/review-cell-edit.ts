@@ -4,7 +4,10 @@ import {
   isJsonContainer,
   validateCellDraft,
 } from "../../editors/table-cell-draft";
-import type { TableValueType } from "../../editors/table-editor-reducer";
+import {
+  parseCellInput,
+  type TableValueType,
+} from "../../editors/table-editor-reducer";
 
 interface Target {
   artifactId: string;
@@ -100,19 +103,31 @@ function isUnchangedValue(
 function beginEdit(
   { value, ...target }: Source,
   exec: (effect: ReviewCellEffect) => void,
+  fromLoad = false,
 ): ReviewCellEdit {
-  if (value === undefined || hasUnsafeIntegerValue(value)) {
+  if (value === undefined || (!fromLoad && hasUnsafeIntegerValue(value))) {
     exec({ type: "load", target });
     return { kind: "loading", target };
   }
   const asJson = target.valueType === "json" || isJsonContainer(value);
   const original =
     value === null ? "" : asJson ? JSON.stringify(value) : String(value);
+  const originalValue =
+    !asJson &&
+    typeof value === "string" &&
+    (target.valueType === "integer" ||
+      target.valueType === "number" ||
+      target.valueType === "boolean")
+      ? parseCellInput(
+          target.valueType === "boolean" ? value.toLowerCase() : value,
+          target.valueType,
+        )
+      : value;
   return {
     kind: "editing",
     target,
     original,
-    originalValue: value,
+    originalValue,
     hasOriginalValue: true,
     text: original,
     asJson,
@@ -151,7 +166,7 @@ export function reduceReviewCellEdit(
           asJson: true,
           error: null,
         };
-      return beginEdit({ ...target, value: cell.value }, exec);
+      return beginEdit({ ...target, value: cell.value }, exec, true);
     }
     case "failed":
       return state.kind === "loading" && action.target === state.target

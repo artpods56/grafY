@@ -129,6 +129,12 @@ export function TableArtifactEditor({
     return () =>
       el.removeEventListener("grafy:review-save-request", onSaveRequest);
   }, [dispatch]);
+  React.useEffect(() => {
+    if (!draft?.error && !tableError) return;
+    rootRef.current?.dispatchEvent(
+      new CustomEvent("grafy:review-save-rejected", { bubbles: true }),
+    );
+  }, [draft?.error, tableError]);
 
   const reduce = (action: TableEditorAction) =>
     dispatch({ type: "table", action });

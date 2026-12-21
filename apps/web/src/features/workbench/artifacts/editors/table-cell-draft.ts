@@ -133,7 +133,11 @@ export function matchesTableColumnType(
     case "boolean":
       return typeof value === "boolean";
     case "json":
-      return isJsonContainer(value) && isFiniteJson(value);
+      return (
+        isJsonContainer(value) &&
+        isFiniteJson(value) &&
+        !hasUnsafeIntegerValue(value)
+      );
     case "date":
       return typeof value === "string" && isIsoDate(value);
     case "datetime":

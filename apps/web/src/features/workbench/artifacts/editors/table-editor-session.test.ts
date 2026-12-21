@@ -125,4 +125,28 @@ describe("standalone table commits", () => {
     expect(undone.state.table.rows).toEqual([{ count: 2 }]);
     expect(undone.state.table.past).toHaveLength(1);
   });
+
+  it("blocks saving when an untouched JSON cell contains an unsafe rounded integer", () => {
+    const table = createTableEditorState({
+      columns: [
+        { id: "meta", title: "Meta", value_type: "json" },
+        { id: "label", title: "Label", value_type: "text" },
+      ],
+      rows: [{ meta: { id: 9007199254740992 }, label: "a" }],
+    });
+
+    const result = runEffectSequence(
+      reduceTableEditorSession,
+      { table, draft: null },
+      [
+        { type: "draft", row: 0, columnId: "label", text: "b" },
+        { type: "save" },
+      ],
+    );
+
+    expect(result.effects.filter((effect) => effect.type === "save")).toEqual(
+      [],
+    );
+    expect(result.state.tableError).toContain("1 cell does not match");
+  });
 });

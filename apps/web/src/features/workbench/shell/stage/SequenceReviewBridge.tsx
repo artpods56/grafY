@@ -178,27 +178,47 @@ export function SequenceReviewBridge({
   const useMode = useStageMode() === "use";
   // Keep the saved source and output while paging. Sequence corrections
   // create steps, unlike decisions submitted by the table review coordinator.
-  const reviewView: ReviewView = useMode
-    ? {
-        ...view,
-        editing: undefined,
-        corrections: undefined,
-        orphans: null,
-        compare: undefined,
-        banner: null,
-        onShowOnCanvas: undefined,
-        outputs: [],
-        levels: [],
-        entryAt: (index) => {
-          const entry = view.entryAt(index);
-          if (!entry.failure) return entry;
-          return { ...entry, failure: { ...entry.failure, reason: "" } };
-        },
-      }
-    : view;
+  const reviewView = React.useMemo<ReviewView>(
+    () =>
+      useMode
+        ? {
+            ...view,
+            editing: undefined,
+            corrections: undefined,
+            orphans: null,
+            compare: undefined,
+            banner: null,
+            onShowOnCanvas: undefined,
+            outputs: [],
+            levels: [],
+            entryAt: (index) => {
+              const entry = view.entryAt(index);
+              if (!entry.failure) return entry;
+              return { ...entry, failure: { ...entry.failure, reason: "" } };
+            },
+          }
+        : view,
+    [useMode, view],
+  );
   const [left, setLeft] = React.useState<"earlier" | "source">("earlier");
   const comparing = Boolean(reviewView.compare?.on);
-  const { dispatch } = reviewView;
+  const { dispatch: rawDispatch } = reviewView;
+  const pendingSaveNextRef = React.useRef(false);
+  const dispatch = React.useCallback(
+    (action: Parameters<typeof rawDispatch>[0]) => {
+      if (action.type === "save" && action.next === undefined) {
+        const next = pendingSaveNextRef.current;
+        pendingSaveNextRef.current = false;
+        rawDispatch(next ? { ...action, next: true } : action);
+        return;
+      }
+      if (action.type === "discard" || action.type === "close") {
+        pendingSaveNextRef.current = false;
+      }
+      rawDispatch(action);
+    },
+    [rawDispatch],
+  );
   const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
   const phase = reviewView.state.phase.kind;
   const editingNow = !useMode && phase === "editing";
@@ -208,6 +228,40 @@ export function SequenceReviewBridge({
   );
   const canCheck = Boolean(reviewView.canCheck);
   const reading = !reviewView.empty && phase === "reading";
+  const boundView = React.useMemo(
+    () => ({ ...reviewView, dispatch }),
+    [dispatch, reviewView],
+  );
+  const requestTableSave = React.useCallback(
+    (next: boolean) => {
+      const tableEditor = document.querySelector(
+        "[data-review-editor] [data-table-editor]",
+      );
+      if (tableEditor) {
+        pendingSaveNextRef.current = next;
+        const request = new CustomEvent("grafy:review-save-request", {
+          cancelable: true,
+        });
+        if (!tableEditor.dispatchEvent(request)) return;
+        pendingSaveNextRef.current = false;
+      }
+      dispatch({ type: "save", next, hasStep });
+    },
+    [dispatch, hasStep],
+  );
+
+  React.useEffect(() => {
+    if (!editingNow) {
+      pendingSaveNextRef.current = false;
+      return;
+    }
+    const onRejected = () => {
+      pendingSaveNextRef.current = false;
+    };
+    window.addEventListener("grafy:review-save-rejected", onRejected);
+    return () =>
+      window.removeEventListener("grafy:review-save-rejected", onRejected);
+  }, [editingNow]);
 
   React.useEffect(() => {
     if (useMode && !reading) return;
@@ -218,16 +272,7 @@ export function SequenceReviewBridge({
       if (key !== "s" && key !== "enter") return;
       event.preventDefault();
       event.stopPropagation();
-      const tableEditor = document.querySelector(
-        "[data-review-editor] [data-table-editor]",
-      );
-      if (tableEditor) {
-        const request = new CustomEvent("grafy:review-save-request", {
-          cancelable: true,
-        });
-        if (!tableEditor.dispatchEvent(request)) return;
-      }
-      dispatch({ type: "save", next: key === "enter", hasStep });
+      requestTableSave(key === "enter");
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -248,7 +293,16 @@ export function SequenceReviewBridge({
       window.removeEventListener("keydown", onSaveKey, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [canCheck, canEdit, dispatch, editingNow, hasStep, useMode, reading]);
+  }, [
+    canCheck,
+    canEdit,
+    dispatch,
+    editingNow,
+    hasStep,
+    requestTableSave,
+    useMode,
+    reading,
+  ]);
 
   if (reviewView.empty) {
     return (
@@ -284,7 +338,7 @@ export function SequenceReviewBridge({
           {
             label: t("review.save"),
             primary: true,
-            onClick: () => dispatch({ type: "save", hasStep }),
+            onClick: () => requestTableSave(false),
           },
           {
             label: t("review.discard"),
@@ -455,7 +509,7 @@ export function SequenceReviewBridge({
             variant="primary"
             size="md"
             xstyle={phoneTouch.rail}
-            onClick={() => dispatch({ type: "save", hasStep })}
+            onClick={() => requestTableSave(false)}
           >
             {t("review.save")}
           </Button>
@@ -509,7 +563,7 @@ export function SequenceReviewBridge({
     if (pane.source.role === "output") {
       return (
         <OutputPane
-          view={reviewView}
+          view={boundView}
           windowControls={windowControls}
           onHeaderDragStart={meta.onHeaderDragStart}
         />
