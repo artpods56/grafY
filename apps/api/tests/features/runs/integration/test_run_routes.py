@@ -180,9 +180,9 @@ def test_start_run_says_why_it_refused(
         json=payload,
     )
     assert refused.status_code == 422, refused.text
-    detail = error_body(refused).detail
-    assert isinstance(detail, dict)
-    assert detail["code"] == code
+    body = error_body(refused)
+    assert body.model_extra is not None
+    assert body.model_extra["rejection_code"] == code
 
 
 def test_cancel_run_withdraws_its_own_demand_and_leaves_the_shared_computation(
@@ -547,18 +547,18 @@ def test_reads_name_the_reason_they_refused(project_room: RoomHarness) -> None:
         f"?graph_id={FLOW_GRAPH_ID}&node_id=ghost"
     )
     assert refused.status_code == 422, refused.text
-    detail = error_body(refused).detail
-    assert isinstance(detail, dict)
-    assert detail["code"] == "unknown_target"
+    body = error_body(refused)
+    assert body.model_extra is not None
+    assert body.model_extra["rejection_code"] == "unknown_target"
 
     refused_call_path = api.raw.get(
         f"/v1/workspaces/{project_room.workspace_id}/projects/{project_id}/instance-result"
         f"?graph_id={FLOW_GRAPH_ID}&node_id={FIRST}&call_path=caller"
     )
     assert refused_call_path.status_code == 422, refused_call_path.text
-    detail = error_body(refused_call_path).detail
-    assert isinstance(detail, dict)
-    assert detail["code"] == "unknown_target"
+    body = error_body(refused_call_path)
+    assert body.model_extra is not None
+    assert body.model_extra["rejection_code"] == "unknown_target"
 
     # A Graph this Project does not hold has no instances, which is the same answer
     # an empty Graph gives: state is derived from instances that exist.

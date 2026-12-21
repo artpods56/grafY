@@ -1717,6 +1717,16 @@ class PortResponse(BaseModel):
 type PortShape = Literal["one", "many"]
 
 
+class ProblemDetails(BaseModel):
+    code: str
+    detail: str
+    error_id: UUID
+    instance: str
+    status: int
+    title: str
+    type: str
+
+
 class ProjectBrowserCreatorResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: str | None

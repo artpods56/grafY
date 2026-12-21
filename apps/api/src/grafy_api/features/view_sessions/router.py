@@ -4,14 +4,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from grafy_core.domain.errors import MissingProjectHeadError, NotFoundError
 from grafy_core.domain.graph_documents import GraphPresentationView
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.features.view_sessions.contracts import (
-    InvalidInspection,
-    SessionConflict,
-    SessionMissing,
     ViewInspection,
     ViewSessionCreateRequest,
     ViewSessionPatchRequest,
@@ -66,12 +62,9 @@ async def _view(
     graph_id: str,
     view_id: str,
 ) -> GraphPresentationView | None:
-    try:
-        head = await collaboration.get_head(
-            actor=access.actor, workspace_id=access.workspace_id, project_id=project_id
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(404, "Project not found") from exc
+    head = await collaboration.get_head(
+        actor=access.actor, workspace_id=access.workspace_id, project_id=project_id
+    )
     for graph in head.document.graphs:
         if graph.id == graph_id:
             for view in graph.document.presentation.views:
@@ -90,12 +83,9 @@ async def _current(
     reference = (
         _owner(access) if access.actor.personal_access_token_id is not None else None
     )
-    try:
-        inspection = await hub.view_inspection(
-            access.workspace_id, project_id, session_id, credential_reference=reference
-        )
-    except SessionMissing as exc:
-        raise HTTPException(404, "View session not found") from exc
+    inspection = await hub.view_inspection(
+        access.workspace_id, project_id, session_id, credential_reference=reference
+    )
     state = inspection.state
     view = await _view(collaboration, access, project_id, state.graph_id, state.view_id)
     if view != inspection.view:
@@ -111,20 +101,15 @@ async def _publish(
     uow_factory: IdentityUnitOfWorkFactoryDependency,
 ) -> ViewSessionResponse:
     presentation = await actor_presentation_for(uow_factory, access.actor)
-    try:
-        _ = await hub.apply_agent_activity(
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            actor=presentation,
-            user_id=access.actor.user_id,
-            credential_reference=_owner(access),
-            activity=AgentActivity(graph_id=inspection.state.graph_id),
-            inspection=inspection,
-        )
-    except SessionConflict as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except SessionMissing as exc:
-        raise HTTPException(404, "View session not found") from exc
+    _ = await hub.apply_agent_activity(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        actor=presentation,
+        user_id=access.actor.user_id,
+        credential_reference=_owner(access),
+        activity=AgentActivity(graph_id=inspection.state.graph_id),
+        inspection=inspection,
+    )
     return inspection.state
 
 
@@ -143,10 +128,7 @@ async def open_view_session(
     )
     if view is None:
         raise HTTPException(404, "View not found")
-    try:
-        inspection = open_inspection(view, request)
-    except InvalidInspection as exc:
-        raise HTTPException(422, str(exc)) from exc
+    inspection = open_inspection(view, request)
     return await _publish(hub, access, project_id, inspection, uow_factory)
 
 
@@ -176,12 +158,7 @@ async def update_view_session(
 ) -> ViewSessionResponse:
     _ = _owner(access)
     current = await _current(hub, access, project_id, session_id, collaboration)
-    try:
-        inspection = update_inspection(current, request)
-    except InvalidInspection as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except SessionConflict as exc:
-        raise HTTPException(409, str(exc)) from exc
+    inspection = update_inspection(current, request)
     for artifact_id in request.artifact_ids():
         if await artifacts.get(access.workspace_id, artifact_id) is None:
             raise HTTPException(404, "Artifact not found")
@@ -196,13 +173,10 @@ async def close_view_session(
     hub: Hub,
 ) -> Response:
     """Closing is still possible after someone edits or removes the saved View."""
-    try:
-        await hub.close_view_inspection(
-            access.workspace_id,
-            project_id,
-            session_id,
-            credential_reference=_owner(access),
-        )
-    except SessionMissing as exc:
-        raise HTTPException(404, "View session not found") from exc
+    await hub.close_view_inspection(
+        access.workspace_id,
+        project_id,
+        session_id,
+        credential_reference=_owner(access),
+    )
     return Response(status_code=204)

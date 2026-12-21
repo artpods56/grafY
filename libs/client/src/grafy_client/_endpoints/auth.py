@@ -50,9 +50,6 @@ class AuthEndpoints(BaseEndpoints):
     async def oidc_callback(
         self,
         *,
-        state: str | None = None,
-        code: str | None = None,
-        error: str | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ApiResponse[None]:
         return await self._request(
@@ -60,14 +57,12 @@ class AuthEndpoints(BaseEndpoints):
             "GET",
             "/v1/auth/oidc/callback",
             type(None),
-            params={"state": state, "code": code, "error": error},
             headers=headers,
         )
 
     async def oidc_login(
         self,
         *,
-        return_path: str | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> ApiResponse[None]:
         return await self._request(
@@ -75,7 +70,6 @@ class AuthEndpoints(BaseEndpoints):
             "GET",
             "/v1/auth/oidc/login",
             type(None),
-            params={"return_path": return_path},
             headers=headers,
         )
 

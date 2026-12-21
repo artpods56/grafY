@@ -5,17 +5,16 @@ from types import TracebackType
 from typing import cast
 from uuid import UUID
 
+import pytest
 import structlog
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, Field
-import pytest
-
-from grafy_api.shared.logging_setup import configure_logging
 from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.shared.failures import PROBLEM_JSON_MEDIA_TYPE
+from grafy_api.shared.logging_setup import configure_logging
 from grafy_core.domain.errors import NotFoundError
-
+from pydantic import BaseModel, Field
 
 _PRIVATE_IDENTIFIER = "private-resource-4cc5ae31"
 _UNEXPECTED_SENTINEL = "unexpected-secret-98d58c37"
@@ -86,31 +85,74 @@ def _event_records(
     return records
 
 
-def test_typed_failure_exposes_only_the_declared_contract(
+def test_typed_failure_exposes_rfc9457_contract(
     error_client: TestClient,
 ) -> None:
-    response = error_client.get("/typed")
+    response = error_client.get("/typed?secret=query-value")
 
     assert response.status_code == 404
-    assert response.json() == {
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    body = response.json()
+    assert body == {
+        "type": "urn:grafy:error:resource.not_found",
+        "title": "Not found",
+        "status": 404,
         "detail": "Not found",
+        "instance": "/typed",
         "code": "resource.not_found",
-        "error_id": response.json()["error_id"],
+        "error_id": body["error_id"],
     }
-    UUID(response.json()["error_id"])
+    UUID(body["error_id"])
     UUID(response.headers["X-Request-ID"])
     assert _PRIVATE_IDENTIFIER not in response.text
+    assert "query-value" not in response.text
 
 
-def test_unexpected_failure_propagates(error_client: TestClient) -> None:
-    with pytest.raises(RuntimeError, match=_UNEXPECTED_SENTINEL):
-        error_client.get("/unexpected")
+def test_unexpected_failure_returns_500_problem_with_cors_and_request_id(
+    error_client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    response = error_client.get(
+        "/unexpected",
+        headers={"Origin": "https://app.example"},
+    )
 
-
-def test_internal_http_error_keeps_its_message(error_client: TestClient) -> None:
-    response = error_client.get("/legacy-500")
     assert response.status_code == 500
-    assert response.json() == {"detail": _UNEXPECTED_SENTINEL}
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    assert response.headers["access-control-allow-origin"] == "https://app.example"
+    UUID(response.headers["X-Request-ID"])
+    body = response.json()
+    assert body["code"] == "http.internal_error"
+    assert body["detail"] == "Internal server error"
+    assert body["instance"] == "/unexpected"
+    UUID(body["error_id"])
+    assert _UNEXPECTED_SENTINEL not in response.text
+    event = _event_records(caplog, "http_request_failed")[-1]
+    assert event["error_id"] == body["error_id"]
+
+
+def test_framework_404_and_405_use_problem_details(error_client: TestClient) -> None:
+    missing = error_client.get("/does-not-exist")
+    wrong_method = error_client.delete("/validated")
+
+    assert missing.status_code == 404
+    assert missing.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    assert missing.json()["code"] == "http.not_found"
+    assert missing.json()["instance"] == "/does-not-exist"
+    assert wrong_method.status_code == 405
+    assert wrong_method.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    assert wrong_method.json()["code"] == "http.method_not_allowed"
+
+
+def test_internal_http_error_keeps_its_message_as_problem_details(
+    error_client: TestClient,
+) -> None:
+    response = error_client.get("/legacy-500")
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    assert response.json()["detail"] == _UNEXPECTED_SENTINEL
+    UUID(response.json()["error_id"])
 
 
 def test_unavailable_failure_logs_original_cause(
@@ -118,8 +160,10 @@ def test_unavailable_failure_logs_original_cause(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     response = error_client.get("/unavailable")
+
     assert response.status_code == 503
-    assert response.json() == {"detail": "legacy detail"}
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    assert response.json()["detail"] == "legacy detail"
     event = _event_records(caplog, "http_request_failed")[-1]
     exc_info = cast(
         tuple[type[BaseException], BaseException, TracebackType | None],
@@ -130,7 +174,7 @@ def test_unavailable_failure_logs_original_cause(
     assert "The above exception was the direct cause" in output
 
 
-def test_legacy_client_error_keeps_its_contract_without_phantom_error_id(
+def test_http_client_error_returns_problem_details(
     error_client: TestClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -139,21 +183,28 @@ def test_legacy_client_error_keeps_its_contract_without_phantom_error_id(
     response = error_client.get("/legacy-404")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "Explicit public detail"}
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    body = response.json()
+    assert body["detail"] == "Explicit public detail"
+    assert body["code"] == "http.not_found"
+    UUID(body["error_id"])
     assert not _event_records(caplog, "operation_rejected")
 
 
-def test_validation_redacts_input_and_context(
+def test_validation_redacts_input_and_context_with_string_summary(
     error_client: TestClient,
 ) -> None:
     response = error_client.post("/validated", json={"count": 0})
 
     assert response.status_code == 422
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
     body = response.json()
     assert body["code"] == "request.validation_failed"
     UUID(body["error_id"])
-    assert body["detail"]
-    assert all("input" not in error and "ctx" not in error for error in body["detail"])
+    assert isinstance(body["detail"], str)
+    assert "body.count" in body["detail"]
+    assert body["errors"]
+    assert all("input" not in error and "ctx" not in error for error in body["errors"])
 
 
 def test_request_context_is_distinct_for_each_request(

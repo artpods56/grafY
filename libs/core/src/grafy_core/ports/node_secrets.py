@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import SecretStr
 
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.ports.credentials import (
     CredentialRepositoryPort,
@@ -17,8 +18,16 @@ if TYPE_CHECKING:
     from grafy_core.ports.collaboration import CollaborationRepositoryPort
 
 
-class NodeSecretUnavailableError(RuntimeError):
-    pass
+class NodeSecretUnavailableError(GrafyCoreError):
+    failure_spec = FailureSpec(
+        code="node_secret.unavailable",
+        kind=FailureKind.VALIDATION,
+        public_message="Node secrets are unavailable",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,11 +23,13 @@ absent. ``list_running`` is the one unscoped read, and it is scoped by role inst
 what the API owner runs at startup, before any request has a Workspace to narrow by.
 """
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from grafy_core.domain.agent_turns import AgentTurn, AgentTurnStatus
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.ports.transactions import TransactionPort
 
 if TYPE_CHECKING:
@@ -41,8 +43,14 @@ class AgentTurnAlreadyAdmittedError(RuntimeError):
     """This client turn id has already been admitted for this conversation."""
 
 
-class AgentTurnBusyError(RuntimeError):
+class AgentTurnBusyError(GrafyCoreError):
     """Another turn of this conversation is still running."""
+
+    failure_spec = FailureSpec(
+        code="agent.conversation_busy",
+        kind=FailureKind.CONFLICT,
+        public_message="Agent conversation is busy",
+    )
 
     def __init__(
         self, conversation_id: UUID, running_turn_id: UUID | None = None
@@ -54,6 +62,18 @@ class AgentTurnBusyError(RuntimeError):
         )
         self.conversation_id = conversation_id
         self.running_turn_id = running_turn_id
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+    @property
+    def extensions(self) -> Mapping[str, object]:
+        return {
+            "turn_id": (
+                None if self.running_turn_id is None else str(self.running_turn_id)
+            )
+        }
 
 
 class AgentTurnRepositoryPort(Protocol):

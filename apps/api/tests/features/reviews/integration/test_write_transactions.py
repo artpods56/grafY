@@ -144,6 +144,7 @@ def test_receipt_failure_rolls_back_table_and_head_before_publication(
     builtin_sdk: TestSDK, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from grafy_api.features.reviews import router
+    from grafy_client.errors import ServerError
     from grafy_persistence.adapters.repositories.collaboration import (
         SqlCollaborationRepository,
     )
@@ -166,7 +167,7 @@ def test_receipt_failure_rolls_back_table_and_head_before_publication(
 
     monkeypatch.setattr(SqlCollaborationRepository, "add_receipt", fail_receipt)
     monkeypatch.setattr(router, "_publish_write", record_publication)
-    with pytest.raises(RuntimeError, match="receipt failure"):
+    with pytest.raises(ServerError, match="Internal server error"):
         _ = builtin_sdk.reviews.propose_review_decisions(
             workspace_id=WORKSPACE_ID,
             project_id=project_id,

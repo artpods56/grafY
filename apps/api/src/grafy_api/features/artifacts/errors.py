@@ -1,21 +1,51 @@
 from uuid import UUID
 
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
+
 from grafy_api.shared.failures import WorkbenchOperationError
 
 
 class GeoRasterUnavailableError(WorkbenchOperationError):
     """The artifact cannot be rendered as a georeferenced raster."""
 
+    failure_spec = FailureSpec(
+        code="artifact.geo_raster_unavailable",
+        kind=FailureKind.VALIDATION,
+        public_message="Raster is unavailable",
+        title="Geo raster unavailable",
+    )
+
 
 class GeoRasterTileNotFoundError(WorkbenchOperationError):
     """A tile outside the rendered range of a raster source was requested."""
+
+    failure_spec = FailureSpec(
+        code="artifact.geo_tile_not_found",
+        kind=FailureKind.NOT_FOUND,
+        public_message="Raster tile not found",
+        title="Raster tile not found",
+    )
 
 
 class GeoRenderArtifactNotFoundError(WorkbenchOperationError):
     """A requested render artifact is unavailable in the workspace."""
 
+    failure_spec = FailureSpec(
+        code="artifact.geo_render_not_found",
+        kind=FailureKind.NOT_FOUND,
+        public_message="Artifact not found",
+        title="Artifact not found",
+    )
+
 
 class ArtifactResponseTooLargeError(WorkbenchOperationError):
+    failure_spec = FailureSpec(
+        code="artifact.response_too_large",
+        kind=FailureKind.PAYLOAD_TOO_LARGE,
+        public_message="Artifact response exceeds the size limit",
+        title="Artifact response too large",
+    )
+
     def __init__(
         self,
         *,
@@ -31,14 +61,41 @@ class ArtifactResponseTooLargeError(WorkbenchOperationError):
         self.max_byte_size = max_byte_size
 
 
-class InvalidArtifactPayloadError(ValueError):
+class InvalidArtifactPayloadError(GrafyCoreError):
     """The requested artifact does not satisfy an authorable contract."""
+
+    failure_spec = FailureSpec(
+        code="artifact.invalid_payload",
+        kind=FailureKind.VALIDATION,
+        public_message="Artifact payload is invalid",
+        title="Invalid artifact payload",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
+class ArtifactBudgetExceededError(GrafyCoreError):
+    """A table preview request exceeds the character response budget."""
+
+    failure_spec = FailureSpec(
+        code="artifact.preview_budget_exceeded",
+        kind=FailureKind.BAD_REQUEST,
+        public_message="Requested table preview exceeds the response budget",
+        title="Table preview budget exceeded",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 __all__ = [
-    "InvalidArtifactPayloadError",
+    "ArtifactBudgetExceededError",
     "ArtifactResponseTooLargeError",
     "GeoRasterTileNotFoundError",
     "GeoRasterUnavailableError",
     "GeoRenderArtifactNotFoundError",
+    "InvalidArtifactPayloadError",
 ]

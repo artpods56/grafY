@@ -10,6 +10,7 @@ from typing import Protocol
 from uuid import UUID
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run
@@ -21,7 +22,7 @@ from grafy_core.kernel.scheduler import ComputationRunner
 from grafy_core.kernel.state import InstanceState
 
 
-class RunRejectedError(ValueError):
+class RunRejectedError(GrafyCoreError):
     """A Run cannot be started or a request names something that does not exist.
 
     ``code`` is a stable machine-readable slug: ``unknown_graph``,
@@ -30,6 +31,12 @@ class RunRejectedError(ValueError):
     ``node_id`` and ``field`` identify the offending node and config field
     when a rejection is tied to a specific node in the document.
     """
+
+    failure_spec = FailureSpec(
+        code="run.rejected",
+        kind=FailureKind.VALIDATION,
+        public_message="Run rejected",
+    )
 
     def __init__(
         self,
@@ -43,6 +50,19 @@ class RunRejectedError(ValueError):
         self.code = code
         self.node_id = node_id
         self.field = field
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+    @property
+    def extensions(self) -> Mapping[str, object]:
+        extra: dict[str, object] = {"rejection_code": self.code}
+        if self.node_id is not None:
+            extra["node_id"] = self.node_id
+        if self.field is not None:
+            extra["field"] = self.field
+        return extra
 
 
 class ToolCallFailedError(RuntimeError):
@@ -66,8 +86,18 @@ class ToolCallResult:
     output_fingerprints: dict[str, str] | None = None
 
 
-class RunNotFoundError(LookupError):
+class RunNotFoundError(GrafyCoreError):
     """No Run with that id in that Project."""
+
+    failure_spec = FailureSpec(
+        code="run.not_found",
+        kind=FailureKind.NOT_FOUND,
+        public_message="Run not found",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 class ProjectDocumentSource(Protocol):

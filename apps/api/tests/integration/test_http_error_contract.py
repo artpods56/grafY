@@ -1,8 +1,8 @@
-"""The public HTTP contract of the error handlers: status, payload and headers.
+"""The public RFC 9457 HTTP contract of the error handlers and OIDC validation.
 
 Each test mounts the real handlers from ``register_http_error_handlers`` on a bare app and
-raises the exception a service would raise, so the assertions are about what a client sees
-and not about how the handler is written.
+raises the exception a service would raise, so assertions reflect what clients actually
+receive.
 """
 
 from collections.abc import Iterator
@@ -10,7 +10,7 @@ from typing import Any, cast
 from uuid import UUID
 
 import pytest
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.features.agents.errors import AgentTurnConflictError
@@ -18,11 +18,14 @@ from grafy_api.features.artifacts.http import image_response
 from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, BrowserAbuseKeys
 from grafy_api.features.auth.http import clear_transaction_cookie
+from grafy_api.features.auth.router import router as auth_router
 from grafy_api.features.credentials.errors import CredentialVerificationFailedError
 from grafy_api.features.runs.contracts import RunRejectedError
 from grafy_api.features.uploads.errors import UploadTooLargeError
 from grafy_api.ports.tiler import ImageProxyError
 from grafy_api.shared.app_state import AppIdentity
+from grafy_api.shared.auth_dependencies import auth_service
+from grafy_api.shared.failures import PROBLEM_JSON_MEDIA_TYPE
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,
@@ -53,17 +56,21 @@ class _FakeAbuse:
 
 
 class _FakeAuthService:
-    """The part of ``AuthService`` the validation handler reaches for on OIDC routes."""
+    """The slice of ``AuthService`` exercised by OIDC manual validation."""
+
+    dev_login_enabled = False
 
     def __init__(self, *, allow: bool) -> None:
         self.abuse = _FakeAbuse(allow)
         self.allow_callback = allow
         self.audited: list[tuple[str, str]] = []
+        self.cleaned_up = 0
 
     def browser_abuse_keys(self, request: Request) -> BrowserAbuseKeys:
         return BrowserAbuseKeys(browser_key="browser", network_key="network")
 
     async def cleanup_malformed_callback(self, request: Request) -> bool:
+        self.cleaned_up += 1
         return self.allow_callback
 
     async def audit_request_failure(
@@ -75,26 +82,26 @@ class _FakeAuthService:
         clear_transaction_cookie(response)
 
 
-def _app_with_identity(auth_service: _FakeAuthService) -> FastAPI:
+def _oidc_client(auth: _FakeAuthService) -> TestClient:
     app = FastAPI()
     app.state.identity = AppIdentity(
         identity_uow_factory=cast(Any, None),
         identity_service=cast(Any, None),
-        auth_service=cast(Any, auth_service),
+        auth_service=cast(Any, auth),
     )
-    return app
-
-
-def _oidc_client(auth: _FakeAuthService, path: str, parameter: str) -> TestClient:
-    """An app whose only route at ``path`` rejects ``?{parameter}=0`` as invalid."""
-    app = _app_with_identity(auth)
-
-    async def route(value: int = Query(alias=parameter, ge=1)) -> None:
-        return None
-
-    app.add_api_route(path, route, methods=["GET"])
+    app.dependency_overrides[auth_service] = lambda: auth
+    app.include_router(auth_router, prefix="/api/v1")
     register_http_error_handlers(app)
     return TestClient(app)
+
+
+def _assert_problem_headers(response: ClientResponse) -> None:
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    body = response.json()
+    UUID(body["error_id"])
+    assert isinstance(body["detail"], str)
+    assert body["status"] == response.status_code
+    assert body["type"] == f"urn:grafy:error:{body['code']}"
 
 
 def _assert_transaction_cookie_cleared(response: ClientResponse) -> None:
@@ -140,14 +147,19 @@ def test_upload_over_the_limit_is_413_with_the_service_message(
     )
 
     assert response.status_code == 413
-    assert response.json() == {"detail": "File exceeds the 10 MB limit"}
+    _assert_problem_headers(response)
+    body = response.json()
+    assert body["code"] == "upload.too_large"
+    assert body["detail"] == "File exceeds the 10 MB limit"
+    assert body["instance"] == "/raise/too-large"
 
 
 def test_upstream_busy_answer_carries_retry_after(client: ErrorClient) -> None:
     response = client.get("/image/503", params={"retry_after": "2"})
 
     assert response.status_code == 503
-    assert response.json() == {"detail": "Tiler is busy"}
+    _assert_problem_headers(response)
+    assert response.json()["detail"] == "Tiler is busy"
     assert response.headers["Retry-After"] == "2"
 
 
@@ -157,7 +169,8 @@ def test_upstream_failure_without_a_hint_sends_no_retry_after(
     response = client.get("/image/502")
 
     assert response.status_code == 502
-    assert response.json() == {"detail": "Tiler is busy"}
+    _assert_problem_headers(response)
+    assert response.json()["detail"] == "Tiler is busy"
     assert "Retry-After" not in response.headers
 
 
@@ -177,16 +190,16 @@ def test_credential_verification_failure_offers_unverified_save_when_unreachable
     )
 
     assert response.status_code == 422
-    assert response.json() == {
-        "detail": {
-            "verification": {
-                "status": "unreachable",
-                "message": "The provider could not be reached",
-                "account_hint": "acct-1234",
-            },
-            "can_save_unverified": True,
-        }
+    _assert_problem_headers(response)
+    body = response.json()
+    assert body["code"] == "credential.verification_failed"
+    assert body["detail"] == "The provider could not be reached"
+    assert body["verification"] == {
+        "status": "unreachable",
+        "message": "The provider could not be reached",
+        "account_hint": "acct-1234",
     }
+    assert body["can_save_unverified"] is True
 
 
 def test_credential_verification_failure_refuses_unverified_save_when_invalid(
@@ -205,7 +218,8 @@ def test_credential_verification_failure_refuses_unverified_save_when_invalid(
     )
 
     assert response.status_code == 422
-    body = response.json()["detail"]
+    _assert_problem_headers(response)
+    body = response.json()
     assert body["verification"]["status"] == "invalid"
     assert body["can_save_unverified"] is False
 
@@ -218,16 +232,13 @@ def test_busy_agent_conversation_names_the_running_turn(client: ErrorClient) -> 
     )
 
     assert response.status_code == 409
-    assert response.json() == {
-        "detail": {
-            "code": "agent_conversation_busy",
-            "message": (
-                f"Agent conversation {_CONVERSATION_ID} is running turn "
-                f"{_RUNNING_TURN_ID}"
-            ),
-            "turn_id": str(_RUNNING_TURN_ID),
-        }
-    }
+    _assert_problem_headers(response)
+    body = response.json()
+    assert body["code"] == "agent.conversation_busy"
+    assert body["detail"] == (
+        f"Agent conversation {_CONVERSATION_ID} is running turn {_RUNNING_TURN_ID}"
+    )
+    assert body["turn_id"] == str(_RUNNING_TURN_ID)
 
 
 def test_busy_agent_conversation_without_a_known_turn_has_a_null_turn_id(
@@ -236,9 +247,10 @@ def test_busy_agent_conversation_without_a_known_turn_has_a_null_turn_id(
     response = _raising(client, "busy-unknown", AgentTurnBusyError(_CONVERSATION_ID))
 
     assert response.status_code == 409
-    detail = response.json()["detail"]
-    assert detail["code"] == "agent_conversation_busy"
-    assert detail["turn_id"] is None
+    _assert_problem_headers(response)
+    body = response.json()
+    assert body["code"] == "agent.conversation_busy"
+    assert body["turn_id"] is None
 
 
 def test_busy_and_reused_turn_conflicts_are_distinguished_by_code(
@@ -252,9 +264,9 @@ def test_busy_and_reused_turn_conflicts_are_distinguished_by_code(
     )
 
     assert busy.status_code == reused.status_code == 409
-    assert busy.json()["detail"]["code"] != reused.json()["detail"]["code"]
-    assert reused.json()["detail"]["code"] == "agent_turn_id_reused"
-    assert reused.json()["detail"]["turn_id"] == str(_RUNNING_TURN_ID)
+    assert busy.json()["code"] != reused.json()["code"]
+    assert reused.json()["code"] == "agent.turn_id_reused"
+    assert reused.json()["turn_id"] == str(_RUNNING_TURN_ID)
 
 
 def test_rejected_run_is_422_with_the_message_as_detail(client: ErrorClient) -> None:
@@ -267,55 +279,80 @@ def test_rejected_run_is_422_with_the_message_as_detail(client: ErrorClient) -> 
     )
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "Graph does not exist"}
+    _assert_problem_headers(response)
+    body = response.json()
+    assert body["detail"] == "Graph does not exist"
+    assert body["rejection_code"] == "unknown_graph"
+    assert body["node_id"] == "n1"
+    assert body["field"] == "graph"
 
 
 def test_oidc_login_validation_failure_is_422_with_redacted_detail() -> None:
     auth = _FakeAuthService(allow=True)
-    with _oidc_client(auth, "/api/v1/auth/oidc/login", "count") as test_client:
-        response = test_client.get("/api/v1/auth/oidc/login", params={"count": "0"})
+    with _oidc_client(auth) as test_client:
+        response = test_client.get(
+            "/api/v1/auth/oidc/login", params={"return_path": "/" * 2049}
+        )
 
     assert response.status_code == 422
+    _assert_problem_headers(response)
     body = response.json()
     assert body["code"] == "request.validation_failed"
-    UUID(body["error_id"])
-    assert body["detail"]
-    assert all("input" not in error and "ctx" not in error for error in body["detail"])
+    assert body["instance"] == "/api/v1/auth/oidc/login"
+    assert body["errors"]
+    assert all("input" not in error and "ctx" not in error for error in body["errors"])
     assert auth.audited == [("oidc.login.start", "validation_failed")]
 
 
 def test_oidc_login_validation_failure_over_the_limit_is_429() -> None:
     auth = _FakeAuthService(allow=False)
-    with _oidc_client(auth, "/api/v1/auth/oidc/login", "count") as test_client:
-        response = test_client.get("/api/v1/auth/oidc/login", params={"count": "0"})
+    with _oidc_client(auth) as test_client:
+        response = test_client.get(
+            "/api/v1/auth/oidc/login", params={"return_path": "/" * 2049}
+        )
 
     assert response.status_code == 429
+    _assert_problem_headers(response)
     body = response.json()
     assert body["detail"] == "Too many login attempts"
     assert body["code"] == "http.capacity_exceeded"
-    UUID(body["error_id"])
+    assert body["instance"] == "/api/v1/auth/oidc/login"
     assert auth.audited == [("oidc.login.start", "rate_limited")]
 
 
 def test_oidc_callback_validation_failure_clears_the_transaction_cookie() -> None:
     auth = _FakeAuthService(allow=True)
-    with _oidc_client(auth, "/api/v1/auth/oidc/callback", "code") as test_client:
-        response = test_client.get("/api/v1/auth/oidc/callback", params={"code": "0"})
+    with _oidc_client(auth) as test_client:
+        response = test_client.get(
+            "/api/v1/auth/oidc/callback",
+            params={"code": "x" * 4097, "state": "secret-state"},
+        )
 
     assert response.status_code == 422
-    assert response.json()["code"] == "request.validation_failed"
+    _assert_problem_headers(response)
+    body = response.json()
+    assert body["code"] == "request.validation_failed"
+    assert body["instance"] == "/api/v1/auth/oidc/callback"
+    assert "secret-state" not in response.text
+    assert all("input" not in error and "ctx" not in error for error in body["errors"])
     _assert_transaction_cookie_cleared(response)
+    assert auth.cleaned_up == 1
     assert auth.audited == [("oidc.login.callback", "validation_failed")]
 
 
 def test_oidc_callback_over_the_limit_is_429_and_still_clears_the_cookie() -> None:
     auth = _FakeAuthService(allow=False)
-    with _oidc_client(auth, "/api/v1/auth/oidc/callback", "code") as test_client:
-        response = test_client.get("/api/v1/auth/oidc/callback", params={"code": "0"})
+    with _oidc_client(auth) as test_client:
+        response = test_client.get(
+            "/api/v1/auth/oidc/callback", params={"code": "x" * 4097}
+        )
 
     assert response.status_code == 429
+    _assert_problem_headers(response)
     body = response.json()
     assert body["detail"] == "Too many callback attempts"
     assert body["code"] == "http.capacity_exceeded"
+    assert body["instance"] == "/api/v1/auth/oidc/callback"
     _assert_transaction_cookie_cleared(response)
+    assert auth.cleaned_up == 1
     assert auth.audited == [("oidc.login.callback", "rate_limited")]

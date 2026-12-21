@@ -147,6 +147,21 @@ export function credentialVerificationFailure(error: unknown): {
     };
   }
   if (error.status === 422) {
+    const ext = error.extensions;
+    if (ext && typeof ext === "object") {
+      const verification = ext["verification"];
+      if (
+        verification &&
+        typeof verification === "object" &&
+        "message" in verification &&
+        typeof verification.message === "string"
+      ) {
+        return {
+          message: verification.message,
+          canSave: ext["can_save_unverified"] === true,
+        };
+      }
+    }
     try {
       const payload: unknown = JSON.parse(error.detail);
       if (payload && typeof payload === "object" && "detail" in payload) {

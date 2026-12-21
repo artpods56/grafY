@@ -13,9 +13,6 @@ from grafy_api.features.artifacts.lineage.contracts import (
     ResolveLineageResponse,
 )
 from grafy_api.features.artifacts.schemas import WorkbenchErrorResponse
-from grafy_api.shared.failures import (
-    ArtifactContentUnavailableError,
-)
 
 router = APIRouter()
 
@@ -40,17 +37,14 @@ async def resolve_artifact_lineage(
     access: ViewArtifacts,
 ) -> ResolveLineageResponse:
     """Propagate selected items onto target artifacts across the graph (ADR 0031)."""
-    try:
-        resolved = await service.resolve(
-            access.workspace_id,
-            source_artifact_id=body.source_artifact_id,
-            items=[locator.as_item_locator() for locator in body.items],
-            target_artifact_ids=body.target_artifact_ids,
-            graph_artifact_ids=body.graph_artifact_ids,
-            max_hops=body.max_hops,
-        )
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    resolved = await service.resolve(
+        access.workspace_id,
+        source_artifact_id=body.source_artifact_id,
+        items=[locator.as_item_locator() for locator in body.items],
+        target_artifact_ids=body.target_artifact_ids,
+        graph_artifact_ids=body.graph_artifact_ids,
+        max_hops=body.max_hops,
+    )
     if resolved is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     return ResolveLineageResponse(
@@ -82,15 +76,12 @@ async def get_related_artifact_lineage(
     access: ViewArtifacts,
 ) -> RelatedLineageResponse:
     """Rank candidate artifacts by how they relate to the active artifact."""
-    try:
-        related = await service.related(
-            access.workspace_id,
-            artifact_id=body.artifact_id,
-            candidate_artifact_ids=body.candidate_artifact_ids,
-            max_hops=body.max_hops,
-        )
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    related = await service.related(
+        access.workspace_id,
+        artifact_id=body.artifact_id,
+        candidate_artifact_ids=body.candidate_artifact_ids,
+        max_hops=body.max_hops,
+    )
     if related is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     return RelatedLineageResponse(

@@ -850,9 +850,10 @@ def test_project_routes_answer_404_for_a_project_that_is_not_there(
             response.status_code,
             response.text,
         )
-    detail = error_body(responses["get"]).detail
-    assert isinstance(detail, str)
-    assert str(missing) in detail
+    body = error_body(responses["get"])
+    assert body.code == "resource.not_found"
+    assert isinstance(body.detail, str)
+    assert str(missing) not in body.detail
 
 
 def test_project_document_round_trips_through_the_head(

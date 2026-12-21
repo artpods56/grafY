@@ -12,6 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.domain.graph_documents import GraphPresentationView
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
@@ -144,16 +145,42 @@ class ViewSessionResponse(SessionModel):
     panes: tuple[ViewSessionPane, ...]
 
 
-class SessionConflict(Exception):
+class SessionConflict(GrafyCoreError):
     """An update was based on a previous selection or layout."""
 
+    failure_spec = FailureSpec(
+        code="view_session.conflict",
+        kind=FailureKind.CONFLICT,
+        public_message="View session conflict",
+    )
 
-class SessionMissing(Exception):
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+
+class SessionMissing(GrafyCoreError):
     """The session expired, was revoked, or belongs to a different PAT."""
 
+    failure_spec = FailureSpec(
+        code="view_session.not_found",
+        kind=FailureKind.NOT_FOUND,
+        public_message="View session not found",
+    )
 
-class InvalidInspection(Exception):
+
+class InvalidInspection(GrafyCoreError):
     """A pane or operation is not part of this View."""
+
+    failure_spec = FailureSpec(
+        code="view_session.invalid_inspection",
+        kind=FailureKind.VALIDATION,
+        public_message="Invalid view inspection",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 @dataclass(frozen=True, slots=True)

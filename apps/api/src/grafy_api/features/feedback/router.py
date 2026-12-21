@@ -20,11 +20,14 @@ from fastapi import (
 )
 from pydantic import AwareDatetime, ValidationError
 
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.domain.feedback import FeedbackStatus
 from grafy_core.domain.identity import ActorContext
 
 from grafy_api.features.feedback.submission import MAX_SCREENSHOT_BYTES
 from grafy_api.shared.auth_dependencies import browser_actor, operator_actor
+from grafy_api.shared.failures import summarize_validation_errors
+from grafy_api.shared.http_errors import redact_validation_errors
 
 from grafy_api.features.feedback.dependencies import FeedbackDependency
 from grafy_api.features.feedback.schemas import (
@@ -44,6 +47,35 @@ admin_router = APIRouter(
 )
 
 
+class _InvalidFeedbackSubmissionError(GrafyCoreError):
+    failure_spec = FailureSpec(
+        code="feedback.invalid_submission",
+        kind=FailureKind.VALIDATION,
+        public_message="Invalid feedback submission",
+        title="Request validation failed",
+    )
+
+    def __init__(self, errors: list[dict[str, object]]) -> None:
+        self._errors = errors
+        super().__init__(summarize_validation_errors(errors))
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+    @property
+    def extensions(self) -> dict[str, object]:
+        return {"errors": self._errors}
+
+
+def _parse_submission(report: str) -> FeedbackReportSubmission:
+    try:
+        return FeedbackReportSubmission.model_validate_json(report)
+    except ValidationError as exc:
+        redacted = redact_validation_errors(exc.errors(include_url=False))
+        raise _InvalidFeedbackSubmissionError(redacted) from exc
+
+
 @router.post(
     "",
     response_model=FeedbackReceiptResponse,
@@ -55,15 +87,7 @@ async def submit_feedback(
     report: Annotated[str, Form(description="FeedbackReportSubmission as JSON")],
     screenshot: Annotated[UploadFile | None, File()] = None,
 ) -> FeedbackReceiptResponse:
-    try:
-        submission = FeedbackReportSubmission.model_validate_json(report)
-    except ValidationError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=exc.errors(
-                include_url=False, include_context=False, include_input=False
-            ),
-        ) from exc
+    submission = _parse_submission(report)
     attached = None
     if screenshot is not None:
         data = await screenshot.read(MAX_SCREENSHOT_BYTES + 1)

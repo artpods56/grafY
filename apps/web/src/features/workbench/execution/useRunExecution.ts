@@ -951,7 +951,13 @@ export function runRejection(
   error: ApiError,
   nodes?: readonly WorkflowNode[],
 ): RunRejection {
-  const code = typeof error.code === "string" ? error.code : null;
+  const rejectionCode = error.extensions?.["rejection_code"];
+  const code =
+    typeof rejectionCode === "string"
+      ? rejectionCode
+      : typeof error.code === "string"
+        ? error.code
+        : null;
   const message = error.detail ? error.detail : null;
   const matchedNode =
     error.nodeId && nodes

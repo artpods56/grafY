@@ -17,14 +17,31 @@ _MAX_LISTED_TITLES = 3
 _MAX_LISTED_TITLE_LENGTH = 40
 _MAX_PUBLIC_DETAIL_LENGTH = 160
 _MAX_PUBLIC_MESSAGE_LENGTH = 200
+_MAX_INSTANCE_DETAIL_LENGTH = 2_000
+
+RESERVED_PROBLEM_FIELDS: frozenset[str] = frozenset(
+    {"type", "title", "status", "detail", "instance", "code", "error_id"}
+)
+
+
+def validate_problem_extensions(extensions: Mapping[str, object]) -> dict[str, object]:
+    """Copy RFC 9457 extension members after rejecting reserved standard keys."""
+    collisions = RESERVED_PROBLEM_FIELDS.intersection(extensions)
+    if collisions:
+        names = ", ".join(sorted(collisions))
+        raise ValueError(f"Problem extension collides with reserved field(s): {names}")
+    return dict(extensions)
 
 
 class FailureKind(StrEnum):
+    BAD_REQUEST = "bad_request"
     VALIDATION = "validation"
     UNAUTHENTICATED = "unauthenticated"
     FORBIDDEN = "forbidden"
     NOT_FOUND = "not_found"
+    TIMEOUT = "timeout"
     CONFLICT = "conflict"
+    PAYLOAD_TOO_LARGE = "payload_too_large"
     CAPACITY = "capacity"
     UNAVAILABLE = "unavailable"
     INTERNAL = "internal"
@@ -35,6 +52,7 @@ class FailureSpec:
     code: str
     kind: FailureKind
     public_message: str
+    title: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.code) > _MAX_FAILURE_CODE_LENGTH:
@@ -50,6 +68,18 @@ class FailureSpec:
                 "Failure public message must be at most "
                 f"{_MAX_PUBLIC_MESSAGE_LENGTH} characters"
             )
+        if self.title is not None:
+            if self.title.strip() == "":
+                raise ValueError("Failure title must not be blank")
+            if len(self.title) > _MAX_PUBLIC_MESSAGE_LENGTH:
+                raise ValueError(
+                    "Failure title must be at most "
+                    f"{_MAX_PUBLIC_MESSAGE_LENGTH} characters"
+                )
+
+    @property
+    def resolved_title(self) -> str:
+        return self.title if self.title is not None else self.public_message
 
 
 class Failure(BaseModel):
@@ -62,7 +92,7 @@ class Failure(BaseModel):
         pattern=_FAILURE_CODE_PATTERN.pattern,
     )
     kind: FailureKind
-    message: str = Field(min_length=1, max_length=_MAX_PUBLIC_MESSAGE_LENGTH)
+    message: str = Field(min_length=1, max_length=_MAX_INSTANCE_DETAIL_LENGTH)
 
 
 class GrafyCoreError(Exception):
@@ -71,10 +101,24 @@ class GrafyCoreError(Exception):
     failure_spec: ClassVar[FailureSpec | None] = None
 
     @property
+    def failure_code(self) -> str | None:
+        if self.failure_spec is None:
+            return None
+        return self.failure_spec.code
+
+    @property
     def public_message(self) -> str | None:
         if self.failure_spec is None:
             return None
         return self.failure_spec.public_message
+
+    @property
+    def extensions(self) -> Mapping[str, object]:
+        return {}
+
+    @property
+    def headers(self) -> Mapping[str, str]:
+        return {}
 
     @property
     def diagnostic_context(self) -> Mapping[str, object]:
@@ -419,6 +463,11 @@ class CollaborationError(GrafyCoreError):
 
 class MissingProjectHeadError(CollaborationError):
     error_code = "missing_project_head"
+    failure_spec = FailureSpec(
+        code="project.head_missing",
+        kind=FailureKind.NOT_FOUND,
+        public_message="Project head not found",
+    )
 
     def __init__(self, *, workspace_id: UUID, project_id: UUID) -> None:
         self.workspace_id = workspace_id
@@ -431,6 +480,12 @@ class MissingProjectHeadError(CollaborationError):
 
 class CollaborationHeadConflictError(CollaborationError):
     error_code = "head_moved"
+    failure_spec = FailureSpec(
+        code="collaboration.head_moved",
+        kind=FailureKind.CONFLICT,
+        public_message="The project changed while this command was being applied",
+        title="Project head conflict",
+    )
 
     def __init__(
         self,
@@ -454,6 +509,12 @@ class CollaborationHeadConflictError(CollaborationError):
 
 class CollaborationIdempotencyMismatchError(CollaborationError):
     error_code = "idempotency_mismatch"
+    failure_spec = FailureSpec(
+        code="collaboration.idempotency_mismatch",
+        kind=FailureKind.CONFLICT,
+        public_message="Command id was reused with a different payload",
+        title="Idempotency mismatch",
+    )
 
     def __init__(self, *, workspace_id: UUID, graph_id: UUID, command_id: UUID) -> None:
         self.workspace_id = workspace_id
@@ -467,14 +528,33 @@ class CollaborationIdempotencyMismatchError(CollaborationError):
 
 class CollaborationCommandRejectedError(CollaborationError):
     error_code = "command_rejected"
+    failure_spec = FailureSpec(
+        code="collaboration.command_rejected",
+        kind=FailureKind.VALIDATION,
+        public_message="Command rejected",
+    )
 
     def __init__(self, *, code: str, message: str) -> None:
         self.error_code = code
         super().__init__(message)
 
+    @property
+    def public_message(self) -> str:
+        return str(self)
+
+    @property
+    def extensions(self) -> Mapping[str, object]:
+        return {"rejection_code": self.error_code}
+
 
 class CollaborationUncheckpointedError(CollaborationError):
     error_code = "uncheckpointed_head"
+    failure_spec = FailureSpec(
+        code="collaboration.uncheckpointed_head",
+        kind=FailureKind.CONFLICT,
+        public_message="The project has uncheckpointed changes",
+        title="Uncheckpointed changes",
+    )
 
     def __init__(
         self,

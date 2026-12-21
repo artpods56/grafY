@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from grafy_api.adapters.tiler import IMAGE_RESPONSE_MAX_BYTES, HttpTiler
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.features.artifacts.dependencies import artifact_image_service
 from grafy_api.features.artifacts.images.router import router
 from grafy_api.features.artifacts.images.service import ArtifactImageService
@@ -100,6 +101,7 @@ async def proxy() -> AsyncIterator[Harness]:
         await uow.artifacts.add(artifact)
         await uow.commit()
     app = FastAPI()
+    register_http_error_handlers(app)
     app.include_router(router, prefix="/v1")
     config = TilerConfig(
         _env_file=None,  # pyright: ignore[reportCallIssue]
@@ -424,7 +426,9 @@ async def test_unexpected_upstream_status_is_visible(proxy: Harness) -> None:
     proxy.status = 500
     response = await proxy.client.raw.get(proxy.path + "/info")
     assert response.status_code == 502
-    assert response.json() == {"detail": "Tiler returned HTTP 500"}
+    body = response.json()
+    assert body["code"] == "http.bad_gateway"
+    assert body["detail"] == "Tiler returned HTTP 500"
 
 
 async def test_connection_failure_is_retryable(proxy: Harness) -> None:

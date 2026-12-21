@@ -18,11 +18,13 @@ from fastapi import HTTPException
 from fastmcp import FastMCP
 from fastmcp.server.http import StarletteWithLifespan
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import Response
 from starlette.types import Message, Receive, Scope, Send
 
 from grafy_api.features.auth.contracts import SESSION_COOKIE
 from grafy_api.shared.app_state import get_identity
+from grafy_api.shared.failures import http_error_code, http_error_title
+from grafy_api.shared.http_errors import problem_response
 
 MCP_PATH: Final = "/mcp"
 PRINCIPAL_STATE_KEY: Final = "grafy_mcp_principal"
@@ -34,18 +36,24 @@ API_APP_STATE_KEY: Final = "grafy_mcp_api_app"
 MAX_MCP_REQUEST_BYTES: Final = 4 * 1024 * 1024
 
 
-def _unauthorized(detail: str) -> JSONResponse:
-    return JSONResponse(
-        {"detail": detail},
+def _unauthorized(request: Request, detail: str) -> Response:
+    return problem_response(
+        request,
         status_code=401,
+        code=http_error_code(401),
+        title=http_error_title(401),
+        detail=detail,
         headers={"WWW-Authenticate": "Bearer"},
     )
 
 
-def _too_large() -> JSONResponse:
-    return JSONResponse(
-        {"detail": f"MCP request bodies are limited to {MAX_MCP_REQUEST_BYTES} bytes"},
+def _too_large(request: Request) -> Response:
+    return problem_response(
+        request,
         status_code=413,
+        code=http_error_code(413),
+        title=http_error_title(413),
+        detail=f"MCP request bodies are limited to {MAX_MCP_REQUEST_BYTES} bytes",
     )
 
 
@@ -120,35 +128,42 @@ class McpEndpoint:
             return
         app = self._app
         if app is None:
-            await JSONResponse({"detail": "MCP is not serving"}, status_code=503)(
-                scope, receive, send
+            unavailable = problem_response(
+                request,
+                status_code=503,
+                code=http_error_code(503),
+                title=http_error_title(503),
+                detail="MCP is not serving",
             )
+            await unavailable(scope, receive, send)
             return
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_MCP_REQUEST_BYTES:
-            await _too_large()(scope, receive, send)
+            await _too_large(request)(scope, receive, send)
             return
         body = await _bounded_body(receive)
         if body is None:
-            await _too_large()(scope, receive, send)
+            await _too_large(request)(scope, receive, send)
             return
         await app(scope, _replay(body, receive), send)
 
-    async def _admit(self, request: Request) -> JSONResponse | None:
+    async def _admit(self, request: Request) -> Response | None:
         auth = get_identity(request.app).auth_service
         if SESSION_COOKIE in request.cookies:
             await auth.audit_unauthenticated_failure(
                 operation="auth.mcp.verify",
                 error_code="cookie_rejected",
             )
-            return _unauthorized("MCP accepts a bearer personal access token only")
+            return _unauthorized(
+                request, "MCP accepts a bearer personal access token only"
+            )
         authorization = request.headers.get("authorization")
         if authorization is None:
             await auth.audit_unauthenticated_failure(
                 operation="auth.mcp.verify",
                 error_code="authentication_required",
             )
-            return _unauthorized("Authentication required")
+            return _unauthorized(request, "Authentication required")
         try:
             principal = await auth.require_workspace_pat_principal(
                 request, authorization
@@ -158,7 +173,7 @@ class McpEndpoint:
                 operation="auth.mcp.verify",
                 error_code="authentication_required",
             )
-            return _unauthorized("Authentication required")
+            return _unauthorized(request, "Authentication required")
         state = request.scope.setdefault("state", {})
         state[PRINCIPAL_STATE_KEY] = principal
         state[API_APP_STATE_KEY] = request.app

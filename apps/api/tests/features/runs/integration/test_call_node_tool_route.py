@@ -212,9 +212,13 @@ async def calls(
 def _detail(response: httpx.Response) -> dict[str, object]:
     body = cast(object, response.json())
     assert isinstance(body, dict)
-    detail = cast(object, body["detail"])
-    assert isinstance(detail, dict)
-    return cast(dict[str, object], detail)
+    payload = cast(dict[str, object], body)
+    result = dict(payload)
+    if "rejection_code" in payload:
+        result["code"] = payload["rejection_code"]
+    if isinstance(payload.get("detail"), str):
+        result["message"] = payload["detail"]
+    return result
 
 
 async def test_a_call_caches_the_override_and_leaves_the_live_pointer(

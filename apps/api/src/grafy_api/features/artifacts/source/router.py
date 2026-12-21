@@ -9,7 +9,7 @@ once. The picture is a PNG body; what it shows travels in ``X-Grafy-Source-View`
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
 from grafy_api.features.artifacts.dependencies import ArtifactSourceViewDependency
@@ -22,7 +22,6 @@ from grafy_api.features.artifacts.source.contracts import (
     SourceRegionResponse,
     SourceView,
 )
-from grafy_api.ports.tiler import ImageProxyError
 
 SOURCE_VIEW_HEADER = "X-Grafy-Source-View"
 
@@ -79,14 +78,6 @@ def png_response(view: SourceView) -> Response:
     )
 
 
-def http_error(exc: ImageProxyError) -> HTTPException:
-    return HTTPException(
-        exc.status,
-        str(exc),
-        headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
-    )
-
-
 @router.get("/info", response_model=SourceInfoResponse)
 async def source_info(
     artifact_id: UUID,
@@ -94,10 +85,7 @@ async def source_info(
     access: ViewArtifacts,
     page: Page = 0,
 ) -> SourceInfoResponse:
-    try:
-        return await service.info(access, artifact_id, page=page)
-    except ImageProxyError as exc:
-        raise http_error(exc) from exc
+    return await service.info(access, artifact_id, page=page)
 
 
 @router.get("/view", response_class=Response, responses=PNG_RESPONSES)
@@ -108,10 +96,7 @@ async def source_view(
     page: Page = 0,
     max_edge: MaxEdge = MAX_OUTPUT_EDGE,
 ) -> Response:
-    try:
-        view = await service.overview(access, artifact_id, page=page, max_edge=max_edge)
-    except ImageProxyError as exc:
-        raise http_error(exc) from exc
+    view = await service.overview(access, artifact_id, page=page, max_edge=max_edge)
     return png_response(view)
 
 
@@ -127,14 +112,11 @@ async def source_region(
     page: Page = 0,
     max_edge: MaxEdge = MAX_OUTPUT_EDGE,
 ) -> Response:
-    try:
-        view = await service.region(
-            access,
-            artifact_id,
-            page=page,
-            region=SourceRegionResponse(x=x, y=y, width=width, height=height),
-            max_edge=max_edge,
-        )
-    except ImageProxyError as exc:
-        raise http_error(exc) from exc
+    view = await service.region(
+        access,
+        artifact_id,
+        page=page,
+        region=SourceRegionResponse(x=x, y=y, width=width, height=height),
+        max_edge=max_edge,
+    )
     return png_response(view)

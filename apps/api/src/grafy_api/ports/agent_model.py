@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from grafy_core.domain.graph_documents import GraphAgent
 from grafy_core.providers.egress import EgressPolicy
 from pydantic import SecretStr
@@ -24,8 +25,18 @@ AgentModelSource = Literal["deployment", "agent"]
 """Whether the endpoint and key came from the deployment or from the Agent itself."""
 
 
-class AgentModelConfigurationError(RuntimeError):
+class AgentModelConfigurationError(GrafyCoreError):
     """No model can be dialed for this Agent as it and the deployment are configured."""
+
+    failure_spec = FailureSpec(
+        code="agent.model_configuration",
+        kind=FailureKind.UNAVAILABLE,
+        public_message="Agent model configuration is unavailable",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 class AgentKeyReadScope(Protocol):

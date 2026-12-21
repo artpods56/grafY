@@ -459,9 +459,7 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
             headers=live.as_("editor"),
         )
         assert refused.status_code == 422, refused.text
-        detail = error_body(refused).detail
-        assert isinstance(detail, dict)
-        assert detail["code"] == "agent_fork_sequence_unknown"
+        assert error_body(refused).code == "agent.fork_sequence_unknown"
 
         invalid_fork = live.api.raw.post(
             live.path(live.scoped() + f"/conversations/{thread}/fork"),
