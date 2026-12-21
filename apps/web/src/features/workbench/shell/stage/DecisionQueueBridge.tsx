@@ -76,7 +76,12 @@ import {
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
-import { cellText, cellNumber, lookupCell } from "./decision-queue-model";
+import {
+  cellText,
+  cellNumber,
+  lookupCell,
+  resolveColumnId,
+} from "./decision-queue-model";
 import type {
   DecisionQueueCandidate,
   DecisionQueueConfig,
@@ -755,6 +760,7 @@ export function buildReviewRowOverlay(
     hasNewData: item.hasNewData,
     note: decision?.note ?? null,
     effectiveValues,
+    fieldOverrides: item.hasNewData ? undefined : decision?.fieldOverrides,
     editedColumnIds,
   };
 }
@@ -1013,6 +1019,50 @@ function DecisionQueue({
   } = session;
   const appliedDecision = activeItem?.hasNewData ? null : activeItem?.decision;
 
+  const activeItemKey = activeItem?.key ?? null;
+
+  const rowBySourceIndex = React.useMemo(() => {
+    const rows = new Map<
+      number,
+      TableReviewRowOverlay & { candidate?: DecisionQueueCandidate }
+    >();
+    const duplicateReason = t("review.queue.duplicateCandidate");
+    for (const item of session.items) {
+      const overlay = buildReviewRowOverlay(
+        item,
+        session.config,
+        relatedReflectionFor(item, session.related),
+      );
+      for (const [position, index] of item.sourceRowIndices.entries()) {
+        const candidate = item.candidates[position];
+        const readOnlyColumns = candidate?.ambiguous
+          ? new Map(
+              Object.keys(candidate.fields).map((id) => [id, duplicateReason]),
+            )
+          : undefined;
+        if (!candidate || index === item.sourceRowIndex) {
+          rows.set(
+            index,
+            readOnlyColumns ? { ...overlay, readOnlyColumns } : overlay,
+          );
+          continue;
+        }
+        const editedColumnIds = new Set(overlay.editedColumnIds);
+        for (const id of editedColumnIds) {
+          if (Object.hasOwn(candidate.fields, id)) editedColumnIds.delete(id);
+        }
+        rows.set(index, {
+          ...overlay,
+          candidate,
+          readOnlyColumns,
+          effectiveValues: { ...overlay.effectiveValues, ...candidate.fields },
+          editedColumnIds,
+        });
+      }
+    }
+    return rows;
+  }, [session.config, session.items, session.related]);
+
   // The queue dispatches against its current session synchronously. Apply the
   // validated field before saveAll snapshots the decisions, even in one key event.
   const [cellEdit, dispatchCell] = useEffectReducer(
@@ -1021,6 +1071,8 @@ function DecisionQueue({
     (effect, send) => {
       if (effect.type === "load") {
         const { target } = effect;
+        // The reducer matches the request's unique target by identity, even
+        // when selecting its row and starting the load share an event.
         void getArtifactTableCell(
           workspaceId,
           target.artifactId,
@@ -1031,14 +1083,28 @@ function DecisionQueue({
           () => send({ type: "failed", target }),
         );
       } else if (effect.type === "edit") {
-        selectKey(effect.target.key);
-        session.editField(effect.target.columnId, effect.value);
+        const { key, rowIndex, columnId } = effect.target;
+        const row = rowBySourceIndex.get(rowIndex);
+        if (!row || row.readOnlyColumns?.has(columnId) || row.key !== key)
+          return;
+        selectKey(key);
+        const { candidate } = row;
+        const candidateId =
+          candidate && Object.hasOwn(candidate.fields, columnId)
+            ? candidate.id
+            : undefined;
+        session.editField(columnId, effect.value, candidateId);
       } else {
         void session.saveAll();
       }
     },
     { flush: "sync" },
   );
+  React.useLayoutEffect(() => {
+    if (cellEdit.kind === "loading" && cellEdit.target.key !== activeItemKey) {
+      dispatchCell({ type: "cancel" });
+    }
+  }, [activeItemKey, cellEdit, dispatchCell]);
   React.useLayoutEffect(() => {
     dispatchCell({ type: "cancel" });
   }, [
@@ -1139,26 +1205,6 @@ function DecisionQueue({
         }
       : undefined;
 
-  // Map 0-based source row indices to queue items & overlays.
-  const { itemByRowIndex, rowBySourceIndex } = React.useMemo(() => {
-    const byRow = new Map<number, DecisionQueueItem>();
-    const overlayByRow = new Map<number, TableReviewRowOverlay>();
-    for (const item of session.items) {
-      const overlay = buildReviewRowOverlay(
-        item,
-        session.config,
-        relatedReflectionFor(item, session.related),
-      );
-      for (const index of item.sourceRowIndices) {
-        byRow.set(index, item);
-        overlayByRow.set(index, overlay);
-      }
-      byRow.set(item.sourceRowIndex, item);
-      overlayByRow.set(item.sourceRowIndex, overlay);
-    }
-    return { itemByRowIndex: byRow, rowBySourceIndex: overlayByRow };
-  }, [session.config, session.items, session.related]);
-
   // Publish the active review row to Stage Record Lineage so sibling panes
   // (map, source register, OCR readings, transliteration) stay in sync.
   const activeSourceRowIndex = activeItem?.sourceRowIndex ?? null;
@@ -1183,7 +1229,7 @@ function DecisionQueue({
   React.useEffect(() => {
     if (!incomingLineageKey || incomingLineageRowIndex === null) return;
     if (appliedIncomingKeyRef.current === incomingLineageKey) return;
-    const matched = itemByRowIndex.get(incomingLineageRowIndex);
+    const matched = rowBySourceIndex.get(incomingLineageRowIndex);
     if (!matched) return;
     appliedIncomingKeyRef.current = incomingLineageKey;
     if (matched.key !== activeItem?.key) {
@@ -1193,7 +1239,7 @@ function DecisionQueue({
     activeItem?.key,
     incomingLineageKey,
     incomingLineageRowIndex,
-    itemByRowIndex,
+    rowBySourceIndex,
     selectKey,
   ]);
 
@@ -1915,10 +1961,10 @@ function DecisionQueue({
 
   const onSelectRow = React.useCallback(
     (sourceRowIndex: number) => {
-      const item = itemByRowIndex.get(sourceRowIndex);
-      if (item) selectKey(item.key);
+      const row = rowBySourceIndex.get(sourceRowIndex);
+      if (row) selectKey(row.key);
     },
-    [itemByRowIndex, selectKey],
+    [rowBySourceIndex, selectKey],
   );
 
   const extraHeaderTools = useMode ? null : (
@@ -1985,7 +2031,11 @@ function DecisionQueue({
     </>
   );
 
+  const duplicateCandidates = activeItem?.candidates.some(
+    (candidate) => candidate.ambiguous,
+  );
   const paneBanners =
+    duplicateCandidates ||
     session.error ||
     session.saveError ||
     session.conflict ||
@@ -2002,6 +2052,11 @@ function DecisionQueue({
             {...stylex.props(s.bannerText)}
           >
             {useMode ? t("review.queue.loadFailed") : session.error}
+          </p>
+        ) : null}
+        {duplicateCandidates ? (
+          <p role="status" {...stylex.props(s.bannerText, s.bannerWarning)}>
+            {t("review.queue.duplicateCandidate")}
           </p>
         ) : null}
         {relatedStale ? (
@@ -2107,9 +2162,15 @@ function DecisionQueue({
     [hasOpenMapPane, session.config],
   );
 
+  const coordinateColumnIds = new Set<string>();
+  for (const ref of [session.config?.lonColumn, session.config?.latColumn]) {
+    const id = ref && resolveColumnId(session.columns, ref);
+    if (id) coordinateColumnIds.add(id);
+  }
   const tableReviewOverlay: TableReviewOverlay = {
     canEdit,
     editableColumnIds,
+    coordinateColumnIds,
     activeRowIndex: activeItem?.sourceRowIndex ?? null,
     visibleRowIndices,
     rowBySourceIndex,

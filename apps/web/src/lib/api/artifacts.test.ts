@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { parseLosslessJson } from "../lossless-json";
 import {
   createArtifact,
   createdArtifactToRef,
@@ -18,6 +19,30 @@ function jsonResponse(payload: unknown, status = 200): Response {
 }
 
 describe("createArtifact", () => {
+  it("posts untouched large numbers as their original unquoted tokens", async () => {
+    const rows = '[{"id":9007199254740993,"meta":[-9007199254740993e0]}]';
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(`{"rows":${rows},"label":"a"}`))
+      .mockResolvedValueOnce(jsonResponse({}, 201));
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = await fetchArtifactJsonPayload(
+      WORKSPACE_ID,
+      "table",
+      undefined,
+      parseLosslessJson,
+    );
+
+    await createArtifact(WORKSPACE_ID, {
+      artifact_type: "table.data",
+      schema_version: 1,
+      payload: { ...payload, label: "b" },
+    });
+
+    const [, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(init.body).toContain(`"payload":{"rows":${rows},"label":"b"}`);
+  });
+
   it("posts the authored payload under the workspace", async () => {
     const created = {
       artifact_id: "11111111-1111-4111-8111-111111111111",

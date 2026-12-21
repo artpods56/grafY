@@ -1,3 +1,4 @@
+import { isStoredNumber, stringifyLosslessJson } from "../lossless-json";
 import { API_BASE, request } from "./client";
 import type {
   ArtifactRef,
@@ -253,7 +254,7 @@ export function createArtifact(
   return request<CreateArtifactResponse>(
     "POST",
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts`,
-    { body, signal },
+    { body, signal, stringifyJson: stringifyLosslessJson },
   );
 }
 
@@ -266,13 +267,14 @@ export async function fetchArtifactJsonPayload(
   workspaceId: string,
   artifactId: string,
   signal?: AbortSignal,
+  parseJson?: (text: string) => unknown,
 ): Promise<Record<string, unknown>> {
   const payload = await request<unknown>(
     "GET",
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/content`,
-    { signal },
+    { signal, parseJson },
   );
-  if (!isJsonObject(payload)) {
+  if (!isJsonObject(payload) || isStoredNumber(payload)) {
     throw new Error("Artifact content is not a JSON object");
   }
   return payload;

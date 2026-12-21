@@ -62,6 +62,20 @@ it("renders and edits the same formatted payload, preserving embedded JSON strin
   expect(onSaveArtifact).toHaveBeenCalledExactlyOnceWith(next);
 });
 
+it("rejects a changed unsafe token in the inline JSON editor", async () => {
+  mount = mountInlineArtifact("json.raw", '{"id":9007199254740993}');
+  const { host, props, render } = mount;
+  await render(<InlineJsonArtifact {...props} />);
+  const area = host.querySelector("textarea")!;
+
+  await act(async () => enterText(area, '{"id":9007199254740992}'));
+
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+    "safe range",
+  );
+  expect(button(host, "Save").disabled).toBe(true);
+});
+
 it("keeps an invalid draft and its parse error visible after blur and deselection", async () => {
   mount = mountInlineArtifact("json.raw", '{"valid":true}');
   const { host, props, render } = mount;

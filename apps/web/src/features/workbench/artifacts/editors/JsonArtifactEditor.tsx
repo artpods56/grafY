@@ -5,6 +5,12 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Field, TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import {
+  isStoredNumber,
+  jsonNumberError,
+  parseLosslessJson,
+  stringifyLosslessJson,
+} from "@/lib/lossless-json";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ArtifactEditorActions } from "./editor-actions";
@@ -25,7 +31,7 @@ const s = stylex.create({
 
 export function prettyJson(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2) ?? "";
+    return stringifyLosslessJson(value, 2) ?? "";
   } catch {
     return "";
   }
@@ -33,26 +39,32 @@ export function prettyJson(value: unknown): string {
 
 export function parseJsonObject(
   text: string,
+  original?: Record<string, unknown>,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as unknown;
+    const parsed = parseLosslessJson(text);
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      isStoredNumber(parsed)
+    ) {
+      return {
+        ok: false,
+        error: "JSON must be an object, not an array or value.",
+      };
+    }
+    if (original) {
+      const error = jsonNumberError(parsed, original);
+      if (error) return { ok: false, error };
+    }
+    return { ok: true, value: parsed as Record<string, unknown> };
   } catch (error) {
     return {
       ok: false,
-      error:
-        error instanceof SyntaxError
-          ? error.message
-          : "This is not valid JSON.",
+      error: error instanceof Error ? error.message : "This is not valid JSON.",
     };
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return {
-      ok: false,
-      error: "JSON must be an object, not an array or value.",
-    };
-  }
-  return { ok: true, value: parsed as Record<string, unknown> };
 }
 
 export function JsonArtifactEditor({
@@ -63,16 +75,18 @@ export function JsonArtifactEditor({
   onCancel,
   onDraftChange,
 }: ArtifactEditorProps) {
-  const initialText = React.useMemo(
-    () => prettyJson(initialPayload),
-    [initialPayload],
-  );
-  const [text, setText] = React.useState(initialText);
-  const parsed = React.useMemo(() => parseJsonObject(text), [text]);
+  // The dialog echoes every valid draft back as initialPayload. Keep the
+  // original tokens and Reset target stable for this editor session.
+  const [original] = React.useState(initialPayload);
+  const initialText = React.useMemo(() => prettyJson(original), [original]);
+  const [{ text, parsed }, setDraft] = React.useState(() => ({
+    text: initialText,
+    parsed: parseJsonObject(initialText, original),
+  }));
 
   const update = (next: string) => {
-    setText(next);
-    const result = parseJsonObject(next);
+    const result = parseJsonObject(next, original);
+    setDraft({ text: next, parsed: result });
     if (result.ok) onDraftChange?.(result.value);
   };
 

@@ -7,8 +7,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, SubmitReviewDecisionsResponse } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
+import {
+  runEffectReducer,
+  runEffectSequence,
+} from "@/lib/state/effect-reducer";
 
+import {
+  IDLE_REVIEW_CELL,
+  reduceReviewCellEdit,
+} from "../../artifacts/artifact-renderers/table/review-cell-edit";
 import type { RecordDecision } from "../../artifacts/presentation/shared-record-edit-reducer";
+import { relatedReflectionFor } from "./DecisionQueueBridge";
 import { relatedCandidateRows } from "./related-candidates-model";
 
 import {
@@ -39,7 +49,7 @@ vi.mock("@/lib/api/reviews", async (importOriginal) => ({
   submitReviewDecisions: api.submitReviewDecisions,
 }));
 
-const payloads = new Map<string, Record<string, unknown>>();
+const payloads = new Map<string, Record<string, unknown> | string>();
 
 function artifact(id: string): ArtifactRef {
   return {
@@ -86,6 +96,12 @@ const itemsPayload = {
   rows: [rowA, rowB],
 };
 
+const candidateIdColumn = {
+  id: "candidate_id",
+  title: "ID",
+  value_type: "text",
+};
+
 const savedRecords = new Map<string, Record<string, RecordDecision>>();
 function publish(id: string, decisions: Record<string, RecordDecision>) {
   savedRecords.set(id, decisions);
@@ -93,6 +109,7 @@ function publish(id: string, decisions: Record<string, RecordDecision>) {
 
 interface HarnessProps {
   decisionsId: string | null;
+  relatedKeys?: string[][];
   useMode?: boolean;
   canEdit?: boolean;
   candidatesId?: string;
@@ -160,10 +177,15 @@ describe("useDecisionQueueSession", () => {
   ) {
     payloads.set("items-1", items);
     api.fetchArtifactJsonPayload.mockImplementation(
-      async (_workspace: string, id: string) => {
+      async (
+        _workspace: string,
+        id: string,
+        _signal,
+        parseJson = JSON.parse,
+      ) => {
         const payload = payloads.get(id);
         if (!payload) throw new Error(`missing ${id}`);
-        return payload;
+        return typeof payload === "string" ? parseJson(payload) : payload;
       },
     );
     api.submitReviewDecisions.mockImplementation(
@@ -201,7 +223,7 @@ describe("useDecisionQueueSession", () => {
           : [],
         item_keys: ["a", "b"],
         group_candidate_ids: [],
-        related_candidate_keys: [["a", "c1"]],
+        related_candidate_keys: props.relatedKeys ?? [["a", "c1"]],
         evidence_hashes: {
           a: { item: hashA, related: { c1: relatedHash } },
           b: { item: hashB, related: {} },
@@ -220,11 +242,7 @@ describe("useDecisionQueueSession", () => {
         );
       });
     };
-    render(initial);
-    await settle(
-      () =>
-        latest != null && latest.loading === false && latest.items.length > 0,
-    );
+    await React.act(async () => render(initial));
     if (!latest) throw new Error("session did not mount");
     return {
       render,
@@ -577,6 +595,66 @@ describe("useDecisionQueueSession", () => {
       field_overrides: { name: "Corrected" },
       based_on_hash: hashA,
     });
+  });
+
+  it("edits JSON from the related row without reloading the item's cell", async () => {
+    const columns = [
+      ...itemsPayload.columns,
+      { id: "meta", title: "Meta", value_type: "json" },
+    ];
+    const relatedColumns = [...columns, candidateIdColumn];
+    payloads.set(
+      "related",
+      `{"columns":${JSON.stringify(relatedColumns)},"rows":[
+      {"seat_id":"b","candidate_id":"c1","meta":{"id":2}},
+      {"seat_id":"a","candidate_id":"c1","meta":{"id":9007199254740993,"label":"Chosen"}}
+    ]}`,
+    );
+    const harness = await mount(
+      {
+        decisionsId: null,
+        candidatesId: "related",
+        relatedKeys: [
+          ["b", "c1"],
+          ["a", "c1"],
+        ],
+      },
+      { columns, rows: [{ ...rowA, meta: { id: 1 } }, rowB] },
+    );
+    const candidate = relatedCandidateRows(
+      harness.session().related!.index!,
+      "a",
+    ).rows[0]!;
+    React.act(() => harness.session().pickRelatedCandidate(candidate));
+    const { activeItem, related } = harness.session();
+    const value = relatedReflectionFor(activeItem!, related)?.meta;
+
+    const opened = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
+      type: "begin",
+      source: {
+        key: "a",
+        artifactId: "items-1",
+        rowIndex: 0,
+        columnId: "meta",
+        valueType: "json",
+        value,
+      },
+    });
+
+    expect(opened.effects).toEqual([]);
+    if (opened.state.kind !== "editing") throw new Error("Missing editor");
+    const text = opened.state.text.replace("Chosen", "Corrected");
+
+    const result = runEffectSequence(reduceReviewCellEdit, opened.state, [
+      { type: "draft", text },
+      { type: "commit" },
+    ]);
+
+    const edit = result.effects[0];
+    if (edit?.type !== "edit") throw new Error("Missing edit");
+    expect(stringifyLosslessJson(edit.value)).toBe(
+      '{"id":9007199254740993,"label":"Corrected"}',
+    );
   });
 
   it("submits a unique related candidate with the chosen row in its snapshot", async () => {

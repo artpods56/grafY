@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { t } from "@/lib/i18n";
 import type { ArtifactRef, TablePage } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import type { TableQueryInput } from "@/lib/api/artifacts";
 import {
   WorkspaceContextScope,
@@ -219,10 +220,10 @@ const OPTIONS: readonly PaneSourceOption[] = [
   },
 ];
 
-function mockArtifacts() {
+function mockArtifacts(columns: TablePage["columns"] = itemsPayload.columns) {
   api.fetchArtifactJsonPayload.mockImplementation(
     async (_workspace: string, id: string) => {
-      if (id === "items-1") return itemsPayload;
+      if (id === "items-1") return { ...itemsPayload, columns };
       return {
         columns: [
           { id: "record_key", title: "Record", value_type: "text" },
@@ -233,13 +234,15 @@ function mockArtifacts() {
     },
   );
   api.getArtifactTableSchema.mockResolvedValue({
-    columns: itemsPayload.columns,
+    columns,
     total_rows: itemsPayload.rows.length,
   });
-  api.getArtifactTablePage.mockResolvedValue(makeTablePage());
+  api.getArtifactTablePage.mockResolvedValue({ ...makeTablePage(), columns });
   api.queryArtifactTablePage.mockImplementation(
-    async (_workspace: string, _id: string, query: TableQueryInput) =>
-      makeTablePage(query.filter_row_indices ?? undefined),
+    async (_workspace: string, _id: string, query: TableQueryInput) => ({
+      ...makeTablePage(query.filter_row_indices ?? undefined),
+      columns,
+    }),
   );
   api.submitReviewDecisions.mockImplementation(
     async (_w, _p, _g, _n, body) => ({
@@ -296,8 +299,8 @@ function mockReviewColumn(
   );
 }
 
-async function startCell(container: ParentNode, column = "detail") {
-  const cell = tableRows(container)[0]!.querySelector(
+async function startCell(container: ParentNode, column = "detail", row = 0) {
+  const cell = tableRows(container)[row]!.querySelector(
     `td[data-column-id="${column}"]`,
   )!;
   await React.act(async () => {
@@ -321,6 +324,8 @@ const roots: Root[] = [];
 
 interface MountOptions {
   readonly decisions?: readonly Record<string, unknown>[];
+  readonly itemKeys?: readonly string[];
+  readonly groupCandidateIds?: readonly string[];
   readonly itemsArtifactRef?: ArtifactRef | null;
   readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly nodeConfig?: Readonly<Record<string, unknown>>;
@@ -393,7 +398,7 @@ function mount(options: MountOptions = {}) {
       decisions_artifact_id:
         merged.decisionsOrigin?.artifactRef?.artifact_id ?? null,
       decisions: merged.decisions ?? [],
-      group_candidate_ids: [],
+      group_candidate_ids: merged.groupCandidateIds ?? [],
       related_candidate_keys: [
         ["a", "c1"],
         ["a", "c2"],
@@ -401,7 +406,8 @@ function mount(options: MountOptions = {}) {
         ["b", "c1"],
       ],
       item_keys:
-        merged.nodeConfig?.key_column === "match_id" ? ["m-1"] : ["a", "b"],
+        merged.itemKeys ??
+        (merged.nodeConfig?.key_column === "match_id" ? ["m-1"] : ["a", "b"]),
       evidence_hashes: {
         a: { item: hashA, related: { c1: "c".repeat(64), c2: "d".repeat(64) } },
         b: { item: "b".repeat(64), related: { c1: "e".repeat(64) } },
@@ -727,40 +733,264 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     ]);
   });
 
-  it("loads the full cell when the queue row lacks the field", async () => {
-    mockReviewColumn("text", undefined, "short…", true);
-    const request = Promise.withResolvers<unknown>();
-    api.getArtifactTableCell.mockReturnValue(request.promise);
+  async function openCandidateGroup(
+    groupCandidateIds = ["alpha-id", "beta-id"],
+  ) {
+    mockArtifacts();
+    api.fetchArtifactJsonPayload.mockResolvedValue({
+      ...itemsPayload,
+      rows: [rowA, { ...rowB, seat_id: "a" }],
+    });
+    const { container } = mount({
+      nodeConfig: { ...CONFIG, mode: "candidate_groups" },
+      itemKeys: ["a", "a"],
+      groupCandidateIds,
+    });
+    await React.act(async () => {});
+    await React.act(async () =>
+      container
+        .querySelector<HTMLElement>("[data-decision-filter-menu]")!
+        .click(),
+    );
+    const all = document.querySelector<HTMLElement>(
+      "[data-decision-filter='all']",
+    )!;
+    await React.act(async () => all.click());
+    await press(all, { key: "Escape" });
+    await settle(() => !all.isConnected);
+    return container;
+  }
+
+  it.each([0, 1])(
+    "explains why the name on duplicate candidate row %i is read-only",
+    async (row) => {
+      const container = await openCandidateGroup(["duplicate", "duplicate"]);
+
+      const input = await startCell(container, "name", row);
+
+      expect(input).toBeNull();
+      const name = tableRows(container)[row]!.querySelector<HTMLElement>(
+        'td[data-column-id="name"]',
+      )!;
+      expect(name.title).toBe(t("review.queue.duplicateCandidate"));
+      expect(name.hasAttribute("aria-keyshortcuts")).toBe(false);
+      expect(container.textContent).toContain("Candidates with the same ID");
+      expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+    },
+  );
+
+  it("navigates past a read-only candidate name and saves a coordinate with Ctrl+S", async () => {
+    const container = await openCandidateGroup(["duplicate", "duplicate"]);
+    const row = tableRows(container)[0]!;
+    const longitude = row.querySelector<HTMLElement>(
+      'td[data-column-id="longitude"]',
+    )!;
+    const latitude = row.querySelector<HTMLElement>(
+      'td[data-column-id="latitude"]',
+    )!;
+    expect(longitude.tabIndex).toBe(0);
+    React.act(() => longitude.focus());
+
+    await press(longitude, { key: "ArrowRight" });
+
+    expect(document.activeElement).toBe(latitude);
+    expect(latitude.title).toContain(t("review.queue.editCellHint"));
+
+    await press(latitude, { key: "F2" });
+    const input = latitude.querySelector("input")!;
+    await typeCell(input, "35");
+    await press(input, { key: "s", ctrlKey: true });
+
+    expect(api.submitReviewDecisions).toHaveBeenCalledOnce();
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+      { record_key: "a", field_overrides: { latitude: 35 } },
+    ]);
+  });
+
+  it.each([
+    { row: 0, first: "longitude", next: "latitude", shiftKey: false },
+    { row: 1, first: "latitude", next: "longitude", shiftKey: true },
+  ])(
+    "matches main when tabbing from $first on duplicate candidate row $row (#600)",
+    async ({ row, first, next, shiftKey }) => {
+      const container = await openCandidateGroup(["duplicate", "duplicate"]);
+
+      const input = await startCell(container, first, row);
+
+      expect(input).not.toBeNull();
+      expect(input.closest("td")?.title).not.toContain("same ID");
+
+      await typeCell(input, "25");
+      await press(input, { key: "Tab", shiftKey });
+
+      const second = tableRows(container)[row]!.querySelector<HTMLInputElement>(
+        `td[data-column-id="${next}"] input`,
+      )!;
+      expect(document.activeElement).toBe(second);
+
+      await typeCell(second, "35");
+      await press(second, { key: "Enter" });
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          record_key: "a",
+          picked_candidate: null,
+          picked_candidate_source: null,
+          decision_lon: null,
+          decision_lat: null,
+          field_overrides: { [first]: 25, [next]: 35 },
+        }),
+      ]);
+    },
+  );
+
+  it("matches main when correcting the item's own longitude to 1.0 (#600)", async () => {
+    mockArtifacts();
     const { container } = mount();
     await settle(() => tableRows(container).length === 2);
+    const input = await startCell(container, "longitude");
+    await typeCell(input, "250");
+    await press(input, { key: "Enter" });
 
-    await startCell(container);
+    const reopened = await startCell(container, "longitude");
+    await typeCell(reopened, "1.0");
+    await press(reopened, { key: "s", ctrlKey: true });
 
-    expect(api.getArtifactTableCell).toHaveBeenCalledWith(
-      "ws",
-      "items-1",
-      0,
-      "detail",
+    const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+    expect(changes).toEqual([
+      expect.objectContaining({
+        picked_candidate: null,
+        decision_lon: null,
+        decision_lat: null,
+        field_overrides: { longitude: 1 },
+      }),
+    ]);
+  });
+
+  it.each([
+    { text: "25", expected: 25 },
+    { text: "1.0", expected: 1 },
+    { text: "3.0", expected: 3 },
+  ])(
+    "matches main when setting the second grouped longitude to $text (#600)",
+    async ({ text, expected }) => {
+      const container = await openCandidateGroup();
+      const longitude = tableRows(container)[1]!.querySelector(
+        'td[data-column-id="longitude"]',
+      )!;
+
+      expect(longitude.textContent).toBe("3");
+
+      const input = await startCell(container, "longitude", 1);
+
+      // Main opens the group's shared value even on the second row (#600).
+      expect(input.value).toBe("1");
+
+      await typeCell(input, text);
+      await press(input, { key: "Enter" });
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          record_key: "a",
+          decision_status: "edited",
+          picked_candidate: null,
+          picked_candidate_source: null,
+          decision_lon: null,
+          decision_lat: null,
+          field_overrides: { longitude: expected },
+        }),
+      ]);
+    },
+  );
+
+  it("edits and submits the second candidate on its own row", async () => {
+    const container = await openCandidateGroup();
+    const names = container.querySelectorAll<HTMLTableCellElement>(
+      'td[data-column-id="name"]',
     );
-    expect(
-      container.querySelector('td[data-column-id="detail"] input'),
-    ).toBeNull();
+    const input = await startCell(container, "name", 1);
+
+    expect(input.value).toBe("Beta");
+    expect(api.getArtifactTableCell).not.toHaveBeenCalled();
+
+    await typeCell(input, "Beta edited");
+
+    await React.act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+
+    expect([...names].map((cell) => cell.textContent)).toEqual([
+      "Alpha",
+      "Beta edited",
+    ]);
 
     await React.act(async () =>
-      request.resolve({
-        row_index: 0,
-        column_id: "detail",
-        value: "short and complete",
-        encoding: "native",
-      }),
+      container
+        .querySelector<HTMLButtonElement>("[data-decision-save]")!
+        .click(),
     );
 
-    expect(
-      container.querySelector<HTMLInputElement>(
-        'td[data-column-id="detail"] input',
-      )?.value,
-    ).toBe("short and complete");
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+      {
+        record_key: "a",
+        picked_candidate: "beta-id",
+        picked_candidate_source: "group",
+        field_overrides: { name: "Beta edited" },
+      },
+    ]);
   });
+
+  it.each([
+    { row: 0, selection: "selected" },
+    { row: 1, selection: "unselected" },
+  ])(
+    "loads a truncated cell on the $selection row when the queue lacks the field",
+    async ({ row }) => {
+      mockReviewColumn("text", undefined, "short…", true);
+      const request = Promise.withResolvers<unknown>();
+      api.getArtifactTableCell.mockReturnValue(request.promise);
+      const { container } = mount();
+      await React.act(async () => {});
+
+      await startCell(container, "detail", row);
+
+      expect(api.getArtifactTableCell).toHaveBeenCalledWith(
+        "ws",
+        "items-1",
+        row,
+        "detail",
+      );
+      const cell = tableRows(container)[row]!.querySelector(
+        'td[data-column-id="detail"]',
+      )!;
+      expect(cell.querySelector("input")).toBeNull();
+
+      await React.act(async () =>
+        request.resolve({
+          row_index: row,
+          column_id: "detail",
+          value: "short and complete",
+          encoding: "native",
+        }),
+      );
+
+      expect(cell.querySelector("input")?.value).toBe("short and complete");
+    },
+  );
 
   it.each([
     { type: "number", value: 12, invalid: "-", error: "Number expected" },
@@ -774,7 +1004,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       type: "integer",
       value: 42,
       invalid: "9007199254740993",
-      error: "Whole number expected",
+      error: "safe range",
     },
   ] as const)(
     "keeps invalid $type input through navigation, blur and Save until Escape",
@@ -3133,12 +3363,15 @@ describe("DecisionQueueBridge related candidates", () => {
     ],
   };
 
-  function mockWithCandidates() {
-    mockArtifacts();
+  function mockWithCandidates(
+    payload: unknown = candidatesPayload,
+    columns: TablePage["columns"] = itemsPayload.columns,
+  ) {
+    mockArtifacts(columns);
     const items = api.fetchArtifactJsonPayload.getMockImplementation();
     api.fetchArtifactJsonPayload.mockImplementation(
       async (workspace: string, id: string) =>
-        id === "cands-1" ? candidatesPayload : items?.(workspace, id),
+        id === "cands-1" ? payload : items?.(workspace, id),
     );
   }
 
@@ -3183,6 +3416,95 @@ describe("DecisionQueueBridge related candidates", () => {
     await settle(() => candidateRows(container).length === 1);
     expect(text(section(container))).toContain("Beta Prime");
     expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
+  });
+
+  it.each([
+    { column: "longitude", type: "number", correction: "5.0", expected: 5 },
+    { column: "latitude", type: "number", correction: "6.0", expected: 6 },
+    { column: "longitude", type: "integer", correction: "05", expected: 5 },
+    { column: "latitude", type: "integer", correction: "06", expected: 6 },
+    {
+      column: "longitude",
+      type: "decimal",
+      correction: "5.00",
+      expected: "5.00",
+    },
+  ] as const)(
+    "matches main when correcting a related candidate’s $type $column back to $correction (#600)",
+    async ({ column, type, correction, expected }) => {
+      const columns = itemsPayload.columns.map((entry) =>
+        entry.id === column ? { ...entry, value_type: type } : entry,
+      );
+      mockWithCandidates(candidatesPayload, columns);
+      const { container } = mount({
+        candidatesArtifactRef: artifact("cands-1"),
+      });
+      await settle(() => candidateRows(container).length === 3);
+      await click(section(container), "Choose Alpha Prime");
+      const input = await startCell(container, column);
+      await typeCell(input, "250");
+      await press(input, { key: "Enter" });
+
+      const reopened = await startCell(container, column);
+      await typeCell(reopened, correction);
+      await press(reopened, { key: "s", ctrlKey: true });
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          picked_candidate: "c1",
+          picked_candidate_source: "related",
+          decision_lon: 5,
+          decision_lat: 6,
+          field_overrides: { [column]: expected },
+        }),
+      ]);
+    },
+  );
+
+  it("matches main when the API rejects a related candidate with only longitude (#600)", async () => {
+    mockWithCandidates({
+      columns: candidatesPayload.columns.filter(
+        (column) => column.id !== "latitude",
+      ),
+      rows: [
+        { seat_id: "a", candidate_id: "c1", name: "Alpha Prime", longitude: 5 },
+      ],
+    });
+    const { container, onSaved } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+    });
+    await React.act(async () => {});
+    api.submitReviewDecisions.mockRejectedValueOnce(
+      new ApiError(422, "Both coordinates are required for a point"),
+    );
+
+    await click(section(container), "Choose Alpha Prime");
+
+    const row = tableRows(container)[0]!;
+    expect(
+      row.querySelector('td[data-column-id="longitude"]')?.textContent,
+    ).toBe("5");
+    expect(
+      row.querySelector('td[data-column-id="latitude"]')?.textContent,
+    ).toBe("2");
+
+    await press(document.body, { key: "s", metaKey: true });
+
+    const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+    expect(changes).toEqual([
+      expect.objectContaining({
+        picked_candidate: "c1",
+        picked_candidate_source: "related",
+        decision_lon: 5,
+        decision_lat: null,
+        field_overrides: {},
+      }),
+    ]);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(text(container)).toContain(
+      "Check your edits and the selected candidates before saving again.",
+    );
   });
 
   it("keeps the related source separate, shows the choice and saves the server hash", async () => {

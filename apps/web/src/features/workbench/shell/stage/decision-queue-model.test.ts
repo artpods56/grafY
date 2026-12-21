@@ -14,6 +14,7 @@ import {
   type RecordDraft,
   type SharedEditState,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
+import { parseLosslessJson } from "@/lib/lossless-json";
 import { runEffectReducer } from "@/lib/state/effect-reducer";
 import {
   buildDecidedPinsForOverlay,
@@ -23,6 +24,7 @@ import {
   cheapDownstreamTargets,
   decisionBucket,
   filterItems,
+  cellText,
   lookupCell,
   parseDecisionQueueConfig,
   parseTablePayload,
@@ -1389,5 +1391,17 @@ describe("re-review after a run", () => {
     expect(review({ "related:other": PREVIOUS }).counts.verified).toBe(1);
     expect(review({ "related:other": CURRENT }).counts.newData).toBe(1);
     expect(review({}).items[0]?.missingCandidate).toBe(true);
+  });
+});
+
+describe("cellText", () => {
+  it("keeps two distinct integers beyond the safe range distinguishable", () => {
+    const [first, second] = parseLosslessJson(
+      "[10000000000000001, 10000000000000003]",
+    ) as unknown[];
+
+    const texts = [cellText(first), cellText(second)];
+
+    expect(texts).toEqual(["10000000000000001", "10000000000000003"]);
   });
 });

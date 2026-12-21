@@ -113,7 +113,7 @@ describe("TableArtifactEditor", () => {
       expect(cell.value).toBe(text);
       expect(cell.selectionStart).toBe(1);
       expect(document.activeElement).toBe(cell);
-      expect(undo.disabled).toBe(true);
+      expect(undo.disabled).toBe(false);
       expect(onDraftChange).not.toHaveBeenCalled();
 
       await act(async () => {
@@ -135,6 +135,23 @@ describe("TableArtifactEditor", () => {
       expect(errors).not.toHaveBeenCalled();
     },
   );
+
+  it("undoes the first invalid draft with no committed history", async () => {
+    const { cell, type, save, undo, onDraftChange } = await mountCell(
+      "integer",
+      1,
+    );
+    await type("1.5");
+    await act(async () => save.click());
+    expect(cell.getAttribute("aria-invalid")).toBe("true");
+
+    await act(async () => undo.click());
+
+    expect(cell.value).toBe("1");
+    expect(cell.hasAttribute("aria-invalid")).toBe(false);
+    expect(undo.disabled).toBe(true);
+    expect(onDraftChange).not.toHaveBeenCalled();
+  });
 
   it("keeps a JSON string literal quoted and blocks Save until the container is valid", async () => {
     const { cell, type, save, onDraftChange, onSave } = await mountCell(
@@ -191,6 +208,35 @@ describe("TableArtifactEditor", () => {
     expect(cell.value).toBe("1");
     expect(onDraftChange).toHaveBeenCalledWith(
       expect.objectContaining({ rows: [{ field: 1 }] }),
+    );
+  });
+
+  it("handles a review save request event by validating and saving the active draft", async () => {
+    const { cell, type, onSave } = await mountCell("integer", 1);
+    const rootEl = cell.closest("[data-table-editor]")!;
+    await type("1.5");
+
+    const invalidRequest = new CustomEvent("grafy:review-save-request", {
+      cancelable: true,
+    });
+    let prevented = false;
+    await act(async () => {
+      prevented = !rootEl.dispatchEvent(invalidRequest);
+    });
+    expect(prevented).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(cell.getAttribute("aria-invalid")).toBe("true");
+
+    await type("7");
+    const validRequest = new CustomEvent("grafy:review-save-request", {
+      cancelable: true,
+    });
+    await act(async () => {
+      prevented = !rootEl.dispatchEvent(validRequest);
+    });
+    expect(prevented).toBe(true);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ rows: [{ field: 7 }] }),
     );
   });
 });

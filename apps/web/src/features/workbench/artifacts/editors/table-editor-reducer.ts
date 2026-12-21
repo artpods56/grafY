@@ -1,3 +1,9 @@
+import {
+  isStoredNumber,
+  parseLosslessJson,
+  stringifyLosslessJson,
+} from "@/lib/lossless-json";
+
 export const TABLE_VALUE_TYPES = [
   "text",
   "integer",
@@ -97,6 +103,7 @@ function pushPast(state: TableEditorState): readonly TableEditorSnapshot[] {
 }
 
 function parseCell(value: unknown): TableEditorCell {
+  if (isStoredNumber(value)) return value;
   if (
     value === null ||
     typeof value === "string" ||
@@ -330,26 +337,25 @@ export function parseCellInput(
       if (trimmed === "false") return false;
       return raw;
     }
-    case "json": {
-      try {
-        return parseCell(JSON.parse(raw) as unknown);
-      } catch {
-        return raw;
-      }
-    }
+    case "json":
+      return parseCell(parseLosslessJson(raw));
     default:
       return raw;
   }
 }
 
-export function formatCellInput(value: TableEditorCell): string {
+export function formatCellInput(
+  value: TableEditorCell,
+  asJson = false,
+): string {
   if (value === null) return "";
+  if (asJson) return stringifyLosslessJson(value, 2);
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
   try {
-    return JSON.stringify(value);
+    return stringifyLosslessJson(value);
   } catch {
     return "";
   }

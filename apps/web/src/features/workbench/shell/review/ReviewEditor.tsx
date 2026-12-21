@@ -6,6 +6,7 @@ import useSWR from "swr";
 
 import { type ArtifactRef } from "@/lib/api";
 import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
+import { parseLosslessJson, stringifyLosslessJson } from "@/lib/lossless-json";
 import { t } from "@/lib/i18n";
 
 import {
@@ -22,7 +23,7 @@ export function reviewEditorFor(
   return editor && editor !== JSON_EDITOR ? editor : null;
 }
 
-type PayloadKey = readonly ["review-edit-payload", string, string];
+type PayloadKey = readonly ["review-edit-payload", string, string, string];
 
 const s = stylex.create({
   // The pane body has a definite height; hand it down so a `reading`-surface
@@ -33,15 +34,20 @@ const s = stylex.create({
   },
 });
 
-function loadPayload([, workspaceId, artifactId]: PayloadKey) {
-  return fetchArtifactJsonPayload(workspaceId, artifactId);
+function loadPayload([, workspaceId, artifactId, artifactType]: PayloadKey) {
+  return fetchArtifactJsonPayload(
+    workspaceId,
+    artifactId,
+    undefined,
+    artifactType === "table.data" ? parseLosslessJson : undefined,
+  );
 }
 
 function samePayload(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
 ): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  return stringifyLosslessJson(left) === stringifyLosslessJson(right);
 }
 
 /**
@@ -75,6 +81,7 @@ export function ReviewEditor({
     "review-edit-payload",
     workspaceId,
     artifact.artifact_id,
+    artifact.artifact_type,
   ];
   const payload = useSWR(editor ? key : null, loadPayload, {
     revalidateOnFocus: false,

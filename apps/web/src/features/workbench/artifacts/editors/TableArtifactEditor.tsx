@@ -13,6 +13,7 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ArtifactEditorActions } from "./editor-actions";
+import { tableMismatchCount } from "./table-cell-draft";
 import {
   formatCellInput,
   type TableEditorAction,
@@ -96,25 +97,49 @@ export function TableArtifactEditor({
   onCancel,
   onDraftChange,
 }: ArtifactEditorProps) {
-  const [{ table: state, draft }, dispatch] = useEffectReducer(
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const [{ table: state, draft, tableError }, dispatch] = useEffectReducer(
     reduceTableEditorSession,
-    () => ({ table: createTableEditorState(initialPayload), draft: null }),
+    () => ({
+      table: createTableEditorState(initialPayload),
+      draft: null,
+      tableError: null,
+    }),
     (effect) => {
-      if (effect.type === "publish") onDraftChange?.(effect.payload);
+      if (effect.type === "save-rejected") {
+        rootRef.current?.dispatchEvent(
+          new CustomEvent("grafy:review-save-rejected", { bubbles: true }),
+        );
+      } else if (effect.type === "publish") onDraftChange?.(effect.payload);
       else void onSave(effect.payload);
     },
   );
   const errorId = React.useId();
-  const invalidInput = React.useRef<HTMLInputElement>(null);
+  const tableErrorId = React.useId();
+  const activeDraftRef = React.useRef(draft);
+  const hasMismatchesRef = React.useRef(false);
+  React.useLayoutEffect(() => {
+    activeDraftRef.current = draft;
+    hasMismatchesRef.current = tableMismatchCount(state) > 0;
+  }, [draft, state]);
   React.useEffect(() => {
-    if (draft?.error) invalidInput.current?.focus();
-  }, [draft]);
+    const el = rootRef.current;
+    if (!el) return;
+    const onSaveRequest = (event: Event) => {
+      if (activeDraftRef.current === null && !hasMismatchesRef.current) return;
+      event.preventDefault();
+      dispatch({ type: "save" });
+    };
+    el.addEventListener("grafy:review-save-request", onSaveRequest);
+    return () =>
+      el.removeEventListener("grafy:review-save-request", onSaveRequest);
+  }, [dispatch]);
 
   const reduce = (action: TableEditorAction) =>
     dispatch({ type: "table", action });
 
   return (
-    <div {...stylex.props(s.root)}>
+    <div ref={rootRef} data-table-editor="" {...stylex.props(s.root)}>
       <div {...stylex.props(s.toolbar)}>
         <Button
           type="button"
@@ -212,7 +237,6 @@ export function TableArtifactEditor({
                         size="dense"
                         xstyle={s.cellInput}
                         aria-label={`${column.title || column.id}, row ${rowIndex + 1}`}
-                        ref={active?.error ? invalidInput : undefined}
                         aria-invalid={active?.error ? true : undefined}
                         aria-describedby={active?.error ? errorId : undefined}
                         value={
@@ -272,6 +296,11 @@ export function TableArtifactEditor({
           <span id={errorId}>{draft.error}</span>
         </Notice>
       ) : null}
+      {tableError ? (
+        <Notice tone="danger">
+          <span id={tableErrorId}>{tableError}</span>
+        </Notice>
+      ) : null}
       {error ? <Notice tone="danger">{error}</Notice> : null}
       <ArtifactEditorActions
         saving={saving}
@@ -280,7 +309,7 @@ export function TableArtifactEditor({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={saving || state.past.length === 0}
+            disabled={saving || (draft === null && state.past.length === 0)}
             onClick={() => reduce({ type: "undo" })}
           >
             Undo

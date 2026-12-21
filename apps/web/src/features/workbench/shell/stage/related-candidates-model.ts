@@ -17,6 +17,7 @@
  */
 
 import type { ReviewDecisionsResponse } from "@/lib/api";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import {
   parseTablePlaceCandidates,
@@ -327,7 +328,7 @@ function sameCell(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (left == null || right == null) return left == right;
   if (typeof left === "object" || typeof right === "object")
-    return JSON.stringify(left) === JSON.stringify(right);
+    return stringifyLosslessJson(left) === stringifyLosslessJson(right);
   return false;
 }
 

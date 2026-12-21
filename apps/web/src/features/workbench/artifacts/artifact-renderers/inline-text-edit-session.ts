@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "@/lib/api";
+import { isStoredNumber, stringifyLosslessJson } from "@/lib/lossless-json";
 
 export type InlineTextPayloadField = "value" | "markdown";
 
@@ -208,13 +209,15 @@ export function reduceInlineTextEditSession(
 
 /** Object key order and whitespace do not change the stored JSON value. */
 export function jsonValueKey(payload: Record<string, unknown>): string {
-  return JSON.stringify(payload, (_key, value: unknown) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.entries(value).sort(([a], [b]) =>
-            a < b ? -1 : a > b ? 1 : 0,
-          ),
-        )
-      : value,
-  );
+  function sorted(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (!value || typeof value !== "object" || isStoredNumber(value))
+      return value;
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, item]) => [key, sorted(item)]),
+    );
+  }
+  return stringifyLosslessJson(sorted(payload));
 }
