@@ -3,6 +3,11 @@
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { downstreamCandidatesFromOutput } from "../authoring/node-catalog";
+import { portMetaForPort } from "../authoring/types";
+import { artifactPortFixture } from "../test-fixtures";
+import { bindableRegistry } from "./cell-config-fixtures.test-support";
+import { CellContextualNodeDiscovery } from "./ContextualNodeDiscovery";
 import { useCellCardState } from "./CellCanvasContext";
 
 import {
@@ -320,6 +325,96 @@ describe("CellCanvas", () => {
     });
     expect(wheel.defaultPrevented).toBe(true);
     expect(world.style.transform).toBe(initial);
+  });
+
+  it("scrolls discovery options to the list boundary and keeps Ctrl-wheel for canvas zoom", ({
+    onTestFinished,
+  }) => {
+    document.documentElement.style.setProperty(
+      "--grafy-mobile-overlay-top",
+      "68px",
+    );
+    onTestFinished(() => {
+      document.documentElement.style.removeProperty(
+        "--grafy-mobile-overlay-top",
+      );
+    });
+    const sourcePort = artifactPortFixture({
+      name: "out",
+      direction: "output",
+    });
+    const sourceMeta = portMetaForPort(sourcePort, sourcePort.shape);
+    const candidates = downstreamCandidatesFromOutput({
+      sourcePort,
+      sourceMeta,
+      registry: bindableRegistry,
+      nodes: bindableRegistry.nodes,
+    });
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      children: (
+        <CellContextualNodeDiscovery
+          sourcePoint={null}
+          registry={bindableRegistry}
+          session={{
+            graphId: null,
+            sourceNodeId: "source",
+            sourceEndpoint: {
+              kind: "port",
+              direction: "output",
+              portName: sourcePort.name,
+              meta: sourceMeta,
+            },
+            sourcePortTitle: "Out",
+            direction: "downstream",
+            slot: { col: 16, row: 12, widthCells: 12, heightCells: 6 },
+            candidates,
+          }}
+          canInsert
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+        />
+      ),
+    });
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+    const option = list.querySelector<HTMLElement>('[role="option"]')!;
+    const initial = world.style.transform;
+    // jsdom has no layout and Vitest stubs StyleX.
+    list.style.overflowY = "auto";
+    Object.defineProperties(list, {
+      scrollHeight: { value: 200 },
+      clientHeight: { value: 40 },
+    });
+    const wheel = { bubbles: true, cancelable: true, deltaY: 30 };
+    list.scrollTop = 80;
+
+    const down = new WheelEvent("wheel", wheel);
+    React.act(() => {
+      option.dispatchEvent(down);
+    });
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(world.style.transform).toBe(initial);
+
+    list.scrollTop = 160;
+    const atEnd = new WheelEvent("wheel", wheel);
+    React.act(() => {
+      option.dispatchEvent(atEnd);
+    });
+
+    expect(atEnd.defaultPrevented).toBe(true);
+    expect(world.style.transform).toBe(initial);
+
+    list.scrollTop = 80;
+    const zoom = new WheelEvent("wheel", { ...wheel, ctrlKey: true });
+    React.act(() => {
+      option.dispatchEvent(zoom);
+    });
+
+    expect(zoom.defaultPrevented).toBe(true);
+    expect(world.style.transform).not.toBe(initial);
+    expect(world.style.transform).toContain("scale(0.");
   });
 
   it("scrolls a list inside a map until the list ends", () => {

@@ -1057,6 +1057,7 @@ export function CellContextualNodeDiscovery({
       <div
         role="dialog"
         aria-label="Connect a node"
+        data-cell-nowheel="true"
         data-discovery-placement={position.placement}
         ref={root}
         {...stylex.props(overlay.popup, s.popup, placing && s.popupPlacing)}

@@ -1,8 +1,9 @@
 // @vitest-environment node
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
+  WIRE_SNAP_RADIUS,
   findWireTarget,
   type CellConnectionEnds,
 } from "./cell-canvas-interaction-reducer";
@@ -174,5 +175,87 @@ describe("portChooserSources", () => {
       ["doc", false],
       ["note", true],
     ]);
+  });
+});
+
+describe("findWireTarget", () => {
+  const output = source.ports[1]!;
+  const centre = portAnchorCenter(far, far.ports[0]!, false);
+
+  it("skips validation for every port outside the snap radius", () => {
+    const cursor = { x: centre.x + WIRE_SNAP_RADIUS + 1, y: centre.y };
+    const canConnect = vi.fn(() => true);
+
+    const target = findWireTarget(
+      source.id,
+      output,
+      cursor,
+      cards,
+      {},
+      false,
+      canConnect,
+    );
+
+    expect(target).toBeNull();
+    expect(canConnect).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a farther valid port when the closest is invalid", () => {
+    const cursor = { x: centre.x, y: centre.y + 10 };
+    const canConnect = (ends: CellConnectionEnds) =>
+      ends.targetPortId !== "doc";
+
+    const target = findWireTarget(
+      source.id,
+      output,
+      cursor,
+      cards,
+      {},
+      false,
+      canConnect,
+    );
+
+    expect(target?.port.id).toBe("note");
+  });
+
+  it("skips validation for ports farther than the closest valid port", () => {
+    const cursor = { x: centre.x, y: centre.y + 10 };
+    const canConnect = vi.fn(() => true);
+
+    const target = findWireTarget(
+      source.id,
+      output,
+      cursor,
+      cards,
+      {},
+      false,
+      canConnect,
+    );
+
+    expect(target?.port.id).toBe("doc");
+    expect(canConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the last card and port tied exactly at the snap radius", () => {
+    const last = card(
+      "last",
+      far.col,
+      [port("a", "input"), port("b", "input")],
+      far.row,
+    );
+    const cursor = { x: centre.x + WIRE_SNAP_RADIUS, y: centre.y };
+
+    const target = findWireTarget(
+      source.id,
+      output,
+      cursor,
+      [far, last],
+      {},
+      false,
+      undefined,
+    );
+
+    expect(target?.cardId).toBe("last");
+    expect(target?.port.id).toBe("b");
   });
 });

@@ -176,21 +176,77 @@ function compareConversionPaths(
   return left.length - right.length;
 }
 
-function shortestConversionPaths(
-  source: { id: string; schema_version: number },
-  target: { id: string; schema_version: number },
-  conversions: readonly ArtifactConversionSpec[],
-): ArtifactConversionSpec[][] | null {
-  if (artifactTypeKey(source) === artifactTypeKey(target)) return [[]];
+interface ConversionGraphIndex {
+  conversionsBySource: Map<string, ArtifactConversionSpec[]>;
+  sortedTargetTypes: ArtifactTypeKey[];
+  shortestPaths: Map<string, ArtifactConversionSpec[][] | null>;
+}
 
-  const sortedConversions = [...conversions].sort(compareConversions);
+// A registry refresh replaces the immutable conversions array.
+const conversionGraphs = new WeakMap<
+  readonly ArtifactConversionSpec[],
+  ConversionGraphIndex
+>();
+
+function conversionGraphIndex(
+  conversions: readonly ArtifactConversionSpec[],
+): ConversionGraphIndex {
+  const cached = conversionGraphs.get(conversions);
+  if (cached) return cached;
+
   const conversionsBySource = new Map<string, ArtifactConversionSpec[]>();
-  for (const conversion of sortedConversions) {
+  const targets = new Map<string, ArtifactTypeKey>();
+  for (const conversion of conversions) {
     const sourceKey = artifactTypeKey(conversion.source_artifact_type);
     const outgoing = conversionsBySource.get(sourceKey) ?? [];
     outgoing.push(conversion);
     conversionsBySource.set(sourceKey, outgoing);
+    const target = conversion.target_artifact_type;
+    targets.set(artifactTypeKey(target), target);
   }
+  for (const outgoing of conversionsBySource.values()) {
+    outgoing.sort(compareConversions);
+  }
+  const sortedTargetTypes = [...targets.values()].sort((left, right) =>
+    artifactTypeKey(left).localeCompare(artifactTypeKey(right)),
+  );
+  const index: ConversionGraphIndex = {
+    conversionsBySource,
+    sortedTargetTypes,
+    shortestPaths: new Map(),
+  };
+  conversionGraphs.set(conversions, index);
+  return index;
+}
+
+function shortestConversionPaths(
+  source: ArtifactTypeKey,
+  target: ArtifactTypeKey,
+  conversions: readonly ArtifactConversionSpec[],
+): readonly (readonly ArtifactConversionSpec[])[] | null {
+  const sourceKey = artifactTypeKey(source);
+  const targetKey = artifactTypeKey(target);
+  if (sourceKey === targetKey) return [[]];
+
+  const index = conversionGraphIndex(conversions);
+  const key = `${sourceKey}->${targetKey}`;
+  const cached = index.shortestPaths.get(key);
+  if (cached !== undefined) return cached;
+
+  const paths = searchConversionPaths(
+    source,
+    targetKey,
+    index.conversionsBySource,
+  );
+  index.shortestPaths.set(key, paths);
+  return paths;
+}
+
+function searchConversionPaths(
+  source: ArtifactTypeKey,
+  targetKey: string,
+  conversionsBySource: Map<string, ArtifactConversionSpec[]>,
+): ArtifactConversionSpec[][] | null {
   let expandedStates = 0;
   let frontier: Array<{
     artifactType: { id: string; schema_version: number };
@@ -218,7 +274,7 @@ function shortestConversionPaths(
         const conversionPath = [...state.conversionPath, conversion];
         expandedStates += 1;
         if (expandedStates > MAX_CONVERSION_SEARCH_STATES) return null;
-        if (nextArtifactTypeKey === artifactTypeKey(target)) {
+        if (nextArtifactTypeKey === targetKey) {
           completed.push(conversionPath);
           if (completed.length > MAX_CONVERSION_PATH_CANDIDATES) return null;
           continue;
@@ -249,8 +305,8 @@ export function shortestConversionPathsToAny(
   source: { id: string; schema_version: number },
   targets: readonly { id: string; schema_version: number }[],
   conversions: readonly ArtifactConversionSpec[],
-): ArtifactConversionSpec[][] | null {
-  const paths: ArtifactConversionSpec[][] = [];
+): readonly (readonly ArtifactConversionSpec[])[] | null {
+  const paths: (readonly ArtifactConversionSpec[])[] = [];
   for (const target of targets) {
     const targetPaths = shortestConversionPaths(source, target, conversions);
     if (targetPaths === null) return null;
@@ -393,16 +449,7 @@ export function deduplicateMarkdownTextRoutes(
 function sortedConversionTargetTypes(
   conversions: readonly ArtifactConversionSpec[],
 ): ArtifactTypeKey[] {
-  const byKey = new Map<string, ArtifactTypeKey>();
-  for (const conversion of conversions) {
-    byKey.set(
-      artifactTypeKey(conversion.target_artifact_type),
-      conversion.target_artifact_type,
-    );
-  }
-  return [...byKey.values()].sort((left, right) =>
-    artifactTypeKey(left).localeCompare(artifactTypeKey(right)),
-  );
+  return conversionGraphIndex(conversions).sortedTargetTypes;
 }
 
 function genericTargetRoutesFrom(
