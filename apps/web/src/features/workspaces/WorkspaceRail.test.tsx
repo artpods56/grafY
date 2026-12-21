@@ -100,7 +100,7 @@ it("does not toggle a canceled stationary press", () => {
   expect(localStorage.getItem(key)).toBeNull();
 });
 
-it("snaps on release and resets on double-click", () => {
+it("snaps a drag on release", () => {
   const handle = mountRail();
 
   React.act(() => {
@@ -111,9 +111,36 @@ it("snaps on release and resets on double-click", () => {
   });
 
   expect(localStorage.getItem(key)).toBe("1");
+});
+
+it("keeps the handle in place until a single click toggles the rail", () => {
+  vi.useFakeTimers();
+  const handle = mountRail();
 
   React.act(() => {
-    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    handle.dispatchEvent(new PointerEvent("pointerup"));
+  });
+
+  expect(localStorage.getItem(key)).toBeNull();
+
+  React.act(() => {
+    vi.runOnlyPendingTimers();
+  });
+
+  expect(localStorage.getItem(key)).toBe("1");
+});
+
+it("cancels the pending toggle when a second click resets the rail", () => {
+  vi.useFakeTimers();
+  const handle = mountRail();
+
+  React.act(() => {
+    for (let click = 0; click < 2; click++) {
+      handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      handle.dispatchEvent(new PointerEvent("pointerup"));
+    }
+    vi.runOnlyPendingTimers();
   });
 
   expect(localStorage.getItem(key)).toBe("0");

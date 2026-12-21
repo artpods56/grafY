@@ -10,14 +10,22 @@ interface ResizeSession {
 /** One captured pointer and at most one preview per frame. A null release
  * rolls back the preview, including on unmount or a lost pointer. */
 export function useResizeGesture() {
-  const cancel = React.useRef<(() => void) | null>(null);
-  React.useLayoutEffect(() => () => cancel.current?.(), []);
+  const active = React.useRef<{
+    handle: HTMLElement;
+    cancel: () => void;
+  } | null>(null);
+  // A compact layout can remove the captured divider without unmounting its owner.
+  React.useLayoutEffect(() => {
+    const gesture = active.current;
+    if (gesture && !gesture.handle.isConnected) gesture.cancel();
+  });
+  React.useLayoutEffect(() => () => active.current?.cancel(), []);
 
   return function start(
     event: React.PointerEvent<HTMLElement>,
     begin: () => ResizeSession | null,
   ) {
-    if (event.button !== 0 || cancel.current) return;
+    if (event.button !== 0 || active.current) return;
     const session = begin();
     if (!session) return;
     event.preventDefault();
@@ -29,7 +37,7 @@ export function useResizeGesture() {
     let latest: PointerEvent;
     const finish = (release: PointerEvent | null) => {
       listeners.abort();
-      cancel.current = null;
+      active.current = null;
       if (frame !== null) cancelAnimationFrame(frame);
       if (handle.hasPointerCapture(pointerId))
         handle.releasePointerCapture(pointerId);
@@ -41,7 +49,7 @@ export function useResizeGesture() {
     function interrupt(e: PointerEvent) {
       if (e.pointerId === pointerId) abort();
     }
-    cancel.current = abort;
+    active.current = { handle, cancel: abort };
     handle.setPointerCapture(pointerId);
     handle.addEventListener(
       "pointermove",
@@ -63,7 +71,15 @@ export function useResizeGesture() {
       options,
     );
     handle.addEventListener("pointercancel", interrupt, options);
-    handle.addEventListener("lostpointercapture", interrupt, options);
+    // Removed capture targets deliver lostpointercapture to the document.
+    handle.ownerDocument.addEventListener(
+      "lostpointercapture",
+      (e) => {
+        if (e.target === handle || e.target === handle.ownerDocument)
+          interrupt(e);
+      },
+      { ...options, capture: true },
+    );
     window.addEventListener("blur", abort, options);
     window.addEventListener(
       "keydown",

@@ -38,7 +38,12 @@ import type { ProjectActionPermissions } from "./project-actions";
 export interface ProjectRowMenuProps {
   readonly project: ProjectActionTarget;
   readonly permissions: ProjectActionPermissions;
-  readonly onAction: (action: ProjectAction) => void;
+  readonly onAction: (
+    action: ProjectAction,
+    returnFocus?: () => HTMLElement | null,
+  ) => void;
+  /** The next keyboard stop if the action removes this row. */
+  readonly rowDestination?: (row: HTMLElement) => HTMLElement | null;
   /** Controlled, so `.` on a focused row can open it. */
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
@@ -53,11 +58,21 @@ export interface ProjectRowMenuProps {
 export function ProjectRowMenu({
   project,
   permissions,
-  onAction,
+  onAction: act,
+  rowDestination,
   open,
   onOpenChange,
 }: ProjectRowMenuProps) {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const afterAction = React.useRef<(() => HTMLElement | null) | null>(null);
+  function onAction(action: ProjectAction) {
+    const row = triggerRef.current?.closest<HTMLElement>("[data-project-row]");
+    if (!row || !rowDestination) return act(action);
+    const neighbor = rowDestination(row);
+    const returnFocus = () => (row.isConnected ? row : neighbor);
+    afterAction.current = returnFocus;
+    act(action, returnFocus);
+  }
   const reasonId = React.useId();
   const readOnly = t("projects.readOnly");
   const gate = (allowed: boolean) =>
@@ -83,9 +98,22 @@ export function ProjectRowMenu({
       </MenuTrigger>
       <MenuContent
         aria-label={t("projects.menu.label", { name: project.name })}
-        finalFocus={() =>
-          triggerRef.current?.closest<HTMLElement>("[data-project-row]") ?? true
-        }
+        finalFocus={() => {
+          const returnFocus = afterAction.current;
+          afterAction.current = null;
+          if (!returnFocus)
+            return (
+              triggerRef.current?.closest<HTMLElement>("[data-project-row]") ??
+              true
+            );
+          // The menu can unmount in the same commit as its row. Let the DOM
+          // settle and leave focus alone if a dialog has already taken it.
+          queueMicrotask(() => {
+            if (document.activeElement === document.body)
+              returnFocus()?.focus();
+          });
+          return false;
+        }}
         align="end"
       >
         {!permissions.canEdit ||

@@ -979,7 +979,7 @@ describe("captured split resize", () => {
     vi.useFakeTimers();
     const onResizeSplit = vi.fn();
     const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
-    const { container } = mount(
+    const { container, rerender } = mount(
       <SplitTreeRenderer {...props(view, { onResizeSplit })} />,
     );
     const area = container.querySelector<HTMLElement>(
@@ -1007,8 +1007,39 @@ describe("captured split resize", () => {
       });
     }
     send("pointerdown", 604);
-    return { measure, paneMeasure, send, onResizeSplit };
+    return { measure, paneMeasure, send, onResizeSplit, rerender, view };
   }
+
+  it.each(["compact", "document capture loss"])(
+    "rolls back the preview and removes listeners on %s",
+    (reason) => {
+      const { send, onResizeSplit, view, rerender } = begin();
+      send("pointermove", 704);
+      React.act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+
+      if (reason === "compact") {
+        rerender(
+          <SplitTreeRenderer
+            {...props(view, { onResizeSplit, compact: true })}
+          />,
+        );
+      } else {
+        React.act(() => {
+          document.dispatchEvent(
+            Object.assign(new Event("lostpointercapture"), { pointerId: 1 }),
+          );
+        });
+      }
+      send("pointerup", 804);
+
+      expect(onResizeSplit.mock.calls).toEqual([
+        ["s", 0.6],
+        ["s", 0.5],
+      ]);
+    },
+  );
 
   it("uses the grab offset and coalesces samples without measuring panes", () => {
     const { send, onResizeSplit, measure, paneMeasure } = begin();

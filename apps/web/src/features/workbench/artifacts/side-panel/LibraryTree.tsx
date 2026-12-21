@@ -851,9 +851,15 @@ function RowMenu({
           <MoreHorizontal size={13} />
         </MenuTrigger>
         <MenuContent
-          finalFocus={() =>
-            triggerRef.current?.closest<HTMLElement>("[data-tree-key]") ?? false
-          }
+          finalFocus={() => {
+            // The menu can finish exiting after Move or Delete took focus.
+            if (document.activeElement?.closest('[role="dialog"]'))
+              return false;
+            return (
+              triggerRef.current?.closest<HTMLElement>("[data-tree-key]") ??
+              false
+            );
+          }}
           side="bottom"
           align="end"
           sideOffset={4}

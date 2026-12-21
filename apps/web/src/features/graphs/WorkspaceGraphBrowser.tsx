@@ -480,7 +480,9 @@ function WorkspaceGraphBrowserContent() {
             searchRef={searchFieldRef}
             workspaceSlug={workspace.slug}
             permissions={permissions}
-            onAction={(action, project) => act(action, actionTarget(project))}
+            onAction={(action, project, returnFocus) =>
+              act(action, actionTarget(project), returnFocus)
+            }
           />
         )}
 
@@ -520,7 +522,11 @@ function ProjectRows({
   searchRef: React.RefObject<HTMLInputElement | null>;
   workspaceSlug: string;
   permissions: ReturnType<typeof projectActionPermissions>;
-  onAction: (action: ProjectAction, project: ProjectBrowserItem) => void;
+  onAction: (
+    action: ProjectAction,
+    project: ProjectBrowserItem,
+    returnFocus?: () => HTMLElement | null,
+  ) => void;
 }) {
   const [focusedId, setFocusedId] = React.useState<string | null>(null);
   const [menuId, setMenuId] = React.useState<string | null>(null);
@@ -545,6 +551,17 @@ function ProjectRows({
     return () => observer.disconnect();
   }, [rows.length, limit]);
 
+  const rowDestination = React.useCallback(
+    (row: Element) => {
+      const next = row.nextElementSibling;
+      const neighbor = next?.hasAttribute("data-project-row")
+        ? next
+        : row.previousElementSibling;
+      return neighbor instanceof HTMLElement ? neighbor : searchRef.current;
+    },
+    [searchRef],
+  );
+
   // React detaches this stable ref before removing its row. Move only focus
   // owned by that row, so a filter change leaves the search field alone.
   const keepFocus = React.useCallback(
@@ -552,17 +569,12 @@ function ProjectRows({
       if (!row) return;
       return () => {
         if (!row.contains(document.activeElement)) return;
-        const next = row.nextElementSibling;
-        const neighbor = next?.hasAttribute("data-project-row")
-          ? next
-          : row.previousElementSibling;
-        if (neighbor instanceof HTMLElement) {
-          setFocusedId(neighbor.dataset.projectRow ?? null);
-          neighbor.focus();
-        } else searchRef.current?.focus();
+        const next = rowDestination(row);
+        setFocusedId(next?.dataset.projectRow ?? null);
+        next?.focus();
       };
     },
-    [searchRef],
+    [rowDestination],
   );
 
   const focusRow = (id: string) => {
@@ -618,7 +630,7 @@ function ProjectRows({
 
   return (
     <ul ref={listRef} aria-label={t("projects.list")} {...stylex.props(s.list)}>
-      {shown.map((project, index) => (
+      {shown.map((project) => (
         <li
           key={project.id}
           ref={keepFocus}
@@ -663,11 +675,10 @@ function ProjectRows({
             permissions={permissions}
             open={menuId === project.id}
             onOpenChange={(open) => setMenuId(open ? project.id : null)}
-            onAction={(action) => {
-              const row = listRef.current?.children[index];
-              if (row instanceof HTMLElement) row.focus();
-              onAction(action, project);
-            }}
+            onAction={(action, returnFocus) =>
+              onAction(action, project, returnFocus)
+            }
+            rowDestination={rowDestination}
           />
         </li>
       ))}

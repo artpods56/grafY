@@ -38,6 +38,7 @@ const RAIL_COLLAPSED_KEY = "grafy-workspace-rail-collapsed";
 const RAIL_EXPANDED_WIDTH = 220;
 const RAIL_COLLAPSED_WIDTH = 64;
 const RAIL_COLLAPSE_THRESHOLD = 140;
+const RAIL_DOUBLE_CLICK_MS = 400;
 const RAIL_DESKTOP_QUERY = "(min-width: 861px)";
 
 const railCollapsedListeners = new Set<() => void>();
@@ -102,9 +103,23 @@ function useRailResize(
     boolean | null
   >(null);
   const start = useResizeGesture();
+  const pendingToggle = React.useRef<number | null>(null);
+  const cancelToggle = React.useCallback(() => {
+    if (pendingToggle.current === null) return;
+    window.clearTimeout(pendingToggle.current);
+    pendingToggle.current = null;
+  }, []);
+  React.useLayoutEffect(() => cancelToggle, [cancelToggle]);
+  function commit(next: boolean) {
+    cancelToggle();
+    setCollapsed(next);
+  }
+
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!window.matchMedia(RAIL_DESKTOP_QUERY).matches) return;
     start(event, () => {
+      const secondClick = pendingToggle.current !== null;
+      cancelToggle();
       const startWidth = collapsed ? RAIL_COLLAPSED_WIDTH : RAIL_EXPANDED_WIDTH;
       const startX = event.clientX;
       let moved = false;
@@ -130,12 +145,20 @@ function useRailResize(
           clearRailWidthOverride();
           if (!release) return;
           const width = widthAt(release.clientX);
-          setCollapsed(moved ? width < RAIL_COLLAPSE_THRESHOLD : !collapsed);
+          if (moved) commit(width < RAIL_COLLAPSE_THRESHOLD);
+          else if (secondClick) commit(false);
+          else {
+            // Moving the handle on the first release sends the second press to the page.
+            pendingToggle.current = window.setTimeout(
+              () => commit(!collapsed),
+              RAIL_DOUBLE_CLICK_MS,
+            );
+          }
         },
       };
     });
   };
-  return { previewCollapsed, handlers: { onPointerDown } };
+  return { previewCollapsed, handlers: { onPointerDown }, commit };
 }
 
 /**
@@ -166,8 +189,12 @@ export function WorkspaceRail({
 }) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
-  const [collapsed, setCollapsed] = useRailCollapsed();
-  const { previewCollapsed, handlers } = useRailResize(collapsed, setCollapsed);
+  const [collapsed, writeCollapsed] = useRailCollapsed();
+  const {
+    previewCollapsed,
+    handlers,
+    commit: setCollapsed,
+  } = useRailResize(collapsed, writeCollapsed);
   const { data: invitations } = useMyWorkspaceInvitations(session.user_id);
   const { data: operatorStatus } = useOperatorStatus(session.user_id);
   const selected = resolveSelectedWorkspace(workspaces, activeSlug);
@@ -393,7 +420,6 @@ export function WorkspaceRail({
         aria-valuenow={collapsed ? RAIL_COLLAPSED_WIDTH : RAIL_EXPANDED_WIDTH}
         title={t("workspace.rail.resizeHint")}
         tabIndex={0}
-        onDoubleClick={() => setCollapsed(false)}
         onKeyDown={(event) => {
           if (resizing || event.altKey || event.ctrlKey || event.metaKey)
             return;

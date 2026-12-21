@@ -137,7 +137,7 @@ export function useProjectActions({
   const [dialog, setDialog] = React.useState<DialogState>(null);
   // These dialogs open from a key or a menu item, not a Base UI trigger, so
   // nothing hands focus back on close. Remember the opener ourselves.
-  const openerRef = React.useRef<HTMLElement | null>(null);
+  const openerRef = React.useRef<(() => HTMLElement | null) | null>(null);
   const workspaceName = workspaceSelectorLabel(workspace);
 
   const attempt = React.useCallback(
@@ -160,7 +160,11 @@ export function useProjectActions({
   );
 
   const act = React.useCallback(
-    (action: ProjectAction, project: ProjectActionTarget) => {
+    (
+      action: ProjectAction,
+      project: ProjectActionTarget,
+      returnFocus?: () => HTMLElement | null,
+    ) => {
       switch (action) {
         case "open":
           onOpen(workspace.slug, project.id);
@@ -168,13 +172,14 @@ export function useProjectActions({
         case "rename":
         case "move":
         case "copy":
-        case "delete":
+        case "delete": {
+          const opener = document.activeElement;
           openerRef.current =
-            document.activeElement instanceof HTMLElement
-              ? document.activeElement
-              : null;
+            returnFocus ??
+            (() => (opener instanceof HTMLElement ? opener : null));
           setDialog({ kind: action, project });
           return;
+        }
         case "star":
           void attempt(() =>
             setProjectStarred(workspace.id, project.id, !project.starred),
@@ -229,9 +234,11 @@ export function useProjectActions({
   );
 
   const close = () => setDialog(null);
-  // A menu item is gone by now, so fall back to Base UI's default then.
-  const restoreFocus = () =>
-    openerRef.current?.isConnected ? openerRef.current : true;
+  // The list may have refreshed while the dialog was animating out.
+  const restoreFocus = () => {
+    const target = openerRef.current?.();
+    return target?.isConnected ? target : true;
+  };
   const [shown, setShown] = React.useState(dialog);
   if (dialog && dialog !== shown) setShown(dialog);
   const project = shown?.project ?? null;

@@ -261,6 +261,20 @@ export function LibraryPanel({
     }
     return region;
   }
+
+  // The folder and its menu can disappear in the same commit.
+  // Wait for that commit, even if the DELETE resolves well before the refresh.
+  const removedFolder = React.useRef<{
+    row: HTMLElement;
+    next: HTMLElement;
+  } | null>(null);
+  React.useLayoutEffect(() => {
+    const removed = removedFolder.current;
+    if (!removed || removed.row.isConnected) return;
+    removedFolder.current = null;
+    if (document.activeElement === document.body) removed.next.focus();
+  }, [folders]);
+
   const artifactTypes = useArtifactTypeCatalog();
   const displayName = React.useMemo(() => {
     const titles = libraryTypeTitles(artifactTypes);
@@ -565,13 +579,11 @@ export function LibraryPanel({
     deleteFolder(folderId) {
       rememberRow(libraryFolderKey(folderId));
       const row = restoreRow();
+      focusKeys.current.shift();
+      const next = restoreRow();
       void run(async () => {
         await libraryFoldersApi.deleteFolder({ workspaceId, folderId });
-        if (row && row.contains(document.activeElement)) {
-          focusKeys.current.shift();
-          const next = restoreRow();
-          if (next) next.focus();
-        }
+        if (row && next) removedFolder.current = { row, next };
       });
     },
     requestDeleteArtifact: (artifactId) => {

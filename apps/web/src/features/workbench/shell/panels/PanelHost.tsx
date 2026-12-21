@@ -122,7 +122,8 @@ const s = stylex.create({
   resizer: {
     position: "absolute",
     insetBlock: 0,
-    insetInlineEnd: { default: "-9px", "@media (pointer: coarse)": "-18px" },
+    // Keep the entire hit area outside the panel's scrollbar gutter.
+    insetInlineStart: "100%",
     width: { default: "12px", "@media (pointer: coarse)": "24px" },
     borderStyle: "none",
     backgroundColor: "transparent",
