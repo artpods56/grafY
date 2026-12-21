@@ -2,6 +2,7 @@ import * as React from "react";
 
 import type { ArtifactTypeKey } from "@/lib/api";
 
+import { useCanvasCallback } from "./useCanvasCallback";
 import { appendInputPlug } from "./input-plugs";
 import type { WorkflowInputPlug } from "./types";
 import type { GraphCommand } from "./graph-document";
@@ -68,7 +69,7 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     ],
   );
 
-  const addNodeInputPlug = React.useCallback(
+  const addNodeInputPlug = useCanvasCallback(
     (nodeId: string, portName: string) => {
       const node = nodes.find((candidate) => candidate.id === nodeId);
       if (!node) return;
@@ -83,7 +84,6 @@ export function useNodeCommands(deps: NodeCommandDeps) {
         },
       ]);
     },
-    [applyAuthoringCommands, nodes],
   );
 
   const removeNodeInputPlug = React.useCallback(

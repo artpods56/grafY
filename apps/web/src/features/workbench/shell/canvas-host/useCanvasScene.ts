@@ -308,7 +308,7 @@ export function useCanvasScene({
   localAuthoringEnabled,
   updateConfigPatch,
 }: CanvasSceneInput) {
-  const artifactOriginCanvasEdges = React.useMemo(
+  const baseArtifactOriginEdges = React.useMemo(
     () =>
       artifactOriginConnections(
         activeArtifactViewers.nodes,
@@ -316,18 +316,22 @@ export function useCanvasScene({
         nodes,
         authoredDocument.origins,
         graphSemantics,
-      ).map((edge) => ({
-        ...edge,
-        selected: selectedEdgeIdSet.has(edge.id),
-      })),
+      ),
     [
       activeArtifactViewers.nodes,
       activeArtifactViewers.edges,
       nodes,
       authoredDocument.origins,
       graphSemantics,
-      selectedEdgeIdSet,
     ],
+  );
+  const artifactOriginCanvasEdges = React.useMemo(
+    () =>
+      baseArtifactOriginEdges.map((edge) => ({
+        ...edge,
+        selected: selectedEdgeIdSet.has(edge.id),
+      })),
+    [baseArtifactOriginEdges, selectedEdgeIdSet],
   );
 
   const canvasEdges = React.useMemo<WorkflowEdge[]>(
@@ -460,7 +464,7 @@ export function useCanvasScene({
             canvasEdges,
             artifactViewerEdges: viewerCanvasEdges,
             artifactViewerNodes: activeArtifactViewers.nodes,
-            artifactOriginEdges: artifactOriginCanvasEdges,
+            artifactOriginEdges: baseArtifactOriginEdges,
             libraryItemsByArtifactId,
             imageNaturalSizes: cellImageNaturalSizes,
             pdfPageInfos,
@@ -493,7 +497,7 @@ export function useCanvasScene({
     [
       activeArtifactViewers.nodes,
       activeGraph,
-      artifactOriginCanvasEdges,
+      baseArtifactOriginEdges,
       viewerCanvasEdges,
       authoredDocument,
       callPath,

@@ -174,15 +174,55 @@ describe("useCardCommands", () => {
       duplicateArtifactCard: vi.fn(),
       ...overrides,
     };
-    function Probe() {
-      props = useCardCommands(deps);
+    function Probe(current: CardCommandsDeps) {
+      props = useCardCommands(current);
       return null;
     }
     const root = createRoot(document.createElement("div"));
     roots.push(root);
-    React.act(() => root.render(React.createElement(Probe)));
-    return { props: () => props, toastManager, mutateCache };
+    const render = (next: Partial<CardCommandsDeps>) =>
+      React.act(() =>
+        root.render(React.createElement(Probe, { ...deps, ...next })),
+      );
+    render({});
+    return { props: () => props, toastManager, mutateCache, render };
   }
+
+  it("keeps card handlers while using the latest scene and permissions", () => {
+    const { props, render } = mount();
+    const initial = props();
+
+    render({
+      nodes: [],
+      cellScene: null,
+      artifactViewers: {
+        nodes: [],
+        edges: [],
+        annotations: [],
+        views: [],
+        bindings: [],
+      },
+    });
+    initial.onArtifactDownload?.("card", null);
+
+    expect(props().onArtifactDownload).toBe(initial.onArtifactDownload);
+    expect(props().onArtifactSaveToLibrary).toBe(
+      initial.onArtifactSaveToLibrary,
+    );
+    expect(props().onArtifactEdit).toBe(initial.onArtifactEdit);
+    expect(props().onArtifactDuplicateAndEdit).toBe(
+      initial.onArtifactDuplicateAndEdit,
+    );
+    expect(api.download).not.toHaveBeenCalled();
+
+    render({ canEditProject: false, localAuthoringEnabled: false });
+    initial.onArtifactSaveToLibrary?.("card");
+
+    expect(props().onArtifactEdit).toBeUndefined();
+    expect(props().onArtifactDuplicateAndEdit).toBeUndefined();
+    expect(props().onArtifactSaveToLibrary).toBeUndefined();
+    expect(api.saveArtifactToLibrary).not.toHaveBeenCalled();
+  });
 
   it("saves an output card to the Library under its automatic name, without asking", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

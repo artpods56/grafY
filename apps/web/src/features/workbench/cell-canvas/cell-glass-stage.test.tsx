@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   CellGlassStage,
+  RecessedWell,
   type StagePipe,
   type StageWell,
 } from "./cell-glass-stage";
@@ -295,6 +296,35 @@ describe("CellGlassStage pipe layers", () => {
 });
 
 describe("CellGlassStage connection focus", () => {
+  it("changes opacity immediately on both pipe planes while port glow still fades", () => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <>
+        {stage({
+          restingPipes: [pipe("focus", 0), pipe("other", 1)],
+          highlightedPipeIds: new Set(["focus"]),
+        })}
+        <svg>
+          <RecessedWell
+            well={well}
+            liquid
+            design="glass-opus"
+            prefix="test"
+            glow
+          />
+        </svg>
+      </>,
+    );
+
+    const dimmed = host.querySelectorAll('[data-pipe-tone="dimmed"]');
+    expect(dimmed).toHaveLength(2);
+    for (const layer of dimmed) {
+      expect(layer.classList.contains("fade")).toBe(false);
+      expect(layer.getAttribute("opacity")).toBe("0.32");
+    }
+    expect(host.querySelector('[data-port-glow="on"].fade')).toBeTruthy();
+  });
+
   it.each(PIPE_FAMILIES)(
     "emphasises $label without routing or replacing hit paths",
     ({ value }) => {

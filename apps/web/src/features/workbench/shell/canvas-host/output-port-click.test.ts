@@ -208,7 +208,7 @@ describe("usePlaceOutputPort", () => {
     const render = (deps: OutputPlacementDeps) =>
       React.act(() => root.render(React.createElement(Probe, deps)));
     render(initial);
-    return { click: () => handlers.at(-1)!(STEP.id, TEXT), render };
+    return { click: () => handlers.at(-1)!(STEP.id, TEXT), render, handlers };
   }
 
   function handle() {
@@ -217,6 +217,29 @@ describe("usePlaceOutputPort", () => {
       viewportHandle: { getViewport: () => ({ x: 0, y: 0, zoom: 0.8 }) },
     } as unknown as CellCanvasHandle & { fitCards: ReturnType<typeof vi.fn> };
   }
+
+  it("keeps the handler and reveals a card linked since the last render", () => {
+    const deps: OutputPlacementDeps = {
+      artifactViewers: viewers([], []),
+      cards: [STEP],
+      canvasSelection: { selectOnly: vi.fn() },
+      cellCanvasHandle: handle(),
+      placeOutputCard: vi.fn(),
+      reveal: vi.fn(),
+    };
+    const { render, handlers } = mount(deps);
+    const place = handlers[0]!;
+
+    render({
+      ...deps,
+      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
+    });
+    place(STEP.id, TEXT);
+
+    expect(handlers.at(-1)).toBe(place);
+    expect(deps.reveal).toHaveBeenCalledWith("card");
+    expect(deps.placeOutputCard).not.toHaveBeenCalled();
+  });
 
   it("holds and centres the bound card at the current zoom", () => {
     const canvas = handle();

@@ -201,6 +201,8 @@ export function solvePipeAttachmentAnchors({
         activePipeIds?.has(pipe.id),
     )
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (!eligiblePipes.length) return [];
+
   const cardsById = new Map(cards.map((card) => [card.id, card]));
   const cardRects = cards.map(cardWorldRect);
   const joinsByPipeId = new Map(dockedJoins.map((join) => [join.pipeId, join]));

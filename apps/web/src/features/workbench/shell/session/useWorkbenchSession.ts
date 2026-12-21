@@ -171,14 +171,18 @@ export function useWorkbenchSession({
     [],
   );
 
-  const [artifactViewers, setArtifactViewers, artifactViewersRef] =
-    useArtifactViewerState({
-      nodes: [],
-      edges: [],
-      bindings: [],
-      annotations: [],
-      views: [],
-    });
+  const [
+    artifactViewers,
+    setArtifactViewers,
+    artifactViewersRef,
+    sceneArtifactViewers,
+  ] = useArtifactViewerState({
+    nodes: [],
+    edges: [],
+    bindings: [],
+    annotations: [],
+    views: [],
+  });
   const shellUiStore = useShellUiStore<
     ContextualDiscoverySession,
     CanvasMenuRequest
@@ -238,13 +242,12 @@ export function useWorkbenchSession({
   );
   const nodesRef = React.useRef<WorkflowNode[]>([]);
   const edgesRef = React.useRef<WorkflowEdge[]>([]);
-  const nodes = React.useMemo<WorkflowNode[]>(
+  const sceneNodes = React.useMemo<WorkflowNode[]>(
     () =>
       hydratedDocument.nodes.map((node) => {
         return {
           ...node,
           position: positionOverrides[node.id] ?? node.position,
-          selected: selectedNodeIdSet.has(node.id),
           data: {
             ...node.data,
             ...(nodeOverlays[node.id] ?? {}),
@@ -253,21 +256,24 @@ export function useWorkbenchSession({
           },
         };
       }),
-    [
-      graphSemantics,
-      hydratedDocument.nodes,
-      nodeOverlays,
-      positionOverrides,
-      selectedNodeIdSet,
-    ],
+    [graphSemantics, hydratedDocument.nodes, nodeOverlays, positionOverrides],
   );
+  const nodes = React.useMemo<WorkflowNode[]>(
+    () =>
+      sceneNodes.map((node) => ({
+        ...node,
+        selected: selectedNodeIdSet.has(node.id),
+      })),
+    [sceneNodes, selectedNodeIdSet],
+  );
+  const sceneEdges = hydratedDocument.edges;
   const edges = React.useMemo<WorkflowEdge[]>(
     () =>
-      hydratedDocument.edges.map((edge) => ({
+      sceneEdges.map((edge) => ({
         ...edge,
         selected: selectedEdgeIdSet.has(edge.id),
       })),
-    [hydratedDocument.edges, selectedEdgeIdSet],
+    [sceneEdges, selectedEdgeIdSet],
   );
   React.useLayoutEffect(() => {
     nodesRef.current = nodes;
@@ -321,7 +327,7 @@ export function useWorkbenchSession({
     setArtifactViewerActivities,
   );
   const artifactViewerActivityRevisionRef = React.useRef(0);
-  const secrets = useNodeSecrets(workspaceId, nodes);
+  const secrets = useNodeSecrets(workspaceId, sceneNodes);
   const {
     nodeSecretStatuses,
     refreshNodeSecretStatuses,
@@ -382,9 +388,9 @@ export function useWorkbenchSession({
 
   const nodeCommands = useNodeCommands({
     applyAuthoringCommands,
-    edges,
+    edges: sceneEdges,
     forgetNodeSecretStatuses,
-    nodes,
+    nodes: sceneNodes,
     setPendingConnectionRoute,
     setRunError,
   });
@@ -425,8 +431,8 @@ export function useWorkbenchSession({
    * dropped is filtered in `createGraphDraft`.
    */
   const storedPresentation = React.useMemo(
-    () => presentationFromArtifactViewers(artifactViewers),
-    [artifactViewers],
+    () => presentationFromArtifactViewers(sceneArtifactViewers),
+    [sceneArtifactViewers],
   );
   const sharedPresentation = React.useMemo(
     () =>
@@ -496,8 +502,10 @@ export function useWorkbenchSession({
   }, [selectedNodeIds]);
   const nodeTitles = React.useMemo(
     () =>
-      Object.fromEntries(nodes.map((node) => [node.id, node.data.spec.title])),
-    [nodes],
+      Object.fromEntries(
+        sceneNodes.map((node) => [node.id, node.data.spec.title]),
+      ),
+    [sceneNodes],
   );
   const clearPendingConnectionRoute = React.useCallback(() => {
     setPendingConnectionRoute(null);
@@ -552,8 +560,8 @@ export function useWorkbenchSession({
 
   useCollectionSparePlug({
     enabled: localAuthoringEnabled,
-    nodes,
-    edges,
+    nodes: sceneNodes,
+    edges: sceneEdges,
     origins: authoredDocument.origins,
     applyCommands: applyAuthoringCommands,
   });
@@ -573,14 +581,15 @@ export function useWorkbenchSession({
 
   const { windowSizes, retry: retryWindowSizes } = useTiffWindowSizes(
     workspaceId,
-    nodes,
-    edges,
+    sceneNodes,
+    sceneEdges,
     authoredDocument.origins,
   );
   const run = useWorkbenchRunReducer({
     windowSizes,
     workspaceId,
     registryAvailable: Boolean(registry),
+    sceneNodes,
     nodes,
     edges,
     origins: authoredDocument.origins,
@@ -658,6 +667,9 @@ export function useWorkbenchSession({
     authoring,
     shellUiStore,
     graphSemantics,
+    sceneNodes,
+    sceneEdges,
+    sceneArtifactViewers,
     nodes,
     edges,
     nodesRef,
@@ -665,7 +677,9 @@ export function useWorkbenchSession({
     artifactViewers,
     setArtifactViewers,
     artifactViewersRef,
+    storedPresentation,
     sharedPresentation,
+    currentExecutionFingerprint,
     canvasSelection,
     selectedNodeIds,
     selectedNodeIdsRef,

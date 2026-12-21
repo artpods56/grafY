@@ -1381,31 +1381,61 @@ export function CellCanvas({
     [obstacles, restingPipes, restingLayout.pipes],
   );
 
-  const {
-    active: activePipeIds,
-    highlighted: highlightedPipeIds,
-    muted: mutedPipeIds,
-  } = React.useMemo(
-    () =>
-      pipeEmphasis(
-        effectiveGraph.pipes,
-        surfaceById,
-        selection.cardIds,
-        selection.pipeIds,
-        hoveredPipeId,
-        inspectedPipeId,
-        mutedCardIds,
-      ),
-    [
+  // Card selection changes the paint without invalidating hit paths or pills.
+  const mutedPipeIds = React.useMemo(() => {
+    if (!mutedCardIds?.size) return EMPTY_ID_SET;
+    const ids = new Set<string>();
+    for (const { id, sourceCardId, targetCardId } of effectiveGraph.pipes) {
+      if (mutedCardIds.has(sourceCardId) || mutedCardIds.has(targetCardId))
+        ids.add(id);
+    }
+    return ids.size ? ids : EMPTY_ID_SET;
+  }, [effectiveGraph.pipes, mutedCardIds]);
+
+  const activePipeIds = React.useMemo(() => {
+    if (!selection.pipeIds.size && !hoveredPipeId && !inspectedPipeId)
+      return EMPTY_ID_SET;
+    const ids = new Set<string>();
+    for (const { id } of effectiveGraph.pipes) {
+      if (mutedPipeIds.has(id)) continue;
+      if (
+        id === hoveredPipeId ||
+        id === inspectedPipeId ||
+        selection.pipeIds.has(id)
+      )
+        ids.add(id);
+    }
+    return ids.size ? ids : EMPTY_ID_SET;
+  }, [
+    effectiveGraph.pipes,
+    mutedPipeIds,
+    selection.pipeIds,
+    hoveredPipeId,
+    inspectedPipeId,
+  ]);
+
+  const highlightedPipeIds = React.useMemo(() => {
+    if (!selection.cardIds.size && !hoveredPipeId) return activePipeIds;
+    const { highlighted } = pipeEmphasis(
       effectiveGraph.pipes,
+      surfaceById,
+      selection.cardIds,
+      selection.pipeIds,
       hoveredPipeId,
       inspectedPipeId,
       mutedCardIds,
-      selection.cardIds,
-      selection.pipeIds,
-      surfaceById,
-    ],
-  );
+    );
+    return highlighted.size ? highlighted : EMPTY_ID_SET;
+  }, [
+    activePipeIds,
+    effectiveGraph.pipes,
+    hoveredPipeId,
+    inspectedPipeId,
+    mutedCardIds,
+    selection.cardIds,
+    selection.pipeIds,
+    surfaceById,
+  ]);
   const selectablePaths = React.useMemo(
     () =>
       mutedPipeIds.size

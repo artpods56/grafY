@@ -139,6 +139,7 @@ describe("Schema Builder conversion on the canvas", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
+    let open: ReturnType<typeof useSchemaBuilderConversion>["open"] | undefined;
     let read = () => ({
       document: graph,
       viewers: initialPresentation,
@@ -195,6 +196,7 @@ describe("Schema Builder conversion on the canvas", () => {
         onConverted: () => {},
         toastManager,
       });
+      open = conversion.open;
       read = () => ({ document, viewers, selected: [...selected] });
       return (
         <>
@@ -223,8 +225,10 @@ describe("Schema Builder conversion on the canvas", () => {
           </SWRConfig>,
         ),
       );
+      const initialOpen = open;
       await click("Open conversion");
       await React.act(async () => vi.dynamicImportSettled());
+      expect(open).toBe(initialOpen);
       expect(document.body.textContent).toContain("customer");
       expect(document.body.textContent).toContain("consume → answer");
       await click("Convert");
