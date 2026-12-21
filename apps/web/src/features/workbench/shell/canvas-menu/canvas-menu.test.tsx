@@ -189,6 +189,16 @@ describe("useCanvasMenuTrigger", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("keeps a right drag a pan when it returns to its origin", () => {
+    const { onOpen } = renderTrigger();
+    pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
+
+    pointer(document.body, "pointermove", { x: 107, y: 80 });
+    pointer(document.body, "pointerup", { x: 100, y: 80 });
+
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("opens nothing after a right drag and eats the contextmenu that trails it", () => {
     const { onOpen } = renderTrigger();
     pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
