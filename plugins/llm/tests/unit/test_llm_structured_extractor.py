@@ -161,25 +161,21 @@ def test_provider_is_registered_with_a_curatable_model() -> None:
 
 
 def test_cache_identity_and_concurrency_follow_the_config() -> None:
-    class Provider:
-        async def extract(self, **_kwargs: object) -> None:
-            return None
-
     extractor = LlmStructuredExtractor(
         config=LlmStructuredExtractorConfig(
-            model="gpt-4.1-mini",
+            model="gpt-4.1-mini-2025-04-14",
             temperature=0.2,
             max_concurrency=3,
             strict_schema=False,
         ),
         api_key=SecretStr(API_KEY),
         workspace_id=WORKSPACE_ID,
-        provider=Provider(),  # pyright: ignore[reportArgumentType]
+        provider=LlmStructuredExtractorSdkProvider(),
         base_url="https://api.openai.com/v1",
     )
     identity = extractor.cache_identity()
     assert identity.deployment == "openai_compatible:https://api.openai.com/v1"
-    assert identity.revision == "gpt-4.1-mini"
+    assert identity.revision == "gpt-4.1-mini-2025-04-14"
     assert extractor.max_concurrency() == 3
     options = identity.options_payload()
     assert options["temperature"] == 0.2
@@ -190,6 +186,54 @@ def test_cache_identity_and_concurrency_follow_the_config() -> None:
         ).model
         == "gpt-4.1-mini"
     )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gpt-4.1-mini",
+        "gpt-4o",
+        "gpt-5-mini",
+        "deepseek-v3",
+        "custom@latest",
+        "custom-2026-02-31",
+        "custom-2026-01-03-preview",
+    ],
+)
+def test_moving_or_unrecognized_models_bypass_provider_cache(model: str) -> None:
+    extractor = LlmStructuredExtractor(
+        config=LlmStructuredExtractorConfig(model=model),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        provider=LlmStructuredExtractorSdkProvider(),
+    )
+
+    identity = extractor.cache_identity()
+
+    assert identity.revision is None
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gpt-5.4-2026-03-05",
+        "custom-20260414",
+        "custom@42",
+        "custom:v2.1",
+        "custom-v1.2.3",
+    ],
+)
+def test_explicit_snapshots_use_the_full_model_id_as_revision(model: str) -> None:
+    extractor = LlmStructuredExtractor(
+        config=LlmStructuredExtractorConfig(model=model),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        provider=LlmStructuredExtractorSdkProvider(),
+    )
+
+    identity = extractor.cache_identity()
+
+    assert identity.revision == model
 
 
 def test_strict_schema_requires_every_property_and_nulls_optional_ones() -> None:

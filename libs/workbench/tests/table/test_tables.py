@@ -205,6 +205,9 @@ def test_table_plugin_registers_chunked_persistence() -> None:
         ("table.concat", 1),
         ("table.extract_from_markdown", 1),
         ("table.from_structured", 1),
+        ("table.merge_by_key", 1),
+        ("table.expand_abbreviations", 1),
+        ("table.split_records", 1),
     }
 
 

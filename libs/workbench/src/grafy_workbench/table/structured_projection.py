@@ -3,10 +3,11 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import isfinite
+from urllib.parse import unquote
 from typing import Final, cast
 
 from grafy_core.nodes import UserFacingNodeError
-from grafy_core.contracts.table import TableValue, TableValueType
+from grafy_core.contracts.table import MAX_TABLE_COLUMNS, TableValue, TableValueType
 
 _MAX_COLUMN_ID: Final = 255
 
@@ -121,65 +122,179 @@ def _is_fixed_string_schema(mapping: Mapping[str, object]) -> bool:
 
 
 def _projection_table_type(schema: object) -> TableValueType:
-    base = _table_type(schema)
-    if base is not TableValueType.MIXED:
-        return base
     mapping = _as_dict(schema)
-    if mapping is None:
-        return base
-    if _is_fixed_string_schema(mapping):
+    if mapping and _is_fixed_string_schema(mapping):
         return TableValueType.TEXT
-    if "type" in mapping:
-        return base
-    raw_any_of = mapping.get("anyOf")
-    if not isinstance(raw_any_of, list):
-        return base
-    branches = [
-        branch
-        for branch in cast(list[object], raw_any_of)
-        if not _is_null_only_schema(branch)
+    return _table_type(schema)
+
+
+def _pointer(root: Mapping[str, object], ref: str) -> object:
+    if ref == "#":
+        return root
+    if not ref.startswith("#/"):
+        raise UserFacingNodeError(
+            "Only local JSON Pointer references can be projected."
+        )
+    tokens = [
+        part.replace("~1", "/").replace("~0", "~")
+        for part in unquote(ref[2:]).split("/")
     ]
-    if len(branches) != 1:
+    current = root.get(tokens[0])
+    for token in tokens[1:]:
+        mapping = _as_dict(current)
+        if mapping is not None:
+            current = mapping.get(token)
+        elif isinstance(current, list) and token.isdecimal() and len(token) < 10:
+            values = cast(list[object], current)
+            current = values[int(token)] if int(token) < len(values) else None
+        else:
+            return None
+    return current
+
+
+def _combine_subschemas(base: object, sibling: object) -> object:
+    if base is False or sibling is False:
+        return False
+    if base is True:
+        return sibling
+    if sibling is True:
         return base
-    return _projection_table_type(branches[0])
+    return _merge_declarations(
+        cast(dict[str, object], base), cast(dict[str, object], sibling)
+    )
+
+
+def _merge_declarations(
+    base: dict[str, object], sibling: dict[str, object]
+) -> dict[str, object]:
+    """Combine column declarations only. The original schema still validates the data."""
+    merged = base | sibling
+    shared = base.keys() & sibling.keys()
+    for key in ("$ref", "anyOf"):
+        if key in shared and base[key] != sibling[key]:
+            raise UserFacingNodeError(
+                f"Cannot project two different {key} declarations for one field."
+            )
+    if "type" in shared and base["type"] != sibling["type"]:
+        left, right = _json_type_name(base), _json_type_name(sibling)
+        if {left, right} == {"integer", "number"}:
+            merged["type"] = "integer"
+        elif left is None or left != right:
+            raise UserFacingNodeError(
+                "Cannot project conflicting type declarations for one field."
+            )
+        elif isinstance(base["type"], str):
+            merged["type"] = base["type"]
+    if "properties" in shared:
+        properties = dict(cast(dict[str, object], base["properties"]))
+        for name, declaration in cast(dict[str, object], sibling["properties"]).items():
+            properties[name] = _combine_subschemas(
+                properties.get(name, True), declaration
+            )
+        merged["properties"] = properties
+    if "required" in shared:
+        required = cast(list[str], base["required"]) + cast(
+            list[str], sibling["required"]
+        )
+        merged["required"] = list(dict.fromkeys(required))
+    for key in ("items", "additionalProperties"):
+        if key in shared:
+            merged[key] = _combine_subschemas(base[key], sibling[key])
+    return merged
+
+
+def _resolve(
+    root: Mapping[str, object], schema: object, ancestors: frozenset[int]
+) -> tuple[dict[str, object], frozenset[int]]:
+    """Follow single-valued choices. Leave recursive edges as opaque cells."""
+    mapping = _as_dict(schema)
+    siblings: list[dict[str, object]] = []
+    seen: set[int] = set()
+    while mapping is not None:
+        if id(mapping) in ancestors:
+            return {}, ancestors
+        if id(mapping) in seen:
+            raise UserFacingNodeError(
+                "Circular schema references have no record to project."
+            )
+        seen.add(id(mapping))
+        ref = mapping.get("$ref")
+        if isinstance(ref, str):
+            target = _pointer(root, ref)
+            if target is None:
+                raise UserFacingNodeError(
+                    "Cannot resolve a schema reference for projection."
+                )
+            siblings.append(
+                {key: value for key, value in mapping.items() if key != "$ref"}
+            )
+            mapping = _as_dict(target)
+            continue
+        choices = mapping.get("anyOf")
+        if isinstance(choices, list):
+            branches = [
+                item
+                for item in cast(list[object], choices)
+                if not _is_null_only_schema(item)
+            ]
+            if len(branches) == 1:
+                siblings.append(
+                    {key: value for key, value in mapping.items() if key != "anyOf"}
+                )
+                mapping = _as_dict(branches[0])
+                continue
+        break
+    resolved = mapping or {}
+    for sibling in reversed(siblings):
+        resolved = _merge_declarations(resolved, sibling)
+    if schema is root or "properties" in resolved or "items" in resolved:
+        for key in (
+            "allOf",
+            "anyOf",
+            "oneOf",
+            "then",
+            "else",
+            "dependentSchemas",
+            "prefixItems",
+        ):
+            if key in resolved:
+                raise UserFacingNodeError(
+                    f"Cannot project {key} into a fixed set of columns."
+                )
+    return resolved, ancestors | seen
 
 
 def extracted_fields(
     schema_def: Mapping[str, object],
     explode_field: str,
 ) -> tuple[list[tuple[str, TableValueType]], bool]:
-    raw_properties = schema_def.get("properties", {})
-    properties = (
-        cast(dict[str, object], raw_properties)
-        if isinstance(raw_properties, dict)
-        else {}
-    )
+    properties, ancestors = _declared_properties(schema_def)
     if explode_field == "":
-        return _named_fields(properties), False
-    if explode_field not in properties or not _is_array_schema(
-        properties.get(explode_field)
-    ):
+        return _named_fields(schema_def, properties, ancestors), False
+    field_schema, seen = _resolve(schema_def, properties.get(explode_field), ancestors)
+    if not _is_array_schema(field_schema):
         raise UserFacingNodeError(
             f"Explode array field {explode_field!r} is not an array property "
             "of the schema."
         )
-    field_schema = _as_dict(properties[explode_field])
-    items = None if field_schema is None else field_schema.get("items")
+    items, seen = _resolve(schema_def, field_schema.get("items"), seen)
     object_properties = _object_item_properties(items)
     if object_properties is not None:
-        return _named_fields(object_properties), False
-    item_schema = _as_dict(items) or {}
+        return _named_fields(schema_def, object_properties, seen), False
     _check_column_id(explode_field, role="Explode array field")
-    return [(explode_field, _table_type(item_schema))], True
+    return [(explode_field, _projection_table_type(items))], True
 
 
 def _named_fields(
+    root: Mapping[str, object],
     properties: Mapping[str, object],
+    ancestors: frozenset[int],
 ) -> list[tuple[str, TableValueType]]:
     fields: list[tuple[str, TableValueType]] = []
     for name, field_schema in properties.items():
         _check_column_id(name, role="Schema property")
-        fields.append((name, _table_type(field_schema)))
+        resolved, _ = _resolve(root, field_schema, ancestors)
+        fields.append((name, _projection_table_type(resolved)))
     return fields
 
 
@@ -266,9 +381,11 @@ def compile_projection(
     repeat_fields: Sequence[str],
     flatten_records: bool,
 ) -> tuple[ProjectedColumn, ...]:
-    properties = _declared_properties(schema_def)
+    properties, root_ancestors = _declared_properties(schema_def)
     if explode_field == "":
         leaves = _object_leaves(
+            schema_def,
+            root_ancestors,
             properties,
             (),
             at_item=False,
@@ -276,13 +393,19 @@ def compile_projection(
         )
         _reject_shared_ids(leaves)
         return tuple(leaves)
-    array_schema = properties.get(explode_field)
-    if array_schema is None or not _is_array_schema(array_schema):
+    array_schema, ancestors = _resolve(
+        schema_def, properties.get(explode_field), root_ancestors
+    )
+    if not _is_array_schema(array_schema):
         raise UserFacingNodeError(
             f"{explode_field!r} is not a list in the answer format."
         )
-    repeated = _repeated_leaves(properties, repeat_fields, flatten_records)
-    items = _item_leaves(array_schema, explode_field, flatten_records)
+    repeated = _repeated_leaves(
+        schema_def, root_ancestors, properties, repeat_fields, flatten_records
+    )
+    items = _item_leaves(
+        schema_def, ancestors, array_schema, explode_field, flatten_records
+    )
     _reject_shared_ids(repeated)
     _reject_shared_ids(items)
     taken = {column.id for column in items}
@@ -311,18 +434,19 @@ def project_rows(
     return [_row(data, item, columns) for item in items]
 
 
-def _declared_properties(schema_def: Mapping[str, object]) -> dict[str, object]:
-    raw_properties = schema_def.get("properties", {})
-    if isinstance(raw_properties, dict):
-        return cast(dict[str, object], raw_properties)
-    return {}
+def _declared_properties(
+    schema_def: Mapping[str, object],
+) -> tuple[dict[str, object], frozenset[int]]:
+    root = schema_def if isinstance(schema_def, dict) else dict(schema_def)
+    resolved, ancestors = _resolve(root, root, frozenset())
+    return _as_dict(resolved.get("properties")) or {}, ancestors
 
 
 def _record_properties(schema: object) -> dict[str, object] | None:
     mapping = _as_dict(schema)
     if mapping is None:
         return None
-    if "$ref" in mapping or "anyOf" in mapping:
+    if "anyOf" in mapping:
         return None
     if _json_type_name(mapping) != "object":
         return None
@@ -333,6 +457,8 @@ def _record_properties(schema: object) -> dict[str, object] | None:
 
 
 def _object_leaves(
+    root: Mapping[str, object],
+    ancestors: frozenset[int],
     properties: Mapping[str, object],
     prefix: tuple[str, ...],
     *,
@@ -343,6 +469,8 @@ def _object_leaves(
     for name, field_schema in properties.items():
         leaves.extend(
             _field_leaves(
+                root,
+                ancestors,
                 name,
                 field_schema,
                 prefix,
@@ -350,10 +478,16 @@ def _object_leaves(
                 flatten_records=flatten_records,
             )
         )
+        if len(leaves) > MAX_TABLE_COLUMNS:
+            raise UserFacingNodeError(
+                f"This table would have {len(leaves)} columns, which exceeds the limit of {MAX_TABLE_COLUMNS}."
+            )
     return leaves
 
 
 def _field_leaves(
+    root: Mapping[str, object],
+    ancestors: frozenset[int],
     name: str,
     field_schema: object,
     prefix: tuple[str, ...],
@@ -361,18 +495,21 @@ def _field_leaves(
     at_item: bool,
     flatten_records: bool,
 ) -> list[ProjectedColumn]:
+    field_schema, ancestors = _resolve(root, field_schema, ancestors)
     path = prefix + (name,)
+    column_id = ".".join(path)
+    _check_column_id(column_id, role="Column")
     record = _record_properties(field_schema) if flatten_records else None
     if record is not None:
         return _object_leaves(
+            root,
+            ancestors,
             record,
             path,
             at_item=at_item,
             flatten_records=True,
         )
     _check_column_id(name, role="Column")
-    column_id = ".".join(path)
-    _check_column_id(column_id, role="Column")
     return [
         ProjectedColumn(
             id=column_id,
@@ -384,6 +521,8 @@ def _field_leaves(
 
 
 def _repeated_leaves(
+    root: Mapping[str, object],
+    ancestors: frozenset[int],
     properties: Mapping[str, object],
     repeat_fields: Sequence[str],
     flatten_records: bool,
@@ -395,36 +534,36 @@ def _repeated_leaves(
         seen.add(name)
         if name not in properties:
             raise UserFacingNodeError(f"{name!r} is not a field in the answer format.")
-        if _is_array_schema(properties[name]):
+        resolved, _ = _resolve(root, properties[name], ancestors)
+        if _is_array_schema(resolved):
             raise UserFacingNodeError(
                 f"{name!r} is a list, so it cannot be repeated on every row."
             )
-    leaves: list[ProjectedColumn] = []
-    for name, field_schema in properties.items():
-        if name not in seen:
-            continue
-        leaves.extend(
-            _field_leaves(
-                name,
-                field_schema,
-                (),
-                at_item=False,
-                flatten_records=flatten_records,
-            )
-        )
-    return leaves
+    return _object_leaves(
+        root,
+        ancestors,
+        {name: field for name, field in properties.items() if name in seen},
+        (),
+        at_item=False,
+        flatten_records=flatten_records,
+    )
 
 
 def _item_leaves(
+    root: Mapping[str, object],
+    ancestors: frozenset[int],
     array_schema: object,
     explode_field: str,
     flatten_records: bool,
 ) -> list[ProjectedColumn]:
     mapping = _as_dict(array_schema)
     items = None if mapping is None else mapping.get("items")
+    items, ancestors = _resolve(root, items, ancestors)
     record = _record_properties(items)
     if record is not None:
         return _object_leaves(
+            root,
+            ancestors,
             record,
             (),
             at_item=True,

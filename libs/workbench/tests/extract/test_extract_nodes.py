@@ -1194,3 +1194,60 @@ async def test_flattening_allows_nullable_record_items() -> None:
     assert len(result.table.rows) == 2
     assert [row["_extract_status"] for row in result.table.rows] == ["ok", "ok"]
     assert [row["v"] for row in result.table.rows] == ["valid", None]
+
+
+@pytest.mark.parametrize("flatten", [False, True])
+async def test_extract_from_table_resolves_referenced_record_items(
+    flatten: bool,
+) -> None:
+    document = {
+        "type": "object",
+        "$ref": "#/$defs/page",
+        "$defs": {
+            "page": {
+                "properties": {
+                    "records": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/$defs/item",
+                            "properties": {"name": {"type": "string"}},
+                        },
+                    }
+                },
+            },
+            "category": {"enum": ["library", "archive"]},
+            "item": {
+                "type": "object",
+                "properties": {
+                    "category": {
+                        "anyOf": [{"$ref": "#/$defs/category"}, {"type": "null"}]
+                    },
+                },
+            },
+        },
+    }
+
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {
+            "records": [
+                {"category": "archive", "name": "Lublin"},
+                {"category": None, "name": "Leszno"},
+            ]
+        }
+
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(explode_field="records", flatten_records=flatten),
+        ExtractFromTableInput(
+            table=_table([{"source": "page"}]),
+            json_schema=JsonSchemaText(value=json.dumps(document)),
+            extractor=_extractor(handler),
+        ),
+    )
+
+    assert [row["category"] for row in result.table.rows] == ["archive", None]
+    assert [row["name"] for row in result.table.rows] == ["Lublin", "Leszno"]
+    assert (
+        next(c.value_type for c in result.table.columns if c.id == "category")
+        == TableValueType.TEXT
+    )

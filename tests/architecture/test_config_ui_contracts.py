@@ -7,13 +7,16 @@ from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
 from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
 from grafy_plugin_llm.structured_extractor import LlmStructuredExtractorConfig
 from grafy_workbench.extract.nodes import ExtractFromTableConfig
+from grafy_workbench.extract.sequence_config import ExtractSequenceConfig
 from grafy_workbench.image.select_tiff_window import SelectTiffWindowConfig
 from grafy_plugin_table.nodes import TableImportConfig
 from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
 from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
+from grafy_workbench.table.expand_abbreviations import ExpandAbbreviationsConfig
 from grafy_workbench.table.from_structured import MakeTableConfig
+from grafy_workbench.table.merge_by_key import MergeByKeyConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
 from grafy_plugin_map_toponyms.place_matching import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
@@ -383,6 +386,32 @@ def test_config_fields_emit_expected_ui_hints(
             for key, value in properties[name].items()
             if key.startswith("x-grafy-")
         } == hints
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "names"),
+    [
+        (ExtractSequenceConfig, "match_fields", ["context_field", "record_field"]),
+        (MergeByKeyConfig, "column_strategies", ["column", "strategy"]),
+        (
+            ExpandAbbreviationsConfig,
+            "inline_rules",
+            ["abbreviation", "expansion", "ambiguous"],
+        ),
+    ],
+)
+def test_mapping_settings_are_editable_lists_of_objects(
+    model: type[BaseModel], field: str, names: list[str]
+) -> None:
+    schema = model.model_json_schema()
+
+    setting = schema["properties"][field]
+    item = schema["$defs"][setting["items"]["$ref"].removeprefix("#/$defs/")]
+
+    assert setting["type"] == "array"
+    assert setting["default"] == []
+    assert item["type"] == "object"
+    assert list(item["properties"]) == names
 
 
 def test_tiff_artifact_window_has_no_config_visibility_rules() -> None:

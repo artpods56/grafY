@@ -20,6 +20,7 @@ def test_builtin_node_cache_policy_inventory_is_fail_closed() -> None:
     }
 
     assert policies == {
+        ("image.select_tiff_window", 1): NodeCachePolicy.EXACT,
         ("value.integer", 1): NodeCachePolicy.EXACT,
         ("value.apply_correction", 1): NodeCachePolicy.EXACT,
         ("test.arithmetic.integer_sequence", 1): NodeCachePolicy.EXACT,
@@ -29,4 +30,5 @@ def test_builtin_node_cache_policy_inventory_is_fail_closed() -> None:
         ("test.arithmetic.sum", 1): NodeCachePolicy.EXACT,
         ("text.input", 1): NodeCachePolicy.EXACT,
         ("schema.builder", 1): NodeCachePolicy.EXACT,
+        ("schema.import", 1): NodeCachePolicy.EXACT,
     }

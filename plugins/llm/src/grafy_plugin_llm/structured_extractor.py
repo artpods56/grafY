@@ -1,5 +1,7 @@
 """OpenAI-compatible structured extractor provider (`llm.structured_extractor.provider@1`)."""
 
+import re
+from datetime import date
 from typing import Annotated, ClassVar, Protocol, final, override
 from uuid import UUID
 
@@ -140,6 +142,24 @@ class LlmStructuredExtractorProviderError(UserFacingNodeError):
     """A provider failure whose message is safe to show to graph users."""
 
 
+def _model_revision(model: str) -> str | None:
+    """Only explicit snapshots can identify an answer before the request runs."""
+    if len(model) > 255 or model != model.strip():
+        return None
+    snapshot = re.search(r"[-@:]([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8})$", model)
+    if snapshot:
+        try:
+            date.fromisoformat(snapshot[1])
+        except ValueError:
+            return None
+        return model
+    # A provider version (@42, :v2.1) or a full release (-v1.2.3) is
+    # distinct from a family name such as gpt-4.1 or deepseek-v3.
+    if re.search(r"(?:[@:]v?[0-9]+(?:\.[0-9]+)*|-v[0-9]+\.[0-9]+\.[0-9]+)$", model):
+        return model
+    return None
+
+
 class LlmStructuredExtractor(StructuredExtractor):
     """Extracts structured JSON from text and images with one configured model."""
 
@@ -169,7 +189,7 @@ class LlmStructuredExtractor(StructuredExtractor):
     def cache_identity(self) -> ServiceCacheIdentity:
         return ServiceCacheIdentity(
             deployment=f"openai_compatible:{self._base_url}",
-            revision=self._config.model,
+            revision=_model_revision(self._config.model),
             options={
                 "system_prompt": self._config.system_prompt,
                 "temperature": self._config.temperature,

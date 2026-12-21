@@ -84,8 +84,10 @@ TASKS = (
         "ai",
         operators=(
             "extract.structured",
+            "extract.sequence",
             "table.from_structured",
             "schema.builder",
+            "schema.import",
             "extract.from_table",
             "text.input",
         ),
@@ -214,6 +216,9 @@ TASKS = (
             "table.concat",
             "table.from_structured",
             "table.apply_decisions",
+            "table.merge_by_key",
+            "table.expand_abbreviations",
+            "table.split_records",
         ),
     ),
     TaskDefinition(

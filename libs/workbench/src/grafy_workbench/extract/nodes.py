@@ -175,7 +175,7 @@ class ExtractStructuredNode(
             raise UserFacingNodeError(
                 "Connect at least one input: Text or Markdown, Image or PDF, or both."
             )
-        _require_features(
+        require_features(
             inputs.extractor.features,
             _required_features(text_value, inputs.document),
         )
@@ -418,7 +418,7 @@ class ExtractFromTableNode(
             )
         instructions_sha256 = _sha256(config.instructions)
         schema_sha256 = _sha256(canonical_schema_text(schema_def))
-        schema_name = _schema_name_from_definition(schema_def)
+        schema_name = schema_name_from_definition(schema_def)
         options = identity.options_payload()
         semaphore = asyncio.Semaphore(max(1, inputs.extractor.max_concurrency()))
         tally = asyncio.Lock()
@@ -553,7 +553,7 @@ def _required_features(
     )
 
 
-def _require_features(
+def require_features(
     available: frozenset[StructuredExtractorFeature],
     required: frozenset[StructuredExtractorFeature],
 ) -> None:
@@ -575,10 +575,10 @@ def _schema_name_from_text(schema_text: str) -> str:
         return _DEFAULT_SCHEMA_NAME
     if not isinstance(parsed, dict):
         return _DEFAULT_SCHEMA_NAME
-    return _schema_name_from_definition(cast(dict[str, object], parsed))
+    return schema_name_from_definition(cast(dict[str, object], parsed))
 
 
-def _schema_name_from_definition(schema_def: Mapping[str, object]) -> str:
+def schema_name_from_definition(schema_def: Mapping[str, object]) -> str:
     title = schema_def.get("title")
     if isinstance(title, str) and _SCHEMA_NAME_PATTERN.fullmatch(title):
         return title

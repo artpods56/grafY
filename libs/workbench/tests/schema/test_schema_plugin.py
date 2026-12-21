@@ -15,4 +15,5 @@ def test_schema_plugin_preserves_catalog_identity_and_freezes() -> None:
     }
     assert {node.key for node in registry.nodes} == {
         ("schema.builder", 1),
+        ("schema.import", 1),
     }

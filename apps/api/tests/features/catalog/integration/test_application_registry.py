@@ -25,6 +25,7 @@ def test_same_catalog_in_every_environment_without_releases(
     # A deployment that still carries the retired sandbox variables must not grow a
     # Docker path or gain arbitrary Python/SQL families from them: no section reads
     # them any more, so they are inert.
+    monkeypatch.setenv("GRAFY_AUTH_DEV_LOGIN", "false")
     monkeypatch.setenv("GRAFY_DEV_PLUGINS", '["external.python", "external.sql"]')
     monkeypatch.setenv("GRAFY_PLUGIN_RUNTIME_ENABLED", "true")
     monkeypatch.setenv("GRAFY_PLUGIN_DOCKER_BINARY", "/no/docker")
@@ -50,6 +51,14 @@ def test_same_catalog_in_every_environment_without_releases(
             node["operator_id"]: node["origin"]
             for node in response.response.json()["nodes"]
         }
+        for operator in (
+            "schema.import",
+            "extract.sequence",
+            "table.merge_by_key",
+            "table.expand_abbreviations",
+            "table.split_records",
+        ):
+            assert origins[operator] == "builtin"
         assert origins["gis.map.raster_layer"] == "builtin"
         assert origins["image.draw_regions"] == "builtin"
         assert (

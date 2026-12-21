@@ -72,14 +72,14 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 73
+    assert len(registry.nodes) == 78
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr", "ai")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
     ] == [
-        ("essentials", 12, 0),
+        ("essentials", 15, 0),
         ("document_ocr", 3, 3),
-        ("ai", 5, 1),
+        ("ai", 7, 1),
         ("maps", 12, 0),
         ("map_toponyms", 15, 4),
         ("label_studio", 2, 0),
@@ -264,7 +264,7 @@ def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) ->
     catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
 
     before = _nodes(catalog_response)
-    assert len(before) == 71
+    assert len(before) == 76
     assert before["image.preprocess"].pack_slugs == [
         "essentials",
         "map_toponyms",

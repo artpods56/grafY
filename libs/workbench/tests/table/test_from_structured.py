@@ -587,14 +587,14 @@ async def test_ambiguous_formats_stay_one_cell() -> None:
 
     assert _shape(table) == [
         ("open", "open", TableValueType.JSON),
-        ("referred", "referred", TableValueType.MIXED),
+        ("referred.secret", "referred.secret", TableValueType.TEXT),
         ("choice", "choice", TableValueType.MIXED),
         ("bag", "bag", TableValueType.JSON),
     ]
     assert table.rows == [
         {
             "open": {"guess": 1},
-            "referred": {"secret": "hidden"},
+            "referred.secret": "hidden",
             "choice": "left",
             "bag": {"k": "v"},
         }
@@ -811,3 +811,144 @@ async def test_oversized_projection_fails_with_user_facing_error() -> None:
         match=r"10001 columns, which exceeds the limit of 10000\.",
     ):
         await _run({}, document)
+
+
+async def test_nullable_escaped_references_flatten_until_a_recursive_edge() -> None:
+    ref = {"$ref": "#/definitions/A~1B~0"}
+    document = {
+        "type": "object",
+        "definitions": {
+            "A/B~": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "child": ref},
+            }
+        },
+        "properties": {"node": {"anyOf": [ref, {"type": "null"}]}, "other": ref},
+    }
+    value = {"node": {"name": "A", "child": {"name": "B"}}, "other": {"name": "C"}}
+
+    table, _ = await _run(value, document)
+
+    assert table.rows == [
+        {
+            "node.name": "A",
+            "node.child": {"name": "B"},
+            "other.name": "C",
+            "other.child": None,
+        }
+    ]
+
+
+async def test_ref_sibling_properties_extend_the_referenced_record() -> None:
+    document = {
+        "type": "object",
+        "$defs": {
+            "IdOnly": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}},
+                "required": ["id"],
+            }
+        },
+        "properties": {
+            "row": {
+                "$ref": "#/$defs/IdOnly",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            }
+        },
+    }
+
+    table, _ = await _run({"row": {"id": 7, "name": "sample"}}, document)
+
+    assert table.rows == [{"row.id": 7, "row.name": "sample"}]
+    assert [c.value_type for c in table.columns] == [
+        TableValueType.INTEGER,
+        TableValueType.TEXT,
+    ]
+
+
+async def test_root_ref_includes_referenced_and_local_properties() -> None:
+    document = {
+        "type": "object",
+        "$defs": {
+            "Base": {"properties": {"id": {"type": "integer"}}},
+            "Row": {
+                "$ref": "#/$defs/Base",
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+            },
+        },
+        "$ref": "#/$defs/Row",
+        "properties": {"active": {"type": "boolean"}},
+    }
+    value = {"id": 7, "name": "sample", "active": True}
+
+    table, _ = await _run(value, document)
+
+    assert table.rows == [value]
+    assert [c.id for c in table.columns] == ["id", "name", "active"]
+
+
+async def test_ref_sibling_item_declarations_extend_exploded_rows() -> None:
+    document = {
+        "type": "object",
+        "$defs": {
+            "Rows": {
+                "type": "array",
+                "items": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            },
+        },
+        "properties": {
+            "rows": {
+                "$ref": "#/$defs/Rows",
+                "items": {"properties": {"name": {"type": "string"}}},
+            },
+        },
+    }
+    value = {"rows": [{"id": 7, "name": "sample"}]}
+
+    table, _ = await _run(value, document, explode_field="rows")
+
+    assert table.rows == value["rows"]
+
+
+async def test_root_ref_recursion_keeps_the_child_as_one_cell() -> None:
+    document = {
+        "type": "object",
+        "$ref": "#/$defs/Row",
+        "$defs": {
+            "Row": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "child": {"$ref": "#/$defs/Row"},
+                },
+            }
+        },
+    }
+    value = {"id": 7, "child": {"id": 8}}
+
+    table, _ = await _run(value, document)
+
+    assert table.rows == [value]
+
+
+@pytest.mark.parametrize("keyword", ["allOf", "oneOf", "anyOf"])
+async def test_unsupported_root_compositions_do_not_discard_columns(
+    keyword: str,
+) -> None:
+    document = {
+        "type": "object",
+        "$ref": "#/$defs/Base",
+        "$defs": {"Base": {"properties": {"id": {"type": "integer"}}}},
+        keyword: [
+            {"properties": {"name": {"type": "string"}}, "required": ["name"]},
+            {"properties": {"count": {"type": "integer"}}, "required": ["count"]},
+        ],
+    }
+    value = {"id": 7, "name": "sample"}
+    if keyword == "allOf":
+        value["count"] = 2
+
+    with pytest.raises(UserFacingNodeError, match=keyword):
+        await _run(value, document)

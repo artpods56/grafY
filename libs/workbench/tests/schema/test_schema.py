@@ -47,7 +47,8 @@ def test_schema_plugin_declares_json_schema_text_and_builder_contract() -> None:
         ArtifactTypeKey("json.data", 1),
     ]
     assert [registration.key for registration in SCHEMAS.nodes] == [
-        ("schema.builder", 1)
+        ("schema.builder", 1),
+        ("schema.import", 1),
     ]
 
     schemas_input = JsonSchemaBuilderNode.input_contract.ports["schemas"]
