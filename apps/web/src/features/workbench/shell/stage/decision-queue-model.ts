@@ -478,6 +478,12 @@ export function buildDecisionQueueRows(
     config.autoStatusColumn,
   );
 
+  // A group shares its decision point. Only the remaining fields belong to
+  // individual candidate rows (#600).
+  const candidateFieldIds = itemsTable.columns
+    .map((column) => column.id)
+    .filter((id) => id !== lonColumn && id !== latColumn);
+
   const groups: {
     key: string;
     rows: Record<string, unknown>[];
@@ -506,6 +512,7 @@ export function buildDecisionQueueRows(
     buildItem({
       key,
       keyColumn,
+      candidateFieldIds,
       groupIds:
         config.mode === "candidate_groups"
           ? rowIndices.map((i) => evidence.group_candidate_ids[i]!)
@@ -541,6 +548,7 @@ export function buildDecisionQueueRows(
 function buildItem(input: {
   readonly keyColumn: string;
   readonly needsReview: boolean | undefined;
+  readonly candidateFieldIds: readonly string[];
   readonly groupIds: readonly string[];
   readonly hashes: QueueEvidence["evidence_hashes"][string];
   readonly key: string;
@@ -576,38 +584,32 @@ function buildItem(input: {
     relatedPick !== null && Object.hasOwn(input.hashes.related, relatedPick)
       ? input.hashes.related[relatedPick]
       : undefined;
-  const idCounts = new Map<string, number>();
-  for (const id of input.groupIds)
-    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
-  const missingGroupPick =
-    config.mode === "candidate_groups" &&
-    effective?.pickedCandidateSource === "group" &&
-    effective.pickedCandidate !== null &&
-    idCounts.get(effective.pickedCandidate) !== 1;
-  const missingCandidate =
-    missingGroupPick || (relatedPick !== null && !relatedHash);
+  const missingCandidate = relatedPick !== null && !relatedHash;
   const currentHash = relatedHash ?? input.hashes.item;
-  // Even a proposed pick cannot be previewed if its ID no longer identifies a row.
+  // Saved decisions use the server verdict. Local drafts can be newer than that read.
   const hasNewData =
-    missingGroupPick ||
-    (input.needsReview ??
-      Boolean(
-        effective &&
-        effective.status !== "proposed" &&
-        effective.status !== "handback" &&
-        !standalonePin(effective, input.keyColumn, lonColumn, latColumn) &&
-        (missingCandidate || effective.basedOnHash !== currentHash),
-      ));
+    input.needsReview ??
+    Boolean(
+      effective &&
+      effective.status !== "proposed" &&
+      effective.status !== "handback" &&
+      !standalonePin(effective, input.keyColumn, lonColumn, latColumn) &&
+      (missingCandidate || effective.basedOnHash !== currentHash),
+    );
   const applicable = hasNewData ? null : decision;
   const baseRow = selectBaseRow(rows, applicable, config.mode, input.groupIds);
   const pickedPos = rows.indexOf(baseRow);
   const sourceRowIndex = rowIndices[pickedPos >= 0 ? pickedPos : 0] ?? 0;
   const showCandidates = config.mode === "candidate_groups";
   const reference = pinFrom(rows[0] ?? {}, lonColumn, latColumn);
+  const idCounts = new Map<string, number>();
+  for (const id of input.groupIds)
+    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
   const candidates = showCandidates
     ? rows.map((row, index) =>
         candidateFrom(
           row,
+          input.candidateFieldIds,
           input.groupIds[index]!,
           idCounts.get(input.groupIds[index]!) !== 1,
           key,
@@ -663,6 +665,7 @@ function buildItem(input: {
 
 function candidateFrom(
   row: Record<string, unknown>,
+  fieldIds: readonly string[],
   id: string,
   ambiguous: boolean,
   key: string,
@@ -685,7 +688,7 @@ function candidateFrom(
     lon: pin?.lon ?? null,
     lat: pin?.lat ?? null,
     distanceKm,
-    fields: copyRow(row),
+    fields: Object.fromEntries(fieldIds.map((id) => [id, row[id]])),
   };
 }
 
@@ -706,7 +709,6 @@ export function buildMapEditOverlayForItem(
       : (item.decision?.pickedCandidate ?? null);
   const candidates: GeoMapCandidatePin[] = [];
   for (const candidate of item.candidates) {
-    if (candidate.ambiguous) continue;
     if (candidate.lon == null || candidate.lat == null) continue;
     if (!Number.isFinite(candidate.lon) || !Number.isFinite(candidate.lat)) {
       continue;

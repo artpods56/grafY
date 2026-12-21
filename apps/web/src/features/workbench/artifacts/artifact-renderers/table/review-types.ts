@@ -11,7 +11,7 @@ export type TableReviewRowStatus =
 export interface TableReviewRowOverlay {
   readonly key: string;
   readonly status: TableReviewRowStatus;
-  readonly readOnlyColumns?: ReadonlyMap<string, string>;
+  readonly readOnlyReason?: string;
   readonly isDirty: boolean;
   readonly hasNewData: boolean;
   readonly note: string | null;

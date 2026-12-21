@@ -711,15 +711,7 @@ export function relatedReflectionFor(
   const index = related?.index;
   if (!index || !related.reflectedColumnIds.length) return null;
   const row = pickedRelatedRow(index, item.key, item.decision);
-  if (!row) return null;
-  const values = reflectedValues(row, related.reflectedColumnIds);
-  // A candidate with only one coordinate must not show the item's other half.
-  if (related.coordinateColumnIds.some((id) => Object.hasOwn(values, id))) {
-    for (const id of related.coordinateColumnIds) {
-      if (!Object.hasOwn(row, id)) values[id] = undefined;
-    }
-  }
-  return values;
+  return row ? reflectedValues(row, related.reflectedColumnIds) : null;
 }
 
 export function buildReviewRowOverlay(
@@ -1025,54 +1017,41 @@ function DecisionQueue({
   const rowBySourceIndex = React.useMemo(() => {
     const rows = new Map<
       number,
-      TableReviewRowOverlay & { candidateId?: string }
+      TableReviewRowOverlay & { candidate?: DecisionQueueCandidate }
     >();
-    const relatedCoordinates = new Map(
-      session.related?.coordinateColumnIds.map((id) => [
-        id,
-        t("review.queue.readOnlyCoordinates"),
-      ]),
-    );
-    const duplicateReason = t("review.queue.duplicateCandidate");
-    const duplicateColumns = new Map(
-      session.columns.map((column) => [column.id, duplicateReason]),
-    );
     for (const item of session.items) {
       const overlay = buildReviewRowOverlay(
         item,
         session.config,
         relatedReflectionFor(item, session.related),
       );
-      const relatedPick =
-        !item.hasNewData && item.decision?.pickedCandidateSource === "related";
-      rows.set(
-        item.sourceRowIndex,
-        relatedPick
-          ? { ...overlay, readOnlyColumns: relatedCoordinates }
-          : overlay,
-      );
       for (const [position, index] of item.sourceRowIndices.entries()) {
         const candidate = item.candidates[position];
-        if (!candidate) continue;
-        const readOnlyColumns = candidate.ambiguous
-          ? duplicateColumns
+        const readOnlyReason = candidate?.ambiguous
+          ? t("review.queue.duplicateCandidate")
           : undefined;
-        if (index === item.sourceRowIndex) {
-          if (readOnlyColumns) rows.set(index, { ...overlay, readOnlyColumns });
+        if (!candidate || index === item.sourceRowIndex) {
+          rows.set(
+            index,
+            readOnlyReason ? { ...overlay, readOnlyReason } : overlay,
+          );
           continue;
         }
-        // Only a committed change should switch the group's chosen row.
+        const editedColumnIds = new Set(overlay.editedColumnIds);
+        for (const id of editedColumnIds) {
+          if (Object.hasOwn(candidate.fields, id)) editedColumnIds.delete(id);
+        }
         rows.set(index, {
           ...overlay,
-          candidateId: candidate.id,
-          readOnlyColumns,
-          effectiveValues: candidate.fields,
-          editedColumnIds: new Set(),
+          candidate,
+          readOnlyReason,
+          effectiveValues: { ...overlay.effectiveValues, ...candidate.fields },
+          editedColumnIds,
         });
       }
     }
     return rows;
-  }, [session.columns, session.config, session.items, session.related]);
+  }, [session.config, session.items, session.related]);
 
   // The queue dispatches against its current session synchronously. Apply the
   // validated field before saveAll snapshots the decisions, even in one key event.
@@ -1096,12 +1075,14 @@ function DecisionQueue({
       } else if (effect.type === "edit") {
         const { key, rowIndex, columnId } = effect.target;
         const row = rowBySourceIndex.get(rowIndex);
-        if (!row || row.readOnlyColumns?.has(columnId) || row.key !== key)
-          return;
+        if (!row || row.readOnlyReason || row.key !== key) return;
         selectKey(key);
-        if (row.candidateId !== undefined)
-          session.pickCandidate(row.candidateId);
-        session.editField(columnId, effect.value);
+        const { candidate } = row;
+        const candidateId =
+          candidate && Object.hasOwn(candidate.fields, columnId)
+            ? candidate.id
+            : undefined;
+        session.editField(columnId, effect.value, candidateId);
       } else {
         void session.saveAll();
       }

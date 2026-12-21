@@ -338,33 +338,6 @@ describe("buildDecisionQueueRows", () => {
     expect(queue.items[1]?.candidates[0]?.distanceKm).toBe(0);
   });
 
-  it("does not apply an ambiguous proposed pick to the first matching row", () => {
-    const items = table([
-      { seat_id: "a", name: "Alpha", source: "dup", longitude: 1, latitude: 2 },
-      { seat_id: "a", name: "Beta", source: "dup", longitude: 3, latitude: 4 },
-    ]);
-    const proposal = decision("a", {
-      status: "proposed",
-      pickedCandidate: "dup",
-      pickedCandidateSource: "group",
-      fieldOverrides: { name: "Beta edited" },
-      lon: 3,
-      lat: 4,
-    });
-
-    const queue = buildDecisionQueueRows(
-      items,
-      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
-      state({ committed: { a: proposal } }),
-    );
-
-    expect(queue.items[0]).toMatchObject({
-      missingCandidate: true,
-      title: "Alpha",
-      effectivePin: { lon: 1, lat: 2 },
-    });
-  });
-
   it("treats an auto-resolved row as verified until a person decides", () => {
     const items = table([
       {
@@ -525,33 +498,6 @@ describe("buildDecisionQueueRows", () => {
 });
 
 describe("buildMapEditOverlayForItem", () => {
-  it("offers only pins with a unique ID within the current group", () => {
-    const items = table([
-      { seat_id: "a", source: "dup", longitude: 1, latitude: 2 },
-      { seat_id: "a", source: "dup", longitude: 3, latitude: 4 },
-      { seat_id: "a", source: "unique", longitude: 5, latitude: 6 },
-      { seat_id: "b", source: "unique", longitude: 7, latitude: 8 },
-    ]);
-    const queue = buildDecisionQueueRows(
-      items,
-      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
-      state(),
-    );
-
-    const overlay = buildMapEditOverlayForItem(
-      queue.items[0]!,
-      "select",
-      null,
-      {
-        onToolModeChange: vi.fn(),
-        onMoveOrDropPin: vi.fn(),
-        onPickCandidate: vi.fn(),
-      },
-    );
-
-    expect(overlay.candidates.map((entry) => entry.id)).toEqual(["unique"]);
-  });
-
   it("drops candidates without coordinates and marks the picked one", () => {
     const items = table([
       {

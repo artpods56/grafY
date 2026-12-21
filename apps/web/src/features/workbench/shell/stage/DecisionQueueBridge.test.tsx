@@ -6,6 +6,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, TablePage } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import type { TableQueryInput } from "@/lib/api/artifacts";
 import {
   WorkspaceContextScope,
@@ -683,6 +684,41 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       expect(api.submitReviewDecisions).not.toHaveBeenCalled();
     },
   );
+
+  it("matches main when editing a grouped longitude without a picked point (#600)", async () => {
+    const container = await openCandidateGroup();
+    const longitude = tableRows(container)[1]!.querySelector(
+      'td[data-column-id="longitude"]',
+    )!;
+
+    expect(longitude.textContent).toBe("3");
+
+    const input = await startCell(container, "longitude", 1);
+
+    // Main opens the group's shared value even on the second row (#600).
+    expect(input.value).toBe("1");
+
+    await typeCell(input, "25");
+    await press(input, { key: "Enter" });
+    await React.act(async () =>
+      container
+        .querySelector<HTMLButtonElement>("[data-decision-save]")!
+        .click(),
+    );
+
+    const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+    expect(changes).toEqual([
+      expect.objectContaining({
+        record_key: "a",
+        decision_status: "edited",
+        picked_candidate: null,
+        picked_candidate_source: null,
+        decision_lon: null,
+        decision_lat: null,
+        field_overrides: { longitude: 25 },
+      }),
+    ]);
+  });
 
   it("edits and submits the second candidate on its own row", async () => {
     const container = await openCandidateGroup();
@@ -3114,65 +3150,50 @@ describe("DecisionQueueBridge related candidates", () => {
     expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
   });
 
-  it.each([
-    { coordinates: { longitude: 5 }, lon: null, lat: null, display: "—" },
-    {
-      coordinates: { longitude: 5, latitude: 6 },
-      lon: 5,
-      lat: 6,
-      display: "6",
-    },
-  ])(
-    "keeps related coordinates $coordinates read-only without borrowing the item's latitude",
-    async ({ coordinates, lon, lat, display }) => {
-      const candidate = {
-        seat_id: "a",
-        candidate_id: "c1",
-        name: "Alpha Prime",
-        ...coordinates,
-      };
-      mockWithCandidates({
-        columns: candidatesPayload.columns.filter((column) =>
-          Object.hasOwn(candidate, column.id),
-        ),
-        rows: [candidate],
-      });
-      const { container } = mount({
-        candidatesArtifactRef: artifact("cands-1"),
-      });
-      await React.act(async () => {});
-      await click(section(container), "Choose Alpha Prime");
+  it("matches main when the API rejects a related candidate with only longitude (#600)", async () => {
+    mockWithCandidates({
+      columns: candidatesPayload.columns.filter(
+        (column) => column.id !== "latitude",
+      ),
+      rows: [
+        { seat_id: "a", candidate_id: "c1", name: "Alpha Prime", longitude: 5 },
+      ],
+    });
+    const { container, onSaved } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+    });
+    await React.act(async () => {});
+    api.submitReviewDecisions.mockRejectedValueOnce(
+      new ApiError(422, "Both coordinates are required for a point"),
+    );
 
-      const longitude = await startCell(container, "longitude");
-      await press(document.body, { key: "j" });
-      const latitude = await startCell(container, "latitude");
+    await click(section(container), "Choose Alpha Prime");
 
-      expect(longitude).toBeNull();
-      expect(latitude).toBeNull();
-      const row = tableRows(container)[0]!;
-      expect(
-        row
-          .querySelector('td[data-column-id="longitude"]')
-          ?.getAttribute("title"),
-      ).toContain("on the map");
-      expect(
-        row.querySelector('td[data-column-id="latitude"]')?.textContent,
-      ).toBe(display);
-      expect(api.getArtifactTableCell).not.toHaveBeenCalled();
+    const row = tableRows(container)[0]!;
+    expect(
+      row.querySelector('td[data-column-id="longitude"]')?.textContent,
+    ).toBe("5");
+    expect(
+      row.querySelector('td[data-column-id="latitude"]')?.textContent,
+    ).toBe("2");
 
-      await press(document.body, { key: "s", metaKey: true });
+    await press(document.body, { key: "s", metaKey: true });
 
-      expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toEqual([
-        expect.objectContaining({
-          picked_candidate: "c1",
-          picked_candidate_source: "related",
-          decision_lon: lon,
-          decision_lat: lat,
-          field_overrides: {},
-        }),
-      ]);
-    },
-  );
+    const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+    expect(changes).toEqual([
+      expect.objectContaining({
+        picked_candidate: "c1",
+        picked_candidate_source: "related",
+        decision_lon: 5,
+        decision_lat: null,
+        field_overrides: {},
+      }),
+    ]);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(text(container)).toContain(
+      "Check your edits and the selected candidates before saving again.",
+    );
+  });
 
   it("keeps the related source separate, shows the choice and saves the server hash", async () => {
     mockWithCandidates();

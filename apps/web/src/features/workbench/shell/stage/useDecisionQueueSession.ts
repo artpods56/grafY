@@ -54,10 +54,7 @@ import {
   type DecisionQueueRows,
   type TablePayload,
 } from "./decision-queue-model";
-import {
-  detectTablePlaceColumns,
-  type PlaceCandidateRow,
-} from "../../artifacts/presentation/place-candidates-model";
+import type { PlaceCandidateRow } from "../../artifacts/presentation/place-candidates-model";
 import {
   choosableRelatedIndices,
   indexRelatedCandidates,
@@ -120,7 +117,6 @@ export interface RelatedCandidatesState {
   readonly index: RelatedCandidatesIndex | null;
   /** Item columns a picked candidate stands in for. */
   readonly reflectedColumnIds: readonly string[];
-  readonly coordinateColumnIds: readonly string[];
   /** Reads the table again after a failed load. */
   readonly retry: () => void;
 }
@@ -169,7 +165,11 @@ export interface UseDecisionQueueSessionResult {
    */
   readonly pickRelatedCandidate: (row: PlaceCandidateRow) => void;
   readonly moveOrDropPin: (lon: number, lat: number) => void;
-  readonly editField: (columnId: string, value: unknown) => void;
+  readonly editField: (
+    columnId: string,
+    value: unknown,
+    groupCandidateId?: string,
+  ) => void;
   readonly setNote: (note: string | null) => void;
   /**
    * Whether Approve and Reject move on to the next visible row once they have
@@ -475,22 +475,6 @@ export function useDecisionQueueSession(
         )
       : null;
   }, [candidatesSwr.data, relatedConfig, queue]);
-  const relatedCoordinateIds = React.useMemo(() => {
-    if (!itemsTable || !relatedIndex) return [];
-    const detected = detectTablePlaceColumns(
-      relatedIndex.table.columns,
-      relatedIndex.columns,
-    );
-    const ids = [
-      resolveColumnIdOrNull(itemsTable, config?.lonColumn),
-      resolveColumnIdOrNull(itemsTable, config?.latColumn),
-      detected.lonColumn,
-      detected.latColumn,
-    ];
-    return itemsTable.columns
-      .map((column) => column.id)
-      .filter((id) => ids.includes(id));
-  }, [itemsTable, relatedIndex, config]);
   const ignored = React.useMemo(() => {
     const ids = new Set<string>();
     const add = (refs: unknown, table: TablePayload | null) => {
@@ -767,7 +751,7 @@ export function useDecisionQueueSession(
       const candidate = item.candidates.find(
         (entry) => entry.id === candidateId,
       );
-      if (!candidate || candidate.ambiguous) return;
+      if (!candidate) return;
       void dispatch({
         type: "pick_candidate",
         candidateId,
@@ -828,8 +812,8 @@ export function useDecisionQueueSession(
         type: "pick_candidate",
         candidateId: row.id,
         candidateSource: "related",
-        lon: row.pinIndex === null ? null : row.lon,
-        lat: row.pinIndex === null ? null : row.lat,
+        lon: row.lon,
+        lat: row.lat,
         ...draftInput(item),
         basedOnHash: hash,
         clearOverrides,
@@ -853,15 +837,9 @@ export function useDecisionQueueSession(
   );
 
   const editField = React.useCallback(
-    (columnId: string, value: unknown) => {
+    (columnId: string, value: unknown, groupCandidateId?: string) => {
       const item = activeFromRef();
       if (!item) return;
-      if (
-        !item.hasNewData &&
-        item.decision?.pickedCandidateSource === "related" &&
-        relatedCoordinateIds.includes(columnId)
-      )
-        return;
       if (
         !columnViews(tableRef.current, configRef.current, ignored).some(
           (column) => column.id === columnId && column.editable,
@@ -872,10 +850,11 @@ export function useDecisionQueueSession(
         type: "edit_field",
         columnId,
         value,
-        ...draftInput(item),
+        groupCandidateId,
+        ...draftInput(item, groupCandidateId !== undefined),
       });
     },
-    [activeFromRef, dispatch, draftInput, ignored, relatedCoordinateIds],
+    [activeFromRef, dispatch, draftInput, ignored],
   );
 
   const setNote = React.useCallback(
@@ -1040,7 +1019,6 @@ export function useDecisionQueueSession(
           : relatedError,
       index: relatedError ? null : relatedIndex,
       reflectedColumnIds: relatedReflected,
-      coordinateColumnIds: relatedCoordinateIds,
       retry: () => void retryCandidates(),
     };
   }, [
@@ -1051,7 +1029,6 @@ export function useDecisionQueueSession(
     relatedConfig,
     relatedIndex,
     relatedReflected,
-    relatedCoordinateIds,
     retryCandidates,
     useMode,
   ]);
@@ -1126,8 +1103,8 @@ function projectRelatedPins(
     const row = pickedRelatedRow(index, item.key, item.decision);
     if (!row) return item;
     if (
-      (Object.hasOwn(row, x) || Object.hasOwn(row, y)) &&
-      (row[x] == null || row[y] == null)
+      (Object.hasOwn(row, x) && row[x] == null) ||
+      (Object.hasOwn(row, y) && row[y] == null)
     ) {
       return {
         ...item,

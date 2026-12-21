@@ -170,6 +170,7 @@ export type SharedEditAction =
           }
         | {
             readonly type: "edit_field";
+            readonly groupCandidateId?: string;
             readonly columnId: string;
             readonly value: unknown;
           }
@@ -600,6 +601,11 @@ export function reduceSharedEdit(
       return withDraft(state, {
         ...seeded,
         status: "edited",
+        pickedCandidate: action.groupCandidateId ?? seeded.pickedCandidate,
+        pickedCandidateSource:
+          action.groupCandidateId === undefined
+            ? seeded.pickedCandidateSource
+            : "group",
         fieldOverrides,
         basedOnHash: action.basedOnHash,
         dirty: true,
