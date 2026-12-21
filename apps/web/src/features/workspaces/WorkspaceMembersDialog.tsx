@@ -4,6 +4,14 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
@@ -12,21 +20,27 @@ import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useWorkspaceInvitations, useWorkspaceMembers } from "@/hooks/use-api";
 import {
   cancelWorkspaceInvitation,
-  changeWorkspaceMemberRole,
   createWorkspaceInvitation,
-  removeWorkspaceMember,
   resolveWorkspaceInvitationCandidate,
-  setViewerReviewAccess,
-  type WorkspaceInvitationCandidate,
-  type WorkspaceMember,
-  type WorkspaceRole,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
+import type {
+  WorkspaceInvitationCandidate,
+  WorkspaceMember,
+  WorkspaceRole,
+} from "@/lib/api/contract";
+import { t } from "@/lib/i18n";
+import { useEffectReducer } from "@/lib/state";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   executeMemberMutation,
   MemberListRefreshError,
+  type MemberAction,
 } from "./workspace-member-mutation";
+import {
+  initialInvitation,
+  invitationReducer,
+} from "./workspace-invitation-reducer";
 import { useWorkspaceContext } from "./workspace-context";
 
 const MONO =
@@ -39,10 +53,25 @@ const roleDescriptions: Record<WorkspaceRole, string> = {
   owner: "Has full access, including member and workspace administration.",
 };
 
-type MemberAction =
-  | { kind: "role"; member: WorkspaceMember; role: WorkspaceRole }
-  | { kind: "review"; member: WorkspaceMember }
-  | { kind: "remove"; member: WorkspaceMember };
+function personLabel(person: WorkspaceInvitationCandidate["recipient"]) {
+  const { display_name: name, email } = person;
+  if (name && email && name !== email) return `${name} (${email})`;
+  return name ?? email ?? "Workspace member";
+}
+
+function memberActionTitle(action: MemberAction) {
+  const person = memberName(action.member);
+  switch (action.kind) {
+    case "remove":
+      return t("settings.members.removeTitle", { person });
+    case "role":
+      return t("settings.members.roleTitle", { person });
+    case "review":
+      return action.member.can_submit_decisions
+        ? t("settings.members.revokeTitle", { person })
+        : t("settings.members.grantTitle", { person });
+  }
+}
 
 function describeMemberAction(action: MemberAction) {
   switch (action.kind) {
@@ -175,6 +204,7 @@ const s = stylex.create({
   invitationConfirm: {
     display: "grid",
     gap: "8px",
+    overflowWrap: "anywhere",
     margin: "12px 0 18px",
     padding: "14px",
     borderWidth: 1,
@@ -188,7 +218,19 @@ const s = stylex.create({
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeSm,
   },
+  // Base UI omits the backdrop when a dialog is nested in Settings.
+  confirmation: {
+    boxShadow: `${tokens.shadowNodeRaised}, 0 0 0 100vmax light-dark(rgba(17, 17, 17, 0.25), rgba(0, 0, 0, 0.5))`,
+  },
+  confirmTitle: { overflowWrap: "anywhere", paddingInlineEnd: tokens.space6 },
+  confirmEmail: {
+    display: "block",
+    overflowWrap: "anywhere",
+    marginBottom: tokens.space2,
+  },
+  confirmActions: { marginTop: tokens.space4 },
   invitationActions: {
+    flexWrap: "wrap",
     display: "flex",
     justifyContent: "flex-end",
     gap: "8px",
@@ -197,6 +239,10 @@ const s = stylex.create({
 
 function memberName(member: WorkspaceMember): string {
   return member.user.display_name ?? member.user.email ?? "Workspace member";
+}
+
+function focusWarning(warning: HTMLDivElement | null) {
+  if (document.activeElement === document.body) warning?.focus();
 }
 
 /** A message in the members panel. Its tone is what the text actually says. */
@@ -215,7 +261,7 @@ function operationError(error: unknown): MemberMessage {
     };
   if (error.status === 403)
     return {
-      text: "Permission changed. This dialog was closed; the denied change was not retried.",
+      text: "Permission changed. Member management is unavailable until your access is updated; the denied change was not retried.",
       tone: "danger",
     };
   if (error.status === 404)
@@ -240,7 +286,7 @@ export function WorkspaceMembersSection() {
   const { session } = useAuthSession();
   const { workspace, refreshWorkspaces } = useWorkspaceContext();
   const {
-    data: members,
+    data: roster,
     error: membersError,
     mutate: mutateMembers,
   } = useWorkspaceMembers(session.user_id, workspace.id);
@@ -249,146 +295,196 @@ export function WorkspaceMembersSection() {
     error: invitationsError,
     mutate: mutateInvitations,
   } = useWorkspaceInvitations(session.user_id, workspace.id);
-  const [email, setEmail] = React.useState("");
-  const [role, setRole] = React.useState<WorkspaceRole>("viewer");
-  const [candidate, setCandidate] =
-    React.useState<WorkspaceInvitationCandidate | null>(null);
-  const [fieldError, setFieldError] = React.useState<string | null>(null);
-  const [busyKey, setBusyKey] = React.useState<string | null>(null);
-  const [message, setMessage] = React.useState<MemberMessage | null>(null);
-  const [memberAction, setMemberAction] = React.useState<MemberAction | null>(
-    null,
+  const members = roster?.filter((member) => member.revoked_at == null);
+  const [pending, setPending] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
   );
-  const [authorityUncertain, setAuthorityUncertain] = React.useState(false);
-  const emailInput = React.useRef<HTMLInputElement>(null);
+  const [message, setMessage] = React.useState<MemberMessage | null>(null);
+  const [authorityWarning, setAuthorityWarning] =
+    React.useState<MemberMessage | null>(null);
+  const refreshedForbiddenError = React.useRef<unknown>(null);
+  const forbiddenError =
+    membersError instanceof ApiError && membersError.status === 403
+      ? membersError
+      : invitationsError instanceof ApiError && invitationsError.status === 403
+        ? invitationsError
+        : null;
+  const activeAuthorityWarning =
+    authorityWarning ??
+    (forbiddenError ? operationError(forbiddenError) : null);
 
-  const runMemberMutation = async (
+  React.useEffect(() => {
+    if (!forbiddenError || refreshedForbiddenError.current === forbiddenError) {
+      return;
+    }
+    refreshedForbiddenError.current = forbiddenError;
+    void refreshWorkspaces().catch(() => {});
+  }, [forbiddenError, refreshWorkspaces]);
+  const [proposal, setProposal] = React.useState<MemberAction | null>(null);
+  // A refresh while the confirmation is open can revoke or change this grant.
+  const memberAction =
+    proposal &&
+    members?.some(
+      (row) =>
+        row.user.id === proposal.member.user.id &&
+        row.authorization_version === proposal.member.authorization_version,
+    )
+      ? proposal
+      : null;
+  const emailInput = React.useRef<HTMLInputElement>(null);
+  const keepAccess = React.useRef<HTMLButtonElement>(null);
+  const returnFocus = React.useRef<HTMLElement | null>(null);
+  const roleButtons = React.useRef(new Map<string, HTMLButtonElement>());
+
+  const [invitation, dispatch] = useEffectReducer(
+    invitationReducer,
+    initialInvitation,
+    (effect, dispatch) => {
+      switch (effect.kind) {
+        case "focusEmail":
+          emailInput.current?.focus();
+          break;
+        case "reportError":
+          if (effect.error instanceof ApiError && effect.error.status === 403) {
+            void refreshWorkspaces().catch(() => {});
+            setAuthorityWarning(operationError(effect.error));
+          } else {
+            setMessage(operationError(effect.error));
+          }
+          break;
+        case "lookup": {
+          const { requestId, snapshot } = effect;
+          setMessage(null);
+          void resolveWorkspaceInvitationCandidate(workspace.id, {
+            email: snapshot.email,
+          }).then(
+            (candidate) => dispatch({ kind: "found", requestId, candidate }),
+            (error: unknown) =>
+              dispatch({
+                kind: "lookupFailed",
+                requestId,
+                error,
+                notFound: error instanceof ApiError && error.status === 404,
+                forbidden: error instanceof ApiError && error.status === 403,
+              }),
+          );
+          break;
+        }
+        case "send":
+          setMessage(null);
+          void createWorkspaceInvitation(workspace.id, effect.snapshot).then(
+            async () => {
+              dispatch({ kind: "sent" });
+              setMessage({
+                text: "Invitation sent. Access will begin only after it is accepted.",
+                tone: "neutral",
+              });
+              try {
+                await mutateInvitations();
+              } catch (error) {
+                setMessage(operationError(error));
+              }
+            },
+            (error: unknown) => dispatch({ kind: "sendFailed", error }),
+          );
+          break;
+      }
+    },
+  );
+  const { email, role } =
+    invitation.phase === "editing" ? invitation.draft : invitation.snapshot;
+  const candidate =
+    invitation.phase === "confirming" || invitation.phase === "sending"
+      ? invitation.candidate
+      : null;
+  const sending = invitation.phase === "sending";
+  const fieldError =
+    invitation.phase === "editing" ? invitation.fieldError : undefined;
+
+  const runRowMutation = async (
     key: string,
-    operation: () => Promise<unknown>,
-  ): Promise<boolean> => {
-    if (authorityUncertain) return false;
-    setBusyKey(key);
+    operation: () => Promise<void>,
+  ) => {
+    if (activeAuthorityWarning || pending.has(key)) return;
+    setPending((current) => new Set(current).add(key));
     setMessage(null);
     try {
-      await executeMemberMutation(operation, mutateMembers, refreshWorkspaces);
-      return true;
+      await operation();
     } catch (caught) {
-      setMessage(operationError(caught));
       if (
         (caught instanceof ApiError && caught.status === 403) ||
         caught instanceof MemberListRefreshError
       ) {
-        setAuthorityUncertain(true);
-      }
-      return false;
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const resolveCandidate = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const normalizedEmail = email.trim();
-    setCandidate(null);
-    setFieldError(null);
-    setMessage(null);
-    if (!normalizedEmail) {
-      setFieldError(
-        "Enter the verified email address of an existing GrafY user.",
-      );
-      emailInput.current?.focus();
-      return;
-    }
-    setBusyKey("resolve");
-    try {
-      setCandidate(
-        await resolveWorkspaceInvitationCandidate(workspace.id, {
-          email: normalizedEmail,
-        }),
-      );
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 404) {
-        setFieldError(
-          "No eligible GrafY user was found for that verified email.",
-        );
-        emailInput.current?.focus();
+        setAuthorityWarning(operationError(caught));
       } else {
         setMessage(operationError(caught));
       }
     } finally {
-      setBusyKey(null);
+      setPending((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
-  const sendInvitation = async () => {
-    if (!candidate) return;
-    setBusyKey("invite");
-    setMessage(null);
-    try {
-      await createWorkspaceInvitation(workspace.id, {
-        email: email.trim(),
-        role,
-      });
-      await mutateInvitations();
-      setEmail("");
-      setRole("viewer");
-      setCandidate(null);
-      setMessage({
-        text: "Invitation sent. Access will begin only after it is accepted.",
-        tone: "neutral",
-      });
-    } catch (caught) {
-      setMessage(operationError(caught));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const cancelInvitation = async (invitationId: string) => {
-    setBusyKey(invitationId);
-    setMessage(null);
-    try {
-      await cancelWorkspaceInvitation(workspace.id, invitationId);
+  const cancelInvitation = (invitationId: string) =>
+    runRowMutation(`invite:${invitationId}`, async () => {
+      try {
+        await cancelWorkspaceInvitation(workspace.id, invitationId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) {
+          void refreshWorkspaces().catch(() => {});
+        }
+        throw error;
+      }
       await mutateInvitations();
       setMessage({ text: "Invitation cancelled.", tone: "neutral" });
-    } catch (caught) {
-      setMessage(operationError(caught));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const confirmMemberAction = async () => {
-    if (!memberAction) return;
-    const { member } = memberAction;
-    const succeeded = await runMemberMutation(member.user.id, () => {
-      switch (memberAction.kind) {
-        case "remove":
-          return removeWorkspaceMember(workspace.id, member.user.id);
-        case "review":
-          return setViewerReviewAccess(
-            workspace.id,
-            member.user.id,
-            !member.can_submit_decisions,
-          );
-        case "role":
-          return changeWorkspaceMemberRole(workspace.id, member.user.id, {
-            role: memberAction.role,
-          });
-      }
     });
-    if (succeeded) setMemberAction(null);
+
+  const confirmMemberAction = () => {
+    if (!memberAction || !members) return;
+    const { member } = memberAction;
+    // The trigger will be disabled while the change is pending and may disappear.
+    if (memberAction.kind === "remove") {
+      const available = members.filter((row) => !pending.has(row.user.id));
+      const index = available.findIndex(
+        (row) => row.user.id === member.user.id,
+      );
+      const next = available[index + 1] ?? available[index - 1];
+      returnFocus.current = next
+        ? (roleButtons.current.get(next.user.id) ?? null)
+        : emailInput.current;
+    }
+    setProposal(null);
+    void runRowMutation(member.user.id, () =>
+      executeMemberMutation(
+        workspace.id,
+        memberAction,
+        mutateMembers,
+        refreshWorkspaces,
+      ),
+    );
   };
 
-  if (authorityUncertain) {
-    return message ? <Notice tone={message.tone}>{message.text}</Notice> : null;
+  if (activeAuthorityWarning) {
+    return (
+      <div tabIndex={-1} ref={focusWarning}>
+        <Notice tone={activeAuthorityWarning.tone}>
+          {activeAuthorityWarning.text}
+        </Notice>
+      </div>
+    );
   }
 
   return (
     <div className="grafy-dialog-stack">
       <form
         {...stylex.props(s.form)}
-        onSubmit={(event) => void resolveCandidate(event)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          dispatch({ kind: "lookup" });
+        }}
       >
         <label htmlFor="workspace-invite-email" {...stylex.props(s.formLabel)}>
           Verified email
@@ -398,21 +494,22 @@ export function WorkspaceMembersSection() {
             type="email"
             required
             value={email}
+            readOnly={sending}
             aria-invalid={fieldError ? true : undefined}
             aria-describedby={
               fieldError ? "workspace-invite-email-error" : undefined
             }
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setCandidate(null);
-              setFieldError(null);
-            }}
+            onChange={(event) =>
+              dispatch({ kind: "editEmail", email: event.target.value })
+            }
             placeholder="person@example.com"
             {...stylex.props(s.formInput)}
           />
           {fieldError ? (
             <Notice id="workspace-invite-email-error" tone="danger">
-              {fieldError}
+              {fieldError === "empty"
+                ? t("settings.members.emailRequired")
+                : t("settings.members.notFound")}
             </Notice>
           ) : null}
         </label>
@@ -431,10 +528,10 @@ export function WorkspaceMembersSection() {
               value: option,
               label: option,
             }))}
-            onValueChange={(next) => {
-              setRole(next as WorkspaceRole);
-              setCandidate(null);
-            }}
+            disabled={sending}
+            onValueChange={(next) =>
+              dispatch({ kind: "editRole", role: next as WorkspaceRole })
+            }
             xstyle={phoneTouch.on}
           />
         </Field>
@@ -442,7 +539,7 @@ export function WorkspaceMembersSection() {
           variant="primary"
           size="lg"
           type="submit"
-          disabled={busyKey !== null}
+          disabled={invitation.phase !== "editing"}
         >
           Find person
         </Button>
@@ -472,15 +569,16 @@ export function WorkspaceMembersSection() {
             <Button
               variant="secondary"
               size="lg"
-              onClick={() => setCandidate(null)}
+              disabled={sending}
+              onClick={() => dispatch({ kind: "back" })}
             >
               Back
             </Button>
             <Button
               variant="primary"
               size="lg"
-              disabled={busyKey !== null}
-              onClick={() => void sendInvitation()}
+              disabled={sending}
+              onClick={() => dispatch({ kind: "send" })}
             >
               Send invitation
             </Button>
@@ -512,8 +610,11 @@ export function WorkspaceMembersSection() {
                   type="button"
                   variant="danger"
                   size="xs"
-                  xstyle={s.memberRowRemove}
-                  disabled={busyKey === invitation.id}
+                  xstyle={[phoneTouch.on, s.memberRowRemove]}
+                  aria-label={t("settings.members.cancelInvitation", {
+                    person: personLabel(invitation.recipient),
+                  })}
+                  disabled={pending.has(`invite:${invitation.id}`)}
                   onClick={() => void cancelInvitation(invitation.id)}
                 >
                   Cancel invitation
@@ -542,17 +643,18 @@ export function WorkspaceMembersSection() {
                 <span {...stylex.props(s.memberRowDetail)}>
                   {member.user.email ?? "No email available"}
                 </span>
-                {member.role === "viewer" &&
-                !member.revoked_at &&
-                member.user.active ? (
+                {member.role === "viewer" && member.user.active ? (
                   <Button
                     type="button"
                     variant="soft"
                     size="xs"
                     xstyle={[phoneTouch.on, s.reviewAction]}
                     aria-label={`${member.can_submit_decisions ? "Revoke" : "Grant"} review access for ${memberName(member)}`}
-                    disabled={busyKey !== null}
-                    onClick={() => setMemberAction({ kind: "review", member })}
+                    disabled={pending.has(member.user.id)}
+                    onClick={(event) => {
+                      returnFocus.current = event.currentTarget;
+                      setProposal({ kind: "review", member });
+                    }}
                   >
                     {member.can_submit_decisions
                       ? "Revoke review access"
@@ -561,29 +663,41 @@ export function WorkspaceMembersSection() {
                 ) : null}
               </div>
               <Select
+                ref={(button) => {
+                  if (button) roleButtons.current.set(member.user.id, button);
+                  else roleButtons.current.delete(member.user.id);
+                }}
                 aria-label={`Role for ${memberName(member)}`}
                 value={member.role}
                 options={roles.map((option) => ({
                   value: option,
                   label: option,
                 }))}
-                disabled={busyKey === member.user.id}
-                onValueChange={(next) =>
-                  setMemberAction({
+                disabled={pending.has(member.user.id)}
+                onValueChange={(next) => {
+                  returnFocus.current =
+                    roleButtons.current.get(member.user.id) ?? null;
+                  setProposal({
                     kind: "role",
                     member,
                     role: next as WorkspaceRole,
-                  })
-                }
+                  });
+                }}
                 xstyle={[phoneTouch.on, s.memberRowSelect]}
               />
               <Button
                 type="button"
                 variant="danger"
                 size="xs"
-                xstyle={s.memberRowRemove}
-                disabled={busyKey === member.user.id}
-                onClick={() => setMemberAction({ kind: "remove", member })}
+                xstyle={[phoneTouch.on, s.memberRowRemove]}
+                disabled={pending.has(member.user.id)}
+                aria-label={t("settings.members.remove", {
+                  person: personLabel(member.user),
+                })}
+                onClick={(event) => {
+                  returnFocus.current = event.currentTarget;
+                  setProposal({ kind: "remove", member });
+                }}
               >
                 Remove
               </Button>
@@ -592,34 +706,60 @@ export function WorkspaceMembersSection() {
         </div>
       )}
 
-      {memberAction ? (
-        <section
-          {...stylex.props(s.invitationConfirm)}
+      <Dialog
+        open={memberAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setProposal(null);
+        }}
+      >
+        <DialogContent
+          size="compact"
+          className={stylex.props(s.confirmation).className}
           role="alertdialog"
-          aria-label="Confirm member change"
+          initialFocus={keepAccess}
+          finalFocus={() =>
+            returnFocus.current?.isConnected &&
+            !returnFocus.current.matches(":disabled")
+              ? returnFocus.current
+              : emailInput.current
+          }
         >
-          <strong>Confirm change for {memberName(memberAction.member)}</strong>
-          <p>{describeMemberAction(memberAction)}</p>
-          <div {...stylex.props(s.invitationActions)}>
-            <Button
-              variant="secondary"
-              size="lg"
-              onClick={() => setMemberAction(null)}
-            >
-              Keep current access
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="lg"
-              disabled={busyKey !== null}
-              onClick={() => void confirmMemberAction()}
-            >
-              Confirm change
-            </Button>
-          </div>
-        </section>
-      ) : null}
+          <DialogHeader>
+            <DialogTitle className={stylex.props(s.confirmTitle).className}>
+              {memberAction && memberActionTitle(memberAction)}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>
+              {memberAction?.member.user.email &&
+              memberAction.member.user.display_name ? (
+                <span {...stylex.props(s.confirmEmail)}>
+                  {memberAction.member.user.email}
+                </span>
+              ) : null}
+              {memberAction && describeMemberAction(memberAction)}
+            </DialogDescription>
+            <div {...stylex.props(s.invitationActions, s.confirmActions)}>
+              <Button
+                ref={keepAccess}
+                variant="secondary"
+                size="lg"
+                onClick={() => setProposal(null)}
+              >
+                {t("settings.members.keep")}
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                size="lg"
+                onClick={confirmMemberAction}
+              >
+                {t("settings.members.confirm")}
+              </Button>
+            </div>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

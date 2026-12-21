@@ -94,6 +94,7 @@ vi.mock("./StagePaneHost", async (importOriginal) => {
 const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
   getArtifactTableSchema: vi.fn(),
+  getArtifactTableCell: vi.fn(),
   getArtifactTablePage: vi.fn(),
   queryArtifactTablePage: vi.fn(),
   createArtifact: vi.fn(),
@@ -108,6 +109,7 @@ vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/artifacts")>()),
   fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
   getArtifactTableSchema: api.getArtifactTableSchema,
+  getArtifactTableCell: api.getArtifactTableCell,
   getArtifactTablePage: api.getArtifactTablePage,
   queryArtifactTablePage: api.queryArtifactTablePage,
   createArtifact: api.createArtifact,
@@ -252,6 +254,66 @@ function mockArtifacts() {
       })),
     }),
   );
+}
+
+function mockReviewColumn(
+  valueType: TablePage["columns"][number]["value_type"],
+  value: unknown,
+  display: string | null,
+  truncated = false,
+) {
+  mockArtifacts();
+  const columns = [
+    ...itemsPayload.columns.slice(0, 2),
+    { id: "detail", title: "Detail", value_type: valueType },
+    ...itemsPayload.columns.slice(2),
+  ];
+  const rows = itemsPayload.rows.map((row) =>
+    value === undefined ? row : { ...row, detail: value },
+  );
+  api.fetchArtifactJsonPayload.mockResolvedValue({ columns, rows });
+  api.getArtifactTableSchema.mockResolvedValue({
+    columns,
+    total_rows: rows.length,
+  });
+  const page = (indices?: readonly number[]) => {
+    const base = makeTablePage(indices);
+    return {
+      ...base,
+      columns,
+      total_columns: columns.length,
+      rows: base.rows.map((row) => ({
+        ...row,
+        detail: { display, truncated },
+      })),
+    };
+  };
+  api.getArtifactTablePage.mockResolvedValue(page());
+  api.queryArtifactTablePage.mockImplementation(
+    async (_workspace: string, _id: string, query: TableQueryInput) =>
+      page(query.filter_row_indices ?? undefined),
+  );
+}
+
+async function startCell(container: ParentNode, column = "detail") {
+  const cell = tableRows(container)[0]!.querySelector(
+    `td[data-column-id="${column}"]`,
+  )!;
+  await React.act(async () => {
+    cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  return cell.querySelector("input")!;
+}
+
+async function typeCell(input: HTMLInputElement, text: string) {
+  await React.act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!;
+    setter.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 const roots: Root[] = [];
@@ -491,6 +553,196 @@ afterEach(() => {
 });
 
 describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
+  it.each(["double-click", "Tab"])(
+    "keeps the complete suffix on %s and saves the first active edit",
+    async (entry) => {
+      const value = "Original " + "x".repeat(300) + " suffix";
+      mockReviewColumn("text", value, value.slice(0, 256) + "…", true);
+      const { container } = mount();
+      await settle(() => tableRows(container).length === 2);
+      const first = await startCell(
+        container,
+        entry === "Tab" ? "name" : "detail",
+      );
+      if (entry === "Tab") await press(first, { key: "Tab" });
+      const input = container.querySelector<HTMLInputElement>(
+        'td[data-column-id="detail"] input',
+      )!;
+      expect(input.value).toBe(value);
+
+      await typeCell(input, input.value.replace("Original", "Edited"));
+      await press(input, {
+        key: "s",
+        ctrlKey: entry === "Tab",
+        metaKey: entry !== "Tab",
+      });
+
+      expect(api.submitReviewDecisions).toHaveBeenCalledOnce();
+      expect(
+        api.submitReviewDecisions.mock.calls[0]?.[4].changes,
+      ).toMatchObject([
+        {
+          record_key: "a",
+          field_overrides: { detail: "Edited " + "x".repeat(300) + " suffix" },
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    { type: "integer", value: 42, display: "42", original: "42" },
+    { type: "text", value: null, display: "stale", original: "" },
+    {
+      type: "json",
+      value: { list: [1, 2] },
+      display: '{"list":[1,2]}',
+      original: '{"list":[1,2]}',
+    },
+  ] as const)(
+    "leaves unchanged $type cells clean",
+    async ({ type, value, display, original }) => {
+      mockReviewColumn(type, value, display);
+      const { container, onUnsavedCountChange } = mount();
+      await settle(() => tableRows(container).length === 2);
+      const input = await startCell(container);
+      expect(input.value).toBe(original);
+
+      await press(input, { key: "Enter" });
+
+      expect(input.isConnected).toBe(false);
+      expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0, "live");
+      expect(api.getArtifactTableCell).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a pending row through Tab and saves both edits together", async () => {
+    mockReviewColumn("json", { page: 1 }, '{"page":1}');
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+    const input = await startCell(container, "name");
+    await typeCell(input, "Edited");
+
+    await press(input, { key: "Tab" });
+
+    const detail = container.querySelector<HTMLInputElement>(
+      'tr[data-review-key="a"] td[data-column-id="detail"] input',
+    )!;
+    expect(detail.value).toBe('{"page":1}');
+    expect(document.activeElement).toBe(detail);
+
+    await typeCell(detail, '{"page":2}');
+    await press(detail, { key: "s", ctrlKey: true });
+
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+      {
+        record_key: "a",
+        field_overrides: { name: "Edited", detail: { page: 2 } },
+      },
+    ]);
+  });
+
+  it("loads the full cell when the queue row lacks the field", async () => {
+    mockReviewColumn("text", undefined, "short…", true);
+    const request = Promise.withResolvers<unknown>();
+    api.getArtifactTableCell.mockReturnValue(request.promise);
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    await startCell(container);
+
+    expect(api.getArtifactTableCell).toHaveBeenCalledWith(
+      "ws",
+      "items-1",
+      0,
+      "detail",
+    );
+    expect(
+      container.querySelector('td[data-column-id="detail"] input'),
+    ).toBeNull();
+
+    await React.act(async () =>
+      request.resolve({
+        row_index: 0,
+        column_id: "detail",
+        value: "short and complete",
+        encoding: "native",
+      }),
+    );
+
+    expect(
+      container.querySelector<HTMLInputElement>(
+        'td[data-column-id="detail"] input',
+      )?.value,
+    ).toBe("short and complete");
+  });
+
+  it.each([
+    { type: "number", value: 12, invalid: "-", error: "Number expected" },
+    {
+      type: "boolean",
+      value: true,
+      invalid: "yes",
+      error: "Use true or false",
+    },
+    {
+      type: "integer",
+      value: 42,
+      invalid: "9007199254740993",
+      error: "Whole number expected",
+    },
+  ] as const)(
+    "keeps invalid $type input through navigation, blur and Save until Escape",
+    async ({ type, value, invalid, error }) => {
+      mockReviewColumn(type, value, String(value));
+      const { container } = mount();
+      await settle(() => tableRows(container).length === 2);
+      await press(window, { key: "x" });
+      await settle(() => tableRows(container).length === 1);
+      const input = await startCell(container);
+      await typeCell(input, invalid);
+
+      await press(input, { key: "Tab" });
+      await press(input, { key: "Enter" });
+      await React.act(async () => input.blur());
+      await press(window, { key: "s", metaKey: true });
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      expect(input.isConnected).toBe(true);
+      expect(input.value).toBe(invalid);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      const errorId = input.getAttribute("aria-describedby")!;
+      expect(document.getElementById(errorId)?.textContent).toContain(error);
+      expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+
+      await press(input, { key: "Escape" });
+
+      expect(input.isConnected).toBe(false);
+      expect(
+        container.querySelector("[data-decision-unsaved]")?.textContent,
+      ).toBe("1");
+    },
+  );
+
+  it("ignores keyboard commands while composing", async () => {
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+    const input = await startCell(container, "name");
+    await typeCell(input, "編集中");
+
+    for (const key of ["Enter", "Tab", "Escape", "s"]) {
+      await press(input, { key, ctrlKey: key === "s", isComposing: true });
+    }
+
+    expect(input.isConnected).toBe(true);
+    expect(input.value).toBe("編集中");
+    expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+  });
+
   it("submits through the review endpoint in Use without mounting a saved lookup or running a graph", async () => {
     mockLookup();
     const onProvisionPlaceLookupGraph = vi.fn();

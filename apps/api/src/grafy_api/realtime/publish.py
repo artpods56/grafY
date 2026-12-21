@@ -10,7 +10,7 @@ from grafy_core.domain.collaboration import (
     ProjectCommandReceipt,
     ProjectHead,
 )
-from grafy_core.domain.identity import PAT_CREDENTIAL_PREFIX, ActorContext
+from grafy_core.domain.identity import PAT_CREDENTIAL_PREFIX, ActorContext, User
 from grafy_core.ports.identity import IdentityRepositoryPort
 from grafy_core.ports.transactions import TransactionPort
 
@@ -84,13 +84,17 @@ async def actor_presentation_for(
 ) -> ActorPresentation:
     async with uow_factory() as uow:
         user = await uow.identity.get_user(actor.user_id)
+    return actor_presentation(actor.user_id, user)
+
+
+def actor_presentation(user_id: UUID, user: User | None) -> ActorPresentation:
     display_name = "collaborator"
     if user is not None:
         display_name = bounded_display_name(user.display_name, user.email)
     return ActorPresentation(
-        actor_id=actor.user_id,
+        actor_id=user_id,
         display_name=display_name,
-        color=actor_display_color(actor.user_id),
+        color=actor_display_color(user_id),
     )
 
 

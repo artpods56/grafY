@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
 
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
@@ -62,10 +62,13 @@ import {
   isInlineJsonArtifact,
   isInlineScalarArtifact,
 } from "../../artifacts/artifact-renderers/inline-scalar-edit-session";
+import { formatTextHead } from "../../artifacts/artifact-renderers/text-head";
 import { CardTextBody } from "../../artifacts/artifact-renderers/card-text-body";
 import { isInlineEditableTableArtifact } from "../../artifacts/artifact-renderers/inline-table-edit-session";
 import {
   INITIAL_INLINE_TEXT_EDIT_SESSION,
+  inlineTextBase,
+  inlineTextPayloadField,
   isInlineEditableTextArtifact,
   isInlineTextDirty,
   reduceInlineTextEditSession,
@@ -1974,12 +1977,24 @@ function LiveCardText({
   onSaveArtifact?: (nextRef: ArtifactRef) => void;
   textEditHeader: HTMLSpanElement | null;
 }) {
-  const { data } = useSWR(
+  const {
+    data,
+    error: loadError,
+    mutate,
+  } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
-    { keepPreviousData: true },
+    { keepPreviousData: false },
   );
-  const shownText = data ? formatCardText(data, artifact.artifact_type) : "";
+  const loadedText = React.useMemo(() => {
+    if (!data) return null;
+    if (!canEditInline) return formatCardText(data, artifact.artifact_type);
+    if (data.truncated) return null;
+    // Editing must preserve whitespace even when the words look like JSON.
+    return formatTextHead(data, {
+      unwrapField: inlineTextPayloadField(artifact.artifact_type),
+    });
+  }, [artifact.artifact_type, canEditInline, data]);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const skipNextBlurRef = React.useRef(false);
   const [session, dispatch] = useEffectReducer(
@@ -2011,19 +2026,19 @@ function LiveCardText({
   );
 
   React.useEffect(() => {
-    if (data !== undefined) {
+    if (loadedText !== null) {
       dispatch({ type: "synced", artifactId: artifact.artifact_id });
     }
-  }, [artifact.artifact_id, data, dispatch]);
+  }, [artifact.artifact_id, loadedText, dispatch]);
 
-  const baseText =
-    session.kind === "idle" &&
-    session.lastSaved?.artifactId === artifact.artifact_id
-      ? session.lastSaved.text
-      : shownText;
+  const baseText = inlineTextBase(session, artifact.artifact_id, loadedText);
+  const draft =
+    session.kind !== "idle" && session.artifactId === artifact.artifact_id
+      ? session
+      : null;
 
   React.useEffect(() => {
-    if (!editing || !canEditInline) return;
+    if (!editing || !canEditInline || baseText === null) return;
     dispatch({
       type: "start",
       artifactId: artifact.artifact_id,
@@ -2037,21 +2052,49 @@ function LiveCardText({
     }
   }, [artifact.artifact_id, baseText, canEditInline, dispatch, editing]);
 
-  const displayedText =
-    session.kind === "editing" || session.kind === "saving"
-      ? session.draftText
-      : baseText;
-  const dirty = isInlineTextDirty(session);
+  const displayedText = draft?.draftText ?? baseText;
+  const dirty = draft !== null && isInlineTextDirty(draft);
   const saving = session.kind === "saving";
-  const error = session.kind === "editing" ? session.error : null;
+  const error = draft?.kind === "editing" ? draft.error : null;
   const showEditor =
-    canEditInline &&
-    (editing ||
-      session.kind === "editing" ||
-      session.kind === "saving" ||
-      (!rendered && selected));
+    canEditInline && (editing || draft !== null || (!rendered && selected));
 
-  if (showEditor) {
+  if (canEditInline && baseText === null) {
+    const failed = loadError || data === null;
+    return (
+      <div {...stylex.props(s.inlineTextShell)} aria-busy={!failed && !data}>
+        {data?.truncated ? (
+          <span role="status" {...stylex.props(s.inlineTextError)}>
+            Text too long to edit on the card.
+          </span>
+        ) : failed ? (
+          <span
+            {...stylex.props(s.inlineTextActions)}
+            onPointerDown={stopCardDrag}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <span role="alert" {...stylex.props(s.inlineTextError)}>
+              Could not load text.
+            </span>
+            <Button
+              size="text"
+              variant="plain"
+              title="Retry loading text"
+              onClick={() => void mutate()}
+            >
+              Retry
+            </Button>
+          </span>
+        ) : (
+          <span role="status" {...stylex.props(s.inlineTextStatus)}>
+            Loading text…
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (showEditor && baseText !== null) {
     const commit = () => {
       if (dirty) {
         dispatch({ type: "save", workspaceId, artifact });
@@ -2076,13 +2119,13 @@ function LiveCardText({
         onPointerDown={stopCardDrag}
         onDoubleClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.nativeEvent.isComposing) return;
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
-            event.stopPropagation();
             commit();
           } else if (event.key === "Escape") {
             event.preventDefault();
-            event.stopPropagation();
             cancel();
           }
         }}
@@ -2108,13 +2151,13 @@ function LiveCardText({
         <textarea
           ref={textareaRef}
           aria-label={`Edit ${cardTitle}`}
-          value={displayedText}
+          value={draft?.draftText ?? baseText}
           readOnly={saving}
           placeholder="Enter text…"
           {...areaProps}
           className={`nodrag nowheel ${areaProps.className ?? ""}`}
           onFocus={() => {
-            if (session.kind === "idle") {
+            if (!draft) {
               dispatch({
                 type: "start",
                 artifactId: artifact.artifact_id,

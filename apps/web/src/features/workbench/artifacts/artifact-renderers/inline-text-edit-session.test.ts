@@ -4,6 +4,7 @@ import type { ArtifactRef } from "@/lib/api";
 
 import {
   INITIAL_INLINE_TEXT_EDIT_SESSION,
+  inlineTextBase,
   inlineTextPayloadField,
   isInlineEditableTextArtifact,
   isInlineTextDirty,
@@ -48,6 +49,37 @@ describe("inlineTextPayloadField", () => {
 });
 
 describe("reduceInlineTextEditSession", () => {
+  it("distinguishes an empty saved document from an unrelated pending load", () => {
+    const saved = {
+      kind: "idle",
+      lastSaved: { artifactId: "b", text: "" },
+    } as const;
+
+    const matching = inlineTextBase(saved, "b", null);
+    const pending = inlineTextBase(saved, "a", null);
+
+    expect(matching).toBe("");
+    expect(pending).toBeNull();
+  });
+
+  it("never saves an existing draft against a replacement artifact", () => {
+    const effects: InlineTextSaveEffect[] = [];
+    const editing = reduceInlineTextEditSession(
+      INITIAL_INLINE_TEXT_EDIT_SESSION,
+      { type: "change", artifactId: "a", initialText: "before", text: "after" },
+      (effect) => effects.push(effect),
+    );
+
+    const next = reduceInlineTextEditSession(
+      editing,
+      { type: "save", workspaceId: "ws", artifact: textRef("b") },
+      (effect) => effects.push(effect),
+    );
+
+    expect(next).toBe(editing);
+    expect(effects).toEqual([]);
+  });
+
   it("edits, saves with the right payload field, and retains lastSaved until synced", () => {
     const effects: InlineTextSaveEffect[] = [];
     const exec = (effect: InlineTextSaveEffect) => {

@@ -15,6 +15,7 @@ import {
   connectionRoutesForPorts,
   deduplicateMarkdownTextRoutes,
   portsCanConnect,
+  shortestConversionPathsToAny,
 } from "./connection-routes";
 import type { PortMeta } from "./types";
 
@@ -267,6 +268,63 @@ describe("registry field projection routes", () => {
 });
 
 describe("conversion route discovery", () => {
+  it("keeps repeated shortest paths sorted and scoped to their conversion array", () => {
+    const first = conversion("a", "x", "y");
+    const second = conversion("b", "x", "y");
+    const other = conversion("c", "x", "z");
+    const conversions = [second, first];
+    const source = first.source_artifact_type;
+    const targets = [first.target_artifact_type, other.target_artifact_type];
+
+    const paths = shortestConversionPathsToAny(source, targets, conversions);
+    const changed = shortestConversionPathsToAny(source, targets, [other]);
+    const repeated = shortestConversionPathsToAny(source, targets, conversions);
+
+    expect(paths).toEqual([[first], [second]]);
+    expect(changed).toEqual([[other]]);
+    expect(repeated).toEqual(paths);
+  });
+
+  it("orders generic bindings by target type across repeated registry lookups", () => {
+    const source = sourcePort("x");
+    const target: PortMeta = {
+      portName: "items",
+      artifactTypeVariable: "T",
+      shape: "one",
+      direction: "input",
+    };
+    const toZ = conversion("a", "x", "z");
+    const toY = conversion("b", "x", "y");
+    const conversions = [toZ, toY];
+
+    const routes = connectionRoutesForPorts(source, target, [], conversions);
+    const changed = connectionRoutesForPorts(source, target, [], [toZ]);
+    const repeated = connectionRoutesForPorts(source, target, [], conversions);
+
+    expect(routes.map((route) => route.conversionPath)).toEqual([
+      [],
+      [toY],
+      [toZ],
+    ]);
+    expect(changed.map((route) => route.conversionPath)).toEqual([[], [toZ]]);
+    expect(repeated).toEqual(routes);
+  });
+
+  it("keeps an over-limit search distinct from an unreachable target", () => {
+    const conversions = Array.from(
+      { length: MAX_CONVERSION_PATH_CANDIDATES + 1 },
+      (_, index) => conversion(`parallel-${index}`, "x", "z"),
+    );
+    const source = artifactType("x").key;
+    const targets = [artifactType("z").key];
+
+    const paths = shortestConversionPathsToAny(source, targets, conversions);
+    const repeated = shortestConversionPathsToAny(source, targets, conversions);
+
+    expect(paths).toBeNull();
+    expect(repeated).toBeNull();
+  });
+
   it("offers exact and integer-to-text bindings for an unbound generic target", () => {
     const integerToText = conversion(
       "builtin.scalar.integer_to_text",

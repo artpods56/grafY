@@ -8,18 +8,18 @@ import { Button, IconButton } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ArtifactEditorActions } from "./editor-actions";
 import {
   formatCellInput,
-  parseCellInput,
-  reduceTableEditor,
-  tableEditorPayload,
+  type TableEditorAction,
   TABLE_VALUE_TYPES,
   createTableEditorState,
   isValueType,
 } from "./table-editor-reducer";
+import { reduceTableEditorSession } from "./table-editor-session";
 import type { ArtifactEditorProps } from "./types";
 
 const s = stylex.create({
@@ -95,21 +95,22 @@ export function TableArtifactEditor({
   onCancel,
   onDraftChange,
 }: ArtifactEditorProps) {
-  const [state, setState] = React.useState(() =>
-    createTableEditorState(initialPayload),
+  const [{ table: state, draft }, dispatch] = useEffectReducer(
+    reduceTableEditorSession,
+    () => ({ table: createTableEditorState(initialPayload), draft: null }),
+    (effect) => {
+      if (effect.type === "publish") onDraftChange?.(effect.payload);
+      else void onSave(effect.payload);
+    },
   );
+  const errorId = React.useId();
+  const invalidInput = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (draft?.error) invalidInput.current?.focus();
+  }, [draft]);
 
-  const dispatch: typeof setState = (update) => {
-    setState((current) => {
-      const next = typeof update === "function" ? update(current) : update;
-      onDraftChange?.(tableEditorPayload(next));
-      return next;
-    });
-  };
-
-  const reduce = (action: Parameters<typeof reduceTableEditor>[1]) => {
-    dispatch((current) => reduceTableEditor(current, action));
-  };
+  const reduce = (action: TableEditorAction) =>
+    dispatch({ type: "table", action });
 
   return (
     <div {...stylex.props(s.root)}>
@@ -199,28 +200,51 @@ export function TableArtifactEditor({
             {state.rows.map((row, rowIndex) => (
               <tr key={rowIndex}>
                 <td {...stylex.props(s.td, s.rowIndex)}>{rowIndex + 1}</td>
-                {state.columns.map((column) => (
-                  <td key={column.id} {...stylex.props(s.td)}>
-                    <TextInput
-                      size="dense"
-                      xstyle={s.cellInput}
-                      aria-label={`${column.title || column.id}, row ${rowIndex + 1}`}
-                      value={formatCellInput(row[column.id] ?? null)}
-                      disabled={saving}
-                      onChange={(event) =>
-                        reduce({
-                          type: "set-cell",
-                          row: rowIndex,
-                          columnId: column.id,
-                          value: parseCellInput(
-                            event.target.value,
-                            column.value_type,
-                          ),
-                        })
-                      }
-                    />
-                  </td>
-                ))}
+                {state.columns.map((column) => {
+                  const active =
+                    draft?.row === rowIndex && draft.columnId === column.id
+                      ? draft
+                      : null;
+                  return (
+                    <td key={column.id} {...stylex.props(s.td)}>
+                      <TextInput
+                        size="dense"
+                        xstyle={s.cellInput}
+                        aria-label={`${column.title || column.id}, row ${rowIndex + 1}`}
+                        ref={active?.error ? invalidInput : undefined}
+                        aria-invalid={active?.error ? true : undefined}
+                        aria-describedby={active?.error ? errorId : undefined}
+                        value={
+                          active?.text ??
+                          formatCellInput(row[column.id] ?? null)
+                        }
+                        disabled={saving}
+                        onChange={(event) =>
+                          dispatch({
+                            type: "draft",
+                            row: rowIndex,
+                            columnId: column.id,
+                            text: event.target.value,
+                          })
+                        }
+                        onBlur={() => {
+                          if (active) dispatch({ type: "commit" });
+                        }}
+                        onKeyDown={(event) => {
+                          event.stopPropagation();
+                          if (event.nativeEvent.isComposing) return;
+                          if (event.key === "Escape" && active) {
+                            event.preventDefault();
+                            dispatch({ type: "cancel" });
+                          } else if (event.key === "Enter") {
+                            event.preventDefault();
+                            dispatch({ type: "commit" });
+                          }
+                        }}
+                      />
+                    </td>
+                  );
+                })}
                 <td {...stylex.props(s.td)}>
                   <IconButton
                     label={`Delete row ${rowIndex + 1}`}
@@ -242,6 +266,11 @@ export function TableArtifactEditor({
       {state.rows.length === 0 ? (
         <Notice tone="neutral">No rows yet. Add a row to start editing.</Notice>
       ) : null}
+      {draft?.error ? (
+        <Notice tone="danger">
+          <span id={errorId}>{draft.error}</span>
+        </Notice>
+      ) : null}
       {error ? <Notice tone="danger">{error}</Notice> : null}
       <ArtifactEditorActions
         saving={saving}
@@ -258,7 +287,7 @@ export function TableArtifactEditor({
         }
         onReset={() => reduce({ type: "reset" })}
         onCancel={onCancel}
-        onSave={() => void onSave(tableEditorPayload(state))}
+        onSave={() => dispatch({ type: "save" })}
       />
     </div>
   );

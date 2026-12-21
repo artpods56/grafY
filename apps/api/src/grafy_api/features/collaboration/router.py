@@ -63,7 +63,7 @@ from grafy_api.realtime.protocol import (
     RoomReadyMessage,
 )
 from grafy_api.realtime.publish import actor_presentation_for
-from grafy_api.realtime.run_events import instance_state_entry, run_summary
+from grafy_api.realtime.run_events import instance_state_entry, run_summaries
 from grafy_api.realtime.sessions import CLOSE_PROTOCOL_ERROR, ProjectRoomSession
 from grafy_api.shared.app_state import get_identity, get_resources
 from grafy_api.shared.auth_dependencies import browser_actor, require_browser_origin
@@ -348,10 +348,7 @@ async def _active_runs(
         project_id=project_id,
         active_only=True,
     )
-    summaries: list[ActiveRunSummary] = []
-    for run in listed:
-        summaries.append(await run_summary(run, uow_factory))
-    return tuple(summaries)
+    return await run_summaries(listed, uow_factory)
 
 
 async def _instances(

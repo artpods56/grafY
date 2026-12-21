@@ -23,6 +23,10 @@ class IdentityRepositoryPort(Protocol):
 
     async def get_user(self, user_id: UUID) -> User | None: ...
 
+    async def get_users(self, user_ids: frozenset[UUID]) -> dict[UUID, User]:
+        """Return existing users by ID regardless of account or membership status."""
+        ...
+
     async def find_active_users_by_verified_email(
         self,
         normalized_email: str,

@@ -393,3 +393,52 @@ body.grafy-side-panel-resizing {
     min-height: 44px;
   }
 }
+
+/* Canvas cards stay mounted so controls retain focus and local state. */
+[data-cell-viewport] [data-operator-culled]:not(:focus-within) {
+  visibility: hidden;
+}
+
+/* Below 35% a port fitting is at most 10px across. Keep the hit target
+   and show its full detail during connection, hover and keyboard use. */
+[data-cell-viewport][data-overview]
+  [data-card-kind="operator"][data-selected="false"][data-dragging="false"]:not(
+    :hover,
+    :focus-within
+  )
+  [data-port-id][data-port-hot="false"][data-port-well="punched"] {
+  & [data-punched-socket] {
+    visibility: hidden;
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border-radius: 50%;
+    background: var(--cell-port);
+    pointer-events: none;
+  }
+}
+
+/* Only flatten unscrolled previews. A scrolled table must keep its scroll
+   container when the pointer leaves, including during camera movement. */
+@media (hover: hover) and (pointer: fine) {
+  [data-cell-viewport]
+    [data-card-kind="artifact"][data-selected="false"]:not(
+      :hover,
+      :focus-within
+    )
+    [data-artifact-preview="table"]
+    [data-table-at-origin] {
+    overflow: clip;
+
+    & :is(th, td) {
+      position: static;
+    }
+
+    & :is(th, td)::before,
+    & :is(th, td)::after {
+      content: none;
+    }
+  }
+}

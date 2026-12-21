@@ -1,0 +1,392 @@
+"""In-memory render service, artifact seeds and PNG checks."""
+
+import asyncio
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from typing import cast
+from uuid import UUID, uuid4
+
+from grafy_api.adapters.tiler import HttpTiler
+from grafy_api.adapters.wms import WmsTileClient
+from grafy_api.features.artifacts.availability import ArtifactAvailability
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.geo.service import ArtifactGeoService
+from grafy_api.features.artifacts.geo.tiles import ArtifactGeoTileService
+from grafy_api.features.artifacts.images.service import ArtifactImageService
+from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
+from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
+from grafy_api.features.renders.service import HeadlessRenderService
+from grafy_api.features.runs.contracts import InstanceStateSnapshot
+from grafy_api.features.view_sessions.contracts import (
+    ViewInspection,
+    ViewSessionCreateRequest,
+    ViewSessionPanePatch,
+    ViewSessionPatchRequest,
+)
+from grafy_api.features.view_sessions.rules import open_inspection, update_inspection
+from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, JsonObject
+from grafy_core.artifacts.collections import (
+    JSON_COLLECTIONS_STORAGE_FORMAT,
+    JsonCollection,
+    save_json_collections,
+)
+from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.collaboration import ProjectHead
+from grafy_core.domain.graph_documents import (
+    GraphDocument,
+    GraphPresentationView,
+    GraphPresentationViewPane,
+)
+from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.kernel.results import StoredResult
+from grafy_core.kernel.state import InstanceState
+from grafy_core.ports.storage import SaveFileCommand
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_shared.config.tiler import TilerConfig
+from grafy_storage import LocalFileObjectStore
+from PIL import Image
+
+from apps.api.tests.features.renders.render_documents import (
+    GEO_ID,
+    GRAPH_ID,
+    IMAGE_ID,
+    PROJECT_ID,
+    TABLE_ID,
+    TABLE_REF,
+    TEXT_ID,
+    WORKSPACE_ID,
+    make_document,
+)
+
+
+async def add_artifact(uow: InMemoryUnitOfWork, artifact: ArtifactObject) -> None:
+    async with uow as entered:
+        await entered.artifacts.add(artifact)
+        await entered.commit()
+
+
+def _table_payload(rows: int) -> JsonObject:
+    columns = [
+        {"id": "name", "title": "Name", "value_type": "text"},
+        {"id": "pop", "title": "Population", "value_type": "integer"},
+    ]
+    table_rows: list[dict[str, object]] = [
+        {"name": f"city-{index}", "pop": 1000 + index} for index in range(rows)
+    ]
+    return cast(JsonObject, {"columns": columns, "rows": table_rows})
+
+
+async def seed_table(uow: InMemoryUnitOfWork, *, rows: int = 50) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="table.data",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=_table_payload(rows),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=TABLE_ID,
+    )
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="table.data",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=artifact.inline_payload,
+        byte_size=None,
+        sha256=None,
+        metadata={"row_count": rows},
+        id=TABLE_ID,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+def _feature(lon: float, lat: float, name: str) -> JsonObject:
+    return cast(
+        JsonObject,
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+            "properties": {"name": name},
+        },
+    )
+
+
+async def seed_geo(
+    uow: InMemoryUnitOfWork,
+    storage: LocalFileObjectStore,
+    *,
+    count: int = 3,
+) -> ArtifactObject:
+    features = [
+        _feature(2.0 + 0.1 * index, 48.0 + 0.1 * index, f"p{index}")
+        for index in range(count)
+    ]
+    bounds = (2.0, 48.0, 2.0 + 0.1 * max(0, count - 1), 48.0 + 0.1 * max(0, count - 1))
+    stored = await save_json_collections(
+        storage,
+        bucket="test",
+        artifact_type=_GEO_TYPE_KEY,
+        collections=[JsonCollection(id="features", items=features)],
+        metadata=cast(
+            JsonObject,
+            {
+                "kind": "geo.feature_collection",
+                "crs": "EPSG:4326",
+                "source_name": "points",
+                "bounds": list(bounds),
+            },
+        ),
+        node_id="features",
+        workspace_id=WORKSPACE_ID,
+    )
+    # The stored byte size is the canonical GeoJSON's, which the loader verifies.
+    logical_content = json.dumps(
+        {
+            "type": "FeatureCollection",
+            "crs": "EPSG:4326",
+            "features": features,
+            "source_name": "points",
+            "bounds": bounds,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="geo.feature_collection",
+        schema_version=1,
+        content_type="application/geo+json",
+        bucket=stored.bucket,
+        object_key=stored.manifest_path,
+        byte_size=len(logical_content),
+        sha256=sha256(logical_content).hexdigest(),
+        metadata=cast(
+            JsonObject,
+            {
+                "storage_format": JSON_COLLECTIONS_STORAGE_FORMAT,
+                "feature_count": count,
+                "manifest_byte_size": stored.manifest_byte_size,
+                "manifest_sha256": stored.manifest_sha256,
+                "bounds": list(bounds),
+                "source_name": "points",
+            },
+        ),
+        id=GEO_ID,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+_GEO_TYPE_KEY = ArtifactTypeKey("geo.feature_collection", 1)
+
+
+def png_bytes(width: int = 200, height: int = 100) -> bytes:
+    image = Image.new("RGB", (width, height), (200, 30, 30))
+    for x in range(0, width, 10):
+        for y in range(0, height, 10):
+            image.putpixel((x, y), (10, 120, 200))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+async def seed_image(
+    uow: InMemoryUnitOfWork,
+    storage: LocalFileObjectStore,
+    *,
+    width: int = 200,
+    height: int = 100,
+) -> ArtifactObject:
+    content = png_bytes(width, height)
+    digest = sha256(content).hexdigest()
+    stored = await storage.save(
+        SaveFileCommand(
+            bucket="test",
+            path=f"files/png/{digest}",
+            stream=BytesIO(content),
+            content_type="image/png",
+            metadata={"artifact_kind": "file.png", "sha256": digest},
+            allow_overwrite=True,
+        )
+    )
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="file.png",
+        schema_version=1,
+        content_type="image/png",
+        bucket=stored.bucket,
+        object_key=stored.path,
+        byte_size=stored.byte_size,
+        sha256=stored.sha256,
+        metadata={},
+        id=IMAGE_ID,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+async def seed_text(uow: InMemoryUnitOfWork) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="scalar.text",
+        schema_version=1,
+        content_type="application/json",
+        storage_backend="inline",
+        inline_payload=cast(JsonObject, {"value": "hello world"}),
+        byte_size=None,
+        sha256=None,
+        metadata={},
+        id=TEXT_ID,
+    )
+    await add_artifact(uow, artifact)
+    return artifact
+
+
+@dataclass(frozen=True, slots=True)
+class Harness:
+    service: HeadlessRenderService
+    uow: InMemoryUnitOfWork
+    storage: LocalFileObjectStore
+    document: GraphDocument
+    head: ProjectHead
+
+
+def make_service(
+    tmp_path: Path,
+    *,
+    concurrent_renders: int = 2,
+    acquire_timeout: float = 0.5,
+    timeout: float = 15.0,
+    slots: asyncio.Semaphore | None = None,
+) -> Harness:
+    uow = InMemoryUnitOfWork()
+    storage = LocalFileObjectStore(tmp_path / "objects")
+    content = ArtifactContentService(uow, storage)
+    tables = ArtifactTableService(uow, storage)
+    availability = ArtifactAvailability(uow)
+    geo = ArtifactGeoService(uow, storage, availability=availability)
+    geo_tiles = ArtifactGeoTileService(
+        uow,
+        storage,
+        availability=availability,
+        wms=WmsTileClient(),
+    )
+    tiler_config = TilerConfig.model_construct()
+    images = ArtifactImageService(uow, tiler_config, HttpTiler(tiler_config))
+    source_views = ArtifactSourceViewService(uow, storage, images)
+    thumbnails = ArtifactThumbnailService(uow, storage, images)
+    service = HeadlessRenderService(
+        content=content,
+        tables=tables,
+        geo=geo,
+        geo_tiles=geo_tiles,
+        source_views=source_views,
+        thumbnails=thumbnails,
+        concurrent_renders=concurrent_renders,
+        acquire_timeout=acquire_timeout,
+        timeout=timeout,
+        slots=slots,
+    )
+    document = make_document()
+    return Harness(
+        service=service,
+        uow=uow,
+        storage=storage,
+        document=document,
+        head=ProjectHead(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            room_epoch=uuid4(),
+            collaboration_sequence=1,
+            checkpoint_sequence=1,
+            checkpoint_revision=1,
+            name="demo",
+            document=ProjectDocument(
+                graphs=(
+                    GraphDefinition(id=GRAPH_ID, name="Main", document=make_document()),
+                )
+            ),
+        ),
+    )
+
+
+class FakeRuns:
+    """Instance results keyed by node id; a port lookup happens on the result."""
+
+    def __init__(self, results: dict[str, StoredResult]) -> None:
+        self._results = results
+
+    async def instance_result(
+        self, *, workspace_id: UUID, project_id: UUID, key: InstanceKey
+    ) -> tuple[InstanceStateSnapshot, StoredResult | None]:
+        del workspace_id, project_id
+        snapshot = InstanceStateSnapshot(
+            key=key, state=InstanceState.FRESH, fingerprint="fp"
+        )
+        return snapshot, self._results.get(key.node_id)
+
+
+def table_result() -> StoredResult:
+    outputs: dict[str, ArtifactOutputValue] = {"out": TABLE_REF}
+    return StoredResult(
+        fingerprint="fp",
+        outputs=outputs,
+        created_at=datetime.now(UTC),
+    )
+
+
+def decode(png: bytes) -> Image.Image:
+    with Image.open(BytesIO(png)) as opened:
+        opened.load()  # pyright: ignore[reportUnknownMemberType]
+        return opened.convert("RGB").copy()
+
+
+def non_uniform(image: Image.Image) -> bool:
+    colors = image.getcolors(maxcolors=10_000_000)
+    return colors is None or len(colors) > 1
+
+
+def view_of(document: GraphDocument, view_id: str) -> GraphPresentationView:
+    view = next(v for v in document.presentation.views if v.id == view_id)
+    return view
+
+
+def pane_of(view: GraphPresentationView, pane_id: str) -> GraphPresentationViewPane:
+    return next(p for p in view.panes if p.id == pane_id)
+
+
+def make_inspection(
+    view: GraphPresentationView,
+    *,
+    active_pane_id: str | None = None,
+    patches: tuple[ViewSessionPanePatch, ...] = (),
+) -> ViewInspection:
+    inspection = open_inspection(
+        view,
+        ViewSessionCreateRequest(
+            graph_id=GRAPH_ID, view_id=view.id, active_pane_id=active_pane_id
+        ),
+    )
+    revision = inspection.state.revision
+    for patch in patches:
+        inspection = update_inspection(
+            inspection,
+            ViewSessionPatchRequest(
+                expected_revision=revision,
+                panes=(patch,),
+            ),
+        )
+        revision = inspection.state.revision
+    return inspection

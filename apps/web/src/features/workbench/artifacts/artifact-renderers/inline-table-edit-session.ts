@@ -1,9 +1,14 @@
 import type { ArtifactRef } from "@/lib/api";
 
 import {
+  DECIMAL,
+  isFiniteJson,
+  isJsonContainer,
+  validateCellDraft,
+} from "../editors/table-cell-draft";
+import {
   createTableEditorState,
   formatCellInput,
-  parseCellInput,
   reduceTableEditor,
   tableEditorPayload,
   type TableEditorAction,
@@ -163,22 +168,10 @@ export function isInlineTableDirty(table: TableEditorState): boolean {
   );
 }
 
-function isJsonContainer(value: TableEditorCell): boolean {
-  return value !== null && typeof value === "object";
-}
-
 function needsTextSheet(text: string): boolean {
   return text.includes("\n") || text.length > 120;
 }
 
-function isFiniteJson(value: TableEditorCell): boolean {
-  if (typeof value === "number") return Number.isFinite(value);
-  if (value !== null && typeof value === "object")
-    return Object.values(value).every(isFiniteJson);
-  return true;
-}
-
-const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const STORED_DECIMAL = /^[+-]?(?:inf(?:inity)?|s?nan\d*)$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATETIME_START = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -312,57 +305,6 @@ function beginEdit(state: EditingState, replaceWith?: string): EditingState {
     };
   }
   return { ...state, edit: { on: "cell", draft: { text, error: null } } };
-}
-
-function validateCellDraft(
-  text: string,
-  valueType: TableValueType,
-  asJson: boolean,
-): { value: TableEditorCell } | { error: string } {
-  if (!text.trim()) return { value: null };
-  const inputType =
-    asJson && (valueType === "unknown" || valueType === "mixed")
-      ? "json"
-      : valueType;
-  const value = parseCellInput(text, inputType);
-  switch (inputType) {
-    case "integer":
-      return typeof value === "number"
-        ? { value }
-        : { error: "Whole number expected" };
-    case "number":
-      return typeof value === "number"
-        ? { value }
-        : { error: "Number expected" };
-    case "decimal":
-      // Keep the original precision and scale in the codec's string format.
-      return typeof value === "number" && DECIMAL.test(text.trim())
-        ? { value: text.trim() }
-        : { error: "Number expected" };
-    case "boolean":
-      return typeof value === "boolean"
-        ? { value }
-        : { error: "Use true or false" };
-    case "json": {
-      if (value === text) {
-        try {
-          JSON.parse(text);
-        } catch (error) {
-          return {
-            error:
-              error instanceof Error ? error.message : "Valid JSON expected",
-          };
-        }
-      }
-      if (!isFiniteJson(value)) return { error: "JSON numbers must be finite" };
-      if (valueType === "json" && value !== null && !isJsonContainer(value)) {
-        return { error: "JSON array or object expected" };
-      }
-      return { value };
-    }
-    default:
-      return { value };
-  }
 }
 
 function applyTable(

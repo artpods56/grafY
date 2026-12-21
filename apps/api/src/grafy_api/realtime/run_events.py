@@ -15,6 +15,7 @@ from grafy_api.features.runs.contracts import InstanceStateSnapshot
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.realtime.protocol import (
     ActiveRunSummary,
+    ActorPresentation,
     InstanceKeyEntry,
     InstancesChangedMessage,
     InstanceStateEntry,
@@ -23,7 +24,11 @@ from grafy_api.realtime.protocol import (
     RunStartedMessage,
     RunTargetSummary,
 )
-from grafy_api.realtime.publish import ActorLookup, actor_presentation_for
+from grafy_api.realtime.publish import (
+    ActorLookup,
+    actor_presentation,
+    actor_presentation_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +41,27 @@ async def run_summary(
         starter = await actor_presentation_for(
             uow_factory, ActorContext(user_id=run.started_by_user_id)
         )
+    return _build_run_summary(run, starter)
+
+
+async def run_summaries(
+    runs: Sequence[Run], uow_factory: Callable[[], ActorLookup]
+) -> tuple[ActiveRunSummary, ...]:
+    user_ids = frozenset(
+        run.started_by_user_id for run in runs if run.started_by_user_id is not None
+    )
+    starters: dict[UUID | None, ActorPresentation | None] = {None: None}
+    if user_ids:
+        async with uow_factory() as uow:
+            users = await uow.identity.get_users(user_ids)
+        for user_id in user_ids:
+            starters[user_id] = actor_presentation(user_id, users.get(user_id))
+    return tuple(
+        _build_run_summary(run, starters[run.started_by_user_id]) for run in runs
+    )
+
+
+def _build_run_summary(run: Run, starter: ActorPresentation | None) -> ActiveRunSummary:
     return ActiveRunSummary(
         run_id=run.id,
         graph_id=run.graph_id,

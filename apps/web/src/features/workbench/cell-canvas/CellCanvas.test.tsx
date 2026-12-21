@@ -3,6 +3,11 @@
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { downstreamCandidatesFromOutput } from "../authoring/node-catalog";
+import { portMetaForPort } from "../authoring/types";
+import { artifactPortFixture } from "../test-fixtures";
+import { bindableRegistry } from "./cell-config-fixtures.test-support";
+import { CellContextualNodeDiscovery } from "./ContextualNodeDiscovery";
 import { useCellCardState } from "./CellCanvasContext";
 
 import {
@@ -168,6 +173,53 @@ function mountCanvas(
 }
 
 describe("CellCanvas", () => {
+  it("restores port detail when leaving overview zoom", () => {
+    const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
+    const { container } = mountCanvas({ onHandleReady: ready });
+    const handle = ready.mock.calls[0]![0]!;
+    const world = container.querySelector("[data-cell-viewport]")!;
+
+    React.act(() => {
+      handle.viewAt(100, 100, 0.2);
+    });
+
+    expect(world.hasAttribute("data-overview")).toBe(true);
+
+    React.act(() => {
+      handle.viewAt(100, 100, 0.35);
+    });
+
+    expect(world.hasAttribute("data-overview")).toBe(false);
+  });
+
+  it("keeps a distant operator mounted and reveals it when panning back", () => {
+    const width = vi
+      .spyOn(Element.prototype, "clientWidth", "get")
+      .mockReturnValue(800);
+    const height = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockReturnValue(600);
+    const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
+    const { container } = mountCanvas({ onHandleReady: ready });
+    width.mockRestore();
+    height.mockRestore();
+    const handle = ready.mock.calls[0]![0]!;
+    const source = container.querySelector('[data-card-id="source"]')!;
+
+    React.act(() => {
+      handle.viewAt(5000, 5000, 1);
+    });
+
+    expect(source.closest("[data-operator-culled]")).not.toBeNull();
+
+    React.act(() => {
+      handle.viewAt(100, 100, 1);
+    });
+
+    expect(container.querySelector('[data-card-id="source"]')).toBe(source);
+    expect(source.closest("[data-operator-culled]")).toBeNull();
+  });
+
   it("zooms with the wheel without re-rendering a subscriber to an unchanged card", () => {
     const renderCard = vi.fn();
     function CardSubscriber() {
@@ -273,6 +325,96 @@ describe("CellCanvas", () => {
     });
     expect(wheel.defaultPrevented).toBe(true);
     expect(world.style.transform).toBe(initial);
+  });
+
+  it("scrolls discovery options to the list boundary and keeps Ctrl-wheel for canvas zoom", ({
+    onTestFinished,
+  }) => {
+    document.documentElement.style.setProperty(
+      "--grafy-mobile-overlay-top",
+      "68px",
+    );
+    onTestFinished(() => {
+      document.documentElement.style.removeProperty(
+        "--grafy-mobile-overlay-top",
+      );
+    });
+    const sourcePort = artifactPortFixture({
+      name: "out",
+      direction: "output",
+    });
+    const sourceMeta = portMetaForPort(sourcePort, sourcePort.shape);
+    const candidates = downstreamCandidatesFromOutput({
+      sourcePort,
+      sourceMeta,
+      registry: bindableRegistry,
+      nodes: bindableRegistry.nodes,
+    });
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      children: (
+        <CellContextualNodeDiscovery
+          sourcePoint={null}
+          registry={bindableRegistry}
+          session={{
+            graphId: null,
+            sourceNodeId: "source",
+            sourceEndpoint: {
+              kind: "port",
+              direction: "output",
+              portName: sourcePort.name,
+              meta: sourceMeta,
+            },
+            sourcePortTitle: "Out",
+            direction: "downstream",
+            slot: { col: 16, row: 12, widthCells: 12, heightCells: 6 },
+            candidates,
+          }}
+          canInsert
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+        />
+      ),
+    });
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+    const option = list.querySelector<HTMLElement>('[role="option"]')!;
+    const initial = world.style.transform;
+    // jsdom has no layout and Vitest stubs StyleX.
+    list.style.overflowY = "auto";
+    Object.defineProperties(list, {
+      scrollHeight: { value: 200 },
+      clientHeight: { value: 40 },
+    });
+    const wheel = { bubbles: true, cancelable: true, deltaY: 30 };
+    list.scrollTop = 80;
+
+    const down = new WheelEvent("wheel", wheel);
+    React.act(() => {
+      option.dispatchEvent(down);
+    });
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(world.style.transform).toBe(initial);
+
+    list.scrollTop = 160;
+    const atEnd = new WheelEvent("wheel", wheel);
+    React.act(() => {
+      option.dispatchEvent(atEnd);
+    });
+
+    expect(atEnd.defaultPrevented).toBe(true);
+    expect(world.style.transform).toBe(initial);
+
+    list.scrollTop = 80;
+    const zoom = new WheelEvent("wheel", { ...wheel, ctrlKey: true });
+    React.act(() => {
+      option.dispatchEvent(zoom);
+    });
+
+    expect(zoom.defaultPrevented).toBe(true);
+    expect(world.style.transform).not.toBe(initial);
+    expect(world.style.transform).toContain("scale(0.");
   });
 
   it("scrolls a list inside a map until the list ends", () => {
