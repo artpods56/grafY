@@ -37,7 +37,8 @@ import {
 import { operatorFields } from "../../config-ui/operator-fields";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
-import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
+import type { BuilderEditorProps } from "../../config-ui/schema-builder-editor";
+import { SchemaBuilderFields } from "../../config-ui/LazySchemaBuilderFields";
 import {
   SchemaArrayPickerField,
   PortMultiPickerField,
@@ -815,6 +816,7 @@ function DecisionAutoFillButton({
  * `<label>` (a switch, a segment group); text controls sit in a kit `Field`.
  */
 function SettingRow({
+  builder,
   field,
   value,
   disabled,
@@ -823,6 +825,7 @@ function SettingRow({
   tableColumnScope,
   onChange,
 }: SettingControlProps & {
+  builder?: BuilderEditorProps;
   driven: boolean;
   portTableSources?: Readonly<Record<string, PortTableSource>>;
   tableColumnScope?: TableColumnFetchScope | null;
@@ -1004,6 +1007,7 @@ function SettingRow({
           <span {...stylex.props(s.settingLabel)}>{title}</span>
         </div>
         <SchemaBuilderFields
+          builder={builder}
           dense={false}
           title={title}
           value={value}
@@ -1544,7 +1548,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     (runState === "failed" ? "This step failed on its last run." : null);
 
   const applyPatch = React.useCallback(
-    (patch: Record<string, string>) => {
+    (patch: Record<string, unknown>) => {
       if (onConfigPatch) {
         onConfigPatch(patch);
         return;
@@ -1564,6 +1568,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
       // them against the latest stored list so collaborator edits are kept.
       return (
         <SettingRow
+          builder={{ config, onApply: applyPatch }}
           key={field.name}
           field={field}
           value={currentValue}

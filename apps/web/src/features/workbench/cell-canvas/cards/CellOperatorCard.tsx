@@ -2187,6 +2187,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           operatorId={surface.operatorId}
           tableColumnSources={surface.tableColumnSources}
           tableColumnScope={surface.tableColumnScope}
+          schemaBuilder={surface.schemaBuilder}
           onAutoFillColumns={surface.onAutoFillColumns}
           cardId={card.id}
           onPromote={

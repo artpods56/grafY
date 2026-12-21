@@ -105,6 +105,7 @@ describe("an Answer format in a pane", () => {
     props: Partial<ArtifactPaneRendererProps> = {},
   ) {
     const Pane = SCHEMA_ENTRY.PaneRenderer;
+    const opening = !host.hasChildNodes();
     await React.act(async () => {
       root.render(
         <SWRConfig value={{ provider: () => cache }}>
@@ -123,6 +124,7 @@ describe("an Answer format in a pane", () => {
         </SWRConfig>,
       );
     });
+    if (opening) await React.act(async () => vi.dynamicImportSettled());
   }
 
   function nameField(container: HTMLElement = host): HTMLInputElement {
@@ -318,6 +320,7 @@ describe("an Answer format in a pane", () => {
         </SWRConfig>,
       );
     });
+    await React.act(async () => vi.dynamicImportSettled());
     return {
       paneA: host.querySelector<HTMLElement>('[data-pane-a="true"]')!,
       paneB: host.querySelector<HTMLElement>('[data-pane-b="true"]')!,

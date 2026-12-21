@@ -1,3 +1,4 @@
+import type { BuilderEditorProps } from "../config-ui/schema-builder-editor";
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
 
 import type {
@@ -444,6 +445,7 @@ export interface OperatorCardSurfaceData {
   tableColumnSources?: Readonly<Record<string, PortTableSource>>;
   /** Workspace/graph scope used to fetch upstream table column schemas. */
   tableColumnScope?: TableColumnFetchScope | null;
+  schemaBuilder?: BuilderEditorProps;
   /** Applies a multi-field column patch (e.g. 1-click Auto-fill on `table.apply_decisions`). */
   onAutoFillColumns?: (patch: Record<string, string>) => void;
   /**

@@ -1,0 +1,469 @@
+{
+  "title": "ChwalewikPage",
+  "description": "",
+  "additional_properties": false,
+  "declare_dialect": false,
+  "fields": [
+    {
+      "id": "f1",
+      "name": "page",
+      "kind": "ref",
+      "required": true,
+      "nullable": false,
+      "description": "",
+      "ref": "PageMetadata"
+    },
+    {
+      "id": "f2",
+      "name": "records",
+      "kind": "sequence",
+      "required": true,
+      "nullable": false,
+      "description": "",
+      "title": "Records",
+      "item_kind": "ref",
+      "ref": "ChwalewikRecord"
+    },
+    {
+      "id": "f3",
+      "name": "context",
+      "kind": "ref",
+      "required": true,
+      "nullable": false,
+      "description": "",
+      "ref": "PageContext"
+    }
+  ],
+  "definitions": [
+    {
+      "id": "f4",
+      "name": "ChwalewikRecord",
+      "kind": "object",
+      "required": false,
+      "nullable": false,
+      "description": "",
+      "title": "ChwalewikRecord",
+      "fields": [
+        {
+          "id": "f5",
+          "name": "record_id",
+          "kind": "string",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Record Id",
+          "min_length": 1
+        },
+        {
+          "id": "f6",
+          "name": "name",
+          "kind": "string",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Name",
+          "min_length": 1
+        },
+        {
+          "id": "f7",
+          "name": "category",
+          "kind": "ref",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "ref": "RecordCategory"
+        },
+        {
+          "id": "f8",
+          "name": "place_name",
+          "kind": "string",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Place Name",
+          "min_length": 1
+        },
+        {
+          "id": "f9",
+          "name": "territorial_description",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Territorial Description"
+        },
+        {
+          "id": "f10",
+          "name": "owner_name",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Owner Name"
+        },
+        {
+          "id": "f11",
+          "name": "section",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Section"
+        },
+        {
+          "id": "f12",
+          "name": "source_page",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Source Page"
+        },
+        {
+          "id": "f13",
+          "name": "source_kind",
+          "kind": "ref",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "ref": "SourceKind"
+        },
+        {
+          "id": "f14",
+          "name": "source_text",
+          "kind": "string",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Source Text",
+          "min_length": 1
+        },
+        {
+          "id": "f15",
+          "name": "description",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Description",
+          "item_kind": "string",
+          "max_items": 8
+        },
+        {
+          "id": "f16",
+          "name": "contents",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Contents",
+          "item_kind": "ref",
+          "ref": "ContentGroup",
+          "max_items": 12
+        },
+        {
+          "id": "f17",
+          "name": "history",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "History",
+          "item_kind": "string",
+          "max_items": 8
+        },
+        {
+          "id": "f18",
+          "name": "losses",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Losses",
+          "item_kind": "string",
+          "max_items": 8
+        },
+        {
+          "id": "f19",
+          "name": "bibliography",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Bibliography",
+          "item_kind": "string"
+        },
+        {
+          "id": "f20",
+          "name": "handwritten_notes",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Handwritten Notes",
+          "item_kind": "string"
+        },
+        {
+          "id": "f21",
+          "name": "note",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Note"
+        }
+      ],
+      "additional_properties": false
+    },
+    {
+      "id": "f22",
+      "name": "ContentGroup",
+      "kind": "object",
+      "required": false,
+      "nullable": false,
+      "description": "",
+      "title": "ContentGroup",
+      "fields": [
+        {
+          "id": "f23",
+          "name": "label",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Label"
+        },
+        {
+          "id": "f24",
+          "name": "items",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Items",
+          "item_kind": "string",
+          "max_items": 12
+        }
+      ],
+      "additional_properties": false
+    },
+    {
+      "id": "f25",
+      "name": "PageContext",
+      "kind": "object",
+      "required": false,
+      "nullable": false,
+      "description": "",
+      "title": "PageContext",
+      "fields": [
+        {
+          "id": "f26",
+          "name": "active_place_name",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Active Place Name"
+        },
+        {
+          "id": "f27",
+          "name": "active_territorial_description",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Active Territorial Description"
+        },
+        {
+          "id": "f28",
+          "name": "active_section",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Active Section"
+        },
+        {
+          "id": "f29",
+          "name": "active_owner_name",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Active Owner Name"
+        },
+        {
+          "id": "f30",
+          "name": "open_record_id",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Open Record Id"
+        },
+        {
+          "id": "f31",
+          "name": "open_record_name",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Open Record Name"
+        },
+        {
+          "id": "f32",
+          "name": "open_record_category",
+          "kind": "ref",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "ref": "RecordCategory"
+        },
+        {
+          "id": "f33",
+          "name": "open_record_owner_name",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Open Record Owner Name"
+        },
+        {
+          "id": "f34",
+          "name": "summary",
+          "kind": "string",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Summary"
+        },
+        {
+          "id": "f35",
+          "name": "last_printed_page",
+          "kind": "integer",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Last Printed Page"
+        },
+        {
+          "id": "f36",
+          "name": "note",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Note"
+        }
+      ],
+      "additional_properties": false
+    },
+    {
+      "id": "f37",
+      "name": "PageMetadata",
+      "kind": "object",
+      "required": false,
+      "nullable": false,
+      "description": "",
+      "title": "PageMetadata",
+      "fields": [
+        {
+          "id": "f38",
+          "name": "image_filename",
+          "kind": "string",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Image Filename"
+        },
+        {
+          "id": "f39",
+          "name": "volume_number",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Volume Number",
+          "minimum": 1
+        },
+        {
+          "id": "f40",
+          "name": "printed_pages",
+          "kind": "sequence",
+          "required": true,
+          "nullable": false,
+          "description": "",
+          "title": "Printed Pages",
+          "item_kind": "integer"
+        },
+        {
+          "id": "f41",
+          "name": "place_name",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Place Name"
+        },
+        {
+          "id": "f42",
+          "name": "territorial_description",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Territorial Description"
+        },
+        {
+          "id": "f43",
+          "name": "source_page_range",
+          "kind": "string",
+          "required": true,
+          "nullable": true,
+          "description": "",
+          "title": "Source Page Range"
+        }
+      ],
+      "additional_properties": false
+    },
+    {
+      "id": "f44",
+      "name": "RecordCategory",
+      "kind": "enum",
+      "required": false,
+      "nullable": false,
+      "description": "",
+      "title": "RecordCategory",
+      "enum_values": [
+        "archive",
+        "library",
+        "museum",
+        "sacred_object",
+        "architecture",
+        "monument",
+        "private_collection",
+        "public_object",
+        "necropolis",
+        "memory_site",
+        "loss_or_damage",
+        "bibliography",
+        "commentary",
+        "other"
+      ]
+    },
+    {
+      "id": "f45",
+      "name": "SourceKind",
+      "kind": "enum",
+      "required": false,
+      "nullable": false,
+      "description": "",
+      "title": "SourceKind",
+      "enum_values": [
+        "printed",
+        "handwritten",
+        "mixed"
+      ]
+    }
+  ]
+}

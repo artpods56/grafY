@@ -160,6 +160,7 @@ describe("InlineSchemaArtifact", () => {
     expect(preview().textContent).toContain("text or empty");
     expect(editor()).toBeNull();
     await React.act(async () => preview().click());
+    await React.act(async () => vi.dynamicImportSettled());
     expect(
       editor()?.querySelector('input[aria-label="Name for field 1"]'),
     ).toHaveProperty("value", "code");
@@ -170,6 +171,7 @@ describe("InlineSchemaArtifact", () => {
     await React.act(async () =>
       preview().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
     );
+    await React.act(async () => vi.dynamicImportSettled());
     const required = editor()?.querySelector<HTMLElement>('[role="checkbox"]');
     expect(required).not.toBeNull();
     const bubbled = vi.fn();
@@ -198,6 +200,7 @@ describe("InlineSchemaArtifact", () => {
     api.createArtifact.mockResolvedValue({ ...artifact, artifact_id: "saved" });
     const { onSave, deselect } = await mount();
     await React.act(async () => preview().click());
+    await React.act(async () => vi.dynamicImportSettled());
     await React.act(async () => rename("invoiceId").blur());
     deselect();
     expect(editor()?.textContent).toContain("Unsaved");
@@ -222,10 +225,12 @@ describe("InlineSchemaArtifact", () => {
   it("cancels a draft and closes a clean editor on deselection", async () => {
     const { deselect } = await mount();
     await React.act(async () => preview().click());
+    await React.act(async () => vi.dynamicImportSettled());
     await React.act(async () => rename("discard"));
     await React.act(async () => button("Cancel").click());
     expect(preview().textContent).toContain("code");
     await React.act(async () => preview().click());
+    await React.act(async () => vi.dynamicImportSettled());
     deselect();
     expect(editor()).toBeNull();
     expect(api.createArtifact).not.toHaveBeenCalled();
@@ -239,6 +244,7 @@ describe("InlineSchemaArtifact", () => {
     const { onEdit } = await mount({ initiallyEditing: true });
     expect(preview().textContent).toContain("Too large to edit here");
     await React.act(async () => preview().click());
+    await React.act(async () => vi.dynamicImportSettled());
     expect(editor()).toBeNull();
     expect(onEdit).toHaveBeenCalledExactlyOnceWith("card", { dialog: true });
   });
@@ -248,6 +254,7 @@ describe("InlineSchemaArtifact", () => {
     await React.act(async () =>
       preview().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
     );
+    await React.act(async () => vi.dynamicImportSettled());
     expect(onEdit).toHaveBeenCalledExactlyOnceWith("card", { dialog: true });
     expect(editor()).toBeNull();
   });
@@ -255,6 +262,7 @@ describe("InlineSchemaArtifact", () => {
   it("ignores canvas size thresholds for a focused copy", async () => {
     await mount({ focused: true, widthCells: 7 });
     await React.act(async () => preview().click());
+    await React.act(async () => vi.dynamicImportSettled());
     expect(editor()).not.toBeNull();
   });
 });

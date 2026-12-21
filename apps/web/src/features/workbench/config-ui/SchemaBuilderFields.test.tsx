@@ -148,7 +148,7 @@ describe("SchemaBuilderFields", () => {
     act(() => view.name(1).blur());
     act(() => view.labelled("Required for decade").click());
     expect(view.saved.at(-1)).toEqual([
-      { ...year, name: "decade", required: true },
+      { ...year, name: "decade", required: true, nullable: true },
     ]);
   });
 
@@ -161,7 +161,7 @@ describe("SchemaBuilderFields", () => {
       required.click();
     });
     expect(view.saved.at(-1)).toEqual([
-      { ...year, name: "decade", required: true },
+      { ...year, name: "decade", required: true, nullable: true },
     ]);
   });
 

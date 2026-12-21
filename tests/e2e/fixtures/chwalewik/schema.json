@@ -1,0 +1,436 @@
+{
+  "$defs": {
+    "ChwalewikRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "minLength": 1,
+          "title": "Record Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/RecordCategory"
+        },
+        "place_name": {
+          "minLength": 1,
+          "title": "Place Name",
+          "type": "string"
+        },
+        "territorial_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Territorial Description"
+        },
+        "owner_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Owner Name"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Section"
+        },
+        "source_page": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Page"
+        },
+        "source_kind": {
+          "$ref": "#/$defs/SourceKind"
+        },
+        "source_text": {
+          "minLength": 1,
+          "title": "Source Text",
+          "type": "string"
+        },
+        "description": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Description",
+          "type": "array"
+        },
+        "contents": {
+          "items": {
+            "$ref": "#/$defs/ContentGroup"
+          },
+          "maxItems": 12,
+          "title": "Contents",
+          "type": "array"
+        },
+        "history": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "History",
+          "type": "array"
+        },
+        "losses": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Losses",
+          "type": "array"
+        },
+        "bibliography": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bibliography",
+          "type": "array"
+        },
+        "handwritten_notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Handwritten Notes",
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        }
+      },
+      "required": [
+        "record_id",
+        "name",
+        "category",
+        "place_name",
+        "territorial_description",
+        "owner_name",
+        "section",
+        "source_page",
+        "source_kind",
+        "source_text",
+        "description",
+        "contents",
+        "history",
+        "losses",
+        "bibliography",
+        "handwritten_notes",
+        "note"
+      ],
+      "title": "ChwalewikRecord",
+      "type": "object"
+    },
+    "ContentGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Label"
+        },
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "items"
+      ],
+      "title": "ContentGroup",
+      "type": "object"
+    },
+    "PageContext": {
+      "additionalProperties": false,
+      "properties": {
+        "active_place_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active Place Name"
+        },
+        "active_territorial_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active Territorial Description"
+        },
+        "active_section": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active Section"
+        },
+        "active_owner_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active Owner Name"
+        },
+        "open_record_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Record Id"
+        },
+        "open_record_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Record Name"
+        },
+        "open_record_category": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordCategory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_record_owner_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Open Record Owner Name"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "last_printed_page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Printed Page"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        }
+      },
+      "required": [
+        "active_place_name",
+        "active_territorial_description",
+        "active_section",
+        "active_owner_name",
+        "open_record_id",
+        "open_record_name",
+        "open_record_category",
+        "open_record_owner_name",
+        "summary",
+        "last_printed_page",
+        "note"
+      ],
+      "title": "PageContext",
+      "type": "object"
+    },
+    "PageMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "image_filename": {
+          "title": "Image Filename",
+          "type": "string"
+        },
+        "volume_number": {
+          "minimum": 1,
+          "title": "Volume Number",
+          "type": "integer"
+        },
+        "printed_pages": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Printed Pages",
+          "type": "array"
+        },
+        "place_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Place Name"
+        },
+        "territorial_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Territorial Description"
+        },
+        "source_page_range": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Page Range"
+        }
+      },
+      "required": [
+        "image_filename",
+        "volume_number",
+        "printed_pages",
+        "place_name",
+        "territorial_description",
+        "source_page_range"
+      ],
+      "title": "PageMetadata",
+      "type": "object"
+    },
+    "RecordCategory": {
+      "enum": [
+        "archive",
+        "library",
+        "museum",
+        "sacred_object",
+        "architecture",
+        "monument",
+        "private_collection",
+        "public_object",
+        "necropolis",
+        "memory_site",
+        "loss_or_damage",
+        "bibliography",
+        "commentary",
+        "other"
+      ],
+      "title": "RecordCategory",
+      "type": "string"
+    },
+    "SourceKind": {
+      "enum": [
+        "printed",
+        "handwritten",
+        "mixed"
+      ],
+      "title": "SourceKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "page": {
+      "$ref": "#/$defs/PageMetadata"
+    },
+    "records": {
+      "items": {
+        "$ref": "#/$defs/ChwalewikRecord"
+      },
+      "title": "Records",
+      "type": "array"
+    },
+    "context": {
+      "$ref": "#/$defs/PageContext"
+    }
+  },
+  "required": [
+    "page",
+    "records",
+    "context"
+  ],
+  "title": "ChwalewikPage",
+  "type": "object"
+}

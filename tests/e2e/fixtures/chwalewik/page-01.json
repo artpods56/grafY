@@ -1,0 +1,213 @@
+{
+  "page": {
+    "image_filename": "page-01.png",
+    "volume_number": 1,
+    "printed_pages": [338],
+    "place_name": null,
+    "territorial_description": null,
+    "source_page_range": "338"
+  },
+  "records": [
+    {
+      "record_id": "t1:page-01.png#1",
+      "name": "[brak nagłówka - kontynuacja ze strony poprzedniej]",
+      "category": "other",
+      "place_name": "[brak nagłówka na tej karcie]",
+      "territorial_description": null,
+      "owner_name": null,
+      "section": null,
+      "source_page": "338",
+      "source_kind": "printed",
+      "source_text": "rozmiarów, z hercem Jelita, z XVII w., z twierdzy Zamościa pochodzące, jedno z t. zw. 12-stu Apostołów, z herbami polskiemi. Po stronie przeciwnej znajduje się drugie działo bronzowe w r. 1577 przez Jerzego Lefflera odlane, niewątpliwie pochodzenia polskiego. Na mocy traktatu ryskiego zażądano ich zwrotu. Por.: Sprawozdanie z działalności Komisji Likwidacyjnej do spraw Królestwa Polskiego za czas od 1 sierpnia od 15/28 grudnia 1917 r. Moskwa, 1918; Czołowski A., O polskie trofea w Rosji. Bydgoszcz, 1926.",
+      "description": [
+        "Dwa działa bronzowe zestawione naprzeciw siebie; jedno z twierdzy Zamościa, drugie odlane w r. 1577 przez Jerzego Lefflera."
+      ],
+      "contents": [
+        {
+          "label": null,
+          "items": [
+            "działo bronzowe z hercem Jelita, z XVII w., z twierdzy Zamościa pochodzące, jedno z t. zw. 12-stu Apostołów, z herbami polskiemi",
+            "działo bronzowe w r. 1577 przez Jerzego Lefflera odlane, niewątpliwie pochodzenia polskiego"
+          ]
+        }
+      ],
+      "history": [],
+      "losses": [
+        "Na mocy traktatu ryskiego zażądano zwrotu dział."
+      ],
+      "bibliography": [
+        "Por.: Sprawozdanie z działalności Komisji Likwidacyjnej do spraw Królestwa Polskiego za czas od 1 sierpnia od 15/28 grudnia 1917 r. Moskwa, 1918",
+        "Czołowski A., O polskie trofea w Rosji. Bydgoszcz, 1926."
+      ],
+      "handwritten_notes": [],
+      "note": "Karta 1 (str. 338) zaczyna się w środku zdania; nagłówek miejsca i nazwa tej logicznej karty znajdują się na str. 337, która nie należy do dostarczonego zestawu 30 obrazów. name i place_name to oznaczenia braku danych, nie transkrypcja źródła; category=other użyta, ponieważ instytucja nie jest widoczna."
+    },
+    {
+      "record_id": "t1:page-01.png#2",
+      "name": "Wolmer Eustachy, de Polesta",
+      "category": "private_collection",
+      "place_name": "LEONARDPOL",
+      "territorial_description": "pow. rossieński, na Litwie",
+      "owner_name": "Wolmer Eustachy, de Polesta",
+      "section": null,
+      "source_page": "338",
+      "source_kind": "printed",
+      "source_text": "LEONARDPOL, pow. rossieński, na Litwie. Wolmer Eustachy, de Polesta. Portrety rodzinne. Obraz, pędzla Kozlowskiego, z widokiem kolegjum i ruin kościoła OO. Jezuitów w Krożach. Pamiątki rodzinne: tabakierka i łańcuch, ze złota, po kasztelanie Kazimierzu Wolmerze, z daru króla Stanisława Augusta; bronzowy zegar kafelkowy sześciokątny roboty «Johann Heckee Varsavic». Zbiór archeologiczny zebrany z okolic Kołtynian w Rossieńskiem. Por.: Brensztejn M., Zbiory prywatne w gub. kowieńskiej. («Kurjer Litewski» z 1906 r. Nr. 233).",
+      "description": [],
+      "contents": [
+        {
+          "label": "Portrety rodzinne",
+          "items": [
+            "Obraz, pędzla Kozlowskiego, z widokiem kolegjum i ruin kościoła OO. Jezuitów w Krożach."
+          ]
+        },
+        {
+          "label": "Pamiątki rodzinne",
+          "items": [
+            "tabakierka i łańcuch, ze złota, po kasztelanie Kazimierzu Wolmerze, z daru króla Stanisława Augusta",
+            "bronzowy zegar kafelkowy sześciokątny roboty «Johann Heckee Varsavic»"
+          ]
+        },
+        {
+          "label": "Zbiór archeologiczny",
+          "items": [
+            "zebrany z okolic Kołtynian w Rossieńskiem"
+          ]
+        }
+      ],
+      "history": [],
+      "losses": [],
+      "bibliography": [
+        "Por.: Brensztejn M., Zbiory prywatne w gub. kowieńskiej. («Kurjer Litewski» z 1906 r. Nr. 233)."
+      ],
+      "handwritten_notes": [],
+      "note": null
+    },
+    {
+      "record_id": "t1:page-01.png#3",
+      "name": "Łopaciński Eusebjusz",
+      "category": "library",
+      "place_name": "LEONPOL",
+      "territorial_description": "pow. dziśnieński, woj. nowogródzkie",
+      "owner_name": "Łopaciński Eusebjusz",
+      "section": null,
+      "source_page": "338",
+      "source_kind": "printed",
+      "source_text": "LEONPOL, pow. dziśnieński, woj. nowogródzkie. Łopaciński Eusebjusz. Bibljoteka złożona. przeważnie z druków polskich XVI i XVII w. Zbiór rycin (ok. 3.000) bądź przedstawiających Polaków, bądź też rylca artystów polskich.",
+      "description": [],
+      "contents": [
+        {
+          "label": null,
+          "items": [
+            "Bibljoteka złożona. przeważnie z druków polskich XVI i XVII w.",
+            "Zbiór rycin (ok. 3.000) bądź przedstawiających Polaków, bądź też rylca artystów polskich."
+          ]
+        }
+      ],
+      "history": [],
+      "losses": [],
+      "bibliography": [],
+      "handwritten_notes": [],
+      "note": null
+    },
+    {
+      "record_id": "t1:page-01.png#4",
+      "name": "Sakowicz Tomasz",
+      "category": "archive",
+      "place_name": "LESZNA",
+      "territorial_description": "pow. oszmiański, woj. wileńskie",
+      "owner_name": "Sakowicz Tomasz",
+      "section": null,
+      "source_page": "338",
+      "source_kind": "printed",
+      "source_text": "LESZNA, pow. oszmiański, woj. wileńskie. Sakowicz Tomasz. Archiwum rodzinne, zawierające m. inn. rmps z r. 1874 Aleksandra Chodzki (†1877), brata Leonarda, p. t. «Monografja czyli opisanie historyczne parafji i kościoła rzym.-kat. w Oborsku przez parafjanina dla pamięci przyszłych pokoleń». Por.: Jankowski C., Powiat oszmiański. 4 t. Petersburg, 1896—1900.",
+      "description": [],
+      "contents": [
+        {
+          "label": null,
+          "items": [
+            "Archiwum rodzinne, zawierające m. inn. rmps z r. 1874 Aleksandra Chodzki (†1877), brata Leonarda, p. t. «Monografja czyli opisanie historyczne parafji i kościoła rzym.-kat. w Oborsku przez parafjanina dla pamięci przyszłych pokoleń»."
+          ]
+        }
+      ],
+      "history": [],
+      "losses": [],
+      "bibliography": [
+        "Por.: Jankowski C., Powiat oszmiański. 4 t. Petersburg, 1896—1900."
+      ],
+      "handwritten_notes": [],
+      "note": null
+    },
+    {
+      "record_id": "t1:page-01.png#5",
+      "name": "Kościół OO. Bernardynów",
+      "category": "sacred_object",
+      "place_name": "LESZNIÓW",
+      "territorial_description": "pow. brodzki, woj. tarnopolskie",
+      "owner_name": null,
+      "section": null,
+      "source_page": "338",
+      "source_kind": "printed",
+      "source_text": "LESZNIÓW, pow. brodzki, woj. tarnopolskie. Kościół OO. Bernardynów posiada portrety kasztelana biełzkiego Mateusza Leśniowskiego z r. 1636 i kapitana Józefa Wieleżyńskiego z r. 1782. Podczas wojny światowej kościół wielce ucierpiał. Por.: Szydłowski T., Ruiny Polski. Kraków, 1919.",
+      "description": [],
+      "contents": [
+        {
+          "label": null,
+          "items": [
+            "portrety kasztelana biełzkiego Mateusza Leśniowskiego z r. 1636 i kapitana Józefa Wieleżyńskiego z r. 1782"
+          ]
+        }
+      ],
+      "history": [],
+      "losses": [
+        "Podczas wojny światowej kościół wielce ucierpiał."
+      ],
+      "bibliography": [
+        "Por.: Szydłowski T., Ruiny Polski. Kraków, 1919."
+      ],
+      "handwritten_notes": [],
+      "note": null
+    },
+    {
+      "record_id": "t1:page-01.png#6",
+      "name": "Archiwum Jednoty Czeskiej reformowanej",
+      "category": "archive",
+      "place_name": "LESZNO",
+      "territorial_description": "m. pow., woj. poznańskie",
+      "owner_name": null,
+      "section": null,
+      "source_page": "338",
+      "source_kind": "printed",
+      "source_text": "LESZNO, m. pow., woj. poznańskie. Archiwum Jednoty Czeskiej reformowanej bardzo bogate w źródła do dziejów politycznych i do historji reformacji w Polsce. Posiada m. inn. rmps broszury politycznej p. t. «Recepta na to abyśmy się długo w ojczystej ziemi",
+      "description": [
+        "Archiwum bardzo bogate w źródła do dziejów politycznych i do historji reformacji w Polsce."
+      ],
+      "contents": [
+        {
+          "label": null,
+          "items": [
+            "rmps broszury politycznej p. t. «Recepta na to abyśmy się długo w ojczystej ziemi"
+          ]
+        }
+      ],
+      "history": [],
+      "losses": [],
+      "bibliography": [],
+      "handwritten_notes": [],
+      "note": null
+    }
+  ],
+  "context": {
+    "active_place_name": "LESZNO",
+    "active_territorial_description": "m. pow., woj. poznańskie",
+    "active_section": null,
+    "active_owner_name": null,
+    "open_record_id": "t1:page-01.png#6",
+    "open_record_name": "Archiwum Jednoty Czeskiej reformowanej",
+    "open_record_category": "archive",
+    "open_record_owner_name": null,
+    "summary": "Str. 338: początek karty to urwany ciąg dalszy zapisu ze str. 337 o dwóch działach bronzowych; następnie miejsca LEONARDPOL (zbior prywatny Wolmer), LEONPOL (bibljoteka i zbiór rycin Łopaciński), LESZNA (archiwum rodzinne Sakowicz), LESZNIÓW (kościół OO. Bernardynów, portrety, straty wojenne) i LESZNO (Archiwum Jednoty Czeskiej reformowanej), którego zapis urywa się na końcu kolumny.",
+    "last_printed_page": 338,
+    "note": "Strona wielomiejscowa bez dominującego miejsca, dlatego page.place_name=null; aktywne miejsce ustalam zgodnie z ostatnim nagłówkiem na karcie."
+  }
+}

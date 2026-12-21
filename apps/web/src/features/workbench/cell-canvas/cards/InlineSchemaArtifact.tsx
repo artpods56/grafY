@@ -25,7 +25,7 @@ import {
   storedSchemaText,
   validateSchemaDraft,
 } from "../../artifacts/editors/schema-editor-reducer";
-import { SchemaFieldEditor } from "../../artifacts/editors/SchemaFieldEditor";
+import { SchemaFieldEditor } from "../../artifacts/editors/LazySchemaFieldEditor";
 import { SchemaSummary } from "../../artifacts/editors/SchemaSummary";
 import { stopCardDrag } from "./CellOperatorCard";
 

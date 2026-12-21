@@ -17,6 +17,7 @@ from grafy_core.runtime.persistence import ArtifactWriteContext
 
 from grafy_core.contracts.schema import (
     JSON_SCHEMA,
+    json_schema_accepts,
     parse_json_schema,
     validate_json_schema_value,
 )
@@ -402,3 +403,248 @@ async def test_schema_artifact_factories_and_typed_instance_plugs_round_trip() -
             }
         ]
     }
+
+
+@pytest.mark.parametrize(
+    ("required", "nullable", "missing_ok", "null_ok"),
+    [
+        (True, True, False, True),
+        (True, False, False, False),
+        (False, True, True, True),
+        (False, False, True, False),
+    ],
+)
+async def test_schema_builder_presence_and_nullability_are_independent(
+    required: bool, nullable: bool, missing_ok: bool, null_ok: bool
+) -> None:
+    config = JsonSchemaBuilderConfig.model_validate(
+        {
+            "fields": [
+                {
+                    "id": "status",
+                    "name": "status",
+                    "kind": "enum",
+                    "enum_values": ["open", "closed"],
+                    "required": required,
+                    "nullable": nullable,
+                }
+            ]
+        }
+    )
+
+    output = await JsonSchemaBuilderNode().run(
+        NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID),
+        config,
+        JsonSchemaBuilderInput(),
+    )
+
+    schema = parse_json_schema(output.json_schema.value)
+    assert json_schema_accepts(schema, {}, root=schema) is missing_ok
+    assert json_schema_accepts(schema, {"status": None}, root=schema) is null_ok
+    assert json_schema_accepts(schema, {"status": "closed"}, root=schema)
+    assert not json_schema_accepts(schema, {"status": "other"}, root=schema)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"kind": "integer", "min_length": 1},
+        {"kind": "number", "minimum": 2, "maximum": 1},
+        {"kind": "number", "minimum": "2"},
+        {"kind": "number", "maximum": True},
+        {"kind": "number", "minimum": float("inf")},
+        {"kind": "string", "min_length": 2, "max_length": 1},
+        {"kind": "string", "min_length": -1},
+        {"kind": "string", "nullable": "false"},
+        {"kind": "sequence", "item_kind": "string", "max_length": 2},
+        {"kind": "sequence", "item_kind": "integer", "max_items": 1.5},
+        {"kind": "sequence", "item_kind": "integer", "min_items": 4, "max_items": 3},
+        {"kind": "sequence", "item_kind": "boolean", "min_items": False},
+        {"kind": "enum", "enum_values": []},
+        {"kind": "enum", "enum_values": ["x", "x"]},
+        {"kind": "enum", "enum_values": [1]},
+        {"kind": "string", "enum_values": ["x"]},
+        {"kind": "ref", "ref": "missing"},
+        {"kind": "object", "fields": [{"id": "a", "name": "a", "kind": "schema"}]},
+        {
+            "kind": "object",
+            "fields": [
+                {"id": "a", "name": "a", "kind": "string"},
+                {"id": "b", "name": "a", "kind": "boolean"},
+            ],
+        },
+    ],
+)
+def test_schema_builder_rejects_invalid_settings(settings: dict[str, object]) -> None:
+    field = {"id": "field", "name": "field", **settings}
+
+    with pytest.raises(ValidationError):
+        JsonSchemaBuilderConfig.model_validate({"fields": [field]})
+
+
+async def test_builder_inlines_objects_and_constrains_nullable_arrays() -> None:
+    config = JsonSchemaBuilderConfig.model_validate(
+        {
+            "declare_dialect": True,
+            "fields": [
+                {
+                    "id": "a",
+                    "name": "values",
+                    "kind": "sequence",
+                    "item_kind": "object",
+                    "min_items": 1,
+                    "max_items": 3,
+                    "required": True,
+                    "nullable": True,
+                    "fields": [
+                        {
+                            "id": "b",
+                            "name": "title",
+                            "kind": "string",
+                            "required": True,
+                            "min_length": 1,
+                            "max_length": 10,
+                        },
+                        {
+                            "id": "c",
+                            "name": "price",
+                            "kind": "number",
+                            "nullable": False,
+                            "minimum": -1.25,
+                            "maximum": 0,
+                        },
+                        {
+                            "id": "d",
+                            "name": "part",
+                            "kind": "object",
+                            "fields": [
+                                {
+                                    "id": "e",
+                                    "name": "key",
+                                    "kind": "integer",
+                                    "nullable": False,
+                                }
+                            ],
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+
+    result = await JsonSchemaBuilderNode().run(
+        NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID),
+        config,
+        JsonSchemaBuilderInput(),
+    )
+
+    assert json.loads(result.json_schema.value) == {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["values"],
+        "properties": {
+            "values": {
+                "anyOf": [
+                    {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 3,
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["title"],
+                            "properties": {
+                                "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 10,
+                                },
+                                "price": {
+                                    "type": "number",
+                                    "minimum": -1.25,
+                                    "maximum": 0,
+                                },
+                                "part": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {"key": {"type": "integer"}},
+                                },
+                            },
+                        },
+                    },
+                    {"type": "null"},
+                ]
+            }
+        },
+    }
+
+
+async def test_connected_builder_definitions_stay_local_to_their_child() -> None:
+    child = JsonSchemaText(
+        value=json.dumps(
+            {
+                "type": "object",
+                "$defs": {"Color": {"type": "string", "enum": ["red"]}},
+                "properties": {"color": {"$ref": "#/$defs/Color"}},
+            }
+        )
+    )
+    config = JsonSchemaBuilderConfig.model_validate(
+        {
+            "definitions": [
+                {"id": "a", "name": "Color", "kind": "enum", "enum_values": ["blue"]}
+            ],
+            "fields": [
+                {"id": "color", "name": "color", "kind": "ref", "ref": "Color"},
+                {
+                    "id": "rows",
+                    "name": "child/rows",
+                    "kind": "sequence",
+                    "item_kind": "schema",
+                    "nullable": True,
+                },
+            ],
+        }
+    )
+
+    output = await JsonSchemaBuilderNode().run(
+        NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID),
+        config,
+        JsonSchemaBuilderInput(schemas=[child]),
+    )
+
+    schema = parse_json_schema(output.json_schema.value)
+    valid = {"color": "blue", "child/rows": [{"color": "red"}]}
+    invalid = {"color": "blue", "child/rows": [{"color": "blue"}]}
+    assert json_schema_accepts(schema, valid, root=schema)
+    assert not json_schema_accepts(schema, invalid, root=schema)
+
+
+async def test_builder_keeps_item_bounds_and_nullability_inside_the_list() -> None:
+    config = JsonSchemaBuilderConfig.model_validate(
+        {
+            "fields": [
+                {
+                    "id": "scores",
+                    "name": "scores",
+                    "kind": "sequence",
+                    "item_kind": "number",
+                    "min_items": 1,
+                    "item_options": {"maximum": 3.5, "nullable": True},
+                }
+            ]
+        }
+    )
+
+    result = await JsonSchemaBuilderNode().run(
+        NodeExecutionContext(workspace_id=TEST_WORKSPACE_ID),
+        config,
+        JsonSchemaBuilderInput(),
+    )
+
+    schema = parse_json_schema(result.json_schema.value)
+    assert json_schema_accepts(schema, {"scores": [None, 3.5]}, root=schema)
+    assert not json_schema_accepts(schema, {"scores": [4]}, root=schema)
+    assert not json_schema_accepts(schema, {"scores": None}, root=schema)
+    assert not json_schema_accepts(schema, {"scores": []}, root=schema)

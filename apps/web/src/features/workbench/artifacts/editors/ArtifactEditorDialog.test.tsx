@@ -172,6 +172,7 @@ describe("ArtifactEditorDialog type picker", () => {
     });
 
     await act(async () => optionNamed("Answer format")?.click());
+    await act(async () => vi.dynamicImportSettled());
     const modes = document.body.querySelector(
       '[aria-label="Schema editor mode"]',
     );

@@ -20,7 +20,7 @@ import {
   storedSchemaText,
   type SchemaEditorAction,
 } from "../../editors/schema-editor-reducer";
-import { SchemaFieldEditor } from "../../editors/SchemaFieldEditor";
+import { SchemaFieldEditor } from "../../editors/LazySchemaFieldEditor";
 import { SchemaReading } from "../../editors/SchemaReading";
 import type { PaneChromeSlots } from "../chrome-types";
 import { usePaneChrome } from "../pane-chrome-context";

@@ -33,7 +33,8 @@ import {
 import { configControlKind } from "../../config-ui/field-footprints";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
-import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
+import type { BuilderEditorProps } from "../../config-ui/schema-builder-editor";
+import { SchemaBuilderFields } from "../../config-ui/LazySchemaBuilderFields";
 import {
   SchemaArrayPickerField,
   PortMultiPickerField,
@@ -521,6 +522,7 @@ interface FieldContext {
   tableColumnScope?: TableColumnFetchScope | null;
   /** Current top-level field values on this card, for computing auto-fill patches. */
   currentConfig?: Readonly<Record<string, unknown>>;
+  schemaBuilder?: BuilderEditorProps;
   /** Applies a multi-field column patch (e.g. 1-click Auto-fill). */
   onAutoFillColumns?: (patch: Record<string, string>) => void;
   /** Unset on a card that cannot be edited. */
@@ -2092,6 +2094,7 @@ function SchemaFieldControl({
       if (field.widget === "schema-fields") {
         return (
           <SchemaBuilderFields
+            builder={context.schemaBuilder}
             dense
             title={fieldDisplayTitle(field)}
             value={value}
@@ -2314,6 +2317,7 @@ export interface CellConfigBandProps {
   tableColumnSources?: Readonly<Record<string, PortTableSource>>;
   /** Workspace/graph scope used to read upstream table column schemas. */
   tableColumnScope?: TableColumnFetchScope | null;
+  schemaBuilder?: BuilderEditorProps;
   /** Applies a multi-field column patch (e.g. 1-click Auto-fill on `table.apply_decisions`). */
   onAutoFillColumns?: (patch: Record<string, string>) => void;
   /** The band's top and height on the plate, from the card's layout plan. */
@@ -2354,6 +2358,7 @@ export function CellConfigBand({
   operatorId,
   tableColumnSources,
   tableColumnScope,
+  schemaBuilder,
   onAutoFillColumns,
   style,
   onChange,
@@ -2379,6 +2384,7 @@ export function CellConfigBand({
     tableColumnSources,
     tableColumnScope,
     currentConfig,
+    schemaBuilder,
     onAutoFillColumns,
     onToggleSection,
     readOnly: onChange === undefined,

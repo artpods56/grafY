@@ -41,27 +41,6 @@ export function ConvertSchemaBuilderDialog({
   onClose,
   onConvert,
 }: ConvertSchemaBuilderDialogProps) {
-  const changes = plan?.changes;
-  const warnings = changes
-    ? [
-        changes.optionalNullableFields.length
-          ? t("canvas.convertSchema.warn.nullable", {
-              fields: changes.optionalNullableFields.join(", "),
-            })
-          : "",
-        changes.defaultedAdditionalProperties
-          ? t("canvas.convertSchema.warn.additional")
-          : "",
-        changes.droppedSchemaDialect
-          ? t("canvas.convertSchema.warn.dialect")
-          : "",
-        changes.droppedFieldTitles.length
-          ? t("canvas.convertSchema.warn.titles", {
-              fields: changes.droppedFieldTitles.join(", "),
-            })
-          : "",
-      ].filter(Boolean)
-    : [];
   const problems = [
     ...blockers,
     ...(plan?.blockers.map(({ path, keyword }) => `${path} (${keyword})`) ??
@@ -118,12 +97,12 @@ export function ConvertSchemaBuilderDialog({
                     <div>{t("canvas.convertSchema.noFields")}</div>
                   )}
                 </div>
-                {plan.children.length ? (
+                {plan.config.definitions.length ? (
                   <div>
-                    <strong>{t("canvas.convertSchema.children")}</strong>
+                    <strong>{t("canvas.convertSchema.definitions")}</strong>
                     <ul>
-                      {plan.children.map((child) => (
-                        <li key={child.fieldId}>{child.fieldName}</li>
+                      {plan.config.definitions.map((child) => (
+                        <li key={child.id}>{child.name}</li>
                       ))}
                     </ul>
                   </div>
@@ -141,15 +120,6 @@ export function ConvertSchemaBuilderDialog({
                   )}
                 </div>
               </>
-            ) : null}
-            {warnings.length ? (
-              <Notice tone="warning">
-                <ul>
-                  {warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
-              </Notice>
             ) : null}
             <div {...stylex.props(s.actions)}>
               <Button

@@ -461,17 +461,10 @@ export const shell = {
   "canvas.convertSchema.fields": "Fields",
   "canvas.convertSchema.required": "(required)",
   "canvas.convertSchema.noFields": "No fields",
-  "canvas.convertSchema.children": "Child schema cards",
+  "canvas.convertSchema.definitions": "Reusable definitions",
   "canvas.convertSchema.connections": "Connections to rewire",
   "canvas.convertSchema.noConnections": "No outgoing connections",
   "canvas.convertSchema.cancel": "Cancel",
   "canvas.convertSchema.converting": "Converting…",
   "canvas.convertSchema.convert": "Convert",
-  "canvas.convertSchema.warn.nullable":
-    "Optional fields will also accept null: {fields}.",
-  "canvas.convertSchema.warn.additional":
-    "The builder will explicitly allow extra fields.",
-  "canvas.convertSchema.warn.dialect":
-    "The builder will omit the schema dialect ($schema).",
-  "canvas.convertSchema.warn.titles": "Field titles will be omitted: {fields}.",
 } as const satisfies Catalog;

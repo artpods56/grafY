@@ -4,25 +4,17 @@ import * as React from "react";
 import type { Toast } from "@base-ui/react/toast";
 import useSWR from "swr";
 
-import { type ArtifactRef, type NodeSpec } from "@/lib/api";
-import {
-  createArtifact,
-  createdArtifactToRef,
-  fetchArtifactJsonPayload,
-} from "@/lib/api/artifacts";
+import { type NodeSpec } from "@/lib/api";
+import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
-import {
-  cardArtifactRefs,
-  originBelongsToCard,
-} from "../../artifacts/artifact-card";
+import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { isInlineEditableSchemaArtifact } from "../../artifacts/artifact-renderers/inline-schema-edit-session";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type {
   AuthoredGraphDocument,
   GraphCommand,
 } from "../../authoring/graph-document";
-import { planSchemaBuilderConversion } from "../../authoring/schema-builder-conversion";
 import { createUuid } from "../../authoring/uuid";
 import {
   withoutPresentationSelection,
@@ -93,8 +85,6 @@ export function useSchemaBuilderConversion({
   onConverted: (cardId: string) => void;
   toastManager: ReturnType<typeof Toast.createToastManager>;
 }) {
-  // A retry can reuse child artifacts already created for this request.
-  const childUploads = React.useRef(new Map<string, Promise<ArtifactRef>>());
   const [session, dispatch] = useEffectReducer(
     reduceConversionSession,
     INITIAL_CONVERSION_SESSION,
@@ -129,40 +119,17 @@ export function useSchemaBuilderConversion({
         }
         return card;
       };
-      const convert = async () => {
+      const convert = () => {
         if (!spec)
           throw new Error("Schema Builder is unavailable in this workspace.");
-        source();
-        const children = await Promise.all(
-          plan.children.map(async (child) => {
-            const key = `${request.id}:${child.fieldId}`;
-            let pending = childUploads.current.get(key);
-            if (!pending) {
-              pending = createArtifact(request.workspaceId, {
-                artifact_type: "json.schema",
-                schema_version: 1,
-                payload: { value: child.schemaText },
-                derived_from_artifact_id: request.artifact.artifact_id,
-              })
-                .then(createdArtifactToRef)
-                .catch((error: unknown) => {
-                  childUploads.current.delete(key);
-                  throw error;
-                });
-              childUploads.current.set(key, pending);
-            }
-            return { ...child, artifact: await pending };
-          }),
-        );
         const card = source();
         const nodeId = `node-${createUuid()}`;
-        const { commands, cards, undo } = prepareSchemaBuilderCommands({
+        const { commands, undo } = prepareSchemaBuilderCommands({
           nodeId,
           spec,
           card,
           plan,
           origins,
-          children,
           idFor: createUuid,
         });
         applyAuthoringCommands(commands);
@@ -175,15 +142,11 @@ export function useSchemaBuilderConversion({
           const cleared = withoutPresentationSelection(current);
           return {
             ...cleared,
-            nodes: [
-              ...cleared.nodes.filter((viewer) => viewer.id !== card.id),
-              ...cards,
-            ],
+            nodes: cleared.nodes.filter((viewer) => viewer.id !== card.id),
           };
         });
         selectOnly({ nodeIds: [nodeId] });
         onConverted(card.id);
-        const childIds = new Set(cards.map(({ id }) => id));
         const toastId = toastManager.add({
           title: "Converted to Schema Builder",
           type: "success",
@@ -192,20 +155,8 @@ export function useSchemaBuilderConversion({
             children: "Undo",
             onClick: () => {
               const current = authoredDocumentRef.current;
-              const childReused = current.origins.some(
-                (origin) =>
-                  origin.to_node !== nodeId &&
-                  cards.some((child) =>
-                    originBelongsToCard(
-                      origin,
-                      child.id,
-                      child.data.artifactRef,
-                    ),
-                  ),
-              );
               if (
                 !currentCanvas() ||
-                childReused ||
                 !canUndoSchemaBuilderConversion(current, nodeId, origins)
               ) {
                 toastManager.add({
@@ -226,16 +177,8 @@ export function useSchemaBuilderConversion({
                 const cleared = withoutPresentationSelection(viewers);
                 return {
                   ...cleared,
-                  nodes: [
-                    ...cleared.nodes.filter(
-                      (viewer) => !childIds.has(viewer.id),
-                    ),
-                    { ...card, selected: true },
-                  ],
-                  edges: cleared.edges.filter(
-                    (edge) =>
-                      edge.source !== nodeId && !childIds.has(edge.target),
-                  ),
+                  nodes: [...cleared.nodes, { ...card, selected: true }],
+                  edges: cleared.edges.filter((edge) => edge.source !== nodeId),
                 };
               });
               selectOnly({ viewerIds: [card.id] });
@@ -243,22 +186,23 @@ export function useSchemaBuilderConversion({
             },
           },
         });
-        childUploads.current.clear();
         send({ type: "converted", requestId: request.id });
       };
-      void convert().catch((error: unknown) =>
+      try {
+        convert();
+      } catch (error) {
         send({
           type: "failed",
           requestId: request.id,
           error: message(error, "Could not convert schema."),
-        }),
-      );
+        });
+      }
     },
   );
 
   const request = session.kind === "idle" ? null : session.request;
   const card = request ? standaloneCard(artifactViewers, request.cardId) : null;
-  const { data: payload, error: loadError } = useSWR(
+  const { data: plan = null, error: loadError } = useSWR(
     request
       ? ([
           "schema-builder-conversion",
@@ -266,22 +210,17 @@ export function useSchemaBuilderConversion({
           request.artifact.artifact_id,
         ] as const)
       : null,
-    ([, workspace, artifactId]) =>
-      fetchArtifactJsonPayload(workspace, artifactId),
+    async ([, workspace, artifactId]) => {
+      const [payload, { planSchemaBuilderConversion }] = await Promise.all([
+        fetchArtifactJsonPayload(workspace, artifactId),
+        import("../../authoring/schema-builder-conversion"),
+      ]);
+      return planSchemaBuilderConversion(
+        typeof payload.value === "string" ? payload.value : "",
+        createUuid,
+      );
+    },
   );
-  const schemaText = payload
-    ? typeof payload.value === "string"
-      ? payload.value
-      : ""
-    : null;
-  const plan = React.useMemo(() => {
-    if (schemaText === null || !request) return null;
-    let fieldIndex = 0;
-    return planSchemaBuilderConversion(
-      schemaText,
-      () => `${request.id}-${++fieldIndex}`,
-    );
-  }, [request, schemaText]);
   const origins = card ? schemaCardOrigins(document, card) : [];
   const blockers: string[] = [];
   if (!spec) blockers.push("Schema Builder is unavailable in this workspace.");
@@ -338,7 +277,6 @@ export function useSchemaBuilderConversion({
         session.kind === "converting"
       )
         return;
-      childUploads.current.clear();
       dispatch({
         type: "open",
         request: { id: createUuid(), cardId, artifact, workspaceId, target },

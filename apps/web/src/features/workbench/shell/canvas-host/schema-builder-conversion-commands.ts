@@ -1,24 +1,15 @@
-import type { ArtifactRef, NodeSpec } from "@/lib/api";
+import type { NodeSpec } from "@/lib/api";
 
 import { originBelongsToCard } from "../../artifacts/artifact-card";
-import {
-  ARTIFACT_VIEWER_NODE_TYPE,
-  type ArtifactViewerNode,
-} from "../../artifacts/artifact-viewer";
+import type { ArtifactViewerNode } from "../../artifacts/artifact-viewer";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphOrigin,
   GraphCommand,
 } from "../../authoring/graph-document";
 import { addNodeCommand } from "../../authoring/graph-document-adapter";
-import {
-  SCHEMA_BUILDER_INPUT_PORT,
-  schemaFieldConsumesInput,
-} from "../../authoring/schema-builder";
 import type { SchemaBuilderConversion } from "../../authoring/schema-builder-conversion";
 import { createWorkflowNodeData } from "../../authoring/types";
-import { CELL_SIZE } from "../../cell-canvas/cell-model";
-import { artifactCardFootprint } from "../workbench-artifact-cards";
 
 export function schemaCardOrigins(
   document: AuthoredGraphDocument,
@@ -35,7 +26,6 @@ export function prepareSchemaBuilderCommands({
   card,
   plan,
   origins,
-  children,
   idFor,
 }: {
   nodeId: string;
@@ -43,18 +33,11 @@ export function prepareSchemaBuilderCommands({
   card: ArtifactViewerNode;
   plan: SchemaBuilderConversion;
   origins: readonly AuthoredGraphOrigin[];
-  children: readonly {
-    fieldId: string;
-    fieldName: string;
-    artifact: ArtifactRef;
-  }[];
   idFor: () => string;
 }) {
   const builder = createWorkflowNodeData(spec);
   builder.config = { ...builder.config, ...plan.config };
-  builder.inputPlugs = plan.config.fields
-    .filter(schemaFieldConsumesInput)
-    .map(({ id }) => ({ id, portName: SCHEMA_BUILDER_INPUT_PORT }));
+  builder.inputPlugs = [];
   const commands: GraphCommand[] = [
     addNodeCommand(nodeId, builder, card.position),
   ];
@@ -81,47 +64,11 @@ export function prepareSchemaBuilderCommands({
     });
   }
 
-  let y = card.position.y;
-  const cards = children.map(
-    ({ fieldId, fieldName, artifact }): ArtifactViewerNode => {
-      const id = `artifact-viewer-${idFor()}`;
-      const data = {
-        artifactRef: artifact,
-        layout: null,
-        mode: null,
-        title: Array.from(fieldName).slice(0, 160).join(""),
-      };
-      const { width, height } = artifactCardFootprint({ data });
-      const child: ArtifactViewerNode = {
-        id,
-        type: ARTIFACT_VIEWER_NODE_TYPE,
-        position: { x: card.position.x - width - 2 * CELL_SIZE, y },
-        selected: false,
-        data,
-      };
-      y += height + CELL_SIZE;
-      commands.push({
-        kind: "add_origin",
-        origin: {
-          id: `origin-${idFor()}`,
-          to_node: nodeId,
-          to_port: SCHEMA_BUILDER_INPUT_PORT,
-          to_plug: fieldId,
-          value: artifact,
-          source_card_ids: [id],
-          collection_mode: "direct",
-          conversion_path: [],
-        },
-      });
-      return child;
-    },
-  );
-
   const undo: GraphCommand[] = [
     { kind: "remove_nodes", node_ids: [nodeId] },
     ...origins.map((origin): GraphCommand => ({ kind: "add_origin", origin })),
   ];
-  return { commands, cards, undo };
+  return { commands, undo };
 }
 
 export function canUndoSchemaBuilderConversion(

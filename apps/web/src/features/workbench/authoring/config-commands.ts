@@ -82,7 +82,8 @@ export function configPatchCommands(
     const unchanged =
       inputPlugs.length === node.input_plugs.length &&
       inputPlugs.every(({ id }, index) => id === node.input_plugs[index]?.id);
-    if (!unchanged) {
+    // Import and definition renames must never publish dangling references.
+    if (!unchanged || "definitions" in patch) {
       return [
         {
           kind: "update_node_configuration_and_input_plugs",

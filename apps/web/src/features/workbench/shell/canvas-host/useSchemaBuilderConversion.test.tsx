@@ -40,7 +40,7 @@ vi.mock("@/lib/api/artifacts", async (importOriginal) => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 describe("Schema Builder conversion on the canvas", () => {
-  it("places nested schemas, rewires both endpoints, and restores the original with Undo", async () => {
+  it("keeps nested schemas inline, rewires consumers, and restores the original with Undo", async () => {
     const artifact: ArtifactRef = {
       artifact_id: "schema",
       artifact_type: "json.schema",
@@ -135,10 +135,6 @@ describe("Schema Builder conversion on the canvas", () => {
         },
       }),
     });
-    api.createArtifact
-      .mockResolvedValueOnce({ ...artifact, artifact_id: "customer-schema" })
-      .mockResolvedValueOnce({ ...artifact, artifact_id: "item-schema" });
-
     const toastManager = createNoticeManager();
     const host = document.createElement("div");
     document.body.append(host);
@@ -228,7 +224,8 @@ describe("Schema Builder conversion on the canvas", () => {
         ),
       );
       await click("Open conversion");
-      expect(document.body.textContent).toContain("Child schema cards");
+      await React.act(async () => vi.dynamicImportSettled());
+      expect(document.body.textContent).toContain("customer");
       expect(document.body.textContent).toContain("consume → answer");
       await click("Convert");
 
@@ -247,52 +244,23 @@ describe("Schema Builder conversion on the canvas", () => {
           enabled: true,
         },
       ]);
-      expect(
-        converted.viewers.nodes.map(({ position, data, selected }) => [
-          position,
-          data.title,
-          selected,
-        ]),
-      ).toEqual([
-        [{ x: 100, y: 200 }, "customer", false],
-        [{ x: 100, y: 375 }, "items", false],
-      ]);
-      expect(converted.document.origins).toMatchObject([
+      expect(converted.viewers.nodes).toEqual([]);
+      expect(converted.document.origins).toEqual([]);
+      expect(builder?.input_plugs).toEqual([]);
+      expect(builder?.config?.fields).toMatchObject([
         {
-          to_node: builder?.id,
-          to_port: "schemas",
-          to_plug: builder?.input_plugs[0]?.id,
-          value: { artifact_id: "customer-schema" },
-          source_card_ids: [converted.viewers.nodes[0]?.id],
+          name: "customer",
+          kind: "object",
+          fields: [{ name: "label", description: "Customer label" }],
         },
         {
-          to_node: builder?.id,
-          to_port: "schemas",
-          to_plug: builder?.input_plugs[1]?.id,
-          value: { artifact_id: "item-schema" },
-          source_card_ids: [converted.viewers.nodes[1]?.id],
+          name: "items",
+          kind: "sequence",
+          item_kind: "object",
+          additional_properties: false,
         },
       ]);
-      expect(api.createArtifact.mock.calls).toEqual([
-        [
-          "ws",
-          {
-            artifact_type: "json.schema",
-            schema_version: 1,
-            payload: { value: JSON.stringify(object) },
-            derived_from_artifact_id: "schema",
-          },
-        ],
-        [
-          "ws",
-          {
-            artifact_type: "json.schema",
-            schema_version: 1,
-            payload: { value: JSON.stringify(listItem) },
-            derived_from_artifact_id: "schema",
-          },
-        ],
-      ]);
+      expect(api.createArtifact).not.toHaveBeenCalled();
 
       await click("Undo");
       expect(read().document).toEqual(graph);

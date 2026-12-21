@@ -113,9 +113,12 @@ async function main() {
   const apiOrigin = `http://127.0.0.1:${apiPort}`;
   const runtimeRoot = mkdtempSync(join(tmpdir(), "grafy-a11y-"));
 
-  // The keyboard flow adds a Text input, which only an opt-in Pack lists.
+  // The keyboard and schema editor flows use steps from opt-in Packs.
   const catalogConfig = join(runtimeRoot, "catalog.toml");
-  writeFileSync(catalogConfig, '[defaults]\nworkspace_packs = ["subgraphs"]\n');
+  writeFileSync(
+    catalogConfig,
+    '[defaults]\nworkspace_packs = ["subgraphs", "ai"]\n',
+  );
 
   const stackEnv = stackEnvironment({
     GRAFY_CATALOG_CONFIG: catalogConfig,

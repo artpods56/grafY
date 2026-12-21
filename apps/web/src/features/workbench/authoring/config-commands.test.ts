@@ -228,3 +228,35 @@ describe("a change of a Schema Builder's fields", () => {
     ).toEqual(["update_node_configuration", "update_node_configuration"]);
   });
 });
+
+it("commits definitions with their references without disturbing a connected format", () => {
+  const document = builder(
+    FIELDS,
+    ["customer", "lines"],
+    ["customer", "lines"],
+  );
+  const patch = {
+    fields: [
+      ...FIELDS,
+      { id: "four", name: "result", kind: "ref", ref: "Status" },
+    ],
+    definitions: [
+      {
+        id: "status",
+        name: "Status",
+        kind: "enum",
+        enum_values: ["paid", "open"],
+      },
+    ],
+  };
+
+  const commands = configPatchCommands(document, "builder", patch);
+  const updated = commands.reduce(applyGraphCommand, document);
+
+  expect(commands).toHaveLength(1);
+  expect(builderNode(updated)?.config).toEqual({ title: "Order", ...patch });
+  expect(updated.edges).toEqual(document.edges);
+  expect(builderNode(updated)?.input_plugs).toEqual(
+    builderNode(document)?.input_plugs,
+  );
+});

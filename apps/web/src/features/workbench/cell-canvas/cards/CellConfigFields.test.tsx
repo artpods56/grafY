@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -447,11 +448,11 @@ describe("a Schema Builder's fields on a card", () => {
     expect(rowsOf([year, customer]).rows).toBe(4);
   });
 
-  it("adds the rows of an open note and draws it under its line", () => {
+  it("adds the rows of an open note and draws it under its line", async () => {
     const sections = { "note:fields.a": true };
     const { planned, rows } = rowsOf([year, customer], sections);
     expect(rows).toBe(6);
-    const html = renderToStaticMarkup(
+    const { prelude } = await prerender(
       <CellConfigBand
         fields={planned}
         sections={sections}
@@ -459,6 +460,7 @@ describe("a Schema Builder's fields on a card", () => {
         onChange={() => undefined}
       />,
     );
+    const html = await new Response(prelude).text();
     expect(html).toContain('aria-label="Note text for year"');
     expect(html).not.toContain('aria-label="Note text for customer"');
   });
