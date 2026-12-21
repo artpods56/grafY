@@ -121,22 +121,30 @@ async def _publish_write[ResponseT](
     resources = get_resources(http_request.app)
     receipt = written.submission.receipt
     if receipt.outcome is not CommandReceiptOutcome.IDEMPOTENT_REPLAY:
-        await publish_accepted_command(
-            resources.project_room_hub,
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            commands=written.commands,
-            receipt=receipt,
-            uow_factory=uow_factory,
-        )
+        try:
+            await publish_accepted_command(
+                resources.project_room_hub,
+                actor=access.actor,
+                workspace_id=access.workspace_id,
+                project_id=project_id,
+                commands=written.commands,
+                receipt=receipt,
+                uow_factory=uow_factory,
+            )
+        except Exception:
+            logger.exception(
+                "review_command_publish_failed workspace_id=%s project_id=%s node_id=%s",
+                access.workspace_id,
+                project_id,
+                node_id,
+            )
     actor = access.actor
     if (
         actor.personal_access_token_id is not None
         and actor.credential_reference is not None
     ):
-        presentation = await actor_presentation_for(uow_factory, actor)
         try:
+            presentation = await actor_presentation_for(uow_factory, actor)
             await resources.project_room_hub.apply_agent_activity(
                 workspace_id=access.workspace_id,
                 project_id=project_id,
