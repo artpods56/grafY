@@ -7,6 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 from grafy_client import wire
 from grafy_client.errors import error_body
+from grafy_core.domain.identity import WorkspaceCapability
+from grafy_testkit.api.app import override_workspace_pat
 from grafy_testkit.api.sdk import TestSDK
 from grafy_testkit.identity import WORKSPACE_ID
 
@@ -686,6 +688,82 @@ def test_delete_removes_the_project_and_refuses_to_lose_unsaved_work(
     assert detail.status_code == 404
     assert head_after_delete.status_code == 404
     assert listing.data.projects == []
+
+    trash = projects.list_project_trash(workspace_id=WORKSPACE_ID)
+
+    assert [(row.id, row.name) for row in trash.data.projects] == [
+        (created.id, "Unsaved")
+    ]
+
+    restored = projects.restore_project_from_trash(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    )
+    reopened = projects.get_project_head(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    )
+    remaining = projects.list_project_trash(workspace_id=WORKSPACE_ID)
+
+    assert restored.status_code == 204
+    assert reopened.data == draft.head
+    assert remaining.data.projects == []
+
+    repeated = builtin_sdk.raw.post(f"{path}/restore")
+
+    assert repeated.status_code == 404
+
+
+def test_trash_round_trip_preserves_filing_and_checkpoints(
+    builtin_sdk: TestSDK,
+) -> None:
+    projects = builtin_sdk.projects
+    created = projects.create_project(
+        workspace_id=WORKSPACE_ID, body=wire.CreateProjectRequest(name="Research")
+    ).data
+    folder = projects.create_project_folder(
+        workspace_id=WORKSPACE_ID, body=wire.ProjectFolderWriteRequest(name="Archive")
+    ).data
+    projects.assign_project_folder(
+        workspace_id=WORKSPACE_ID,
+        project_id=created.id,
+        body=wire.AssignProjectFolderRequest(folder_id=folder.id),
+    )
+    projects.star_project(workspace_id=WORKSPACE_ID, project_id=created.id)
+    projects.archive_project(workspace_id=WORKSPACE_ID, project_id=created.id)
+    before = projects.list_accessible_projects().data
+    checkpoint = projects.get_project_checkpoint(
+        workspace_id=WORKSPACE_ID, project_id=created.id, revision=1
+    ).data
+
+    projects.delete_project(workspace_id=WORKSPACE_ID, project_id=created.id)
+    hidden = projects.list_accessible_projects()
+    unavailable = builtin_sdk.raw.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{created.id}/checkpoints/1"
+    )
+
+    assert hidden.data.projects == []
+    assert unavailable.status_code == 404
+
+    projects.restore_project_from_trash(
+        workspace_id=WORKSPACE_ID, project_id=created.id
+    )
+    restored = projects.list_accessible_projects()
+    retained = projects.get_project_checkpoint(
+        workspace_id=WORKSPACE_ID, project_id=created.id, revision=1
+    )
+
+    assert restored.data == before
+    assert retained.data == checkpoint
+
+
+def test_trash_requires_delete_scope(builtin_sdk: TestSDK) -> None:
+    override_workspace_pat(builtin_sdk, {WorkspaceCapability.VIEW_PROJECT})
+    path = f"/v1/workspaces/{WORKSPACE_ID}/projects"
+
+    listing = builtin_sdk.raw.get(f"{path}/trash")
+    restore = builtin_sdk.raw.post(f"{path}/{uuid4()}/restore")
+
+    assert listing.status_code == 403
+    assert restore.status_code == 403
 
 
 def test_delete_requires_the_epoch_and_sequence_together(builtin_sdk: TestSDK) -> None:

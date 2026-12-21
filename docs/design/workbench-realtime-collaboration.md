@@ -136,7 +136,16 @@ where their conflict policy lives.
 Graph they are looking at, while every participant of the Project shares one list
 ([`realtime/protocol.py:84-101`](../../apps/api/src/grafy_api/realtime/protocol.py)).
 
-Deleting a Project closes its room with `4010 / project_deleted`
+Moving a Project to Trash retains its head, epoch, sequence, command receipts
+and checkpoints. The head lock serializes the move with edits. Ordinary head
+reads and writes exclude trashed Projects. Restoring one makes the same head
+available again, including any draft accepted before the move. Workspace
+owners can use `GET /v1/workspaces/{workspace_id}/projects/trash` and
+`POST /v1/workspaces/{workspace_id}/projects/{project_id}/restore` with
+the same permission as DELETE. Archive and Trash are independent. Downgrading
+past migration 0012 makes all trashed Projects visible again.
+
+Moving a Project to Trash closes its room with `4010 / project_deleted`
 ([`features/projects/router.py`](../../apps/api/src/grafy_api/features/projects/router.py),
 [`hub.py:34`](../../apps/api/src/grafy_api/realtime/hub.py)); a membership change or
 revocation closes that user's rooms

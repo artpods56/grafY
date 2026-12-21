@@ -35,6 +35,8 @@ const apiMocks = vi.hoisted(() => ({
   useMyProjects: vi.fn(),
   useProjectSummaryRefresh: vi.fn(),
   importProject: vi.fn(),
+  listProjectTrash: vi.fn(),
+  restoreProjectFromTrash: vi.fn(),
   starProject: vi.fn(async () => ({ starred: true, last_opened_at: null })),
 }));
 
@@ -76,6 +78,8 @@ vi.mock("@/lib/api/projects", async () => {
   return {
     ...actual,
     importProject: apiMocks.importProject,
+    listProjectTrash: apiMocks.listProjectTrash,
+    restoreProjectFromTrash: apiMocks.restoreProjectFromTrash,
     starProject: apiMocks.starProject,
   };
 });
@@ -275,6 +279,41 @@ afterEach(async () => {
 });
 
 describe("workspace graph browser", () => {
+  it("hides Trash without the delete capability", async () => {
+    const container = await renderBrowser();
+
+    expect(container.querySelector('[aria-label="Trash"]')).toBeNull();
+  });
+
+  it("restores a project from workspace trash and refreshes the browser", async () => {
+    browserState.workspace = {
+      ...browserState.workspace,
+      role: "owner",
+      capabilities: ["view_project", "delete_project"],
+    };
+    apiMocks.listProjectTrash.mockResolvedValue({
+      projects: [project("lost", "Field notes")],
+    });
+    const container = await renderBrowser();
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Trash"]')!
+        .click(),
+    );
+
+    expect(document.body.textContent).toContain("Field notes");
+
+    await act(async () => button(document.body, "Restore").click());
+
+    expect(apiMocks.restoreProjectFromTrash).toHaveBeenCalledWith(
+      "workspace-atlas",
+      "lost",
+    );
+    expect(browserState.mutate).toHaveBeenCalled();
+    expect(container.textContent).toContain("Restored");
+  });
+
   it("lists only the active workspace's projects, linked to their frame", async () => {
     browserState.data = {
       projects: [

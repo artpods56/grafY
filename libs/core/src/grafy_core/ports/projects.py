@@ -33,6 +33,10 @@ class ProjectRepositoryPort(Protocol):
         """Persist name and ``updated_at`` of an existing Project."""
         ...
 
+    async def set_trashed(
+        self, workspace_id: UUID, project_id: UUID, *, trashed: bool
+    ) -> bool: ...
+
     async def remove(self, workspace_id: UUID, project: Project) -> None: ...
 
     async def list(self, workspace_id: UUID) -> list[Project]: ...
@@ -42,6 +46,7 @@ class ProjectRepositoryPort(Protocol):
         user_id: UUID,
         *,
         workspace_id: UUID | None = None,
+        trashed: bool = False,
     ) -> list[ProjectBrowserItem]: ...
 
     async def add_checkpoint(self, checkpoint: ProjectCheckpoint) -> None:

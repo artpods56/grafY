@@ -414,13 +414,31 @@ class FakeProjectRepository:
 
     async def get(self, workspace_id: UUID, project_id: UUID) -> Project | None:
         project = cast("Project | None", self._transaction.read("projects", project_id))
-        if project is None or project.workspace_id != workspace_id:
+        if (
+            project is None
+            or project.workspace_id != workspace_id
+            or project.trashed_at is not None
+        ):
             return None
         return project
 
     async def save(self, project: Project) -> None:
         if await self.get(project.workspace_id, project.id) is not None:
             self._transaction.put("projects", project.id, project)
+
+    async def set_trashed(
+        self, workspace_id: UUID, project_id: UUID, *, trashed: bool
+    ) -> bool:
+        project = cast("Project | None", self._transaction.read("projects", project_id))
+        if (
+            project is None
+            or project.workspace_id != workspace_id
+            or (project.trashed_at is not None) == trashed
+        ):
+            return False
+        project.trashed_at = datetime.now(UTC) if trashed else None
+        self._transaction.put("projects", project_id, project)
+        return True
 
     async def remove(self, workspace_id: UUID, project: Project) -> None:
         if project.workspace_id != workspace_id:
@@ -444,7 +462,7 @@ class FakeProjectRepository:
             (
                 project
                 for project in self._transaction.projects.values()
-                if project.workspace_id == workspace_id
+                if project.workspace_id == workspace_id and project.trashed_at is None
             ),
             key=lambda project: project.name,
         )
@@ -454,10 +472,13 @@ class FakeProjectRepository:
         user_id: UUID,
         *,
         workspace_id: UUID | None = None,
+        trashed: bool = False,
     ) -> list[ProjectBrowserItem]:
         transaction = self._transaction
         items: list[ProjectBrowserItem] = []
         for project in transaction.projects.values():
+            if (project.trashed_at is not None) != trashed:
+                continue
             if workspace_id is not None and project.workspace_id != workspace_id:
                 continue
             if not self._store.directory.is_member(project.workspace_id, user_id):
@@ -701,6 +722,9 @@ class FakeCollaborationRepository:
     ) -> ProjectHead | None:
         key = (workspace_id, project_id)
         transaction = self._transaction
+        project = transaction.projects.get(project_id)
+        if project is not None and project.trashed_at is not None:
+            return None
         if key not in transaction.head_premises:
             transaction.head_premises[key] = _head_version(self._store.heads.get(key))
         return cast("ProjectHead | None", transaction.read("heads", key))
@@ -714,6 +738,9 @@ class FakeCollaborationRepository:
         lock = self._store.row_lock(key)
         await lock.acquire()
         transaction.held_locks.append(lock)
+        project = transaction.projects.get(project_id)
+        if project is not None and project.trashed_at is not None:
+            return None
         # What SELECT ... FOR UPDATE returns is the row as it stands now, not the row
         # this transaction read before it waited for the lock, and the premise the
         # commit is checked against is that row too.

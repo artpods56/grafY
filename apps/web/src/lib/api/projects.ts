@@ -9,6 +9,7 @@ import type {
   ImportProjectRequest,
   ImportProjectResponse,
   Project,
+  ProjectList,
   ProjectCheckpoint,
   ProjectCheckpointList,
   ProjectExport,
@@ -44,6 +45,23 @@ export function markProjectOpened(
   return request<UserProjectState>(
     "POST",
     projectPath(workspaceId, projectId, "/opened"),
+  );
+}
+
+export function listProjectTrash(workspaceId: string) {
+  return request<ProjectList>(
+    "GET",
+    workspacePath(workspaceId, "/projects/trash"),
+  );
+}
+
+export function restoreProjectFromTrash(
+  workspaceId: string,
+  projectId: string,
+) {
+  return request<undefined>(
+    "POST",
+    projectPath(workspaceId, projectId, "/restore"),
   );
 }
 

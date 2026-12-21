@@ -58,6 +58,7 @@ class Project:
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=_utc_now)
     updated_at: datetime = field(default_factory=_utc_now)
+    trashed_at: datetime | None = None
 
     def __post_init__(self) -> None:
         self.name = validated_project_name(self.name)

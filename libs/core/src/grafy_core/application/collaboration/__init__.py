@@ -45,6 +45,7 @@ from grafy_core.application.collaboration.review import ReviewDecisionSubmitter
 from grafy_core.application.collaboration.rooms import ProjectRooms
 from grafy_core.application.project_creation import MAIN_GRAPH_ID, MAIN_GRAPH_NAME
 from grafy_core.artifacts import ArtifactObject
+from grafy_core.domain.projects import ProjectBrowserItem
 from grafy_core.domain.collaboration import InGraphCommand, ProjectCommand, ProjectHead
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import ActorContext
@@ -311,6 +312,20 @@ class CollaborationService:
             command_id=command_id,
         )
 
+    async def list_project_trash(
+        self, *, actor: ActorContext, workspace_id: UUID
+    ) -> list[ProjectBrowserItem]:
+        return await self._rooms.list_project_trash(
+            actor=actor, workspace_id=workspace_id
+        )
+
+    async def restore_from_trash(
+        self, *, actor: ActorContext, workspace_id: UUID, project_id: UUID
+    ) -> None:
+        await self._rooms.restore_from_trash(
+            actor=actor, workspace_id=workspace_id, project_id=project_id
+        )
+
     async def delete_project(
         self,
         *,
@@ -320,7 +335,7 @@ class CollaborationService:
         expected_room_epoch: UUID | None = None,
         expected_sequence: int | None = None,
     ) -> None:
-        """Close a room and remove the Project. Its retained checkpoints go with it.
+        """Close the room and retain the Project in its Workspace trash.
 
         With the sequence the caller read, the caller is saying "delete what I am
         looking at" and a moved head stops it. Without one, uncheckpointed draft work

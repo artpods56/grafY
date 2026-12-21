@@ -241,6 +241,7 @@ class ProjectsCalls:
             resources.projects.list_project_checkpoints
         )
         self.list_project_folders = portal.bind(resources.projects.list_project_folders)
+        self.list_project_trash = portal.bind(resources.projects.list_project_trash)
         self.list_projects = portal.bind(resources.projects.list_projects)
         self.put_output_checks = portal.bind(resources.projects.put_output_checks)
         self.record_project_open = portal.bind(resources.projects.record_project_open)
@@ -250,6 +251,9 @@ class ProjectsCalls:
         self.restore_project = portal.bind(resources.projects.restore_project)
         self.restore_project_checkpoint = portal.bind(
             resources.projects.restore_project_checkpoint
+        )
+        self.restore_project_from_trash = portal.bind(
+            resources.projects.restore_project_from_trash
         )
         self.star_project = portal.bind(resources.projects.star_project)
         self.submit_project_commands = portal.bind(

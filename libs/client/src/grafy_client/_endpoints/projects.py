@@ -282,6 +282,20 @@ class ProjectsEndpoints(BaseEndpoints):
             headers=headers,
         )
 
+    async def list_project_trash(
+        self,
+        *,
+        workspace_id: UUID | str,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[wire.ProjectListResponse]:
+        return await self._request(
+            "list_project_trash",
+            "GET",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/trash",
+            wire.ProjectListResponse,
+            headers=headers,
+        )
+
     async def list_projects(
         self,
         *,
@@ -375,6 +389,21 @@ class ProjectsEndpoints(BaseEndpoints):
             f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/checkpoints/{segment(revision)}/restore",
             wire.CheckpointProjectResponse,
             body=body,
+            headers=headers,
+        )
+
+    async def restore_project_from_trash(
+        self,
+        *,
+        project_id: UUID | str,
+        workspace_id: UUID | str,
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiResponse[None]:
+        return await self._request(
+            "restore_project_from_trash",
+            "POST",
+            f"/v1/workspaces/{segment(workspace_id)}/projects/{segment(project_id)}/restore",
+            type(None),
             headers=headers,
         )
 

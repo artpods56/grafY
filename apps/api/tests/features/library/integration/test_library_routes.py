@@ -266,11 +266,9 @@ def test_deleting_an_artifact_a_project_shows_is_refused(
     assert str(artifact_id) in saved_ids
 
 
-def test_deleting_an_artifact_after_its_project_is_gone_succeeds(
+def test_trashed_project_still_protects_its_library_artifact(
     builtin_sdk: TestSDK,
 ) -> None:
-    """Unlinking the saved work is the other way to clear the refusal."""
-
     artifact_id = save_csv_to_library(builtin_sdk)
     graph = _project_showing_artifact(
         builtin_sdk,
@@ -306,22 +304,12 @@ def test_deleting_an_artifact_after_its_project_is_gone_succeeds(
     )
     assert deleted_project.status_code == 204, deleted_project.text
 
-    deleted = builtin_sdk.library.delete_library_artifact(
-        workspace_id=WORKSPACE_ID,
-        artifact_id=artifact_id,
+    still_used = builtin_sdk.raw.delete(
+        f"/v1/workspaces/{WORKSPACE_ID}/library/artifacts/{artifact_id}"
     )
 
-    assert deleted.status_code == 204, deleted.text
-
-    remaining_ids_response = builtin_sdk.library.list_library_artifacts(
-        workspace_id=WORKSPACE_ID
-    )
-    assert remaining_ids_response.status_code == 200, remaining_ids_response.text
-    remaining_ids = {
-        str(item.artifact.artifact_id) for item in remaining_ids_response.data.items
-    }
-
-    assert str(artifact_id) not in remaining_ids
+    assert still_used.status_code == 409
+    assert error_body(still_used).code == "library.artifact_in_use"
 
 
 def test_deleting_a_library_artifact_needs_graph_edit_right(

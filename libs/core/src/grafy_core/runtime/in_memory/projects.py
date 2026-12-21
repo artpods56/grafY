@@ -53,7 +53,11 @@ class InMemoryProjectRepository(ProjectRepositoryPort):
     @override
     async def get(self, workspace_id: UUID, project_id: UUID) -> Project | None:
         project = self._owned(workspace_id, project_id)
-        return None if project is None else replace(project)
+        return (
+            None
+            if project is None or project.trashed_at is not None
+            else replace(project)
+        )
 
     @override
     async def save(self, project: Project) -> None:
@@ -63,6 +67,20 @@ class InMemoryProjectRepository(ProjectRepositoryPort):
             return
         stored.name = project.name
         stored.updated_at = project.updated_at
+
+    @override
+    async def set_trashed(
+        self, workspace_id: UUID, project_id: UUID, *, trashed: bool
+    ) -> bool:
+        project = self._owned(workspace_id, project_id)
+        if (
+            project is None
+            or project.workspace_id != workspace_id
+            or (project.trashed_at is not None) == trashed
+        ):
+            return False
+        project.trashed_at = datetime.now(UTC) if trashed else None
+        return True
 
     @override
     async def remove(self, workspace_id: UUID, project: Project) -> None:
@@ -76,7 +94,7 @@ class InMemoryProjectRepository(ProjectRepositoryPort):
             [
                 replace(project)
                 for project in self._store.projects.values()
-                if project.workspace_id == workspace_id
+                if project.workspace_id == workspace_id and project.trashed_at is None
             ],
             stamp=lambda project: project.updated_at,
             ident=lambda project: project.id,
@@ -88,6 +106,7 @@ class InMemoryProjectRepository(ProjectRepositoryPort):
         user_id: UUID,
         *,
         workspace_id: UUID | None = None,
+        trashed: bool = False,
     ) -> list[ProjectBrowserItem]:
         member_of = {
             stored_workspace
@@ -103,6 +122,7 @@ class InMemoryProjectRepository(ProjectRepositoryPort):
                 head_project,
             ), head in self._store.project_heads.items()
             if head_project in self._store.projects
+            and (self._store.projects[head_project].trashed_at is not None) == trashed
             and head_workspace in member_of
             and head_workspace in self._store.workspace_locations
             and (workspace_id is None or head_workspace == workspace_id)
