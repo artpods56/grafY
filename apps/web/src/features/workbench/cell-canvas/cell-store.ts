@@ -142,10 +142,11 @@ export function createCellInteractionStore(): CellInteractionStore {
 
   const cardStates = new Map<string, CellCardInteractionState>();
   const pipeStates = new Map<string, CellPipeInteractionState>();
-  let selection: CellSelectionSnapshot = {
+  let displayed: CellSelectionSnapshot = {
     cardIds: new Set(),
     pipeIds: new Set(),
   };
+  let committed = displayed;
   let hoveredCard: string | null = null;
   let hoveredPipe: string | null = null;
   let resizingCard: string | null = null;
@@ -156,7 +157,7 @@ export function createCellInteractionStore(): CellInteractionStore {
   let remoteCards = new Map<string, RemoteCardState>();
 
   function getCardState(id: string): CellCardInteractionState {
-    const selected = selection.cardIds.has(id);
+    const selected = displayed.cardIds.has(id);
     const hovered = hoveredCard === id;
     const dragging = draggingCards.has(id);
     const resizing = resizingCard === id;
@@ -194,16 +195,29 @@ export function createCellInteractionStore(): CellInteractionStore {
     return next;
   }
 
-  function setSelection(
+  function updateSelection(
     next: Parameters<CellInteractionStore["setSelection"]>[0],
+    preview: boolean,
   ): void {
-    const cards = selectionIds(next.cardIds, selection.cardIds);
-    const pipes = selectionIds(next.pipeIds, selection.pipeIds);
+    const previous = preview ? displayed : committed;
+    const cards = selectionIds(next.cardIds, previous.cardIds);
+    const pipes = selectionIds(next.pipeIds, previous.pipeIds);
     if (!cards.changed.length && !pipes.changed.length) return;
-    selection = { cardIds: cards.ids, pipeIds: pipes.ids };
+    const snapshot = { cardIds: cards.ids, pipeIds: pipes.ids };
+    if (!preview) {
+      committed = snapshot;
+      if (marquee) return;
+    }
+    displayed = snapshot;
     for (const id of cards.changed) notify(cardListeners.get(id));
     for (const id of pipes.changed) notify(pipeListeners.get(id));
     notify(selectionListeners);
+  }
+
+  function setSelection(
+    next: Parameters<CellInteractionStore["setSelection"]>[0],
+  ) {
+    updateSelection(next, false);
   }
 
   return {
@@ -211,7 +225,7 @@ export function createCellInteractionStore(): CellInteractionStore {
     getCardState,
     subscribePipe: (id, listener) => subscribeById(pipeListeners, id, listener),
     getPipeState(id) {
-      const selected = selection.pipeIds.has(id);
+      const selected = displayed.pipeIds.has(id);
       const hovered = hoveredPipe === id;
       const previous = pipeStates.get(id);
       if (previous?.selected === selected && previous.hovered === hovered)
@@ -221,7 +235,9 @@ export function createCellInteractionStore(): CellInteractionStore {
       return next;
     },
     subscribeSelection: (listener) => subscribe(selectionListeners, listener),
-    getSelection: () => selection,
+    getSelection: () => committed,
+    getDisplayedSelection: () => displayed,
+    previewSelection: (next) => updateSelection(next ?? committed, true),
     subscribeMarquee: (listener) => subscribe(marqueeListeners, listener),
     getMarquee: () => marquee,
     subscribeRemotePeers: (listener) =>
@@ -231,11 +247,9 @@ export function createCellInteractionStore(): CellInteractionStore {
     getActivePortKey: () => activePortKey,
     setSelection,
     toggleCardSelection(id) {
-      const cardIds = new Set(selection.cardIds);
+      const cardIds = new Set(committed.cardIds);
       if (!cardIds.delete(id)) cardIds.add(id);
-      selection = { cardIds, pipeIds: selection.pipeIds };
-      notify(cardListeners.get(id));
-      notify(selectionListeners);
+      setSelection({ cardIds });
     },
     clearSelection() {
       setSelection({ cardIds: [], pipeIds: [] });
