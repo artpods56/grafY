@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
 
+import * as React from "react";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import {
+  ARTIFACT_VIEWER_EDGE_TYPE,
+  ARTIFACT_VIEWER_INPUT_HANDLE,
+  ARTIFACT_VIEWER_NODE_TYPE,
+  type ArtifactViewerCanvasState,
+} from "../../artifacts/artifact-viewer";
 import { createAnnotationNode } from "../../authoring/annotations";
 import type { AuthoredGraphNode } from "../../authoring/graph-document";
-import type { CellGraph } from "../../cell-canvas/cell-model";
+import { CellCanvas } from "../../cell-canvas/CellCanvas";
+import { CELL_SIZE, type CellGraph } from "../../cell-canvas/cell-model";
 import { renderHook } from "../../test/renderHook";
 import {
   headAfterDelete,
@@ -217,6 +225,101 @@ describe("the live canvas and the Graphs outline", () => {
       });
     },
   );
+
+  it("keeps a folded empty preview when deleting a marquee across its feed", async () => {
+    const { input, frame } = setup();
+    frame.data.memberIds = ["ocr", "preview"];
+    const presentation: ArtifactViewerCanvasState = {
+      ...input.presentation,
+      nodes: [
+        {
+          id: "preview",
+          type: ARTIFACT_VIEWER_NODE_TYPE,
+          position: { x: 700, y: 0 },
+          data: { layout: null, mode: "artifact", title: "Preview" },
+        },
+      ],
+      edges: [
+        {
+          id: "feed",
+          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          source: "match",
+          target: "preview",
+          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          data: { sourcePortName: "out" },
+        },
+      ],
+    };
+    const source = input.scene.cards[2]!;
+    const scene: CellGraph = {
+      cards: [
+        source,
+        { ...source, id: "preview", col: 28 },
+        { ...source, id: frame.id, col: 28 },
+      ],
+      pipes: [
+        {
+          id: "feed",
+          sourceCardId: "match",
+          sourcePortId: "out",
+          targetCardId: "preview",
+          targetPortId: "in",
+        },
+      ],
+    };
+    const { result } = await renderHook(useCanvasGraphs, {
+      ...input,
+      scene,
+      presentation,
+    });
+    const { controls } = result.current;
+    act(() => controls.onToggleCollapsed(controls.groups[0]!));
+    const { visibleGraph, scope, namedGraphs } = result.current;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const removed: string[] = [];
+    act(() =>
+      root.render(
+        <CellCanvas
+          graph={visibleGraph!}
+          namedGraphs={namedGraphs}
+          surfaceById={{ match: { kind: "operator", configFields: [] } }}
+          autoFitOnMount={false}
+          wholePipeIds={scope.wholePipeIds}
+          onRemovePipes={(ids) => removed.push(...ids)}
+        />,
+      ),
+    );
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+
+    act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 19 * CELL_SIZE,
+          clientY: 0,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointerup", {
+          clientX: 22 * CELL_SIZE,
+          clientY: 9 * CELL_SIZE,
+        }),
+      );
+    });
+    act(() =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
+    );
+    act(() => root.unmount());
+    const after = headAfterDelete(
+      { document: input.document, presentation },
+      [],
+      removed,
+    );
+
+    expect(after.presentation.nodes).toEqual(presentation.nodes);
+    expect(after.presentation.edges).toEqual(presentation.edges);
+  });
 
   it("isolates, reveals and hides locally including notes and cross-boundary pipes", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));

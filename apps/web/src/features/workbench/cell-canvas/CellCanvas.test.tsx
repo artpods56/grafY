@@ -167,6 +167,29 @@ function mountCanvas(
   };
 }
 
+const touch = (
+  type: string,
+  pointerId: number,
+  clientX: number,
+  clientY: number,
+  isPrimary = true,
+) => {
+  // The suite's PointerEvent shim is a bare MouseEvent: give the event the
+  // fields the canvas reads off a finger.
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    button: 0,
+    clientX,
+    clientY,
+  });
+  Object.defineProperties(event, {
+    isPrimary: { value: isPrimary },
+    pointerId: { value: pointerId },
+    pointerType: { value: "touch" },
+  });
+  return event;
+};
+
 describe("CellCanvas", () => {
   it("zooms with the wheel without re-rendering a subscriber to an unchanged card", () => {
     const renderCard = vi.fn();
@@ -456,62 +479,93 @@ describe("CellCanvas", () => {
     },
   );
 
-  it("ignores Delete while a marquee shows a selection preview", () => {
-    const onRemoveCards = vi.fn();
-    const onRemovePipes = vi.fn();
-    const { container } = mountCanvas({
-      autoFitOnMount: false,
-      onRemoveCards,
-      onRemovePipes,
-      selectedCardIds: new Set(["sink"]),
-      selectedPipeIds: new Set(["pipe-1"]),
-    });
-    const canvas = container.querySelector("[data-cell-canvas]")!;
-    React.act(() => {
-      canvas.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+  it.each(["Delete", "Backspace", "f"])(
+    "ignores %s while a marquee shows a selection preview",
+    (key) => {
+      const onOpenInStage = vi.fn();
+      const onRemoveCards = vi.fn();
+      const onRemovePipes = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        onOpenInStage,
+        onRemoveCards,
+        onRemovePipes,
+        selectedCardIds: new Set(["sink"]),
+        selectedPipeIds: new Set(["pipe-1"]),
+      });
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      React.act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+        );
+        window.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 100, clientY: 100 }),
+        );
+      });
+
+      React.act(() =>
+        window.dispatchEvent(new KeyboardEvent("keydown", { key })),
       );
-      window.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 100, clientY: 100 }),
-      );
-    });
 
-    React.act(() =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
-    );
+      expect(onOpenInStage).not.toHaveBeenCalled();
+      expect(onRemoveCards).not.toHaveBeenCalled();
+      expect(onRemovePipes).not.toHaveBeenCalled();
+    },
+  );
 
-    expect(onRemoveCards).not.toHaveBeenCalled();
-    expect(onRemovePipes).not.toHaveBeenCalled();
-  });
-
-  it("uses the release point for a Shift marquee with no preceding move", () => {
+  it("selects a folded boundary pipe on an explicit click", () => {
     const onSelectionChange = vi.fn();
     const { container } = mountCanvas({
-      autoFitOnMount: false,
+      wholePipeIds: new Set(),
       onSelectionChange,
-      selectedCardIds: new Set(["sink"]),
-      selectedPipeIds: new Set(["pipe-1"]),
     });
-    const canvas = container.querySelector("[data-cell-canvas]")!;
+    const pipe = container.querySelector('[data-pipe-hit="pipe-1"]')!;
 
-    React.act(() => {
-      canvas.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          button: 0,
-          shiftKey: true,
-        }),
-      );
-      window.dispatchEvent(
-        new PointerEvent("pointerup", { clientX: 100, clientY: 100 }),
-      );
-    });
+    React.act(() =>
+      pipe.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
 
     expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({
-      cardIds: new Set(["source", "sink"]),
+      cardIds: new Set(),
       pipeIds: new Set(["pipe-1"]),
     });
   });
+
+  it.each([
+    { pipe: "visible", expected: ["pipe-1"] },
+    { pipe: "folded boundary", expected: [] },
+  ])(
+    "uses the Shift marquee release point with a previously held $pipe pipe",
+    ({ pipe, expected }) => {
+      const onSelectionChange = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        onSelectionChange,
+        selectedCardIds: new Set(["sink"]),
+        selectedPipeIds: new Set(["pipe-1"]),
+        wholePipeIds: pipe === "visible" ? new Set(["pipe-1"]) : new Set(),
+      });
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+
+      React.act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            button: 0,
+            shiftKey: true,
+          }),
+        );
+        window.dispatchEvent(
+          new PointerEvent("pointerup", { clientX: 100, clientY: 100 }),
+        );
+      });
+
+      expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({
+        cardIds: new Set(["source", "sink"]),
+        pipeIds: new Set(expected),
+      });
+    },
+  );
 
   it("draws a marquee with a primary drag and selects what it touches", () => {
     const onSelectionChange = vi.fn();
@@ -806,26 +860,6 @@ describe("CellCanvas", () => {
   });
 
   describe("touch", () => {
-    const touch = (
-      type: string,
-      pointerId: number,
-      clientX: number,
-      clientY: number,
-    ) => {
-      // The suite's PointerEvent shim is a bare MouseEvent: give the event the
-      // two fields the canvas reads off a finger.
-      const event = new PointerEvent(type, {
-        bubbles: true,
-        button: 0,
-        clientX,
-        clientY,
-      });
-      Object.defineProperties(event, {
-        pointerId: { value: pointerId },
-        pointerType: { value: "touch" },
-      });
-      return event;
-    };
     const transformOf = (container: HTMLElement) =>
       container.querySelector<HTMLElement>("[data-cell-viewport]")!.style
         .transform;
@@ -2042,11 +2076,82 @@ describe("CellCanvas artifact sequences", () => {
 
   async function expandStack(container: HTMLElement) {
     const trigger = container.querySelector<HTMLButtonElement>(
-      '[data-artifact-stack-count="3"]',
+      "[data-artifact-stack-count]",
     );
     React.act(() => trigger?.click());
     await React.act(async () => vi.dynamicImportSettled());
   }
+
+  it.each(["mouse", "pen", "touch"])(
+    "resizes an open spread with a primary %s pointer",
+    async (pointerType) => {
+      const { container } = mountCanvas({
+        graph: openGraph,
+        surfaceById: { stack: image(6), other: image() },
+        autoFitOnMount: false,
+      });
+      await expandStack(container);
+      const grip = container.querySelector("[data-sequence-resize]")!;
+      const before = Number(grip.getAttribute("aria-valuenow"));
+      const down = new PointerEvent("pointerdown", {
+        bubbles: true,
+        clientX: 500,
+      });
+      Object.defineProperties(down, {
+        pointerType: { value: pointerType },
+        isPrimary: { value: true },
+      });
+
+      React.act(() => grip.dispatchEvent(down));
+      React.act(() =>
+        grip.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            clientX: 500 + 10 * CELL_SIZE,
+          }),
+        ),
+      );
+      React.act(() =>
+        grip.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })),
+      );
+
+      expect(Number(grip.getAttribute("aria-valuenow"))).toBe(before + 1);
+      expect(grip.hasAttribute("data-sequence-resizing")).toBe(false);
+    },
+  );
+
+  it("pinches without clearing the selection when a second finger lands on a spread grip", async () => {
+    const onSelectionChange = vi.fn();
+    const { container } = mountCanvas({
+      graph: openGraph,
+      surfaceById: { stack: image(6), other: image() },
+      autoFitOnMount: false,
+      exposeDebugApi: true,
+      selectedCardIds: new Set(["stack"]),
+      onSelectionChange,
+    });
+    await expandStack(container);
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+    const grip = container.querySelector("[data-sequence-resize]")!;
+    const before = window.__cellCanvas!.getViewport();
+    onSelectionChange.mockClear();
+
+    React.act(() => canvas.dispatchEvent(touch("pointerdown", 1, 100, 100)));
+    React.act(() =>
+      grip.dispatchEvent(touch("pointerdown", 2, 200, 100, false)),
+    );
+    React.act(() =>
+      grip.dispatchEvent(touch("pointermove", 2, 300, 100, false)),
+    );
+    React.act(() => canvas.dispatchEvent(touch("pointerup", 1, 100, 100)));
+    React.act(() => grip.dispatchEvent(touch("pointerup", 2, 300, 100, false)));
+
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(window.__cellCanvas!.getViewport().zoom).toBeCloseTo(
+      before.zoom * 2,
+    );
+    expect(grip.hasAttribute("data-sequence-resizing")).toBe(false);
+  });
 
   it("closes an open spread when isolation mutes its card", async () => {
     const view = mountCanvas({
@@ -2201,45 +2306,55 @@ describe("CellCanvas artifact sequences", () => {
     ).toBeNull();
   });
 
-  it("disallows a spread insertion when isolation mutes the sequence during a drag", async () => {
-    const onInsertArtifactCardIntoSequence = vi.fn();
-    const props = {
-      graph: openGraph,
-      surfaceById: openSurfaces,
-      autoFitOnMount: false,
-      canMergeArtifactCards: () => true,
-      onInsertArtifactCardIntoSequence,
-    };
-    const { container, render } = mountCanvas(props);
-    await expandStack(container);
-    const header = container.querySelector(
-      '[data-card-id="other"] [data-card-header="true"]',
-    )!;
-    const slot = { clientX: 22 * CELL_SIZE, clientY: 6 * CELL_SIZE };
-    React.act(() =>
-      header.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          clientX: 15 * CELL_SIZE,
-          clientY: 21 * CELL_SIZE,
-        }),
-      ),
-    );
-    React.act(() =>
-      window.dispatchEvent(new PointerEvent("pointermove", slot)),
-    );
-    expect(
-      container.querySelector("[data-sequence-external-insert]"),
-    ).not.toBeNull();
+  it.each(["stack", "other"])(
+    "withdraws a spread insertion when isolation mutes %s during a drag",
+    async (mutedId) => {
+      const onMoveCards = vi.fn();
+      const onInsertArtifactCardIntoSequence = vi.fn();
+      const props = {
+        graph: openGraph,
+        surfaceById: openSurfaces,
+        autoFitOnMount: false,
+        canMergeArtifactCards: () => true,
+        onInsertArtifactCardIntoSequence,
+        onMoveCards,
+      };
+      const { container, render } = mountCanvas(props);
+      await expandStack(container);
+      const header = container.querySelector(
+        '[data-card-id="other"] [data-card-header="true"]',
+      )!;
+      const slot = { clientX: 22 * CELL_SIZE, clientY: 6 * CELL_SIZE };
+      React.act(() =>
+        header.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            clientX: 15 * CELL_SIZE,
+            clientY: 21 * CELL_SIZE,
+          }),
+        ),
+      );
+      React.act(() =>
+        window.dispatchEvent(new PointerEvent("pointermove", slot)),
+      );
+      expect(
+        container.querySelector("[data-sequence-external-insert]"),
+      ).not.toBeNull();
 
-    render({ ...props, mutedCardIds: new Set(["stack"]) });
-    React.act(() => window.dispatchEvent(new PointerEvent("pointerup", slot)));
+      render({ ...props, mutedCardIds: new Set([mutedId]) });
 
-    expect(onInsertArtifactCardIntoSequence).not.toHaveBeenCalled();
-    expect(
-      container.querySelector("[data-sequence-external-insert]"),
-    ).toBeNull();
-  });
+      expect(
+        container.querySelector("[data-sequence-external-insert]"),
+      ).toBeNull();
+
+      React.act(() =>
+        window.dispatchEvent(new PointerEvent("pointerup", slot)),
+      );
+
+      expect(onInsertArtifactCardIntoSequence).not.toHaveBeenCalled();
+      if (mutedId === "other") expect(onMoveCards).not.toHaveBeenCalled();
+    },
+  );
 
   it("inserts a compatible canvas card dropped onto an open spread at the hovered slot", async () => {
     const onInsertArtifactCardIntoSequence = vi.fn();
@@ -2454,6 +2569,44 @@ describe("CellCanvas artifact sequences", () => {
     ).toBeNull();
   });
 
+  it("cancels a move when isolation mutes the dragged card before release", () => {
+    const onMoveCards = vi.fn();
+    const onDragCardsProgress = vi.fn();
+    const props = {
+      graph,
+      surfaceById: surfaces,
+      autoFitOnMount: false,
+      onMoveCards,
+      onDragCardsProgress,
+    };
+    const { container, render } = mountCanvas(props);
+    const header = container.querySelector(
+      '[data-card-id="loose"] [data-card-header="true"]',
+    )!;
+    const landing = { clientX: 800, clientY: 400 };
+    React.act(() =>
+      header.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 1050,
+          clientY: 60,
+        }),
+      ),
+    );
+    React.act(() =>
+      window.dispatchEvent(new PointerEvent("pointermove", landing)),
+    );
+    expect(onDragCardsProgress).toHaveBeenLastCalledWith(expect.any(Array));
+
+    render({ ...props, mutedCardIds: new Set(["loose"]) });
+    React.act(() =>
+      window.dispatchEvent(new PointerEvent("pointerup", landing)),
+    );
+
+    expect(onMoveCards).not.toHaveBeenCalled();
+    expect(onDragCardsProgress).toHaveBeenLastCalledWith(null);
+  });
+
   it.each(["before pickup", "before release"])(
     "keeps a stack muted %s as an obstacle only",
     (when) => {
@@ -2488,11 +2641,17 @@ describe("CellCanvas artifact sequences", () => {
           new PointerEvent("pointermove", { clientX: 400, clientY: 120 }),
         ),
       );
-      if (when === "before release") render(muted);
-      else
+      if (when === "before release") {
         expect(
           container.querySelector("[data-artifact-merge-target]"),
-        ).toBeNull();
+        ).not.toBeNull();
+
+        render(muted);
+      }
+
+      expect(
+        container.querySelector("[data-artifact-merge-target]"),
+      ).toBeNull();
 
       React.act(() =>
         window.dispatchEvent(

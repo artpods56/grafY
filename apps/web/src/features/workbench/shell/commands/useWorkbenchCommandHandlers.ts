@@ -375,6 +375,7 @@ export function useWorkbenchCommandHandlers(
 
   const commands = useWorkbenchCommands({
     keyboard: input.keyboard,
+    isMarqueeActive: cellCanvasHandle?.isMarqueeActive,
     context: {
       cardCount: actionableCards.length,
       authoring: localAuthoringEnabled,

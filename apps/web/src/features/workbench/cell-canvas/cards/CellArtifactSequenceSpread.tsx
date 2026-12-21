@@ -1685,7 +1685,11 @@ export function CellArtifactSequenceSpread({
         { left: originX, top: originY, width: frameWidth, height: cardHeight },
         s.root,
       )}
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(event) => {
+        // A second finger on the resize grip belongs to the canvas pinch.
+        if (event.pointerType === "touch" && !event.isPrimary) return;
+        event.stopPropagation();
+      }}
       onKeyDown={onKeyDown}
     >
       {moveView ? (

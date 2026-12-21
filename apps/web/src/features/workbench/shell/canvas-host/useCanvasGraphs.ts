@@ -151,8 +151,8 @@ export function useCanvasGraphs({
     const cardIds = new Set(cards.map(({ id }) => id));
     const pipeIds = new Set<string>();
     // A boundary pipe of a folded graph is drawn between visible cards, but
-    // cutting it can end a hidden member. Select All keeps only the pipes
-    // whose own ends are both on screen.
+    // cutting it can end a hidden member. Select All and the marquee keep
+    // only pipes whose own ends are both on screen.
     const wholePipeIds = new Set<string>();
     const originalPipes = new Map(
       (scene?.pipes ?? []).map((pipe) => [pipe.id, pipe]),

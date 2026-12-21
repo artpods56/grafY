@@ -974,9 +974,21 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       (visibleGraph !== cardProps.graph ||
         namedGraphs.size ||
         mutedCardIds.size)
-        ? { ...cardProps, graph: visibleGraph, namedGraphs, mutedCardIds }
+        ? {
+            ...cardProps,
+            graph: visibleGraph,
+            namedGraphs,
+            mutedCardIds,
+            wholePipeIds: selectionScope.wholePipeIds,
+          }
         : cardProps,
-    [cardProps, visibleGraph, namedGraphs, mutedCardIds],
+    [
+      cardProps,
+      visibleGraph,
+      namedGraphs,
+      mutedCardIds,
+      selectionScope.wholePipeIds,
+    ],
   );
   const closeFloating = () => {
     setLibraryOpen(false);

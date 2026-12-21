@@ -206,6 +206,7 @@ export interface CellCanvasHandle {
   /** The world point at the middle of the canvas, and the zoom: what `viewAt` restores. */
   viewCenter(): StageViewport;
   cancelGesture(): void;
+  isMarqueeActive(): boolean;
   /** Opens the port chooser on a card: wiring by name instead of a drag. */
   openPortChooser(cardId: string): void;
 }
@@ -214,6 +215,8 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   graph: CellGraph;
   namedGraphs?: ReadonlyMap<string, NamedGraphPresentation>;
   mutedCardIds?: ReadonlySet<string>;
+  /** A marquee may only pick pipes with both original endpoints visible. */
+  wholePipeIds?: ReadonlySet<string>;
   surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   /** A port to light in a render fixture, using the same key as a wiring target. */
   previewPortKey?: string | null;
@@ -649,6 +652,7 @@ export function CellCanvas({
   graph,
   namedGraphs,
   mutedCardIds,
+  wholePipeIds,
   surfaceById,
   previewPortKey = null,
   look = DEFAULT_CELL_GLASS_LOOK,
@@ -1191,14 +1195,24 @@ export function CellCanvas({
 
   const phase = interaction.phase;
   const resizePreview = phase.kind === "resizingCard" ? phase.preview : null;
-  const movingCardIds =
-    phase.kind === "draggingCards" && phase.movedBeyondClick
-      ? phase.session.movingCardIds
-      : EMPTY_ID_SET;
-  const draggedCardId =
-    phase.kind === "draggingCards" && phase.movedBeyondClick
-      ? phase.anchorCardId
-      : null;
+  const drag = phase.kind === "draggingCards" ? phase : null;
+  const dragIds = drag?.session.movingCardIds;
+  // Isolation can change between pointer events. Cancel the whole move if
+  // any of the cards picked up together has left the active graph.
+  React.useLayoutEffect(() => {
+    if (!dragIds || !mutedCardIds?.size) return;
+    for (const id of dragIds) {
+      if (mutedCardIds.has(id)) {
+        dispatch({ kind: "cancelGesture" });
+        return;
+      }
+    }
+  }, [dispatch, dragIds, mutedCardIds]);
+
+  const movingCardIds = drag?.movedBeyondClick
+    ? drag.session.movingCardIds
+    : EMPTY_ID_SET;
+  const draggedCardId = drag?.movedBeyondClick ? drag.anchorCardId : null;
   const dragFrame = interaction.dragFrame;
   const wiring = React.useMemo(
     () =>
@@ -1214,11 +1228,15 @@ export function CellCanvas({
     [phase],
   );
   const mergeTarget =
-    phase.kind === "draggingCards" && phase.mergeTargetId !== null
-      ? { cardId: phase.mergeTargetId, itemCount: phase.mergeItemCount }
+    drag &&
+    drag.mergeTargetId !== null &&
+    !mutedCardIds?.has(drag.mergeTargetId)
+      ? { cardId: drag.mergeTargetId, itemCount: drag.mergeItemCount }
       : null;
   const spreadInsertTarget =
-    phase.kind === "draggingCards" ? phase.spreadInsert : null;
+    drag?.spreadInsert && !mutedCardIds?.has(drag.spreadInsert.spreadCardId)
+      ? drag.spreadInsert
+      : null;
   const rerouteCount = interaction.rerouteCount;
   const lastConnectDropEmpty = interaction.lastConnectDropEmpty;
   // A mouse pan, or Space or the Hand tool waiting for one: a cover over the
@@ -1445,10 +1463,16 @@ export function CellCanvas({
   );
   const selectablePaths = React.useMemo(
     () =>
-      mutedPipeIds.size
-        ? new Map([...drawnPaths].filter(([id]) => !mutedPipeIds.has(id)))
+      wholePipeIds || mutedPipeIds.size
+        ? new Map(
+            [...drawnPaths].filter(
+              ([id]) =>
+                !mutedPipeIds.has(id) &&
+                (!wholePipeIds || wholePipeIds.has(id)),
+            ),
+          )
         : drawnPaths,
-    [drawnPaths, mutedPipeIds],
+    [drawnPaths, mutedPipeIds, wholePipeIds],
   );
 
   const pipeAttachments = React.useMemo(
@@ -1855,10 +1879,12 @@ export function CellCanvas({
       viewAt,
       viewCenter,
       cancelGesture: () => dispatch({ kind: "cancelGesture" }),
+      isMarqueeActive: () => store.getMarquee() !== null,
       openPortChooser,
     }),
     [
       openPortChooser,
+      store,
       dispatch,
       fitCards,
       fitGraph,
@@ -2233,12 +2259,17 @@ export function CellCanvas({
         handTool,
         clientPoint: { x: event.clientX, y: event.clientY },
         worldPoint: screenToWorld(event.clientX, event.clientY),
-        held: { cardIds: [...held.cardIds], pipeIds: [...held.pipeIds] },
+        held: {
+          cardIds: [...held.cardIds],
+          pipeIds: [...held.pipeIds].filter(
+            (id) => !wholePipeIds || wholePipeIds.has(id),
+          ),
+        },
         foregroundCards: foregroundCardsRef.current,
         routedPipes,
       });
     },
-    [dispatch, handTool, screenToWorld, store, touchDownAction],
+    [dispatch, handTool, screenToWorld, store, touchDownAction, wholePipeIds],
   );
 
   // The middle and right buttons pan from anywhere on the canvas, a card's
@@ -2367,6 +2398,8 @@ export function CellCanvas({
         if (!active) clearSelection();
         return;
       }
+      // F and Delete act on the committed selection, hidden by the preview.
+      if (store.getMarquee()) return;
       if (
         (event.key === "f" || event.key === "F") &&
         !event.metaKey &&
@@ -2384,9 +2417,6 @@ export function CellCanvas({
       }
       if (event.key !== "Backspace" && event.key !== "Delete") return;
       if (!editableRef.current) return;
-      // The marquee shows a preview selection; the committed one is what a
-      // delete would remove, and the person cannot see it.
-      if (phase.kind === "marquee") return;
       const current = store.getSelection();
       if (current.pipeIds.size === 0 && current.cardIds.size === 0) return;
       event.preventDefault();
