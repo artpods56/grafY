@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { visibleFrame, visibleExtent, paddedArea } from "./image-frame";
+import { visibleFrame, paddedArea } from "./image-frame";
 const info = {
   width: 800,
   height: 600,
@@ -16,16 +16,18 @@ const info = {
 const area = { page: 1, col: 120, row: 80, width: 200, height: 100 };
 it("uses the frame first and falls back only to a valid same-page window", () => {
   const frame = { col: 130, row: 90, width: 100, height: 50 };
+  const full = { col: 0, row: 0, width: 800, height: 600 };
 
   const framed = visibleFrame({ ...info, frame }, 1, area);
   const fallback = visibleFrame(info, 1, area);
 
   expect(framed).toEqual({ ...frame, page: 1 });
   expect(fallback).toEqual(area);
-  expect(visibleFrame(info, 0, area)).toEqual(visibleExtent(info, 0));
-  expect(visibleFrame(info, 1, { ...area, width: 1000 })).toEqual(
-    visibleExtent(info, 1),
-  );
+  expect(visibleFrame(info, 0, area)).toEqual({ ...full, page: 0 });
+  expect(visibleFrame(info, 1, { ...area, width: 1000 })).toEqual({
+    ...full,
+    page: 1,
+  });
 });
 it("leaves a fixed screen gap on the limiting axis", () => {
   const padded = paddedArea(area, { width: 440, height: 300 }, 20);

@@ -30,7 +30,6 @@ import { useAreaCamera, type AreaViewer } from "./use-area-camera";
 
 export type TiffWindowSelection = {
   window: TiffWindow;
-  bounds?: TiffWindow;
   wholePage?: boolean;
   singleCrop?: boolean;
   readOnly?: boolean;
@@ -43,6 +42,7 @@ export interface AreaSession {
   readonly look: "solid" | "dashed";
   readonly tool: "area" | "hand";
   readonly fieldsSlot?: ReactNode;
+  readonly initialFocusTakenRef?: React.RefObject<boolean>;
   readonly strip?: ReactNode;
   readonly onUse?: () => void;
   readonly onCancel: () => void;
@@ -246,7 +246,7 @@ function Target({
   const target = useRef<HTMLDivElement>(null);
   const contacts = useRef(new Map<number, Contact>());
   const [space, setSpace] = useState(false);
-  const { dispatch, draft } = session;
+  const { dispatch, draft, initialFocusTakenRef } = session;
   const help = useId();
   const viewport = viewer.viewport;
   const drag = draft.phase === "ready" && draft.drag;
@@ -259,7 +259,10 @@ function Target({
   }, [dispatch]);
   useEffect(() => {
     const el = target.current!;
-    el.focus({ preventScroll: true });
+    if (!initialFocusTakenRef?.current) {
+      el.focus({ preventScroll: true });
+      if (initialFocusTakenRef) initialFocusTakenRef.current = true;
+    }
     const blur = () => {
       setSpace(false);
       interrupt();
@@ -280,7 +283,7 @@ function Target({
       window.removeEventListener("blur", blur);
       el.removeEventListener("wheel", wheel);
     };
-  }, [viewport, PixelPoint, interrupt]);
+  }, [viewport, PixelPoint, interrupt, initialFocusTakenRef]);
   function page(p: Point) {
     return {
       x: (p.x - camera.x) / camera.scale,
@@ -410,7 +413,7 @@ function Target({
           setSpace(true);
         } else if (e.key === "Enter") {
           e.preventDefault();
-          if (!drag) session.onUse?.();
+          if (!e.repeat && !drag) session.onUse?.();
         } else if (e.key === "Escape") {
           e.preventDefault();
           if (drag || contacts.current.size) interrupt();

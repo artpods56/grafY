@@ -1,5 +1,11 @@
 "use client";
-import { useMemo, useReducer, useState, type KeyboardEvent } from "react";
+import {
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import { Crop, Hand } from "lucide-react";
@@ -137,6 +143,8 @@ export function TiffAreaEditor({
   const virtual = artifact.artifact_type === "image.virtual_raster";
   const waiting = virtual && !descriptor;
   const parent = descriptor?.window;
+  // Focus the drawing surface once, even though each page mounts a new overlay.
+  const initialFocusTakenRef = useRef(false);
   const [draft, dispatch] = useReducer(reduceArea, {
     phase: "loading",
     page: editor.seed?.page ?? editor.page,
@@ -360,6 +368,7 @@ export function TiffAreaEditor({
             look: "solid",
             tool,
             fieldsSlot,
+            initialFocusTakenRef,
             onUse: applyArea,
             onCancel: editor.cancel,
           }}

@@ -226,6 +226,20 @@ it.each([1, 2, 5])("uses surface pixels at zoom %i", (scale) => {
   expect(hits).toEqual(["nw", "w", "new", "inside"]);
   expect(areaHit(box, { x: 42, y: 75 }, c, true)).toBe("w");
 });
+it.each([36, 40, 44])("moves a %i px box from its center by touch", (size) => {
+  const area = { ...box, col: 0, row: 0, width: size, height: size };
+
+  const hit = areaHit(area, { x: size / 2, y: size / 2 }, camera, true);
+
+  expect(hit).toBe("inside");
+});
+it("resizes a large box from a corner by touch", () => {
+  const area = { ...box, col: 0, row: 0, width: 100, height: 100 };
+
+  const hit = areaHit(area, { x: 20, y: 20 }, camera, true);
+
+  expect(hit).toBe("nw");
+});
 it("pans beyond all edges and moves tiny boxes", () => {
   const c = {
     ...camera,

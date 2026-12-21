@@ -15,9 +15,6 @@ export function visibleFrame(
   if (window?.page === page && withinPage(window, info)) return window;
   return wholePage(page, info);
 }
-export function visibleExtent(info: ImageInfo, page: number): TiffWindow {
-  return info.extent ? { ...info.extent, page } : wholePage(page, info);
-}
 export function sameArea(a: TiffWindow, b: TiffWindow) {
   return (
     a.page === b.page &&

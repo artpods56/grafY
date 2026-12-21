@@ -102,6 +102,31 @@ it("keeps all chrome mounted from the descriptor through the first info response
   expect(primary().getAttribute("aria-label")).toBe("Use whole map");
   expect(host.querySelector('[aria-label="Layer details"]')).not.toBeNull();
 });
+it("enables the editor when raster info arrives while Original is showing", async () => {
+  const raster = deferred<Response>();
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("/content")) return Response.json(descriptor);
+    if (url.includes("/raster/image/info")) return raster.promise;
+    return Response.json({ ...info, frame: null });
+  });
+  await act(async () => render(true));
+  const original = host.querySelector<HTMLElement>('[role="radio"]')!;
+
+  await act(async () => original.click());
+
+  expect(original.getAttribute("aria-checked")).toBe("true");
+  expect(primary().disabled).toBe(true);
+  expect(host.querySelectorAll("input:disabled")).toHaveLength(4);
+
+  await act(async () => raster.resolve(Response.json(info)));
+
+  expect(original.getAttribute("aria-checked")).toBe("true");
+  expect(primary().disabled).toBe(false);
+  expect(primary().getAttribute("aria-label")).toBe("Use whole map");
+  expect(
+    host.querySelectorAll("input[inputmode=numeric]:enabled"),
+  ).toHaveLength(4);
+});
 it("offers retry and cancel after descriptor failure", async () => {
   await act(async () => render(false, true));
   const button = (name: string) =>

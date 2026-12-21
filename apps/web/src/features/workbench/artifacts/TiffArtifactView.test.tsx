@@ -60,6 +60,7 @@ const open = vi.hoisted(() => ({
     document.body.append(element);
   }),
   fitBounds: vi.fn(),
+  goHome: vi.fn(),
   setClip: vi.fn(),
   viewerStart: vi.fn(),
   swap: vi.fn(
@@ -125,6 +126,7 @@ const open = vi.hoisted(() => ({
       getContainerSize: () => new open.Point(state.width, state.height),
       getBounds: () => bounds(),
       getZoom: () => state.zoom,
+      goHome: open.goHome,
       fitBounds: (
         rect: { x: number; y: number; width: number; height: number },
         immediately?: boolean,
@@ -770,9 +772,7 @@ it("draws and moves a window in source pixels on a scaled canvas and saves only 
     );
     expect(control("Save detection area").disabled).toBe(true);
     await act(async () =>
-      host
-        .querySelector<HTMLButtonElement>('[aria-label="Clear area"]')!
-        .click(),
+      host.querySelector<HTMLButtonElement>('[aria-label="Cancel"]')!.click(),
     );
     expect(onChange).toHaveBeenCalledTimes(1);
 
@@ -1570,7 +1570,12 @@ describe("View Session follow", () => {
   });
 });
 
-function stubMaskedScan() {
+function stubMaskedScan(frame?: {
+  col: number;
+  row: number;
+  width: number;
+  height: number;
+}) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const original = Promise.withResolvers<Response>();
   const info = {
@@ -1617,7 +1622,7 @@ function stubMaskedScan() {
         ],
       });
     if (url.includes("/original/image/info")) return original.promise;
-    return Response.json(info);
+    return Response.json({ ...info, frame });
   });
   return { original, info };
 }
@@ -1638,6 +1643,176 @@ async function mountMaskedScan() {
   );
   return { root, original, info };
 }
+
+it("fits the raster frame in Original and keeps Fit page separate", async () => {
+  const frame = { col: 150, row: 175, width: 200, height: 100 };
+  const area = { page: 0, col: 100, row: 150, width: 400, height: 250 };
+  const { original, info } = stubMaskedScan(frame);
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  try {
+    await act(async () =>
+      root.render(
+        <TiffArtifactView
+          workspaceId="ws"
+          artifactId="masked"
+          preview={{ virtual: true, area }}
+          selection={{ window: area, readOnly: true }}
+          name="Window"
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    // Save the viewer's open handler before the overlay replaces it in this mock.
+    const openSource = open.handlers.get("open")!;
+    await act(async () => {
+      openSource();
+      open.handlers.get("tile-loaded")!();
+    });
+    await act(async () =>
+      host.querySelector<HTMLElement>('[role="radio"]')!.click(),
+    );
+    await act(async () =>
+      original.resolve(
+        Response.json({
+          ...info,
+          frame: { col: 0, row: 0, width: 800, height: 600 },
+          tile_format: "jpg",
+        }),
+      ),
+    );
+    await act(async () => {
+      openSource();
+      open.handlers.get("tile-loaded")!();
+    });
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+
+    await act(async () => button("Fit area").click());
+
+    expect(open.imageRectangle).toHaveBeenLastCalledWith(150, 175, 200, 100);
+    expect(open.fitBounds).toHaveBeenCalledTimes(2);
+    expect(open.goHome).not.toHaveBeenCalled();
+
+    await act(async () => button("Fit page").click());
+
+    expect(open.goHome).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("frames the first detection on a live scan once across layer switches", async () => {
+  const { original, info } = stubMaskedScan();
+  document.body.append(host);
+  const root = createRoot(host);
+  const bounds = { col: 300, row: 175, width: 100, height: 50 };
+  const render = (detected: boolean) =>
+    root.render(
+      <TiffArtifactView
+        workspaceId="ws"
+        artifactId="masked"
+        name="Detected text"
+        preview={{ virtual: true }}
+        selection={{
+          window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
+          wholePage: true,
+        }}
+        overlay={detected ? { page: 0, bounds, polygons: [] } : undefined}
+      />,
+    );
+  try {
+    await act(async () => render(false));
+    await act(async () =>
+      host.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")!();
+      open.handlers.get("tile-loaded")!();
+    });
+    expect(open.fitBounds).not.toHaveBeenCalled();
+
+    await act(async () => render(true));
+
+    expect(open.imageRectangle).toHaveBeenCalledWith(300, 175, 100, 50);
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+    const [plain, layers] =
+      host.querySelectorAll<HTMLElement>('[role="radio"]');
+
+    await act(async () => plain!.click());
+    await act(async () =>
+      original.resolve(Response.json({ ...info, tile_format: "jpg" })),
+    );
+    await act(async () => open.handlers.get("open")!());
+    await act(async () => layers!.click());
+    await act(async () => open.handlers.get("open")!());
+
+    expect(open.swap).toHaveBeenCalledTimes(2);
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each([
+  { windowed: true, thumbnailPage: 0 },
+  { windowed: false, thumbnailPage: 2 },
+])(
+  "waits for the raster descriptor before loading text thumbnail page $thumbnailPage",
+  async ({ windowed, thumbnailPage }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const descriptor = Promise.withResolvers<Response>();
+    const source = {
+      artifact_id: "source",
+      artifact_type: "file.tiff",
+      schema_version: 1,
+    };
+    const window = { page: 2, col: 100, row: 100, width: 200, height: 100 };
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/later-result")
+        return Response.json({
+          source,
+          raster: { artifact_id: "later-raster" },
+          window,
+          regions: [],
+        });
+      if (url.includes("/content")) return descriptor.promise;
+      return Response.json({ width: 800, height: 600, page_count: 3 });
+    });
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <SWRConfig value={{ provider: () => new Map() }}>
+            <TiffTextArtifact workspaceId="ws" url="/later-result" />
+          </SWRConfig>,
+        ),
+      );
+      expect(
+        host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+      ).toBe("2");
+      expect(host.querySelector('img[src*="page=2"]')).toBeNull();
+
+      await act(async () =>
+        descriptor.resolve(
+          Response.json({ source, window: windowed ? window : null }),
+        ),
+      );
+
+      expect(host.querySelector("img")?.src).toContain(
+        `/later-raster/thumbnail?edge=1024&page=${thumbnailPage}`,
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
 
 it("waits for Original metadata when the background changes before the first thumbnail loads", async () => {
   const { root, original, info } = await mountMaskedScan();
@@ -2069,13 +2244,26 @@ it("waits for new dimensions after a Stage draft loses its fresh input or change
     expect(width()).toBe("200");
     expect(button()?.disabled).toBe(false);
 
-    await act(async () =>
-      host
-        .querySelector<HTMLButtonElement>('[aria-label="Next page"]')!
-        .click(),
+    expect(document.activeElement).toBe(
+      host.querySelector('[role="application"]'),
     );
+    const next = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Next page"]',
+    )!;
+    next.focus();
+
+    await act(async () => next.click());
     await load();
     expect(width()).toBe("444");
+    expect(document.activeElement).not.toBe(
+      host.querySelector('[role="application"]'),
+    );
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
     expect(apply).not.toHaveBeenCalled();
 
     await act(async () => button()!.click());

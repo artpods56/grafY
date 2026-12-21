@@ -34,7 +34,7 @@ export function LegacyArea({
       {
         type: "ready",
         page,
-        bounds: selection.bounds ?? wholePage(page, size),
+        bounds: wholePage(page, size),
         frame: visibleFrame(size, page),
       },
     ),
@@ -58,7 +58,7 @@ export function LegacyArea({
       <Button size="xs" disabled={!save} onClick={save}>
         {selection.saveLabel ?? t("area.saveDetection")}
       </Button>
-      <IconButton size="xs" label={t("area.clear")} onClick={close}>
+      <IconButton size="xs" label={t("area.cancel")} onClick={close}>
         <X size={14} />
       </IconButton>
       {over && area && <div role="status">{singleCropError(area)}</div>}

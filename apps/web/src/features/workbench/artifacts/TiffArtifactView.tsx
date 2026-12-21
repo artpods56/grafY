@@ -462,7 +462,6 @@ export function TiffArtifactView({
   previewRegions?: readonly EditableTextRegion[];
 }) {
   const locked = !!(
-    selection?.bounds ||
     selection?.readOnly ||
     (areaSession?.fieldsSlot && preview?.area)
   );
@@ -492,6 +491,22 @@ export function TiffArtifactView({
     page,
     preview,
   );
+
+  // Text and linked cards can know the source page before the descriptor
+  // tells us whether the virtual thumbnail has only logical page zero.
+  const windowed = preview?.area ?? controls?.raster?.window;
+  const waitingForWindow =
+    page > 0 && !windowed && !controls?.raster && !controls?.failed;
+  const picture = !preview?.virtual
+    ? imageThumbnailUrl(imagePath(workspaceId, tileId), page)
+    : waitingForWindow
+      ? undefined
+      : artifactThumbnailUrl(
+          workspaceId,
+          artifactId,
+          1024,
+          windowed ? 0 : page,
+        );
 
   // An external View Session aims this pane at a page and a region of it.
   // Each `(session_id, revision)` is applied once — the page turn here, the
@@ -534,16 +549,8 @@ export function TiffArtifactView({
       artifactId={tileId}
       areaSession={areaSession}
       onInfo={onInfo}
-      picture={
-        preview?.virtual
-          ? artifactThumbnailUrl(
-              workspaceId,
-              artifactId,
-              1024,
-              preview.area ? 0 : page,
-            )
-          : imageThumbnailUrl(imagePath(workspaceId, tileId), page)
-      }
+      picture={picture}
+      layersPath={imagePath(workspaceId, artifactId)}
       path={imagePath(workspaceId, tileId)}
       page={page}
       name={name}
@@ -585,8 +592,35 @@ function fit(
   );
 }
 
+function usePageSource(path: string | null, page: number) {
+  const [source, setSource] = useState<
+    | { path: string; info: ImageInfo; error: null }
+    | { path: string; info: null; error: string }
+    | null
+  >(null);
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    getImageInfo(path, page, controller.signal)
+      .then((info) => {
+        if (!controller.signal.aborted) setSource({ path, info, error: null });
+      })
+      .catch((failure: unknown) => {
+        if (controller.signal.aborted) return;
+        setSource({
+          path,
+          info: null,
+          error: imageFailure(failure instanceof ApiError ? failure.status : 0),
+        });
+      });
+    return () => controller.abort();
+  }, [path, page]);
+  return source;
+}
+
 function TiffPage({
   picture,
+  layersPath,
   artifactId,
   areaSession,
   onInfo,
@@ -612,7 +646,8 @@ function TiffPage({
   artifactId: string;
   areaSession?: AreaSession;
   onInfo?: (info: ImageInfo, page: number) => void;
-  picture: string;
+  picture?: string;
+  layersPath: string;
   path: string;
   page: number;
   name: string;
@@ -643,18 +678,25 @@ function TiffPage({
     Rect: typeof OpenSeadragon.Rect;
   } | null>(null);
   const hasFramedResult = useRef(false);
-  const [source, setSource] = useState<{
-    path: string;
-    info: ImageInfo;
-  } | null>(null);
-  const info = source?.info ?? null;
+  // The raster owns the editor geometry even when the source TIFF supplies
+  // the displayed tiles. Keep its request alive across comparison switches.
+  const layers = usePageSource(layersPath, page);
+  const original = usePageSource(path === layersPath ? null : path, page);
+  const source = path === layersPath ? layers : original;
+  const matchingSource = source?.path === path && source.info ? source : null;
+  const layersInfo = layers?.path === layersPath ? layers.info : null;
+  const info = matchingSource?.info ?? layers?.info ?? original?.info ?? null;
   const [showMap, setShowMap] = useState(false);
   const [mapHeight, setMapHeight] = useState<number>();
   const canShowMap =
     info !== null && "georeferenced" in info && info.georeferenced === true;
   const [thumbnailReady, setThumbnailReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [tileError, setTileError] = useState<string | null>(null);
+  const error =
+    tileError ??
+    (source?.path === path ? source.error : null) ??
+    (onInfo && layers?.path === layersPath ? layers.error : null);
   const [localEdit, setEditing] = useState(false);
   const editor = !!areaSession?.fieldsSlot;
   const editing = !!areaSession || localEdit;
@@ -691,22 +733,22 @@ function TiffPage({
     editingRegions || selection?.wholePage ? undefined : selection;
   const bounds = overlay?.bounds;
   const home = useMemo(() => {
-    if (editableSelection?.bounds) return editableSelection.bounds;
     if (bounds) return { ...bounds, page };
-    if (!info) return null;
+    if (!layersInfo) return null;
     const frame =
       ready?.frame ??
       visibleFrame(
-        info,
+        layersInfo,
         page,
         selection?.window ?? layerControls?.preview.area,
       );
-    return editor || !sameArea(frame, wholePage(page, info)) ? frame : null;
+    return editor || !sameArea(frame, wholePage(page, layersInfo))
+      ? frame
+      : null;
   }, [
     bounds,
-    editableSelection?.bounds,
     editor,
-    info,
+    layersInfo,
     page,
     ready?.frame,
     selection?.window,
@@ -724,42 +766,25 @@ function TiffPage({
   }, [editingRegions, info, regionDispatch]);
   // A card hands over a fresh callback every render, while the page is fetched
   // by path and page number. The size goes to whichever callback is current.
-  const reportInfo = useEffectEvent((next: ImageInfo) => {
-    if (!layerControls?.showOriginal) onInfo?.(next, page);
-  });
-  const reportSize = useRef(onSize);
+  const reportInfo = useEffectEvent((next: ImageInfo) => onInfo?.(next, page));
+  const reportSize = useEffectEvent((next: ImageInfo) =>
+    onSize?.(next.width, next.height, page),
+  );
   useEffect(() => {
-    reportSize.current = onSize;
-  }, [onSize]);
+    if (layersInfo) reportInfo(layersInfo);
+  }, [layersInfo]);
+  useEffect(() => {
+    if (matchingSource) reportSize(matchingSource.info);
+  }, [matchingSource]);
 
   // Keep the path and its format together, including while a new request
   // is pending. Only changes to the pyramid geometry rebuild the viewer.
   const tileKey = info
     ? `${info.width}x${info.height}@${info.tile_size}/${info.min_level}-${info.max_level}`
     : "";
-  const matchingSource = source?.path === path ? source : null;
   const latestSource = useEffectEvent(() => matchingSource);
   const openedPathRef = useRef<string | null>(null);
   const surfaceResize = useRef<ResizeObserver | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getImageInfo(path, page, controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setSource({ path, info: next });
-        setError(null);
-        reportSize.current?.(next.width, next.height, page);
-        reportInfo(next);
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            imageFailure(failure instanceof ApiError ? failure.status : 0),
-          );
-      });
-    return () => controller.abort();
-  }, [path, page]);
 
   useEffect(() => {
     // A pending import belongs to one source, but an installed viewer lives
@@ -813,6 +838,7 @@ function TiffPage({
         viewer.current = instance;
         openedPathRef.current = current.path;
         instance.addHandler("open", () => {
+          setTileError(null);
           // Re-arm the one-shot loaded flag for the newly opened tile source.
           instance.addHandler("tile-loaded", markLoaded);
           setOpened({ viewer: instance, Point: osd.Point, Rect: osd.Rect });
@@ -825,7 +851,7 @@ function TiffPage({
         instance.addHandler("tile-load-failed", (event) => {
           const status = event.tileRequest?.status ?? 0;
           if (status === 401) notifyUnauthorized();
-          setError(imageFailure(status));
+          setTileError(imageFailure(status));
         });
         if (typeof ResizeObserver !== "undefined") {
           surfaceResize.current = new ResizeObserver(() =>
@@ -839,7 +865,7 @@ function TiffPage({
         }
       })
       .catch(() => {
-        if (!disposed) setError(imageFailure(0));
+        if (!disposed) setTileError(imageFailure(0));
       });
     return () => {
       disposed = true;
@@ -878,8 +904,8 @@ function TiffPage({
       image.setClip(
         new opened.Rect(bounds.col, bounds.row, bounds.width, bounds.height),
       );
-    if (hasFramedResult.current) return;
-    if (home) fit(viewer, home, padding);
+    if (hasFramedResult.current || !home) return;
+    fit(viewer, home, padding);
     hasFramedResult.current = true;
   }, [opened, bounds, showMap, editableSelection, editing, home, padding]);
 
@@ -995,15 +1021,14 @@ function TiffPage({
     if (showMap) return;
     setOpened(null);
     setLoaded(false);
-    setError(null);
+    setTileError(null);
     setEditing(false);
     setSelectedReading(null);
     hasFramedResult.current = false;
   }, [showMap]);
   const detectionWindow =
     !!editableSelection?.onChange && !editableSelection.readOnly;
-  const parent = selection?.bounds;
-  const area = selection?.readOnly ? selection.window : parent;
+  const area = selection?.readOnly ? selection.window : undefined;
   const fitArea = useCallback(() => {
     if (opened) fit(opened.viewer, home, padding);
   }, [opened, home, padding]);
@@ -1017,7 +1042,7 @@ function TiffPage({
           <Button
             size="xs"
             variant="ghost"
-            disabled={!loaded}
+            disabled={!loaded || !layersInfo}
             onClick={fitArea}
           >
             Fit area
@@ -1032,7 +1057,7 @@ function TiffPage({
           </Button>
         </span>
       ) : null,
-    [area, fitArea, fitImage, loaded],
+    [area, fitArea, fitImage, loaded, layersInfo],
   );
   const canStartRegions = Boolean(
     regionEditor?.canEdit && !regionEditor.active,
@@ -1050,13 +1075,13 @@ function TiffPage({
     const statusText = editor
       ? areaStatus
       : area
-        ? `Page ${area.page + 1}${parent ? " (from input window)" : ""} · ${areaLabel(area)}`
+        ? `Page ${area.page + 1} · ${areaLabel(area)}`
         : info && showImageTools
           ? `${info.width} × ${info.height}`
           : undefined;
     const showLayers =
       showImageTools &&
-      (!editing || editor || parent) &&
+      (!editing || editor) &&
       !editingRegions &&
       layerControls;
     const hasViewportBar =
@@ -1168,7 +1193,6 @@ function TiffPage({
     };
   }, [
     area,
-    parent,
     fitControls,
     activeViewZoom,
     allowPageChange,
@@ -1259,7 +1283,7 @@ function TiffPage({
         }
       }}
     >
-      {!showMap && !loaded && (
+      {!showMap && !loaded && picture && (
         <img /* eslint-disable-line @next/next/no-img-element -- authenticated thumbnail */
           hidden={!!bounds}
           src={picture}
@@ -1334,7 +1358,7 @@ function TiffPage({
                 size={info}
                 session={areaSession}
               />
-              {editor && ready && (
+              {editor && ready && picture && (
                 <AreaMiniMap
                   viewer={opened.viewer}
                   PixelPoint={opened.Point}

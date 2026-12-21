@@ -299,9 +299,10 @@ export function areaHit(
   const { left: l, top: t, right: r, bottom: b } = toSurface(area, c);
   const inside = x >= l && x <= r && y >= t && y <= b;
   if (inside && l < 0 && t < 0 && r > c.width && b > c.height) return "pan";
-  if (inside && (r - l < 28 || b - t < 28)) return "inside";
   const corner = coarse ? 22 : 11,
     edge = coarse ? 14 : 6;
+  const minResizeSize = coarse ? 2 * corner + 1 : 28;
+  if (inside && Math.min(r - l, b - t) < minResizeSize) return "inside";
   const dx = Math.min(Math.abs(x - l), Math.abs(x - r)),
     dy = Math.min(Math.abs(y - t), Math.abs(y - b));
   const horizontal = x <= (l + r) / 2 ? "w" : "e",

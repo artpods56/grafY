@@ -128,6 +128,22 @@ it("announces ungrouped coordinates, nudges and resizes without leaking shortcut
   expect(useArea).toHaveBeenCalledOnce();
   expect(parent).not.toHaveBeenCalled();
 });
+it("does not use the area when Enter repeats after opening the editor", () => {
+  const repeat = new KeyboardEvent("keydown", {
+    key: "Enter",
+    repeat: true,
+    bubbles: true,
+    cancelable: true,
+  });
+
+  act(() => {
+    target.dispatchEvent(repeat);
+  });
+
+  expect(repeat.defaultPrevented).toBe(true);
+  expect(useArea).not.toHaveBeenCalled();
+  expect(parent).not.toHaveBeenCalled();
+});
 it("ignores three pixels and draws from the original point on a scaled canvas", () => {
   const original = target.getAttribute("aria-label");
 
