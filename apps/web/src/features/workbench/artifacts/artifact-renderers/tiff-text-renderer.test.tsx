@@ -749,6 +749,77 @@ describe("TiffTextArtifact preprocessed raster", () => {
 });
 
 describe("Stage scan details", () => {
+  it("cancels the previous page's detector and waits for the browsed page's dimensions", async () => {
+    const nextPage = Promise.withResolvers<Response>();
+    const info = {
+      width: 800,
+      height: 600,
+      page_count: 2,
+      tile_size: 256,
+      min_level: 0,
+      max_level: 2,
+      tile_format: "png",
+    };
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.includes("/image/info?page=1")
+        ? nextPage.promise
+        : Response.json(info),
+    );
+    api.callNodeTool
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue({ fingerprint: "next", outputs: {} });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const Pane = TIFF_ENTRY.PaneRenderer;
+    await React.act(async () =>
+      root.render(
+        <PaneShell ariaLabel="Scan" headerLeading="Scan">
+          <Pane
+            workspaceId={WORKSPACE}
+            artifact={scanRef}
+            title="Scan"
+            previewKind="tiff"
+            canEdit={false}
+            editing={false}
+            liveTools={hostOf()}
+          />
+        </PaneShell>,
+      ),
+    );
+    await runDetector(container);
+    const signal = api.callNodeTool.mock.calls[0]?.[5] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+
+    await click(container, "Next page");
+
+    expect(
+      container
+        .querySelector("[data-tiff-viewport]")
+        ?.getAttribute("data-page"),
+    ).toBe("1");
+    expect(signal.aborted).toBe(true);
+    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
+
+    await React.act(async () =>
+      nextPage.resolve(Response.json({ ...info, width: 420, height: 320 })),
+    );
+    await runDetector(container);
+
+    expect(api.callNodeTool.mock.calls[1]?.[4]).toMatchObject({
+      arguments: [{ to_port: "tiff", value: scanRef }],
+      config_overrides: {
+        scope: "Selected area",
+        page: 1,
+        col: 0,
+        row: 0,
+        width: 420,
+        height: 320,
+      },
+    });
+  });
+
   it("keeps live calls on the standalone raster while viewing the original", async () => {
     const infoUrls = stubFetch();
     const container = document.createElement("div");

@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { thumbnailContent } from "./tiff-content-bounds";
 import type OpenSeadragon from "openseadragon";
@@ -404,6 +411,7 @@ export function TiffArtifactView({
   overlay,
   outdatedNotice,
   selection,
+  pagination,
   onSize,
   onRequestOpenInStage,
   regionEditor,
@@ -427,6 +435,8 @@ export function TiffArtifactView({
    */
   outdatedNotice?: string;
   selection?: TiffWindowSelection;
+  /** A pane owns the browsed page even while its crop dimensions are pending. */
+  pagination?: { page: number; onChange: (page: number) => void };
   /** The page's pixel size, once its tile pyramid describes it. */
   onSize?: (width: number, height: number, page: number) => void;
   /**
@@ -451,11 +461,15 @@ export function TiffArtifactView({
   const [browse, setBrowse] = useState<{ scope: string; page: number } | null>(
     null,
   );
-  const page = browse?.scope === scope ? browse.page : initialPage;
+  const page =
+    pagination?.page ?? (browse?.scope === scope ? browse.page : initialPage);
   const [attempt, setAttempt] = useState(0);
   const changePage = useCallback(
-    (next: number) => setBrowse({ scope, page: next }),
-    [scope],
+    (next: number) => {
+      if (pagination) pagination.onChange(next);
+      else setBrowse({ scope, page: next });
+    },
+    [pagination, scope],
   );
   const { controls, tileId } = useScanPreview(
     workspaceId,
@@ -637,11 +651,10 @@ function TiffPage({
   const tileKey = info
     ? `${info.width}x${info.height}@${info.tile_size}/${info.min_level}-${info.max_level}`
     : "";
-  const ready = useRef(source);
+  const matchingSource = source?.path === path ? source : null;
+  const latestSource = useEffectEvent(() => matchingSource);
   const openedPathRef = useRef<string | null>(null);
-  useEffect(() => {
-    ready.current = source;
-  }, [source]);
+  const surfaceResize = useRef<ResizeObserver | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -662,13 +675,25 @@ function TiffPage({
   }, [path, page]);
 
   useEffect(() => {
-    if (showMap || !thumbnailReady || !tileKey) return;
+    // A pending import belongs to one source, but an installed viewer lives
+    // across source changes with the same pyramid geometry.
+    return () => {
+      surfaceResize.current?.disconnect();
+      surfaceResize.current = null;
+      viewer.current?.destroy();
+      viewer.current = null;
+      setOpened(null);
+    };
+  }, [showMap, tileKey, page]);
+
+  useEffect(() => {
+    if (showMap || !thumbnailReady || !matchingSource || viewer.current) return;
     let disposed = false;
-    let surfaceResize: ResizeObserver | undefined;
     import("openseadragon")
       .then(({ default: osd }) => {
-        const current = ready.current;
-        if (disposed || !host.current || !current) return;
+        if (disposed || !host.current || latestSource() !== matchingSource)
+          return;
+        const current = matchingSource;
         const element = host.current;
         const instance = osd({
           element,
@@ -716,14 +741,14 @@ function TiffPage({
           setError(imageFailure(status));
         });
         if (typeof ResizeObserver !== "undefined") {
-          surfaceResize = new ResizeObserver(() =>
+          surfaceResize.current = new ResizeObserver(() =>
             keepScaleOnSurfaceResize({
               viewer: instance,
               Point: osd.Point,
               element,
             }),
           );
-          surfaceResize.observe(element);
+          surfaceResize.current.observe(element);
         }
       })
       .catch(() => {
@@ -731,29 +756,19 @@ function TiffPage({
       });
     return () => {
       disposed = true;
-      surfaceResize?.disconnect();
-      viewer.current?.destroy();
-      viewer.current = null;
-      setOpened(null);
     };
-  }, [showMap, thumbnailReady, tileKey, page]);
+  }, [showMap, thumbnailReady, matchingSource, page]);
 
   // The `Original | Layers` toggle swaps the scan's tiles in place:
   // `viewer.open` on the same instance, with `preserveViewport` holding the
   // person's zoom and pan and `preserveOverlays` holding the polygons.
   useEffect(() => {
     const instance = viewer.current;
-    if (
-      !instance ||
-      !source ||
-      source.path !== path ||
-      openedPathRef.current === path
-    )
-      return;
+    if (!instance || !matchingSource || openedPathRef.current === path) return;
     openedPathRef.current = path;
     setLoaded(false);
-    instance.open({ tileSource: tileSource(path, page, source.info) });
-  }, [path, page, source]);
+    instance.open({ tileSource: tileSource(path, page, matchingSource.info) });
+  }, [path, page, matchingSource]);
 
   useEffect(() => {
     if (!showMap || !host.current || typeof ResizeObserver === "undefined")
@@ -1219,7 +1234,7 @@ function TiffPage({
           {message}
         </div>
       ) : null}
-      {!inPane && !showMap && layerControls && (
+      {!inPane && !showMap && !editingRegions && !editing && layerControls && (
         <div
           className={`nodrag nopan ${top.className}`}
           style={top.style}
