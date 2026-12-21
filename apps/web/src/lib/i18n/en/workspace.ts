@@ -192,6 +192,18 @@ export const workspace = {
     "see, create, edit and run its projects",
   "settings.invitations.roleSentence.owner":
     "do everything, including managing members and workspace settings",
+  "settings.members.remove": "Remove {person}",
+  "settings.members.cancelInvitation": "Cancel invitation for {person}",
+  "settings.members.removeTitle": "Remove {person} from this workspace?",
+  "settings.members.roleTitle": "Change the role for {person}?",
+  "settings.members.grantTitle": "Grant review access to {person}?",
+  "settings.members.revokeTitle": "Revoke review access for {person}?",
+  "settings.members.keep": "Keep current access",
+  "settings.members.confirm": "Confirm change",
+  "settings.members.emailRequired":
+    "Enter the verified email address of an existing GrafY user.",
+  "settings.members.notFound":
+    "No eligible GrafY user was found for that verified email.",
   "settings.section.general": "General",
   "settings.section.members": "Members",
   "settings.section.teams": "Teams",
