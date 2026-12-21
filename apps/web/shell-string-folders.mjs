@@ -46,4 +46,6 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/artifacts/geo-map/style-controls.tsx",
   "src/features/workbench/shell/CanvasCleanupPopover.tsx",
   "src/features/workbench/shell/stage/PlaceLookupSetupPopover.tsx",
+  "src/features/feedback/FeedbackInbox.tsx",
+  "src/features/feedback/FeedbackPicker.tsx",
 ];

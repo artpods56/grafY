@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -17,6 +18,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { ConfirmDialog } from "@/features/workbench/shell/dialogs/ConfirmDialog";
 import { graphAgeLabel } from "@/features/workspaces/WorkspaceGraphPanel";
 import { ApiError } from "@/lib/api/client";
 import type {
@@ -45,15 +47,15 @@ const PAGE_SIZE = 25;
 type Filter = FeedbackStatus | "all";
 
 const FILTER_OPTIONS = [
-  { value: "open", label: "Open" },
-  { value: "resolved", label: "Resolved" },
-  { value: "all", label: "All" },
+  { value: "open", label: t("feedback.inbox.open") },
+  { value: "resolved", label: t("feedback.inbox.resolved") },
+  { value: "all", label: t("feedback.inbox.all") },
 ] as const satisfies readonly { value: Filter; label: string }[];
 
 const KIND_LABEL: Record<FeedbackKind, string> = {
-  bug: "Problem",
-  idea: "Idea",
-  other: "Other",
+  bug: t("feedback.inbox.bug"),
+  idea: t("feedback.inbox.idea"),
+  other: t("feedback.inbox.other"),
 };
 
 const s = stylex.create({
@@ -210,9 +212,11 @@ const s = stylex.create({
 });
 
 function reporterName(report: FeedbackReport): string {
-  if (!report.reporter) return "Deleted user";
+  if (!report.reporter) return t("feedback.inbox.deleted");
   return (
-    report.reporter.display_name || report.reporter.email || "Unnamed user"
+    report.reporter.display_name ||
+    report.reporter.email ||
+    t("feedback.inbox.unnamed")
   );
 }
 
@@ -227,6 +231,7 @@ function FeedbackReportRow({
   onChanged: () => Promise<unknown>;
 }) {
   const [open, setOpen] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
   const [issueUrl, setIssueUrl] = React.useState("");
@@ -250,7 +255,7 @@ function FeedbackReportRow({
               message:
                 error instanceof ApiError && error.detail
                   ? error.detail
-                  : "The report could not be sent. Try again.",
+                  : t("feedback.inbox.sendFailed"),
             }),
         );
       }
@@ -266,8 +271,8 @@ function FeedbackReportRow({
     } catch (error) {
       setFailure(
         error instanceof ApiError && error.status === 422
-          ? "That is not a GitHub issue link."
-          : "The report could not be updated. Try again.",
+          ? t("feedback.inbox.invalidLink")
+          : t("feedback.inbox.updateFailed"),
       );
     } finally {
       setBusy(false);
@@ -302,7 +307,7 @@ function FeedbackReportRow({
             {report.status === "resolved" ? (
               <CircleCheck
                 size={14}
-                aria-label="Resolved"
+                aria-label={t("feedback.inbox.resolved")}
                 {...stylex.props(s.resolvedMark)}
               />
             ) : null}
@@ -331,35 +336,43 @@ function FeedbackReportRow({
         <div id={detailsId} {...stylex.props(s.details)}>
           <p {...stylex.props(s.fullMessage)}>{report.message}</p>
           <dl {...stylex.props(s.facts)}>
-            <dt {...stylex.props(s.factName)}>From</dt>
+            <dt {...stylex.props(s.factName)}>{t("feedback.inbox.from")}</dt>
             <dd {...stylex.props(s.factValue)}>
               {reporterName(report)}
               {report.reporter?.email ? ` <${report.reporter.email}>` : ""}
             </dd>
             {report.workspace ? (
               <>
-                <dt {...stylex.props(s.factName)}>Workspace</dt>
+                <dt {...stylex.props(s.factName)}>
+                  {t("feedback.inbox.workspace")}
+                </dt>
                 <dd {...stylex.props(s.factValue)}>{report.workspace.name}</dd>
               </>
             ) : null}
-            <dt {...stylex.props(s.factName)}>Page</dt>
+            <dt {...stylex.props(s.factName)}>{t("feedback.inbox.page")}</dt>
             <dd {...stylex.props(s.factValue, s.mono)}>{report.page_path}</dd>
             {report.element ? (
               <>
-                <dt {...stylex.props(s.factName)}>Element</dt>
+                <dt {...stylex.props(s.factName)}>
+                  {t("feedback.inbox.element")}
+                </dt>
                 <dd {...stylex.props(s.factValue)}>
                   {report.element.label ??
                     report.element.text ??
                     report.element.tag}
                   {report.element.role ? ` (${report.element.role})` : ""}
                 </dd>
-                <dt {...stylex.props(s.factName)}>Selector</dt>
+                <dt {...stylex.props(s.factName)}>
+                  {t("feedback.inbox.selector")}
+                </dt>
                 <dd {...stylex.props(s.factValue, s.mono)}>
                   {report.element.selector}
                 </dd>
                 {report.element.canvas_item_id ? (
                   <>
-                    <dt {...stylex.props(s.factName)}>Canvas item</dt>
+                    <dt {...stylex.props(s.factName)}>
+                      {t("feedback.inbox.canvasItem")}
+                    </dt>
                     <dd {...stylex.props(s.factValue, s.mono)}>
                       {report.element.canvas_item_id}
                     </dd>
@@ -367,17 +380,20 @@ function FeedbackReportRow({
                 ) : null}
               </>
             ) : null}
-            <dt {...stylex.props(s.factName)}>Screen</dt>
+            <dt {...stylex.props(s.factName)}>{t("feedback.inbox.screen")}</dt>
             <dd {...stylex.props(s.factValue)}>
-              {report.client.viewport_width}×{report.client.viewport_height} @
-              {report.client.device_pixel_ratio}x, {report.client.color_scheme}{" "}
-              theme
+              {t("feedback.inbox.screenDetail", {
+                width: report.client.viewport_width,
+                height: report.client.viewport_height,
+                ratio: report.client.device_pixel_ratio,
+                theme: report.client.color_scheme,
+              })}
             </dd>
-            <dt {...stylex.props(s.factName)}>Browser</dt>
+            <dt {...stylex.props(s.factName)}>{t("feedback.inbox.browser")}</dt>
             <dd {...stylex.props(s.factValue, s.mono)}>
               {report.client.user_agent}
             </dd>
-            <dt {...stylex.props(s.factName)}>Sent</dt>
+            <dt {...stylex.props(s.factName)}>{t("feedback.inbox.sent")}</dt>
             <dd {...stylex.props(s.factValue)}>
               {new Date(report.created_at).toLocaleString()}
             </dd>
@@ -391,7 +407,9 @@ function FeedbackReportRow({
             >
               <img /* eslint-disable-line @next/next/no-img-element -- authenticated screenshot */
                 src={feedbackScreenshotUrl(report.id)}
-                alt={`Screenshot sent with the report from ${reporterName(report)}`}
+                alt={t("feedback.inbox.screenshot", {
+                  name: reporterName(report),
+                })}
                 {...stylex.props(s.shot)}
               />
             </a>
@@ -414,12 +432,12 @@ function FeedbackReportRow({
               {report.status === "open" ? (
                 <>
                   <CircleCheck size={13} aria-hidden="true" />
-                  Mark resolved
+                  {t("feedback.inbox.resolve")}
                 </>
               ) : (
                 <>
                   <RotateCcw size={13} aria-hidden="true" />
-                  Reopen
+                  {t("feedback.inbox.reopen")}
                 </>
               )}
             </Button>
@@ -433,7 +451,7 @@ function FeedbackReportRow({
                   size="sm"
                 >
                   <ExternalLink size={13} aria-hidden="true" />
-                  Open linked issue
+                  {t("feedback.inbox.issue")}
                 </ButtonLink>
                 <Button
                   type="button"
@@ -443,7 +461,7 @@ function FeedbackReportRow({
                   onClick={() => void update({ github_issue_url: null })}
                 >
                   <Unlink size={13} aria-hidden="true" />
-                  Unlink
+                  {t("feedback.inbox.unlink")}
                 </Button>
               </>
             ) : (
@@ -466,7 +484,7 @@ function FeedbackReportRow({
                     }}
                   >
                     <Send size={13} aria-hidden="true" />
-                    Send to agent
+                    {t("feedback.inbox.send")}
                   </Button>
                 ) : (
                   <ButtonLink
@@ -477,7 +495,7 @@ function FeedbackReportRow({
                     size="sm"
                   >
                     <ExternalLink size={13} aria-hidden="true" />
-                    Draft GitHub issue
+                    {t("feedback.inbox.draft")}
                   </ButtonLink>
                 )}
                 <form
@@ -488,10 +506,10 @@ function FeedbackReportRow({
                     if (url) void update({ github_issue_url: url });
                   }}
                 >
-                  <Field label="Filed issue link" xstyle={s.linkField}>
+                  <Field label={t("feedback.inbox.link")} xstyle={s.linkField}>
                     <TextInput
                       type="url"
-                      placeholder="https://github.com/…/issues/123"
+                      placeholder={t("feedback.inbox.linkHint")}
                       value={issueUrl}
                       onChange={(event) =>
                         setIssueUrl(event.currentTarget.value)
@@ -505,7 +523,7 @@ function FeedbackReportRow({
                     size="sm"
                     disabled={busy || issueUrl.trim() === ""}
                   >
-                    Save link
+                    {t("feedback.inbox.save")}
                   </Button>
                 </form>
               </>
@@ -515,26 +533,28 @@ function FeedbackReportRow({
               variant="danger"
               size="sm"
               disabled={busy}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    report.github_issue_url
-                      ? "Delete this report and its screenshot? This cannot be undone. The linked GitHub issue and anything in it stay on GitHub."
-                      : "Delete this report and its screenshot? This cannot be undone.",
-                  )
-                ) {
-                  return;
-                }
-                void act(() => deleteFeedbackReport(report.id));
-              }}
+              onClick={() => setConfirmDelete(true)}
             >
               <Trash2 size={13} aria-hidden="true" />
-              Delete
+              {t("app.dialog.delete")}
             </Button>
           </div>
         </div>
       ) : null}
 
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={t("feedback.inbox.deleteTitle")}
+        message={
+          report.github_issue_url
+            ? t("feedback.inbox.deleteLinked")
+            : t("feedback.inbox.deleteDetail")
+        }
+        confirmLabel={t("feedback.inbox.deleteReport")}
+        danger
+        onConfirm={() => void act(() => deleteFeedbackReport(report.id))}
+      />
       {issueRepository ? (
         <SendIssueDialog
           report={report}
@@ -571,18 +591,14 @@ export function FeedbackInbox() {
   const hasMore = Boolean(data?.[data.length - 1]?.next_before);
 
   if (error instanceof ApiError && error.status === 403) {
-    return (
-      <Notice tone="warning">
-        Only operators of this deployment can read feedback reports.
-      </Notice>
-    );
+    return <Notice tone="warning">{t("feedback.inbox.restricted")}</Notice>;
   }
 
   return (
-    <section {...stylex.props(s.root)} aria-label="Feedback reports">
+    <section {...stylex.props(s.root)} aria-label={t("help.reports")}>
       <div {...stylex.props(s.toolbar)}>
         <SegmentedControl<Filter>
-          aria-label="Show reports"
+          aria-label={t("feedback.inbox.show")}
           size="md"
           value={filter}
           options={FILTER_OPTIONS}
@@ -590,7 +606,11 @@ export function FeedbackInbox() {
           xstyle={s.filter}
         />
         <span {...stylex.props(s.meta)}>
-          {data ? `${reports.length}${hasMore ? "+" : ""} shown` : "Loading…"}
+          {data
+            ? t(hasMore ? "feedback.inbox.moreShown" : "feedback.inbox.shown", {
+                count: reports.length,
+              })
+            : t("feedback.inbox.loading")}
         </span>
       </div>
       {error ? (
@@ -603,16 +623,18 @@ export function FeedbackInbox() {
               size="sm"
               onClick={() => void mutate()}
             >
-              Retry
+              {t("notice.retry")}
             </Button>
           }
         >
-          Feedback reports could not be loaded.
+          {t("feedback.inbox.loadFailed")}
         </Notice>
       ) : null}
       {data && reports.length === 0 ? (
         <p {...stylex.props(s.empty)}>
-          {filter === "open" ? "No open reports." : "No reports here."}
+          {filter === "open"
+            ? t("feedback.inbox.noOpen")
+            : t("feedback.inbox.empty")}
         </p>
       ) : null}
       <div {...stylex.props(s.list)}>
@@ -634,7 +656,7 @@ export function FeedbackInbox() {
           disabled={isValidating}
           onClick={() => void setSize(size + 1)}
         >
-          Load more
+          {t("feedback.inbox.more")}
         </Button>
       ) : null}
     </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
@@ -117,16 +118,6 @@ interface Highlight {
 
 const CHIP_HEIGHT = 24;
 
-function findToolbarButton(
-  bar: HTMLElement,
-  label: string,
-): HTMLButtonElement | null {
-  for (const button of bar.querySelectorAll<HTMLButtonElement>("button")) {
-    if (button.textContent?.trim() === label) return button;
-  }
-  return null;
-}
-
 function toolbarTabStops(bar: HTMLElement): HTMLButtonElement[] {
   const stops: HTMLButtonElement[] = [];
   for (const button of bar.querySelectorAll<HTMLButtonElement>("button")) {
@@ -177,7 +168,8 @@ export function FeedbackPicker({
   const busy = capturing !== null;
   const barRef = React.useRef<HTMLDivElement | null>(null);
   const onCancelRef = React.useRef(onCancel);
-  const busyOnMount = React.useRef(busy);
+  const wholePageRef = React.useRef<HTMLButtonElement>(null);
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
   const cancelledRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -197,11 +189,7 @@ export function FeedbackPicker({
     const focusPicker = () => {
       const bar = barRef.current;
       if (!bar) return;
-      const wholePage = busyOnMount.current
-        ? null
-        : findToolbarButton(bar, "Whole page");
-      const cancel = findToolbarButton(bar, "Cancel");
-      (wholePage ?? cancel ?? bar).focus();
+      (wholePageRef.current ?? cancelRef.current ?? bar).focus();
     };
     // An open dialog moves focus back to itself on the next frame. Take it
     // now, then again after that frame, so the picker keeps it.
@@ -313,7 +301,7 @@ export function FeedbackPicker({
         ref={barRef}
         data-feedback-bar=""
         role="toolbar"
-        aria-label="Pick what your feedback is about"
+        aria-label={t("feedback.picker.title")}
         tabIndex={-1}
         {...stylex.props(s.bar)}
       >
@@ -325,28 +313,37 @@ export function FeedbackPicker({
                 aria-hidden="true"
                 {...stylex.props(s.spinner)}
               />
-              Taking a screenshot…
+              {t("feedback.picker.busy")}
             </>
           ) : (
             <>
               <Crosshair size={14} aria-hidden="true" />
-              Click what your feedback is about
-              <span {...stylex.props(s.barHint)}>· Esc to cancel</span>
+              {t("feedback.picker.select")}
+              <span {...stylex.props(s.barHint)}>
+                {t("feedback.picker.escape")}
+              </span>
             </>
           )}
         </span>
         {busy ? null : (
-          <Button type="button" variant="ghost" size="sm" onClick={onSkip}>
-            Whole page
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            ref={wholePageRef}
+            onClick={onSkip}
+          >
+            {t("feedback.picker.whole")}
           </Button>
         )}
         <Button
           type="button"
           variant="secondary"
           size="sm"
+          ref={cancelRef}
           onClick={cancelPicker}
         >
-          Cancel
+          {t("app.dialog.cancel")}
         </Button>
       </div>
     </div>
