@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/artifacts";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button, IconButton } from "@/components/ui/button";
-import { TextArea } from "@/components/ui/field";
+import { TextArea, TextInput } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -198,49 +198,48 @@ interface TableCellSelection {
 /** Which sticky edges have rows or columns scrolled beneath them. */
 const UNSCROLLED = { top: false, left: false };
 
-function rawCellInputText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "";
-  }
-}
-
-function parseReviewCellDraft(
-  draft: string,
-  valueType: string,
-  previousValue: unknown,
-): { readonly ok: true; readonly value: unknown } | { readonly ok: false } {
-  const trimmed = draft.trim();
-  if (
-    valueType === "integer" ||
-    valueType === "number" ||
-    valueType === "decimal"
-  ) {
-    if (trimmed === "") return { ok: true, value: null };
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed)) return { ok: false };
-    if (valueType === "integer" && !Number.isInteger(parsed)) {
-      return { ok: false };
-    }
-    return { ok: true, value: parsed };
-  }
-  if (valueType === "boolean") {
-    if (trimmed === "") return { ok: true, value: null };
-    const lower = trimmed.toLowerCase();
-    if (lower === "true") return { ok: true, value: true };
-    if (lower === "false") return { ok: true, value: false };
-    return { ok: false };
-  }
-  if (draft === "" && previousValue === null) {
-    return { ok: true, value: null };
-  }
-  return { ok: true, value: draft };
+function ReviewCellInput({
+  label,
+  edit,
+  errorId,
+  dispatch,
+  commit,
+}: {
+  label: string;
+  edit: Extract<TableReviewOverlay["cellEdit"], { kind: "editing" }>;
+  errorId: string;
+  dispatch: TableReviewOverlay["dispatchCell"];
+  commit: (delta: -1 | 0 | 1) => void;
+}) {
+  const Control = /[\r\n]/.test(edit.original) ? TextArea : TextInput;
+  return (
+    <Control
+      size="dense"
+      autoFocus
+      aria-label={label}
+      aria-invalid={edit.error ? true : undefined}
+      aria-describedby={edit.error ? errorId : undefined}
+      value={edit.text}
+      className="nodrag"
+      xstyle={s.tableCellInput}
+      onClick={(event) => event.stopPropagation()}
+      onChange={(event) =>
+        dispatch({ type: "draft", text: event.target.value })
+      }
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          dispatch({ type: "cancel" });
+        } else if (event.key === "Enter" || event.key === "Tab") {
+          event.preventDefault();
+          commit(event.key === "Enter" ? 0 : event.shiftKey ? -1 : 1);
+        }
+      }}
+      onBlur={() => commit(0)}
+    />
+  );
 }
 
 const REVIEW_STATUS_LABEL: Record<TableReviewRowStatus, string> = {
@@ -314,14 +313,9 @@ function TableArtifactRendererState({
   const cellTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = React.useState(UNSCROLLED);
-  const [editingCell, setEditingCell] = React.useState<{
-    readonly rowIndex: number;
-    readonly columnId: string;
-    readonly draft: string;
-    readonly valueType: string;
-    readonly previousValue: unknown;
-  } | null>(null);
-  const cancelEditRef = React.useRef(false);
+  const errorId = React.useId();
+  const editingCell =
+    review?.cellEdit.kind === "editing" ? review.cellEdit : null;
   // On the canvas the value opens over the rows, so focusing it must not
   // scroll the card's clipped ancestors; in a panel it scrolls into view.
   const focusCellValue = React.useCallback(
@@ -1015,7 +1009,7 @@ function TableArtifactRendererState({
     previewClickTimer.current = null;
   };
   const previewClick = (event: React.MouseEvent, run: () => void) => {
-    if (!onRequestEdit || event.detail === 0) {
+    if ((!onRequestEdit && !review?.canEdit) || event.detail === 0) {
       run();
       return;
     }
@@ -1290,6 +1284,33 @@ function TableArtifactRendererState({
     >
       {review?.banners ? (
         <div {...stylex.props(s.tableReviewBanners)}>{review.banners}</div>
+      ) : null}
+      {editingCell?.error ? (
+        <Notice
+          id={errorId}
+          tone="danger"
+          variant="banner"
+          action={
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => review?.dispatchCell({ type: "cancel" })}
+            >
+              Discard edit
+            </Button>
+          }
+        >
+          {editingCell.error}
+        </Notice>
+      ) : null}
+      {review?.cellEdit.kind === "failed" ? (
+        <Notice
+          tone="danger"
+          variant="banner"
+          onDismiss={() => review.dispatchCell({ type: "cancel" })}
+        >
+          Could not load the full cell. Double-click to retry.
+        </Notice>
       ) : null}
       {pageError ? (
         <Notice
@@ -1619,80 +1640,36 @@ function TableArtifactRendererState({
                   const inHand = selected || linkedSourceIndices.has(rowIndex);
                   const highlighted = highlightedSourceIndices.has(rowIndex);
                   const rowInteractive = Boolean(interaction || review);
-                  const beginCellEdit = (
-                    column: TablePage["columns"][number],
-                    currentValue: unknown,
-                  ) => {
+                  const sourceFor = (column: TablePage["columns"][number]) => {
                     if (
+                      !reviewRow ||
                       !review?.canEdit ||
                       !review.editableColumnIds.has(column.id)
-                    ) {
+                    )
                       return;
-                    }
-                    cancelEditRef.current = false;
-                    review.onSelectRow(rowIndex);
-                    setEditingCell({
+                    return {
+                      artifactId: artifact.artifact_id,
+                      key: reviewRow.key,
                       rowIndex,
                       columnId: column.id,
-                      draft: rawCellInputText(currentValue),
                       valueType: column.value_type,
-                      previousValue: currentValue,
-                    });
+                      value: Object.hasOwn(reviewRow.effectiveValues, column.id)
+                        ? reviewRow.effectiveValues[column.id]
+                        : undefined,
+                    };
                   };
-                  const commitCellEdit = (
-                    activeEdit: NonNullable<typeof editingCell>,
-                    moveDelta: -1 | 0 | 1 = 0,
-                  ) => {
-                    if (!review) {
-                      setEditingCell(null);
-                      return;
-                    }
-                    const parsed = parseReviewCellDraft(
-                      activeEdit.draft,
-                      activeEdit.valueType,
-                      activeEdit.previousValue,
-                    );
-                    if (
-                      parsed.ok &&
-                      !Object.is(parsed.value, activeEdit.previousValue)
-                    ) {
-                      review.onEditCell(
-                        activeEdit.rowIndex,
-                        activeEdit.columnId,
-                        parsed.value,
-                      );
-                    }
-                    if (moveDelta === 0) {
-                      setEditingCell(null);
-                      return;
-                    }
-                    const editableVisible = page.columns.filter((col) =>
+                  const commitCellEdit = (delta: -1 | 0 | 1) => {
+                    if (!editingCell || !review) return;
+                    const columns = page.columns.filter((col) =>
                       review.editableColumnIds.has(col.id),
                     );
-                    const currentPos = editableVisible.findIndex(
-                      (col) => col.id === activeEdit.columnId,
+                    const index = columns.findIndex(
+                      (col) => col.id === editingCell.target.columnId,
                     );
-                    const nextColumn = editableVisible[currentPos + moveDelta];
-                    if (!nextColumn) {
-                      setEditingCell(null);
-                      return;
-                    }
-                    const nextRawCell = row[nextColumn.id] ?? {
-                      display: null,
-                      truncated: false,
-                    };
-                    const nextValue = reviewRow?.editedColumnIds.has(
-                      nextColumn.id,
-                    )
-                      ? reviewRow.effectiveValues[nextColumn.id]
-                      : nextRawCell.display;
-                    cancelEditRef.current = false;
-                    setEditingCell({
-                      rowIndex: activeEdit.rowIndex,
-                      columnId: nextColumn.id,
-                      draft: rawCellInputText(nextValue),
-                      valueType: nextColumn.value_type,
-                      previousValue: nextValue,
+                    const next = delta && columns[index + delta];
+                    review.dispatchCell({
+                      type: "commit",
+                      next: next ? sourceFor(next) : undefined,
                     });
                   };
                   return (
@@ -1827,9 +1804,10 @@ function TableArtifactRendererState({
                           : cell.display;
                         const text = tableCellText(effectiveDisplay);
                         const isEditing =
-                          editingCell?.rowIndex === rowIndex &&
-                          editingCell.columnId === column.id;
+                          editingCell?.target.rowIndex === rowIndex &&
+                          editingCell.target.columnId === column.id;
                         const reviewEditable = Boolean(
+                          reviewRow &&
                           review?.canEdit &&
                           review.editableColumnIds.has(column.id),
                         );
@@ -1855,7 +1833,15 @@ function TableArtifactRendererState({
                             onDoubleClick={(event) => {
                               if (reviewEditable) {
                                 event.stopPropagation();
-                                beginCellEdit(column, effectiveDisplay);
+                                cancelPreviewClick();
+                                const source = sourceFor(column);
+                                if (source && review && !editingCell) {
+                                  review.onSelectRow(rowIndex);
+                                  review.dispatchCell({
+                                    type: "begin",
+                                    source,
+                                  });
+                                }
                                 return;
                               }
                               editOnDoubleClick({
@@ -1886,50 +1872,18 @@ function TableArtifactRendererState({
                               isEditing ? s.tableCellEditing : null,
                             )}
                           >
-                            {isEditing && editingCell ? (
-                              <input
-                                type="text"
-                                autoFocus
-                                aria-label={`Edit ${displayTitle} on row ${rowIndex + 1}`}
-                                value={editingCell.draft}
-                                className="nodrag"
-                                {...stylex.props(s.tableCellInput)}
-                                onClick={(event) => event.stopPropagation()}
-                                onChange={(event) =>
-                                  setEditingCell((current) =>
-                                    current
-                                      ? {
-                                          ...current,
-                                          draft: event.target.value,
-                                        }
-                                      : null,
-                                  )
-                                }
-                                onKeyDown={(event) => {
-                                  event.stopPropagation();
-                                  if (event.key === "Escape") {
-                                    event.preventDefault();
-                                    cancelEditRef.current = true;
-                                    setEditingCell(null);
-                                  } else if (event.key === "Enter") {
-                                    event.preventDefault();
-                                    commitCellEdit(editingCell, 0);
-                                  } else if (event.key === "Tab") {
-                                    event.preventDefault();
-                                    commitCellEdit(
-                                      editingCell,
-                                      event.shiftKey ? -1 : 1,
-                                    );
-                                  }
-                                }}
-                                onBlur={() => {
-                                  if (cancelEditRef.current) {
-                                    cancelEditRef.current = false;
-                                    return;
-                                  }
-                                  commitCellEdit(editingCell, 0);
-                                }}
+                            {isEditing && editingCell && review ? (
+                              <ReviewCellInput
+                                label={`Edit ${displayTitle} on row ${rowIndex + 1}`}
+                                edit={editingCell}
+                                errorId={errorId}
+                                dispatch={review.dispatchCell}
+                                commit={commitCellEdit}
                               />
+                            ) : review?.cellEdit.kind === "loading" &&
+                              review.cellEdit.target.rowIndex === rowIndex &&
+                              review.cellEdit.target.columnId === column.id ? (
+                              <span role="status">Loading cell…</span>
                             ) : !isOverridden && cell.truncated ? (
                               /* A cell's preview is text the reader expands:
                                  kit's text Button borrows the cell's baseline. */
