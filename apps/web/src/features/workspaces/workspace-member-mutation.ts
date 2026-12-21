@@ -50,25 +50,39 @@ export async function executeMemberMutation(
   mutateMembers: KeyedMutator<readonly WorkspaceMember[]>,
   refreshWorkspaceCapabilities: () => Promise<unknown>,
 ): Promise<void> {
-  try {
-    await applyChange(workspaceId, action);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 403) {
-      try {
-        await refreshWorkspaceCapabilities();
-      } catch {
-        // Preserve the denied mutation as the primary outcome while authority is uncertain.
+  const updated = await (async () => {
+    try {
+      return await applyChange(workspaceId, action);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        try {
+          await refreshWorkspaceCapabilities();
+        } catch {
+          // Preserve the denied mutation as the primary outcome while authority is uncertain.
+        }
       }
+      throw error;
     }
-    throw error;
-  }
+  })();
 
   try {
+    // Commit the server-confirmed row before refreshing so an overlapping SWR
+    // mutation or a failed read cannot revert a completed change.
     if (action.kind === "remove") {
-      // Commit the successful removal separately so a failed read cannot undo it.
       await mutateMembers(
         (current) =>
           current?.filter((row) => row.user.id !== action.member.user.id),
+        { revalidate: false },
+      );
+    } else if (updated) {
+      await mutateMembers(
+        (current) =>
+          current?.map((row) =>
+            row.user.id === updated.user.id &&
+            row.authorization_version <= updated.authorization_version
+              ? updated
+              : row,
+          ),
         { revalidate: false },
       );
     }

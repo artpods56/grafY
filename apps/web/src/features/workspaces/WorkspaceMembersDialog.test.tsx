@@ -156,8 +156,32 @@ beforeEach(() => {
   mocks.resolveCandidate.mockResolvedValue(candidate);
   mocks.createInvitation.mockResolvedValue(undefined);
   mocks.cancelInvitation.mockResolvedValue(undefined);
-  mocks.changeRole.mockResolvedValue(undefined);
-  mocks.setReviewAccess.mockResolvedValue(undefined);
+  mocks.changeRole.mockImplementation(
+    async (
+      _workspaceId: string,
+      userId: string,
+      body: { role: WorkspaceMember["role"] },
+    ) => {
+      const base = userId === owner.user.id ? owner : viewer;
+      return {
+        ...base,
+        role: body.role,
+        can_submit_decisions: body.role !== "viewer",
+        authorization_version: base.authorization_version + 1,
+      };
+    },
+  );
+  mocks.setReviewAccess.mockImplementation(
+    async (_workspaceId: string, userId: string, enabled: boolean) => {
+      const base = userId === owner.user.id ? owner : viewer;
+      return {
+        ...base,
+        role: "viewer",
+        can_submit_decisions: enabled,
+        authorization_version: base.authorization_version + 1,
+      };
+    },
+  );
   mocks.removeMember.mockResolvedValue(undefined);
   mocks.listMembers.mockResolvedValue([viewer]);
   mocks.listInvitations.mockResolvedValue([]);
@@ -567,5 +591,99 @@ describe("Workspace member changes", () => {
     await act(async () => second.reject(new ApiError(409, "last owner")));
 
     expect(button("Role for Owner").disabled).toBe(false);
+  });
+
+  it("patches a completed promotion so an overlapping removal cannot revert it", async () => {
+    const promoted: WorkspaceMember = {
+      ...viewer,
+      role: "editor",
+      can_submit_decisions: true,
+      authorization_version: 2,
+    };
+    const refreshA = Promise.withResolvers<readonly WorkspaceMember[]>();
+    const refreshB = Promise.withResolvers<readonly WorkspaceMember[]>();
+    mocks.changeRole.mockResolvedValueOnce(promoted);
+    mocks.removeMember.mockResolvedValueOnce(undefined);
+    mocks.listMembers
+      .mockResolvedValueOnce([owner, viewer])
+      .mockReturnValueOnce(refreshA.promise)
+      .mockReturnValueOnce(refreshB.promise);
+    await renderMembers();
+
+    await pickSelectOption(
+      selectTriggerByLabel(document.body, "Role for Second User"),
+      "editor",
+    );
+    await act(async () => button("Confirm change").click());
+
+    await act(async () => button("Remove Owner (owner@example.com)").click());
+    await act(async () => button("Confirm change").click());
+
+    await act(async () => refreshA.resolve([owner, viewer]));
+    await act(async () => refreshB.resolve([promoted]));
+
+    expect(
+      selectTriggerByLabel(document.body, "Role for Second User").textContent,
+    ).toBe("editor");
+    expect(
+      document.querySelector('button[aria-label*="review access"]'),
+    ).toBeNull();
+  });
+
+  it("hides management controls when reopening Members fails with 403 over cached rows", async () => {
+    mocks.listMembers.mockRejectedValueOnce(new ApiError(403, "denied"));
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const cache: Cache = new Map([
+      [
+        unstable_serialize(["workspace-members", "user-1", "workspace-1"]),
+        { data: [owner] },
+      ],
+    ]);
+
+    await act(async () => {
+      root.render(
+        <SWRConfig
+          value={{
+            provider: () => cache,
+            shouldRetryOnError: false,
+            dedupingInterval: 0,
+            revalidateOnMount: true,
+          }}
+        >
+          <Dialog defaultOpen>
+            <DialogContent size="wideSheet">
+              <DialogTitle>Settings</DialogTitle>
+              <WorkspaceMembersSection />
+            </DialogContent>
+          </Dialog>
+        </SWRConfig>,
+      );
+    });
+
+    expect(mocks.listMembers).toHaveBeenCalledOnce();
+    expect(document.querySelector("form")).toBeNull();
+    expect(document.querySelector('[aria-label="Role for Owner"]')).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Permission changed",
+    );
+    expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
+  });
+
+  it("hides the invite form and refreshes capabilities when sending returns 403", async () => {
+    mocks.createInvitation.mockRejectedValueOnce(new ApiError(403, "denied"));
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+
+    await act(async () => button("Send invitation").click());
+
+    expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
+    expect(document.querySelector("form")).toBeNull();
+    expect(document.body.textContent).not.toContain("Send invitation");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Member management is unavailable",
+    );
   });
 });

@@ -261,7 +261,7 @@ function operationError(error: unknown): MemberMessage {
     };
   if (error.status === 403)
     return {
-      text: "Permission changed. This dialog was closed; the denied change was not retried.",
+      text: "Permission changed. Member management is unavailable until your access is updated; the denied change was not retried.",
       tone: "danger",
     };
   if (error.status === 404)
@@ -302,6 +302,24 @@ export function WorkspaceMembersSection() {
   const [message, setMessage] = React.useState<MemberMessage | null>(null);
   const [authorityWarning, setAuthorityWarning] =
     React.useState<MemberMessage | null>(null);
+  const refreshedForbiddenError = React.useRef<unknown>(null);
+  const forbiddenError =
+    membersError instanceof ApiError && membersError.status === 403
+      ? membersError
+      : invitationsError instanceof ApiError && invitationsError.status === 403
+        ? invitationsError
+        : null;
+  const activeAuthorityWarning =
+    authorityWarning ??
+    (forbiddenError ? operationError(forbiddenError) : null);
+
+  React.useEffect(() => {
+    if (!forbiddenError || refreshedForbiddenError.current === forbiddenError) {
+      return;
+    }
+    refreshedForbiddenError.current = forbiddenError;
+    void refreshWorkspaces().catch(() => {});
+  }, [forbiddenError, refreshWorkspaces]);
   const [proposal, setProposal] = React.useState<MemberAction | null>(null);
   // A refresh while the confirmation is open can revoke or change this grant.
   const memberAction =
@@ -327,7 +345,12 @@ export function WorkspaceMembersSection() {
           emailInput.current?.focus();
           break;
         case "reportError":
-          setMessage(operationError(effect.error));
+          if (effect.error instanceof ApiError && effect.error.status === 403) {
+            void refreshWorkspaces().catch(() => {});
+            setAuthorityWarning(operationError(effect.error));
+          } else {
+            setMessage(operationError(effect.error));
+          }
           break;
         case "lookup": {
           const { requestId, snapshot } = effect;
@@ -381,7 +404,7 @@ export function WorkspaceMembersSection() {
     key: string,
     operation: () => Promise<void>,
   ) => {
-    if (authorityWarning || pending.has(key)) return;
+    if (activeAuthorityWarning || pending.has(key)) return;
     setPending((current) => new Set(current).add(key));
     setMessage(null);
     try {
@@ -406,7 +429,14 @@ export function WorkspaceMembersSection() {
 
   const cancelInvitation = (invitationId: string) =>
     runRowMutation(`invite:${invitationId}`, async () => {
-      await cancelWorkspaceInvitation(workspace.id, invitationId);
+      try {
+        await cancelWorkspaceInvitation(workspace.id, invitationId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) {
+          void refreshWorkspaces().catch(() => {});
+        }
+        throw error;
+      }
       await mutateInvitations();
       setMessage({ text: "Invitation cancelled.", tone: "neutral" });
     });
@@ -436,10 +466,12 @@ export function WorkspaceMembersSection() {
     );
   };
 
-  if (authorityWarning) {
+  if (activeAuthorityWarning) {
     return (
       <div tabIndex={-1} ref={focusWarning}>
-        <Notice tone={authorityWarning.tone}>{authorityWarning.text}</Notice>
+        <Notice tone={activeAuthorityWarning.tone}>
+          {activeAuthorityWarning.text}
+        </Notice>
       </div>
     );
   }
