@@ -2,6 +2,7 @@ import {
   BookmarkPlus,
   BookOpenCheck,
   Cable,
+  Crop,
   ClipboardCopy,
   ClipboardPaste,
   Copy,
@@ -22,6 +23,13 @@ import type { CommandSpec } from "../types";
 
 /** What acts on the held cards or pipe (§6.2, §6.3). */
 export const selectionCommands = [
+  {
+    id: "step.editArea",
+    labelKey: "area.edit",
+    icon: Crop,
+    surfaces: ["sel", "ctx"],
+    group: "selection",
+  },
   {
     // F stays the canvas's own key (core); the dialog lists it.
     id: "canvas.openLarge",

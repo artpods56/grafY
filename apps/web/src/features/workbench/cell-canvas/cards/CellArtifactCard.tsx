@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import {
   BookmarkPlus,
+  Crop,
   CopyPlus,
   Download,
   FileText,
@@ -51,6 +52,9 @@ import {
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
 import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
 import { TiffWindowContext } from "../../authoring/tiff-window-context";
+import { t } from "@/lib/i18n";
+import { useVirtualRaster } from "../../artifacts/virtual-raster";
+import { numberLabel } from "../../artifacts/tiff-window";
 import { VirtualRasterCard } from "../../artifacts/VirtualRasterCard";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
 import {
@@ -886,6 +890,27 @@ export interface CellArtifactCardProps
 
 const BOXED_IN_HINT = "Move card into open space to spread";
 
+export function useWindowSizeLabel(
+  workspaceId: string | undefined,
+  artifact: ArtifactRef | undefined,
+) {
+  const { data } = useVirtualRaster(
+    workspaceId ?? "",
+    workspaceId && artifact?.artifact_type === "image.virtual_raster"
+      ? artifact.artifact_id
+      : undefined,
+  );
+  const area = data?.window;
+  if (!area) return null;
+  const size = t("area.size", {
+    width: numberLabel(area.width),
+    height: numberLabel(area.height),
+  });
+  return area.page > 0
+    ? t("area.pagedSize", { size, page: area.page + 1 })
+    : size;
+}
+
 function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const {
     card,
@@ -942,7 +967,13 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   // failing that its one measure. A sequence (or multi-page document) says its
   // count there instead, so the picture itself stays clean.
   const measure = surface.dimensionsLabel ?? surface.byteSizeLabel;
-  const headerLabel = surface.filename ?? measure ?? null;
+  const windowSize = useWindowSizeLabel(
+    surface.workspaceId,
+    props.previewMode !== "offscreen" && !sequence
+      ? surface.artifact
+      : undefined,
+  );
+  const headerLabel = windowSize ?? surface.filename ?? measure ?? null;
   // A card that holds its own artifact, follows no output, and is not in the
   // Library is a Project snapshot: it stays on this canvas until someone
   // saves it. Authorable cards are the author's own values, not snapshots.
@@ -990,13 +1021,15 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   if (editArea)
     areaItems.push({
       id: "edit-area",
-      label: "Edit area…",
-      onSelect: editArea,
+      label: editArea.label,
+      icon: <Crop size={13} />,
+      onSelect: () => editArea.open(),
     });
   if (areas?.select && !sequence && scan && surface.previewKind === "tiff") {
     areaItems.push({
       id: "select-area",
-      label: "Select area…",
+      label: t("area.select"),
+      icon: <Crop size={13} />,
       onSelect: () => areas.select?.(scan, card.id),
     });
   }
@@ -1324,7 +1357,7 @@ function loadPlateContent(
     );
     return mutate(key, fetchCardText(key), { revalidate: false });
   }
-  if (previewKind === "image" && surface.imageUrl) {
+  if ((previewKind === "image" || previewKind === "tiff") && surface.imageUrl) {
     const picture = new Image();
     picture.src = surface.imageUrl;
     return picture.decode();
@@ -2418,7 +2451,7 @@ export function ArtifactPlatePreview({
           image && s.checker,
           surface.previewKind === "map" && s.map,
           !interactive && s.previewStatic,
-          shining && !reveal && s.stale,
+          (surface.outOfDate || (shining && !reveal)) && s.stale,
           reveal && s.revealIncoming,
         )}
       >

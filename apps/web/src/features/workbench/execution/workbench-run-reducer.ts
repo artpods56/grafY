@@ -25,6 +25,7 @@ export type WorkbenchRunAction =
       readonly kind: "requestRun";
       readonly scope: RunScope;
       readonly explicitNodeIds?: readonly string[];
+      readonly quiet?: boolean;
       readonly progressSnapshot?: readonly string[];
     }
   | {
@@ -53,6 +54,7 @@ export type WorkbenchRunEffect =
       readonly kind: "startRunWorkflow";
       readonly scope: RunScope;
       readonly explicitNodeIds?: readonly string[];
+      readonly quiet?: boolean;
       readonly progressSnapshot?: readonly string[];
     }
   | {
@@ -104,6 +106,7 @@ export const workbenchRunReducer: EffectReducer<
         scope: action.scope,
         explicitNodeIds: action.explicitNodeIds,
         progressSnapshot: action.progressSnapshot,
+        ...(action.quiet ? { quiet: true } : {}),
       });
       return state;
     case "syncExecution":

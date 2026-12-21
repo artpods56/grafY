@@ -76,6 +76,7 @@ interface UseRunExecutionOptions {
 
 /** How this tab's last Run ended, for the outcome notice (§7.1 Finished). */
 export interface OwnRunOutcome {
+  readonly quiet?: boolean;
   readonly graphId: string;
   readonly progressSnapshot: readonly string[];
   readonly runId: string;
@@ -101,6 +102,7 @@ export interface OwnRunState {
 }
 
 interface TrackedRun extends OwnRunState {
+  readonly quiet?: boolean;
   readonly launchOrder: number;
 }
 
@@ -399,6 +401,7 @@ export function useRunExecution({
           error: run.error,
           documentMoved,
           scope: pending.scope,
+          ...(pending.quiet ? { quiet: true } : {}),
         },
       }));
       if (run.status === "failed" || run.status === "interrupted") {
@@ -407,6 +410,7 @@ export function useRunExecution({
         return;
       }
       if (documentMoved) {
+        if (pending.quiet && run.status === "succeeded") return;
         // The Run finished, but not into the canvas this person is looking at.
         // Saying "fresh" here would be the lie: the document moved under it, so
         // what the cards hold is whatever that move left standing.
@@ -536,6 +540,7 @@ export function useRunExecution({
       scope: RunScope,
       explicitNodeIds?: readonly string[],
       progressSnapshot: readonly string[] = [],
+      quiet = false,
     ) => {
       if (!registryAvailable) return;
       if (!projectId || !activeGraph) {
@@ -686,6 +691,7 @@ export function useRunExecution({
         status: run.status,
         stopping: false,
         progressSnapshot,
+        quiet,
         launchOrder,
         createdAt: run.created_at,
       });

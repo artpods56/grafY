@@ -1,3 +1,5 @@
+import { areaStepInput } from "./area-step-model";
+import { isSelectArea } from "../authoring/tiff-window-commands";
 import {
   type ActiveRunSummary,
   type ArtifactRef,
@@ -114,7 +116,22 @@ import { bindableInputPorts } from "../authoring/config-input-ports";
 export function cellNodeStatus(
   node: WorkflowNode,
   instance: RoomInstanceState | undefined,
+  updating = false,
 ): Pick<CellNodeRunState, "status" | "statusLabel"> {
+  const state = instance?.state ?? node.data.execution.status;
+  if (
+    isSelectArea(node.data.spec) &&
+    (updating ||
+      state === "queued" ||
+      state === "running" ||
+      state === "cancelling" ||
+      (instance?.state === "fresh" &&
+        instance.call_path.length === 0 &&
+        instance.last_result_fingerprint !== null &&
+        node.data.run != null &&
+        node.data.run.result_fingerprint !== instance.last_result_fingerprint))
+  )
+    return { status: "working", statusLabel: t("status.updatingArea") };
   const isProvider = isServiceProviderNode(node.data.spec);
   // The words (§7.7): Up to date / Out of date / Not run yet / Waiting /
   // Working / Failed. Only the words change; the core draws `statusLabel`.
@@ -777,6 +794,8 @@ export function buildWorkbenchCellScene({
   presentation,
   nodes,
   nodeInstanceStates,
+  resultByNodeId,
+  updatingNodeId,
   collapsedAppendices,
   configSections,
   secrets,
@@ -803,6 +822,10 @@ export function buildWorkbenchCellScene({
   presentation: GraphPresentation | null;
   nodes: readonly WorkflowNode[];
   nodeInstanceStates: Readonly<Record<string, RoomInstanceState>>;
+  resultByNodeId?: Readonly<
+    Record<string, NonNullable<WorkflowNode["data"]["run"]>>
+  >;
+  updatingNodeId?: string | null;
   collapsedAppendices: ReadonlySet<string>;
   /** Config sections the person opened or closed, by node, then by key. */
   configSections?: Readonly<Record<string, Readonly<Record<string, boolean>>>>;
@@ -850,6 +873,13 @@ export function buildWorkbenchCellScene({
     }
     return out.size > 0 ? out : undefined;
   };
+  const pictureNodes = nodes.map((node) => {
+    const retained = resultByNodeId?.[node.id];
+    return node.data.run === null && retained
+      ? { ...node, data: { ...node.data, run: retained } }
+      : node;
+  });
+  const pictures = new Map(pictureNodes.map((n) => [n.id, n]));
   const titleOf = (nodeId: string) => nodeById.get(nodeId)?.data.spec.title;
   const inputTitleOf = (nodeId: string, portName: string) =>
     nodeById
@@ -859,7 +889,12 @@ export function buildWorkbenchCellScene({
   for (const node of nodes) {
     const instance = nodeInstanceStates[node.id];
     const isProvider = isServiceProviderNode(node.data.spec);
-    const status = cellNodeStatus(node, instance);
+    const areaStep = isSelectArea(node.data.spec);
+    const status = cellNodeStatus(
+      areaStep ? (pictures.get(node.id) ?? node) : node,
+      instance,
+      node.id === updatingNodeId,
+    );
     const engines =
       status.status === "error"
         ? (canvasEdges ?? []).flatMap((edge) => {
@@ -871,8 +906,26 @@ export function buildWorkbenchCellScene({
               : [];
           })
         : [];
+    const input = areaStep
+      ? areaStepInput(node.id, nodeById, document, nodeInstanceStates, pictures)
+      : null;
+    const item =
+      input?.kind === "scan"
+        ? libraryItemsByArtifactId?.get(input.ref.artifact_id)
+        : undefined;
     nodeRunState[node.id] = {
       ...status,
+      ...(input
+        ? {
+            area: {
+              workspaceId: workspaceId ?? "",
+              input,
+              scanTitle: item
+                ? libraryFileDisplayName(item)
+                : inputTitleOf(node.id, "tiff"),
+            },
+          }
+        : {}),
       runDisabled: !canRun || !workflowNodeIsSupported(node.data) || isProvider,
       ...(!canRun && runDisabledReason ? { runDisabledReason } : {}),
       appendix: buildAppendixSpec({
@@ -982,10 +1035,20 @@ export function buildWorkbenchCellScene({
     };
     for (const card of artifactViewerNodes) {
       // The placed artifact, or the one a following card shows from its run.
+      const sourceEdge = artifactViewerEdges?.find((e) => e.target === card.id);
+      const producer = sourceEdge && nodeById.get(sourceEdge.source);
+      const areaOutput =
+        producer &&
+        sourceEdge?.data?.sourcePortName === "window" &&
+        isSelectArea(producer.data.spec);
+      const outOfDate =
+        areaOutput &&
+        (pictures.get(producer.id) !== producer ||
+          nodeInstanceStates[producer.id]?.state === "stale");
       const value = artifactCardConnectionValue(
         card,
         artifactViewerEdges ?? [],
-        nodes,
+        areaOutput ? pictureNodes : nodes,
       );
       const refs = cardArtifactRefs(value);
       if (!value || refs.length === 0) {
@@ -1141,8 +1204,9 @@ export function buildWorkbenchCellScene({
                 : {}),
             }
           : undefined;
-      if (libraryItem || pdfPages || pdfError) {
+      if (libraryItem || pdfPages || pdfError || outOfDate) {
         viewerMetadata.set(card.id, {
+          outOfDate,
           ...(libraryItem
             ? {
                 filename: libraryFileDisplayName(libraryItem),

@@ -11,8 +11,12 @@ export type AreaEditor = {
   apply: (window: TiffWindow, whole: boolean) => void;
   cancel: () => void;
 };
+export type AreaEdit = {
+  readonly label: string;
+  readonly open: (page?: number) => void;
+};
 export type TiffWindowActions = {
-  edit: ReadonlyMap<string, () => void>;
+  edit: ReadonlyMap<string, AreaEdit>;
   select?: (
     ref: ArtifactRef,
     cardId?: string,

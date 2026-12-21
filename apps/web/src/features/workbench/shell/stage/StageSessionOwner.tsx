@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { isAreaOutput } from "../review/reviewable-graph-model";
 import type { OwnRunState } from "../../execution/useRunExecution";
 import * as stylex from "@stylexjs/stylex";
 
@@ -389,7 +390,19 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     NonNullable<UseStageSessionOptions["guardUrlChange"]>
   >((transition) => guardStageUrlChangeRef.current(transition), []);
 
+  const singleOutputs = React.useMemo(
+    () =>
+      new Set(
+        nodes.flatMap(({ id, data: { spec } }) =>
+          spec.outputs
+            .filter((port) => isAreaOutput(spec, port.name))
+            .map((port) => `${id}:${port.name}`),
+        ),
+      ),
+    [nodes],
+  );
   const stageSession = useStageSession({
+    singleOutputs,
     graphId: openGraphId,
     projectGraphs,
     knownNodeIds,
@@ -648,14 +661,19 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   }, [decisionLeave]);
   const openInStage = React.useCallback(
     (ids: readonly string[]) => {
-      const sources: PaneSource[] = ids.map((id) =>
-        knownNodeIds.has(id)
-          ? { kind: "node", nodeId: id }
-          : { kind: "card", cardId: id },
-      );
+      const sources: PaneSource[] = ids.map((id) => {
+        if (knownNodeIds.has(id)) return { kind: "node", nodeId: id };
+        const feed = artifactViewers.edges.find((edge) => edge.target === id);
+        if (
+          feed?.data?.sourcePortName === "window" &&
+          singleOutputs.has(`${feed.source}:window`)
+        )
+          return { kind: "output", nodeId: feed.source, port: "window" };
+        return { kind: "card", cardId: id };
+      });
       decisionLeave.request({ kind: "openSources", sources });
     },
-    [decisionLeave, knownNodeIds],
+    [decisionLeave, knownNodeIds, artifactViewers.edges, singleOutputs],
   );
 
   // Document title reflects Review output when reviewing (§2.3).

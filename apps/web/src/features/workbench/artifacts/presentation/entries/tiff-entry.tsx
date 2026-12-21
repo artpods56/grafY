@@ -1,7 +1,10 @@
 "use client";
 
 import { Button, IconButton } from "@/components/ui/button";
-import { TiffWindowContext } from "../../../authoring/tiff-window-context";
+import {
+  TiffWindowContext,
+  type AreaEdit,
+} from "../../../authoring/tiff-window-context";
 import { usePaneChrome } from "../pane-chrome-context";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
@@ -61,7 +64,7 @@ function PlainTiffPane({
   raster?: VirtualRaster;
   keep?: (area: TiffWindow) => void;
   selectArea?: (page: number) => void;
-  editArea?: () => void;
+  editArea?: AreaEdit;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly title: string;
@@ -139,9 +142,9 @@ function PlainTiffPane({
               size="xs"
               variant="secondary"
               onKeyDown={(e) => e.stopPropagation()}
-              onClick={editArea}
+              onClick={() => editArea.open()}
             >
-              Edit area…
+              {t("area.edit")}
             </Button>
           )}
           {selectArea && (
@@ -151,7 +154,7 @@ function PlainTiffPane({
               onKeyDown={(e) => e.stopPropagation()}
               onClick={() => selectArea(page)}
             >
-              Select area…
+              {t("area.select")}
             </Button>
           )}
           {canTry && (

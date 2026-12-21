@@ -402,3 +402,24 @@ describe("cardPreviewMode", () => {
     ).toBe("selected");
   });
 });
+
+it("starts the area after ports and puts settings immediately underneath", () => {
+  const surface: OperatorCardSurfaceData = {
+    kind: "operator",
+    areaPreview: {
+      workspaceId: "ws",
+      input: { kind: "none" },
+      page: 0,
+      window: null,
+      boundFields: [],
+      bandCells: 12,
+    },
+    configFields: [field("page")],
+  };
+  const ports = card.ports.map((port) => ({ ...port, rowOffset: 1 }));
+
+  const plan = computeOperatorCardLayout({ ...card, ports }, surface);
+
+  expect(plan.areaBand).toEqual({ startRow: 3, heightCells: 12 });
+  expect(plan.configBand?.startRow).toBe(15);
+});

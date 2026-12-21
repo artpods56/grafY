@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { savedTiffCanvas } from "./fixtures/tiff";
-import { signIn } from "./fixtures/session";
 import { expectNoA11yViolations } from "./fixtures/a11y";
 import { SHELL_EXCEPTIONS } from "./fixtures/a11y-exceptions";
 
@@ -17,7 +16,7 @@ test("Select area keeps its layout and supports pointer and keyboard editing", a
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signIn(page);
+  await page.request.get("/api/v1/auth/oidc/login", { maxRedirects: 0 });
   const { url } = await savedTiffCanvas(page, ["scan.tif"], async () => scan);
   const frame = { col: 0, row: 0, width: 512, height: 512 };
   const infoReady = Promise.withResolvers<void>();
@@ -47,10 +46,13 @@ test("Select area keeps its layout and supports pointer and keyboard editing", a
   });
   await page.goto(url);
   const card = page.locator('[data-artifact-preview="tiff"]');
+  await expect(card).toBeVisible();
   await card.click();
   await page.keyboard.press("f");
   editing = true;
-  await page.getByRole("button", { name: "Select area…" }).click();
+  const select = page.getByRole("button", { name: "Select area", exact: true });
+  await expect(select).toBeVisible();
+  await select.click();
   const controls = page.locator(
     '[data-pane-slot="sub-header"],[data-pane-slot="tool-rail"],[data-pane-slot="viewport-bar"]',
   );
@@ -106,6 +108,52 @@ test("Select area keeps its layout and supports pointer and keyboard editing", a
     name: "Select area",
     exceptions: SHELL_EXCEPTIONS,
   });
+  // Two real touch contacts should move the camera without moving the area.
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", {
+    enabled: true,
+    maxTouchPoints: 2,
+  });
+  const pinch = (
+    type: "touchStart" | "touchMove",
+    center: number,
+    radius: number,
+  ) =>
+    touch.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: [
+        { id: 1, x: center - radius, y },
+        { id: 2, x: center + radius, y },
+      ],
+    });
+  const edge = target
+    .locator("..")
+    .locator('svg rect[stroke-width="4.5"]')
+    .first();
+  const before = (await edge.boundingBox())!;
+  const kept = await values();
+  await pinch("touchStart", x, 70);
+  await pinch("touchMove", x, 100);
+  await expect
+    .poll(async () => (await edge.boundingBox())!.width)
+    .toBeGreaterThan(before.width);
+  const zoomed = (await edge.boundingBox())!;
+  await pinch("touchMove", x + 36, 100);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect
+    .poll(async () => (await edge.boundingBox())!.x)
+    .toBeGreaterThan(zoomed.x);
+  expect(await values()).toEqual(kept);
+  await touch.detach();
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(target).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Use this area" }),
+  ).toBeInViewport();
   await page.setViewportSize({ width: 390, height: 750 });
   await expect(fields.first()).toBeHidden();
   await expect(

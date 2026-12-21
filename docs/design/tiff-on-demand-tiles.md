@@ -128,8 +128,7 @@ calls the mosaic route only when two or more overlap.
 
 ## The card frames the page
 
-A canvas card is a window onto the page: growing the frame shows more scan, never
-the same scan bigger. OpenSeadragon does the opposite on its own, because its
+An activated card frames the page. Growing the frame shows more of the scan. OpenSeadragon does the opposite on its own, because its
 zoom is a magnification relative to the frame (`getBounds().width` is `1 / zoom`)
 so holding it across a resize redraws the page proportionally wider. The surface
 therefore watches its own size (`autoResize: false`) and divides the held zoom by
@@ -138,11 +137,9 @@ grip a card is dragged by. `minZoomImageRatio` (0.25) is the floor: OpenSeadrago
 reads its minimum zoom as a fraction of home, so the page stops shrinking at a
 quarter of the frame and grows with it past that.
 
-The frame's shape belongs to the operator, not the page: a height they dragged is
-the band of scan they asked for, and the page is cropped or margined by it. The
-page's aspect, read from `info` because a TIFF has no `<img>` to report a natural
-size, only sets the box a card starts with; without it every scan would start in
-the 4:3 fallback and a portrait page would sit in a landscape box.
+The page aspect sets the initial box. Static cards fit the decoded thumbnail
+in that box, including a virtual raster’s visible crop. Once a person resizes
+a card, its chosen dimensions persist across new results.
 
 ## Native pixel windows
 
@@ -178,12 +175,17 @@ crop on the TIFF.
 
 ### Selecting an area
 
-**Select area…** opens the input in Stage. Drag outside the rectangle to
+**Select area** opens the input in Stage. Drag outside the rectangle to
 draw a new one, inside to move it, or on an edge or corner to resize it.
-Use the hand tool or hold Space to pan. Arrow keys move the rectangle and
+When no edge is visible, dragging inside pans the scan. The hand tool and
+Space also pan. Arrow keys move the rectangle and
 Alt+Arrow resizes it. Escape cancels a drag first, then the edit. **Cancel**
 leaves the Graph unchanged. **Use this area** or Enter on the drawing surface
-writes the selection to the **Select area** step.
+saves the selection and returns to the canvas with **Select area** selected.
+Nothing is written before confirmation. Once the server confirms the save and
+the Graph still holds those settings, Grafy runs just this step if its scan is
+current and the user may run it. Later steps stay out of date. A local draft
+keeps the selection until the Project can be saved and run.
 
 The input determines where the rectangle can go. **Whole page** uses the
 current scan page. **Whole map** keeps the entire masked input on that page.
@@ -199,10 +201,10 @@ the first item of a sequence. Use **Pick one** before selecting an area from
 a live sequence, even when it contains only one window.
 
 On a fresh **Select area** output or a card following it, Stage offers
-**Edit area…** to revise that step and **Select area…** to add another.
+**Edit area** to revise that step and **Select area** to add another.
 Detached windows and historical results can start a new selection only.
-A connection or origin supplying scope, page or any rectangle field disables
-**Edit area…**. When a live input goes stale, Stage discards the draft.
+A connection or origin supplying scope, page or any rectangle field hides
+**Edit area**. When a live input goes stale, Stage discards the draft.
 Editing resumes once the fresh scan’s dimensions are available. Drawing
 never starts a detector.
 
@@ -210,10 +212,11 @@ The result is an `image.virtual_raster@1` descriptor with a `window` in
 native page pixels ([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)).
 Settled and selected cards show a thumbnail cropped to the raster’s visible
 frame. A window has one logical thumbnail page (zero), even when its source
-page is later in the TIFF. Selection loads the descriptor for the page and
-size badge. A settled card shows the badge only when the descriptor is
-already cached. Activating a card or spread item, or opening it in Stage,
-draws its saved rectangle over the scan. **Fit area** frames the raster’s
+page is later in the TIFF. The step shows its input with the configured
+rectangle. The output shows the crop with a small locator on the page
+overview. A disjoint mask leaves nothing visible. The output opens in a
+single Stage pane for inspection. Select area and Split TIFF into windows
+v2 have no corrections to make in Review. **Fit area** frames the raster’s
 visible area and **Fit page** shows the full source page in both **Original**
 and **Layers**. Stale results keep their own coordinates until a new result
 arrives.
@@ -257,8 +260,11 @@ georeferencing stays anchored to the source TIFF.
 
 Live cards and Stage panes offer **Original | Layers** on standalone virtual
 rasters with or without a window and detected or recognized regions. They read the descriptor through
-artifact content, cached by Workspace and artifact. Settled cards never request
-layer details. A filter applies to every page, a mask only to its own page.
+artifact content, cached by Workspace and artifact. Visible Select area
+steps and virtual raster cards can read the
+descriptor and page info for their static pictures. Selecting a card alone
+never mounts a viewer or starts a Run. A filter applies to every page,
+a mask only to its own page.
 Layers is the default where either applies. Plain TIFFs, empty pipelines and
 pages with masks only elsewhere have no switch. Details list the affected pages.
 An activated virtual raster card keeps its thumbnail until the descriptor
@@ -321,7 +327,8 @@ plugins. Pixel filters and spatial masks are separate contracts:
   `window_is_empty`, allowing `ocr.split_tiff_windows` and `detect_area` to skip
   outside windows without reading pixels or calling detectors. Masked
   thumbnails use the same alpha mask; unmasked thumbnails retain the source
-  overview behavior.
+  overview behavior. Image info reports the visible page extent and its
+  intersection with the window as the frame, both in native page pixels.
 - GIS map layers and previews support the same masked virtual rasters through
   `ArtifactGeoService` and `ArtifactGeoTileService`. The saved window selects
   the TIFF page for bounds, masks and tiles. Without a window, GIS uses page
@@ -343,7 +350,9 @@ plugins. Pixel filters and spatial masks are separate contracts:
   and the digest of the ordered spatial masks (returning raw `sha256` when both
   lists are empty). Both HTTP ETags and `TiffPage.source_sha256` (which keys
   detector `ProviderCache`) derive from it, so preprocessed or masked views never
-  collide with raw TIFF responses or cached detections.
+  collide with raw TIFF responses or cached detections. Window coordinates
+  enter the info and framed thumbnail operations separately, leaving the
+  derived raster digest unchanged.
 
 ## Cache lives in the tiler
 

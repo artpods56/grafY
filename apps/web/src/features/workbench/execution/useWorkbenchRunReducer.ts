@@ -81,6 +81,7 @@ export function useWorkbenchRunReducer({
             effect.scope,
             effect.explicitNodeIds,
             effect.progressSnapshot,
+            effect.quiet,
           );
           break;
         case "cancelGraphRun": {
@@ -206,7 +207,11 @@ export function useWorkbenchRunReducer({
     states: {} as Record<string, RoomInstanceState>,
   });
   const runWorkflow = React.useCallback(
-    (scope: RunScope, explicitNodeIds?: readonly string[]) => {
+    (
+      scope: RunScope,
+      explicitNodeIds?: readonly string[],
+      options?: { quiet?: boolean },
+    ) => {
       const { nodes: current, edges, states } = snapshotInputsRef.current;
       const closure =
         scope === "all"
@@ -231,6 +236,7 @@ export function useWorkbenchRunReducer({
         scope,
         explicitNodeIds,
         progressSnapshot: snapshot,
+        quiet: options?.quiet,
       });
       return lastLaunchPromiseRef.current;
     },

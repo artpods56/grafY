@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { visibleFrame, paddedArea } from "./image-frame";
+import { visibleExtent, visibleFrame, paddedArea } from "./image-frame";
 const info = {
   width: 800,
   height: 600,
@@ -21,6 +21,11 @@ it("uses the frame first and falls back only to a valid same-page window", () =>
   const framed = visibleFrame({ ...info, frame }, 1, area);
   const fallback = visibleFrame(info, 1, area);
 
+  expect(visibleExtent(info, 1)).toEqual({ ...full, page: 1 });
+  expect(visibleExtent({ ...info, extent: frame }, 1)).toEqual({
+    ...frame,
+    page: 1,
+  });
   expect(framed).toEqual({ ...frame, page: 1 });
   expect(fallback).toEqual(area);
   expect(visibleFrame(info, 0, area)).toEqual({ ...full, page: 0 });

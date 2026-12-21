@@ -23,5 +23,14 @@ it("keeps page settings available for full-page virtual rasters", () => {
     { name: "page" },
   ]);
   expect(direct.map((f) => f.name)).toEqual(["scope", "page"]);
-  expect(direct[0]?.enumLabels).toBeUndefined();
+  expect(direct[0]).toMatchObject({
+    title: "Area",
+    enumLabels: { "Whole TIFF page": "Whole page" },
+    group: "Exact position and connections",
+    advanced: true,
+  });
+  expect(direct[1]?.title).toBe("Page (the first is 0)");
+  expect(operatorFields(spec, undefined, "pane")[0]).not.toHaveProperty(
+    "advanced",
+  );
 });

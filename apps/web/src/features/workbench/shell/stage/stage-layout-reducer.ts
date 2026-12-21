@@ -124,6 +124,7 @@ export type StageAction =
     }
   | {
       readonly kind: "prune_missing";
+      readonly singleOutputs: ReadonlySet<string>;
       readonly projectGraphs?: readonly GraphDefinition[];
       readonly knownNodeIds: ReadonlySet<string>;
       readonly knownCardIds: ReadonlySet<string>;
@@ -273,6 +274,7 @@ export function reduceStage(
         state,
         action.knownNodeIds,
         action.knownCardIds,
+        action.singleOutputs,
         exec,
         action.projectGraphs,
       );
@@ -738,6 +740,7 @@ function pruneMissing(
   state: StageState,
   knownNodeIds: ReadonlySet<string>,
   knownCardIds: ReadonlySet<string>,
+  singleOutputs: ReadonlySet<string>,
   exec: StageExec,
   projectGraphs?: readonly GraphDefinition[],
 ): StageState {
@@ -747,6 +750,17 @@ function pruneMissing(
     view.coordinator && knownNodeIds.has(view.coordinator.nodeId)
       ? view.coordinator
       : null;
+  if (
+    coordinator?.kind === "sequence-review" &&
+    singleOutputs.has(`${coordinator.nodeId}:${coordinator.port}`)
+  ) {
+    const { nodeId, port } = coordinator;
+    return replaceView(
+      state,
+      singleView(view.id, view.activePaneId, { kind: "output", nodeId, port }),
+      exec,
+    );
+  }
   const dropped = new Set<string>();
   for (const [paneId, pane] of Object.entries(view.panes)) {
     if (

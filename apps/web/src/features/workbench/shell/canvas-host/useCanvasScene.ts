@@ -257,6 +257,8 @@ export interface CanvasSceneInput {
   canRunSavedGraph: boolean;
   running?: boolean;
   runBlockedReason: string | null;
+  resultByNodeId?: RunState["resultByNodeId"];
+  updatingNodeId?: string | null;
   nodeInstanceStates: RunState["nodeInstanceStates"];
   openGraphRuns: RunState["openGraphRuns"];
   cancellingRunIds: RunState["cancellingRunIds"];
@@ -302,6 +304,8 @@ export function useCanvasScene({
   canRunSavedGraph,
   runBlockedReason,
   nodeInstanceStates,
+  resultByNodeId,
+  updatingNodeId,
   openGraphRuns,
   cancellingRunIds,
   cancelGraphRun,
@@ -441,6 +445,8 @@ export function useCanvasScene({
             presentation: sharedPresentation,
             nodes,
             nodeInstanceStates,
+            resultByNodeId,
+            updatingNodeId,
             collapsedAppendices,
             configSections,
             secrets: {
@@ -520,6 +526,8 @@ export function useCanvasScene({
       localAuthoringEnabled,
       packsSettingsHref,
       nodeInstanceStates,
+      resultByNodeId,
+      updatingNodeId,
       nodeSecretStatuses,
       nodes,
       onCancelNodeRun,
