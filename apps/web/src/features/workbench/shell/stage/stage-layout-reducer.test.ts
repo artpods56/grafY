@@ -496,6 +496,7 @@ describe("reduceStage", () => {
 
     const pruned = run(state, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set<string>(),
     });
@@ -527,6 +528,7 @@ describe("reduceStage", () => {
     }).state;
     const pruned = run(opened, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set(["places"]),
     });
@@ -550,6 +552,7 @@ describe("reduceStage", () => {
     }).state;
     const pruned = run(paired, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set(["a"]),
     });
@@ -565,6 +568,7 @@ describe("reduceStage", () => {
     }).state;
     const emptied = run(only, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set<string>(),
     });
@@ -577,6 +581,7 @@ describe("reduceStage", () => {
     const second = run(closed.state, openSingle("doomed", "new", "new"));
     const pruned = run(second.state, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set<string>(),
     });
@@ -592,6 +597,7 @@ describe("reduceStage", () => {
     }).state;
     const emptied = run(only, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set(["unused"]),
     });
@@ -601,6 +607,7 @@ describe("reduceStage", () => {
     const live = run(INITIAL_STAGE_STATE, openSingle()).state;
     const kept = run(live, {
       kind: "prune_missing",
+      singleOutputs: new Set<string>(),
       knownNodeIds: new Set<string>(),
       knownCardIds: new Set(["a"]),
     });
@@ -985,6 +992,7 @@ it("patches a live binding and keeps results only after its last map closes or i
   });
   const prune = {
     kind: "prune_missing",
+    singleOutputs: new Set<string>(),
     knownNodeIds: new Set<string>(),
     knownCardIds: new Set<string>(),
   } as const;
@@ -1242,4 +1250,36 @@ it("takes a changed result column for a changed live binding", () => {
     });
     expect(run(changed, action).state).toBe(changed);
   }
+});
+
+it("opens a saved area review as a single pane without mutating the saved view", () => {
+  const saved = run(INITIAL_STAGE_STATE, {
+    kind: "open_pair",
+    first: { kind: "review-slot", role: "source" },
+    second: { kind: "review-slot", role: "output" },
+    paneIds: ["a", "b"],
+    splitId: "split",
+    viewId: "view",
+    coordinator: {
+      kind: "sequence-review",
+      nodeId: "area",
+      port: "window",
+      itemIndex: 0,
+      compare: null,
+      history: null,
+    },
+  }).state;
+
+  const result = run(saved, {
+    kind: "prune_missing",
+    knownNodeIds: new Set(["area"]),
+    knownCardIds: new Set(),
+    singleOutputs: new Set(["area:window"]),
+  });
+
+  expect(viewOf(saved).coordinator?.kind).toBe("sequence-review");
+  expect(
+    Object.values(viewOf(result.state).panes).map((p) => p.source),
+  ).toEqual([{ kind: "output", nodeId: "area", port: "window" }]);
+  expect(result.state.lastView).toBeNull();
 });

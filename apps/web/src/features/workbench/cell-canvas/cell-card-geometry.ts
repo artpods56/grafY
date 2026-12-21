@@ -31,7 +31,10 @@ export interface CellBand {
   heightCells: number;
 }
 
+export const AREA_BAND_MIN_CELLS = 12;
+export const AREA_FOOT_CELLS = 2;
 export interface OperatorCardLayoutPlan {
+  areaBand: CellBand | null;
   totalHeightCells: number;
   /** Rows 0 and 1 hold the floating header and the plate's rounded top. */
   headerRow: 0;
@@ -151,14 +154,21 @@ export function computeOperatorCardLayout(
     .map((band) => band.startRow + band.heightCells + BAND_GAP_CELLS);
   const afterPortsAndPlugsRow = Math.max(FIRST_PORT_ROW, ...bandEnds);
 
+  const areaBand = surface.areaPreview
+    ? {
+        startRow: afterPortsAndPlugsRow,
+        heightCells: surface.areaPreview.bandCells,
+      }
+    : null;
+  const afterAreaRow = afterPortsAndPlugsRow + (areaBand?.heightCells ?? 0);
   const configCells = countConfigShelfCells(surface.configFields ?? []);
   const configBand: CellBand | null =
     configCells > 0
-      ? { startRow: afterPortsAndPlugsRow, heightCells: configCells }
+      ? { startRow: afterAreaRow, heightCells: configCells }
       : null;
   const afterConfigRow = configBand
     ? configBand.startRow + configBand.heightCells
-    : afterPortsAndPlugsRow;
+    : afterAreaRow;
 
   const appendix = surface.appendix;
   const appendixMinCells =
@@ -180,7 +190,7 @@ export function computeOperatorCardLayout(
     ? appendixBand.startRow + appendixBand.heightCells
     : configBand
       ? afterConfigRow + BAND_GAP_CELLS
-      : afterPortsAndPlugsRow;
+      : afterAreaRow;
 
   const portYOffsets: Record<string, number> = {};
   for (const port of card.ports) {
@@ -198,6 +208,7 @@ export function computeOperatorCardLayout(
     headerRow: 0,
     portBand,
     plugBand,
+    areaBand,
     configBand,
     appendixBand,
     portYOffsets,

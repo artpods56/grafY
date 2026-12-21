@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { CellArtifactCard } from "../../cell-canvas/cards/CellArtifactCard";
+import { VirtualRasterCard } from "../VirtualRasterCard";
 import { TIFF_ENTRY } from "../presentation/entries/tiff-entry";
 import { PaneShell } from "../presentation/PaneShell";
 import { nodeSpecFixture, artifactPortFixture } from "../../test-fixtures";
@@ -32,6 +33,8 @@ const descriptor = {
   window: windowRect,
 };
 const info = {
+  extent: { col: 0, row: 0, width: 2400, height: 1800 },
+  frame: windowRect,
   width: 2400,
   height: 1800,
   page_count: 3,
@@ -65,7 +68,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
-it("keeps a stored result static until explicit activation, then returns to the saved badge", async () => {
+it("keeps a stored result static until explicit activation, then returns to the locator", async () => {
   const card = {
     id: "card",
     kind: "artifact" as const,
@@ -104,15 +107,18 @@ it("keeps a stored result static until explicit activation, then returns to the 
   await render("settled");
 
   expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
-  expect(host.textContent).not.toContain("Page 3");
-  expect(fetch).not.toHaveBeenCalled();
+  expect(host.querySelector("[data-area-locator]")?.getAttribute("title")).toBe(
+    "Page 3, left 81, top 22",
+  );
+  expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
 
   await render("selected");
 
   expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
-  expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
+  expect(host.textContent).toContain("1,200 × 30 px, page 3");
   expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
 
   await act(async () =>
     host
@@ -124,6 +130,7 @@ it("keeps a stored result static until explicit activation, then returns to the 
     host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
   ).toBe("2");
   expect(host.textContent).toContain("Fit area");
+  expect(host.querySelector("[data-area-locator]")).toBeNull();
   expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
 
   await render("selected", true);
@@ -136,7 +143,7 @@ it("keeps a stored result static until explicit activation, then returns to the 
   await render("settled");
 
   expect(host.querySelector("[data-cell-interactive-viewport]")).toBeNull();
-  expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
+  expect(host.textContent).toContain("1,200 × 30 px, page 3");
 });
 it("opens a read-only Stage page and passes the stored window even when Original is visible", async () => {
   const Pane = TIFF_ENTRY.PaneRenderer;
@@ -202,4 +209,35 @@ it("opens a read-only Stage page and passes the stored window even when Original
     config_overrides: {},
     call_path: [],
   });
+});
+
+it.each([
+  ["full", info.extent],
+  ["disjoint", null],
+] as const)("omits the locator for a %s frame", async (kind, frame) => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      Response.json(url.includes("/content") ? descriptor : { ...info, frame }),
+    ),
+  );
+
+  await act(async () =>
+    root.render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <VirtualRasterCard
+          workspaceId="ws"
+          artifact={artifact}
+          title="Area"
+          live={false}
+          selected={false}
+        />
+      </SWRConfig>,
+    ),
+  );
+
+  expect(host.querySelector("[data-area-locator]")).toBeNull();
+  expect(host.textContent?.includes("Nothing visible in this area")).toBe(
+    kind === "disjoint",
+  );
 });

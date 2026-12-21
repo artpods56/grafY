@@ -1,28 +1,53 @@
 import type { NodeSpec } from "@/lib/api/contract";
-import { schemaFields, type ConnectedInputPortMap } from "./config-schema";
+import { t } from "@/lib/i18n";
+import { isSelectArea } from "../authoring/tiff-window-commands";
+import {
+  schemaFields,
+  type ConnectedInputPortMap,
+  type SchemaField,
+} from "./config-schema";
 
-/** A virtual raster may still be a full scan. Only the Stage knows the actual bounds. */
+export function operatorPortLabel(
+  spec: NodeSpec | undefined,
+  port: { direction: "input" | "output"; id: string },
+) {
+  return spec &&
+    isSelectArea(spec) &&
+    port.direction === "input" &&
+    port.id === "tiff"
+    ? t("area.scan")
+    : undefined;
+}
 export function operatorFields(
   spec: NodeSpec | undefined,
   ports?: ConnectedInputPortMap,
-) {
+  place: "card" | "pane" = "card",
+): SchemaField[] {
   const fields = schemaFields(spec?.config_schema);
-  if (
-    spec?.operator_id !== "image.select_tiff_window" ||
-    spec.operator_version !== 1 ||
-    ports?.tiff?.artifactTypeKey !== "image.virtual_raster@1"
-  )
-    return fields;
-  return fields.map((field) =>
-    field.name === "scope"
-      ? {
-          ...field,
-          title: "Scan area (input area takes precedence)",
-          enumLabels: {
-            ...field.enumLabels,
-            "Whole TIFF page": "Whole area",
-          },
-        }
-      : field,
-  );
+  if (!spec || !isSelectArea(spec)) return fields;
+  const labels: Record<string, [string, string?]> = {
+    scope: [t("area.scope")],
+    page: [t("area.pageField"), t("area.pageHelp")],
+    col: [t("area.col"), t("area.leftHelp")],
+    row: [t("area.row"), t("area.topHelp")],
+    width: [t("area.width"), t("area.pixels")],
+    height: [t("area.height"), t("area.pixels")],
+  };
+  return fields.map((field) => {
+    const label = labels[field.name];
+    if (!label) return field;
+    const [title, description] = label;
+    const result = { ...field, title, description, group: t("area.group") };
+    if (place === "card") result.advanced = true;
+    else delete result.advanced;
+    if (field.name === "scope")
+      result.enumLabels = {
+        ...field.enumLabels,
+        "Whole TIFF page":
+          ports?.tiff?.artifactTypeKey === "image.virtual_raster@1"
+            ? t("area.whole.area")
+            : t("area.whole.page"),
+      };
+    return result;
+  });
 }

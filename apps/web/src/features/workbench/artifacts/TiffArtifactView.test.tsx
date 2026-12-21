@@ -2444,7 +2444,7 @@ it("locks a nested Stage draft to its parent page, frames the area and resets on
     [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
   try {
     await act(async () => render(false));
-    await act(async () => button("Select area…").click());
+    await act(async () => button("Select area").click());
     expect(select).toHaveBeenCalledWith(ref, undefined, undefined, 2);
 
     await act(async () => render(true));

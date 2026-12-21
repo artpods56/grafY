@@ -99,6 +99,7 @@ import {
   TiffWindowContext,
   CropErrorsContext,
 } from "../authoring/tiff-window-context";
+import { useAreaCommit } from "./use-area-commit";
 import { useTiffWindowActions } from "./use-tiff-window-actions";
 import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
@@ -344,6 +345,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     runErrorNodeId,
     dismissRunError,
     runWorkflow,
+    resultByNodeId,
     nodeInstanceStates,
     openGraphRuns,
     cancellingRunIds: cancellingOtherRunIds,
@@ -550,7 +552,23 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     rememberCanvasCards,
   } = engine;
 
+  const { track, updatingNodeId } = useAreaCommit({
+    projectId,
+    graphId: openGraphId,
+    head: projectRoom.head,
+    hasPendingCommands: projectRoom.hasPendingCommands,
+    canStartRun,
+    canRunSavedGraph,
+    ownRunsOnOpenGraph,
+    nodeInstanceStates,
+    runWorkflow,
+    showToast,
+    nodes: sceneNodes,
+    document: authoredDocument,
+  });
   const scene = useCanvasScene({
+    resultByNodeId,
+    updatingNodeId,
     workspaceId,
     projectId,
     openGraphId,
@@ -1289,8 +1307,22 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       }),
   });
   const { session: authSession, logout } = useAuthSession();
+  const tiffActions = useTiffWindowActions({
+    graph: openGraphId,
+    enabled: !useMode && localAuthoringEnabled && canEditProject,
+    registry,
+    viewers: sceneArtifactViewers,
+    nodes: sceneNodes,
+    nodeInstanceStates,
+    document: authoredDocument,
+    place: canvas.placeTiffWindow,
+    track,
+    leave: stageActions.requestLeave,
+    open: stageOpen,
+  });
   const { commands, holding, onlyHeldCardId, heldCardName } =
     useWorkbenchCommandHandlers({
+      areaEdits: tiffActions?.edit,
       keyboard: !useMode,
       projectId,
       registry,
@@ -1723,18 +1755,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     }),
     [runFlow.cropErrors, session.retryWindowSizes],
   );
-  const tiffActions = useTiffWindowActions({
-    graph: openGraphId,
-    enabled: !useMode && localAuthoringEnabled && canEditProject,
-    registry,
-    viewers: sceneArtifactViewers,
-    nodes: sceneNodes,
-    nodeInstanceStates,
-    document: authoredDocument,
-    place: canvas.placeTiffWindow,
-    leave: stageActions.requestLeave,
-    open: stageOpen,
-  });
   const stage = (
     <StageModeContext.Provider value={useMode ? "use" : "edit"}>
       <StageSessionOwner

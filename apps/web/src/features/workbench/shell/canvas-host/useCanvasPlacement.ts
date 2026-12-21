@@ -78,6 +78,8 @@ import type { CanvasFilePlacement } from "./useCanvasFilePlacement";
 import { planUseInStep } from "./use-in-step-commands";
 import type { CanvasScene } from "./useCanvasScene";
 
+import { freshOperatorCardSize } from "../../cell-canvas/cell-operator-adapter";
+import type { PlacedArea } from "../area-commit-reducer";
 type ApplyAuthoringCommands = ReturnType<
   typeof useWorkbenchAuthoringReducer
 >["applyAuthoringCommands"];
@@ -108,6 +110,9 @@ export type UseCanvasPlacementInput = {
   /** The data a freshly placed catalog node starts with. */
   newCatalogNodeData: (spec: NodeSpec) => WorkflowNodeData;
   applyAuthoringCommands: ApplyAuthoringCommands;
+  commitAuthoringCommands: ReturnType<
+    typeof useWorkbenchAuthoringReducer
+  >["commitAuthoringCommands"];
   commitArtifactViewers: CommitArtifactViewers;
   canvasSelection: CanvasSelection;
   cellCanvasHandle: CellCanvasHandle | null;
@@ -147,6 +152,7 @@ export function useCanvasPlacement({
   authoredDocumentRef,
   newCatalogNodeData,
   applyAuthoringCommands,
+  commitAuthoringCommands,
   commitArtifactViewers,
   canvasSelection,
   cellCanvasHandle,
@@ -657,14 +663,18 @@ export function useCanvasPlacement({
       window: TiffWindow,
       whole: boolean,
       stepId?: string,
-    ) => {
+    ): PlacedArea | null => {
       const canEdit = localAuthoringEnabledRef.current;
-      if (!canEdit) return false;
+      if (!canEdit || !registry) return null;
+      const config = {
+        ...window,
+        scope: whole ? "Whole TIFF page" : "Selected area",
+      };
       if (stepId) {
         const step = nodesRef.current.find((node) => node.id === stepId);
         if (!step || hasBoundAreaField(stepId, authoredDocumentRef.current))
-          return false;
-        applyAuthoringCommands(
+          return null;
+        const commit = commitAuthoringCommands(
           tiffWindowCommands({
             kind: "edit",
             data: step.data,
@@ -674,17 +684,19 @@ export function useCanvasPlacement({
             canEdit,
           }),
         );
-        return true;
+        return { nodeId: stepId, config, commit };
       }
       const nodeId = `node-${createUuid()}`;
       const beside = source.kind === "output" ? source.nodeId : source.cardId;
+      const size = freshOperatorCardSize(spec, registry);
+      const widthCells = Math.ceil(size.width / CELL_SIZE);
       const footprint = {
         widthCells:
-          NEW_STEP_FOOTPRINT_CELLS.widthCells +
+          widthCells +
           NEXT_STEP_GAP_CELLS +
           Math.ceil(DEFAULT_ARTIFACT_CARD_WIDTH / CELL_SIZE),
         heightCells: Math.max(
-          NEW_STEP_FOOTPRINT_CELLS.heightCells,
+          Math.ceil(size.height / CELL_SIZE),
           Math.ceil(DEFAULT_ARTIFACT_CARD_WIDTH / CELL_SIZE),
         ),
       };
@@ -705,19 +717,17 @@ export function useCanvasPlacement({
         linkId: `${source.kind === "output" ? "edge" : "origin"}-${createUuid()}`,
         canEdit,
       });
-      if (!commands.length) return false;
-      applyAuthoringCommands(commands);
+      if (!commands.length) return null;
+      const commit = commitAuthoringCommands(commands);
       placeOutputCard(nodeId, "window", {
-        x:
-          position.x +
-          (NEW_STEP_FOOTPRINT_CELLS.widthCells + NEXT_STEP_GAP_CELLS) *
-            CELL_SIZE,
+        x: position.x + (widthCells + NEXT_STEP_GAP_CELLS) * CELL_SIZE,
         y: position.y,
       });
-      return true;
+      return { nodeId, config, commit };
     },
     [
-      applyAuthoringCommands,
+      commitAuthoringCommands,
+      registry,
       authoredDocumentRef,
       cellScene,
       localAuthoringEnabledRef,

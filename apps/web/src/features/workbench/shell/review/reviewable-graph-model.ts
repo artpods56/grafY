@@ -1,3 +1,5 @@
+import { isSelectArea } from "../../authoring/tiff-window-commands";
+import type { NodeSpec } from "@/lib/api/contract";
 import type { ArtifactTypeSpec } from "@/lib/api";
 
 import {
@@ -94,5 +96,17 @@ export function graphReviewableOutputs(
   const steps = reviewableSteps(nodes, edges).filter(
     (step) => !queueIds.has(step.id),
   );
-  return reviewableOutputs(steps, artifactTypes);
+  const specs = new Map(nodes.map((node) => [node.id, node.data.spec]));
+  return reviewableOutputs(steps, artifactTypes).filter(({ nodeId, port }) => {
+    const spec = specs.get(nodeId);
+    return !spec || !isAreaOutput(spec, port);
+  });
+}
+
+/** A chosen area is edited on its scan. */
+export function isAreaOutput(spec: NodeSpec, port: string) {
+  if (port === "window") return isSelectArea(spec);
+  return (
+    spec.operator_id === "ocr.split_tiff_windows" && spec.operator_version === 2
+  );
 }

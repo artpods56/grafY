@@ -411,3 +411,21 @@ describe("commandStates", () => {
     expect(editing["review.saveNext"].visible).toBe(true);
   });
 });
+
+it.each(["step", "output"] as const)(
+  "puts the area action first only for an editable %s",
+  (kind) => {
+    const selection = [cardFacts({ kind })];
+    const ctx = testContext(selection, {
+      editArea: { label: "Draw area", run: () => {} },
+    });
+
+    const layout = layoutOf(ctx);
+
+    expect(layout.primary[0]).toBe("step.editArea");
+    expect(commandStates(ctx)["step.editArea"].label).toBe("Draw area");
+    expect(commandStates(testContext(selection))["step.editArea"].visible).toBe(
+      false,
+    );
+  },
+);

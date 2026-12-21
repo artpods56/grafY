@@ -27,6 +27,9 @@ The route selects a renderer from the artifact type and stored content type.
   pyramid tiles in order, applies display transforms and masks, then resamples
   the exact frame to WebP. A full unmasked page uses one tiler thumbnail.
   Server renders keep native page dimensions alongside the cropped picture.
+  On canvas the locator clips the full-page overview to the visible extent
+  and draws the frame in page coordinates. It shares the card’s image info.
+  When the two rectangles coincide, the crop alone tells the whole story.
 
 Anything else is 415. A raster image has only page 0.
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { AreaStepPreview } from "./AreaStepPreview";
+import type { CardPreviewMode } from "../cell-card-geometry";
 import { t } from "@/lib/i18n";
 import { isComposingKeyEvent } from "@/lib/keyboard";
 import * as React from "react";
@@ -11,6 +13,7 @@ import {
 import * as stylex from "@stylexjs/stylex";
 import {
   Braces,
+  Crop,
   Cable,
   ChevronDown,
   Cpu,
@@ -1507,6 +1510,7 @@ function CellCardPort({
 
 export interface CellOperatorCardProps extends CellCardBaseProps {
   surface: OperatorCardSurfaceData;
+  previewMode?: CardPreviewMode;
   onRun?: (cardId: string) => void;
   onAddPlug?: (cardId: string, portName: string) => void;
   onRemovePlug?: (cardId: string, portName: string, plugId: string) => void;
@@ -1559,6 +1563,7 @@ const iconProps = {
 };
 
 function operatorIcon(surface: OperatorCardSurfaceData) {
+  if (surface.areaPreview) return <Crop {...iconProps} />;
   if (surface.isEngine) return <Cpu {...iconProps} />;
   switch (surface.operatorId?.split(".", 1)[0]) {
     case "ocr":
@@ -1892,24 +1897,29 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       </span>
     ) : null;
   const queued = surface.statusLabel === "Queued";
-  const headerLive = working ? (
-    <CellOperatorRunHeader
-      title={card.title}
-      queued={queued}
-      progress={surface.progress ?? null}
-      cancelling={surface.cancelling === true}
-      canCancel={surface.canCancel === true}
-      onCancel={surface.onCancelRun}
-    />
-  ) : failed && !showChrome ? (
-    <span
-      role="status"
-      aria-label={`${card.title} failed`}
-      data-card-run-error="true"
-      title={`${card.title} failed`}
-      {...stylex.props(s.errorMark)}
-    />
-  ) : null;
+  const headerLive =
+    working && surface.areaPreview ? (
+      <span role="status" {...stylex.props(s.status)}>
+        {statusText}
+      </span>
+    ) : working ? (
+      <CellOperatorRunHeader
+        title={card.title}
+        queued={queued}
+        progress={surface.progress ?? null}
+        cancelling={surface.cancelling === true}
+        canCancel={surface.canCancel === true}
+        onCancel={surface.onCancelRun}
+      />
+    ) : failed && !showChrome ? (
+      <span
+        role="status"
+        aria-label={`${card.title} failed`}
+        data-card-run-error="true"
+        title={`${card.title} failed`}
+        {...stylex.props(s.errorMark)}
+      />
+    ) : null;
   const cancelMenuItems: readonly CellCardMenuItem[] =
     working && (surface.canCancel || surface.cancelling)
       ? [
@@ -1977,9 +1987,10 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       state={state}
       ports={ports}
       connectedPortIds={connected}
-      headerExtra={headerExtra}
+      headerExtra={surface.areaPreview ? undefined : headerExtra}
       headerMeta={
         <>
+          {surface.areaPreview && headerExtra}
           {surface.legacy && (
             <Surface
               tone="sunken"
@@ -2021,7 +2032,12 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       menuItems={
         editArea
           ? [
-              { id: "edit-area", label: "Edit area…", onSelect: editArea },
+              {
+                id: "edit-area",
+                label: editArea.label,
+                icon: <Crop size={13} />,
+                onSelect: () => editArea.open(),
+              },
               ...cancelMenuItems,
             ]
           : cancelMenuItems
@@ -2179,6 +2195,26 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
         </React.Fragment>
       ))}
 
+      {layout.areaBand && surface.areaPreview && (
+        <div
+          {...stylex.props(s.band)}
+          style={bandStyle(
+            layout.areaBand.startRow,
+            layout.areaBand.heightCells,
+          )}
+        >
+          <AreaStepPreview
+            area={surface.areaPreview}
+            edit={editArea}
+            offscreen={props.previewMode === "offscreen"}
+            width={card.widthCells * CELL_SIZE}
+            onRun={onRun}
+            disabled={surface.runDisabled}
+            reason={surface.runDisabledReason}
+            stopCardDrag={stopCardDrag}
+          />
+        </div>
+      )}
       {layout.configBand && configFields.length > 0 ? (
         <CellConfigBand
           fields={configFields}

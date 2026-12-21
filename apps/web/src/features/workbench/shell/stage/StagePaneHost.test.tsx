@@ -2690,6 +2690,7 @@ describe("Stage TIFF area actions", () => {
       },
       open: true,
       place: vi.fn(),
+      track: vi.fn(),
       leave,
     });
     return (
@@ -2731,7 +2732,7 @@ describe("Stage TIFF area actions", () => {
       const pane = mount(<AreaPane source={source} paneData={data()} />);
 
       expect(pane.textContent).toContain("Window preview");
-      expect(pane.textContent).not.toContain("Select area…");
+      expect(pane.textContent).not.toContain("Select area");
     },
   );
 
@@ -2748,7 +2749,7 @@ describe("Stage TIFF area actions", () => {
     );
 
     expect(pane.textContent).toContain("Window preview");
-    expect(pane.textContent).not.toContain("Select area…");
+    expect(pane.textContent).not.toContain("Select area");
   });
 
   const run: RunNodeResult = {
@@ -2797,9 +2798,9 @@ describe("Stage TIFF area actions", () => {
     (source) => {
       showOutput("window", area);
       const pane = mount(<AreaPane source={source} paneData={editable} />);
-      expect(pane.textContent).toContain("Select area…");
+      expect(pane.textContent).toContain("Select area");
 
-      React.act(() => buttonNamed(pane, "Edit area…").click());
+      React.act(() => buttonNamed(pane, "Edit area").click());
 
       expect(leave).toHaveBeenCalledExactlyOnceWith({
         kind: "openSources",
@@ -2845,6 +2846,6 @@ describe("Stage TIFF area actions", () => {
     );
 
     expect(pane.textContent).toContain("Window preview");
-    expect(pane.textContent).not.toContain("Edit area…");
+    expect(pane.textContent).not.toContain("Edit area");
   });
 });

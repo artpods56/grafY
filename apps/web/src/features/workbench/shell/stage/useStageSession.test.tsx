@@ -80,6 +80,25 @@ describe("useStageSession", () => {
     vi.restoreAllMocks();
   });
 
+  it("converts an old area Review link once the graph is ready without pushing history", () => {
+    window.history.replaceState(null, "", START + "&review=area&output=window");
+    const push = vi.spyOn(window.history, "pushState");
+    const singleOutputs = new Set(["area:window"]);
+    render({ graphReady: false, singleOutputs });
+    expect(session.view?.coordinator?.kind).toBe("sequence-review");
+
+    render({
+      knownNodeIds: new Set(["area"]),
+      graphReady: true,
+      singleOutputs,
+    });
+
+    expect(sourcesOf(session.view!)).toEqual([
+      { kind: "output", nodeId: "area", port: "window" },
+    ]);
+    expect(session.view?.coordinator).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
   it("opens one pane, a pair, and sequence review", () => {
     const push = vi.spyOn(window.history, "pushState");
     render({
@@ -466,6 +485,32 @@ describe("useStageSession", () => {
     };
     const viewParam = () =>
       new URLSearchParams(window.location.search).get("view");
+
+    it("opens a saved area review as one output without rewriting the saved view", () => {
+      const view: SavedPresentationView = {
+        ...SAVED,
+        coordinator_kind: "sequence-review",
+        coordinator_node_id: "step",
+        coordinator_port: "window",
+      };
+      const original = structuredClone(view);
+      window.history.replaceState(null, "", `${START}&view=view-a`);
+      const push = vi.spyOn(window.history, "pushState");
+
+      render({
+        ...known,
+        graphReady: true,
+        singleOutputs: new Set(["step:window"]),
+        savedViews: [view],
+      });
+
+      expect(sourcesOf(session.view!)).toEqual([
+        { kind: "output", nodeId: "step", port: "window" },
+      ]);
+      expect(session.view?.coordinator).toBeNull();
+      expect(view).toEqual(original);
+      expect(push).not.toHaveBeenCalled();
+    });
 
     it("resolves reused view ids against the destination definition after it loads", () => {
       window.history.replaceState(null, "", `${START}&view=view-a`);

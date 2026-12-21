@@ -96,6 +96,7 @@ export interface CellViewerImages {
 
 /** What the caller knows about an artifact card's file, already worded. */
 export interface CellViewerMetadata {
+  outOfDate?: boolean;
   /** The file's name as the Library shows it. */
   filename?: string | null;
   /** The file's size, already formatted (`12 KB`). */
@@ -483,7 +484,8 @@ export function buildViewerCardsAndSurfaces(
     const tiffWindow = options.viewerTiffWindows?.get(viewer.id);
     const tiffText = options.viewerTiffTexts?.get(viewer.id);
     const customTitle = viewer.title?.trim() || undefined;
-    const filename = metadata?.filename ?? feedLink?.source_port_name;
+    const filename =
+      metadata?.filename ?? feedPort?.title ?? feedLink?.source_port_name;
     const itemCount =
       ref && "item_refs" in ref ? ref.item_refs.length : images?.itemCount;
     const itemCountLabel =
@@ -493,7 +495,11 @@ export function buildViewerCardsAndSurfaces(
     cards.push({
       id: viewer.id,
       kind: "artifact",
-      title: customTitle ?? typeLabel,
+      title:
+        customTitle ??
+        (artifactTypeId === "image.virtual_raster" && feedPort?.title
+          ? feedPort.title
+          : typeLabel),
       subtitle: itemCountLabel ?? (feedLink ? "From output" : typeLabel),
       ...cellOriginFromWorld(viewer.position),
       widthCells,
@@ -532,6 +538,7 @@ export function buildViewerCardsAndSurfaces(
         ? { previewError: metadata.previewError }
         : {}),
       ...(filename ? { filename } : {}),
+      ...(metadata?.outOfDate ? { outOfDate: true } : {}),
       ...(metadata?.byteSizeLabel
         ? { byteSizeLabel: metadata.byteSizeLabel }
         : {}),

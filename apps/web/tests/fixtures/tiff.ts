@@ -8,7 +8,7 @@ import type {
 } from "../../src/lib/api/contract";
 import { firstWorkspace } from "./api";
 
-async function post(
+export async function post(
   page: Page,
   path: string,
   data: unknown,
@@ -118,5 +118,5 @@ export async function savedTiffCanvas(
     expected_sequence: latest.collaboration_sequence,
   });
   const url = `/workspaces/${workspace.slug}/projects/${project.id}`;
-  return { url, artifacts };
+  return { url, artifacts, projectPath, head: latest };
 }

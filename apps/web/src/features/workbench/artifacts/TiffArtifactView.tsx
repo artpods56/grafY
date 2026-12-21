@@ -39,6 +39,7 @@ import {
   type ScanPreview,
   type LayerControls,
 } from "./TiffLayers";
+import { imageFailure } from "./image-failure";
 import { ApiError, notifyUnauthorized } from "@/lib/api/client";
 import {
   getImageInfo,
@@ -207,15 +208,7 @@ const s = stylex.create({
   },
 });
 
-export function imageFailure(status: number): string {
-  if (status === 503 || status === 501)
-    return "Image service unavailable. Try again shortly.";
-  if (status === 401 || status === 403 || status === 404)
-    return "This image is no longer available to you.";
-  if (status === 415 || status === 422) return "This file cannot be displayed.";
-  return "Could not load this image. Try again.";
-}
-
+export { imageFailure } from "./image-failure";
 export type { PixelPolygon } from "./tiff-reading-label";
 
 /**

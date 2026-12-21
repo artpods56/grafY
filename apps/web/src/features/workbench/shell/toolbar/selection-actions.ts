@@ -3,6 +3,7 @@ import type { CommandId } from "../commands/registry";
 import type { WorkbenchCommands } from "../commands/useWorkbenchCommands";
 
 const QUICK_ACTIONS: readonly CommandId[] = [
+  "step.editArea",
   "canvas.addNextStep",
   "run.selected",
   "canvas.openLarge",

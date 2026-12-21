@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n";
+import type { PlacedArea } from "./area-commit-reducer";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactRef, NodeRegistry } from "@/lib/api/contract";
 import {
@@ -7,6 +9,7 @@ import {
 } from "../authoring/tiff-window-commands";
 import type {
   AreaEditor,
+  AreaEdit,
   TiffWindowActions,
 } from "../authoring/tiff-window-context";
 import { readTiffWindow } from "../artifacts/tiff-window";
@@ -26,6 +29,8 @@ type Intent = {
   graph: string | null;
   source: ScanSource;
   step?: string;
+  fromCanvas: boolean;
+  resetPage: boolean;
   page: number;
 };
 export function useTiffWindowActions({
@@ -37,6 +42,7 @@ export function useTiffWindowActions({
   nodeInstanceStates,
   document,
   place,
+  track,
   leave,
   open,
 }: {
@@ -47,6 +53,7 @@ export function useTiffWindowActions({
   nodes: readonly WorkflowNode[];
   nodeInstanceStates: ProducerStates;
   document: AuthoredGraphDocument;
+  track: (placed: PlacedArea, current: boolean) => void;
   place: CanvasPlacement["placeTiffWindow"];
   leave: (intent: LeaveIntent) => void;
   open: boolean;
@@ -64,8 +71,13 @@ export function useTiffWindowActions({
     const spec = registry?.nodes.find(isSelectArea);
     if (!enabled || !spec) return null;
     const byId = new Map(nodes.map((node) => [node.id, node]));
-    function start(source: ScanSource, page: number, step?: string) {
-      setIntent({ graph, source, page, step });
+    function start(
+      source: ScanSource,
+      page: number,
+      step?: string,
+      resetPage = false,
+    ) {
+      setIntent({ graph, source, page, step, fromCanvas: !open, resetPage });
       leave({
         kind: "openSources",
         sources: [
@@ -75,7 +87,7 @@ export function useTiffWindowActions({
         ],
       });
     }
-    const edit = new Map<string, () => void>();
+    const edit = new Map<string, AreaEdit>();
     const inputs = new Map<string, ArtifactRef>();
     for (const node of nodes) {
       if (
@@ -100,9 +112,20 @@ export function useTiffWindowActions({
         ? { kind: "output", nodeId: edge.from_node, port: edge.from_port }
         : { kind: "artifact", ref };
       inputs.set(node.id, ref);
-      edit.set(node.id, () =>
-        start(source, Number(node.data.config.page ?? 0), node.id),
-      );
+      edit.set(node.id, {
+        label: t(
+          node.data.config.scope === "Selected area"
+            ? "area.edit"
+            : "area.drawArea",
+        ),
+        open: (page) =>
+          start(
+            source,
+            page ?? Number(node.data.config.page ?? 0),
+            node.id,
+            page !== undefined,
+          ),
+      });
     }
     for (const edge of viewers.edges) {
       const action = edit.get(edge.source);
@@ -139,8 +162,19 @@ export function useTiffWindowActions({
       whole,
     ) => {
       const source = resolveSource(ref, cardId, producer);
-      if (source && placeWindow(spec, source, window, whole))
-        leave({ kind: "closeStage" });
+      if (!source) return;
+      const placed = placeWindow(spec, source, window, whole);
+      if (!placed) return;
+      const current =
+        source.kind === "artifact" ||
+        singleOutputRef(
+          byId.get(source.nodeId),
+          source.port,
+          nodeInstanceStates,
+        )?.artifact_id === ref.artifact_id;
+      setIntent(null);
+      leave({ kind: "showStep", nodeId: placed.nodeId });
+      track(placed, current);
     };
     if (!intent) return { edit, select, keep, editor: null };
     const input = intent.step
@@ -156,7 +190,7 @@ export function useTiffWindowActions({
     if (!input) return { edit, select, keep, editor: null };
     const step = intent.step ? byId.get(intent.step) : null;
     const seed =
-      step?.data.config.scope === "Selected area"
+      !intent.resetPage && step?.data.config.scope === "Selected area"
         ? readTiffWindow(step.data.config)
         : null;
     const editor: AreaEditor = {
@@ -164,12 +198,28 @@ export function useTiffWindowActions({
       input,
       page: intent.page,
       seed,
-      cancel: () => setIntent(null),
+      cancel: () => {
+        setIntent(null);
+        if (intent.fromCanvas)
+          leave(
+            step
+              ? { kind: "showStep", nodeId: step.id }
+              : { kind: "closeStage" },
+          );
+      },
       apply: (window, whole) => {
         if (currentEditor.current !== editor) return;
-        if (!placeWindow(spec, intent.source, window, whole, step?.id)) return;
+        const placed = placeWindow(
+          spec,
+          intent.source,
+          window,
+          whole,
+          step?.id,
+        );
+        if (!placed) return;
         setIntent(null);
-        leave({ kind: "closeStage" });
+        leave({ kind: "showStep", nodeId: placed.nodeId });
+        track(placed, true);
       },
     };
     return { edit, select, keep, editor };
@@ -182,6 +232,8 @@ export function useTiffWindowActions({
     nodeInstanceStates,
     document,
     placeWindow,
+    track,
+    open,
     leave,
     intent,
   ]);

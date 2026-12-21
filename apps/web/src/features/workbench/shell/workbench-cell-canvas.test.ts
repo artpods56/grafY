@@ -259,6 +259,142 @@ describe("buildWorkbenchCellScene", () => {
     last_result_fingerprint: "result",
     error: null,
   } satisfies RoomInstanceState;
+  it.each([
+    ["stale", "source"],
+    ["queued", null],
+    ["running", null],
+  ] as const)(
+    "shows Updating area while a save or run is in progress (%s)",
+    (state, updatingNodeId) => {
+      const node = {
+        ...sourceNode,
+        data: {
+          ...sourceNode.data,
+          spec: { ...spec, operator_id: "image.select_tiff_window" },
+          run,
+        },
+      };
+
+      const result = buildWorkbenchCellScene({
+        collapsedAppendices: new Set(),
+        document: graph,
+        registry,
+        presentation,
+        nodes: [node],
+        nodeInstanceStates: { source: { ...instance, state } },
+        canRun: true,
+        updatingNodeId,
+      });
+
+      expect(result.surfaceById.source).toMatchObject({
+        statusLabel: "Updating area",
+      });
+    },
+  );
+
+  it("uses a retained area picture only on its output and downstream step preview", () => {
+    const raster = {
+      artifact_id: "crop",
+      artifact_type: "image.virtual_raster",
+      schema_version: 1,
+    };
+    const selector = {
+      ...spec,
+      operator_id: "image.select_tiff_window",
+      inputs: [{ ...output, name: "tiff", direction: "input" as const }],
+      outputs: [
+        {
+          ...output,
+          name: "window",
+          title: "Selected area",
+          artifact_type: { id: raster.artifact_type, schema_version: 1 },
+        },
+      ],
+    };
+    const document = {
+      ...graph,
+      nodes: graph.nodes.map((n) => ({
+        ...n,
+        operator_id: selector.operator_id,
+        input_plugs: [],
+      })),
+      edges: graph.edges.map((e) => ({
+        ...e,
+        from_port: "window",
+        to_port: "tiff",
+        to_plug: null,
+      })),
+    };
+    const catalog = { ...registry, nodes: [selector] };
+    const hydrated = hydrateAuthoredGraphDocument(document, catalog);
+    const layout = {
+      ...presentation,
+      links: presentation.links.map((l) => ({
+        ...l,
+        source_port_name: "window",
+      })),
+    };
+    const cards = artifactViewersFromPresentation(layout);
+    const retained = {
+      ...run,
+      outputs: [{ ...run.outputs[0]!, port: "window", value: raster }],
+    };
+
+    const result = buildWorkbenchCellScene({
+      collapsedAppendices: new Set(),
+      document,
+      workspaceId: "ws",
+      registry: catalog,
+      presentation: layout,
+      nodes: hydrated.nodes,
+      artifactViewerNodes: cards.nodes,
+      artifactViewerEdges: cards.edges,
+      nodeInstanceStates: { source: { ...instance, state: "stale" } },
+      canRun: true,
+      resultByNodeId: { source: retained },
+    });
+
+    expect(result.surfaceById.card).toMatchObject({
+      outOfDate: true,
+      artifact: raster,
+      filename: "Selected area",
+    });
+    expect(result.surfaceById.target).toMatchObject({
+      areaPreview: {
+        input: {
+          kind: "scan",
+          ref: raster,
+          outOfDate: { producerId: "source" },
+        },
+      },
+    });
+    expect(result.surfaceById.source).toMatchObject({
+      statusLabel: "Out of date",
+    });
+  });
+  it.each([
+    ["image.select_tiff_window", "Updating area"],
+    ["test.text", "Up to date"],
+  ])("handles lagging results on %s", (operator_id, label) => {
+    const node = {
+      ...sourceNode,
+      data: { ...sourceNode.data, spec: { ...spec, operator_id }, run },
+    };
+
+    const result = buildWorkbenchCellScene({
+      collapsedAppendices: new Set(),
+      document: graph,
+      registry,
+      presentation,
+      nodes: [node],
+      nodeInstanceStates: {
+        source: { ...instance, last_result_fingerprint: "next" },
+      },
+      canRun: true,
+    });
+
+    expect(result.surfaceById.source).toMatchObject({ statusLabel: label });
+  });
   const scene = (
     state: RoomInstanceState["state"],
     canRun = true,

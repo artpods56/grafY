@@ -1,21 +1,25 @@
 "use client";
 import * as stylex from "@stylexjs/stylex";
 
-import { useSWRConfig } from "swr";
+import { t } from "@/lib/i18n";
+import { AreaLocator } from "./AreaLocator";
+import { useImageInfo } from "./use-image-info";
 import { Button } from "@/components/ui/button";
 import type { ArtifactRef } from "@/lib/api/contract";
-import {
-  artifactInlineContentUrl,
-  artifactThumbnailUrl,
-} from "@/lib/api/artifacts";
+import { artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { ImageCardPreview } from "./artifact-renderers/image-card-preview";
 import { TiffArtifactView } from "./TiffArtifactView";
-import { areaLabel, numberLabel } from "./tiff-window";
-import { useVirtualRaster, type VirtualRaster } from "./virtual-raster";
+
+import { useVirtualRaster } from "./virtual-raster";
 
 const s = stylex.create({
-  frame: { position: "relative", width: "100%", height: "100%" },
+  frame: {
+    containerType: "size",
+    position: "relative",
+    width: "100%",
+    height: "100%",
+  },
   badge: {
     position: "absolute",
     bottom: 4,
@@ -48,17 +52,16 @@ export function VirtualRasterCard({
   onImageLoad?: React.ComponentProps<typeof ImageCardPreview>["onImageLoad"];
   onRequestOpenInStage?: () => void;
 }) {
-  const { cache } = useSWRConfig();
-  const active = selected || live;
   const { data, error, mutate } = useVirtualRaster(
     workspaceId,
-    active ? artifact.artifact_id : undefined,
+    artifact.artifact_id,
   );
-  const descriptor: VirtualRaster | undefined = active
-    ? data
-    : cache.get(artifactInlineContentUrl(workspaceId, artifact.artifact_id))
-        ?.data;
-  const area = descriptor?.window;
+  const area = data?.window;
+  const { data: info } = useImageInfo(
+    workspaceId,
+    area ? artifact.artifact_id : undefined,
+    area?.page ?? 0,
+  );
   if (live && data && !error)
     return (
       <div
@@ -87,26 +90,32 @@ export function VirtualRasterCard({
         }
         alt={title}
       />
-      {active && error ? (
+      {selected && error ? (
         <span
           {...stylex.props(s.badge)}
           role="status"
           onKeyDown={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          Layer details unavailable{" "}
-          <Button size="xs" onClick={() => void mutate()}>
-            Retry
+          {t("area.layersFailed")}{" "}
+          <Button
+            size="xs"
+            onClick={() => void mutate().catch(() => undefined)}
+          >
+            {t("area.retry")}
           </Button>
         </span>
-      ) : area ? (
-        <span
-          {...stylex.props(s.badge)}
-          title={`Column ${area.col}, row ${area.row} · ${areaLabel(area)}`}
-        >
-          Page {area.page + 1} · {numberLabel(area.width)} ×{" "}
-          {numberLabel(area.height)} px
-        </span>
+      ) : area && info ? (
+        info.extent && info.frame === null ? (
+          <span {...stylex.props(s.badge)}>{t("area.nothing")}</span>
+        ) : (
+          <AreaLocator
+            workspaceId={workspaceId}
+            id={artifact.artifact_id}
+            page={area.page}
+            info={info}
+          />
+        )
       ) : null}
     </div>
   );

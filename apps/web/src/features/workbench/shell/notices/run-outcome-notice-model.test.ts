@@ -722,3 +722,14 @@ describe("run outcome notice model", () => {
     );
   });
 });
+
+it.each(["succeeded", "failed"] as const)(
+  "handles a quiet area run that %s",
+  (status) => {
+    const runOutcome = { ...outcome(status), quiet: true };
+
+    const notice = buildRunOutcomeNotice(input({ runOutcome }));
+
+    expect(notice === null).toBe(status === "succeeded");
+  },
+);
