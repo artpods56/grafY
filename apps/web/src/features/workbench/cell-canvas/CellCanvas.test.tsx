@@ -32,6 +32,9 @@ import {
   punchedPortWorldCenter,
   type CellGraph,
 } from "./cell-model";
+import * as attachments from "./cell-pipe-attachments";
+import * as router from "./cell-router";
+import * as paths from "./pipe-path";
 import { skeletonFitsOnCanvas } from "./discovery-slot";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -1146,6 +1149,53 @@ describe("CellCanvas", () => {
         .querySelector('[data-card-id="sink"]')
         ?.getAttribute("data-selected"),
     ).toBe("true");
+  });
+
+  it("changes pipe tones across card selections without rebuilding paths or anchors", () => {
+    const graph = {
+      cards: [
+        ...TEST_GRAPH.cards,
+        { ...TEST_GRAPH.cards[1]!, id: "other", row: 12 },
+      ],
+      pipes: [
+        ...TEST_GRAPH.pipes,
+        { ...TEST_GRAPH.pipes[0]!, id: "pipe-2", targetCardId: "other" },
+      ],
+    };
+    const surfaceById = { ...TEST_SURFACES, other: TEST_SURFACES.sink! };
+    const props = { graph, surfaceById };
+    const route = vi.spyOn(router, "routeCellGraph");
+    const trace = vi.spyOn(paths, "pipePath");
+    const solve = vi.spyOn(attachments, "solvePipeAttachmentAnchors");
+    try {
+      const { container, render } = mountCanvas(props);
+      const tones = () =>
+        graph.pipes.map(({ id }) =>
+          container
+            .querySelector(`[data-pipe="${id}"]`)!
+            .getAttribute("data-pipe-tone"),
+        );
+      for (const spy of [route, trace, solve]) {
+        expect(spy).toHaveBeenCalled();
+        spy.mockClear();
+      }
+
+      render({ ...props, selectedCardIds: new Set(["sink"]) });
+      expect(tones()).toEqual(["highlighted", "dimmed"]);
+
+      render({ ...props, selectedCardIds: new Set(["other"]) });
+      expect(tones()).toEqual(["dimmed", "highlighted"]);
+
+      render({ ...props, selectedCardIds: new Set() });
+      expect(tones()).toEqual([null, null]);
+      expect(route).not.toHaveBeenCalled();
+      expect(trace).not.toHaveBeenCalled();
+      expect(solve).not.toHaveBeenCalled();
+    } finally {
+      route.mockRestore();
+      trace.mockRestore();
+      solve.mockRestore();
+    }
   });
 
   it("disables resize grips and keyboard deletion when editable is false", () => {

@@ -15,6 +15,7 @@ import type {
   AuthoredGraphDocument,
   GraphCommand,
 } from "../../authoring/graph-document";
+import { useCanvasCallback } from "../../authoring/useCanvasCallback";
 import { createUuid } from "../../authoring/uuid";
 import {
   withoutPresentationSelection,
@@ -265,22 +266,20 @@ export function useSchemaBuilderConversion({
         dispatch({ type: "convert", plan, origins });
     },
   };
-  return {
-    dialog,
-    open: (cardId: string) => {
-      const artifact = sourceArtifact(artifactViewersRef.current, cardId);
-      const target = canvasTargetRef.current;
-      if (
-        !artifact ||
-        !target ||
-        !localAuthoringEnabledRef.current ||
-        session.kind === "converting"
-      )
-        return;
-      dispatch({
-        type: "open",
-        request: { id: createUuid(), cardId, artifact, workspaceId, target },
-      });
-    },
-  };
+  const open = useCanvasCallback((cardId: string) => {
+    const artifact = sourceArtifact(artifactViewersRef.current, cardId);
+    const target = canvasTargetRef.current;
+    if (
+      !artifact ||
+      !target ||
+      !localAuthoringEnabledRef.current ||
+      session.kind === "converting"
+    )
+      return;
+    dispatch({
+      type: "open",
+      request: { id: createUuid(), cardId, artifact, workspaceId, target },
+    });
+  });
+  return { dialog, open };
 }

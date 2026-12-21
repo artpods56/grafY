@@ -200,6 +200,27 @@ function swapSession(): ContextualDiscoverySession {
 }
 
 describe("useCanvasNodeSwap", () => {
+  it("keeps the swap handler while reading the latest card and edit permission", async () => {
+    const { props, openContextualDiscovery } = makeProps();
+    const { result, rerender } = await renderHook(useCanvasNodeSwap, props);
+    const open = result.current.openNodeSwap;
+    const cards = props.cellScene!.graph.cards.map((card) => ({
+      ...card,
+      row: 9,
+    }));
+
+    await rerender({ ...props, cellScene: { graph: { cards } } });
+    open("join");
+
+    expect(result.current.openNodeSwap).toBe(open);
+    expect(openContextualDiscovery.mock.calls[0]?.[0].slot.row).toBe(9);
+
+    await rerender({ ...props, canEditProject: false });
+    open("join");
+
+    expect(openContextualDiscovery).toHaveBeenCalledTimes(1);
+  });
+
   it("openNodeSwap offers compatible replacements during a Run", async () => {
     const h = makeProps({ running: true });
     const hook = await renderHook(useCanvasNodeSwap, h.props);

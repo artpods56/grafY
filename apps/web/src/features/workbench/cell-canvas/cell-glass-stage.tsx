@@ -883,7 +883,7 @@ type PipeTone = "highlighted" | "dimmed" | "muted" | undefined;
 type PipeEmphasis = (id: string) => PipeTone;
 type PipePlane = "resting" | "moving" | "through" | "wipe";
 
-/** Reuse the same stroke across all planes. Only the paint changes on hover. */
+/** Apply emphasis immediately so filtered planes repaint once per change. */
 const PipeDrawing = React.memo(function PipeDrawing({
   pipe,
   design,
@@ -912,7 +912,6 @@ const PipeDrawing = React.memo(function PipeDrawing({
       data-pipe-disabled={pipe.disabled ? "true" : undefined}
       opacity={opacity === 1 ? undefined : opacity}
       strokeDasharray={pipe.disabled ? "7 5" : undefined}
-      {...stylex.props(s.fade)}
     >
       <PipeBody
         design={design}

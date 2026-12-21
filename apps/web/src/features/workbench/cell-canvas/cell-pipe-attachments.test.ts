@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as model from "./cell-model";
 import { detectCellDockedJoins } from "./cell-docking";
 import {
   ATTACHMENT_HEIGHT_PX,
@@ -74,6 +75,26 @@ function routed(id: string, points: WorldPoint[]): RoutedCellPipe {
 }
 
 describe("solvePipeAttachmentAnchors", () => {
+  it.each([{ pipes: [] }, { pipes: [pipe] }])(
+    "skips card geometry when no pipe needs a pill ($pipes.length pipes)",
+    ({ pipes }) => {
+      const measure = vi.spyOn(model, "cardWorldRect");
+      try {
+        const attachments = solvePipeAttachmentAnchors({
+          ...baseParams,
+          pipes,
+          routedPipes: new Map(),
+          activePipeIds: new Set(),
+        });
+
+        expect(attachments).toEqual([]);
+        expect(measure).not.toHaveBeenCalled();
+      } finally {
+        measure.mockRestore();
+      }
+    },
+  );
+
   it("hides labeled pipes until they are active and includes blank pills on request", () => {
     const unlabeled = { ...pipe, id: "unlabeled", projectionLabel: null };
     const conversion = {

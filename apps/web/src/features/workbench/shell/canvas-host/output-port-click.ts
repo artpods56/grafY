@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import { useCanvasCallback } from "../../authoring/useCanvasCallback";
 import type { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import type { XYPosition } from "../../authoring/types";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
@@ -130,7 +131,7 @@ export function usePlaceOutputPort({
     centre(pending);
   }, [visibleCards, centre]);
 
-  return React.useCallback(
+  return useCanvasCallback(
     (stepId: string, output: CellExecutionAppendixOutput) => {
       if (!cards) return;
       const plan = planOutputPlacement({
@@ -153,14 +154,5 @@ export function usePlaceOutputPort({
       if (visibleCards?.some((card) => card.id === id)) centre(id);
       else pendingRevealRef.current = id;
     },
-    [
-      artifactViewers,
-      canvasSelection,
-      cards,
-      centre,
-      placeOutputCard,
-      reveal,
-      visibleCards,
-    ],
   );
 }

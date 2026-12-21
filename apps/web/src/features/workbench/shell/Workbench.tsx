@@ -229,6 +229,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     authoring,
     shellUiStore,
     graphSemantics,
+    sceneNodes,
+    sceneEdges,
+    sceneArtifactViewers,
     nodes,
     edges,
     nodesRef,
@@ -556,9 +559,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     authoredDocument,
     graphSemantics,
     sharedPresentation,
-    artifactViewers: artifactViewers,
-    nodes,
-    edges,
+    artifactViewers: sceneArtifactViewers,
+    nodes: sceneNodes,
+    edges: sceneEdges,
     selectedEdgeIdSet,
     collapsedAppendices,
     configSections,
@@ -671,8 +674,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   } = useCanvasGraphs({
     definitionKey,
     document: authoredDocument,
-    edges,
-    presentation: artifactViewers,
+    edges: sceneEdges,
+    presentation: sceneArtifactViewers,
     selection: canvasSelection,
     selectedIds: selectedNodeIds,
     scene: cellScene?.graph,
@@ -1045,8 +1048,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     windowSizes: session.windowSizes,
     activeGraph: stageOpen ? null : activeCanvasGroup,
     canvas: { definitionKey, groups: graphs.groups },
-    nodes,
-    edges,
+    nodes: sceneNodes,
+    edges: sceneEdges,
     origins: authoredDocument.origins,
     savedNodes: activeGraph?.nodes ?? null,
     nodeSecretStatuses,
@@ -1678,13 +1681,21 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [settingsRoute],
   );
 
-  const historyScope =
-    projectId &&
-    openGraphId &&
+  const canViewHistory =
     projectRoom.capabilities.includes("view_runs") &&
-    projectRoom.capabilities.includes("view_artifacts")
-      ? { workspaceId, projectId, graphId: openGraphId, callPath: runCallPath }
-      : null;
+    projectRoom.capabilities.includes("view_artifacts");
+  const historyScope = React.useMemo(
+    () =>
+      projectId && openGraphId && canViewHistory
+        ? {
+            workspaceId,
+            projectId,
+            graphId: openGraphId,
+            callPath: runCallPath,
+          }
+        : null,
+    [canViewHistory, openGraphId, projectId, runCallPath, workspaceId],
+  );
   const cropChecks = React.useMemo(
     () => ({
       errors: runFlow.cropErrors,
@@ -1696,8 +1707,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     graph: openGraphId,
     enabled: !useMode && localAuthoringEnabled && canEditProject,
     registry,
-    viewers: artifactViewers,
-    nodes,
+    viewers: sceneArtifactViewers,
+    nodes: sceneNodes,
     nodeInstanceStates,
     document: authoredDocument,
     place: canvas.placeTiffWindow,

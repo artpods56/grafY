@@ -115,6 +115,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
+it("keeps the active editor while applying through the latest placement callback", () => {
+  act(() => actions?.select?.(scan, "library"));
+  const before = actions;
+  const nextPlace = vi.fn(() => true);
+
+  act(() => root.render(<Host {...props} place={nextPlace} />));
+
+  expect(actions).toBe(before);
+
+  act(() => before?.editor?.apply(rect, false));
+
+  expect(nextPlace).toHaveBeenCalledTimes(1);
+  expect(place).not.toHaveBeenCalled();
+});
+
 it("opens a Library TIFF in Stage and drops the draft on cancel", () => {
   act(() => actions?.select?.(scan, "library"));
   expect(leave).toHaveBeenCalledWith({

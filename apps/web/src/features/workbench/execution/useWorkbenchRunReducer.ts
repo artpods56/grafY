@@ -30,6 +30,8 @@ type UseWorkbenchRunReducerOptions = Omit<
       "roomConnected" | "roomRunsRevision" | "roomInstancesRevision"
     >
   > & {
+    /** Instance lookups ignore selection. Run launch still reads selected nodes. */
+    readonly sceneNodes?: RunExecutionOptions["nodes"];
     readonly openGraphId: string | null;
     readonly callTrail: readonly { readonly nodeId: string }[];
     readonly roomActiveRuns: readonly ActiveRunSummary[];
@@ -42,6 +44,7 @@ type UseWorkbenchRunReducerOptions = Omit<
   };
 
 export function useWorkbenchRunReducer({
+  sceneNodes,
   openGraphId,
   callTrail,
   roomInstances,
@@ -245,11 +248,12 @@ export function useWorkbenchRunReducer({
         : [],
     [openGraphId, activeRuns],
   );
+  const instanceNodes = sceneNodes ?? nodes;
   const nodeInstanceStates = React.useMemo(() => {
     const states: Record<string, RoomInstanceState> = {};
     if (openGraphId === null || projectId === null) return states;
     const callPath = callTrail.map((entry) => entry.nodeId);
-    for (const node of nodes) {
+    for (const node of instanceNodes) {
       const instance = roomInstances.get(
         instanceKeyText({
           project_id: projectId,
@@ -262,7 +266,7 @@ export function useWorkbenchRunReducer({
       if (instance) states[node.id] = instance;
     }
     return states;
-  }, [callTrail, nodes, openGraphId, projectId, roomInstances]);
+  }, [callTrail, instanceNodes, openGraphId, projectId, roomInstances]);
 
   React.useLayoutEffect(() => {
     snapshotInputsRef.current = {

@@ -44,11 +44,64 @@ export type ArtifactViewerRoomSync = {
   submitReplace: (state: ArtifactViewerCanvasState) => void;
 };
 
+// A selection write shallow-copies an item. Every other field is significant,
+// including a new data object when a legacy section gains its memberIds.
+function sameSceneItem<T extends { selected?: boolean }>(item: T, prior: T) {
+  if (item === prior) return true;
+  for (const key in item) {
+    if (key === "selected") continue;
+    if (!(key in prior) || item[key] !== prior[key]) return false;
+  }
+  for (const key in prior) {
+    if (key !== "selected" && !(key in item)) return false;
+  }
+  return true;
+}
+
+function sceneItems<T extends { selected?: boolean }>(
+  items: T[],
+  previous: T[],
+): T[] {
+  if (items === previous) return previous;
+  let changed = items.length !== previous.length;
+  const next = items.map((item, index) => {
+    const prior = previous[index];
+    if (prior && sameSceneItem(item, prior)) return prior;
+    changed = true;
+    return item.selected ? { ...item, selected: false } : item;
+  });
+  return changed ? next : previous;
+}
+
+function sceneViewers(
+  state: ArtifactViewerCanvasState,
+  previous?: ArtifactViewerCanvasState,
+): ArtifactViewerCanvasState {
+  const nodes = sceneItems(state.nodes, previous?.nodes ?? []);
+  const annotations = sceneItems(
+    state.annotations,
+    previous?.annotations ?? [],
+  );
+  if (
+    previous &&
+    nodes === previous.nodes &&
+    annotations === previous.annotations &&
+    state.edges === previous.edges &&
+    state.bindings === previous.bindings &&
+    state.views === previous.views
+  )
+    return previous;
+  return { ...state, nodes, annotations };
+}
+
 /** Keep queued canvas edits visible to the next gesture in the same event. */
 export function useArtifactViewerState(
   initial: ArtifactViewerCanvasState | (() => ArtifactViewerCanvasState),
 ) {
-  const [state, setState] = React.useState(initial);
+  const [{ state, scene }, setState] = React.useState(() => {
+    const state = typeof initial === "function" ? initial() : initial;
+    return { state, scene: sceneViewers(state) };
+  });
   const stateRef = React.useRef(state);
   const setArtifactViewers = React.useCallback<
     React.Dispatch<React.SetStateAction<ArtifactViewerCanvasState>>
@@ -57,9 +110,12 @@ export function useArtifactViewerState(
       typeof action === "function" ? action(stateRef.current) : action;
     if (Object.is(next, stateRef.current)) return;
     stateRef.current = next;
-    setState(next);
+    setState(({ scene }) => ({
+      state: next,
+      scene: sceneViewers(next, scene),
+    }));
   }, []);
-  return [state, setArtifactViewers, stateRef] as const;
+  return [state, setArtifactViewers, stateRef, scene] as const;
 }
 
 export type ArtifactViewerCommandDeps = {

@@ -11,6 +11,7 @@ import type {
 } from "../authoring/tiff-window-context";
 import { readTiffWindow } from "../artifacts/tiff-window";
 import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
+import { useCanvasCallback } from "../authoring/useCanvasCallback";
 import type { WorkflowNode } from "../authoring/types";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import type { CanvasPlacement } from "./canvas-host/useCanvasPlacement";
@@ -57,6 +58,7 @@ export function useTiffWindowActions({
     if (!open) setIntent(null);
   }
   if (intent && (intent.graph !== graph || !enabled)) setIntent(null);
+  const placeWindow = useCanvasCallback(place);
   const currentEditor = useRef<AreaEditor | null>(null);
   const actions = useMemo<TiffWindowActions | null>(() => {
     const spec = registry?.nodes.find(isSelectArea);
@@ -151,7 +153,7 @@ export function useTiffWindowActions({
       cancel: () => setIntent(null),
       apply: (window, whole) => {
         if (currentEditor.current !== editor) return;
-        if (!place(spec, intent.source, window, whole, step?.id)) return;
+        if (!placeWindow(spec, intent.source, window, whole, step?.id)) return;
         setIntent(null);
         leave({ kind: "closeStage" });
       },
@@ -165,7 +167,7 @@ export function useTiffWindowActions({
     nodes,
     nodeInstanceStates,
     document,
-    place,
+    placeWindow,
     leave,
     intent,
   ]);

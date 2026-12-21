@@ -30,6 +30,7 @@ import {
   type WorkflowNode,
   type WorkflowNodeData,
 } from "../../authoring/types";
+import { useCanvasCallback } from "../../authoring/useCanvasCallback";
 import type { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
 import type { CanvasSelection } from "../../authoring/workbench-canvas-selection";
 import { resolveCellPortEndpoint } from "../workbench-cell-canvas";
@@ -162,37 +163,28 @@ export function useCanvasNodeSwap({
     [authoredDocumentRef, edgesRef, nodesRef, openGraphId, registry],
   );
 
-  const openNodeSwap = React.useCallback(
-    (nodeId: string) => {
-      const card = cellScene?.graph.cards.find(({ id }) => id === nodeId);
-      const found = nodeSwapCandidates(nodeId);
-      if (!card || !found || !canEditProject) return;
-      openContextualDiscovery({
-        graphId: openGraphId,
-        sourceNodeId: nodeId,
-        sourceEndpoint: { kind: "node" },
-        sourcePortTitle: card.title,
-        direction: "downstream",
-        slot: {
-          col: card.col,
-          row: card.row,
-          widthCells: card.widthCells,
-          heightCells: card.heightCells,
-        },
-        candidates: found.candidates.map(({ spec }) => ({
-          spec,
-          choices: [],
-        })),
-      });
-    },
-    [
-      canEditProject,
-      cellScene,
-      nodeSwapCandidates,
-      openContextualDiscovery,
-      openGraphId,
-    ],
-  );
+  const openNodeSwap = useCanvasCallback((nodeId: string) => {
+    const card = cellScene?.graph.cards.find(({ id }) => id === nodeId);
+    const found = nodeSwapCandidates(nodeId);
+    if (!card || !found || !canEditProject) return;
+    openContextualDiscovery({
+      graphId: openGraphId,
+      sourceNodeId: nodeId,
+      sourceEndpoint: { kind: "node" },
+      sourcePortTitle: card.title,
+      direction: "downstream",
+      slot: {
+        col: card.col,
+        row: card.row,
+        widthCells: card.widthCells,
+        heightCells: card.heightCells,
+      },
+      candidates: found.candidates.map(({ spec }) => ({
+        spec,
+        choices: [],
+      })),
+    });
+  });
 
   /**
    * Replaces the node under the swap list with `picked`, in one undoable
