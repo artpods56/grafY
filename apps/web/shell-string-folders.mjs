@@ -48,4 +48,7 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/shell/stage/PlaceLookupSetupPopover.tsx",
   "src/features/feedback/FeedbackInbox.tsx",
   "src/features/feedback/FeedbackPicker.tsx",
+  "src/features/credentials/CredentialForm.tsx",
+  "src/features/workspaces/WorkspaceCredentials.tsx",
+  "src/features/workspaces/WorkspaceMembersDialog.tsx",
 ];

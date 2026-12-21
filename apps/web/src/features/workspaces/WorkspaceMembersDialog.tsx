@@ -29,7 +29,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "@/lib/api/contract";
-import { t } from "@/lib/i18n";
+import { formatDate, t, tParts } from "@/lib/i18n";
 import { useEffectReducer } from "@/lib/state";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
@@ -48,15 +48,15 @@ const MONO =
 
 const roles: readonly WorkspaceRole[] = ["viewer", "editor", "owner"];
 const roleDescriptions: Record<WorkspaceRole, string> = {
-  viewer: "Can view graphs, artifacts, history, and shared activity.",
-  editor: "Can also submit review decisions and create, edit, and run graphs.",
-  owner: "Has full access, including member and workspace administration.",
+  viewer: t("settings.members.viewer"),
+  editor: t("settings.members.editor"),
+  owner: t("settings.members.owner"),
 };
 
 function personLabel(person: WorkspaceInvitationCandidate["recipient"]) {
   const { display_name: name, email } = person;
   if (name && email && name !== email) return `${name} (${email})`;
-  return name ?? email ?? "Workspace member";
+  return name ?? email ?? t("settings.members.person");
 }
 
 function memberActionTitle(action: MemberAction) {
@@ -73,16 +73,38 @@ function memberActionTitle(action: MemberAction) {
   }
 }
 
+function memberActionLabel(action: MemberAction) {
+  switch (action.kind) {
+    case "remove":
+      return t("settings.members.removeMember");
+    case "role":
+      return t("settings.members.confirmRole");
+    case "review":
+      return action.member.can_submit_decisions
+        ? t("settings.members.revoke")
+        : t("settings.members.grant");
+  }
+}
+
 function describeMemberAction(action: MemberAction) {
   switch (action.kind) {
     case "remove":
-      return "They will immediately lose workspace access and active collaboration sessions will close.";
+      return t("settings.members.removeDetail");
     case "review":
       return action.member.can_submit_decisions
-        ? "They will keep view access and lose the ability to submit decisions in this workspace. Saved decisions will stay in place."
-        : "They will be able to submit decisions in all projects in this workspace. They will remain a viewer and cannot edit or run graphs.";
+        ? t("settings.members.revokeDetail")
+        : t("settings.members.grantDetail");
     case "role":
-      return `Change their role from ${action.member.role} to ${action.role}. ${roleDescriptions[action.role]}${action.role === "viewer" ? " Review access will be off." : ""}`;
+      return t(
+        action.role === "viewer"
+          ? "settings.members.toViewer"
+          : "settings.members.changeRole",
+        {
+          from: action.member.role,
+          to: action.role,
+          description: roleDescriptions[action.role],
+        },
+      );
   }
 }
 
@@ -238,7 +260,11 @@ const s = stylex.create({
 });
 
 function memberName(member: WorkspaceMember): string {
-  return member.user.display_name ?? member.user.email ?? "Workspace member";
+  return (
+    member.user.display_name ??
+    member.user.email ??
+    t("settings.members.person")
+  );
 }
 
 function focusWarning(warning: HTMLDivElement | null) {
@@ -251,30 +277,33 @@ type MemberMessage = { text: string; tone: NoticeTone };
 function operationError(error: unknown): MemberMessage {
   if (error instanceof MemberListRefreshError)
     return {
-      text: "Change saved, but member list refresh failed.",
+      text: t("settings.members.refreshFailed"),
       tone: "warning",
     };
   if (!(error instanceof ApiError))
     return {
-      text: "The member change could not be completed.",
+      text: t("settings.members.failed"),
       tone: "danger",
     };
   if (error.status === 403)
     return {
-      text: "Permission changed. Member management is unavailable until your access is updated; the denied change was not retried.",
+      text: t("settings.members.denied"),
       tone: "danger",
     };
   if (error.status === 404)
     return {
-      text: "The requested person or workspace is no longer available.",
+      text: t("settings.members.missing"),
       tone: "danger",
     };
   if (error.status === 409)
     return {
-      text: "The member or invitation state changed elsewhere. Refresh and try again.",
+      text: t("settings.members.conflict"),
       tone: "danger",
     };
-  return { text: `Member change failed (${error.status}).`, tone: "danger" };
+  return {
+    text: t("settings.members.failedStatus", { status: error.status }),
+    tone: "danger",
+  };
 }
 
 /**
@@ -376,7 +405,7 @@ export function WorkspaceMembersSection() {
             async () => {
               dispatch({ kind: "sent" });
               setMessage({
-                text: "Invitation sent. Access will begin only after it is accepted.",
+                text: t("settings.members.sent"),
                 tone: "neutral",
               });
               try {
@@ -439,7 +468,7 @@ export function WorkspaceMembersSection() {
         throw error;
       }
       await mutateInvitations();
-      setMessage({ text: "Invitation cancelled.", tone: "neutral" });
+      setMessage({ text: t("settings.members.cancelled"), tone: "neutral" });
     });
 
   const confirmMemberAction = () => {
@@ -487,7 +516,7 @@ export function WorkspaceMembersSection() {
         }}
       >
         <label htmlFor="workspace-invite-email" {...stylex.props(s.formLabel)}>
-          Verified email
+          {t("settings.members.email")}
           <input
             ref={emailInput}
             id="workspace-invite-email"
@@ -502,7 +531,7 @@ export function WorkspaceMembersSection() {
             onChange={(event) =>
               dispatch({ kind: "editEmail", email: event.target.value })
             }
-            placeholder="person@example.com"
+            placeholder={t("settings.members.placeholder")}
             {...stylex.props(s.formInput)}
           />
           {fieldError ? (
@@ -514,7 +543,7 @@ export function WorkspaceMembersSection() {
           ) : null}
         </label>
         <Field
-          label="Requested role"
+          label={t("settings.members.role")}
           description={
             <span {...stylex.props(s.memberEmpty)}>
               {roleDescriptions[role]}
@@ -541,14 +570,14 @@ export function WorkspaceMembersSection() {
           type="submit"
           disabled={invitation.phase !== "editing"}
         >
-          Find person
+          {t("settings.members.find")}
         </Button>
       </form>
 
       {candidate ? (
         <section
           {...stylex.props(s.invitationConfirm)}
-          aria-label="Confirm invitation"
+          aria-label={t("settings.members.confirmInvitation")}
         >
           <strong>
             {candidate.recipient.display_name ?? candidate.recipient.email}
@@ -557,13 +586,16 @@ export function WorkspaceMembersSection() {
             {candidate.recipient.email}
           </span>
           <p>
-            Invite as <strong>{role}</strong>. The invitation expires in seven
-            days and grants no access until accepted.
+            {tParts("settings.members.inviteAs", { role }).map((part) =>
+              "param" in part ? (
+                <strong key={part.param}>{part.text}</strong>
+              ) : (
+                part.text
+              ),
+            )}
           </p>
           {role === "owner" ? (
-            <Notice tone="warning">
-              Owners can manage members and all workspace settings.
-            </Notice>
+            <Notice tone="warning">{t("settings.members.ownerWarning")}</Notice>
           ) : null}
           <div {...stylex.props(s.invitationActions)}>
             <Button
@@ -572,7 +604,7 @@ export function WorkspaceMembersSection() {
               disabled={sending}
               onClick={() => dispatch({ kind: "back" })}
             >
-              Back
+              {t("settings.members.back")}
             </Button>
             <Button
               variant="primary"
@@ -580,7 +612,7 @@ export function WorkspaceMembersSection() {
               disabled={sending}
               onClick={() => dispatch({ kind: "send" })}
             >
-              Send invitation
+              {t("settings.members.send")}
             </Button>
           </div>
         </section>
@@ -588,11 +620,11 @@ export function WorkspaceMembersSection() {
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       {invitationsError ? (
-        <Notice tone="danger">Pending invitations could not be loaded.</Notice>
+        <Notice tone="danger">{t("settings.members.pendingFailed")}</Notice>
       ) : null}
       {invitations?.length ? (
         <section>
-          <h3>Pending invitations</h3>
+          <h3>{t("settings.members.pending")}</h3>
           <div {...stylex.props(s.memberList)}>
             {invitations.map((invitation) => (
               <div {...stylex.props(s.memberRow)} key={invitation.id}>
@@ -602,8 +634,13 @@ export function WorkspaceMembersSection() {
                       invitation.recipient.email}
                   </strong>
                   <span {...stylex.props(s.memberRowDetail)}>
-                    {invitation.recipient.email} · {invitation.role} · expires{" "}
-                    {new Date(invitation.expires_at).toLocaleDateString()}
+                    {t("settings.members.expires", {
+                      email:
+                        invitation.recipient.email ??
+                        t("settings.members.noEmail"),
+                      role: invitation.role,
+                      date: formatDate(invitation.expires_at),
+                    })}
                   </span>
                 </div>
                 <Button
@@ -617,7 +654,7 @@ export function WorkspaceMembersSection() {
                   disabled={pending.has(`invite:${invitation.id}`)}
                   onClick={() => void cancelInvitation(invitation.id)}
                 >
-                  Cancel invitation
+                  {t("settings.members.cancel")}
                 </Button>
               </div>
             ))}
@@ -626,12 +663,12 @@ export function WorkspaceMembersSection() {
       ) : null}
 
       {membersError ? (
-        <Notice tone="danger">Members could not be loaded.</Notice>
+        <Notice tone="danger">{t("settings.members.loadFailed")}</Notice>
       ) : null}
       {!members ? (
-        <p {...stylex.props(s.memberEmpty)}>Loading members…</p>
+        <p {...stylex.props(s.memberEmpty)}>{t("settings.members.loading")}</p>
       ) : members.length === 0 ? (
-        <p {...stylex.props(s.memberEmpty)}>No members returned.</p>
+        <p {...stylex.props(s.memberEmpty)}>{t("settings.members.empty")}</p>
       ) : (
         <div {...stylex.props(s.memberList)}>
           {members.map((member) => (
@@ -641,7 +678,7 @@ export function WorkspaceMembersSection() {
                   {memberName(member)}
                 </strong>
                 <span {...stylex.props(s.memberRowDetail)}>
-                  {member.user.email ?? "No email available"}
+                  {member.user.email ?? t("settings.members.noEmail")}
                 </span>
                 {member.role === "viewer" && member.user.active ? (
                   <Button
@@ -649,7 +686,12 @@ export function WorkspaceMembersSection() {
                     variant="soft"
                     size="xs"
                     xstyle={[phoneTouch.on, s.reviewAction]}
-                    aria-label={`${member.can_submit_decisions ? "Revoke" : "Grant"} review access for ${memberName(member)}`}
+                    aria-label={t(
+                      member.can_submit_decisions
+                        ? "settings.members.revokeFor"
+                        : "settings.members.grantFor",
+                      { person: memberName(member) },
+                    )}
                     disabled={pending.has(member.user.id)}
                     onClick={(event) => {
                       returnFocus.current = event.currentTarget;
@@ -657,8 +699,8 @@ export function WorkspaceMembersSection() {
                     }}
                   >
                     {member.can_submit_decisions
-                      ? "Revoke review access"
-                      : "Grant review access"}
+                      ? t("settings.members.revoke")
+                      : t("settings.members.grant")}
                   </Button>
                 ) : null}
               </div>
@@ -667,7 +709,9 @@ export function WorkspaceMembersSection() {
                   if (button) roleButtons.current.set(member.user.id, button);
                   else roleButtons.current.delete(member.user.id);
                 }}
-                aria-label={`Role for ${memberName(member)}`}
+                aria-label={t("settings.members.roleFor", {
+                  person: memberName(member),
+                })}
                 value={member.role}
                 options={roles.map((option) => ({
                   value: option,
@@ -699,7 +743,7 @@ export function WorkspaceMembersSection() {
                   setProposal({ kind: "remove", member });
                 }}
               >
-                Remove
+                {t("settings.members.removeAction")}
               </Button>
             </div>
           ))}
@@ -750,11 +794,16 @@ export function WorkspaceMembersSection() {
               </Button>
               <Button
                 type="button"
-                variant="danger"
+                variant={
+                  memberAction?.kind === "review" &&
+                  !memberAction.member.can_submit_decisions
+                    ? "primary"
+                    : "danger"
+                }
                 size="lg"
                 onClick={confirmMemberAction}
               >
-                {t("settings.members.confirm")}
+                {memberAction && memberActionLabel(memberAction)}
               </Button>
             </div>
           </DialogBody>

@@ -76,6 +76,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   "review.queue.fixHint": ["agent"],
   "review.queue.inspect": ["agent"],
   "review.queue.theirHandback": ["agent"],
+  // Membership administration lists access to artifacts across the workspace.
+  "settings.members.viewer": ["artifact"],
   // The feedback inbox offers operators a handoff to the agent.
   "feedback.inbox.send": ["agent"],
   // Operators only: the Help menu shows it to operators, never to members.

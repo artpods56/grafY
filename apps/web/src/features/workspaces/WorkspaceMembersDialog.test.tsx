@@ -358,7 +358,7 @@ describe("Workspace member changes", () => {
       expect(dialog?.textContent).toContain(detail);
       expect(mocks.setReviewAccess).not.toHaveBeenCalled();
 
-      await act(async () => button("Confirm change").click());
+      await act(async () => button(`${action} review access`).click());
 
       expect(mocks.setReviewAccess).toHaveBeenCalledWith(
         "workspace-1",
@@ -392,7 +392,7 @@ describe("Workspace member changes", () => {
     expect(dialog?.textContent).toContain("Change the role for Second User?");
     expect(dialog?.textContent).toContain("from viewer to editor");
 
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Change role").click());
 
     expect(mocks.changeRole).toHaveBeenCalledWith("workspace-1", "user-2", {
       role: "editor",
@@ -469,7 +469,7 @@ describe("Workspace member changes", () => {
     const remove = button(removeLabel);
     await act(async () => remove.click());
 
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
 
     expect(remove.disabled).toBe(true);
     expect(button("Role for Second User").disabled).toBe(true);
@@ -499,7 +499,7 @@ describe("Workspace member changes", () => {
     ]);
     await act(async () => button(removeLabel).click());
 
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
 
     expect(cache.get(key)?.data).toEqual([]);
     expect(document.body.textContent).toContain("No members returned.");
@@ -525,7 +525,7 @@ describe("Workspace member changes", () => {
     await renderMembers();
     const ownerRole = selectTriggerByLabel(document.body, "Role for Owner");
     await pickSelectOption(ownerRole, "editor");
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Change role").click());
     await act(async () => button(removeLabel).click());
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
 
@@ -543,7 +543,7 @@ describe("Workspace member changes", () => {
     await renderMembers();
     await act(async () => button(removeLabel).click());
 
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
 
     expect(button(removeLabel).disabled).toBe(false);
     expect(mocks.listMembers).toHaveBeenCalledOnce();
@@ -557,7 +557,7 @@ describe("Workspace member changes", () => {
     await renderMembers();
     await act(async () => button(removeLabel).click());
 
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
 
     expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
     expect(mocks.removeMember).toHaveBeenCalledOnce();
@@ -579,9 +579,9 @@ describe("Workspace member changes", () => {
       .mockResolvedValueOnce([]);
     await renderMembers();
     await act(async () => button(removeLabel).click());
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
     await act(async () => button("Remove Owner (owner@example.com)").click());
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
 
     await act(async () => first.resolve());
 
@@ -614,10 +614,10 @@ describe("Workspace member changes", () => {
       selectTriggerByLabel(document.body, "Role for Second User"),
       "editor",
     );
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Change role").click());
 
     await act(async () => button("Remove Owner (owner@example.com)").click());
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Remove member").click());
 
     await act(async () => refreshA.resolve([owner, viewer]));
 
@@ -705,7 +705,7 @@ describe("Workspace member changes", () => {
       selectTriggerByLabel(document.body, "Role for Owner"),
       "viewer",
     );
-    await act(async () => button("Confirm change").click());
+    await act(async () => button("Change role").click());
 
     expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
     expect(document.querySelector("form")).toBeNull();

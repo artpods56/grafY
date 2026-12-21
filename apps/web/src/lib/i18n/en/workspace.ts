@@ -319,4 +319,110 @@ export const workspace = {
   "feedback.inbox.noOpen": "No open reports.",
   "feedback.inbox.empty": "No reports here.",
   "feedback.inbox.more": "Load more",
+
+  "key.form.saved": "Saved “{label}”",
+  "key.form.choose": "Choose a provider",
+  "key.form.back": "Back",
+  "key.form.add": "Add credential",
+  "key.form.key": "API key",
+  "key.form.verifying": "Verifying…",
+  "key.form.verify": "Verify & save",
+  "key.form.saving": "Saving…",
+  "key.form.providers": "Providers",
+  "key.form.url": "https://…",
+  "key.form.paste": "Paste key",
+  "key.form.name": "Name",
+  "key.form.optional": "Optional",
+  "key.form.notVerified": "Not verified",
+  "key.form.notSaved": "Not saved",
+  "key.form.saveAnyway": "Save anyway",
+  "key.form.enter": "Enter an API key first.",
+
+  "key.list.edit": "Edit {label}",
+  "key.list.verify": "Re-verify {label}",
+  "key.list.confirm": "Delete “{label}”?",
+  "key.list.delete": "Delete {label}",
+  "key.list.renamed": "Renamed to “{label}”.",
+  "key.list.label": "Label",
+  "key.list.replacement": "Replacement key",
+  "key.list.hint": "Leave empty to keep the current key.",
+  "key.list.rotate": "Paste a new key to rotate",
+  "key.list.save": "Save changes",
+  "key.list.locked":
+    "This key cannot be decrypted with the server’s current keys.",
+  "key.list.unavailable": "Unavailable",
+  "key.list.deleting": "Deleting…",
+  "key.list.confirmDelete": "Confirm delete",
+  "key.list.verifyHint": "Re-verify with the provider",
+  "key.list.unsupported": "This provider cannot check keys",
+  "key.list.editHint": "Edit credential settings",
+  "key.list.deleteHint": "Delete key",
+  "key.list.done": "Done",
+  "key.list.options": "Curated options saved.",
+  "key.list.loading": "Loading credentials…",
+  "key.list.loadFailed": "Credentials could not be loaded.",
+  "key.list.empty": "No keys in this workspace yet.",
+  "key.list.askOwner":
+    "No keys in this workspace yet. Ask a workspace owner to add one.",
+  "key.list.intro":
+    "Keys let steps such as Read document use online services. Everyone in this workspace can use them; only owners can change them.",
+  "key.list.hidden": "Your role cannot see this workspace’s keys.",
+
+  "settings.members.toViewer":
+    "Change their role from {from} to {to}. {description} Review access will be off.",
+  "settings.members.changeRole":
+    "Change their role from {from} to {to}. {description}",
+  "settings.members.inviteAs":
+    "Invite as {role}. The invitation expires in seven days and grants no access until accepted.",
+  "settings.members.expires": "{email} · {role} · expires {date}",
+  "settings.members.revokeFor": "Revoke review access for {person}",
+  "settings.members.grantFor": "Grant review access for {person}",
+  "settings.members.roleFor": "Role for {person}",
+  "settings.members.failedStatus": "Member change failed ({status}).",
+  "settings.members.removeMember": "Remove member",
+  "settings.members.confirmRole": "Change role",
+  "settings.members.viewer":
+    "Can view graphs, artifacts, history, and shared activity.",
+  "settings.members.editor":
+    "Can also submit review decisions and create, edit, and run graphs.",
+  "settings.members.owner":
+    "Has full access, including member and workspace administration.",
+  "settings.members.person": "Workspace member",
+  "settings.members.removeDetail":
+    "They will immediately lose workspace access and active collaboration sessions will close.",
+  "settings.members.revokeDetail":
+    "They will keep view access and lose the ability to submit decisions in this workspace. Saved decisions will stay in place.",
+  "settings.members.grantDetail":
+    "They will be able to submit decisions in all projects in this workspace. They will remain a viewer and cannot edit or run graphs.",
+  "settings.members.refreshFailed":
+    "Change saved, but member list refresh failed.",
+  "settings.members.failed": "The member change could not be completed.",
+  "settings.members.denied":
+    "Permission changed. Member management is unavailable until your access is updated; the denied change was not retried.",
+  "settings.members.missing":
+    "The requested person or workspace is no longer available.",
+  "settings.members.conflict":
+    "The member or invitation state changed elsewhere. Refresh and try again.",
+  "settings.members.sent":
+    "Invitation sent. Access will begin only after it is accepted.",
+  "settings.members.cancelled": "Invitation cancelled.",
+  "settings.members.email": "Verified email",
+  "settings.members.placeholder": "person@example.com",
+  "settings.members.role": "Requested role",
+  "settings.members.find": "Find person",
+  "settings.members.confirmInvitation": "Confirm invitation",
+  "settings.members.ownerWarning":
+    "Owners can manage members and all workspace settings.",
+  "settings.members.back": "Back",
+  "settings.members.send": "Send invitation",
+  "settings.members.pendingFailed": "Pending invitations could not be loaded.",
+  "settings.members.pending": "Pending invitations",
+  "settings.members.cancel": "Cancel invitation",
+  "settings.members.loadFailed": "Members could not be loaded.",
+  "settings.members.loading": "Loading members…",
+  "settings.members.empty": "No members returned.",
+  "settings.members.noEmail": "No email available",
+  "settings.members.revoke": "Revoke review access",
+  "settings.members.grant": "Grant review access",
+  "settings.members.removeAction": "Remove",
 } as const satisfies Catalog;

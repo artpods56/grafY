@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -145,6 +146,7 @@ const styles = stylex.create({
     gap: "4px",
   },
   confirm: {
+    overflowWrap: "anywhere",
     flexShrink: 0,
     display: "flex",
     alignItems: "center",
@@ -227,7 +229,7 @@ function EditCredentialForm({
   const failure = state.kind === "editing" ? state.failure : undefined;
   return (
     <form
-      aria-label={`Edit ${row.label}`}
+      aria-label={t("key.list.edit", { label: row.label })}
       {...stylex.props(styles.edit)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -264,7 +266,7 @@ function EditCredentialForm({
       }}
     >
       <div {...stylex.props(styles.editFields)}>
-        <Field label="Label">
+        <Field label={t("key.list.label")}>
           <TextInput
             name="label"
             defaultValue={row.label}
@@ -274,14 +276,14 @@ function EditCredentialForm({
           />
         </Field>
         <Field
-          label="Replacement key"
-          description="Leave empty to keep the current key."
+          label={t("key.list.replacement")}
+          description={t("key.list.hint")}
         >
           <TextInput
             name="value"
             type="password"
             mono
-            placeholder="Paste a new key to rotate"
+            placeholder={t("key.list.rotate")}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -304,7 +306,9 @@ function EditCredentialForm({
       {failure && (
         <CredentialCallout
           tone={failure.canSave ? "warning" : "danger"}
-          title={failure.canSave ? "Not verified" : "Not saved"}
+          title={
+            failure.canSave ? t("key.form.notVerified") : t("key.form.notSaved")
+          }
         >
           {failure.message}
         </CredentialCallout>
@@ -312,7 +316,7 @@ function EditCredentialForm({
       <div {...stylex.props(styles.editActions)}>
         <Button type="submit" size="xs" variant="primary" disabled={saving}>
           {saving ? <Spinner size={12} /> : null}
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? t("key.form.saving") : t("key.list.save")}
         </Button>
         {failure?.canSave && (
           <Button
@@ -322,7 +326,7 @@ function EditCredentialForm({
             variant="secondary"
             disabled={saving}
           >
-            Save anyway
+            {t("key.form.saveAnyway")}
           </Button>
         )}
         <Button
@@ -332,7 +336,7 @@ function EditCredentialForm({
           disabled={saving}
           onClick={() => dispatch({ kind: "cancel" })}
         >
-          Cancel
+          {t("app.dialog.cancel")}
         </Button>
       </div>
     </form>
@@ -396,11 +400,8 @@ function CredentialRow({
             {row.usable ? (
               <VerificationBadge status={row.verification_status} />
             ) : (
-              <CredentialBadge
-                tone="danger"
-                title="This key cannot be decrypted with the server's current keys."
-              >
-                Unavailable
+              <CredentialBadge tone="danger" title={t("key.list.locked")}>
+                {t("key.list.unavailable")}
               </CredentialBadge>
             )}
             {detail && <span {...stylex.props(styles.meta)}>{detail}</span>}
@@ -410,10 +411,10 @@ function CredentialRow({
           (confirming || deleting ? (
             <div
               role="group"
-              aria-label={`Delete ${row.label}?`}
+              aria-label={t("key.list.confirm", { label: row.label })}
               {...stylex.props(styles.confirm)}
             >
-              <span>Delete this key?</span>
+              <span>{t("key.list.confirm", { label: row.label })}</span>
               <Button
                 type="button"
                 size="xs"
@@ -422,7 +423,9 @@ function CredentialRow({
                 onClick={() => dispatch({ kind: "confirm-delete", id: row.id })}
               >
                 {deleting ? <Spinner size={12} /> : null}
-                {deleting ? "Deleting…" : "Confirm delete"}
+                {deleting
+                  ? t("key.list.deleting")
+                  : t("key.list.confirmDelete")}
               </Button>
               <Button
                 type="button"
@@ -431,17 +434,17 @@ function CredentialRow({
                 disabled={deleting}
                 onClick={() => dispatch({ kind: "cancel" })}
               >
-                Cancel
+                {t("app.dialog.cancel")}
               </Button>
             </div>
           ) : (
             <div {...stylex.props(styles.actions)}>
               <IconButton
-                label={`Re-verify ${row.label}`}
+                label={t("key.list.verify", { label: row.label })}
                 title={
                   row.supports_verification
-                    ? "Re-verify with the provider"
-                    : "This provider cannot check keys"
+                    ? t("key.list.verifyHint")
+                    : t("key.list.unsupported")
                 }
                 size="sm"
                 variant="ghost"
@@ -455,8 +458,8 @@ function CredentialRow({
                 )}
               </IconButton>
               <IconButton
-                label={`Edit ${row.label}`}
-                title="Edit credential settings"
+                label={t("key.list.edit", { label: row.label })}
+                title={t("key.list.editHint")}
                 size="sm"
                 variant="ghost"
                 disabled={busy || editing}
@@ -465,8 +468,8 @@ function CredentialRow({
                 <Pencil size={14} aria-hidden="true" />
               </IconButton>
               <IconButton
-                label={`Delete ${row.label}`}
-                title="Delete key"
+                label={t("key.list.delete", { label: row.label })}
+                title={t("key.list.deleteHint")}
                 size="sm"
                 variant="danger"
                 disabled={busy}
@@ -488,7 +491,9 @@ function CredentialRow({
       {notice && (
         <CredentialCallout
           tone={notice.tone}
-          title={notice.tone === "danger" ? "Failed" : "Done"}
+          title={
+            notice.tone === "danger" ? t("status.failed") : t("key.list.done")
+          }
         >
           {notice.message}
         </CredentialCallout>
@@ -548,8 +553,8 @@ function CredentialList({
             ? (updated.verification_message ??
               credentialStatusLabel[updated.verification_status])
             : effect.body.label
-              ? `Renamed to “${updated.label}”.`
-              : "Curated options saved.",
+              ? t("key.list.renamed", { label: updated.label })
+              : t("key.list.options"),
         });
       }, fail);
     },
@@ -559,18 +564,18 @@ function CredentialList({
     <div {...stylex.props(styles.list)}>
       {isLoading ? (
         <p role="status" {...stylex.props(styles.muted)}>
-          Loading credentials…
+          {t("key.list.loading")}
         </p>
       ) : error ? (
         <Notice
           tone="danger"
           action={
             <Button variant="secondary" size="xs" onClick={() => void mutate()}>
-              Retry
+              {t("notice.retry")}
             </Button>
           }
         >
-          Credentials could not be loaded.
+          {t("key.list.loadFailed")}
         </Notice>
       ) : data && data.length > 0 ? (
         <ul {...stylex.props(styles.rows)}>
@@ -589,9 +594,7 @@ function CredentialList({
         <p {...stylex.props(styles.empty)}>
           <KeyRound size={15} aria-hidden="true" />
           <span>
-            {canManage
-              ? "No keys in this workspace yet."
-              : "No keys in this workspace yet. Ask a workspace owner to add one."}
+            {canManage ? t("key.list.empty") : t("key.list.askOwner")}
           </span>
         </p>
       )}
@@ -660,12 +663,9 @@ export function WorkspaceCredentials({
             id="workspace-credentials-heading"
             {...stylex.props(settings.headingTitle)}
           >
-            API keys
+            {t("settings.section.keys")}
           </h2>
-          <p {...stylex.props(settings.headingText)}>
-            Keys let steps such as Read document use online services. Everyone
-            in this workspace can use them; only owners can change them.
-          </p>
+          <p {...stylex.props(settings.headingText)}>{t("key.list.intro")}</p>
         </div>
         <Vault
           size={18}
@@ -681,9 +681,7 @@ export function WorkspaceCredentials({
           initialProvider={initialProvider}
         />
       ) : (
-        <p {...stylex.props(styles.muted)}>
-          Your role cannot see this workspace&rsquo;s keys.
-        </p>
+        <p {...stylex.props(styles.muted)}>{t("key.list.hidden")}</p>
       )}
     </section>
   );

@@ -150,7 +150,7 @@ test("invite, accept, promote and remove a member of a Team", async ({
       name: `Change the role for ${guestName}?`,
     });
     await expect(confirm).toContainText(`from viewer to ${role}`);
-    await confirm.getByRole("button", { name: "Confirm change" }).click();
+    await confirm.getByRole("button", { name: "Change role" }).click();
     await expect(confirm).toBeHidden();
   };
 
@@ -194,7 +194,7 @@ test("invite, accept, promote and remove a member of a Team", async ({
   await expect(remove).toBeFocused();
 
   await remove.click();
-  await removal.getByRole("button", { name: "Confirm change" }).click();
+  await removal.getByRole("button", { name: "Remove member" }).click();
 
   await expect(removal).toBeHidden();
   await expect(ownerRole).toBeFocused();
