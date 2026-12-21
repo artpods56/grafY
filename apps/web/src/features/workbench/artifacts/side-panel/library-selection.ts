@@ -17,6 +17,8 @@
  *   refresh brings them back.
  */
 
+import { t } from "@/lib/i18n";
+
 /** How a click or key gesture changes the selection. */
 export type LibrarySelectionGesture = "plain" | "toggle" | "range";
 
@@ -172,46 +174,19 @@ export function orderedLibrarySelection(
   return [...shown, ...selection.ids.filter((id) => !shownSet.has(id))];
 }
 
-/** How much of one refusal sentence a summary is allowed to spend on a row. */
-const REFUSAL_DETAIL_LIMIT = 48;
-
-/**
- * What a bulk delete says when some artifacts refused.
- *
- * One sentence for the whole batch, naming what is still there and why, because
- * a dialog that deleted four of five and said nothing would leave the user to
- * find the fifth by hand. An empty batch of refusals returns null: a delete that
- * landed has nothing to say for itself.
- */
+/** The full names and server explanations stay in the panel's disclosure. */
 export function libraryBulkDeleteSummary(
   deletedCount: number,
-  refused: readonly { name: string; detail: string }[],
+  refusedCount: number,
 ): string | null {
-  if (refused.length === 0) return null;
-  const head =
-    deletedCount > 0 ? `Deleted ${deletedCount}. ` : "Nothing deleted. ";
-  const [only] = refused;
-  if (refused.length === 1 && only) {
-    return `${head}${refused.length} ${lowerFirstSentence(only.detail)}`;
-  }
-  const listed = refused
-    .slice(0, 3)
-    .map((entry) => `${entry.name}: ${shortenRefusalDetail(entry.detail)}`);
-  if (refused.length > 3) listed.push(`${refused.length - 3} more`);
-  return `${head}${refused.length} refused — ${listed.join("; ")}.`;
-}
-
-function lowerFirstSentence(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.length === 0
-    ? trimmed
-    : `${trimmed[0]!.toLowerCase()}${trimmed.slice(1)}`;
-}
-
-function shortenRefusalDetail(text: string): string {
-  const trimmed = text.trim().replace(/\.$/, "");
-  if (trimmed.length <= REFUSAL_DETAIL_LIMIT) return trimmed;
-  return `${trimmed.slice(0, REFUSAL_DETAIL_LIMIT - 1)}…`;
+  if (!refusedCount) return null;
+  const deleted = deletedCount
+    ? t("files.library.delete.done", { count: deletedCount })
+    : t("files.library.delete.none");
+  return [
+    deleted,
+    t("files.library.delete.refused", { count: refusedCount }),
+  ].join(" ");
 }
 
 /** `"3 selected"`, or null when there is nothing worth announcing. */

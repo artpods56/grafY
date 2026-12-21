@@ -669,6 +669,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     mutedCardIds,
     title: activeName,
     visibleGraph,
+    scope: selectionScope,
+    selectedIds: actionableIds,
+    selectedPipeIds: actionablePipeIds,
+    selectAll,
     reveal,
     showAll,
   } = useCanvasGraphs({
@@ -678,6 +682,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     presentation: sceneArtifactViewers,
     selection: canvasSelection,
     selectedIds: selectedNodeIds,
+    selectedPipeIds: selectedEdgeIdSet,
     scene: cellScene?.graph,
     surfaces: cellScene?.surfaceById,
     artifactTypes: registry?.artifact_types,
@@ -815,7 +820,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     setCellCanvasHandle,
     screenToCanvasPoint,
     canvasReady,
-    selectedNodeIds,
+    selectedNodeIds: actionableIds,
+    selectedEdgeIdSet: actionablePipeIds,
+    selectionScope,
     running,
     runWorkflow,
     nodeInstanceStates,
@@ -970,9 +977,21 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       (visibleGraph !== cardProps.graph ||
         namedGraphs.size ||
         mutedCardIds.size)
-        ? { ...cardProps, graph: visibleGraph, namedGraphs, mutedCardIds }
+        ? {
+            ...cardProps,
+            graph: visibleGraph,
+            namedGraphs,
+            mutedCardIds,
+            wholePipeIds: selectionScope.wholePipeIds,
+          }
         : cardProps,
-    [cardProps, visibleGraph, namedGraphs, mutedCardIds],
+    [
+      cardProps,
+      visibleGraph,
+      namedGraphs,
+      mutedCardIds,
+      selectionScope.wholePipeIds,
+    ],
   );
   const closeFloating = () => {
     setLibraryOpen(false);
@@ -1276,10 +1295,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       projectId,
       registry,
       nodes,
-      authoredDocumentRef,
+      actionableCards: selectionScope.cards,
+      selectAll,
       artifactViewers,
-      selectedNodeIds,
-      selectedEdgeIdSet,
+      selectedNodeIds: actionableIds,
+      selectedEdgeIdSet: actionablePipeIds,
       cellScene,
       cellCanvasHandle,
       canvasReady,

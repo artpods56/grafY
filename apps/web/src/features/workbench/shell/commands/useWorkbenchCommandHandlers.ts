@@ -6,7 +6,6 @@ import type { NodeRegistry } from "@/lib/api";
 
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
-import type { AuthoredGraphDocument } from "../../authoring/graph-document";
 import {
   isServiceProviderNode,
   type CanvasFitViewOptions,
@@ -28,14 +27,12 @@ import { collectMenuEntry } from "../session/selection-model";
 import type { useSelectionModel } from "../session/useSelectionModel";
 import type { StageChromeActions } from "../stage/stage-chrome-store";
 import { resolveSelectionReviewTarget } from "../stage/stage-entry-model";
-import { partitionCellSelection } from "../workbench-cell-canvas";
 import {
   useWorkbenchCommands,
   type CommandHandlers,
   type WorkbenchCommands,
 } from "./useWorkbenchCommands";
 
-const NO_CARDS: readonly CellCardModel[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 
 type CanvasController = ReturnType<typeof useCanvasController>;
@@ -47,7 +44,8 @@ export interface UseWorkbenchCommandHandlersInput {
   readonly projectId: string | null;
   readonly registry: NodeRegistry | undefined;
   readonly nodes: readonly WorkflowNode[];
-  readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
+  readonly actionableCards: readonly CellCardModel[];
+  readonly selectAll: () => void;
   readonly artifactViewers: ArtifactViewerCanvasState;
   readonly selectedNodeIds: readonly string[];
   readonly selectedEdgeIdSet: ReadonlySet<string>;
@@ -125,7 +123,8 @@ export function useWorkbenchCommandHandlers(
     projectId,
     registry,
     nodes,
-    authoredDocumentRef,
+    actionableCards,
+    selectAll,
     artifactViewers,
     selectedNodeIds,
     selectedEdgeIdSet,
@@ -268,19 +267,7 @@ export function useWorkbenchCommandHandlers(
     },
     "canvas.tidyUp": () =>
       canvas.cleanup.run(selectedForegroundCount > 1 ? "selected" : "all"),
-    "canvas.selectAll": () => {
-      if (!cellScene) return;
-      canvasSelection.selectOnly(
-        partitionCellSelection(
-          {
-            cardIds: new Set(cellScene.graph.cards.map(({ id }) => id)),
-            pipeIds: selectedEdgeIdSet,
-          },
-          authoredDocumentRef.current,
-          artifactViewers,
-        ),
-      );
-    },
+    "canvas.selectAll": selectAll,
     "canvas.selectTool": () => setHandTool(false),
     "canvas.handTool": () => setHandTool(true),
     "canvas.fit": () => fitCanvasView(fitViewOptions),
@@ -388,8 +375,9 @@ export function useWorkbenchCommandHandlers(
 
   const commands = useWorkbenchCommands({
     keyboard: input.keyboard,
+    isMarqueeActive: cellCanvasHandle?.isMarqueeActive,
     context: {
-      cardCount: cellScene?.graph.cards.length ?? 0,
+      cardCount: actionableCards.length,
       authoring: localAuthoringEnabled,
       registryReady: Boolean(registry),
       canvasReady,
@@ -434,7 +422,7 @@ export function useWorkbenchCommandHandlers(
     },
     selectedCardIds: selectedNodeIds,
     selectedPipeCount: selectedEdgeIdSet.size,
-    cards: cellScene?.graph.cards ?? NO_CARDS,
+    cards: actionableCards,
     surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
     isEngine,
     handlers: commandHandlers,
@@ -445,8 +433,8 @@ export function useWorkbenchCommandHandlers(
   const onlyHeldCardId =
     selectedNodeIds.length === 1 ? (onlySelectedCardId ?? null) : null;
   const heldCardName = onlyHeldCardId
-    ? (cellScene?.graph.cards.find((card) => card.id === onlyHeldCardId)
-        ?.title ?? null)
+    ? (actionableCards.find((card) => card.id === onlyHeldCardId)?.title ??
+      null)
     : null;
 
   return {

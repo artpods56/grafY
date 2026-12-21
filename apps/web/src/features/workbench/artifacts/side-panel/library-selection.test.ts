@@ -214,64 +214,19 @@ describe("librarySelectionSummary", () => {
 });
 
 describe("libraryBulkDeleteSummary", () => {
-  it("says nothing when the whole batch went away", () => {
-    expect(libraryBulkDeleteSummary(3, [])).toBeNull();
-  });
+  it.each([
+    [3, 0, null],
+    [0, 2, "No artifacts deleted. 2 artifacts could not be deleted."],
+    [1, 2, "1 artifact deleted. 2 artifacts could not be deleted."],
+    [2, 1, "2 artifacts deleted. 1 artifact could not be deleted."],
+  ] as const)(
+    "summarizes %i deletions and %i refusals",
+    (deleted, refused, expected) => {
+      const summary = libraryBulkDeleteSummary(deleted, refused);
 
-  it("answers the refusal the server gave when one artifact refused", () => {
-    expect(
-      libraryBulkDeleteSummary(4, [
-        { name: "Field study", detail: "Still used by: Field study." },
-      ]),
-    ).toBe("Deleted 4. 1 still used by: Field study.");
-  });
-
-  it("names every artifact that refused when more than one did", () => {
-    const summary = libraryBulkDeleteSummary(2, [
-      { name: "sales.csv", detail: "Still used by: Sales" },
-      { name: "map.png", detail: "Still used by: Salt maps" },
-    ]);
-
-    expect(summary).toBe(
-      "Deleted 2. 2 refused — sales.csv: Still used by: Sales; map.png: Still used by: Salt maps.",
-    );
-  });
-
-  it("says so when nothing at all was deleted", () => {
-    const summary = libraryBulkDeleteSummary(0, [
-      { name: "sales.csv", detail: "Still used by: Sales" },
-      { name: "map.png", detail: "Still used by: Salt maps" },
-    ]);
-
-    expect(summary).toContain("Nothing deleted. 2 refused");
-  });
-
-  it("keeps a long list of refusals to three names and a count", () => {
-    const summary = libraryBulkDeleteSummary(
-      1,
-      ["a", "b", "c", "d", "e"].map((id) => ({
-        name: id,
-        detail: "Still used by: Sales",
-      })),
-    );
-
-    expect(summary).toBe(
-      "Deleted 1. 5 refused — a: Still used by: Sales; b: Still used by: Sales; c: Still used by: Sales; 2 more.",
-    );
-  });
-
-  it("cuts a long explanation instead of letting it push the footer off", () => {
-    const summary = libraryBulkDeleteSummary(0, [
-      { name: "a", detail: "Still used by: Sales" },
-      {
-        name: "b",
-        detail: `Still used by: ${"pipeline ".repeat(20)}`.trim(),
-      },
-    ]);
-
-    expect(summary).toContain("…");
-    expect(summary!.length).toBeLessThan(200);
-  });
+      expect(summary).toBe(expected);
+    },
+  );
 });
 
 describe("selection over the rows the Library actually renders", () => {
