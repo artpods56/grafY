@@ -346,12 +346,14 @@ export function TiffAreaEditor({
           preview={preview}
           pagination={{
             page,
-            onChange: (next) =>
+            onChange: (next) => {
+              initialFocusTakenRef.current = true;
               dispatch({
                 type: "page",
                 page: next,
                 seed: editor.seed?.page === next ? editor.seed : null,
-              }),
+              });
+            },
           }}
           onInfo={(info, index) => {
             setSize(info);

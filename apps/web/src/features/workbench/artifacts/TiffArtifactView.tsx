@@ -696,7 +696,9 @@ function TiffPage({
   const error =
     tileError ??
     (source?.path === path ? source.error : null) ??
-    (onInfo && layers?.path === layersPath ? layers.error : null);
+    (areaSession?.fieldsSlot && layers?.path === layersPath
+      ? layers.error
+      : null);
   const [localEdit, setEditing] = useState(false);
   const editor = !!areaSession?.fieldsSlot;
   const editing = !!areaSession || localEdit;

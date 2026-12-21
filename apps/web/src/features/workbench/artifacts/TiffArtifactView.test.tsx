@@ -1570,12 +1570,15 @@ describe("View Session follow", () => {
   });
 });
 
-function stubMaskedScan(frame?: {
-  col: number;
-  row: number;
-  width: number;
-  height: number;
-}) {
+function stubMaskedScan(
+  frame?: {
+    col: number;
+    row: number;
+    width: number;
+    height: number;
+  },
+  rasterStatus = 200,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const original = Promise.withResolvers<Response>();
   const info = {
@@ -1622,7 +1625,7 @@ function stubMaskedScan(frame?: {
         ],
       });
     if (url.includes("/original/image/info")) return original.promise;
-    return Response.json({ ...info, frame });
+    return Response.json({ ...info, frame }, { status: rasterStatus });
   });
   return { original, info };
 }
@@ -1643,6 +1646,67 @@ async function mountMaskedScan() {
   );
   return { root, original, info };
 }
+
+it.each([
+  { mode: "plain pane", editor: false },
+  { mode: "area editor", editor: true },
+])(
+  "shows a raster failure on Original only when editing ($mode)",
+  async ({ editor }) => {
+    const { original, info } = stubMaskedScan(undefined, 415);
+    document.body.append(host);
+    const root = createRoot(host);
+    const retry = () => host.querySelector('[aria-label="Retry image"]');
+    const message = "This file cannot be displayed.";
+    try {
+      await act(async () =>
+        root.render(
+          <PaneShell headerLeading="Scan" ariaLabel="Scan">
+            <TiffArtifactView
+              workspaceId="ws"
+              artifactId="masked"
+              preview={{ virtual: true }}
+              name="Masked scan"
+              onInfo={vi.fn()}
+              areaSession={
+                editor
+                  ? {
+                      draft: { phase: "loading", page: 0, seed: null },
+                      dispatch: vi.fn(),
+                      look: "solid",
+                      tool: "area",
+                      fieldsSlot: <span />,
+                      onCancel: vi.fn(),
+                    }
+                  : undefined
+              }
+            />
+          </PaneShell>,
+        ),
+      );
+      expect(host.textContent).toContain(message);
+      expect(retry()).not.toBeNull();
+
+      await act(async () =>
+        host.querySelector<HTMLElement>('[role="radio"]')!.click(),
+      );
+      await act(async () => original.resolve(Response.json(info)));
+      await act(async () =>
+        host.querySelector("img")!.dispatchEvent(new Event("load")),
+      );
+      await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+      await act(async () => {
+        open.handlers.get("open")!();
+        open.handlers.get("tile-loaded")!();
+      });
+
+      expect(host.textContent?.includes(message)).toBe(editor);
+      expect(retry() !== null).toBe(editor);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
 
 it("fits the raster frame in Original and keeps Fit page separate", async () => {
   const frame = { col: 150, row: 175, width: 200, height: 100 };
@@ -2145,7 +2209,7 @@ it("keeps a tiny read-only window visible and fits the stored page coordinates",
   }
 });
 
-it("waits for new dimensions after a Stage draft loses its fresh input or changes page", async () => {
+function stageDraftFixture() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const pending = Promise.withResolvers<Response>();
   const info = {
@@ -2217,6 +2281,41 @@ it("waits for new dimensions after a Stage draft loses its fresh input or change
       open.handlers.get("tile-loaded")?.();
     });
   }
+  return { root, render, load, apply, width, button, pending, info, fetchMock };
+}
+
+it("keeps focus on Next page when paging before the first overlay mounts", async () => {
+  const { root, render, load, apply, width } = stageDraftFixture();
+  try {
+    await act(async () => render("scan"));
+    const next = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Next page"]',
+    )!;
+    next.focus();
+    expect(host.querySelector('[role="application"]')).toBeNull();
+
+    await act(async () => next.click());
+    await load();
+
+    expect(width()).toBe("444");
+    expect(host.querySelector('[role="application"]')).not.toBeNull();
+    expect(document.activeElement).toBe(next);
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("waits for new dimensions after a Stage draft loses its fresh input or changes page", async () => {
+  const { root, render, load, apply, width, button, pending, info, fetchMock } =
+    stageDraftFixture();
   try {
     await act(async () => render("scan"));
     await load();
