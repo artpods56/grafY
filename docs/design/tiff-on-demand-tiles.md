@@ -81,18 +81,18 @@ tiles) is a later feature. It will live next to `render.py`, behind a reserved
 `/image/geo/...` path. The tiler already reports `georeferenced`, `crs` and
 `bounds_wgs84` in `info` for it.
 
-| Concern | Decision |
-| --- | --- |
-| Output format | `.jpg` for opaque images, `.png` when there is alpha, a mask or nodata. `info.tile_format` says which; the URL extension must match. |
-| Resampling | `nearest` when the file has overviews (GDAL then reads the smallest sufficient overview), `average` when it has none. |
-| 16-bit and float | Rescaled with one fixed range per file and page: the 2nd to 98th percentile, computed lazily from a small overview read on first view and cached. Every tile uses the same range, so there are no seams. |
-| Striped TIFF without overviews | Every low-zoom tile would decode the whole image. If measured too slow, the first view builds a lazy overview of at most 2048 px into the cache. It is evictable and never an import-time conversion. pyvips is only a fallback if that is insufficient. |
-| CMYK | Naive CMYK to RGB; no ICC in v1. |
-| Multipage | Page `n` via `GTIFF_DIR`; `info` reports `page_count`. |
-| Limits | Source at most 16 GiB (`TILER_MAX_SOURCE_BYTES`, classic TIFF and BigTIFF), at most 2e9 pixels for untiled or overview-less scans (`TILER_MAX_PIXELS`), at most 100e9 pixels for tiled rasters with prebuilt overviews such as COGs (`TILER_MAX_TILED_PIXELS`), at most 1024 pages. |
-| Geo tile overviews | When a georeferenced TIFF carries prebuilt overviews, Web Mercator geo tiles skip the explicit full-resolution VRT output grid so GDAL selects the matching overview instead of scanning full resolution at low zooms. |
-| GDAL trap | `GDAL_DISABLE_READDIR_ON_OPEN` must stay unset: with it, opening a later page of a multipage TIFF over `/vsis3/` hangs inside GDAL. |
-| Read-only account | `s3:GetObject` alone is enough; GDAL's listing probes are denied and ignored. |
+| Concern                        | Decision                                                                                                                                                                                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Output format                  | `.jpg` for opaque images, `.png` when there is alpha, a mask or nodata. `info.tile_format` says which; the URL extension must match.                                                                                                                                                |
+| Resampling                     | `nearest` when the file has overviews (GDAL then reads the smallest sufficient overview), `average` when it has none.                                                                                                                                                               |
+| 16-bit and float               | Rescaled with one fixed range per file and page: the 2nd to 98th percentile, computed lazily from a small overview read on first view and cached. Every tile uses the same range, so there are no seams.                                                                            |
+| Striped TIFF without overviews | Every low-zoom tile would decode the whole image. If measured too slow, the first view builds a lazy overview of at most 2048 px into the cache. It is evictable and never an import-time conversion. pyvips is only a fallback if that is insufficient.                            |
+| CMYK                           | Naive CMYK to RGB; no ICC in v1.                                                                                                                                                                                                                                                    |
+| Multipage                      | Page `n` via `GTIFF_DIR`; `info` reports `page_count`.                                                                                                                                                                                                                              |
+| Limits                         | Source at most 16 GiB (`TILER_MAX_SOURCE_BYTES`, classic TIFF and BigTIFF), at most 2e9 pixels for untiled or overview-less scans (`TILER_MAX_PIXELS`), at most 100e9 pixels for tiled rasters with prebuilt overviews such as COGs (`TILER_MAX_TILED_PIXELS`), at most 1024 pages. |
+| Geo tile overviews             | When a georeferenced TIFF carries prebuilt overviews, Web Mercator geo tiles skip the explicit full-resolution VRT output grid so GDAL selects the matching overview instead of scanning full resolution at low zooms.                                                              |
+| GDAL trap                      | `GDAL_DISABLE_READDIR_ON_OPEN` must stay unset: with it, opening a later page of a multipage TIFF over `/vsis3/` hangs inside GDAL.                                                                                                                                                 |
+| Read-only account              | `s3:GetObject` alone is enough; GDAL's listing probes are denied and ignored.                                                                                                                                                                                                       |
 
 Stock TiTiler does not work for non-georeferenced images (`ImageReader.info()`
 fails without a CRS), so the tiler is a thin FastAPI app on rio-tiler.
@@ -157,8 +157,7 @@ read directly through its file artifact.
 The internal tiler receives the signed source grant and integer
 `col`, `row`, `width` and `height` query parameters on `GET /window`.
 Offsets are zero-based from the top left of the granted page. The rectangle
-is half-open and must fit entirely inside the raster. Crossing an edge gives
-422. At most 1,000,000 pixels and 8 MiB of PNG may be returned per read.
+is half-open and must fit entirely inside the raster. Crossing an edge gives 422. At most 1,000,000 pixels and 8 MiB of PNG may be returned per read.
 The read uses the source grid at 1:1 and bypasses display rendering and caching.
 It accepts 8-bit grayscale and RGB, including JPEG YCbCr decoded to RGB by GDAL.
 PNG preserves those decoded sample values. An alpha
@@ -177,12 +176,38 @@ the returned CRS. This includes rotation and shear. Without usable
 georeferencing, both fields are null and the source offsets still locate the
 crop on the TIFF.
 
-The canvas window selector writes the detector's saved page and pixel bounds
-through graph authoring. The selected rectangle and the previous run's
-polygons both use full-page pixel coordinates, so changing the selection
-leaves the previous detections anchored while the viewer serves display tiles
-at the current zoom. Scan area selects either that rectangle or the entire
-page. Automatic strategy pads reads around the scan area and splits large
+### Selecting an area
+
+**Select area…** opens the scan in Stage. **Draw** starts a fresh rectangle
+even inside the previous one. **Move** preserves its size and stops at page
+edges. **Whole page** uses the dimensions of the page in view. **Pan** hands
+navigation back to the viewer. Escape cancels a drag first, then the edit.
+Cancel leaves the Graph alone. Only Apply writes the **Select area** step.
+A Library card supplies an origin, a live output supplies an edge from its
+producer, and a detached scan supplies its stored reference. Editing targets
+that step alone. A connection or origin supplying scope, page or any rectangle
+field disables **Edit area**. A live input must be fresh. When it goes stale
+the draft is discarded, and Apply waits for the fresh scan’s dimensions.
+Drawing never starts a detector.
+
+The result is an `image.tiff_window@1` descriptor in native page pixels
+([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)). A settled or selected
+card shows a full-page thumbnail with a size badge. Activating a card or
+spread item, or opening it in Stage, draws its saved rectangle over the scan.
+**Fit area** and **Fit page** change the camera. Stale results keep their
+own coordinates until a new result arrives.
+
+Stage passes a stored window directly to detection and splitting v2. A
+temporary selection travels as an inline window with the root TIFF and any
+virtual raster. Only the two legacy v1 steps receive geometry overrides.
+A change of area, page, input or tool settings invalidates a live answer.
+
+**Single crop** accepts up to 1,000,000 pixels. Preflight checks selected
+dimensions, whole pages and known mapped items, and names the first oversized
+item. If a materialized window or page cannot be read, Run stays blocked
+until the dimension check succeeds. Retry it on the detector step. When the
+input depends on an unfinished step, the server checks it at execution.
+Automatic strategy pads reads around the scan area and splits large
 areas into overlapping native windows within the read limit. It merges
 detections in page pixels and includes polygons whose centers fall in the
 scan area, keeping the full shape of labels that cross its border. Single crop
@@ -205,7 +230,7 @@ georeferencing stays anchored to the source TIFF.
 ### Comparing the scan and its layers
 
 Live cards and Stage panes offer **Original | Layers** on standalone virtual
-rasters and on detected or recognized regions. They read the descriptor through
+rasters, TIFF windows and detected or recognized regions. They read the descriptor through
 artifact content, cached by Workspace and artifact. Settled cards never request
 layer details. A filter applies to every page, a mask only to its own page.
 Layers is the default where either applies. Plain TIFFs, empty pipelines and
@@ -315,17 +340,17 @@ All environment-configurable; the defaults suit the ai-ihpan host (2 CPUs,
 concurrency is a bounded render thread pool inside one process. The plugins'
 `_MAX_CONCURRENT_PROCESSES` is untouched.
 
-| Variable | Default |
-| --- | --- |
-| `TILER_WORKERS` | 1 |
-| `TILER_RENDER_CONCURRENCY` | 2 |
-| `TILER_QUEUE_DEPTH` | 32, then 503 |
-| `TILER_RENDER_TIMEOUT_SECONDS` | 30 |
-| `TILER_CACHE_MAX_BYTES` | 2 GiB |
-| `TILER_MAX_SOURCE_BYTES` | 16 GiB |
-| `TILER_MAX_PIXELS` | 2e9 (untiled / no overviews) |
-| `TILER_MAX_TILED_PIXELS` | 100e9 (tiled with overviews) |
-| `TILER_GDAL_CACHE_MB` | 128 |
+| Variable                       | Default                      |
+| ------------------------------ | ---------------------------- |
+| `TILER_WORKERS`                | 1                            |
+| `TILER_RENDER_CONCURRENCY`     | 2                            |
+| `TILER_QUEUE_DEPTH`            | 32, then 503                 |
+| `TILER_RENDER_TIMEOUT_SECONDS` | 30                           |
+| `TILER_CACHE_MAX_BYTES`        | 2 GiB                        |
+| `TILER_MAX_SOURCE_BYTES`       | 16 GiB                       |
+| `TILER_MAX_PIXELS`             | 2e9 (untiled / no overviews) |
+| `TILER_MAX_TILED_PIXELS`       | 100e9 (tiled with overviews) |
+| `TILER_GDAL_CACHE_MB`          | 128                          |
 
 Error mapping the API relays: unreadable TIFF 422 (memoized 60 s), out-of-range
 tile 404, overload or timeout 503 with `Retry-After`, tiler down 503, bad grant

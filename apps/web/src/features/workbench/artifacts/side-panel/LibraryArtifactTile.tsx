@@ -17,6 +17,7 @@ import {
 import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
 import {
   formatLibraryByteSize,
+  isTiffWindowItem,
   isBrowserRenderableImage,
   isThumbnailableImage,
   isItemText,
@@ -89,7 +90,7 @@ export function LibraryArtifactTile({
       </div>
 
       <div {...stylex.props(s.scroll)}>
-        {isBrowserRenderableImage(item) &&
+        {(isTiffWindowItem(item) || isBrowserRenderableImage(item)) &&
         previewUrl !== null &&
         !imageFailed ? (
           <span {...stylex.props(s.imageFrame)}>
@@ -123,7 +124,9 @@ export function LibraryArtifactTile({
           <dt {...stylex.props(s.factLabel)}>Type</dt>
           <dd {...stylex.props(s.factValue)}>
             <span title={formatArtifactTypeTooltip(artifactType)}>
-              {formatArtifactTypeLabel(artifactType, artifactTypes)}
+              {isTiffWindowItem(item)
+                ? "TIFF window"
+                : formatArtifactTypeLabel(artifactType, artifactTypes)}
             </span>
             {size ? `, ${size}` : null}
           </dd>

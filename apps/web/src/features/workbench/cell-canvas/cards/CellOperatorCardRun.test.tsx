@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CropErrorsContext } from "../../authoring/tiff-window-context";
 
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -232,4 +233,70 @@ describe("Operator run status", () => {
     }
     expect(onCardPointerDown).not.toHaveBeenCalled();
   });
+});
+
+it("shows a Single crop error and disables the detector's run action", () => {
+  const reason = "2 oversized windows, first at item 3. Choose Automatic.";
+  const surface: OperatorCardSurfaceData = {
+    kind: "operator",
+    operatorId: "ocr.detect_tiff_text",
+    configFields: [
+      {
+        id: "strategy",
+        label: "Window strategy",
+        value: "Single crop",
+        kind: "text",
+      },
+    ],
+  };
+
+  React.act(() =>
+    root.render(
+      <CropErrorsContext.Provider
+        value={{ errors: new Map([[card.id, reason]]), retry: vi.fn() }}
+      >
+        <CellOperatorCard
+          card={{ ...card, status: "idle" }}
+          selected
+          surface={surface}
+          onRun={vi.fn()}
+          onCardPointerDown={onCardPointerDown}
+          onPortPointerDown={onPortPointerDown}
+        />
+      </CropErrorsContext.Provider>,
+    ),
+  );
+
+  expect(document.querySelector('[role="alert"]')?.getAttribute("title")).toBe(
+    reason,
+  );
+  expect(button('[aria-label="Run Document OCR"]').disabled).toBe(true);
+});
+
+it("offers retry instead of a size warning when a dimension read fails", () => {
+  const reason = "Could not read TIFF dimensions. Retry on the detector step.";
+  const retry = vi.fn();
+  React.act(() =>
+    root.render(
+      <CropErrorsContext.Provider
+        value={{ errors: new Map([[card.id, reason]]), retry }}
+      >
+        <CellOperatorCard
+          card={{ ...card, status: "idle" }}
+          selected
+          surface={{ kind: "operator", operatorId: "ocr.detect_tiff_text" }}
+          onRun={vi.fn()}
+          onCardPointerDown={onCardPointerDown}
+          onPortPointerDown={onPortPointerDown}
+        />
+      </CropErrorsContext.Provider>,
+    ),
+  );
+
+  const action = button('[role="alert"] button');
+  React.act(() => action.click());
+
+  expect(action.textContent).toBe("Retry TIFF dimensions");
+  expect(retry).toHaveBeenCalledExactlyOnceWith();
+  expect(button('[aria-label="Run Document OCR"]').disabled).toBe(true);
 });

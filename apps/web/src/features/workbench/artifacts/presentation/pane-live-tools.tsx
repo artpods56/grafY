@@ -91,7 +91,7 @@ export function PaneLiveToolDock({
   const { tools, runningTool, error, run, cancel, retry, dismiss } = liveTool;
   const onRunTool = React.useCallback(
     (tool: Parameters<typeof run>[0]) => {
-      void run(tool);
+      if (!tool.disabledReason) void run(tool);
     },
     [run],
   );

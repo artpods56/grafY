@@ -482,7 +482,7 @@ export function useLiveNodeTool(
 
   const tools = React.useMemo(() => {
     if (!selection || !registry || !projectId || !graphId) return EMPTY_TOOLS;
-    if (selection.kind === "geo-query")
+    if (selection.kind === "geo-query" || selection.kind === "tiff-window")
       return matchingProjectToolsForSelection(
         selection,
         { graphId, nodes, edges, secretStatusesByGraph },
@@ -502,7 +502,7 @@ export function useLiveNodeTool(
   ]);
 
   const scopeKey =
-    selection?.kind === "geo-query"
+    selection?.kind === "geo-query" || selection?.kind === "tiff-window"
       ? JSON.stringify([
           selectionScope,
           selection,
@@ -557,7 +557,18 @@ export function useLiveNodeTool(
 
   const run = React.useCallback(
     async (tool: MatchedGraphTool) => {
-      if (!canStartRun || !projectId || !graphId) return;
+      if (!canStartRun || !projectId || !graphId || tool.disabledReason) return;
+      if (
+        selection?.kind === "tiff-window" &&
+        !tools.some(
+          (current) =>
+            !current.disabledReason &&
+            current.nodeId === tool.nodeId &&
+            current.configRevision === tool.configRevision &&
+            JSON.stringify(current.binding) === JSON.stringify(tool.binding),
+        )
+      )
+        return;
 
       const previous = activeRef.current;
       if (previous) previous.abort();
@@ -606,7 +617,16 @@ export function useLiveNodeTool(
         }));
       }
     },
-    [canStartRun, graphId, projectId, scopeKey, settle, workspaceId],
+    [
+      canStartRun,
+      graphId,
+      projectId,
+      scopeKey,
+      settle,
+      workspaceId,
+      selection?.kind,
+      tools,
+    ],
   );
 
   const lastTool = session.lastTool;

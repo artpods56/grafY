@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  tiffWindowIssue,
+  type WindowSizes,
+} from "../../execution/tiff-window-inputs";
 import * as React from "react";
 
 import type {
@@ -43,6 +47,7 @@ export const LARGE_RUN_ITEMS = 50;
 type GraphMembers = Pick<CanvasGraphGroup, "title" | "nodeIds">;
 
 export interface RunFlowInput {
+  windowSizes?: WindowSizes;
   readonly activeGraph?: GraphMembers | null;
   readonly canvas?: {
     readonly definitionKey: string | null;
@@ -80,6 +85,7 @@ interface GraphRunPlan extends RunPlan {
 }
 
 export interface RunFlow extends RunPlan {
+  cropErrors: ReadonlyMap<string, string>;
   /** null means the server's default scope. An empty graph must never send it. */
   readonly targetNodeIds: readonly string[] | null;
   /** The open Graph's steps, in canvas order. */
@@ -103,6 +109,7 @@ export interface RunFlow extends RunPlan {
 export function useRunFlow(input: RunFlowInput): RunFlow {
   const {
     activeGraph,
+    windowSizes,
     canvas,
     nodes,
     edges,
@@ -152,8 +159,15 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
   );
   const allPreflight = React.useMemo(
     () =>
-      runPreflight({ nodes, edges, origins, candidates: allCandidates, keys }),
-    [allCandidates, edges, keys, nodes, origins],
+      runPreflight({
+        windowSizes,
+        nodes,
+        edges,
+        origins,
+        candidates: allCandidates,
+        keys,
+      }),
+    [allCandidates, edges, keys, nodes, windowSizes, origins],
   );
   const checkGraph = React.useCallback(
     (group: GraphMembers) => {
@@ -175,6 +189,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
         ),
       ];
       const { blocked, ready } = runPreflight({
+        windowSizes,
         nodes,
         edges,
         origins,
@@ -195,7 +210,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
         targetNodeIds,
       };
     },
-    [allCandidates, edges, keys, nodes, origins, steps],
+    [allCandidates, edges, keys, nodes, windowSizes, origins, steps],
   );
   const activeCheck = React.useMemo(
     () => (activeGraph ? checkGraph(activeGraph) : null),
@@ -207,6 +222,20 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     () => new Map(nodes.map((node) => [node.id, node])),
     [nodes],
   );
+  const cropErrors = React.useMemo(() => {
+    const errors = new Map<string, string>();
+    for (const node of nodes) {
+      const issue = tiffWindowIssue(
+        node,
+        nodeById,
+        edges,
+        origins,
+        windowSizes,
+      );
+      if (issue) errors.set(node.id, issue);
+    }
+    return errors;
+  }, [edges, nodeById, nodes, origins, windowSizes]);
   const engines = React.useMemo(() => {
     const byStep = new Map<string, { id: string; title: string }[]>();
     for (const edge of edges) {
@@ -339,6 +368,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
       )
     : undefined;
   return {
+    cropErrors,
     ...(activePlan ?? allRun),
     targetNodeIds: activePlan?.targetNodeIds ?? null,
     planForGraph,

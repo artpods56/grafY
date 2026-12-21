@@ -123,28 +123,15 @@ const detector = {
   position: { x: 0, y: 0 },
   data: createWorkflowNodeData(
     nodeSpecFixture({
-      operator_id: "ocr.detect_text",
+      operator_id: "ocr.detect_tiff_text",
+      operator_version: 2,
       title: "Detect text",
-      config_schema: {
-        type: "object",
-        properties: {
-          scope: {
-            type: "string",
-            enum: ["Selected area", "Whole TIFF page"],
-          },
-          page: { type: "integer" },
-          col: { type: "integer" },
-          row: { type: "integer" },
-          width: { type: "integer" },
-          height: { type: "integer" },
-        },
-      },
       inputs: [
         artifactPortFixture({
-          name: "tiff",
+          name: "window",
           direction: "input",
           required: true,
-          artifact_type: { id: "file.tiff", schema_version: 1 },
+          artifact_type: { id: "image.tiff_window", schema_version: 1 },
         }),
       ],
       outputs: [
@@ -373,15 +360,21 @@ describe("TiffTextArtifact live tools", () => {
       "step-detect",
     ]);
     expect(body).toMatchObject({
-      arguments: [{ to_port: "tiff", value: scanRef }],
-      config_overrides: {
-        scope: "Selected area",
-        page: 0,
-        col: 0,
-        row: 0,
-        width: 800,
-        height: 600,
-      },
+      arguments: [
+        {
+          to_port: "window",
+          inline: {
+            artifact_type: "image.tiff_window",
+            schema_version: 1,
+            payload: {
+              source: scanRef,
+              raster: null,
+              window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
+            },
+          },
+        },
+      ],
+      config_overrides: {},
     });
 
     await settle(() => Boolean(bar(container)));
@@ -808,15 +801,21 @@ describe("Stage scan details", () => {
     await runDetector(container);
 
     expect(api.callNodeTool.mock.calls[1]?.[4]).toMatchObject({
-      arguments: [{ to_port: "tiff", value: scanRef }],
-      config_overrides: {
-        scope: "Selected area",
-        page: 1,
-        col: 0,
-        row: 0,
-        width: 420,
-        height: 320,
-      },
+      arguments: [
+        {
+          to_port: "window",
+          inline: {
+            artifact_type: "image.tiff_window",
+            schema_version: 1,
+            payload: {
+              source: scanRef,
+              raster: null,
+              window: { page: 1, col: 0, row: 0, width: 420, height: 320 },
+            },
+          },
+        },
+      ],
+      config_overrides: {},
     });
   });
 

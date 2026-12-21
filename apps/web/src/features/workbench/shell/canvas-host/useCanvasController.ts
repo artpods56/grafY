@@ -390,6 +390,7 @@ export function useCanvasController({
   );
 
   const {
+    placeTiffWindow,
     newStepBeside,
     placeLibraryItems,
     putFilesInStep,
@@ -767,6 +768,7 @@ export function useCanvasController({
     canvasCenter,
     addCatalogNode,
     addTaskAssembly,
+    placeTiffWindow,
     newStepBeside,
     replaceArtifactCardRef,
     addAnnotation,

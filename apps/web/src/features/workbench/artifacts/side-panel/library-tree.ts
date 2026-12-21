@@ -96,7 +96,7 @@ function contentTypeOf(item: PlacedLibraryItem): string {
  * bytes look like; every other id names an interpreted payload.
  */
 export function libraryFileIcon(item: PlacedLibraryItem): LibraryFileIcon {
-  if (isItemImage(item)) return "image";
+  if (isTiffWindowItem(item) || isItemImage(item)) return "image";
   const mapped = ICON_BY_ARTIFACT_TYPE[artifactTypeId(item)];
   if (mapped) return mapped;
   const contentType = contentTypeOf(item);
@@ -110,6 +110,12 @@ export function libraryFileIcon(item: PlacedLibraryItem): LibraryFileIcon {
   return "other";
 }
 
+export function isTiffWindowItem(item: PlacedLibraryItem) {
+  return (
+    artifactTypeId(item) === "image.tiff_window" &&
+    item.artifact.schema_version === 1
+  );
+}
 export function isItemImage(item: PlacedLibraryItem): boolean {
   return contentTypeOf(item).startsWith("image/");
 }
@@ -146,11 +152,12 @@ const THUMBNAIL_IMAGE_TYPES = new Set([
 
 export function isThumbnailableImage(item: PlacedLibraryItem): boolean {
   const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
-  return THUMBNAIL_IMAGE_TYPES.has(mime);
+  return isTiffWindowItem(item) || THUMBNAIL_IMAGE_TYPES.has(mime);
 }
 
 /** Bytes a browser can show as text: the preview reads the head of these. */
 export function isItemText(item: PlacedLibraryItem): boolean {
+  if (isTiffWindowItem(item)) return false;
   const contentType = contentTypeOf(item);
   return (
     contentType.startsWith("text/") ||
@@ -257,6 +264,10 @@ export function libraryFileBadge(item: PlacedLibraryItem): LibraryFileBadge {
   let ext: string | null = fromExt?.ext ?? fromMime?.ext ?? null;
   let typeLabel: string = fromExt?.typeLabel ?? fromMime?.typeLabel ?? "";
 
+  if (isTiffWindowItem(item)) {
+    ext = "TIF";
+    typeLabel = "TIFF window";
+  }
   if (!typeLabel) {
     if (typeId === "geo.feature_collection") {
       ext = ext ?? "GEO";

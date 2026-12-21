@@ -18,6 +18,7 @@ import { artifactContentUrl, artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { formatArtifactTypeTooltip } from "../artifact-type-label";
 import {
+  isTiffWindowItem,
   isBrowserRenderableImage,
   isThumbnailableImage,
   libraryFileBadge,
@@ -82,7 +83,7 @@ export function FileThumbnail({
 }) {
   const artifact = item?.artifact;
   const url =
-    item && isBrowserRenderableImage(item)
+    item && (isTiffWindowItem(item) || isBrowserRenderableImage(item))
       ? isThumbnailableImage(item)
         ? artifactThumbnailUrl(workspaceId, item.artifact.artifact_id, 128)
         : artifactContentUrl(workspaceId, item.artifact.content_url)

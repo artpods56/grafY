@@ -550,3 +550,17 @@ describe("file-type badges, renderable images, and category filtering", () => {
     expect(imagesOnly.map((node) => node.key)).toEqual(["folder:scans"]);
   });
 });
+
+it("shows TIFF window thumbnails without treating the JSON as image bytes", () => {
+  const window = item("area", {
+    artifact_type: "image.tiff_window",
+    content_type: "application/json",
+    original_filename: "area.json",
+  });
+
+  const badge = libraryFileBadge(window);
+
+  expect(badge).toMatchObject({ kind: "image", typeLabel: "TIFF window" });
+  expect(isBrowserRenderableImage(window)).toBe(false);
+  expect(isThumbnailableImage(window)).toBe(true);
+});

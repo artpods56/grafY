@@ -111,7 +111,7 @@ const EXPECTED = {
   "tiff-window": {
     cardLayout: STACKED_PICTURE_LAYOUT,
     selectionLinks: NO_LINKS,
-    reviewable: false,
+    reviewable: true,
   },
   "tiff-text": {
     cardLayout: {
@@ -233,6 +233,7 @@ describe("artifact presentation metadata", () => {
         "image",
         "pdf",
         "tiff",
+        "tiff-window",
         "tiff-text",
         "table",
         "text",

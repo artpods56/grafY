@@ -72,7 +72,11 @@ const s = stylex.create({
 /** Whether a preview kind reads as text, so it can be word-diffed. */
 function isText(kind: string | null): boolean {
   return (
-    kind !== "image" && kind !== "tiff" && kind !== "pdf" && kind !== "table"
+    kind !== "tiff-window" &&
+    kind !== "image" &&
+    kind !== "tiff" &&
+    kind !== "pdf" &&
+    kind !== "table"
   );
 }
 

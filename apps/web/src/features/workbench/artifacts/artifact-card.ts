@@ -276,7 +276,8 @@ export function isImageArtifact(
   ref: ArtifactRef,
   contentType?: string | null,
 ): boolean {
-  if (isGeoMapArtifact(ref)) return false;
+  if (ref.artifact_type === "image.tiff_window" || isGeoMapArtifact(ref))
+    return false;
   if (contentType) return contentType.toLowerCase().startsWith("image/");
   return IMAGE_ARTIFACT_TYPES.has(ref.artifact_type);
 }

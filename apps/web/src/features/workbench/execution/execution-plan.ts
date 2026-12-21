@@ -1,3 +1,4 @@
+import { tiffWindowIssue, type WindowSizes } from "./tiff-window-inputs";
 import { inputPlugsForPort } from "../authoring/input-plugs";
 import { isCollectionNode } from "../authoring/collection-spec";
 import { validateConfig } from "../config-ui/config-schema";
@@ -248,6 +249,9 @@ export function executionValidationIssue(
   executionNodes: readonly WorkflowNode[],
   executionEdges: readonly WorkflowEdge[],
   origins: readonly SavedGraphOrigin[] = [],
+  allNodes: readonly WorkflowNode[] = executionNodes,
+  sizes?: WindowSizes,
+  allEdges: readonly WorkflowEdge[] = executionEdges,
 ): ExecutionValidationIssue | null {
   if (!executionNodes.length) {
     return {
@@ -282,7 +286,10 @@ export function executionValidationIssue(
     };
   }
 
+  const byId = new Map(allNodes.map((n) => [n.id, n]));
   for (const node of executionNodes) {
+    const crop = tiffWindowIssue(node, byId, allEdges, origins, sizes);
+    if (crop) return { nodeId: node.id, message: crop };
     const issue = validateConfig(
       node.data.spec.config_schema,
       node.data.config,

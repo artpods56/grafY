@@ -16,6 +16,7 @@ import type { ArtifactPresentationEntry } from "./types";
 const PREVIEW_KINDS = [
   "image",
   "tiff",
+  "tiff-window",
   "tiff-text",
   "pdf",
   "table",

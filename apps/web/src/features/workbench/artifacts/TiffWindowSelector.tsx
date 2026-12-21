@@ -1,12 +1,33 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useReducer,
+  useMemo,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import type OpenSeadragon from "openseadragon";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-const MAX_WINDOW_PIXELS = 1_000_000;
+import { Button } from "@/components/ui/button";
+import { usePaneChrome } from "./presentation/pane-chrome-context";
+import {
+  areaLabel,
+  exceedsSingleCropLimit,
+  singleCropError,
+  withinPage,
+  reduceDraft,
+  startDraft,
+  type TiffWindow,
+  type Size,
+  type Point,
+  type Draft,
+  type Action,
+} from "./tiff-window";
 
 const s = stylex.create({
   target: {
@@ -22,7 +43,12 @@ const s = stylex.create({
     left: 4,
     right: 4,
     zIndex: 2,
-    pointerEvents: "none",
+  },
+  toolbar: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 4,
     padding: "4px 6px",
     borderRadius: tokens.radiusSm,
     backgroundColor: tokens.colorSurface,
@@ -31,83 +57,15 @@ const s = stylex.create({
   },
 });
 
-export type TiffWindow = {
-  page: number;
-  col: number;
-  row: number;
-  width: number;
-  height: number;
-};
-
 export type TiffWindowSelection = {
   window: TiffWindow;
   wholePage?: boolean;
   singleCrop?: boolean;
-  onChange: (window: TiffWindow) => void;
+  readOnly?: boolean;
+  editing?: boolean;
+  onCancel?: () => void;
+  onChange?: (window: TiffWindow, whole?: boolean) => void;
 };
-
-export function readTiffWindow(
-  config: Record<string, unknown>,
-): TiffWindow | null {
-  const { page, col, row, width, height } = config;
-  const pixel = (value: unknown): value is number =>
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-  if (
-    !pixel(page) ||
-    !pixel(col) ||
-    !pixel(row) ||
-    !pixel(width) ||
-    width === 0 ||
-    !pixel(height) ||
-    height === 0
-  )
-    return null;
-  return { page, col, row, width, height };
-}
-
-type Size = { width: number; height: number };
-type Point = { x: number; y: number };
-type Drag = {
-  pointerId: number;
-  start: Point;
-  original: TiffWindow;
-  move: boolean;
-};
-
-const clamp = (value: number, max: number) => Math.min(max, Math.max(0, value));
-
-function sameWindow(a: TiffWindow, b: TiffWindow) {
-  return (
-    a.page === b.page &&
-    a.col === b.col &&
-    a.row === b.row &&
-    a.width === b.width &&
-    a.height === b.height
-  );
-}
-
-function windowFromDrag(drag: Drag, point: Point, size: Size): TiffWindow {
-  const { start, original } = drag;
-  if (drag.move) {
-    return {
-      ...original,
-      col: clamp(original.col + point.x - start.x, size.width - original.width),
-      row: clamp(
-        original.row + point.y - start.y,
-        size.height - original.height,
-      ),
-    };
-  }
-  const x = clamp(point.x, size.width);
-  const y = clamp(point.y, size.height);
-  return {
-    page: original.page,
-    col: Math.min(start.x, x),
-    row: Math.min(start.y, y),
-    width: Math.abs(x - start.x),
-    height: Math.abs(y - start.y),
-  };
-}
 
 export function TiffWindowSelector({
   viewer,
@@ -115,26 +73,46 @@ export function TiffWindowSelector({
   size,
   selection,
   editing,
+  ready = true,
 }: {
   viewer: OpenSeadragon.Viewer;
   PixelPoint: typeof OpenSeadragon.Point;
   size: Size;
   selection: TiffWindowSelection;
   editing: boolean;
+  ready?: boolean;
 }) {
   const [layer] = useState(() => {
     const element = document.createElement("div");
     element.style.pointerEvents = "none";
     return element;
   });
-  const drag = useRef<Drag | null>(null);
+  const [state, dispatch] = useReducer(
+    (state: Draft, action: Action) => reduceDraft(state, action, size),
+    selection.window,
+    startDraft,
+  );
+  const { drag, mode } = state;
+  const shown = editing ? state.window : selection.window;
+  const valid = withinPage(shown, size);
+  const large = exceedsSingleCropLimit(shown);
   const target = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<TiffWindow | null>(null);
-  const [tooLarge, setTooLarge] = useState(false);
-  const window = selection.window;
-
+  function cancel() {
+    if (!drag) {
+      selection.onCancel?.();
+      return;
+    }
+    dispatch({ type: "cancel" });
+    if (target.current?.hasPointerCapture(drag.pointerId))
+      target.current.releasePointerCapture(drag.pointerId);
+  }
+  function key(event: React.KeyboardEvent) {
+    event.stopPropagation();
+    if (event.key === "Escape") cancel();
+  }
   useEffect(() => {
     const image = viewer.world.getItemAt(0);
+    if (!image) return;
     viewer.addOverlay(
       layer,
       image.imageToViewportRectangle(0, 0, size.width, size.height),
@@ -160,67 +138,89 @@ export function TiffWindowSelector({
     return { x: Math.round(point.x), y: Math.round(point.y) };
   }
 
-  function clearDrag() {
-    const active = drag.current;
-    drag.current = null;
-    setDraft(null);
-    if (active && target.current?.hasPointerCapture(active.pointerId)) {
-      target.current.releasePointerCapture(active.pointerId);
-    }
-  }
-
-  function startDrag(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || drag.current) return;
-    const start = pixelAt(event);
+  function pointer(
+    event: PointerEvent<HTMLDivElement>,
+    type: "start" | "update" | "end",
+  ) {
     if (
-      !start ||
-      start.x < 0 ||
-      start.y < 0 ||
-      start.x >= size.width ||
-      start.y >= size.height
+      type === "start"
+        ? event.button !== 0 || drag
+        : drag?.pointerId !== event.pointerId
     )
       return;
-    event.stopPropagation();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setTooLarge(false);
-    drag.current = {
-      pointerId: event.pointerId,
-      start,
-      original: window,
-      move:
-        start.x >= window.col &&
-        start.x < window.col + window.width &&
-        start.y >= window.row &&
-        start.y < window.row + window.height &&
-        window.col + window.width <= size.width &&
-        window.row + window.height <= size.height,
-    };
-  }
-
-  function updateDrag(event: PointerEvent<HTMLDivElement>, commit: boolean) {
-    const active = drag.current;
-    if (active?.pointerId !== event.pointerId) return;
-    event.stopPropagation();
     const point = pixelAt(event);
-    if (!point || !sameWindow(active.original, window)) {
-      clearDrag();
+    if (!point) {
+      dispatch({ type: "cancel" });
       return;
     }
-    const next = windowFromDrag(active, point, size);
-    if (!commit) {
-      setDraft(next);
-      return;
+    event.stopPropagation();
+    if (type === "start") {
+      event.currentTarget.focus({ preventScroll: true });
+      event.currentTarget.setPointerCapture(event.pointerId);
     }
-    clearDrag();
-    if (selection.singleCrop && next.width * next.height > MAX_WINDOW_PIXELS) {
-      setTooLarge(true);
-    } else if (next.width > 0 && next.height > 0 && !sameWindow(next, window)) {
-      selection.onChange(next);
-    }
+    dispatch({ type, point, pointerId: event.pointerId });
   }
-
-  const shown = (editing && draft) || window;
+  function interrupt(event: PointerEvent<HTMLDivElement>) {
+    if (drag?.pointerId === event.pointerId) dispatch({ type: "cancel" });
+  }
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+  const slots = useMemo(
+    () => (editing ? { subHeader: <div ref={setToolbarHost} /> } : null),
+    [editing],
+  );
+  const inPane = usePaneChrome(slots);
+  useEffect(() => {
+    if (editing) target.current?.focus({ preventScroll: true });
+  }, [editing]);
+  const toolbar = (
+    <div
+      {...stylex.props(s.toolbar, !inPane && s.hint)}
+      onKeyDown={key}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {(["Draw", "Move", "Pan"] as const).map((value) => (
+        <Button
+          key={value}
+          size="xs"
+          aria-pressed={mode === value}
+          variant={mode === value ? "primary" : "secondary"}
+          disabled={!!drag || (value === "Move" && !valid)}
+          onClick={() => dispatch({ type: "mode", mode: value })}
+        >
+          {value}
+        </Button>
+      ))}
+      <Button
+        size="xs"
+        variant="secondary"
+        disabled={!!drag}
+        onClick={() => dispatch({ type: "whole" })}
+      >
+        Whole page
+      </Button>
+      <span role="status">
+        {areaLabel(shown)}
+        {large ? " · " + singleCropError(shown) : ""}
+      </span>
+      <Button size="xs" variant="ghost" onClick={cancel}>
+        Cancel
+      </Button>
+      <Button
+        size="xs"
+        disabled={
+          !ready || !valid || !!drag || (!!selection.singleCrop && large)
+        }
+        onClick={() =>
+          selection.onChange?.(
+            shown,
+            shown.width === size.width && shown.height === size.height,
+          )
+        }
+      >
+        Apply
+      </Button>
+    </div>
+  );
   return (
     <>
       {createPortal(
@@ -231,6 +231,15 @@ export function TiffWindowSelector({
           role="img"
           aria-label="Detection window"
         >
+          {!editing && (
+            <path
+              d={`M${shown.col + shown.width / 2} ${shown.row + shown.height / 2}h0`}
+              stroke="deepskyblue"
+              strokeLinecap="round"
+              strokeWidth={7}
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
           <rect
             x={shown.col}
             y={shown.row}
@@ -247,26 +256,21 @@ export function TiffWindowSelector({
       )}
       {editing && (
         <>
-          <div
-            ref={target}
-            {...stylex.props(s.target)}
-            tabIndex={-1}
-            aria-label="Draw or move the detection window"
-            onPointerDown={startDrag}
-            onPointerMove={(event) => updateDrag(event, false)}
-            onPointerUp={(event) => updateDrag(event, true)}
-            onPointerCancel={(event) => {
-              if (event.pointerId === drag.current?.pointerId) clearDrag();
-            }}
-            onLostPointerCapture={(event) => {
-              if (event.pointerId === drag.current?.pointerId) clearDrag();
-            }}
-          />
-          <div role="status" {...stylex.props(s.hint)}>
-            {tooLarge
-              ? "Single crop supports up to 1,000,000 pixels. Choose Automatic for a larger area."
-              : `${shown.width} × ${shown.height} px · Drag inside to move, outside to draw`}
-          </div>
+          {mode !== "Pan" && (
+            <div
+              ref={target}
+              {...stylex.props(s.target)}
+              tabIndex={-1}
+              aria-label="Draw or move the detection window"
+              onKeyDown={key}
+              onPointerDown={(e) => pointer(e, "start")}
+              onPointerMove={(e) => pointer(e, "update")}
+              onPointerUp={(e) => pointer(e, "end")}
+              onPointerCancel={interrupt}
+              onLostPointerCapture={interrupt}
+            />
+          )}
+          {inPane ? toolbarHost && createPortal(toolbar, toolbarHost) : toolbar}
         </>
       )}
     </>

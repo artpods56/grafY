@@ -1,5 +1,6 @@
 "use client";
 
+import { areaLabel, type TiffWindow } from "./tiff-window";
 import { useMemo, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import * as stylex from "@stylexjs/stylex";
@@ -55,6 +56,7 @@ const spatial = new Set([
 ]);
 
 export type ScanPreview = {
+  area?: TiffWindow;
   virtual?: boolean;
   sourceId?: string;
   resultId?: string;
@@ -167,6 +169,15 @@ function LayerDetails({ controls }: { controls: LayerControls }) {
         </dd>
         <dt>Page</dt>
         <dd {...stylex.props(s.value)}>{page + 1}</dd>
+        {preview.area && (
+          <>
+            <dt>Area</dt>
+            <dd {...stylex.props(s.value)}>
+              Column {preview.area.col}, row {preview.area.row} ·{" "}
+              {areaLabel(preview.area)}
+            </dd>
+          </>
+        )}
         <dt>Background</dt>
         <dd {...stylex.props(s.value)}>
           {layersVisible ? "Layers" : "Original"}

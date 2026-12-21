@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { SavedGraphOrigin } from "@/lib/api/contract";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { nodeSpecFixture } from "../../test-fixtures";
+import { renderHook } from "../../test/renderHook";
+import { runPreflight } from "./run-preflight";
+import { useTiffWindowSizes } from "./use-tiff-window-sizes";
+
+const data = createWorkflowNodeData(
+  nodeSpecFixture({
+    operator_id: "ocr.detect_tiff_text",
+    operator_version: 2,
+  }),
+);
+data.config = { strategy: "Single crop" };
+const detector = { id: "detect", position: { x: 0, y: 0 }, data };
+const type = { artifact_type: "image.tiff_window", schema_version: 1 };
+const windowRef = { ...type, artifact_id: "large" };
+const source = {
+  artifact_type: "file.tiff",
+  schema_version: 1,
+  artifact_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each(["single", "mapped"])(
+  "blocks a failed %s window read and checks its size on retry",
+  async (mode) => {
+    const origins: SavedGraphOrigin[] = [
+      {
+        id: "origin",
+        to_node: "detect",
+        to_port: "window",
+        conversion_path: [],
+        collection_mode: mode === "single" ? "direct" : "map",
+        value:
+          mode === "single"
+            ? windowRef
+            : {
+                ...type,
+                ordered: true,
+                index_key: "order_index",
+                item_refs: [{ ...type, artifact_id: "small" }, windowRef],
+              },
+      },
+    ];
+    let failed = false;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const large = url.includes("/large/");
+      if (large && !failed) {
+        failed = true;
+        return new Response(null, { status: 503 });
+      }
+      return Response.json({
+        source,
+        window: {
+          page: 0,
+          row: 0,
+          col: 0,
+          width: large ? 1001 : 1000,
+          height: 1000,
+        },
+      });
+    });
+    const graph = {
+      nodes: [detector],
+      edges: [],
+      origins,
+      candidates: ["detect"],
+      keys: {},
+    };
+    const { result } = await renderHook(
+      () => useTiffWindowSizes(mode, graph.nodes, graph.edges, origins),
+      undefined,
+    );
+
+    const first = runPreflight({
+      ...graph,
+      windowSizes: result.current.windowSizes,
+    });
+
+    expect(first.ready).toEqual([]);
+    expect(first.blocked[0]?.sentence).toContain(
+      "Could not read TIFF dimensions",
+    );
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    const retried = runPreflight({
+      ...graph,
+      windowSizes: result.current.windowSizes,
+    });
+
+    expect(retried.ready).toEqual([]);
+    expect(retried.blocked[0]?.sentence).toContain("1,001,000");
+    if (mode === "mapped")
+      expect(retried.blocked[0]?.sentence).toContain("item 2");
+  },
+);
+
+it("unblocks a materialized whole page after its dimensions can be read", async () => {
+  const selector = createWorkflowNodeData(
+    nodeSpecFixture({ operator_id: "image.select_tiff_window" }),
+  );
+  selector.config = { scope: "Whole TIFF page", page: 2 };
+  const nodes = [
+    detector,
+    { id: "area", position: { x: 0, y: 0 }, data: selector },
+  ];
+  const edges = [
+    {
+      id: "window",
+      source: "area",
+      sourcePort: "window",
+      target: "detect",
+      targetPort: "window",
+    },
+  ];
+  const origins: SavedGraphOrigin[] = [
+    {
+      id: "scan",
+      to_node: "area",
+      to_port: "tiff",
+      collection_mode: "direct",
+      conversion_path: [],
+      value: source,
+    },
+  ];
+  const fetchPage = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(Response.json({ width: 800, height: 600 }));
+  vi.stubGlobal("fetch", fetchPage);
+  const graph = { nodes, edges, origins, candidates: ["detect"], keys: {} };
+  const { result } = await renderHook(
+    () => useTiffWindowSizes("page", nodes, edges, origins),
+    undefined,
+  );
+
+  const first = runPreflight({
+    ...graph,
+    windowSizes: result.current.windowSizes,
+  });
+
+  expect(first.ready).toEqual([]);
+  expect(first.blocked[0]?.sentence).toContain(
+    "Could not read TIFF dimensions",
+  );
+
+  await act(async () => {
+    await result.current.retry();
+  });
+  const retried = runPreflight({
+    ...graph,
+    windowSizes: result.current.windowSizes,
+  });
+
+  expect(retried.ready).toEqual(["detect"]);
+});
+
+it("leaves an unrun Split to execution without requesting dimensions", async () => {
+  const split = createWorkflowNodeData(
+    nodeSpecFixture({
+      operator_id: "ocr.split_tiff_windows",
+      operator_version: 2,
+    }),
+  );
+  const nodes = [
+    detector,
+    { id: "split", position: { x: 0, y: 0 }, data: split },
+  ];
+  const edges = [
+    {
+      id: "windows",
+      source: "split",
+      sourcePort: "windows",
+      target: "detect",
+      targetPort: "window",
+    },
+  ];
+  const fetchWindow = vi.fn();
+  vi.stubGlobal("fetch", fetchWindow);
+  const { result } = await renderHook(
+    () => useTiffWindowSizes("unrun", nodes, edges, []),
+    undefined,
+  );
+
+  const preflight = runPreflight({
+    nodes,
+    edges,
+    candidates: ["detect"],
+    keys: {},
+    windowSizes: result.current.windowSizes,
+  });
+
+  expect(preflight.ready).toEqual(["detect"]);
+  expect(fetchWindow).not.toHaveBeenCalled();
+});

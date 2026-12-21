@@ -411,3 +411,95 @@ describe("useCanvasPlacement.addAnnotation", () => {
     expect(input.setShapesMenuOpen).toHaveBeenCalledWith(false);
   });
 });
+
+it("places Select area and its edge in one batch and selects only its output card", async () => {
+  const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
+  const { input, state, applyAuthoringCommands } = harness();
+  state.viewers.nodes.push({
+    id: "old",
+    position: { x: 0, y: 0 },
+    data: { mode: "artifact", layout: null },
+    selected: true,
+  });
+  const rendered = await renderHook(useCanvasPlacement, input);
+  const window = { page: 2, col: 3, row: 4, width: 512, height: 512 };
+
+  rendered.result.current.placeTiffWindow(
+    spec,
+    { kind: "output", nodeId: "mask", port: "raster" },
+    window,
+    false,
+  );
+
+  expect(applyAuthoringCommands).toHaveBeenCalledTimes(1);
+  const [step] = commandsApplied(applyAuthoringCommands);
+  expect(applyAuthoringCommands.mock.calls[0]?.[0]).toMatchObject([
+    {
+      kind: "add_node",
+      node: {
+        operator_id: "image.select_tiff_window",
+        config: { ...window, scope: "Selected area" },
+      },
+    },
+    {
+      kind: "add_edge",
+      edge: {
+        from_node: "mask",
+        from_port: "raster",
+        to_node: step!.node.id,
+        to_port: "tiff",
+      },
+    },
+  ]);
+  const [link] = state.viewers.edges;
+  expect(link).toMatchObject({
+    source: step!.node.id,
+    data: { sourcePortName: "window" },
+  });
+  expect(
+    state.viewers.nodes.filter((node) => node.selected).map((node) => node.id),
+  ).toEqual([link!.target]);
+  expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
+});
+
+it("rechecks the latest document for area bindings at Apply", async () => {
+  const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
+  const step = {
+    id: "area",
+    position: { x: 0, y: 0 },
+    data: createWorkflowNodeData(spec),
+  };
+  const { input, applyAuthoringCommands } = harness({
+    nodesRef: { current: [step] },
+  });
+  const rendered = await renderHook(useCanvasPlacement, input);
+  const apply = rendered.result.current.placeTiffWindow;
+  input.authoredDocumentRef.current = {
+    ...input.authoredDocumentRef.current,
+    origins: [
+      {
+        id: "binding",
+        to_node: "area",
+        to_port: "config.width",
+        collection_mode: "direct",
+        conversion_path: [],
+        value: {
+          artifact_id: "number",
+          artifact_type: "scalar.integer",
+          schema_version: 1,
+        },
+      },
+    ],
+  };
+
+  const accepted = apply(
+    spec,
+    { kind: "output", nodeId: "mask", port: "raster" },
+    { page: 0, col: 1, row: 2, width: 500, height: 600 },
+    false,
+    "area",
+  );
+
+  expect(accepted).toBe(false);
+  expect(applyAuthoringCommands).not.toHaveBeenCalled();
+});

@@ -2,6 +2,12 @@
 
 import * as React from "react";
 
+import {
+  hasBoundAreaField,
+  tiffWindowCommands,
+  type ScanSource,
+} from "../../authoring/tiff-window-commands";
+import type { TiffWindow } from "../../artifacts/tiff-window";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { t } from "@/lib/i18n";
 import type {
@@ -64,6 +70,7 @@ import { placeAnnotation } from "./canvas-graph-members";
 import { fitObstacles } from "./fit-obstacles";
 import {
   NEW_STEP_FOOTPRINT_CELLS,
+  NEXT_STEP_GAP_CELLS,
   planStepPlacement,
   visibleCentre,
 } from "./placement";
@@ -643,7 +650,86 @@ export function useCanvasPlacement({
     ],
   );
 
+  const placeTiffWindow = React.useCallback(
+    (
+      spec: NodeSpec,
+      source: ScanSource,
+      window: TiffWindow,
+      whole: boolean,
+      stepId?: string,
+    ) => {
+      const canEdit = localAuthoringEnabledRef.current;
+      if (!canEdit) return false;
+      if (stepId) {
+        const step = nodesRef.current.find((node) => node.id === stepId);
+        if (!step || hasBoundAreaField(stepId, authoredDocumentRef.current))
+          return false;
+        applyAuthoringCommands(
+          tiffWindowCommands({
+            kind: "edit",
+            data: step.data,
+            nodeId: stepId,
+            window,
+            whole,
+            canEdit,
+          }),
+        );
+        return true;
+      }
+      const nodeId = `node-${createUuid()}`;
+      const beside = source.kind === "output" ? source.nodeId : source.cardId;
+      const footprint = {
+        widthCells:
+          NEW_STEP_FOOTPRINT_CELLS.widthCells +
+          NEXT_STEP_GAP_CELLS +
+          Math.ceil(DEFAULT_ARTIFACT_CARD_WIDTH / CELL_SIZE),
+        heightCells: Math.max(
+          NEW_STEP_FOOTPRINT_CELLS.heightCells,
+          Math.ceil(DEFAULT_ARTIFACT_CARD_WIDTH / CELL_SIZE),
+        ),
+      };
+      const position = planStepPlacement({
+        centre: newStepPosition(),
+        cards: cellScene?.graph.cards ?? [],
+        selectedCardId: beside ?? null,
+        footprint,
+      });
+      const commands = tiffWindowCommands({
+        kind: "create",
+        data: newCatalogNodeData(spec),
+        nodeId,
+        window,
+        whole,
+        source,
+        position,
+        linkId: `${source.kind === "output" ? "edge" : "origin"}-${createUuid()}`,
+        canEdit,
+      });
+      if (!commands.length) return false;
+      applyAuthoringCommands(commands);
+      placeOutputCard(nodeId, "window", {
+        x:
+          position.x +
+          (NEW_STEP_FOOTPRINT_CELLS.widthCells + NEXT_STEP_GAP_CELLS) *
+            CELL_SIZE,
+        y: position.y,
+      });
+      return true;
+    },
+    [
+      applyAuthoringCommands,
+      authoredDocumentRef,
+      cellScene,
+      localAuthoringEnabledRef,
+      newCatalogNodeData,
+      newStepPosition,
+      nodesRef,
+      placeOutputCard,
+    ],
+  );
+
   return {
+    placeTiffWindow,
     newStepPosition,
     newStepBeside,
     placeLibraryItems,

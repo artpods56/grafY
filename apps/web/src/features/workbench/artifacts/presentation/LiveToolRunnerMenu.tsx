@@ -168,14 +168,17 @@ export function LiveToolRunnerMenu({
   if (tools.length === 1 && onlyTool) {
     return (
       <span
-        title={directToolTitle(onlyTool, label, canStartRun)}
+        title={
+          onlyTool.disabledReason ??
+          directToolTitle(onlyTool, label, canStartRun)
+        }
         data-live-tool-menu=""
         {...stylex.props(s.triggerWrap)}
       >
         <Button
           size="xs"
           variant="secondary"
-          disabled={!canStartRun}
+          disabled={!canStartRun || !!onlyTool.disabledReason}
           data-live-tool-node={onlyTool.nodeId ?? onlyTool.toolKey}
           onClick={() => onRunTool(onlyTool)}
         >
@@ -212,7 +215,8 @@ export function LiveToolRunnerMenu({
           {tools.map((tool) => (
             <MenuItem
               key={tool.toolKey ?? tool.nodeId}
-              hint={tool.engineLabel ?? undefined}
+              disabled={!!tool.disabledReason}
+              hint={tool.disabledReason ?? tool.engineLabel ?? undefined}
               data-live-tool-node={tool.nodeId ?? tool.toolKey}
               onClick={() => onRunTool(tool)}
             >

@@ -92,7 +92,12 @@ export interface ReviewPairing {
   readonly unit: ReviewUnit;
 }
 
-const VISUAL_KINDS: ReadonlySet<string> = new Set(["image", "tiff", "pdf"]);
+const VISUAL_KINDS: ReadonlySet<string> = new Set([
+  "image",
+  "tiff",
+  "tiff-window",
+  "pdf",
+]);
 /** How far upstream the walk goes before it stops looking. */
 const MAX_DEPTH = 6;
 
