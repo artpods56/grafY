@@ -1,0 +1,1 @@
+"""Render resolution unit tests."""
