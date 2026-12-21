@@ -38,7 +38,7 @@ import {
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import type { BuilderEditorProps } from "../../config-ui/schema-builder-editor";
-import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
+import { SchemaBuilderFields } from "../../config-ui/LazySchemaBuilderFields";
 import {
   SchemaArrayPickerField,
   PortMultiPickerField,
