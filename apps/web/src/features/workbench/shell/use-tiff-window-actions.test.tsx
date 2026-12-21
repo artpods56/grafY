@@ -406,3 +406,18 @@ it("uses the live item port for a picked window and rejects the draft after its 
   expect(actions?.editor).toBeNull();
   expect(place).not.toHaveBeenCalled();
 });
+
+it("keeps a trial on its materialized producer without opening a second editor", () => {
+  const from = { ref: raster, cardId: "raster-card" };
+
+  act(() => actions?.keep?.(from, rect, false));
+
+  expect(place).toHaveBeenCalledExactlyOnceWith(
+    spec,
+    { kind: "output", nodeId: "preprocess", port: "raster" },
+    rect,
+    false,
+  );
+  expect(actions?.editor).toBeNull();
+  expect(leave).toHaveBeenCalledExactlyOnceWith({ kind: "closeStage" });
+});

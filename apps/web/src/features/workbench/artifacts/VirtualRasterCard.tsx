@@ -37,7 +37,6 @@ export function VirtualRasterCard({
   selected,
   thumbnailUrl,
   onImageLoad,
-  onSize,
   onRequestOpenInStage,
 }: {
   workspaceId: string;
@@ -47,7 +46,6 @@ export function VirtualRasterCard({
   selected: boolean;
   thumbnailUrl?: string | null;
   onImageLoad?: React.ComponentProps<typeof ImageCardPreview>["onImageLoad"];
-  onSize?: React.ComponentProps<typeof TiffArtifactView>["onSize"];
   onRequestOpenInStage?: () => void;
 }) {
   const { cache } = useSWRConfig();
@@ -73,8 +71,6 @@ export function VirtualRasterCard({
           artifactId={artifact.artifact_id}
           name={title}
           preview={{ virtual: true, area: area ?? undefined }}
-          fitContent={!area}
-          onSize={area ? undefined : onSize}
           selection={area ? { window: area, readOnly: true } : undefined}
           onRequestOpenInStage={onRequestOpenInStage}
         />

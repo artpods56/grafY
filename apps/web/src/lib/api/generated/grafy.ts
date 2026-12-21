@@ -4471,9 +4471,25 @@ export interface components {
             readonly detail?: readonly components["schemas"]["ValidationError"][];
         };
         readonly Identifier: string;
+        /**
+         * ImageFrame
+         * @description A visible rectangle of one TIFF page, in native page pixels.
+         */
+        readonly ImageFrame: {
+            /** Col */
+            readonly col: number;
+            /** Height */
+            readonly height: number;
+            /** Row */
+            readonly row: number;
+            /** Width */
+            readonly width: number;
+        };
         /** ImageInfoResponse */
         readonly ImageInfoResponse: {
             readonly bounds_wgs84?: components["schemas"]["GeoBounds"] | null;
+            readonly extent?: components["schemas"]["ImageFrame"] | null;
+            readonly frame?: components["schemas"]["ImageFrame"] | null;
             /**
              * Georeferenced
              * @default false

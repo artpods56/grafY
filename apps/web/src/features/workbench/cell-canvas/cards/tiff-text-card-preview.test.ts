@@ -1,4 +1,3 @@
-import { visiblePixels } from "../../artifacts/tiff-content-bounds";
 import { previewTiles } from "./TiffWindowPreview";
 import { describe, expect, it } from "vitest";
 
@@ -134,24 +133,6 @@ describe("tiled window previews", () => {
       z: 11,
       left: 384,
       top: 192,
-    });
-  });
-
-  it("trims transparent margins and preserves a fully transparent window", () => {
-    const pixels = new Uint8ClampedArray(5 * 4 * 4);
-    expect(visiblePixels(pixels, 5, 4)).toEqual({
-      x: 0,
-      y: 0,
-      width: 5,
-      height: 4,
-    });
-    pixels[4 * (5 + 2) + 3] = 255;
-    pixels[4 * (10 + 3) + 3] = 120;
-    expect(visiblePixels(pixels, 5, 4)).toEqual({
-      x: 2,
-      y: 1,
-      width: 2,
-      height: 2,
     });
   });
 });

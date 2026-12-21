@@ -262,7 +262,9 @@ class CanvasTiler:
         y: int,
         extension: TileExtension,
     ) -> TilerImage:
-        del source, extension
+        del source
+        if extension != self.tile_format:
+            raise ImageProxyError(404, "Tile format not found")
         self.tiles.append((z, x, y))
         if (z, x, y) in self.missing_tiles:
             raise ImageProxyError(404, "Tile not found")
@@ -288,6 +290,10 @@ class CanvasTiler:
                 min(level.height, row + self.tile_size),
             )
         )
+        if extension == "jpg":
+            buffer = BytesIO()
+            crop.save(buffer, format="JPEG")
+            return TilerImage(buffer.getvalue(), "image/jpeg")
         return TilerImage(encode_png(crop), "image/png")
 
     async def geo_tile(

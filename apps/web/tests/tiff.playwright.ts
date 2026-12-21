@@ -1,36 +1,9 @@
-import { test, expect, type Page, type APIResponse } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import type {
-  Project,
-  ProjectHead,
-  UploadResponse,
-  UploadTarget,
-} from "../src/lib/api/contract";
-import { firstWorkspace } from "./fixtures/api";
+import { savedTiffCanvas } from "./fixtures/tiff";
 import { signIn } from "./fixtures/session";
-
-async function post(
-  page: Page,
-  path: string,
-  data: unknown,
-): Promise<APIResponse> {
-  const cookies = await page.context().cookies();
-  const csrf = cookies.find((cookie) => cookie.name === "grafy_csrf")?.value;
-  const response = await page.request.post(`/api/v1${path}`, {
-    data,
-    headers: {
-      Origin: process.env.E2E_STACK_ORIGIN ?? "",
-      ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
-    },
-  });
-  expect(
-    response.ok(),
-    `${path}: ${response.status()} ${await response.text()}`,
-  ).toBeTruthy();
-  return response;
-}
 
 test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   const fixtures = process.env.TIFF_FIXTURE_DIR;
@@ -45,99 +18,20 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   const account = page.getByRole("menu", { name: "Account menu" });
   await expect(account).toContainText("dev@grafy.local");
   await account.press("Escape");
-  const workspace = await firstWorkspace(page);
-  const base = `/workspaces/${workspace.id}`;
-  const project: Project = await (
-    await post(page, `${base}/projects`, { name: "TIFF archive demonstration" })
-  ).json();
-  const projectPath = `${base}/projects/${project.id}`;
-  const artifacts: { id: string; filename: string }[] = [];
-  for (const filename of [
-    "register-rgb.tif",
-    "register-gray16.tif",
-    "register-pages.tif",
-    "register-alpha.tif",
-  ]) {
-    const bytes = await readFile(resolve(fixtures, filename));
-    const target: UploadTarget = await (
-      await post(page, `${base}/uploads`, {
-        filename,
-        byte_size: bytes.length,
-        content_type: "image/tiff",
-      })
-    ).json();
-    const cookies = await page.context().cookies();
-    const csrf = cookies.find((cookie) => cookie.name === "grafy_csrf")?.value;
-    const upload = await page.request.put(
-      target.kind === "api" ? `/api${target.url}` : target.url,
-      {
-        data: bytes,
-        headers: {
-          ...target.headers,
-          "Content-Type": "image/tiff",
-          Origin: process.env.E2E_STACK_ORIGIN ?? "",
-          ...(target.kind === "api" && csrf
-            ? { "X-CSRF-Token": decodeURIComponent(csrf) }
-            : {}),
-        },
-      },
-    );
-    expect(upload.ok()).toBeTruthy();
-    const item: UploadResponse = await (
-      await post(page, `${base}/uploads/${target.upload_id}/complete`, {})
-    ).json();
-    if (!item.artifact_id) throw new Error(`No artifact for ${filename}`);
-    await post(page, `${base}/library/artifacts/from-upload`, {
-      artifact_id: item.artifact_id,
-      original_filename: filename,
-    });
-    artifacts.push({ id: item.artifact_id, filename });
-  }
-  const headResponse = await page.request.get(`/api/v1${projectPath}/head`);
-  const head: ProjectHead = await headResponse.json();
-  await post(page, `${projectPath}/commands`, {
-    command_id: randomUUID(),
-    room_epoch: head.room_epoch,
-    observed_sequence: head.collaboration_sequence,
-    commands: [
-      {
-        kind: "in_graph",
-        graph_id: "main",
-        command: {
-          kind: "replace_presentation",
-          presentation: {
-            viewers: artifacts.map((artifact, index) => ({
-              id: `artifact-viewer-${randomUUID()}`,
-              artifact_ref: {
-                artifact_id: artifact.id,
-                artifact_type: "file.tiff",
-                schema_version: 1,
-              },
-              // The frame takes this height, so the card is about 390px with
-              // its label and the row step below leaves its zoom bar clear.
-              position: {
-                x: (index % 2) * 720,
-                y: Math.floor(index / 2) * 640,
-              },
-              layout: { width: 550, body_height: 360 },
-            })),
-          },
-        },
-      },
+  const { url, artifacts } = await savedTiffCanvas(
+    page,
+    [
+      "register-rgb.tif",
+      "register-gray16.tif",
+      "register-pages.tif",
+      "register-alpha.tif",
     ],
-  });
-  const latest: ProjectHead = await (
-    await page.request.get(`/api/v1${projectPath}/head`)
-  ).json();
-  await post(page, `${projectPath}/checkpoints`, {
-    expected_room_epoch: latest.room_epoch,
-    expected_sequence: latest.collaboration_sequence,
-  });
+    (name) => readFile(resolve(fixtures, name)),
+  );
   const requests: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/image/")) requests.push(request.url());
   });
-  const url = `/workspaces/${workspace.slug}/projects/${project.id}`;
   await page.goto(url);
   // Selection leaves the thumbnail draggable until the hand tool is pressed.
   const cards = page.locator('[data-artifact-preview="tiff"]');

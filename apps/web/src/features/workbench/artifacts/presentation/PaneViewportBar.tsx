@@ -12,6 +12,7 @@ import type { PaneViewportBarModel, ViewportZoomModel } from "./chrome-types";
 
 const s = stylex.create({
   bar: {
+    containerType: "inline-size",
     display: "flex",
     alignItems: "center",
     gap: tokens.space2,
@@ -40,6 +41,12 @@ const s = stylex.create({
     minWidth: 0,
     flexShrink: 1,
     overflow: "hidden",
+  },
+  editorPagination: {
+    flexShrink: { default: 0, "@container (max-width: 859px)": 1 },
+  },
+  editorPageLabel: {
+    minWidth: { default: 94, "@container (max-width: 859px)": 48 },
   },
   paginationExtra: {
     display: "flex",
@@ -97,9 +104,26 @@ function zoomText(zoom: ViewportZoomModel): string {
 export function PaneViewportBar({ bar }: { bar: PaneViewportBarModel }) {
   const { pagination, zoom, statusText, trailing } = bar;
   return (
-    <div data-pane-slot="viewport-bar" {...stylex.props(s.bar)}>
+    <div
+      onKeyDown={
+        bar.onEscape
+          ? (e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") bar.onEscape?.();
+            }
+          : undefined
+      }
+      onKeyUp={bar.onEscape ? (e) => e.stopPropagation() : undefined}
+      data-pane-slot="viewport-bar"
+      {...stylex.props(s.bar)}
+    >
       {pagination ? (
-        <div {...stylex.props(s.paginationCluster)}>
+        <div
+          {...stylex.props(
+            s.paginationCluster,
+            !!bar.onEscape && s.editorPagination,
+          )}
+        >
           <IconButton
             label={t("review.prev.page")}
             size="xs"
@@ -108,7 +132,10 @@ export function PaneViewportBar({ bar }: { bar: PaneViewportBarModel }) {
           >
             <ChevronLeft size={14} aria-hidden="true" />
           </IconButton>
-          <span aria-live="polite" {...stylex.props(s.pageLabel)}>
+          <span
+            aria-live="polite"
+            {...stylex.props(s.pageLabel, !!bar.onEscape && s.editorPageLabel)}
+          >
             {pagination.label}
           </span>
           <IconButton
@@ -150,7 +177,12 @@ export function PaneViewportBar({ bar }: { bar: PaneViewportBarModel }) {
           >
             <Plus size={13} aria-hidden="true" />
           </IconButton>
-          <IconButton label={t("canvas.fit")} size="xs" onClick={zoom.onFit}>
+          <IconButton
+            label={t("canvas.fit")}
+            size="xs"
+            disabled={zoom.canFit === false}
+            onClick={zoom.onFit}
+          >
             <Maximize size={12} aria-hidden="true" />
           </IconButton>
         </div>

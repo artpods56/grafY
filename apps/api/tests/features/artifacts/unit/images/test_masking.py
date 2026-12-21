@@ -189,3 +189,53 @@ async def test_open_run_tiff_page_wires_window_is_empty() -> None:
     assert page.window_is_empty(col=90, row=90, width=20, height=20) is False
     assert page.window_is_empty(col=120, row=120, width=20, height=20) is False
     assert len(harness.tiler.windows) == reads_before_checks
+
+
+async def test_masked_png_reads_jpeg_center_and_all_filter_neighbors() -> None:
+    harness = await make_masked(
+        Image.new("RGB", (768, 768), "blue"),
+        tile_format="jpg",
+        max_level=2,
+        pixel_bounds=(300, 300, 500, 500),
+        steps=[normalize(25)],
+    )
+
+    tile = await harness.images.tile(
+        WS,
+        harness.virtual.id,
+        page=0,
+        z=2,
+        x=1,
+        y=1,
+        extension="png",
+        if_none_match=None,
+    )
+
+    assert tile.content_type == "image/png"
+    assert tile.body.startswith(b"\x89PNG")
+    assert sorted(harness.tiler.tiles) == [
+        (2, x, y) for x in range(3) for y in range(3)
+    ]
+
+
+async def test_unmodified_interior_preserves_the_jpeg_content_type() -> None:
+    harness = await make_masked(
+        Image.new("RGB", (768, 768), "blue"),
+        tile_format="jpg",
+        max_level=2,
+        pixel_bounds=(10, 10, 750, 750),
+    )
+
+    tile = await harness.images.tile(
+        WS,
+        harness.virtual.id,
+        page=0,
+        z=2,
+        x=1,
+        y=1,
+        extension="png",
+        if_none_match=None,
+    )
+
+    assert tile.content_type == "image/jpeg"
+    assert tile.body.startswith(b"\xff\xd8")

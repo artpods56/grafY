@@ -1248,8 +1248,18 @@ class HTTPValidationError(BaseModel):
 type Identifier = Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class ImageFrame(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    col: Annotated[int, Field(ge=0.0)]
+    height: Annotated[int, Field(gt=0.0)]
+    row: Annotated[int, Field(ge=0.0)]
+    width: Annotated[int, Field(gt=0.0)]
+
+
 class ImageInfoResponse(BaseModel):
     bounds_wgs84: GeoBounds | None = None
+    extent: ImageFrame | None = None
+    frame: ImageFrame | None = None
     georeferenced: bool = False
     has_alpha: bool
     height: Annotated[int, Field(gt=0.0)]

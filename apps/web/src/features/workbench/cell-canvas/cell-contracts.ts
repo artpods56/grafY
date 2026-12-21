@@ -20,7 +20,7 @@ import type {
 } from "../config-ui/table-columns";
 import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { ResultOrigin } from "../artifacts/recognition-history";
-import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
+import type { TiffWindowSelection } from "../artifacts/TiffAreaOverlay";
 
 import type { StageViewport } from "./cell-glass-stage";
 import type { CellCoord, CellRect, PortShape, WorldPoint } from "./cell-model";

@@ -26,6 +26,7 @@ from grafy_api.features.artifacts.images.masking import (
 )
 from grafy_api.features.artifacts.images.targeting import ResolvedTiffTarget
 from grafy_api.ports.tiler import (
+    ImageFrame,
     ImageInfoResponse,
     ImageProxyError,
     TileExtension,
@@ -61,11 +62,13 @@ class DisplayRenderer:
         etag: str,
         info: ImageInfoResponse | None = None,
     ) -> ImageRead:
+        source_extension = extension
         relation = None
         mask_geometry: tuple[float, float, float, float, int, int] | None = None
         if mask_entry is not None:
             if info is None:
                 info = await self._tiler.info(target.source)
+            source_extension = info.tile_format
             downsample = 1 << max(0, info.max_level - z)
             level_w = max(1, math.ceil(info.width / downsample))
             level_h = max(1, math.ceil(info.height / downsample))
@@ -102,14 +105,14 @@ class DisplayRenderer:
                 )
 
         center = await self._tiler.tile(
-            target.source, z=z, x=x, y=y, extension=extension
+            target.source, z=z, x=x, y=y, extension=source_extension
         )
         if mask_entry is None and not target.steps:
             return ImageRead(center.body, center.content_type, etag)
         if relation == "inside" and not target.steps:
             return ImageRead(center.body, center.content_type, etag)
 
-        if mask_entry is None and extension == "png":
+        if mask_entry is None and source_extension == "png":
             try:
                 center_empty = await asyncio.to_thread(
                     is_png_fully_transparent, center.body
@@ -154,7 +157,7 @@ class DisplayRenderer:
                         z=z,
                         x=x + dx,
                         y=y + dy,
-                        extension=extension,
+                        extension=source_extension,
                     )
                 except ImageProxyError as exc:
                     if exc.status == 404:
@@ -214,55 +217,68 @@ class DisplayRenderer:
         content_type = "image/jpeg" if extension == "jpg" else "image/png"
         return ImageRead(rendered, content_type, etag)
 
-    async def masked_card(
+    async def framed_card(
         self,
         target: ResolvedTiffTarget,
         *,
         edge: int,
-        mask_entry: CompiledPixelMaskEntry,
+        info: ImageInfoResponse,
+        frame: ImageFrame | None,
+        mask_entry: CompiledPixelMaskEntry | None,
         etag: str,
     ) -> bytes:
-        """Render the kept extent at card resolution without decoding the page."""
-        bounds = mask_entry.mask.pixel_bounds
-        if bounds is None:
-            return await asyncio.to_thread(_card_webp, 1, 1, [], edge)
-        info = await self._tiler.info(target.source)
-        left, top, right, bottom = bounds
-        left, top = max(0, math.floor(left)), max(0, math.floor(top))
-        right, bottom = (
-            min(info.width, math.ceil(right)),
-            min(info.height, math.ceil(bottom)),
+        """Render exactly ``frame`` at card resolution without decoding the page."""
+        if frame is None:
+            return await asyncio.to_thread(
+                _card_webp, 1, 1, [], box=(0, 0, 1, 1), size=(1, 1)
+            )
+        left, top = frame.col, frame.row
+        right, bottom = left + frame.width, top + frame.height
+        longest = max(frame.width, frame.height)
+        factor = min(1.0, edge / longest)
+        size = (
+            max(1, round(frame.width * factor)),
+            max(1, round(frame.height * factor)),
         )
-        if right <= left or bottom <= top:
-            return await asyncio.to_thread(_card_webp, 1, 1, [], edge)
-        # Read at most twice the requested edge, then resample once.
-        down = max(0, math.floor(math.log2(max(right - left, bottom - top) / edge)))
+        if mask_entry is None and (frame.width, frame.height) == (
+            info.width,
+            info.height,
+        ):
+            page = await self.thumbnail(target, edge=edge, mask_entry=None, etag=etag)
+            return await asyncio.to_thread(_page_webp, page.body, edge)
+        down = max(0, math.floor(math.log2(longest / edge)))
         z = max(info.min_level, info.max_level - down)
         if z > info.max_level:
             raise ImageProxyError(502, "Invalid thumbnail pyramid levels")
         scale = 1 << (info.max_level - z)
         x0, y0 = left // scale, top // scale
         x1, y1 = math.ceil(right / scale), math.ceil(bottom / scale)
-        if max(x1 - x0, y1 - y0) > 2048:
+        if max(x1 - x0, y1 - y0) > 2050:
             raise ImageProxyError(502, "Thumbnail pyramid has no suitable overview")
-        size = info.tile_size
+        tile_size = info.tile_size
         tiles: list[tuple[int, int, bytes]] = []
-        # The thumbnail service limits parallel renders. Read tiles in order
-        # so a cold canvas cannot enqueue every card's tiles at once.
-        for y in range(y0 // size, (y1 - 1) // size + 1):
-            for x in range(x0 // size, (x1 - 1) // size + 1):
+        for y in range(y0 // tile_size, (y1 - 1) // tile_size + 1):
+            for x in range(x0 // tile_size, (x1 - 1) // tile_size + 1):
                 tile = await self.tile(
                     target,
                     z=z,
                     x=x,
                     y=y,
-                    extension="png",
+                    extension="png" if mask_entry is not None else info.tile_format,
                     mask_entry=mask_entry,
                     etag=etag,
                     info=info,
                 )
-                tiles.append((x * size - x0, y * size - y0, tile.body))
-        return await asyncio.to_thread(_card_webp, x1 - x0, y1 - y0, tiles, edge)
+                tiles.append((x * tile_size - x0, y * tile_size - y0, tile.body))
+        box = (
+            left / scale - x0,
+            top / scale - y0,
+            right / scale - x0,
+            bottom / scale - y0,
+        )
+        return await asyncio.to_thread(
+            _card_webp, x1 - x0, y1 - y0, tiles, box=box, size=size
+        )
 
     async def thumbnail(
         self,
@@ -316,8 +332,25 @@ class DisplayRenderer:
         return ImageRead(rendered, content_type, etag)
 
 
+def _page_webp(body: bytes, edge: int) -> bytes:
+    buffer = BytesIO()
+    try:
+        with Image.open(BytesIO(body)) as page:
+            if max(page.size) > edge:
+                raise ImageProxyError(502, "Oversized TIFF overview")
+            page.save(buffer, format="WEBP", quality=90)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ImageProxyError(502, "Unreadable TIFF overview") from exc
+    return buffer.getvalue()
+
+
 def _card_webp(
-    width: int, height: int, tiles: list[tuple[int, int, bytes]], edge: int
+    width: int,
+    height: int,
+    tiles: list[tuple[int, int, bytes]],
+    *,
+    box: tuple[float, float, float, float],
+    size: tuple[int, int],
 ) -> bytes:
     canvas = Image.new("RGBA", (width, height))
     try:
@@ -326,10 +359,7 @@ def _card_webp(
                 canvas.paste(tile, (x, y))
     except (OSError, Image.DecompressionBombError) as exc:
         raise ImageProxyError(502, "Unreadable thumbnail tile") from exc
-    visible = canvas.getbbox()
-    if visible is not None and visible != (0, 0, width, height):
-        canvas = canvas.crop(visible)
-    canvas.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+    canvas = canvas.resize(size, Image.Resampling.LANCZOS, box=box)
     buffer = BytesIO()
     canvas.save(buffer, format="WEBP", quality=90)
     return buffer.getvalue()

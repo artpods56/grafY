@@ -6,6 +6,7 @@ import pytest
 from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.ports.tiler import (
+    ImageFrame,
     ImageInfoResponse,
     ImageProxyError,
     TiffSource,
@@ -153,7 +154,10 @@ async def test_info_serialises_the_descriptor() -> None:
         WS, harness.artifact.id, page=0, if_none_match=None
     )
     assert result.content_type == "application/json"
-    assert ImageInfoResponse.model_validate_json(result.body) == INFO
+    page = ImageFrame(col=0, row=0, width=1024, height=512)
+    assert ImageInfoResponse.model_validate_json(result.body) == INFO.model_copy(
+        update={"frame": page, "extent": page}
+    )
 
 
 async def test_matching_etag_skips_the_tiler() -> None:

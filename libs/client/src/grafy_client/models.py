@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import ClassVar, Literal, Self, cast
 from uuid import UUID
 
+from grafy_client.wire import ImageFrame
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.contracts.table import TableIdentityHint
 from grafy_core.domain.agent_conversations import AgentConversationEventPayload
@@ -579,6 +580,8 @@ class TableCellValue(ClientModel):
 
 
 class ImageInfo(ClientModel):
+    frame: ImageFrame | None = None
+    extent: ImageFrame | None = None
     width: int
     height: int
     page_count: int

@@ -178,16 +178,21 @@ crop on the TIFF.
 
 ### Selecting an area
 
-**Select area…** opens a scan or TIFF window in Stage. For a scan, **Whole
-page** uses the page in view. For a window, Stage locks the page, fits the
-camera to the input rectangle and marks its boundary with a dashed frame.
-**Whole area** restores that rectangle. **Draw** starts a fresh rectangle
-even inside the previous one. **Move** preserves its size. Both stay inside
-the input bounds. The saved scope remains `Whole TIFF page` for both kinds
-of input. The selector ignores its page setting for a window and rejects
-out-of-bounds coordinates supplied through configuration. **Pan** hands
-navigation back to the viewer. Escape cancels a drag first, then the edit.
-Cancel leaves the Graph alone. Only Apply writes the **Select area** step.
+**Select area…** opens the input in Stage. Drag outside the rectangle to
+draw a new one, inside to move it, or on an edge or corner to resize it.
+Use the hand tool or hold Space to pan. Arrow keys move the rectangle and
+Alt+Arrow resizes it. Escape cancels a drag first, then the edit. **Cancel**
+leaves the Graph unchanged. **Use this area** or Enter on the drawing surface
+writes the selection to the **Select area** step.
+
+The input determines where the rectangle can go. **Whole page** uses the
+current scan page. **Whole map** keeps the entire masked input on that page.
+For a window, Stage locks the page and marks the input boundary with a dashed
+frame. **Whole area** uses that window. The whole-input toggle restores the
+previous rectangle when switched off. Confirming any whole input saves scope
+`Whole TIFF page`. The selector ignores its page setting for a window and
+rejects out-of-bounds coordinates supplied through configuration.
+
 A Library card supplies an origin, a live output supplies an edge from its
 producer, and a detached scan supplies its stored reference. Stage previews
 the first item of a sequence. Use **Pick one** before selecting an area from
@@ -197,18 +202,21 @@ On a fresh **Select area** output or a card following it, Stage offers
 **Edit area…** to revise that step and **Select area…** to add another.
 Detached windows and historical results can start a new selection only.
 A connection or origin supplying scope, page or any rectangle field disables
-**Edit area…**. A live input must be fresh. When it goes stale
-the draft is discarded, and Apply waits for the fresh scan’s dimensions.
-Drawing never starts a detector.
+**Edit area…**. When a live input goes stale, Stage discards the draft.
+Editing resumes once the fresh scan’s dimensions are available. Drawing
+never starts a detector.
 
-The result is an `image.virtual_raster@1` descriptor with a `window` in native page pixels
-([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)). A settled or selected
-card shows a full-page thumbnail. Selection loads the descriptor for the page
-and size badge. A settled card shows the badge only when the descriptor is
+The result is an `image.virtual_raster@1` descriptor with a `window` in
+native page pixels ([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)).
+Settled and selected cards show a thumbnail cropped to the raster’s visible
+frame. A window has one logical thumbnail page (zero), even when its source
+page is later in the TIFF. Selection loads the descriptor for the page and
+size badge. A settled card shows the badge only when the descriptor is
 already cached. Activating a card or spread item, or opening it in Stage,
-draws its saved rectangle over the scan.
-**Fit area** and **Fit page** change the camera. Stale results keep their
-own coordinates until a new result arrives.
+draws its saved rectangle over the scan. **Fit area** frames the raster’s
+visible area and **Fit page** shows the full source page in both **Original**
+and **Layers**. Stale results keep their own coordinates until a new result
+arrives.
 
 Split TIFF into windows and Detect text v2 use the entire first page
 (page zero) for a TIFF or an unbounded virtual raster. A window always

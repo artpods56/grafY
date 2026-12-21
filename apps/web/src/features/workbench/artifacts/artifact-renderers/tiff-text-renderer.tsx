@@ -13,7 +13,7 @@ import {
   type TiffRegionEditorSession,
 } from "../TiffArtifactView";
 import { readTiffWindow, type TiffWindow } from "../tiff-window";
-import type { TiffWindowSelection } from "../TiffWindowSelector";
+import type { TiffWindowSelection } from "../TiffAreaOverlay";
 import { useVirtualRaster } from "../virtual-raster";
 import {
   TiffRegionsEditControls,

@@ -19,6 +19,15 @@ export type TiffWindowActions = {
     producer?: { nodeId: string; port: string },
     page?: number,
   ) => void;
+  keep?: (
+    from: {
+      ref: ArtifactRef;
+      cardId?: string;
+      producer?: { nodeId: string; port: string };
+    },
+    window: TiffWindow,
+    whole: boolean,
+  ) => void;
   editor: AreaEditor | null;
 };
 export const TiffWindowContext = createContext<TiffWindowActions | null>(null);

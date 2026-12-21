@@ -24,9 +24,7 @@ from apps.api.tests.features.artifacts.raster_support import (
 )
 
 
-async def test_window_pane_keeps_native_page_dimensions_for_a_bounded_overview() -> (
-    None
-):
+async def test_window_pane_keeps_native_page_dimensions_for_a_cropped_picture() -> None:
     harness = await make(Image.new("RGB", (2048, 1024), "blue"), [], max_level=11)
     artifact = await store_window(harness)
     access = WorkspaceAccess(
@@ -52,5 +50,5 @@ async def test_window_pane_keeps_native_page_dimensions_for_a_bounded_overview()
     assert isinstance(pane, ImagePaneSpec) and pane.png is not None
     assert not truncated and "256,128" in summary
     assert (pane.source_width, pane.source_height) == (2048, 1024)
-    assert open_image(pane.png).size == (1024, 512)
-    assert card is not None and open_image(card).size == (256, 128)
+    assert open_image(pane.png).size == (128, 128)
+    assert card is not None and open_image(card).size == (128, 128)

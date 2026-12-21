@@ -60,6 +60,7 @@ const open = vi.hoisted(() => ({
     document.body.append(element);
   }),
   fitBounds: vi.fn(),
+  goHome: vi.fn(),
   setClip: vi.fn(),
   viewerStart: vi.fn(),
   swap: vi.fn(
@@ -125,6 +126,7 @@ const open = vi.hoisted(() => ({
       getContainerSize: () => new open.Point(state.width, state.height),
       getBounds: () => bounds(),
       getZoom: () => state.zoom,
+      goHome: open.goHome,
       fitBounds: (
         rect: { x: number; y: number; width: number; height: number },
         immediately?: boolean,
@@ -171,6 +173,7 @@ vi.mock("openseadragon", () => ({
         viewport,
         world: {
           getItemAt: () => ({
+            imageToViewerElementCoordinates: (p: unknown) => p,
             setClip: open.setClip,
             imageToViewportRectangle: open.imageRectangle,
             viewportToImageRectangle: () => ({
@@ -251,7 +254,7 @@ async function openedTiffView(
   georeferenced?: boolean,
   extra?: {
     selection?: React.ComponentProps<typeof TiffArtifactView>["selection"];
-    fitContent?: boolean;
+    frame?: { col: number; row: number; width: number; height: number };
     onRequestOpenInStage?: () => void;
     previewRegions?: readonly EditableTextRegion[];
   },
@@ -278,6 +281,7 @@ async function openedTiffView(
       max_level: 10,
       tile_format: "png",
       georeferenced,
+      frame: extra?.frame,
     });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -291,7 +295,6 @@ async function openedTiffView(
         workspaceId="test-space"
         artifactId="resized-tiff"
         selection={extra?.selection}
-        fitContent={extra?.fitContent}
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
         onRequestOpenInStage={extra?.onRequestOpenInStage}
@@ -314,20 +317,9 @@ async function openedTiffView(
 }
 
 it("frames a standalone masked raster on its visible pixels without clipping the page", async () => {
-  const pixels = new Uint8ClampedArray(8 * 6 * 4);
-  pixels[4 * (8 + 3) + 3] = 255;
-  pixels[4 * (3 * 8 + 4) + 3] = 255;
-  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(
-    8,
-  );
-  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(
-    6,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    drawImage: vi.fn(),
-    getImageData: () => ({ data: pixels }),
-  } as unknown as CanvasRenderingContext2D);
-  const { root } = await openedTiffView(false, { fitContent: true });
+  const { root } = await openedTiffView(false, {
+    frame: { col: 300, row: 100, width: 200, height: 300 },
+  });
   try {
     expect(open.imageRectangle).toHaveBeenCalledWith(300, 100, 200, 300);
     expect(open.setClip).toHaveBeenCalledWith(null);
@@ -648,7 +640,7 @@ describe("resizing the card", () => {
   });
 });
 
-it("draws and moves a window in source pixels on a scaled canvas and saves only on Apply", async () => {
+it("draws and moves a window in source pixels on a scaled canvas and saves only on explicit save", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "fetch",
@@ -696,21 +688,22 @@ it("draws and moves a window in source pixels on a scaled canvas and saves only 
       open.handlers.get("tile-loaded")?.();
     });
     const button = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Edit detection window"]',
+      '[aria-label="Edit detection area"]',
     )!;
     await act(async () => button.click());
-    const surface = host.querySelector<HTMLElement>(
-      '[aria-label="Draw or move the detection window"]',
-    )!;
-    Object.defineProperties(surface, {
-      getBoundingClientRect: {
-        value: () => ({ left: 10, top: 20, width: 1200, height: 900 }),
-      },
-      clientWidth: { value: 2400 },
-      clientHeight: { value: 1800 },
-      setPointerCapture: { value: vi.fn() },
-      hasPointerCapture: { value: () => false },
-    });
+    let surface = host.querySelector<HTMLElement>('[role="application"]')!;
+    function scaleSurface() {
+      Object.defineProperties(surface, {
+        getBoundingClientRect: {
+          value: () => ({ left: 10, top: 20, width: 1200, height: 900 }),
+        },
+        clientWidth: { value: 2400 },
+        clientHeight: { value: 1800 },
+        setPointerCapture: { value: vi.fn() },
+        hasPointerCapture: { value: () => false },
+      });
+    }
+    scaleSurface();
     async function pointer(type: string, x: number, y: number) {
       const event = new MouseEvent(type, {
         bubbles: true,
@@ -726,24 +719,20 @@ it("draws and moves a window in source pixels on a scaled canvas and saves only 
       Array.from(host.querySelectorAll("button")).find(
         (b) => b.textContent === name,
       )!;
-    const rect = () =>
-      document.querySelector('svg[aria-label="Detection window"] rect');
-    await act(async () => control("Whole page").click());
-    await pointer("pointerdown", 200, 100);
+    const rect = () => host.querySelector('svg rect[stroke="white"]');
+    await pointer("pointerdown", 250, 100);
     await pointer("pointerup", 130, 80);
 
-    expect(rect()?.getAttribute("width")).toBe("70");
+    expect(rect()?.getAttribute("width")).toBe("120");
     expect(rect()?.getAttribute("x")).toBe("130");
     expect(onChange).not.toHaveBeenCalled();
 
-    await act(async () => control("Move").click());
     await pointer("pointerdown", 150, 90);
     await pointer("pointerup", 2500, 1900);
 
-    expect(rect()?.getAttribute("x")).toBe("2330");
+    expect(rect()?.getAttribute("x")).toBe("2280");
     expect(rect()?.getAttribute("y")).toBe("1780");
 
-    await act(async () => control("Draw").click());
     for (const event of ["pointercancel", "lostpointercapture", "Escape"]) {
       await pointer("pointerdown", 10, 10);
       await pointer("pointermove", 120, 110);
@@ -754,36 +743,42 @@ it("draws and moves a window in source pixels on a scaled canvas and saves only 
           ),
         );
       else await pointer(event, 120, 110);
-      expect(rect()?.getAttribute("x")).toBe("2330");
+      expect(rect()?.getAttribute("x")).toBe("2280");
     }
     await pointer("pointerdown", 10, 10);
     await pointer("pointerup", 10, 10);
-    expect(control("Apply").disabled).toBe(true);
+    expect(control("Save detection area").disabled).toBe(false);
     await pointer("pointerdown", 2200, 1700);
     await pointer("pointerup", 2500, 1900);
     expect(onChange).not.toHaveBeenCalled();
-    await act(async () => control("Apply").click());
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(
-      { page: 0, col: 2200, row: 1700, width: 200, height: 100 },
-      false,
-    );
+    await act(async () => control("Save detection area").click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      page: 0,
+      col: 2200,
+      row: 1700,
+      width: 200,
+      height: 100,
+    });
 
     await act(async () => root.render(render(170, 70, true)));
     await act(async () => button.click());
-    await act(async () => control("Whole page").click());
-    expect(host.textContent).toContain("4,320,000 pixels");
+    surface = host.querySelector<HTMLElement>('[role="application"]')!;
+    scaleSurface();
+    await pointer("pointerdown", 0, 0);
+    await pointer("pointerup", 2400, 1800);
+    expect(host.textContent).toContain("4,320,000");
     expect(host.textContent).toContain(
       "Single crop supports up to 1,000,000 pixels",
     );
-    expect(control("Apply").disabled).toBe(true);
-    await act(async () => control("Cancel").click());
+    expect(control("Save detection area").disabled).toBe(true);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Cancel"]')!.click(),
+    );
     expect(onChange).toHaveBeenCalledTimes(1);
 
     await act(async () => root.render(render(170, 70, false, true)));
     expect(rect()).toBeNull();
-    expect(
-      host.querySelector('[aria-label="Edit detection window"]'),
-    ).toBeNull();
+    expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
     expect(open.viewerStart).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
@@ -1575,7 +1570,15 @@ describe("View Session follow", () => {
   });
 });
 
-function stubMaskedScan() {
+function stubMaskedScan(
+  frame?: {
+    col: number;
+    row: number;
+    width: number;
+    height: number;
+  },
+  rasterStatus = 200,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const original = Promise.withResolvers<Response>();
   const info = {
@@ -1622,7 +1625,7 @@ function stubMaskedScan() {
         ],
       });
     if (url.includes("/original/image/info")) return original.promise;
-    return Response.json(info);
+    return Response.json({ ...info, frame }, { status: rasterStatus });
   });
   return { original, info };
 }
@@ -1644,6 +1647,237 @@ async function mountMaskedScan() {
   return { root, original, info };
 }
 
+it.each([
+  { mode: "plain pane", editor: false },
+  { mode: "area editor", editor: true },
+])(
+  "shows a raster failure on Original only when editing ($mode)",
+  async ({ editor }) => {
+    const { original, info } = stubMaskedScan(undefined, 415);
+    document.body.append(host);
+    const root = createRoot(host);
+    const retry = () => host.querySelector('[aria-label="Retry image"]');
+    const message = "This file cannot be displayed.";
+    try {
+      await act(async () =>
+        root.render(
+          <PaneShell headerLeading="Scan" ariaLabel="Scan">
+            <TiffArtifactView
+              workspaceId="ws"
+              artifactId="masked"
+              preview={{ virtual: true }}
+              name="Masked scan"
+              onInfo={vi.fn()}
+              areaSession={
+                editor
+                  ? {
+                      draft: { phase: "loading", page: 0, seed: null },
+                      dispatch: vi.fn(),
+                      look: "solid",
+                      tool: "area",
+                      fieldsSlot: <span />,
+                      onCancel: vi.fn(),
+                    }
+                  : undefined
+              }
+            />
+          </PaneShell>,
+        ),
+      );
+      expect(host.textContent).toContain(message);
+      expect(retry()).not.toBeNull();
+
+      await act(async () =>
+        host.querySelector<HTMLElement>('[role="radio"]')!.click(),
+      );
+      await act(async () => original.resolve(Response.json(info)));
+      await act(async () =>
+        host.querySelector("img")!.dispatchEvent(new Event("load")),
+      );
+      await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+      await act(async () => {
+        open.handlers.get("open")!();
+        open.handlers.get("tile-loaded")!();
+      });
+
+      expect(host.textContent?.includes(message)).toBe(editor);
+      expect(retry() !== null).toBe(editor);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
+it("fits the raster frame in Original and keeps Fit page separate", async () => {
+  const frame = { col: 150, row: 175, width: 200, height: 100 };
+  const area = { page: 0, col: 100, row: 150, width: 400, height: 250 };
+  const { original, info } = stubMaskedScan(frame);
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  try {
+    await act(async () =>
+      root.render(
+        <TiffArtifactView
+          workspaceId="ws"
+          artifactId="masked"
+          preview={{ virtual: true, area }}
+          selection={{ window: area, readOnly: true }}
+          name="Window"
+        />,
+      ),
+    );
+    await act(async () =>
+      host.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    // Save the viewer's open handler before the overlay replaces it in this mock.
+    const openSource = open.handlers.get("open")!;
+    await act(async () => {
+      openSource();
+      open.handlers.get("tile-loaded")!();
+    });
+    await act(async () =>
+      host.querySelector<HTMLElement>('[role="radio"]')!.click(),
+    );
+    await act(async () =>
+      original.resolve(
+        Response.json({
+          ...info,
+          frame: { col: 0, row: 0, width: 800, height: 600 },
+          tile_format: "jpg",
+        }),
+      ),
+    );
+    await act(async () => {
+      openSource();
+      open.handlers.get("tile-loaded")!();
+    });
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+
+    await act(async () => button("Fit area").click());
+
+    expect(open.imageRectangle).toHaveBeenLastCalledWith(150, 175, 200, 100);
+    expect(open.fitBounds).toHaveBeenCalledTimes(2);
+    expect(open.goHome).not.toHaveBeenCalled();
+
+    await act(async () => button("Fit page").click());
+
+    expect(open.goHome).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("frames the first detection on a live scan once across layer switches", async () => {
+  const { original, info } = stubMaskedScan();
+  document.body.append(host);
+  const root = createRoot(host);
+  const bounds = { col: 300, row: 175, width: 100, height: 50 };
+  const render = (detected: boolean) =>
+    root.render(
+      <TiffArtifactView
+        workspaceId="ws"
+        artifactId="masked"
+        name="Detected text"
+        preview={{ virtual: true }}
+        selection={{
+          window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
+          wholePage: true,
+        }}
+        overlay={detected ? { page: 0, bounds, polygons: [] } : undefined}
+      />,
+    );
+  try {
+    await act(async () => render(false));
+    await act(async () =>
+      host.querySelector("img")!.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")!();
+      open.handlers.get("tile-loaded")!();
+    });
+    expect(open.fitBounds).not.toHaveBeenCalled();
+
+    await act(async () => render(true));
+
+    expect(open.imageRectangle).toHaveBeenCalledWith(300, 175, 100, 50);
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+    const [plain, layers] =
+      host.querySelectorAll<HTMLElement>('[role="radio"]');
+
+    await act(async () => plain!.click());
+    await act(async () =>
+      original.resolve(Response.json({ ...info, tile_format: "jpg" })),
+    );
+    await act(async () => open.handlers.get("open")!());
+    await act(async () => layers!.click());
+    await act(async () => open.handlers.get("open")!());
+
+    expect(open.swap).toHaveBeenCalledTimes(2);
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each([
+  { windowed: true, thumbnailPage: 0 },
+  { windowed: false, thumbnailPage: 2 },
+])(
+  "waits for the raster descriptor before loading text thumbnail page $thumbnailPage",
+  async ({ windowed, thumbnailPage }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const descriptor = Promise.withResolvers<Response>();
+    const source = {
+      artifact_id: "source",
+      artifact_type: "file.tiff",
+      schema_version: 1,
+    };
+    const window = { page: 2, col: 100, row: 100, width: 200, height: 100 };
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/later-result")
+        return Response.json({
+          source,
+          raster: { artifact_id: "later-raster" },
+          window,
+          regions: [],
+        });
+      if (url.includes("/content")) return descriptor.promise;
+      return Response.json({ width: 800, height: 600, page_count: 3 });
+    });
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <SWRConfig value={{ provider: () => new Map() }}>
+            <TiffTextArtifact workspaceId="ws" url="/later-result" />
+          </SWRConfig>,
+        ),
+      );
+      expect(
+        host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+      ).toBe("2");
+      expect(host.querySelector('img[src*="page=2"]')).toBeNull();
+
+      await act(async () =>
+        descriptor.resolve(
+          Response.json({ source, window: windowed ? window : null }),
+        ),
+      );
+
+      expect(host.querySelector("img")?.src).toContain(
+        `/later-raster/thumbnail?edge=1024&page=${thumbnailPage}`,
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
 it("waits for Original metadata when the background changes before the first thumbnail loads", async () => {
   const { root, original, info } = await mountMaskedScan();
   try {
@@ -1651,7 +1885,7 @@ it("waits for Original metadata when the background changes before the first thu
       host.querySelector<HTMLElement>('[role="radio"]')!.click(),
     );
     const thumbnail = host.querySelector("img")!;
-    expect(thumbnail.src).toContain("/original/image/thumbnail");
+    expect(thumbnail.src).toContain("/masked/thumbnail?edge=1024&page=0");
 
     await act(async () => {
       thumbnail.dispatchEvent(new Event("load"));
@@ -1683,15 +1917,15 @@ it.each([
   ["Stage", "Edit regions", "Save", "Cancel"],
   [
     "Stage",
-    "Edit detection window",
-    "Draw or move the detection window",
-    "Edit detection window",
+    "Edit detection area",
+    "Selected area, page 1. Left 0, top 0, width 800, height 600.",
+    "Edit detection area",
   ],
   [
     "card",
-    "Edit detection window",
-    "Draw or move the detection window",
-    "Edit detection window",
+    "Edit detection area",
+    "Selected area, page 1. Left 0, top 0, width 800, height 600.",
+    "Edit detection area",
   ],
 ])(
   "hides %s comparison controls during %s and restores them on close",
@@ -1726,7 +1960,7 @@ it.each([
       );
     }
     const control = (label: string) =>
-      host.querySelector<HTMLElement>(`[aria-label="${label}"]`) ??
+      host.querySelector<HTMLElement>(`[aria-label="${label}"]:not(svg)`) ??
       [...host.querySelectorAll("button")].find(
         (button) => button.textContent === label,
       ) ??
@@ -1939,7 +2173,7 @@ it("retains the thumbnail until retry resolves the saved page and rectangle", as
 
     expect(open.viewerStart).toHaveBeenCalledOnce();
     const rect = document.querySelector(
-      'svg[aria-label="Detection window"] rect',
+      'svg[aria-label^="Selected area,"] rect',
     );
     expect(rect?.getAttribute("x")).toBe("81");
     expect(rect?.getAttribute("y")).toBe("22");
@@ -1957,12 +2191,10 @@ it("keeps a tiny read-only window visible and fits the stored page coordinates",
   });
   try {
     const locator = document.querySelector(
-      'svg[aria-label="Detection window"] path',
+      'svg[aria-label^="Selected area,"] circle',
     );
-    expect(locator?.getAttribute("vector-effect")).toBe("non-scaling-stroke");
-    expect(
-      host.querySelector('[aria-label="Edit detection window"]'),
-    ).toBeNull();
+    expect(locator?.getAttribute("r")).toBe("3.5");
+    expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
 
     await act(async () =>
       Array.from(host.querySelectorAll("button"))
@@ -1971,13 +2203,13 @@ it("keeps a tiny read-only window visible and fits the stored page coordinates",
     );
 
     expect(open.imageRectangle).toHaveBeenLastCalledWith(200, 300, 1, 1);
-    expect(open.fitBounds).toHaveBeenCalledOnce();
+    expect(open.fitBounds).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
   }
 });
 
-it("waits for new dimensions after a Stage draft loses its fresh input or changes page", async () => {
+function stageDraftFixture() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const pending = Promise.withResolvers<Response>();
   const info = {
@@ -2036,8 +2268,9 @@ it("waits for new dimensions after a Stage draft loses its fresh input or change
         </PaneShell>
       </TiffWindowContext.Provider>,
     );
-  const button = (label: string) =>
-    [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+  const button = () =>
+    host.querySelector<HTMLButtonElement>('[aria-label^="Use "]');
+  const width = () => host.querySelectorAll("input")[2]?.value;
   async function load() {
     await act(async () =>
       host.querySelector("img")?.dispatchEvent(new Event("load")),
@@ -2048,20 +2281,55 @@ it("waits for new dimensions after a Stage draft loses its fresh input or change
       open.handlers.get("tile-loaded")?.();
     });
   }
+  return { root, render, load, apply, width, button, pending, info, fetchMock };
+}
+
+it("keeps focus on Next page when paging before the first overlay mounts", async () => {
+  const { root, render, load, apply, width } = stageDraftFixture();
+  try {
+    await act(async () => render("scan"));
+    const next = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Next page"]',
+    )!;
+    next.focus();
+    expect(host.querySelector('[role="application"]')).toBeNull();
+
+    await act(async () => next.click());
+    await load();
+
+    expect(width()).toBe("444");
+    expect(host.querySelector('[role="application"]')).not.toBeNull();
+    expect(document.activeElement).toBe(next);
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("waits for new dimensions after a Stage draft loses its fresh input or changes page", async () => {
+  const { root, render, load, apply, width, button, pending, info, fetchMock } =
+    stageDraftFixture();
   try {
     await act(async () => render("scan"));
     await load();
-    expect(host.textContent).toContain("480,000 pixels");
-    expect(button("Apply")?.disabled).toBe(false);
+    expect(width()).toBe("800");
+    expect(button()?.disabled).toBe(false);
 
     // A retained scan remains visible while its producer runs, without an editor.
     await act(async () => render(null));
-    expect(button("Apply")).toBeUndefined();
-    expect(host.textContent).not.toContain("480,000 pixels");
+    expect(button()).toBeNull();
+    expect(width()).not.toBe("800");
 
     await act(async () => render("replacement"));
-    expect(host.textContent).not.toContain("480,000 pixels");
-    expect(button("Apply")?.disabled ?? true).toBe(true);
+    expect(width()).not.toBe("800");
+    expect(button()?.disabled ?? true).toBe(true);
     expect(
       fetchMock.mock.calls.some(([url]) =>
         url.includes("replacement/image/info?page=0"),
@@ -2072,19 +2340,32 @@ it("waits for new dimensions after a Stage draft loses its fresh input or change
       pending.resolve(Response.json({ ...info, width: 200 })),
     );
     await load();
-    expect(host.textContent).toContain("120,000 pixels");
-    expect(button("Apply")?.disabled).toBe(false);
+    expect(width()).toBe("200");
+    expect(button()?.disabled).toBe(false);
 
-    await act(async () =>
-      host
-        .querySelector<HTMLButtonElement>('[aria-label="Next page"]')!
-        .click(),
+    expect(document.activeElement).toBe(
+      host.querySelector('[role="application"]'),
     );
+    const next = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Next page"]',
+    )!;
+    next.focus();
+
+    await act(async () => next.click());
     await load();
-    expect(host.textContent).toContain("266,400 pixels");
+    expect(width()).toBe("444");
+    expect(document.activeElement).not.toBe(
+      host.querySelector('[role="application"]'),
+    );
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
     expect(apply).not.toHaveBeenCalled();
 
-    await act(async () => button("Apply")!.click());
+    await act(async () => button()!.click());
     expect(apply).toHaveBeenCalledExactlyOnceWith(
       { page: 1, col: 0, row: 0, width: 444, height: 600 },
       true,
@@ -2176,25 +2457,28 @@ it("locks a nested Stage draft to its parent page, frames the area and resets on
       open.handlers.get("tile-loaded")?.();
     });
 
-    expect(host.textContent).toContain("Page 3 (from input window)");
+    expect(host.textContent).toContain("Page 3 of 5");
     expect(host.textContent).toContain("Original");
     expect(host.querySelector('[aria-label="Layer details"]')).not.toBeNull();
-    expect(host.querySelector('[aria-label="Next page"]')).toBeNull();
-    expect(open.imageRectangle).toHaveBeenCalledWith(100, 200, 600, 350);
+    expect(
+      host.querySelector<HTMLButtonElement>('[aria-label="Next page"]')
+        ?.disabled,
+    ).toBe(true);
+    expect(open.imageRectangle).toHaveBeenCalledWith(25, 125, 750, 500);
     expect(open.fitBounds).toHaveBeenCalledOnce();
     expect(
-      document
-        .querySelector('[aria-label="Input window boundary"]')
-        ?.getAttribute("width"),
+      host.querySelector('rect[stroke-dasharray="5 4"]')?.getAttribute("width"),
     ).toBe("600");
     expect(
-      document
-        .querySelector('svg[aria-label="Detection window"] rect')
-        ?.getAttribute("x"),
-    ).toBe("125");
+      host.querySelector('[role="application"]')?.getAttribute("aria-label"),
+    ).toBe("Selected area, page 3. Left 125, top 200, width 100, height 350.");
 
     await act(async () => button("Whole area").click());
-    await act(async () => button("Apply").click());
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Use whole area"]')!
+        .click(),
+    );
 
     expect(apply).toHaveBeenCalledExactlyOnceWith(parent, true);
   } finally {

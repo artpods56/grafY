@@ -191,3 +191,28 @@ async def test_cross_workspace_root_tiff_returns_404() -> None:
     with pytest.raises(ImageProxyError) as exc_info:
         await harness.images.info(WS, crafted_virtual.id, page=0, if_none_match=None)
     assert exc_info.value.status == 404
+
+
+async def test_window_is_page_local_and_does_not_change_transform_digest() -> None:
+    from apps.api.tests.features.artifacts.raster_support import (
+        store_window,
+        tiler_config,
+    )
+    from grafy_api.features.artifacts.images.targeting import TiffTargetResolver
+
+    harness = await make(Image.new("RGB", (512, 512)), [grayscale()], max_level=9)
+    artifact = await store_window(harness)
+    resolver = TiffTargetResolver(
+        harness.uow, tiler_config(), IMAGE_TRANSFORMS_BY_KEY, masking_available=True
+    )
+
+    target = await resolver.resolve(WS, artifact, page=0, unsupported_detail="TIFF")
+    other = await resolver.resolve(WS, artifact, page=1, unsupported_detail="TIFF")
+    source = await resolver.resolve(
+        WS, harness.virtual, page=0, unsupported_detail="TIFF"
+    )
+    digest = resolver.digest(target, mask_revision=None)
+
+    assert target.window is not None and target.window.col == 256
+    assert other.window is None
+    assert digest == resolver.digest(source, mask_revision=None)
