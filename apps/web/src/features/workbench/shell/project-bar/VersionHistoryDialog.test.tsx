@@ -133,6 +133,26 @@ it("reports a download failure without suggesting a restore", async () => {
   expect(document.body.textContent).not.toContain("restored");
 });
 
+it("reports a download failure after reselecting the same revision", async () => {
+  const download = Promise.withResolvers<never>();
+  api.exportProject.mockReturnValueOnce(download.promise);
+  await openHistory(false);
+  const revision =
+    document.querySelector<HTMLButtonElement>('[data-version="2"]')!;
+  await act(async () => revision.click());
+  await act(async () => button("Download this version").click());
+
+  await act(async () => revision.click());
+  await act(async () => download.reject(new Error("offline")));
+
+  expect(api.exportProject).toHaveBeenCalledExactlyOnceWith("ws", "p", {
+    revision: 2,
+  });
+  expect(document.body.textContent).toContain(
+    "Couldn’t download this version.",
+  );
+});
+
 it("ignores a download failure after a different revision is selected", async () => {
   const download = Promise.withResolvers<never>();
   api.exportProject.mockReturnValueOnce(download.promise);

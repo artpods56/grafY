@@ -594,6 +594,53 @@ describe("LibraryPanel", () => {
     expect(listTree).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["succeeds", "fails"])(
+    "keeps a newer rename refusal visible when an earlier folder creation %s",
+    async (outcome) => {
+      const creation = Promise.withResolvers<LibraryFolder>();
+      createFolder.mockReturnValue(creation.promise);
+      renameLibraryArtifact.mockRejectedValueOnce(new Error("Name taken"));
+      await renderPanel({ folders: [], items: [UPLOAD_ITEM] });
+      await React.act(async () => {
+        document
+          .querySelector<HTMLElement>('[aria-label="New folder"]')!
+          .click();
+      });
+      const row = fileRow("artifact-upload");
+      await React.act(async () => {
+        row.focus();
+        press(row, "F2");
+      });
+      const editor = row.querySelector<HTMLInputElement>("input")!;
+      await React.act(async () => typeInto(editor, "New name"));
+      await React.act(async () => press(editor, "Enter"));
+
+      expect(
+        dropRegion().querySelector('[role="alert"]')?.textContent,
+      ).toContain("Name taken");
+
+      await React.act(async () => {
+        if (outcome === "succeeds") {
+          listTree.mockResolvedValue({
+            folders: [EMPTY_FOLDER],
+            items: [UPLOAD_ITEM],
+          });
+          creation.resolve(EMPTY_FOLDER);
+        } else {
+          creation.reject(new Error("Cannot create folder"));
+        }
+      });
+
+      expect(fileRow("artifact-upload").querySelector("input")).toBe(editor);
+      expect(editor.value).toBe("New name");
+      expect(editor.readOnly).toBe(false);
+      expect(editor.getAttribute("aria-invalid")).toBe("true");
+      expect(
+        dropRegion().querySelector('[role="alert"]')?.textContent,
+      ).toContain("Name taken");
+    },
+  );
+
   it("preserves the filter and scroll position when folder creation is refused", async () => {
     const creation = Promise.withResolvers<LibraryFolder>();
     createFolder.mockReturnValue(creation.promise);

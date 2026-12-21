@@ -271,6 +271,7 @@ export function VersionHistoryDialog({
                           data-version={entry.revision}
                           xstyle={[s.entry, phoneTouch.on]}
                           onClick={() => {
+                            if (entry.revision === selected) return;
                             setSelected(entry.revision);
                             setDownload(null);
                           }}

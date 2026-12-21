@@ -1,77 +1,78 @@
 import type { ScopedMutator } from "swr";
 
-import { ALL_PROJECTS_KEY, workspaceProjectsKey } from "@/hooks/use-api";
-import type { ProjectBrowserItem, ProjectSummary } from "@/lib/api/contract";
-
-export type ProjectSummaryChange =
-  | { id: string; starred: boolean }
-  | { id: string; archived: boolean }
-  | { id: string; name: string }
-  | { id: string; trash: true };
+import {
+  ALL_PROJECTS_KEY,
+  applyProjectWrites,
+  PROJECT_WRITES_KEY,
+  type ProjectSummaryChange,
+  type ProjectWrite,
+  workspaceProjectsKey,
+} from "@/hooks/use-api";
+import type { ProjectBrowserList, ProjectList } from "@/lib/api/contract";
 
 /**
- * Both lists share a cache key with unrelated Projects. SWR's whole-value
- * rollback would erase concurrent changes to their rows. Undo only the row
- * this write replaced, leaving any newer server response intact.
+ * Show each intent at once, but serialize requests to the same Project.
+ * Removing a refused intent reveals the latest server row and any other edits.
  */
 export async function mutateProjectSummary(
   mutate: ScopedMutator,
   workspaceId: string,
   change: ProjectSummaryChange,
   write: () => Promise<void>,
+  onChanged: () => unknown,
 ): Promise<void> {
-  const rollback: (() => Promise<unknown>)[] = [];
+  const queue = await mutate<ProjectWrite[]>(
+    PROJECT_WRITES_KEY,
+    (current = []) => {
+      const previous = current.findLast((item) => item.change.id === change.id);
+      const operation = (previous?.operation ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(write);
+      return [...current, { workspaceId, change, operation }];
+    },
+    { revalidate: false },
+  );
 
-  function patch<Row extends ProjectSummary>(key: string) {
-    type List = {
-      readonly projects: readonly Row[];
-      readonly optimisticBase?: symbol;
-    };
-    function update(current: List | undefined) {
-      if (!current) return current;
-      const index = current.projects.findIndex(
-        (project) => project.id === change.id,
-      );
-      const before = current.projects[index];
-      if (!before) return current;
-      const next = "trash" in change ? null : { ...before, ...change };
-      const projects = [...current.projects];
-      if (next) projects[index] = next;
-      else projects.splice(index, 1);
-
-      // Local edits share a marker. A server list has none, so SWR replaces
-      // the optimistic list even when the remaining rows are deeply equal.
-      const optimisticBase = current.optimisticBase ?? Symbol();
-      const undo = (latest: List | undefined) => {
-        if (latest?.optimisticBase !== optimisticBase) return latest;
-        const rows = [...latest.projects];
-        if (next) {
-          const at = rows.indexOf(next);
-          if (at < 0) return latest;
-          rows[at] = before;
-        } else {
-          if (rows.some((row) => row.id === before.id)) return latest;
-          rows.splice(index, 0, before);
-        }
-        return { ...latest, projects: rows };
-      };
-      rollback.push(() => mutate<List>(key, undo, { revalidate: false }));
-      return { projects, optimisticBase };
-    }
-    return mutate<List>(key, update, { revalidate: false });
-  }
-
-  const updates: Promise<unknown>[] = [
-    patch<ProjectBrowserItem>(ALL_PROJECTS_KEY),
-  ];
-  if ("name" in change || "trash" in change) {
-    updates.push(patch<ProjectSummary>(workspaceProjectsKey(workspaceId)));
-  }
-  await Promise.all(updates);
+  let saved = false;
   try {
-    await write();
-  } catch (error) {
-    await Promise.all(rollback.map((undo) => undo()));
-    throw error;
+    await queue?.at(-1)?.operation;
+    saved = true;
+  } finally {
+    const remaining = await mutate<ProjectWrite[]>(
+      PROJECT_WRITES_KEY,
+      (current = []) => {
+        if (!saved) return current.filter((item) => item.change !== change);
+        return current.map((item) =>
+          item.change === change ? { ...item, operation: null } : item,
+        );
+      },
+      { revalidate: false },
+    );
+    // Commit successes together so no list mutation interrupts a Duplicate
+    // refresh while another write is outstanding.
+    const batch =
+      remaining?.filter((item) => item.workspaceId === workspaceId) ?? [];
+    if (!batch.some((item) => item.operation)) {
+      if (batch.length) {
+        void mutate<ProjectBrowserList>(
+          ALL_PROJECTS_KEY,
+          (list) => applyProjectWrites(list, batch),
+          { revalidate: false },
+        );
+        if (batch.some(({ change }) => "name" in change || "trash" in change)) {
+          void mutate<ProjectList>(
+            workspaceProjectsKey(workspaceId),
+            (list) => applyProjectWrites(list, batch, workspaceId),
+            { revalidate: false },
+          );
+        }
+        void mutate<ProjectWrite[]>(
+          PROJECT_WRITES_KEY,
+          (current = []) => current.filter((item) => !batch.includes(item)),
+          { revalidate: false },
+        );
+      }
+      void onChanged();
+    }
   }
 }

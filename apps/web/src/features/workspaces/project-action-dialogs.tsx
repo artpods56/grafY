@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, TextInput } from "@/components/ui/field";
 import { phoneTouch } from "@/components/ui/touch-target";
-import { useProjectFolders } from "@/hooks/use-api";
+import { useProjectFolders, type ProjectSummaryChange } from "@/hooks/use-api";
 import { type Workspace } from "@/lib/api";
 import { createProjectFolder } from "@/lib/api/projects";
 import { t } from "@/lib/i18n";
@@ -33,10 +33,7 @@ import {
   setProjectArchived,
   setProjectStarred,
 } from "./project-actions";
-import {
-  mutateProjectSummary,
-  type ProjectSummaryChange,
-} from "./project-summary-mutation";
+import { mutateProjectSummary } from "./project-summary-mutation";
 import { workspaceSelectorLabel } from "./workspace-context";
 
 /** The longest name a Project takes (the server's cap). */
@@ -123,12 +120,6 @@ const s = stylex.create({
   grow: { flex: 1, minWidth: 0 },
 });
 
-// The Projects page and the open Project can hand off a pending write on navigation.
-const pendingWrites = new Map<
-  string,
-  { workspaceId: string; operation: Promise<void>; starred?: boolean }
->();
-
 /**
  * The Project actions of the row menu (W4) and the Project menu (F2), with
  * their kit dialogs: Rename, Move to folder, Copy to another workspace and
@@ -154,23 +145,18 @@ export function useProjectActions({
   const { mutate } = useSWRConfig();
   const attempt = React.useCallback(
     async (work: () => Promise<void>, change?: ProjectSummaryChange) => {
-      const previous = change ? pendingWrites.get(change.id) : undefined;
-      const operation = change
-        ? (previous?.operation ?? Promise.resolve())
-            .catch(() => undefined)
-            .then(() =>
-              mutateProjectSummary(mutate, workspace.id, change, work),
-            )
-        : work();
-      if (change) {
-        pendingWrites.set(change.id, {
-          workspaceId: workspace.id,
-          operation,
-          starred: "starred" in change ? change.starred : previous?.starred,
-        });
-      }
       try {
-        await operation;
+        if (change) {
+          await mutateProjectSummary(
+            mutate,
+            workspace.id,
+            change,
+            work,
+            onChanged,
+          );
+        } else {
+          await work();
+        }
       } catch (error: unknown) {
         notify({
           tone: "error",
@@ -180,19 +166,7 @@ export function useProjectActions({
               : t("projects.actionFailed"),
         });
       } finally {
-        if (change && pendingWrites.get(change.id)?.operation === operation) {
-          pendingWrites.delete(change.id);
-        }
-        // Batch optimistic writes in this Workspace. Actions like Duplicate
-        // have no optimistic row and need their own refresh immediately.
-        if (
-          !change ||
-          ![...pendingWrites.values()].some(
-            (write) => write.workspaceId === workspace.id,
-          )
-        ) {
-          await onChanged();
-        }
+        if (!change) await onChanged();
       }
     },
     [mutate, notify, onChanged, workspace.id],
@@ -215,9 +189,7 @@ export function useProjectActions({
           setDialog({ kind: action, project });
           return;
         case "star": {
-          const starred = !(
-            pendingWrites.get(project.id)?.starred ?? project.starred
-          );
+          const starred = !project.starred;
           void attempt(
             () => setProjectStarred(workspace.id, project.id, starred),
             { id: project.id, starred },

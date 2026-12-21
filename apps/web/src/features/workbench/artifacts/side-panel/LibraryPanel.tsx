@@ -4,7 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { ScrollArea } from "@base-ui/react/scroll-area";
-import useSWR, { type MutatorCallback } from "swr";
+import useSWR from "swr";
 import {
   ArrowDownAZ,
   Clock,
@@ -26,7 +26,6 @@ import {
   renameLibraryArtifact,
   saveUploadedArtifactToLibrary,
   type LibraryFolder,
-  type LibraryTreeData,
   type PlacedLibraryItem,
 } from "@/lib/api";
 import { uploadFile } from "@/lib/api/uploads";
@@ -331,22 +330,16 @@ export function LibraryPanel({
   }
 
   /** Runs one change, says why if it was refused, and rereads the tree. */
-  async function run(
-    action: () => Promise<unknown>,
-    update?: MutatorCallback<LibraryTreeData>,
-  ): Promise<boolean> {
+  async function run(action: () => Promise<unknown>): Promise<void> {
     try {
       await action();
+      setMessage(null);
     } catch (refusal) {
       setMessage(operationErrorMessage(refusal, folders, items));
-      // A refused edit can be corrected while the tree refreshes.
       void mutate();
-      return false;
+      return;
     }
-    setMessage(null);
-    if (update) void mutate(update);
-    else await mutate();
-    return true;
+    await mutate();
   }
 
   async function createFolder(parentId: string | null): Promise<void> {
@@ -521,7 +514,7 @@ export function LibraryPanel({
     },
     editName(draft) {
       if (rename && rename.phase !== "pending")
-        setRename({ ...rename, draft, phase: "editing" });
+        setRename({ key: rename.key, draft, phase: "editing" });
     },
     async finishRename(row, name) {
       if (!rename || rename.key !== row.key || rename.phase === "pending")
@@ -530,45 +523,56 @@ export function LibraryPanel({
         setRename(null);
         return true;
       }
-      const pending = { ...rename, phase: "pending" as const };
+      const pending = {
+        key: row.key,
+        draft: rename.draft,
+        phase: "pending" as const,
+      };
       setRename(pending);
-      const saved = await run(
-        () =>
-          row.kind === "folder"
-            ? libraryFoldersApi.renameFolder({
-                workspaceId,
-                folderId: row.id,
-                name,
-              })
-            : renameLibraryArtifact(
-                workspaceId,
-                row.item.artifact.artifact_id,
-                name,
-              ),
-        (tree) => {
-          if (!tree) return tree;
-          if (row.kind === "folder") {
-            return {
-              ...tree,
-              folders: tree.folders.map((folder) =>
-                folder.folder_id === row.id ? { ...folder, name } : folder,
-              ),
-            };
-          }
-          const id = row.item.artifact.artifact_id;
+      try {
+        if (row.kind === "folder") {
+          await libraryFoldersApi.renameFolder({
+            workspaceId,
+            folderId: row.id,
+            name,
+          });
+        } else {
+          await renameLibraryArtifact(
+            workspaceId,
+            row.item.artifact.artifact_id,
+            name,
+          );
+        }
+      } catch (refusal) {
+        const error = operationErrorMessage(refusal, folders, items);
+        setRename((current) =>
+          current === pending
+            ? { ...pending, phase: "refused", error }
+            : current,
+        );
+        void mutate();
+        return false;
+      }
+      setRename((current) => (current === pending ? null : current));
+      void mutate((tree) => {
+        if (!tree) return tree;
+        if (row.kind === "folder") {
           return {
             ...tree,
-            items: tree.items.map((item) =>
-              item.artifact.artifact_id === id ? { ...item, name } : item,
+            folders: tree.folders.map((folder) =>
+              folder.folder_id === row.id ? { ...folder, name } : folder,
             ),
           };
-        },
-      );
-      setRename((current) => {
-        if (current !== pending) return current;
-        return saved ? null : { ...pending, phase: "refused" };
+        }
+        const id = row.item.artifact.artifact_id;
+        return {
+          ...tree,
+          items: tree.items.map((item) =>
+            item.artifact.artifact_id === id ? { ...item, name } : item,
+          ),
+        };
       });
-      return saved;
+      return true;
     },
     createSubfolder: (parentId) => void createFolder(parentId),
     deleteFolder: (folderId) =>
@@ -839,6 +843,19 @@ export function LibraryPanel({
           <ScrollArea.Thumb {...stylex.props(s.thumb)} />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
+      {rename?.phase === "refused" && rename.error ? (
+        <p role="alert" {...stylex.props(s.notice, s.error)}>
+          <span {...stylex.props(s.messageText)}>{rename.error}</span>
+          <IconButton
+            label="Dismiss"
+            size="xs"
+            xstyle={[panelStyles.iconButton, s.dismiss]}
+            onClick={() => setRename({ ...rename, error: null })}
+          >
+            <X size={12} />
+          </IconButton>
+        </p>
+      ) : null}
       {message ? (
         <p role="alert" {...stylex.props(s.notice, s.error)}>
           <span {...stylex.props(s.messageText)}>{message}</span>

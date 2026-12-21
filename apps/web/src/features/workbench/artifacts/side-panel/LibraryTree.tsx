@@ -77,11 +77,12 @@ export interface LibraryTreeActions {
    */
   beginArtifactDrag: (artifactId: string) => readonly PlacedLibraryItem[];
   creatingFolder: boolean;
-  rename: {
-    key: string;
-    draft: string;
-    phase: "editing" | "pending" | "refused";
-  } | null;
+  rename:
+    | ({ key: string; draft: string } & (
+        | { phase: "editing" | "pending" }
+        | { phase: "refused"; error: string | null }
+      ))
+    | null;
   startRename: (row: LibraryTreeNode) => void;
   editName: (draft: string) => void;
   /** Null cancels. A refusal keeps the editor and draft available for retry. */

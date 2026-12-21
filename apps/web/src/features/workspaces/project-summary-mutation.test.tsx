@@ -184,13 +184,13 @@ it("alternates three Star clicks while the first write is still pending", async 
     .mockReturnValueOnce(first.promise)
     .mockResolvedValue(undefined);
   mount();
-  const star = button("Star");
 
-  await act(async () => star.click());
-  await act(async () => star.click());
-  await act(async () => star.click());
+  await act(async () => button("Star").click());
+  await act(async () => button("Unstar").click());
+  await act(async () => button("Star").click());
 
   expect(remote.setProjectStarred).toHaveBeenCalledOnce();
+  expect(button("Unstar")).toBeTruthy();
 
   await act(async () => first.resolve());
 
@@ -201,6 +201,48 @@ it("alternates three Star clicks while the first write is still pending", async 
   ]);
   expect(button("Unstar")).toBeTruthy();
   expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("retries a rejected Star from the visible row while Rename is pending", async () => {
+  const star = Promise.withResolvers<void>();
+  const rename = Promise.withResolvers<void>();
+  remote.setProjectStarred
+    .mockReturnValueOnce(star.promise)
+    .mockResolvedValueOnce(undefined);
+  remote.renameProjectRemote.mockReturnValueOnce(rename.promise);
+  mount();
+  await act(async () => button("Star").click());
+  await act(async () => button("Rename…").click());
+  const input = document.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, "New name");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Rename", '[role="dialog"]').click());
+
+  await act(async () => star.reject(new Error("denied")));
+
+  expect(remote.renameProjectRemote).toHaveBeenCalledOnce();
+  expect(button("Star")).toBeTruthy();
+
+  await act(async () => button("Star").click());
+
+  expect(button("Unstar")).toBeTruthy();
+  expect(remote.setProjectStarred).toHaveBeenCalledOnce();
+
+  await act(async () => rename.resolve());
+
+  expect(remote.setProjectStarred.mock.calls.map((call) => call[2])).toEqual([
+    true,
+    true,
+  ]);
+  expect(button("Unstar")).toBeTruthy();
+  expect(document.querySelector('[data-row="p"] span')?.textContent).toBe(
+    "New name",
+  );
 });
 
 it("keeps the last Star after remounting during an Unstar", async () => {
@@ -236,6 +278,7 @@ it("shows a duplicate while an unrelated Star is still pending", async () => {
 
   await act(async () => button("Duplicate", '[data-row="q"]').click());
 
+  expect(button("Unstar")).toBeTruthy();
   expect(notify).toHaveBeenCalledWith(
     expect.objectContaining({ tone: "success" }),
   );
@@ -250,6 +293,36 @@ it("shows a duplicate while an unrelated Star is still pending", async () => {
   await act(async () => star.resolve());
 
   expect(button("Unstar")).toBeTruthy();
+  expect(document.querySelector('[data-row="copy"] span')?.textContent).toBe(
+    copy.name,
+  );
+});
+
+it("shows a copy when Star starts during the Duplicate refresh", async () => {
+  const star = Promise.withResolvers<void>();
+  const refresh = Promise.withResolvers<{ projects: ProjectBrowserItem[] }>();
+  const copy = { ...other, id: "copy", name: "Notes copy" };
+  remote.setProjectStarred.mockReturnValueOnce(star.promise);
+  remote.copyProjectRemote.mockResolvedValueOnce(copy);
+  fetcher.mockReturnValue(refresh.promise);
+  mount({ refreshOnChange: true });
+
+  await act(async () => button("Duplicate", '[data-row="q"]').click());
+
+  expect(fetcher).toHaveBeenCalledWith(ALL_PROJECTS_KEY);
+
+  await act(async () => button("Star").click());
+  await act(async () => refresh.resolve({ projects: [project, other, copy] }));
+
+  expect(document.querySelector("output")?.textContent).toContain(copy.name);
+  expect(document.querySelector('[data-row="copy"] span')?.textContent).toBe(
+    copy.name,
+  );
+  expect(button("Unstar")).toBeTruthy();
+
+  await act(async () => star.reject(new Error("denied")));
+
+  expect(button("Star")).toBeTruthy();
   expect(document.querySelector('[data-row="copy"] span')?.textContent).toBe(
     copy.name,
   );
