@@ -1,8 +1,8 @@
 """Chwalewik v0.4.0, from ordered PNGs to reviewable records in one Run.
 
-The schema and prompts are frozen below. The page fixtures retain the Leszno
-continuation, renumbered for the reduced record set, and move the Lulińce
-example into the third slot. Only the multimodal service is scripted.
+The web importer and Python pipeline share the frozen schema and builder config.
+The page fixtures retain the Leszno continuation, renumbered for the reduced
+record set, and move the Lulińce example into the third slot. Only the multimodal service is scripted.
 """
 
 import json
@@ -73,7 +73,52 @@ from grafy_testkit.api.run_harness import (
     FakeUnitOfWorkFactory,
 )
 from grafy_testkit.kernel.builders import FakeFacts, make_edge, make_node
+from grafy_plugin_llm.structured_extractor_sdk import normalize_strict_schema
 from grafy_workbench.catalog import build_builtin_registry
+from grafy_workbench.schema.nodes import (
+    JsonSchemaBuilderConfig,
+    JsonSchemaBuilderInput,
+    JsonSchemaBuilderNode,
+)
+from grafy_workbench.table.from_structured import (
+    MakeTableConfig,
+    MakeTableInput,
+    MakeTableNode,
+)
+
+
+FIXTURES = Path(__file__).parent / "fixtures" / "chwalewik"
+SCHEMA = (FIXTURES / "schema.json").read_text()
+BUILDER = (FIXTURES / "builder.json").read_text()
+
+
+async def test_builder_projects_the_original_first_page() -> None:
+    context = NodeExecutionContext(workspace_id=WORKSPACE_ID)
+    config = JsonSchemaBuilderConfig.model_validate_json(BUILDER)
+    data = JsonData(value=json.loads((FIXTURES / "page-01.json").read_text()))
+
+    built = await JsonSchemaBuilderNode().run(context, config, JsonSchemaBuilderInput())
+
+    compiled = json.loads(built.json_schema.value)
+    assert compiled == json.loads(SCHEMA)
+    assert normalize_strict_schema(compiled) == compiled
+
+    projected = await MakeTableNode().run(
+        context,
+        MakeTableConfig(explode_field="records", repeat_fields=["page", "context"]),
+        MakeTableInput(data=data, json_schema=built.json_schema),
+    )
+
+    types = {column.id: column.value_type for column in projected.table.columns}
+    assert (
+        types["context.open_record_category"]
+        == types["category"]
+        == TableValueType.TEXT
+    )
+    assert types["page.volume_number"] == TableValueType.INTEGER
+    assert types["contents"] == TableValueType.JSON
+    assert len(projected.table.rows) == 6
+    assert projected.table.rows[0]["page.image_filename"] == "page-01.png"
 
 
 ARCHIVE = "Archiwum Jednoty Czeskiej reformowanej"
@@ -256,10 +301,16 @@ def _provider(extractor: PageExtractor) -> Plugin:
     return plugin
 
 
-def _project(images: list[ArtifactRef], texts: list[ArtifactRef]) -> ProjectDocument:
+def _project(
+    images: list[ArtifactRef], texts: list[ArtifactRef], schema_operator: str
+) -> ProjectDocument:
     nodes = (
         make_node(
-            "schema", operator_id="schema.import", config={"schema_text": SCHEMA}
+            "schema",
+            operator_id=schema_operator,
+            config=json.loads(BUILDER)
+            if schema_operator == "schema.builder"
+            else {"schema_text": SCHEMA},
         ),
         make_node("provider", operator_id="test.page_extractor"),
         make_node(
@@ -489,8 +540,10 @@ def _prompt(page: int, *, updated: bool = False, retry: str | None = None) -> st
     )
 
 
+@pytest.mark.parametrize("schema_operator", ["schema.import", "schema.builder"])
 async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
     pipeline: Pipeline,
+    schema_operator: str,
 ) -> None:
     seed = ArtifactWriteContext(
         NodeExecutionContext(
@@ -511,7 +564,7 @@ async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
         for page in (1, 2, 3)
     ]
     texts = [await pipeline.values.write(TEXT_VALUE.key, text, seed) for text in OCR]
-    document = _project(images, texts)
+    document = _project(images, texts, schema_operator)
 
     run = await pipeline.run(document)
 
@@ -631,7 +684,7 @@ async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
         ),
         seed,
     )
-    changed = _project([images[0], replacement, images[2]], texts)
+    changed = _project([images[0], replacement, images[2]], texts, schema_operator)
 
     rerun = await pipeline.run(changed)
 
@@ -704,93 +757,6 @@ USER_TEMPLATE = """<PROMPT_VERSION>0.4.0</PROMPT_VERSION>
 </USER_REQUEST>
 """
 
-SCHEMA = """{
-  "$defs": {
-    "ChwalewikRecord": {
-      "additionalProperties": false,
-      "properties": {
-        "record_id": {"minLength": 1, "title": "Record Id", "type": "string"},
-        "name": {"minLength": 1, "title": "Name", "type": "string"},
-        "category": {"$ref": "#/$defs/RecordCategory"},
-        "place_name": {"minLength": 1, "title": "Place Name", "type": "string"},
-        "territorial_description": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Territorial Description"},
-        "owner_name": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Owner Name"},
-        "section": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Section"},
-        "source_page": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Source Page"},
-        "source_kind": {"$ref": "#/$defs/SourceKind"},
-        "source_text": {"minLength": 1, "title": "Source Text", "type": "string"},
-        "description": {"items": {"type": "string"}, "maxItems": 8, "title": "Description", "type": "array"},
-        "contents": {"items": {"$ref": "#/$defs/ContentGroup"}, "maxItems": 12, "title": "Contents", "type": "array"},
-        "history": {"items": {"type": "string"}, "maxItems": 8, "title": "History", "type": "array"},
-        "losses": {"items": {"type": "string"}, "maxItems": 8, "title": "Losses", "type": "array"},
-        "bibliography": {"items": {"type": "string"}, "title": "Bibliography", "type": "array"},
-        "handwritten_notes": {"items": {"type": "string"}, "title": "Handwritten Notes", "type": "array"},
-        "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Note"}
-      },
-      "required": ["record_id", "name", "category", "place_name", "territorial_description", "owner_name", "section", "source_page", "source_kind", "source_text", "description", "contents", "history", "losses", "bibliography", "handwritten_notes", "note"],
-      "title": "ChwalewikRecord",
-      "type": "object"
-    },
-    "ContentGroup": {
-      "additionalProperties": false,
-      "properties": {
-        "label": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Label"},
-        "items": {"items": {"type": "string"}, "maxItems": 12, "title": "Items", "type": "array"}
-      },
-      "required": ["label", "items"],
-      "title": "ContentGroup",
-      "type": "object"
-    },
-    "PageContext": {
-      "additionalProperties": false,
-      "properties": {
-        "active_place_name": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Active Place Name"},
-        "active_territorial_description": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Active Territorial Description"},
-        "active_section": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Active Section"},
-        "active_owner_name": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Active Owner Name"},
-        "open_record_id": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Open Record Id"},
-        "open_record_name": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Open Record Name"},
-        "open_record_category": {"anyOf": [{"$ref": "#/$defs/RecordCategory"}, {"type": "null"}]},
-        "open_record_owner_name": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Open Record Owner Name"},
-        "summary": {"title": "Summary", "type": "string"},
-        "last_printed_page": {"anyOf": [{"type": "integer"}, {"type": "null"}], "title": "Last Printed Page"},
-        "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Note"}
-      },
-      "required": ["active_place_name", "active_territorial_description", "active_section", "active_owner_name", "open_record_id", "open_record_name", "open_record_category", "open_record_owner_name", "summary", "last_printed_page", "note"],
-      "title": "PageContext",
-      "type": "object"
-    },
-    "PageMetadata": {
-      "additionalProperties": false,
-      "properties": {
-        "image_filename": {"title": "Image Filename", "type": "string"},
-        "volume_number": {"minimum": 1, "title": "Volume Number", "type": "integer"},
-        "printed_pages": {"items": {"type": "integer"}, "title": "Printed Pages", "type": "array"},
-        "place_name": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Place Name"},
-        "territorial_description": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Territorial Description"},
-        "source_page_range": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Source Page Range"}
-      },
-      "required": ["image_filename", "volume_number", "printed_pages", "place_name", "territorial_description", "source_page_range"],
-      "title": "PageMetadata",
-      "type": "object"
-    },
-    "RecordCategory": {
-      "enum": ["archive", "library", "museum", "sacred_object", "architecture", "monument", "private_collection", "public_object", "necropolis", "memory_site", "loss_or_damage", "bibliography", "commentary", "other"],
-      "title": "RecordCategory",
-      "type": "string"
-    },
-    "SourceKind": {"enum": ["printed", "handwritten", "mixed"], "title": "SourceKind", "type": "string"}
-  },
-  "additionalProperties": false,
-  "properties": {
-    "page": {"$ref": "#/$defs/PageMetadata"},
-    "records": {"items": {"$ref": "#/$defs/ChwalewikRecord"}, "title": "Records", "type": "array"},
-    "context": {"$ref": "#/$defs/PageContext"}
-  },
-  "required": ["page", "records", "context"],
-  "title": "ChwalewikPage",
-  "type": "object"
-}"""
 
 SYSTEM = """<PROMPT_VERSION>0.4.0</PROMPT_VERSION>
 <SYSTEM_PROMPT>

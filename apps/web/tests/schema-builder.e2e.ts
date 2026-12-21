@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "./support/stack";
 import {
   addStep,
   expectDraftSaved,
   expectRoomCurrent,
   openNewProject,
+  runStaleSteps,
 } from "./support/workbench";
 
 /** The empty Answer format input of "Extract structured data". */
@@ -192,4 +194,71 @@ test("a Schema Builder field names its port, and a dragged wire reaches it", asy
       (window as unknown as { __grafyErrors?: string[] }).__grafyErrors ?? [],
   );
   expect(errors).toEqual([]);
+});
+
+test("imports, edits and runs Chwalewik in one Schema Builder", async ({
+  browser,
+  screen,
+  signIn,
+  apiAs,
+  person,
+}) => {
+  const schema = readFileSync(
+    "../../tests/e2e/fixtures/chwalewik/schema.json",
+    "utf8",
+  );
+  const slug = await signIn();
+  // The stack's Workspaces start without the extraction steps.
+  const api = await apiAs(person);
+  const workspaces =
+    await api.get<readonly { id: string; slug: string }[]>("/v1/workspaces");
+  const workspace = workspaces.body.find(
+    (candidate) => candidate.slug === slug,
+  );
+  const switched = await api.send(
+    "PUT",
+    `/v1/workspaces/${workspace?.id}/packs/ai`,
+    { subscribed: true },
+  );
+  expect(switched.status).toBe(200);
+
+  const handles = { screen, browser };
+  await openNewProject(handles);
+  const builder = await addStep(handles, "Schema Builder");
+  await expectDraftSaved(handles);
+  await expectRoomCurrent(handles);
+  const edit = builder.getByRole("button", { name: "Edit or import schema" });
+  await edit.click();
+  const dialog = screen.getByRole("dialog", { name: "Edit schema" });
+  await dialog.getByRole("radio", { name: "Import JSON" }).click();
+  await dialog.getByRole("textbox", { name: "Paste JSON Schema" }).fill(schema);
+  await dialog.getByRole("button", { name: "Review schema" }).click();
+
+  await expect(
+    dialog.getByRole("textbox", { name: "Format name" }),
+  ).toHaveValue("ChwalewikPage");
+  await dialog.getByRole("radio", { name: "Definitions" }).click();
+  await dialog.getByText("RecordCategory", { exact: true }).click();
+  await dialog
+    .getByRole("textbox", { name: "Choice 14 for RecordCategory" })
+    .fill("unknown");
+  await dialog.getByRole("button", { name: "Apply schema" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    builder.getByRole("textbox", { name: "Name for field 2" }),
+  ).toHaveValue("records");
+  await expect(browser.locator(FIELD_PORT)).toHaveCount(0);
+  await expectDraftSaved(handles);
+  await edit.click();
+  await dialog.getByRole("radio", { name: "Definitions" }).click();
+  await dialog.getByText("RecordCategory", { exact: true }).click();
+  await expect(
+    dialog.getByRole("textbox", { name: "Choice 14 for RecordCategory" }),
+  ).toHaveValue("unknown");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await runStaleSteps(handles);
+  await expect(
+    builder.getByRole("button", { name: "Preview Answer format" }),
+  ).toBeVisible();
 });

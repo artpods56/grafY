@@ -775,7 +775,16 @@ keyed by column id, plus generic Markdown table extraction (`table.extract_from_
 
 Sequence provides `Collect<T>`, Count, Slice, and Pick item; image- and
 text-specific collectors are not separate builtin nodes. Schema provides one
-recursive JSON Schema Builder. Extract turns text, images, PDFs, and table
+recursive JSON Schema Builder. A Builder owns its inline objects and named
+object or string choice definitions. Only connected formats on top-level
+fields own input plugs. Import and Answer format conversion preserve validation
+rules or identify the unsupported keyword before replacing the schema.
+Required controls presence and Nullable controls acceptance of JSON null.
+In saved `schema.builder@1` fields without a Nullable setting, optional
+primitives still accept null, lists keep their array type, and connected
+formats keep the child schema's rules.
+
+Extract turns text, images, PDFs, and table
 rows into schema-checked JSON; provider-backed execution stays in the
 `external.llm` Plugin. Plugin families provide vendor/gateway providers, heavy
 native-dependency domains, and experimental project-specific vertical pipelines

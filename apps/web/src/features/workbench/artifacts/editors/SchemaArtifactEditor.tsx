@@ -9,7 +9,7 @@ import {
   schemaEditorValue,
   type SchemaEditorAction,
 } from "./schema-editor-reducer";
-import { SchemaFieldEditor } from "./SchemaFieldEditor";
+import { SchemaFieldEditor } from "./LazySchemaFieldEditor";
 import type { ArtifactEditorProps } from "./types";
 
 export function SchemaArtifactEditor({

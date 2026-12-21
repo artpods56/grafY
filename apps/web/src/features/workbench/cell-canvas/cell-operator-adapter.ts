@@ -970,6 +970,16 @@ export function buildOperatorCardsAndSurfaces(
           ? { tableColumnScope: options.tableColumnScope }
           : {}),
         ...(onAutoFillColumns ? { onAutoFillColumns } : {}),
+        ...(node.operator_id === SCHEMA_BUILDER_OPERATOR_ID &&
+        options?.onOperatorConfigChange
+          ? {
+              schemaBuilder: {
+                config,
+                onApply: (patch: Record<string, unknown>) =>
+                  options.onOperatorConfigChange?.(node.id, patch),
+              },
+            }
+          : {}),
         ...(configSections ? { configSections } : {}),
         ...(connectedInputPorts ? { connectedInputPorts } : {}),
         ...(secretInputs.length > 0 ? { secretInputs } : {}),

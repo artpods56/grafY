@@ -25,6 +25,12 @@ import {
 import { createUuid } from "../authoring/uuid";
 import { SCHEMA_BUILDER_NOTE_ROWS } from "./field-footprints";
 
+import type {
+  BuilderEditorProps,
+  InitialChoice,
+} from "./schema-builder-editor";
+
+const SchemaBuilderEditor = React.lazy(() => import("./SchemaBuilderEditor"));
 const ROW = 25;
 const MALFORMED_CONTAINER_PROBLEM =
   "Saved fields are malformed and could not be read.";
@@ -104,6 +110,7 @@ function isolateEditorKeys(event: React.KeyboardEvent<HTMLElement>) {
  * is never overwritten by a stale snapshot.
  */
 export function SchemaBuilderFields({
+  builder,
   title,
   value,
   dense,
@@ -112,6 +119,7 @@ export function SchemaBuilderFields({
   onNoteOpenChange,
   onChange,
 }: {
+  builder?: BuilderEditorProps;
   title: string;
   value: unknown;
   dense: boolean;
@@ -120,6 +128,9 @@ export function SchemaBuilderFields({
   onNoteOpenChange: (fieldId: string, open: boolean) => void;
   onChange: (value: unknown) => void;
 }) {
+  const [editing, setEditing] = React.useState<InitialChoice | "all" | null>(
+    null,
+  );
   const [addedId, setAddedId] = React.useState<string | null>(null);
   const [drafts, setDrafts] = React.useState<
     Readonly<Record<string, FieldTextDraft>>
@@ -367,9 +378,13 @@ export function SchemaBuilderFields({
               controlXstyle={dense ? s.controlDense : undefined}
               onRename={(name) => setDraftField(field.id, "name", name)}
               onRenameCommit={() => commitTextDraft(field.id, "name")}
-              onType={(choice) =>
-                editImmediate({ type: "type", id: field.id, choice })
-              }
+              onType={(choice) => {
+                if (builder && /^(list:)?(enum|ref|object)$/.test(choice)) {
+                  setEditing({ id: field.id, choice });
+                  return;
+                }
+                editImmediate({ type: "type", id: field.id, choice });
+              }}
               onRequired={(required) =>
                 editImmediate({ type: "required", id: field.id, required })
               }
@@ -426,6 +441,27 @@ export function SchemaBuilderFields({
           <Plus size={dense ? 10 : 12} />
           Add field
         </Button>
+        {builder ? (
+          <Button
+            className="nodrag"
+            size={dense ? "xs" : "sm"}
+            variant="secondary"
+            xstyle={dense ? s.addDense : undefined}
+            disabled={disabled}
+            onClick={() => setEditing("all")}
+          >
+            Edit or import schema
+          </Button>
+        ) : null}
+        {editing && builder && !disabled ? (
+          <React.Suspense fallback={null}>
+            <SchemaBuilderEditor
+              {...builder}
+              initial={editing === "all" ? undefined : editing}
+              onClose={() => setEditing(null)}
+            />
+          </React.Suspense>
+        ) : null}
         {dense && firstProblem ? (
           <span
             title={firstProblem}

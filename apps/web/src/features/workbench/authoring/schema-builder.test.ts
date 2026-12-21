@@ -29,17 +29,23 @@ const field = (
 });
 
 describe("type choices", () => {
-  it("labels the ten choices in menu order, reusing the schema editor's words", () => {
+  it("labels the choices in menu order, reusing the schema editor's words", () => {
     expect(Object.entries(SCHEMA_BUILDER_TYPE_LABELS)).toEqual([
       ["string", SCHEMA_TYPE_LABELS.string],
       ["integer", SCHEMA_TYPE_LABELS.integer],
       ["number", SCHEMA_TYPE_LABELS.number],
       ["boolean", SCHEMA_TYPE_LABELS.boolean],
+      ["enum", "Choice"],
+      ["object", "Object"],
+      ["ref", "Definition"],
       ["schema", "Connected format"],
       ["list:string", SCHEMA_TYPE_LABELS["list:string"]],
       ["list:integer", SCHEMA_TYPE_LABELS["list:integer"]],
       ["list:number", SCHEMA_TYPE_LABELS["list:number"]],
       ["list:boolean", SCHEMA_TYPE_LABELS["list:boolean"]],
+      ["list:enum", "List of choices"],
+      ["list:object", "List of objects"],
+      ["list:ref", "List of definitions"],
       ["list:schema", "List of connected formats"],
     ]);
   });
@@ -730,5 +736,39 @@ describe("editSchemaBuilderFields", () => {
       name: "  ",
     });
     expect(blank.find((item) => item.id === "customer")?.name).toBe("  ");
+  });
+});
+
+describe("changing types on a constrained schema", () => {
+  it("keeps nested fields when making an object repeatable", () => {
+    const object = field("line", {
+      kind: "object",
+      fields: [field("id", { min_length: 1 })],
+      additional_properties: true,
+    });
+
+    const list = withSchemaBuilderTypeChoice(object, "list:object");
+
+    expect(list).toEqual({ ...object, kind: "sequence", item_kind: "object" });
+  });
+
+  it("keeps compatible bounds and list settings across item type changes", () => {
+    const scores = field("scores", {
+      kind: "sequence",
+      item_kind: "integer",
+      item_options: { minimum: 0, nullable: true },
+      min_items: 1,
+      max_items: 3,
+    });
+
+    const numbers = withSchemaBuilderTypeChoice(scores, "list:number");
+    const labels = withSchemaBuilderTypeChoice(scores, "list:string");
+
+    expect(numbers).toEqual({ ...scores, item_kind: "number" });
+    expect(labels).toEqual({
+      ...scores,
+      item_kind: "string",
+      item_options: { nullable: true },
+    });
   });
 });
