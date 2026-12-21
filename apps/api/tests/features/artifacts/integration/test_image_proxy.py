@@ -522,7 +522,8 @@ async def test_info_returns_a_typed_descriptor(proxy: Harness) -> None:
         workspace_id=WS, artifact_id=proxy.artifact.id
     )
     assert response.status_code == 200
-    assert response.response.json() == {
+    page = {"col": 0, "row": 0, "width": 1024, "height": 512}
+    assert response.response.json() == {"frame": page, "extent": page} | {
         key: info[key]
         for key in (
             "width",
@@ -949,3 +950,73 @@ async def test_http_tiler_bounds_concurrent_window_reads(proxy: Harness) -> None
 
     assert peak == 2
     assert len(windows) == 5
+
+
+async def test_masked_jpeg_pyramid_serves_png_tile_and_webp_card(
+    proxy: Harness,
+) -> None:
+    from PIL import Image
+    from grafy_api.features.artifacts.dependencies import artifact_thumbnail_service
+    from grafy_api.features.artifacts.thumbnails.router import (
+        router as thumbnail_router,
+    )
+    from apps.api.tests.features.artifacts.raster_support import make_masked
+
+    harness = await make_masked(
+        Image.new("RGB", (512, 512), "blue"), tile_format="jpg", max_level=1
+    )
+    proxy.app.include_router(thumbnail_router, prefix="/v1")
+    proxy.app.dependency_overrides[artifact_image_service] = lambda: harness.images
+    proxy.app.dependency_overrides[artifact_thumbnail_service] = (
+        lambda: harness.thumbnails
+    )
+    api = proxy.client.endpoints.artifacts
+
+    tile = await api.image_tile(
+        workspace_id=WS, artifact_id=harness.virtual.id, z=1, x=0, y=0, extension="png"
+    )
+    card = await api.artifact_thumbnail(workspace_id=WS, artifact_id=harness.virtual.id)
+
+    assert tile.status_code == card.status_code == 200
+    assert tile.data.startswith(b"\x89PNG")
+    assert card.data[8:12] == b"WEBP"
+
+
+async def test_window_info_revalidates_older_and_different_frames(
+    proxy: Harness,
+) -> None:
+    from PIL import Image
+    from grafy_api.features.artifacts.images.targeting import stored_tiff_source
+    from apps.api.tests.features.artifacts.raster_support import (
+        make,
+        store_window,
+        tiler_config,
+    )
+
+    harness = await make(Image.new("RGB", (1024, 512)), [], max_level=10)
+    left = await store_window(harness)
+    right = await store_window(harness, col=512)
+    proxy.app.dependency_overrides[artifact_image_service] = lambda: harness.images
+    api = proxy.client.endpoints.artifacts
+    old = stored_tiff_source(harness.tiff, page=0).get_etag(
+        operation="info:georeference",
+        edge=None,
+        tiler_renderer_version=tiler_config().tiler_renderer_version,
+    )
+
+    first = await api.image_info(
+        workspace_id=WS, artifact_id=left.id, headers={"If-None-Match": old}
+    )
+
+    assert first.status_code == 200
+    assert first.data.frame and first.data.frame.col == 256
+
+    second = await api.image_info(
+        workspace_id=WS,
+        artifact_id=right.id,
+        headers={"If-None-Match": first.response.headers["etag"]},
+    )
+
+    assert second.status_code == 200
+    assert second.data.frame and second.data.frame.col == 512
+    assert second.response.headers["etag"] != first.response.headers["etag"]

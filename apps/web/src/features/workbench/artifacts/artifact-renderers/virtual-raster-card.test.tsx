@@ -124,7 +124,7 @@ it("keeps a stored result static until explicit activation, then returns to the 
     host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
   ).toBe("2");
   expect(host.textContent).toContain("Fit area");
-  expect(host.querySelector('[aria-label="Edit detection window"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
 
   await render("selected", true);
   expect(host.querySelector("[data-plate-shine]")).not.toBeNull();
@@ -184,7 +184,7 @@ it("opens a read-only Stage page and passes the stored window even when Original
 
   expect(host.textContent).toContain("Fit page");
   expect(host.textContent).toContain("36,000 pixels");
-  expect(host.querySelector('[aria-label="Edit detection window"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Edit detection area"]')).toBeNull();
   expect(host.querySelector("img")?.src).toContain(artifact.artifact_id);
 
   await act(async () =>
@@ -194,7 +194,9 @@ it("opens a read-only Stage page and passes the stored window even when Original
     host.querySelector<HTMLElement>("[data-live-tool-node]")!.click(),
   );
 
-  expect(host.querySelector("img")?.src).toContain(source.artifact_id);
+  expect(host.querySelector("img")?.src).toContain(
+    "/area/thumbnail?edge=1024&page=0",
+  );
   expect(vi.mocked(callNodeTool).mock.calls[0]?.[4]).toEqual({
     arguments: [{ to_port: "window", value: artifact, conversion_path: [] }],
     config_overrides: {},

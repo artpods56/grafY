@@ -17,6 +17,7 @@ from grafy_core.raster.transforms import (
     is_virtual_raster_artifact,
     resolve_raster_steps,
 )
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_shared.config.tiler import TilerConfig
 from pydantic import ValidationError
 
@@ -32,6 +33,12 @@ class ResolvedTiffTarget:
     steps: tuple[RasterTransformStep, ...] = ()
     masks: tuple[RasterMask, ...] = ()
     page_masks: tuple[RasterMask, ...] = ()
+    descriptor: VirtualRaster | None = None
+
+    @property
+    def window(self) -> TiffPixelWindow | None:
+        window = self.descriptor.window if self.descriptor else None
+        return window if window and window.page == self.source.page else None
 
 
 def workspace_image(workspace_id: UUID, artifact: ArtifactObject) -> ArtifactObject:
@@ -142,6 +149,7 @@ class TiffTargetResolver:
                 steps=tuple(virtual.steps),
                 masks=tuple(virtual.masks),
                 page_masks=tuple(m for m in virtual.masks if m.page == page),
+                descriptor=virtual,
             )
             if target.page_masks and not self._masking_available:
                 raise ImageProxyError(422, "Spatial raster masking is unavailable")

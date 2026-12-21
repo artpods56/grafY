@@ -18,6 +18,7 @@ export interface ViewportZoomModel {
   canZoomIn: boolean;
   onZoomOut: () => void;
   onZoomIn: () => void;
+  canFit?: boolean;
   onFit: () => void;
 }
 
@@ -49,6 +50,7 @@ export interface PaneToolItem {
 
 /** Tools that belong together; the rail draws a hairline between groups. */
 export interface PaneToolGroup {
+  onEscape?: () => void;
   id: string;
   items: readonly PaneToolItem[];
 }
@@ -83,6 +85,7 @@ export interface PaneInspectorModel {
 
 /** The bar under the workspace: paging, status, zoom. */
 export interface PaneViewportBarModel {
+  onEscape?: () => void;
   zoom?: ViewportZoomModel;
   pagination?: ViewportPaginationModel;
   /** One line about the view: the pointer's coordinates, a selection count. */

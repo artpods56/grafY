@@ -2609,7 +2609,6 @@ function ArtifactPreview({
             selected={selected}
             thumbnailUrl={surface.imageUrl}
             onImageLoad={onImageLoad}
-            onSize={onSize}
             onRequestOpenInStage={onRequestOpenInStage}
           />
         );
@@ -2631,13 +2630,13 @@ function ArtifactPreview({
                   ? { virtual: true }
                   : undefined
               }
-              fitContent={
-                artifact.artifact_type === "image.virtual_raster" &&
-                !surface.tiffWindow
-              }
               selection={surface.tiffWindow?.selection}
               onRequestOpenInStage={onRequestOpenInStage}
-              onSize={onSize}
+              onSize={
+                artifact.artifact_type === "image.virtual_raster"
+                  ? undefined
+                  : onSize
+              }
             />
           </div>
         );

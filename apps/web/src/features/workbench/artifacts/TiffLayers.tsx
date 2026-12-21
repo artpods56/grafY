@@ -241,9 +241,11 @@ function LayerDetails({ controls }: { controls: LayerControls }) {
 export function TiffLayers({
   controls,
   pane = false,
+  onEscape,
 }: {
   controls: LayerControls;
   pane?: boolean;
+  onEscape?: () => void;
 }) {
   const value = controls.showOriginal ? "original" : "layers";
   const row = stylex.props(s.row);
@@ -251,7 +253,15 @@ export function TiffLayers({
     <span
       className={`nodrag nopan ${row.className}`}
       style={row.style}
-      onKeyDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (
+          event.key === "Escape" &&
+          event.currentTarget.contains(event.target as Node) &&
+          !event.defaultPrevented
+        )
+          onEscape?.();
+      }}
       onPointerDown={(event) => event.stopPropagation()}
     >
       {controls.effective && (

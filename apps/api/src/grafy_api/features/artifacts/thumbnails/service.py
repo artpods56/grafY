@@ -28,8 +28,9 @@ import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
-from grafy_core.raster.transforms import is_virtual_raster_artifact
+from grafy_core.raster.transforms import VirtualRaster, is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pydantic import ValidationError
 
 from grafy_api.features.artifacts.images.contracts import ImageRead
 from grafy_api.features.artifacts.images.service import (
@@ -42,7 +43,6 @@ from grafy_api.features.artifacts.pdfs.service import (
     pdf_source,
     render_page_image,
 )
-from grafy_api.features.artifacts.thumbnails.windows import window_thumbnail
 from grafy_api.ports.tiler import ImageProxyError
 
 # Bump when the output changes for the same source. It is part of every ETag
@@ -201,19 +201,15 @@ class ArtifactThumbnailService:
                 raise ImageProxyError(404, "Artifact not found")
 
         media_type = artifact.content_type.partition(";")[0].strip().lower()
-        if (
-            is_virtual_raster_artifact(artifact)
-            and (artifact.inline_payload or {}).get("window") is not None
-        ):
-            return await window_thumbnail(
-                self._images,
-                artifact,
-                edge=edge,
-                page=page,
-                if_none_match=if_none_match,
-                cached=self._rendered,
-            )
         if is_virtual_raster_artifact(artifact):
+            try:
+                window = VirtualRaster.model_validate(artifact.inline_payload).window
+            except ValidationError as exc:
+                raise ImageProxyError(422, "Invalid virtual raster payload") from exc
+            if window is not None:
+                if page != 0:
+                    raise ImageProxyError(404, "TIFF window has no such page")
+                page = window.page
             return await self._images.thumbnail(
                 workspace_id,
                 artifact,

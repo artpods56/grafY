@@ -72,6 +72,7 @@ export interface PaneLiveToolDockProps {
    * What the tools run on, e.g. `Selected area`: the menu's name when several
    * steps match, tooltip context when one does.
    */
+  readonly hideMenu?: boolean;
   readonly label?: string;
   readonly preview: PaneToolResultPreview | null;
 }
@@ -86,6 +87,7 @@ export function PaneLiveToolDock({
   liveTool,
   canStartRun,
   label,
+  hideMenu,
   preview,
 }: PaneLiveToolDockProps) {
   const { tools, runningTool, error, run, cancel, retry, dismiss } = liveTool;
@@ -97,7 +99,7 @@ export function PaneLiveToolDock({
   );
   const slots = React.useMemo<PaneChromeSlots>(() => {
     const menu =
-      runningTool === null && tools.length === 0 ? null : (
+      hideMenu || (runningTool === null && tools.length === 0) ? null : (
         <LiveToolRunnerMenu
           tools={tools}
           canStartRun={canStartRun}
@@ -126,6 +128,7 @@ export function PaneLiveToolDock({
     dismiss,
     error,
     label,
+    hideMenu,
     onRunTool,
     preview,
     retry,

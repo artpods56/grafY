@@ -1,3 +1,4 @@
+import { area } from "./en/area";
 import type { Catalog } from "./catalog";
 import { common } from "./en/common";
 import { errors } from "./en/errors";
@@ -14,6 +15,7 @@ import { workspace } from "./en/workspace";
  * files define the same key (the spread below would let the later one win).
  */
 export const enAreas = {
+  area,
   common,
   errors,
   shell,
@@ -26,6 +28,7 @@ export const enAreas = {
 
 /** The English catalog: every shell string. */
 export const en = {
+  ...area,
   ...common,
   ...errors,
   ...shell,

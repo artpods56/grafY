@@ -109,26 +109,40 @@ export function useTiffWindowActions({
       if (action && edge.data?.sourcePortName === "window")
         edit.set(edge.target, action);
     }
-    const select = (
+    function resolveSource(
       ref: ArtifactRef,
       cardId?: string,
       producer?: { nodeId: string; port: string },
-      page = 0,
-    ) => {
+    ): ScanSource | undefined {
       const feed = cardId
         ? viewers.edges.find((e) => e.target === cardId)
         : null;
       const port = feed?.data?.sourcePortName;
       if (feed && !port) return;
       const output = feed && port ? { nodeId: feed.source, port } : producer;
-      start(
-        output
-          ? { kind: "output", ...output }
-          : { kind: "artifact", ref, cardId },
-        page,
-      );
+      return output
+        ? { kind: "output", ...output }
+        : { kind: "artifact", ref, cardId };
+    }
+    const select: NonNullable<TiffWindowActions["select"]> = (
+      ref,
+      cardId,
+      producer,
+      page = 0,
+    ) => {
+      const source = resolveSource(ref, cardId, producer);
+      if (source) start(source, page);
     };
-    if (!intent) return { edit, select, editor: null };
+    const keep: NonNullable<TiffWindowActions["keep"]> = (
+      { ref, cardId, producer },
+      window,
+      whole,
+    ) => {
+      const source = resolveSource(ref, cardId, producer);
+      if (source && placeWindow(spec, source, window, whole))
+        leave({ kind: "closeStage" });
+    };
+    if (!intent) return { edit, select, keep, editor: null };
     const input = intent.step
       ? inputs.get(intent.step)
       : intent.source.kind === "output"
@@ -139,7 +153,7 @@ export function useTiffWindowActions({
           )
         : intent.source.ref;
     // Unmount the draft even when the previous successful Run is retained.
-    if (!input) return { edit, select, editor: null };
+    if (!input) return { edit, select, keep, editor: null };
     const step = intent.step ? byId.get(intent.step) : null;
     const seed =
       step?.data.config.scope === "Selected area"
@@ -158,7 +172,7 @@ export function useTiffWindowActions({
         leave({ kind: "closeStage" });
       },
     };
-    return { edit, select, editor };
+    return { edit, select, keep, editor };
   }, [
     graph,
     enabled,
