@@ -1,13 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
-from grafy_core.domain.errors import (
-    NotFoundError,
-    CollaborationHeadConflictError,
-)
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.realtime.publish import rederive_instances
@@ -54,14 +50,11 @@ async def get_node_secret_status(
     opens on.
     """
 
-    try:
-        state = await service.status(
-            access.workspace_id,
-            project_id,
-            graph_id,
-        )
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    state = await service.status(
+        access.workspace_id,
+        project_id,
+        graph_id,
+    )
     return ProjectNodeSecretsResponse.from_state(state)
 
 
@@ -79,20 +72,17 @@ async def set_shared_binding(
         require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
     ],
 ) -> NodeSecretStatusResponse:
-    try:
-        state = await service.set_shared_binding(
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            graph_id=graph_id,
-            node_id=node_id,
-            name=name,
-            mode=request.mode,
-            credential_id=request.credential_id,
-            expected_head_sequence=request.expected_head_sequence,
-            actor_user_id=access.actor.user_id,
-        )
-    except CollaborationHeadConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    state = await service.set_shared_binding(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        graph_id=graph_id,
+        node_id=node_id,
+        name=name,
+        mode=request.mode,
+        credential_id=request.credential_id,
+        expected_head_sequence=request.expected_head_sequence,
+        actor_user_id=access.actor.user_id,
+    )
     await rederive_instances(
         runs, workspace_id=access.workspace_id, project_id=project_id
     )

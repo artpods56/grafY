@@ -4,6 +4,12 @@ from collections.abc import Callable
 from uuid import UUID
 
 import structlog
+from grafy_core.domain.errors import (
+    CapabilityDeniedError,
+    IdentityInvariantError,
+    NotFoundError,
+    UserDisabledError,
+)
 from grafy_core.domain.security_audit import (
     SecurityAuditActorKind,
     SecurityAuditEvent,
@@ -12,6 +18,26 @@ from grafy_core.domain.security_audit import (
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
 logger = structlog.get_logger(__name__)
+
+
+def failure_audit_code(exception: Exception, default_code: str) -> str:
+    """Map domain exceptions to the historical security-audit error codes."""
+    if isinstance(exception, NotFoundError):
+        return "not_found"
+    if isinstance(exception, CapabilityDeniedError):
+        return "capability_denied"
+    if isinstance(exception, UserDisabledError):
+        return "disabled_user"
+    if isinstance(exception, IdentityInvariantError):
+        return "identity_invariant"
+    return default_code
+
+
+def is_audited_auth_session_path(path: str) -> bool:
+    """True for ``/v1/auth/*`` endpoints other than OIDC login/callback."""
+    return path.startswith("/v1/auth/") and not path.endswith(
+        ("/oidc/login", "/oidc/callback")
+    )
 
 
 def failure_audit_event(

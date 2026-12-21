@@ -3,18 +3,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Query, Request, status
 from grafy_core.domain.collaboration import (
     PortableSanitizationSummary,
     sanitize_project_for_portable_export,
     sanitize_project_for_portable_transfer,
-)
-from grafy_core.domain.errors import (
-    CollaborationCommandRejectedError,
-    CollaborationHeadConflictError,
-    CollaborationIdempotencyMismatchError,
-    MissingProjectHeadError,
-    NotFoundError,
 )
 from grafy_core.domain.graph_documents import CustomAgentModel
 from grafy_core.kernel.project import (
@@ -24,8 +17,6 @@ from grafy_core.kernel.project import (
     ProjectDocument,
 )
 from grafy_core.plugins import PluginRegistry, UnknownOperatorError
-
-from grafy_api.shared.app_state import get_resources
 
 from grafy_api.features.projects.dependencies import (
     CheckpointProjectAccess,
@@ -42,6 +33,7 @@ from grafy_api.features.projects.document_schemas import (
     ProjectImportWarning,
 )
 from grafy_api.features.projects.schemas import ProjectResponse
+from grafy_api.shared.app_state import get_resources
 
 # The parent in router.py supplies the original prefix and tags.
 router = APIRouter()
@@ -64,27 +56,17 @@ async def copy_exact_head(
     checkpoint_access: CheckpointProjectAccess,
     view_access: ViewProjectAccess,
 ) -> ProjectResponse:
-    try:
-        copy = await collaboration.copy_project(
-            actor=access.actor,
-            source_workspace_id=request.source_workspace_id,
-            source_project_id=request.source_project_id,
-            target_workspace_id=access.workspace_id,
-            expected_room_epoch=request.expected_room_epoch,
-            expected_sequence=request.expected_sequence,
-            command_id=request.command_id,
-            project_id=request.project_id,
-            name=request.name,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except CollaborationCommandRejectedError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (
-        CollaborationHeadConflictError,
-        CollaborationIdempotencyMismatchError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    copy = await collaboration.copy_project(
+        actor=access.actor,
+        source_workspace_id=request.source_workspace_id,
+        source_project_id=request.source_project_id,
+        target_workspace_id=access.workspace_id,
+        expected_room_epoch=request.expected_room_epoch,
+        expected_sequence=request.expected_sequence,
+        command_id=request.command_id,
+        project_id=request.project_id,
+        name=request.name,
+    )
     return ProjectResponse.from_project(copy.project)
 
 
@@ -248,24 +230,14 @@ async def import_project(
 ) -> ImportProjectResponse:
     del checkpoint_access
     _, sanitization = sanitize_project_for_portable_transfer(request.document)
-    try:
-        imported = await collaboration.import_project(
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            name=request.name,
-            document=request.document,
-            project_id=request.project_id,
-            command_id=request.command_id,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except CollaborationCommandRejectedError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (
-        CollaborationHeadConflictError,
-        CollaborationIdempotencyMismatchError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    imported = await collaboration.import_project(
+        actor=access.actor,
+        workspace_id=access.workspace_id,
+        name=request.name,
+        document=request.document,
+        project_id=request.project_id,
+        command_id=request.command_id,
+    )
     registry = get_resources(http_request.app).plugin_registry
     warnings = _collect_import_warnings(
         document=imported.head.document,
@@ -286,25 +258,22 @@ async def export_project(
     access: ViewProjectAccess,
     revision: Annotated[int | None, Query(ge=1)] = None,
 ) -> ProjectExportResponse:
-    try:
-        if revision is None:
-            head = await collaboration.get_head(
-                actor=access.actor,
-                workspace_id=access.workspace_id,
-                project_id=project_id,
-            )
-            name = head.name
-            document = head.document
-        else:
-            checkpoint = await service.get_checkpoint(
-                workspace_id=access.workspace_id,
-                project_id=project_id,
-                revision=revision,
-            )
-            name = checkpoint.name
-            document = checkpoint.document
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if revision is None:
+        head = await collaboration.get_head(
+            actor=access.actor,
+            workspace_id=access.workspace_id,
+            project_id=project_id,
+        )
+        name = head.name
+        document = head.document
+    else:
+        checkpoint = await service.get_checkpoint(
+            workspace_id=access.workspace_id,
+            project_id=project_id,
+            revision=revision,
+        )
+        name = checkpoint.name
+        document = checkpoint.document
     return ProjectExportResponse(
         name=name,
         document=sanitize_project_for_portable_export(document),

@@ -474,12 +474,6 @@ def test_application_owners_do_not_depend_on_route_modules(api_edges: Edges) -> 
             source, "grafy_api.main", "grafy_api.bootstrap.routers"
         ) or _transport(source):
             continue
-        if (
-            source == "grafy_api.bootstrap.errors"
-            and _feature(target)
-            and target.endswith(".http_errors")
-        ):
-            continue
         if _transport(target):
             offenders.append((source, target))
         if _under(target, "grafy_api.shared.app_state") and not _under(
@@ -588,9 +582,11 @@ def test_mcp_uses_rest_only(
     # Only the admission gate may read the session cookie name and resolve
     # identity. Importing the whole state module would expose all app services.
     gate = "grafy_api.adapters.mcp.http"
-    admission = {
-        "grafy_api.shared.app_state": "get_identity",
-        "grafy_api.features.auth.contracts": "SESSION_COOKIE",
+    admission: dict[str, set[str]] = {
+        "grafy_api.shared.app_state": {"get_identity"},
+        "grafy_api.features.auth.contracts": {"SESSION_COOKIE"},
+        "grafy_api.shared.failures": {"http_error_code", "http_error_title"},
+        "grafy_api.shared.http_errors": {"problem_response"},
     }
     for node in ast.walk(ast.parse(workspace_modules[gate].read_text())):
         if isinstance(node, ast.Import):
@@ -599,7 +595,7 @@ def test_mcp_uses_rest_only(
             package = gate.rpartition(".")[0]
             module = resolve_name("." * node.level + (node.module or ""), package)
             if module in admission:
-                assert {alias.name for alias in node.names} == {admission[module]}
+                assert {alias.name for alias in node.names} == admission[module]
             assert not any(
                 f"{module}.{alias.name}" in admission for alias in node.names
             )

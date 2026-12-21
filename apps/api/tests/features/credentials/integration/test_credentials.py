@@ -151,11 +151,10 @@ async def test_unsupported_verification_requires_explicit_consent(vault: Vault) 
     listed = api.credentials.list_shared_credentials(workspace_id=WORKSPACE_ID)
 
     assert rejected.status_code == 422
-    failure = wire.CredentialVerificationFailureResponse.model_validate_json(
-        rejected.content
-    )
-    assert failure.detail.can_save_unverified is True
-    assert failure.detail.verification.status == "unsupported"
+    failure = rejected.json()
+    assert failure["code"] == "credential.verification_failed"
+    assert failure["can_save_unverified"] is True
+    assert failure["verification"]["status"] == "unsupported"
     assert listed.status_code == 200
     assert listed.response.json() == {"credentials": []}
 

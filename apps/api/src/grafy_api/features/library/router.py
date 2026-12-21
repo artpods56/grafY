@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Response, status
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.features.library.contracts import (
@@ -27,7 +27,6 @@ from grafy_api.features.library.schemas import (
 from grafy_api.shared.auth_dependencies import (
     require_workspace_capability_dependency,
 )
-from grafy_api.shared.failures import WorkbenchOperationError
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/library", tags=["library"])
 folders_router = APIRouter(
@@ -61,21 +60,18 @@ async def save_library_artifact_from_instance(
     service: LibraryDependency,
     access: EditProject,
 ) -> LibraryItemResponse:
-    try:
-        return await service.save_from_instance(
-            workspace_id=access.workspace_id,
-            project_id=body.project_id,
-            graph_id=body.graph_id,
-            call_path=body.call_path,
-            map_index=body.map_index,
-            result_fingerprint=body.result_fingerprint,
-            output_port=body.output_port,
-            item_index=body.item_index,
-            node_id=body.node_id,
-            name=body.name,
-        )
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await service.save_from_instance(
+        workspace_id=access.workspace_id,
+        project_id=body.project_id,
+        graph_id=body.graph_id,
+        call_path=body.call_path,
+        map_index=body.map_index,
+        result_fingerprint=body.result_fingerprint,
+        output_port=body.output_port,
+        item_index=body.item_index,
+        node_id=body.node_id,
+        name=body.name,
+    )
 
 
 @router.post("/artifacts/from-upload", response_model=LibraryItemResponse)

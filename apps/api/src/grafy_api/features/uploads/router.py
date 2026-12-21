@@ -4,30 +4,27 @@ from tempfile import SpooledTemporaryFile
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Request, Response
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
-
-from grafy_api.features.uploads.errors import (
-    FileFormatMismatchError,
-    UploadExpiredError,
-    UploadNotFoundError,
-    UploadTooLargeError,
-    UploadTransportUnsupportedError,
-)
-from grafy_api.shared.auth_dependencies import (
-    require_workspace_capability_dependency,
-)
-from grafy_api.shared.failures import WorkbenchOperationError
 
 from grafy_api.features.uploads.dependencies import (
     UploadConfigDependency,
     UploadDependency,
+)
+from grafy_api.features.uploads.errors import (
+    UploadInvalidContentLengthError,
+    UploadReceiveTimeoutError,
+    UploadTooLargeError,
+    UploadTransportUnsupportedError,
 )
 from grafy_api.features.uploads.schemas import (
     CreateUploadRequest,
     ImageUploadItemResponse,
     UploadTargetResponse,
     upload_target_response,
+)
+from grafy_api.shared.auth_dependencies import (
+    require_workspace_capability_dependency,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
@@ -38,6 +35,42 @@ EditProject = Annotated[
 ]
 
 _STREAM_BUFFER_BYTES = 8 * 1024 * 1024
+
+
+def _parse_content_length(raw: str | None) -> int | None:
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise UploadInvalidContentLengthError(
+            "Content-Length must be an integer"
+        ) from exc
+
+
+async def _buffer_upload_stream(
+    request: Request,
+    *,
+    buffer: SpooledTemporaryFile[bytes],
+    max_upload_bytes: int,
+    receive_seconds: float,
+) -> None:
+    byte_count = 0
+    try:
+        # The target lifetime bounds when a PUT may start, so this window alone keeps a
+        # client that stopped sending from holding the request open indefinitely.
+        async with asyncio.timeout(receive_seconds):
+            async for chunk in request.stream():
+                byte_count += len(chunk)
+                if byte_count > max_upload_bytes:
+                    raise UploadTooLargeError(
+                        f"Upload exceeds the upload limit of {max_upload_bytes} bytes"
+                    )
+                _ = buffer.write(chunk)
+    except TimeoutError as exc:
+        raise UploadReceiveTimeoutError(
+            f"Upload body did not arrive within {receive_seconds:.0f} seconds"
+        ) from exc
 
 
 @router.post(
@@ -51,23 +84,18 @@ async def create_upload(
     service: UploadDependency,
     access: EditProject,
 ) -> UploadTargetResponse:
-    try:
-        if request.byte_size > service.max_upload_bytes:
-            raise UploadTooLargeError(
-                f"Upload {request.filename!r} exceeds the upload limit of "
-                f"{service.max_upload_bytes} bytes"
-            )
-        target = await service.create_upload(
-            workspace_id=workspace_id,
-            created_by_user_id=access.actor.user_id,
-            filename=request.filename,
-            byte_size=request.byte_size,
-            content_type=request.content_type,
+    if request.byte_size > service.max_upload_bytes:
+        raise UploadTooLargeError(
+            f"Upload {request.filename!r} exceeds the upload limit of "
+            f"{service.max_upload_bytes} bytes"
         )
-    except UploadTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    target = await service.create_upload(
+        workspace_id=workspace_id,
+        created_by_user_id=access.actor.user_id,
+        filename=request.filename,
+        byte_size=request.byte_size,
+        content_type=request.content_type,
+    )
     return upload_target_response(target)
 
 
@@ -87,74 +115,34 @@ async def receive_upload_content(
     del access
     started_at = datetime.now(UTC)
     if not service.accepts_direct_upload:
-        raise HTTPException(
-            status_code=404,
-            detail="Upload content is accepted only through signed URLs",
+        raise UploadTransportUnsupportedError(
+            "Upload content is accepted only through signed URLs"
         )
 
-    content_length = request.headers.get("content-length")
-    if content_length is not None:
-        try:
-            declared = int(content_length)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=400, detail="Content-Length must be an integer"
-            ) from exc
-        if declared > upload_limits.max_upload_bytes:
-            raise UploadTooLargeError(
-                f"Upload exceeds the upload limit of {upload_limits.max_upload_bytes} bytes"
-            )
+    declared = _parse_content_length(request.headers.get("content-length"))
+    if declared is not None and declared > upload_limits.max_upload_bytes:
+        raise UploadTooLargeError(
+            f"Upload exceeds the upload limit of {upload_limits.max_upload_bytes} bytes"
+        )
 
-    try:
-        await service.require_receivable(workspace_id=workspace_id, upload_id=upload_id)
-    except UploadNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except UploadExpiredError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await service.require_receivable(workspace_id=workspace_id, upload_id=upload_id)
 
     buffer = SpooledTemporaryFile(max_size=_STREAM_BUFFER_BYTES)
-    byte_count = 0
     receive_seconds = upload_limits.upload_receive_timeout.total_seconds()
     try:
-        # The target lifetime bounds when a PUT may start, so this window alone keeps a
-        # client that stopped sending from holding the request open indefinitely.
-        async with asyncio.timeout(receive_seconds):
-            async for chunk in request.stream():
-                byte_count += len(chunk)
-                if byte_count > upload_limits.max_upload_bytes:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=(
-                            "Upload exceeds the upload limit of "
-                            f"{upload_limits.max_upload_bytes} bytes"
-                        ),
-                    )
-                _ = buffer.write(chunk)
+        await _buffer_upload_stream(
+            request,
+            buffer=buffer,
+            max_upload_bytes=upload_limits.max_upload_bytes,
+            receive_seconds=receive_seconds,
+        )
         _ = buffer.seek(0)
-        try:
-            await service.receive_content(
-                workspace_id=workspace_id,
-                upload_id=upload_id,
-                stream=buffer,
-                started_at=started_at,
-            )
-        except UploadTooLargeError as exc:
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except UploadNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except UploadExpiredError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except UploadTransportUnsupportedError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except WorkbenchOperationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(
-            status_code=408,
-            detail=(f"Upload body did not arrive within {receive_seconds:.0f} seconds"),
-        ) from exc
+        await service.receive_content(
+            workspace_id=workspace_id,
+            upload_id=upload_id,
+            stream=buffer,
+            started_at=started_at,
+        )
     finally:
         buffer.close()
     return Response(status_code=204)
@@ -172,22 +160,10 @@ async def complete_upload(
     access: EditProject,
 ) -> ImageUploadItemResponse:
     del access
-    try:
-        result = await service.complete_upload(
-            workspace_id=workspace_id,
-            upload_id=upload_id,
-        )
-    except FileFormatMismatchError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "file_format_mismatch", "message": str(exc)},
-        ) from exc
-    except UploadTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
-    except UploadNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result = await service.complete_upload(
+        workspace_id=workspace_id,
+        upload_id=upload_id,
+    )
     return ImageUploadItemResponse.from_result(result)
 
 

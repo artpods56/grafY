@@ -940,10 +940,10 @@ def test_the_same_turn_id_with_different_text_is_a_conflict(tmp_path: Path) -> N
             headers=live.as_("editor"),
         )
         assert mutated.status_code == 409, mutated.text
-        detail = error_body(mutated).detail
-        assert isinstance(detail, dict)
-        assert detail["code"] == "agent_turn_id_reused"
-        assert detail["turn_id"] == str(first_body.id)
+        body = error_body(mutated)
+        assert body.code == "agent.turn_id_reused"
+        assert body.model_extra is not None
+        assert body.model_extra["turn_id"] == str(first_body.id)
         assert script.calls == 1
         events = live.api.agents.list_agent_conversation_events(
             workspace_id=live.workspace,
@@ -993,10 +993,10 @@ def test_a_second_question_to_a_busy_conversation_names_the_turn_it_would_have_r
             headers=live.as_("editor"),
         )
         assert busy.status_code == 409, busy.text
-        detail = error_body(busy).detail
-        assert isinstance(detail, dict)
-        assert detail["code"] == "agent_conversation_busy"
-        assert detail["turn_id"] == str(first_body.id)
+        body = error_body(busy)
+        assert body.code == "agent.conversation_busy"
+        assert body.model_extra is not None
+        assert body.model_extra["turn_id"] == str(first_body.id)
         assert parked.calls == 1
 
         in_flight = live.api.agents.get_active_agent_turn(
@@ -1289,9 +1289,7 @@ def test_a_fork_copies_the_prefix_and_refuses_a_sequence_it_does_not_have(
             headers=live.as_("editor"),
         )
         assert refused.status_code == 422, refused.text
-        detail = error_body(refused).detail
-        assert isinstance(detail, dict)
-        assert detail["code"] == "agent_fork_sequence_unknown"
+        assert error_body(refused).code == "agent.fork_sequence_unknown"
 
         invalid_fork = live.api.raw.post(
             live.path(live.scoped() + f"/conversations/{thread}/fork"),

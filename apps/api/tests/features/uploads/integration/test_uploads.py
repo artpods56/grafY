@@ -614,9 +614,11 @@ def test_upload_endpoint_rejects_an_oversize_reservation(
     )
 
     assert response.status_code == 413
-    assert response.json() == {
-        "detail": ("Upload 'large.bin' exceeds the upload limit of 1048576 bytes")
-    }
+    body = response.json()
+    assert body["code"] == "upload.too_large"
+    assert body["detail"] == (
+        "Upload 'large.bin' exceeds the upload limit of 1048576 bytes"
+    )
 
     uploads = asyncio.run(_uploads(uow, WORKSPACE_ID))
     stored_files = asyncio.run(_stored_files(tmp_path / "objects"))
@@ -646,7 +648,9 @@ def test_upload_endpoint_rejects_an_unparseable_content_length(
     )
 
     assert response.status_code == 400
-    assert response.json() == {"detail": "Content-Length must be an integer"}
+    body = response.json()
+    assert body["code"] == "upload.invalid_content_length"
+    assert body["detail"] == "Content-Length must be an integer"
 
 
 def test_upload_endpoint_reports_a_file_format_mismatch(
@@ -673,15 +677,12 @@ def test_upload_endpoint_reports_a_file_format_mismatch(
     )
 
     assert response.status_code == 422
-    assert response.json() == {
-        "detail": {
-            "code": "file_format_mismatch",
-            "message": (
-                "'scan.png' does not look like a PNG file. "
-                "Rename it or convert it, then try again."
-            ),
-        }
-    }
+    body = response.json()
+    assert body["code"] == "upload.file_format_mismatch"
+    assert body["detail"] == (
+        "'scan.png' does not look like a PNG file. "
+        "Rename it or convert it, then try again."
+    )
 
 
 def test_upload_endpoint_carries_the_resolved_artifact_type(

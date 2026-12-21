@@ -25,7 +25,12 @@ from grafy_api.features.runs.contracts import RunNotFoundError, RunRejectedError
 from grafy_api.features.uploads.errors import UploadTooLargeError
 from grafy_api.ports.agent_model import AgentModelConfigurationError
 from grafy_api.shared.credential_keys import CredentialKeyConfigurationError
-from grafy_api.shared.failures import ArtifactContentUnavailableError, failure_status
+from grafy_api.shared.failures import (
+    PROBLEM_JSON_MEDIA_TYPE,
+    ArtifactContentUnavailableError,
+    failure_status,
+    problem_payload,
+)
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     CredentialVerificationStatus,
@@ -75,16 +80,46 @@ class _CustomConflictError(AgentTurnConflictError):
 
 
 @pytest.mark.parametrize(
-    ("error", "status", "detail"),
+    ("error", "status", "code", "detail", "extensions"),
     [
-        (UploadTooLargeError("upload"), 413, "upload"),
-        (ArtifactContentUnavailableError("artifact"), 500, "artifact"),
-        (NodeSecretDeclarationError("declaration"), 404, "declaration"),
-        (NodeSecretUnavailableError("unavailable"), 422, "unavailable"),
-        (CredentialKeyConfigurationError("key"), 503, "key"),
-        (CredentialChangedError("changed"), 409, "changed"),
-        (CredentialRateLimitError("rate"), 429, "rate"),
-        (CredentialValueError("value"), 422, "value"),
+        (UploadTooLargeError("upload"), 413, "upload.too_large", "upload", {}),
+        (
+            ArtifactContentUnavailableError("artifact"),
+            500,
+            "artifact.content_unavailable",
+            "artifact",
+            {},
+        ),
+        (
+            NodeSecretDeclarationError("declaration"),
+            404,
+            "node_secret.declaration_not_found",
+            "declaration",
+            {},
+        ),
+        (
+            NodeSecretUnavailableError("unavailable"),
+            422,
+            "node_secret.unavailable",
+            "unavailable",
+            {},
+        ),
+        (
+            CredentialKeyConfigurationError("key"),
+            503,
+            "credential.key_configuration",
+            "key",
+            {},
+        ),
+        (CredentialChangedError("changed"), 409, "credential.changed", "changed", {}),
+        (CredentialRateLimitError("rate"), 429, "credential.rate_limited", "rate", {}),
+        (
+            CredentialValueError("value"),
+            422,
+            "credential.invalid_value",
+            "value",
+            {},
+        ),
         (
             CredentialVerificationFailedError(
                 CredentialVerificationResult(
@@ -94,6 +129,8 @@ class _CustomConflictError(AgentTurnConflictError):
                 )
             ),
             422,
+            "credential.verification_failed",
+            "provider unavailable",
             {
                 "verification": {
                     "status": "unreachable",
@@ -103,62 +140,84 @@ class _CustomConflictError(AgentTurnConflictError):
                 "can_save_unverified": True,
             },
         ),
-        (RunRejectedError("rejected", "run"), 422, "run"),
-        (RunNotFoundError("run"), 404, "run"),
+        (
+            RunRejectedError("rejected", "run"),
+            422,
+            "run.rejected",
+            "run",
+            {"rejection_code": "rejected"},
+        ),
+        (RunNotFoundError("run"), 404, "run.not_found", "run", {}),
         (
             AgentTurnBusyError(_CONVERSATION_ID, _TURN_ID),
             409,
-            {
-                "code": "agent_conversation_busy",
-                "message": (
-                    f"Agent conversation {_CONVERSATION_ID} is running turn {_TURN_ID}"
-                ),
-                "turn_id": str(_TURN_ID),
-            },
+            "agent.conversation_busy",
+            f"Agent conversation {_CONVERSATION_ID} is running turn {_TURN_ID}",
+            {"turn_id": str(_TURN_ID)},
         ),
         (
             AgentTurnConflictError(_TURN_ID),
             409,
-            {
-                "code": "agent_turn_id_reused",
-                "message": (
-                    f"Client turn {_TURN_ID} was already admitted with a different "
-                    "message"
-                ),
-                "turn_id": str(_TURN_ID),
-            },
+            "agent.turn_id_reused",
+            f"Client turn {_TURN_ID} was already admitted with a different message",
+            {"turn_id": str(_TURN_ID)},
         ),
         (
             AgentTurnRequestError("request"),
             422,
-            {"code": "agent_turn_rejected", "message": "request"},
+            "agent.turn_rejected",
+            "request",
+            {},
         ),
         (
             AgentConversationForkRangeError("fork"),
             422,
-            {"code": "agent_fork_sequence_unknown", "message": "fork"},
+            "agent.fork_sequence_unknown",
+            "fork",
+            {},
         ),
-        (AgentModelConfigurationError("model"), 503, "model"),
-        (AgentKeyConfigurationError("agent key"), 503, "agent key"),
-        (AgentTurnStoppingError("stopping"), 503, "stopping"),
-        (AgentKeyValueError("agent value"), 422, "agent value"),
-        (AgentKeyDeclarationError("agent declaration"), 404, "agent declaration"),
+        (
+            AgentModelConfigurationError("model"),
+            503,
+            "agent.model_configuration",
+            "model",
+            {},
+        ),
+        (
+            AgentKeyConfigurationError("agent key"),
+            503,
+            "agent.key_configuration",
+            "agent key",
+            {},
+        ),
+        (
+            AgentTurnStoppingError("stopping"),
+            503,
+            "agent.turn_stopping",
+            "stopping",
+            {},
+        ),
+        (AgentKeyValueError("agent value"), 422, "agent.key_invalid", "agent value", {}),
+        (
+            AgentKeyDeclarationError("agent declaration"),
+            404,
+            "agent.key_declaration_not_found",
+            "agent declaration",
+            {},
+        ),
         (
             _CustomRequestError("custom request"),
             422,
-            {"code": "agent_turn_rejected", "message": "custom request"},
+            "agent.turn_rejected",
+            "custom request",
+            {},
         ),
         (
             _CustomConflictError(_TURN_ID),
             409,
-            {
-                "code": "agent_turn_id_reused",
-                "message": (
-                    f"Client turn {_TURN_ID} was already admitted with a different "
-                    "message"
-                ),
-                "turn_id": str(_TURN_ID),
-            },
+            "agent.turn_id_reused",
+            f"Client turn {_TURN_ID} was already admitted with a different message",
+            {"turn_id": str(_TURN_ID)},
         ),
     ],
 )
@@ -166,18 +225,32 @@ def test_local_mapping_contract(
     client: ErrorClient,
     error: BaseException,
     status: int,
-    detail: object,
+    code: str,
+    detail: str,
+    extensions: dict[str, object],
 ) -> None:
     client.outcomes["case"] = error
+
     response = client.get("/raise/case")
+
     assert response.status_code == status
-    assert response.json() == {"detail": detail}
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    body = response.json()
+    assert body["type"] == f"urn:grafy:error:{code}"
+    assert body["status"] == status
+    assert body["code"] == code
+    assert body["detail"] == detail
+    assert body["instance"] == "/raise/case"
+    UUID(body["error_id"])
+    for key, value in extensions.items():
+        assert body[key] == value
 
 
 def test_http_headers_and_bodyless_status_are_preserved(client: ErrorClient) -> None:
     response = client.get("/http/503")
     assert response.status_code == 503
-    assert response.json() == {"detail": "http detail"}
+    assert response.headers["content-type"].startswith(PROBLEM_JSON_MEDIA_TYPE)
+    assert response.json()["detail"] == "http detail"
     assert response.headers["Retry-After"] == "2"
     assert response.headers["X-Test"] == "yes"
 
@@ -187,13 +260,29 @@ def test_http_headers_and_bodyless_status_are_preserved(client: ErrorClient) -> 
     assert empty.headers["X-Test"] == "yes"
 
 
+def test_reserved_problem_extension_name_is_rejected() -> None:
+    with pytest.raises(ValueError, match="reserved"):
+        problem_payload(
+            status_code=400,
+            code="example.failed",
+            title="Failed",
+            detail="Failed",
+            instance="/example",
+            error_id=_TURN_ID,
+            extensions={"code": "overwrite"},
+        )
+
+
 def test_failure_status_mapping_is_unchanged() -> None:
     assert {kind: failure_status(kind) for kind in FailureKind} == {
-        FailureKind.VALIDATION: 422,
+        FailureKind.BAD_REQUEST: 400,
         FailureKind.UNAUTHENTICATED: 401,
         FailureKind.FORBIDDEN: 403,
         FailureKind.NOT_FOUND: 404,
+        FailureKind.TIMEOUT: 408,
         FailureKind.CONFLICT: 409,
+        FailureKind.PAYLOAD_TOO_LARGE: 413,
+        FailureKind.VALIDATION: 422,
         FailureKind.CAPACITY: 429,
         FailureKind.UNAVAILABLE: 503,
         FailureKind.INTERNAL: 500,

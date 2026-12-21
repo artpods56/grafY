@@ -8,12 +8,6 @@ from grafy_api.features.artifacts.dependencies import (
     ArtifactGeoDependency,
     ArtifactGeoTileDependency,
 )
-from grafy_api.features.artifacts.errors import (
-    ArtifactResponseTooLargeError,
-    GeoRasterTileNotFoundError,
-    GeoRasterUnavailableError,
-    GeoRenderArtifactNotFoundError,
-)
 from grafy_api.features.artifacts.geo.contracts import (
     GeoExactFeatureResponse,
     GeoFeatureQueryRequest,
@@ -26,29 +20,8 @@ from grafy_api.features.artifacts.http import ViewArtifacts
 from grafy_api.features.artifacts.schemas import (
     WorkbenchErrorResponse,
 )
-from grafy_api.ports.tiler import ImageProxyError
-from grafy_api.shared.failures import (
-    ArtifactContentUnavailableError,
-    WorkbenchOperationError,
-)
 
 router = APIRouter()
-
-
-def _geo_error(exc: WorkbenchOperationError | ImageProxyError) -> HTTPException:
-    if isinstance(exc, ImageProxyError):
-        return HTTPException(
-            exc.status,
-            str(exc),
-            headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
-        )
-    if isinstance(exc, GeoRasterUnavailableError):
-        return HTTPException(status_code=422, detail=str(exc))
-    if isinstance(exc, (GeoRenderArtifactNotFoundError, GeoRasterTileNotFoundError)):
-        return HTTPException(status_code=404, detail=str(exc))
-    if isinstance(exc, ArtifactContentUnavailableError):
-        return HTTPException(status_code=500, detail=str(exc))
-    return HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post(
@@ -69,14 +42,11 @@ async def render_geo_artifacts(
     service: ArtifactGeoDependency,
     access: ViewArtifacts,
 ) -> GeoRenderResponse:
-    try:
-        return await service.load_combined_geo_render(
-            query.artifact_ids,
-            workspace_id=access.workspace_id,
-            basemap=query.basemap,
-        )
-    except (WorkbenchOperationError, ImageProxyError) as exc:
-        raise _geo_error(exc) from exc
+    return await service.load_combined_geo_render(
+        query.artifact_ids,
+        workspace_id=access.workspace_id,
+        basemap=query.basemap,
+    )
 
 
 @router.get(
@@ -100,10 +70,7 @@ async def get_geo_render_descriptor(
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        return await service.load_geo_render(artifact, workspace_id=access.workspace_id)
-    except (WorkbenchOperationError, ImageProxyError) as exc:
-        raise _geo_error(exc) from exc
+    return await service.load_geo_render(artifact, workspace_id=access.workspace_id)
 
 
 @router.post(
@@ -127,14 +94,11 @@ async def query_geo_features(
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        return await service.query_geo_features(
-            artifact,
-            query.rows,
-            workspace_id=access.workspace_id,
-        )
-    except (WorkbenchOperationError, ImageProxyError) as exc:
-        raise _geo_error(exc) from exc
+    return await service.query_geo_features(
+        artifact,
+        query.rows,
+        workspace_id=access.workspace_id,
+    )
 
 
 @router.get(
@@ -158,12 +122,7 @@ async def get_geo_exact_feature(
     artifact = await service.get(access.workspace_id, source_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        feature = await service.load_exact_feature(artifact, feature_index)
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    feature = await service.load_exact_feature(artifact, feature_index)
     if feature is None:
         raise HTTPException(status_code=404, detail="Feature not found")
     return feature
@@ -199,16 +158,9 @@ async def get_geo_features_geojson(
     artifact = await service.get(access.workspace_id, source_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        content = await service.load_feature_geojson(
-            artifact, include_indices=include_indices
-        )
-    except ArtifactResponseTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    content = await service.load_feature_geojson(
+        artifact, include_indices=include_indices
+    )
     headers = {
         "Content-Length": str(len(content)),
         "Cache-Control": "private, max-age=300",
@@ -244,28 +196,20 @@ async def get_geo_raster_tilejson(
     artifact = await service.get(access.workspace_id, source_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        tilejson = await service.load_raster_tilejson(
-            artifact,
-            workspace_id=access.workspace_id,
-        )
-        return tilejson.model_copy(
-            update={
-                "tiles": [
-                    (
-                        f"/api/v1/workspaces/{access.workspace_id}/artifacts/"
-                        f"{source_id}/geo/raster/{{z}}/{{x}}/{{y}}.png"
-                    )
-                ]
-            }
-        )
-    except (WorkbenchOperationError, ImageProxyError) as exc:
-        raise _geo_error(exc) from exc
-    except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Could not load raster TileJSON for artifact {source_id}",
-        ) from exc
+    tilejson = await service.load_raster_tilejson(
+        artifact,
+        workspace_id=access.workspace_id,
+    )
+    return tilejson.model_copy(
+        update={
+            "tiles": [
+                (
+                    f"/api/v1/workspaces/{access.workspace_id}/artifacts/"
+                    f"{source_id}/geo/raster/{{z}}/{{x}}/{{y}}.png"
+                )
+            ]
+        }
+    )
 
 
 @router.get(
@@ -294,16 +238,13 @@ async def get_geo_raster_tile(
     artifact = await service.get(access.workspace_id, source_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        tile = await service.load_raster_tile(
-            artifact,
-            workspace_id=access.workspace_id,
-            z=z,
-            x=x,
-            y=y,
-        )
-    except (WorkbenchOperationError, ImageProxyError) as exc:
-        raise _geo_error(exc) from exc
+    tile = await service.load_raster_tile(
+        artifact,
+        workspace_id=access.workspace_id,
+        z=z,
+        x=x,
+        y=y,
+    )
     if tile is None:
         return Response(
             status_code=204, headers={"Cache-Control": "private, max-age=300"}

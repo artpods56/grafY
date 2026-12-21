@@ -6,27 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from grafy_core.domain.collaboration import CommandReceiptOutcome
-from grafy_core.domain.errors import (
-    CollaborationCommandRejectedError,
-    CollaborationHeadConflictError,
-    CollaborationIdempotencyMismatchError,
-    CollaborationUncheckpointedError,
-    MissingProjectHeadError,
-    NotFoundError,
-)
 from grafy_core.domain.identity import ActorContext
-
-from grafy_api.realtime.agent_presence import publish_agent_presence
-from grafy_api.realtime.publish import (
-    close_project_room,
-    publish_accepted_command,
-    rederive_instances,
-)
-from grafy_api.shared.app_state import get_resources
-from grafy_api.shared.auth_dependencies import (
-    IdentityUnitOfWorkFactoryDependency,
-    browser_actor,
-)
 
 from grafy_api.features.projects.checkpoints import router as checkpoints_router
 from grafy_api.features.projects.contracts import ProjectHeadResponse
@@ -56,6 +36,18 @@ from grafy_api.features.projects.schemas import (
     UserProjectStateResponse,
 )
 from grafy_api.features.projects.transfer import router as transfer_router
+from grafy_api.realtime.agent_presence import publish_agent_presence
+from grafy_api.realtime.publish import (
+    close_project_room,
+    publish_accepted_command,
+    rederive_instances,
+)
+from grafy_api.shared.app_state import get_resources
+from grafy_api.shared.audit import audited
+from grafy_api.shared.auth_dependencies import (
+    IdentityUnitOfWorkFactoryDependency,
+    browser_actor,
+)
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/projects", tags=["projects"])
 browser_router = APIRouter(prefix="/me/projects", tags=["project browser"])
@@ -101,26 +93,16 @@ async def create_project(
     access: CreateProjectAccess,
     checkpoint_access: CheckpointProjectAccess,
 ) -> ProjectResponse:
-    try:
-        creation = await collaboration.create_project(
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            name=request.name,
-            graph_id=request.graph_id,
-            graph_name=request.graph_name,
-            graph_document=request.graph_document,
-            project_id=request.project_id,
-            command_id=request.command_id,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except CollaborationCommandRejectedError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (
-        CollaborationHeadConflictError,
-        CollaborationIdempotencyMismatchError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    creation = await collaboration.create_project(
+        actor=access.actor,
+        workspace_id=access.workspace_id,
+        name=request.name,
+        graph_id=request.graph_id,
+        graph_name=request.graph_name,
+        graph_document=request.graph_document,
+        project_id=request.project_id,
+        command_id=request.command_id,
+    )
     return ProjectResponse.from_project(creation.project)
 
 
@@ -143,12 +125,9 @@ async def restore_project_from_trash(
     collaboration: CollaborationDependency,
     access: DeleteProjectAccess,
 ) -> Response:
-    try:
-        await collaboration.restore_from_trash(
-            actor=access.actor, workspace_id=access.workspace_id, project_id=project_id
-        )
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await collaboration.restore_from_trash(
+        actor=access.actor, workspace_id=access.workspace_id, project_id=project_id
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -158,13 +137,10 @@ async def get_project(
     service: ProjectDependency,
     access: ViewProjectAccess,
 ) -> ProjectResponse:
-    try:
-        project = await service.get(
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-        )
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    project = await service.get(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+    )
     return ProjectResponse.from_project(project)
 
 
@@ -186,21 +162,13 @@ async def delete_project(
             ),
         )
     workspace_id = access.workspace_id
-    try:
-        await collaboration.delete_project(
-            actor=access.actor,
-            workspace_id=workspace_id,
-            project_id=project_id,
-            expected_room_epoch=expected_room_epoch,
-            expected_sequence=expected_sequence,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (
-        CollaborationUncheckpointedError,
-        CollaborationHeadConflictError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await collaboration.delete_project(
+        actor=access.actor,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        expected_room_epoch=expected_room_epoch,
+        expected_sequence=expected_sequence,
+    )
     resources = get_resources(http_request.app)
     resources.auto_checkpointer.cancel(workspace_id, project_id)
     await close_project_room(
@@ -217,14 +185,11 @@ async def get_project_head(
     collaboration: CollaborationDependency,
     access: ViewProjectAccess,
 ) -> ProjectHeadResponse:
-    try:
-        head = await collaboration.get_head(
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    head = await collaboration.get_head(
+        actor=access.actor,
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+    )
     return ProjectHeadResponse.from_head(head)
 
 
@@ -240,25 +205,15 @@ async def submit_project_commands(
     uow_factory: IdentityUnitOfWorkFactoryDependency,
     access: EditProjectAccess,
 ) -> SubmitProjectCommandResponse:
-    try:
-        submission = await collaboration.submit_commands(
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            command_id=request.command_id,
-            observed_sequence=request.observed_sequence,
-            observed_room_epoch=request.room_epoch,
-            commands=request.commands,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except CollaborationCommandRejectedError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (
-        CollaborationHeadConflictError,
-        CollaborationIdempotencyMismatchError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    submission = await collaboration.submit_commands(
+        actor=access.actor,
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        command_id=request.command_id,
+        observed_sequence=request.observed_sequence,
+        observed_room_epoch=request.room_epoch,
+        commands=request.commands,
+    )
     resources = get_resources(http_request.app)
     # Idempotent retries return the original receipt over HTTP and must not
     # rebroadcast a batch that peers already applied.
@@ -297,6 +252,11 @@ router.include_router(checkpoints_router)
 
 
 @router.put("/{project_id}/folder", response_model=ProjectOrganizationResponse)
+@audited(
+    "project.folder.assign",
+    resource_type="saved_project",
+    resource_path_param="project_id",
+)
 async def assign_project_folder(
     project_id: UUID,
     request: AssignProjectFolderRequest,
@@ -313,6 +273,11 @@ async def assign_project_folder(
 
 
 @router.put("/{project_id}/archive", response_model=ProjectOrganizationResponse)
+@audited(
+    "project.archive",
+    resource_type="saved_project",
+    resource_path_param="project_id",
+)
 async def archive_project(
     project_id: UUID,
     service: ProjectDependency,
@@ -327,6 +292,11 @@ async def archive_project(
 
 
 @router.delete("/{project_id}/archive", response_model=ProjectOrganizationResponse)
+@audited(
+    "project.restore",
+    resource_type="saved_project",
+    resource_path_param="project_id",
+)
 async def restore_project(
     project_id: UUID,
     service: ProjectDependency,
@@ -341,6 +311,11 @@ async def restore_project(
 
 
 @router.put("/{project_id}/star", response_model=UserProjectStateResponse)
+@audited(
+    "project.star",
+    resource_type="saved_project",
+    resource_path_param="project_id",
+)
 async def star_project(
     project_id: UUID,
     service: ProjectDependency,
@@ -356,6 +331,11 @@ async def star_project(
 
 
 @router.delete("/{project_id}/star", response_model=UserProjectStateResponse)
+@audited(
+    "project.unstar",
+    resource_type="saved_project",
+    resource_path_param="project_id",
+)
 async def unstar_project(
     project_id: UUID,
     service: ProjectDependency,
@@ -371,6 +351,11 @@ async def unstar_project(
 
 
 @router.post("/{project_id}/opened", response_model=UserProjectStateResponse)
+@audited(
+    "project.open.record",
+    resource_type="saved_project",
+    resource_path_param="project_id",
+)
 async def record_project_open(
     project_id: UUID,
     service: ProjectDependency,

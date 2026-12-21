@@ -2,9 +2,11 @@ import logging
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import ActorContext
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from grafy_api.features.auth.contracts import OIDC_TRANSACTION_COOKIE, SESSION_COOKIE
 from grafy_api.features.auth.dependencies import AuthService
@@ -18,6 +20,12 @@ from grafy_api.shared.auth_dependencies import (
     auth_service,
     browser_actor,
 )
+from grafy_api.shared.failures import (
+    HTTP_CAPACITY_SPEC,
+    REQUEST_VALIDATION_SPEC,
+    summarize_validation_errors,
+)
+from grafy_api.shared.http_errors import problem_response, redact_validation_errors
 
 AuthServiceDependency = Annotated[AuthService, Depends(auth_service)]
 
@@ -25,12 +33,67 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 
 
+class _OidcLoginQuery(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    return_path: str = Field(default="/", max_length=2048)
+
+
+class _OidcCallbackQuery(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    state: str | None = Field(default=None, max_length=512)
+    code: str | None = Field(default=None, max_length=4096)
+    error: str | None = Field(default=None, max_length=256)
+
+
+def _parse_session_id(session_id: str) -> UUID:
+    try:
+        return UUID(session_id)
+    except ValueError as exc:
+        raise NotFoundError("Session", session_id) from exc
+
+
 @router.get("/oidc/login", include_in_schema=True)
 async def oidc_login(
     request: Request,
     auth: AuthServiceDependency,
-    return_path: Annotated[str, Query(max_length=2048)] = "/",
 ) -> Response:
+    try:
+        query = _OidcLoginQuery.model_validate(dict(request.query_params))
+    except ValidationError as exc:
+        redacted_errors = redact_validation_errors(exc.errors())
+        abuse_keys = auth.browser_abuse_keys(request)
+        allowed = await auth.abuse.allow_login_start(
+            abuse_keys.browser_key,
+            abuse_keys.network_key,
+        )
+        await auth.audit_request_failure(
+            request,
+            operation="oidc.login.start",
+            error_code="validation_failed" if allowed else "rate_limited",
+        )
+        if allowed:
+            return problem_response(
+                request,
+                status_code=422,
+                code=REQUEST_VALIDATION_SPEC.code,
+                title=REQUEST_VALIDATION_SPEC.resolved_title,
+                detail=summarize_validation_errors(
+                    redacted_errors,
+                    fallback=REQUEST_VALIDATION_SPEC.public_message,
+                ),
+                extensions={"errors": redacted_errors},
+            )
+        return problem_response(
+            request,
+            status_code=429,
+            code=HTTP_CAPACITY_SPEC.code,
+            title=HTTP_CAPACITY_SPEC.resolved_title,
+            detail="Too many login attempts",
+        )
+
+    return_path = query.return_path
     if auth.dev_login_enabled:
         return await _dev_login(request, auth, return_path)
     abuse_keys = auth.browser_abuse_keys(request)
@@ -108,10 +171,40 @@ async def _dev_login(
 async def oidc_callback(
     request: Request,
     auth: AuthServiceDependency,
-    state: Annotated[str | None, Query(max_length=512)] = None,
-    code: Annotated[str | None, Query(max_length=4096)] = None,
-    error: Annotated[str | None, Query(max_length=256)] = None,
 ) -> Response:
+    try:
+        query = _OidcCallbackQuery.model_validate(dict(request.query_params))
+    except ValidationError as exc:
+        redacted_errors = redact_validation_errors(exc.errors())
+        allowed = await auth.cleanup_malformed_callback(request)
+        await auth.audit_request_failure(
+            request,
+            operation="oidc.login.callback",
+            error_code="validation_failed" if allowed else "rate_limited",
+        )
+        if allowed:
+            response = problem_response(
+                request,
+                status_code=422,
+                code=REQUEST_VALIDATION_SPEC.code,
+                title=REQUEST_VALIDATION_SPEC.resolved_title,
+                detail=summarize_validation_errors(
+                    redacted_errors,
+                    fallback=REQUEST_VALIDATION_SPEC.public_message,
+                ),
+                extensions={"errors": redacted_errors},
+            )
+        else:
+            response = problem_response(
+                request,
+                status_code=429,
+                code=HTTP_CAPACITY_SPEC.code,
+                title=HTTP_CAPACITY_SPEC.resolved_title,
+                detail="Too many callback attempts",
+            )
+        auth.clear_transaction_cookie(response)
+        return response
+
     abuse_keys = auth.browser_abuse_keys(request)
     transaction_id_value = request.cookies.get(OIDC_TRANSACTION_COOKIE)
     if not await auth.abuse.allow_callback(
@@ -122,16 +215,19 @@ async def oidc_callback(
             operation="oidc.login.callback",
             error_code="rate_limited",
         )
-        return JSONResponse(
+        return problem_response(
+            request,
             status_code=429,
-            content={"detail": "Too many callback attempts"},
+            code=HTTP_CAPACITY_SPEC.code,
+            title=HTTP_CAPACITY_SPEC.resolved_title,
+            detail="Too many callback attempts",
         )
     try:
         _, issued, return_path = await auth.callback(
             transaction_id_value=transaction_id_value,
-            state=state,
-            code=code,
-            error=error,
+            state=query.state,
+            code=query.code,
+            error=query.error,
             current_session_cookie=request.cookies.get(SESSION_COOKIE),
         )
     except OidcProtocolError as protocol_error:
@@ -142,9 +238,12 @@ async def oidc_callback(
             error_code=protocol_error.code,
         )
         failure = bounded_oidc_failure(protocol_error)
-        response = JSONResponse(
+        response = problem_response(
+            request,
             status_code=failure.status_code,
-            content={"detail": failure.detail},
+            code="http.bad_request",
+            title="Bad request",
+            detail=str(failure.detail),
         )
         auth.clear_transaction_cookie(response)
         return response
@@ -155,9 +254,12 @@ async def oidc_callback(
             operation="oidc.login.callback",
             error_code="internal_error",
         )
-        response = JSONResponse(
+        response = problem_response(
+            request,
             status_code=500,
-            content={"detail": "OIDC callback failed"},
+            code="http.internal_error",
+            title="Internal server error",
+            detail="OIDC callback failed",
         )
         if internal_error.transaction_consumed:
             auth.clear_transaction_cookie(response)
@@ -171,11 +273,13 @@ async def oidc_callback(
             operation="oidc.login.callback",
             error_code="internal_error",
         )
-        response = JSONResponse(
+        return problem_response(
+            request,
             status_code=500,
-            content={"detail": "OIDC callback failed"},
+            code="http.internal_error",
+            title="Internal server error",
+            detail="OIDC callback failed",
         )
-        return response
     await auth.release_login(transaction_id_value)
     response = RedirectResponse(return_path, status_code=303)
     auth.set_session_cookies(response, issued)
@@ -256,13 +360,9 @@ async def revoke_session(
     actor: Annotated[ActorContext, Depends(browser_actor)],
     auth: AuthServiceDependency,
 ) -> Response:
-    try:
-        parsed_session_id = UUID(session_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail="Session not found") from exc
     session = await auth.revoke_session(
         actor=actor,
-        session_id=parsed_session_id,
+        session_id=_parse_session_id(session_id),
     )
     response = Response(status_code=204)
     if session.id == (await auth.current_session(request)).id:

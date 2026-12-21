@@ -100,14 +100,34 @@ async function readBoundedResponseText(
   }
 }
 
+const RESERVED_PROBLEM_FIELDS = new Set([
+  "type",
+  "title",
+  "status",
+  "detail",
+  "instance",
+  "code",
+  "error_id",
+]);
+
 type ResponseFailure = {
   detail: string;
   /** The server's machine-readable failure code, when it sent one. */
   code?: string;
+  /** RFC 9457 problem type URI, when sent. */
+  type?: string;
+  /** RFC 9457 constant problem title, when sent. */
+  title?: string;
+  /** RFC 9457 request-path instance, when sent. */
+  instance?: string;
+  /** Server correlation id from the Problem Details body, when sent. */
+  errorId?: string;
   /** The offending node id when a rejection points at one step. */
   nodeId?: string;
   /** The offending config field name when a rejection points at one setting. */
   field?: string;
+  /** Flat RFC 9457 extension members beyond the standard envelope. */
+  extensions?: Readonly<Record<string, unknown>>;
 };
 
 const MAX_ERROR_CODE_CHARACTERS = 120;
@@ -127,20 +147,49 @@ async function responseFailure(
 
     let detail = body;
     let code: string | undefined;
+    let type: string | undefined;
+    let title: string | undefined;
+    let instance: string | undefined;
+    let errorId: string | undefined;
     let nodeId: string | undefined;
     let field: string | undefined;
+    let extensions: Record<string, unknown> | undefined;
     try {
       const payload: unknown = JSON.parse(body);
       if (typeof payload === "string") {
         detail = payload;
       } else if (isFailurePayload(payload)) {
-        // The app's failure envelope is { detail, code, error_id }; FastAPI
-        // structured rejections wrap { detail: { code, message, node_id, field } };
-        // a proxy answering with plain { detail } simply carries no code.
+        // RFC 9457 Problem Details carries flat { type, title, status, detail,
+        // instance, code, error_id, ...extensions }; legacy structured payloads
+        // wrap { detail: { code, message, node_id, field } }.
         const payloadDetail = payload["detail"];
         const payloadCode = payload["code"];
         if (typeof payloadCode === "string") {
           code = payloadCode.slice(0, MAX_ERROR_CODE_CHARACTERS);
+        }
+        if (typeof payload["type"] === "string") {
+          type = payload["type"].slice(0, MAX_ERROR_CODE_CHARACTERS + 32);
+        }
+        if (typeof payload["title"] === "string") {
+          title = boundedDetail(payload["title"], csrfToken);
+        }
+        if (typeof payload["instance"] === "string") {
+          instance = payload["instance"];
+        }
+        if (typeof payload["error_id"] === "string") {
+          errorId = payload["error_id"].slice(0, MAX_ERROR_CODE_CHARACTERS);
+        }
+        if (typeof payload["node_id"] === "string") {
+          nodeId = payload["node_id"].slice(0, MAX_ERROR_CODE_CHARACTERS);
+        }
+        if (typeof payload["field"] === "string") {
+          field = payload["field"].slice(0, MAX_ERROR_CODE_CHARACTERS);
+        }
+        for (const [key, value] of Object.entries(payload)) {
+          if (!RESERVED_PROBLEM_FIELDS.has(key)) {
+            extensions ??= {};
+            extensions[key] = value;
+          }
         }
         if (typeof payloadDetail === "string") {
           detail = payloadDetail;
@@ -151,13 +200,13 @@ async function responseFailure(
           if (!code && typeof payloadDetail["code"] === "string") {
             code = payloadDetail["code"].slice(0, MAX_ERROR_CODE_CHARACTERS);
           }
-          if (typeof payloadDetail["node_id"] === "string") {
+          if (!nodeId && typeof payloadDetail["node_id"] === "string") {
             nodeId = payloadDetail["node_id"].slice(
               0,
               MAX_ERROR_CODE_CHARACTERS,
             );
           }
-          if (typeof payloadDetail["field"] === "string") {
+          if (!field && typeof payloadDetail["field"] === "string") {
             field = payloadDetail["field"].slice(0, MAX_ERROR_CODE_CHARACTERS);
           }
         }
@@ -168,8 +217,13 @@ async function responseFailure(
     return {
       detail: boundedDetail(detail, csrfToken),
       code,
+      type,
+      title,
+      instance,
+      errorId,
       nodeId,
       field,
+      extensions,
     };
   } catch {
     return { detail: fallback };
@@ -177,8 +231,13 @@ async function responseFailure(
 }
 
 export interface ApiErrorOptions {
+  readonly type?: string;
+  readonly title?: string;
+  readonly instance?: string;
+  readonly errorId?: string;
   readonly nodeId?: string;
   readonly field?: string;
+  readonly extensions?: Readonly<Record<string, unknown>>;
   /** The API's `X-Request-ID` for the failed call, for matching a server log line. */
   readonly requestId?: string;
 }
@@ -187,8 +246,13 @@ export class ApiError extends Error {
   status: number;
   detail: string;
   code?: string;
+  type?: string;
+  title?: string;
+  instance?: string;
+  errorId?: string;
   nodeId?: string;
   field?: string;
+  extensions?: Readonly<Record<string, unknown>>;
   requestId?: string;
   constructor(
     status: number,
@@ -201,8 +265,13 @@ export class ApiError extends Error {
     this.status = status;
     this.detail = detail;
     this.code = code;
+    this.type = options?.type;
+    this.title = options?.title;
+    this.instance = options?.instance;
+    this.errorId = options?.errorId;
     this.nodeId = options?.nodeId;
     this.field = options?.field;
+    this.extensions = options?.extensions;
     this.requestId = options?.requestId;
   }
 }
@@ -250,8 +319,13 @@ export async function putUploadBytes(
     if (!response.ok) {
       const failure = await responseFailure(response, csrfToken);
       throw new ApiError(response.status, failure.detail, failure.code, {
+        type: failure.type,
+        title: failure.title,
+        instance: failure.instance,
+        errorId: failure.errorId,
         nodeId: failure.nodeId,
         field: failure.field,
+        extensions: failure.extensions,
         requestId: response.headers.get("X-Request-ID") ?? undefined,
       });
     }
@@ -269,8 +343,13 @@ export async function putUploadBytes(
   if (!response.ok) {
     const failure = await responseFailure(response, undefined);
     throw new ApiError(response.status, failure.detail, failure.code, {
+      type: failure.type,
+      title: failure.title,
+      instance: failure.instance,
+      errorId: failure.errorId,
       nodeId: failure.nodeId,
       field: failure.field,
+      extensions: failure.extensions,
     });
   }
 }
@@ -309,8 +388,13 @@ export async function request<T>(
     }
     const failure = await responseFailure(res, csrfToken);
     throw new ApiError(res.status, failure.detail, failure.code, {
+      type: failure.type,
+      title: failure.title,
+      instance: failure.instance,
+      errorId: failure.errorId,
       nodeId: failure.nodeId,
       field: failure.field,
+      extensions: failure.extensions,
       requestId: res.headers.get("X-Request-ID") ?? undefined,
     });
   }

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from grafy_api.adapters.tiler import HttpTiler
 from grafy_api.adapters.wms import WmsTileClient
 from grafy_api.features.artifacts.availability import ArtifactAvailability
+from grafy_api.bootstrap.errors import register_http_error_handlers
 from grafy_api.features.artifacts.dependencies import (
     artifact_geo_service,
     artifact_geo_tile_service,
@@ -229,6 +230,7 @@ def geo_artifact_client(
         user_id=TEST_USER_ID,
         credential_reference="test-session",
     )
+    register_http_error_handlers(application)
     application.include_router(artifacts_router, prefix="/v1")
     with TestClient(application) as client:
         yield TestSDK(client), uow, storage

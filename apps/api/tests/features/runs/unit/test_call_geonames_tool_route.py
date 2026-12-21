@@ -542,9 +542,13 @@ async def route(
 def _detail(response: httpx.Response) -> dict[str, object]:
     body = cast(object, response.json())
     assert isinstance(body, dict)
-    detail = cast(object, body["detail"])
-    assert isinstance(detail, dict)
-    return cast(dict[str, object], detail)
+    payload = cast(dict[str, object], body)
+    result = dict(payload)
+    if "rejection_code" in payload:
+        result["code"] = payload["rejection_code"]
+    if isinstance(payload.get("detail"), str):
+        result["message"] = payload["detail"]
+    return result
 
 
 def _row(

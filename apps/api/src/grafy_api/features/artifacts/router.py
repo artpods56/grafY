@@ -8,10 +8,6 @@ from grafy_api.features.artifacts.dependencies import (
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
 )
-from grafy_api.features.artifacts.errors import (
-    ArtifactResponseTooLargeError,
-    InvalidArtifactPayloadError,
-)
 from grafy_api.features.artifacts.geo.router import router as geo_router
 from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
 from grafy_api.features.artifacts.images.service import matches_current_etag
@@ -22,10 +18,6 @@ from grafy_api.features.artifacts.schemas import (
     WorkbenchErrorResponse,
 )
 from grafy_api.features.artifacts.tables.router import router as tables_router
-from grafy_api.shared.failures import (
-    ArtifactContentUnavailableError,
-    WorkbenchOperationError,
-)
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workbench"])
 
@@ -41,21 +33,18 @@ async def create_artifact(
     service: ArtifactAuthoringDependency,
     access: EditProject,
 ) -> CreateArtifactResponse:
-    try:
-        artifact, created_at = await service.create(
-            access.workspace_id,
-            artifact_type=body.artifact_type,
-            schema_version=body.schema_version,
-            payload=body.payload,
-            derived_from_artifact_id=body.derived_from_artifact_id,
-            title=body.title,
-            author_id=access.actor.user_id,
-            authored_by=(
-                "agent" if access.actor.credential_workspace_id is not None else "user"
-            ),
-        )
-    except InvalidArtifactPayloadError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    artifact, created_at = await service.create(
+        access.workspace_id,
+        artifact_type=body.artifact_type,
+        schema_version=body.schema_version,
+        payload=body.payload,
+        derived_from_artifact_id=body.derived_from_artifact_id,
+        title=body.title,
+        author_id=access.actor.user_id,
+        authored_by=(
+            "agent" if access.actor.credential_workspace_id is not None else "user"
+        ),
+    )
     return CreateArtifactResponse(
         artifact_id=artifact.id,
         artifact_type=artifact.artifact_type,
@@ -101,10 +90,7 @@ async def get_artifact_content(
         headers["Cache-Control"] = "private, no-cache"
         if matches_current_etag(if_none_match, etag):
             return Response(status_code=304, headers=headers)
-    try:
-        content = await service.open_content(artifact)
-    except ArtifactResponseTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    content = await service.open_content(artifact)
     download_name = artifact.metadata.get("download_name")
     if isinstance(download_name, str) and download_name != "":
         headers["Content-Disposition"] = f'attachment; filename="{download_name}"'
@@ -141,14 +127,7 @@ async def get_artifact_download(
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        content, content_type = await service.load_download(artifact, format)
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except ArtifactResponseTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    content, content_type = await service.load_download(artifact, format)
     # Deterministic, unique, safe filename: never user-supplied metadata (which
     # may contain path separators). Prefer the format's declared filename
     # suffixed with the short artifact id, falling back to an id-suffixed slug.

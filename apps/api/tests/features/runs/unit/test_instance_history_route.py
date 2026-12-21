@@ -361,9 +361,9 @@ async def test_an_unknown_instance_is_refused_with_its_code(history: History) ->
     )
 
     assert response.status_code == 422
-    detail = error_body(response).detail
-    assert isinstance(detail, dict)
-    assert detail["code"] == "unknown_target"
+    body = error_body(response)
+    assert body.model_extra is not None
+    assert body.model_extra["rejection_code"] == "unknown_target"
 
 
 async def test_a_project_of_another_workspace_is_not_found(history: History) -> None:

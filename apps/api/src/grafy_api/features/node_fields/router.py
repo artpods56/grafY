@@ -1,9 +1,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
-from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 
 from grafy_api.shared.auth_dependencies import (
@@ -40,16 +39,13 @@ async def list_node_field_options(
     Set include_all to request the live catalog when the credential curates it.
     """
 
-    try:
-        result = await service.resolve_field_options(
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            graph_id=graph_id,
-            node_id=node_id,
-            field_name=field_name,
-            actor_user_id=access.actor.user_id,
-            include_all=include_all,
-        )
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    result = await service.resolve_field_options(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        graph_id=graph_id,
+        node_id=node_id,
+        field_name=field_name,
+        actor_user_id=access.actor.user_id,
+        include_all=include_all,
+    )
     return NodeFieldOptionsResponse.from_result(result)

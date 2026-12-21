@@ -15,6 +15,7 @@ import base64
 import binascii
 from hashlib import sha256
 
+from grafy_core.domain.errors import FailureKind, FailureSpec, GrafyCoreError
 from pydantic import SecretStr
 
 CREDENTIAL_ENCRYPTION_KEY_VARIABLE = "GRAFY_CREDENTIAL_ENCRYPTION_KEY"
@@ -23,8 +24,19 @@ MAX_SEALED_CREDENTIAL_BYTES = 65_536
 a mispasted document, and sealing it would grow a row that every read has to load."""
 
 
-class CredentialKeyConfigurationError(RuntimeError):
+class CredentialKeyConfigurationError(GrafyCoreError):
     """This deployment cannot seal or unseal anything as configured."""
+
+    failure_spec = FailureSpec(
+        code="credential.key_configuration",
+        kind=FailureKind.UNAVAILABLE,
+        public_message="Credential encryption key is not configured",
+        title="Credential configuration unavailable",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 def resolve_credential_encryption_key(

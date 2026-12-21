@@ -11,7 +11,10 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from grafy_api.features.agents.conversations import AgentConversationService
+from grafy_api.features.agents.conversations import (
+    AgentConversationForkRangeError,
+    AgentConversationService,
+)
 from grafy_core.domain.agent_conversations import (
     AgentConversationTurnOutcome,
     AssistantMessagePayload,
@@ -272,7 +275,7 @@ async def test_forking_continues_without_touching_the_source() -> None:
     assert [event.sequence for event in source] == list(range(1, 7))
     assert {item.id for item in threads} == {thread.id, fork.id}
 
-    with pytest.raises(ValueError, match="holds 6 event"):
+    with pytest.raises(AgentConversationForkRangeError, match="holds 6 event"):
         await owner.fork(
             workspace_id=WORKSPACE,
             conversation_id=thread.id,

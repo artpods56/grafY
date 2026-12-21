@@ -30,18 +30,34 @@ from grafy_core.domain.agent_conversations import (
     AgentConversationEventPayload,
 )
 from grafy_core.domain.collaboration import ProjectHead
-from grafy_core.domain.errors import NotFoundError
+from grafy_core.domain.errors import (
+    FailureKind,
+    FailureSpec,
+    GrafyCoreError,
+    NotFoundError,
+)
 from grafy_core.kernel.project import ProjectDocumentError
 from grafy_core.ports.agent_conversations import AgentConversationUnitOfWorkPort
 
 
-class AgentConversationForkRangeError(ValueError):
+class AgentConversationForkRangeError(GrafyCoreError):
     """The sequence asked for is not an event of the conversation being forked.
 
     A route cannot tell a caller "fork where you meant" from "that thread has four events",
     and the domain already knows which of the two happened, so the distinction is carried out
     here rather than arriving as an unexplained 500.
     """
+
+    failure_spec = FailureSpec(
+        code="agent.fork_sequence_unknown",
+        kind=FailureKind.VALIDATION,
+        public_message="Fork sequence does not exist in this conversation",
+        title="Agent fork sequence unknown",
+    )
+
+    @property
+    def public_message(self) -> str:
+        return str(self)
 
 
 class AgentConversationService:

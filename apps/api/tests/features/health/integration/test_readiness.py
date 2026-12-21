@@ -62,9 +62,10 @@ async def test_readiness_reports_database_failure_without_breaking_liveness(
             response = client.get("/ready")
 
             assert response.status_code == 503
-            # A readiness refusal is an intentional HTTP error: it reaches the
-            # client exactly as the route drew it, without a failure envelope.
-            assert response.json() == {"detail": "Service unavailable"}
+            body = response.json()
+            assert body["code"] == "http.service_unavailable"
+            assert body["detail"] == "Service unavailable"
+            assert body["instance"] == "/ready"
             liveness = client.get("/health")
             assert liveness.status_code == 200
             assert liveness.json() == {"status": "ok"}
@@ -117,4 +118,7 @@ async def test_readiness_translates_uninitialized_resources_to_unavailable(
                 application.state.resources = resources
 
             assert response.status_code == 503
-            assert response.json() == {"detail": "Service unavailable"}
+            body = response.json()
+            assert body["code"] == "http.service_unavailable"
+            assert body["detail"] == "Service unavailable"
+            assert body["instance"] == "/ready"

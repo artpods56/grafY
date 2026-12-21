@@ -16,6 +16,7 @@ from grafy_core.domain.identity import (
 from pydantic import SecretStr
 
 from grafy_api.shared.app_state import get_resources
+from grafy_api.shared.audit import audited
 from grafy_api.realtime.publish import (
     close_user_rooms_for_permission_change,
     drop_token_presence,
@@ -48,6 +49,7 @@ me_router = APIRouter(prefix="/me", tags=["workspaces"])
 
 
 @router.get("", response_model=list[WorkspaceResponse])
+@audited("workspace.list", resource_type="workspace")
 async def list_workspaces(
     principal: Annotated[
         ActorContext | WorkspacePatPrincipal, Depends(listing_principal)
@@ -83,6 +85,7 @@ async def list_workspaces(
 
 
 @router.post("", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
+@audited("workspace.create", resource_type="workspace")
 async def create_workspace(
     payload: WorkspaceCreateRequest,
     actor: Annotated[ActorContext, Depends(browser_actor)],
@@ -104,6 +107,7 @@ async def create_workspace(
 
 
 @router.get("/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])
+@audited("workspace.membership.list", resource_type="workspace_membership")
 async def list_members(
     workspace_id: UUID,
     actor: Annotated[ActorContext, Depends(browser_actor)],
@@ -123,6 +127,7 @@ async def list_members(
     "/{workspace_id}/invitation-candidates/resolve",
     response_model=WorkspaceInvitationCandidateResponse,
 )
+@audited("workspace.invitation.candidate.resolve", resource_type="user")
 async def resolve_invitation_candidate(
     workspace_id: UUID,
     payload: WorkspaceInvitationCandidateRequest,
@@ -144,6 +149,7 @@ async def resolve_invitation_candidate(
     response_model=WorkspaceInvitationOwnerResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@audited("workspace.invitation.create", resource_type="workspace_invitation")
 async def create_workspace_invitation(
     workspace_id: UUID,
     payload: WorkspaceInvitationCreateRequest,
@@ -170,6 +176,7 @@ async def create_workspace_invitation(
     "/{workspace_id}/invitations",
     response_model=list[WorkspaceInvitationOwnerResponse],
 )
+@audited("workspace.invitation.list", resource_type="workspace_invitation")
 async def list_workspace_invitations(
     workspace_id: UUID,
     actor: Annotated[ActorContext, Depends(browser_actor)],
@@ -196,6 +203,11 @@ async def list_workspace_invitations(
     "/{workspace_id}/invitations/{invitation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
+@audited(
+    "workspace.invitation.cancel",
+    resource_type="workspace_invitation",
+    resource_path_param="invitation_id",
+)
 async def cancel_workspace_invitation(
     workspace_id: UUID,
     invitation_id: UUID,
@@ -212,6 +224,11 @@ async def cancel_workspace_invitation(
 
 @router.patch(
     "/{workspace_id}/members/{user_id}", response_model=WorkspaceMemberResponse
+)
+@audited(
+    "workspace.membership.role_change",
+    resource_type="user",
+    resource_path_param="user_id",
 )
 async def change_member_role(
     workspace_id: UUID,
@@ -238,6 +255,11 @@ async def change_member_role(
 
 
 @router.delete("/{workspace_id}/members/{user_id}", status_code=204)
+@audited(
+    "workspace.membership.remove",
+    resource_type="user",
+    resource_path_param="user_id",
+)
 async def remove_member(
     workspace_id: UUID,
     user_id: UUID,
@@ -322,6 +344,7 @@ async def decline_workspace_invitation(
     "/{workspace_id}/personal-access-tokens",
     response_model=list[PersonalAccessTokenResponse],
 )
+@audited("credential.pat.list", resource_type="personal_access_token")
 async def list_personal_access_tokens(
     workspace_id: UUID,
     actor: Annotated[ActorContext, Depends(browser_actor)],
@@ -339,6 +362,7 @@ async def list_personal_access_tokens(
     response_model=PersonalAccessTokenCreatedResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@audited("credential.pat.create", resource_type="personal_access_token")
 async def create_personal_access_token(
     workspace_id: UUID,
     payload: PersonalAccessTokenCreateRequest,
@@ -391,6 +415,11 @@ async def create_personal_access_token(
 @router.delete(
     "/{workspace_id}/personal-access-tokens/{token_id}",
     status_code=204,
+)
+@audited(
+    "credential.pat.revoke",
+    resource_type="personal_access_token",
+    resource_path_param="token_id",
 )
 async def revoke_personal_access_token(
     workspace_id: UUID,

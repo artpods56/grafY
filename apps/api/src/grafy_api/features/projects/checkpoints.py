@@ -3,17 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Path, Request
-from grafy_core.domain.errors import (
-    CollaborationHeadConflictError,
-    CollaborationUncheckpointedError,
-    MissingProjectHeadError,
-    NotFoundError,
-    ProjectCheckpointConflictError,
-)
-
-from grafy_api.realtime.publish import publish_epoch_reset, rederive_instances
-from grafy_api.shared.app_state import get_resources
+from fastapi import APIRouter, Path, Request
 
 from grafy_api.features.projects.contracts import ProjectHeadResponse
 from grafy_api.features.projects.dependencies import (
@@ -29,6 +19,8 @@ from grafy_api.features.projects.document_schemas import (
     ProjectCheckpointListResponse,
     ProjectCheckpointResponse,
 )
+from grafy_api.realtime.publish import publish_epoch_reset, rederive_instances
+from grafy_api.shared.app_state import get_resources
 
 # The parent in router.py supplies the original prefix and tags.
 router = APIRouter()
@@ -45,21 +37,13 @@ async def checkpoint_project(
     collaboration: CollaborationDependency,
     access: CheckpointProjectAccess,
 ) -> CheckpointProjectResponse:
-    try:
-        outcome = await collaboration.checkpoint(
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            expected_sequence=request.expected_sequence,
-            expected_room_epoch=request.expected_room_epoch,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (
-        CollaborationHeadConflictError,
-        ProjectCheckpointConflictError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    outcome = await collaboration.checkpoint(
+        actor=access.actor,
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        expected_sequence=request.expected_sequence,
+        expected_room_epoch=request.expected_room_epoch,
+    )
     resources = get_resources(http_request.app)
     resources.auto_checkpointer.note_checkpointed(outcome.head)
     if outcome.advanced:
@@ -79,13 +63,10 @@ async def list_project_checkpoints(
     service: ProjectDependency,
     access: ViewProjectAccess,
 ) -> ProjectCheckpointListResponse:
-    try:
-        checkpoints = await service.list_checkpoints(
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-        )
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    checkpoints = await service.list_checkpoints(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+    )
     return ProjectCheckpointListResponse.from_checkpoints(checkpoints)
 
 
@@ -99,14 +80,11 @@ async def get_project_checkpoint(
     service: ProjectDependency,
     access: ViewProjectAccess,
 ) -> ProjectCheckpointResponse:
-    try:
-        checkpoint = await service.get_checkpoint(
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            revision=revision,
-        )
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    checkpoint = await service.get_checkpoint(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        revision=revision,
+    )
     return ProjectCheckpointResponse.from_checkpoint(checkpoint)
 
 
@@ -134,24 +112,14 @@ async def restore_project_checkpoint(
     revision and reopens the room: peers rehydrate rather than rewind.
     """
 
-    try:
-        outcome = await collaboration.restore_checkpoint(
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            revision=revision,
-            expected_room_epoch=request.expected_room_epoch,
-            expected_sequence=request.expected_sequence,
-        )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except CollaborationUncheckpointedError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except (
-        CollaborationHeadConflictError,
-        ProjectCheckpointConflictError,
-    ) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    outcome = await collaboration.restore_checkpoint(
+        actor=access.actor,
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        revision=revision,
+        expected_room_epoch=request.expected_room_epoch,
+        expected_sequence=request.expected_sequence,
+    )
     resources = get_resources(http_request.app)
     resources.auto_checkpointer.note_restored(outcome.head)
     await publish_epoch_reset(

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from grafy_api.features.artifacts.dependencies import (
     ArtifactTableDependency,
 )
+from grafy_api.features.artifacts.errors import ArtifactBudgetExceededError
 from grafy_api.features.artifacts.http import EditProject, ViewArtifacts
 from grafy_api.features.artifacts.schemas import (
     WorkbenchErrorResponse,
@@ -20,12 +21,16 @@ from grafy_api.features.artifacts.tables.contracts import (
     TableTextArtifactsRequest,
     TableTextArtifactsResponse,
 )
-from grafy_api.shared.failures import (
-    ArtifactContentUnavailableError,
-    WorkbenchOperationError,
-)
+from grafy_api.shared.failures import WorkbenchOperationError
 
 router = APIRouter()
+
+
+def _format_table_page(**kwargs: object) -> TablePageResponse:
+    try:
+        return TablePageResponse.from_page(**kwargs)  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise WorkbenchOperationError(str(exc)) from exc
 
 
 @router.get(
@@ -56,37 +61,27 @@ async def get_table_artifact_page(
 ) -> TablePageResponse:
     requested_column_count = len(column_ids) if column_ids is not None else column_limit
     if limit * requested_column_count * max_cell_characters > 2_000_000:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Requested table preview exceeds the 2,000,000-character "
-                "response budget; reduce limit, column_limit, or "
-                "max_cell_characters"
-            ),
+        raise ArtifactBudgetExceededError(
+            "Requested table preview exceeds the 2,000,000-character "
+            "response budget; reduce limit, column_limit, or "
+            "max_cell_characters"
         )
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        page = await service.load_table_page(
-            artifact,
-            offset=offset,
-            limit=limit,
-        )
-        return TablePageResponse.from_page(
-            page,
-            limit=limit,
-            column_offset=column_offset,
-            column_limit=column_limit,
-            column_ids=column_ids,
-            max_cell_characters=max_cell_characters,
-        )
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    page = await service.load_table_page(
+        artifact,
+        offset=offset,
+        limit=limit,
+    )
+    return _format_table_page(
+        page=page,
+        limit=limit,
+        column_offset=column_offset,
+        column_limit=column_limit,
+        column_ids=column_ids,
+        max_cell_characters=max_cell_characters,
+    )
 
 
 @router.get(
@@ -109,12 +104,7 @@ async def get_table_artifact_schema(
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        page = await service.load_table_page(artifact, offset=0, limit=1)
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    page = await service.load_table_page(artifact, offset=0, limit=1)
     return TableSchemaResponse(
         columns=[
             TableColumnResponse(
@@ -151,45 +141,35 @@ async def query_table_artifact_page(
         len(query.column_ids) if query.column_ids is not None else query.column_limit
     )
     if query.limit * requested_column_count * query.max_cell_characters > 2_000_000:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Requested table preview exceeds the 2,000,000-character "
-                "response budget; reduce limit, column_limit, or "
-                "max_cell_characters"
-            ),
+        raise ArtifactBudgetExceededError(
+            "Requested table preview exceeds the 2,000,000-character "
+            "response budget; reduce limit, column_limit, or "
+            "max_cell_characters"
         )
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        result = await service.load_table_query_page(
-            artifact,
-            value_filters=query.value_filters,
-            focus_row_index=query.focus_row_index,
-            filter_groups=query.filter_groups,
-            highlight_groups=query.highlight_groups,
-            filter_row_indices=query.filter_row_indices,
-            highlight_row_indices=query.highlight_row_indices,
-            offset=query.offset,
-            limit=query.limit,
-        )
-        return TablePageResponse.from_page(
-            result.page,
-            limit=query.limit,
-            column_offset=query.column_offset,
-            column_limit=query.column_limit,
-            column_ids=query.column_ids,
-            max_cell_characters=query.max_cell_characters,
-            row_indices=result.row_indices,
-            highlighted_row_indices=result.highlighted_row_indices,
-        )
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result = await service.load_table_query_page(
+        artifact,
+        value_filters=query.value_filters,
+        focus_row_index=query.focus_row_index,
+        filter_groups=query.filter_groups,
+        highlight_groups=query.highlight_groups,
+        filter_row_indices=query.filter_row_indices,
+        highlight_row_indices=query.highlight_row_indices,
+        offset=query.offset,
+        limit=query.limit,
+    )
+    return _format_table_page(
+        page=result.page,
+        limit=query.limit,
+        column_offset=query.column_offset,
+        column_limit=query.column_limit,
+        column_ids=query.column_ids,
+        max_cell_characters=query.max_cell_characters,
+        row_indices=result.row_indices,
+        highlighted_row_indices=result.highlighted_row_indices,
+    )
 
 
 @router.get(
@@ -214,16 +194,11 @@ async def get_table_artifact_cell(
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        value = await service.load_table_cell(
-            artifact,
-            row_index=row_index,
-            column_id=column_id,
-        )
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    value = await service.load_table_cell(
+        artifact,
+        row_index=row_index,
+        column_id=column_id,
+    )
     return TableCellResponse.from_value(
         row_index=row_index,
         column_id=column_id,
@@ -253,17 +228,12 @@ async def create_table_text_artifacts(
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    try:
-        rows, total_rows = await service.text_artifacts_for_column(
-            artifact,
-            column_id=body.column_id,
-            offset=body.offset,
-            limit=body.limit,
-        )
-    except ArtifactContentUnavailableError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except WorkbenchOperationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    rows, total_rows = await service.text_artifacts_for_column(
+        artifact,
+        column_id=body.column_id,
+        offset=body.offset,
+        limit=body.limit,
+    )
     return TableTextArtifactsResponse(
         rows=[
             TableRowTextArtifact(row_index=index, artifact=ref) for index, ref in rows

@@ -5346,6 +5346,31 @@ export interface components {
          * @enum {string}
          */
         readonly PortShape: "one" | "many";
+        /**
+         * ProblemDetails
+         * @description RFC 9457 Problem Details envelope emitted by every HTTP error response.
+         */
+        readonly ProblemDetails: {
+            /** Code */
+            readonly code: string;
+            /** Detail */
+            readonly detail: string;
+            /**
+             * Error Id
+             * Format: uuid
+             */
+            readonly error_id: string;
+            /** Instance */
+            readonly instance: string;
+            /** Status */
+            readonly status: number;
+            /** Title */
+            readonly title: string;
+            /** Type */
+            readonly type: string;
+        } & {
+            readonly [key: string]: unknown;
+        };
         /** ProjectBrowserCreatorResponse */
         readonly ProjectBrowserCreatorResponse: {
             /** Display Name */
@@ -7624,11 +7649,7 @@ export interface operations {
     };
     readonly oidc_callback_v1_auth_oidc_callback_get: {
         readonly parameters: {
-            readonly query?: {
-                readonly code?: string | null;
-                readonly error?: string | null;
-                readonly state?: string | null;
-            };
+            readonly query?: never;
             readonly header?: never;
             readonly path?: never;
             readonly cookie?: never;
@@ -7642,24 +7663,13 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
     readonly oidc_login_v1_auth_oidc_login_get: {
         readonly parameters: {
-            readonly query?: {
-                readonly return_path?: string;
-            };
+            readonly query?: never;
             readonly header?: never;
             readonly path?: never;
             readonly cookie?: never;
@@ -7673,15 +7683,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
