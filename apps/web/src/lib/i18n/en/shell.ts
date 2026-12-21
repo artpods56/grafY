@@ -24,13 +24,13 @@ export const shell = {
   "project.banner.reload": "Reload",
   "project.banner.connecting": "Loading the latest version. Editing is paused.",
   "project.banner.unavailable":
-    "Couldn't load this project. Editing is paused.",
+    "Couldn’t load this project. Editing is paused.",
   "project.banner.outdated":
     "This page is out of date. Reload to keep editing.",
   "project.banner.current":
     "Graph current. Graph operations are available according to your workspace permissions.",
   "project.leave.confirm":
-    "Some changes haven't reached the server yet. Leave anyway?",
+    "Some changes haven’t reached the server yet. Leave anyway?",
   "project.leave.leave": "Leave",
   "project.leave.stay": "Stay",
   "project.leaveDecisions.title": "Leave without saving decisions?",
@@ -57,7 +57,7 @@ export const shell = {
   "graph.add": "New callable subgraph…",
   "graph.addTitle": "New callable subgraph",
   "graph.create": "Create subgraph",
-  "graph.createFailed": "The subgraph couldn't be created.",
+  "graph.createFailed": "The subgraph couldn’t be created.",
   "graph.canvas": "Canvas",
   "graph.callables": "Callable subgraphs",
   "graph.backToCanvas": "Back to Canvas",
@@ -159,7 +159,7 @@ export const shell = {
   "history.conflict": "The project changed while restoring. Try again.",
   "history.list": "Versions",
   "history.loading": "Loading versions…",
-  "history.loadFailed": "Versions couldn't be loaded.",
+  "history.loadFailed": "Versions couldn’t be loaded.",
   "history.tryAgain": "Try again",
   "history.today": "Today",
   "history.yesterday": "Yesterday",
@@ -186,7 +186,7 @@ export const shell = {
   "history.confirm.cancel": "Cancel",
   "history.restoring": "Restoring…",
   "history.viewOnly": "Only editors can restore a version.",
-  "history.failed": "The version couldn't be restored. Try again.",
+  "history.failed": "The version couldn’t be restored. Try again.",
 
   "panel.files": "Data",
   "panel.nodes": "Nodes",
@@ -248,10 +248,10 @@ export const shell = {
   "canvas.zoom.level": "Zoom {percent}%",
   "canvas.add.title": "Add",
 
-  "canvas.reason.readOnly": "You can't edit this graph right now.",
+  "canvas.reason.readOnly": "You can’t edit this graph right now.",
   "canvas.reason.running": "Wait until the run finishes.",
   "canvas.reason.noCards": "Add cards to the canvas first.",
-  "canvas.reason.notRunnable": "Fill in the selected steps' settings first.",
+  "canvas.reason.notRunnable": "Fill in the selected steps’ settings first.",
   "canvas.reason.inLibrary": "Already in the Library.",
   "canvas.reason.loading": "Wait until the steps have loaded.",
 
@@ -443,16 +443,16 @@ export const shell = {
   "notice.retry": "Retry",
   "notice.retryNamed": "Retry {title}",
   "notice.linkedView": "Linked view",
-  "notice.registryFailed": "Couldn't load the steps",
-  "notice.saveFailed": "Couldn't save",
+  "notice.registryFailed": "Couldn’t load the steps",
+  "notice.saveFailed": "Couldn’t save",
   "notice.undo": "Undo",
   "notice.undoFailed":
     "Couldn't undo: someone changed this part of the canvas.",
   "notice.engineConnected": "Connected {engine} to {step}.",
-  "notice.connectRefused": "Can't connect these: {reason}",
+  "notice.connectRefused": "Can’t connect these: {reason}",
   "notice.tidied": "Tidied up.",
   "notice.savedToLibrary": "Saved to Library",
-  "notice.saveToLibraryFailed": "Couldn't save to Library",
+  "notice.saveToLibraryFailed": "Couldn’t save to Library",
   "canvas.convertSchema.title": "Convert to Schema Builder",
   "canvas.convertSchema.description":
     "Replace this Answer format card with a Schema Builder at the same position.",

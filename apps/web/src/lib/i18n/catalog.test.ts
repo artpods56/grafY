@@ -96,6 +96,15 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // file exists to name.
   "canvas.empty.title": ["source"],
   "projects.empty.body": ["source"],
+  // The Library lists and manages artifacts separately from folders.
+  "library.missing": ["artifact"],
+  "library.sortNewest": ["artifact"],
+  "library.sortName": ["artifact"],
+  "library.count.artifacts": ["artifact"],
+  "library.count.shown": ["artifact"],
+  "library.uploadMissing": ["artifact"],
+  "library.deleteCount": ["artifact"],
+  "library.preview.selected": ["artifact"],
   // The link target is a Library artifact, distinct from a card or step output.
   "library.artifact": ["artifact"],
   // The Nodes tab and Add node picker name catalog definitions.
@@ -243,6 +252,16 @@ describe("the English catalog", () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it("uses typographic apostrophes, quotes and ellipses in English copy", () => {
+    const bad = entries.filter(([key, message]) => {
+      // The undo notice is maintained with the undo flow.
+      if (key === "notice.undoFailed") return false;
+      return formsOf(message).some(([, form]) => /['"]|\.{3}/.test(form));
+    });
+
+    expect(bad.map(([key]) => key)).toEqual([]);
   });
 
   it("holds no HTML", () => {

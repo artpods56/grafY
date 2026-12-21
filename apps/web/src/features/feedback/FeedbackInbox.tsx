@@ -68,7 +68,11 @@ const s = stylex.create({
     gap: tokens.space3,
   },
   filter: { minWidth: "260px" },
-  meta: { color: tokens.colorMuted, fontSize: tokens.fontSizeSm },
+  meta: {
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeSm,
+  },
   list: { display: "grid", gap: tokens.space2 },
   row: {
     borderWidth: "1px",
@@ -124,6 +128,7 @@ const s = stylex.create({
     fontWeight: 600,
   },
   byline: {
+    fontVariantNumeric: "tabular-nums",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -174,7 +179,12 @@ const s = stylex.create({
     fontSize: tokens.fontSizeSm,
   },
   factName: { color: tokens.colorMuted },
-  factValue: { margin: 0, minWidth: 0, overflowWrap: "anywhere" },
+  factValue: {
+    fontVariantNumeric: "tabular-nums",
+    margin: 0,
+    minWidth: 0,
+    overflowWrap: "anywhere",
+  },
   mono: {
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
     fontSize: tokens.fontSizeXs,

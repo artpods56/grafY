@@ -200,7 +200,7 @@ describe("RunButton in a View", () => {
     );
     expect(update?.textContent).toContain("Update");
     expect(update?.getAttribute("aria-label")).toBe(
-      "Update: run the graph's 2 out-of-date steps",
+      "Update: run the graph’s 2 out-of-date steps",
     );
     // No black Run in a View: the review's own action stays the one primary.
     expect(document.body.innerHTML).not.toMatch(/Run 2 steps/);
@@ -254,7 +254,7 @@ describe("RunButton in a View", () => {
       "button[data-run-update]",
     );
     expect(update?.getAttribute("aria-label")).toBe(
-      "Text input and 1 other output out of date. Update: run the graph's 2 out-of-date steps",
+      "Text input and 1 other output out of date. Update: run the graph’s 2 out-of-date steps",
     );
     expect(update?.textContent).toBe("Update");
   });

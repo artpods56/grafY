@@ -3,14 +3,14 @@ import type { Catalog } from "../catalog";
 /** The Workspace frame: app splash, Workspace, account, help, Projects, Library, Settings. */
 export const workspace = {
   "app.splash.opening": "Opening your projects…",
-  "app.splash.failed": "Workspaces couldn't be loaded",
+  "app.splash.failed": "Workspaces couldn’t be loaded",
   "app.splash.failedDetail":
     "Grafy could not determine which workspace to open.",
 
   "workspace.personal": "Personal",
   "workspace.switcher.teams": "Teams…",
   "workspace.status.loading": "Loading workspace…",
-  "workspace.status.unavailable": "This workspace isn't available right now.",
+  "workspace.status.unavailable": "This workspace isn’t available right now.",
   "workspace.status.removed": "You no longer have access to this workspace.",
   "workspace.status.notFound": "Workspace not found.",
   "workspace.status.goHome": "Go to your projects",
@@ -86,7 +86,7 @@ export const workspace = {
   "projects.star.remove": "Unstar {name}",
   "projects.documentTitle": "Projects · {workspace} — Grafy",
   "projects.loading": "Loading projects",
-  "projects.loadFailed": "Projects couldn't be loaded.",
+  "projects.loadFailed": "Projects couldn’t be loaded.",
   "projects.refreshFailed": "The latest project list could not be refreshed.",
   "projects.tryAgain": "Try again",
   "projects.importing": "Importing…",
@@ -124,7 +124,7 @@ export const workspace = {
   "projects.unarchived": "Restored “{name}” from the archive.",
   "projects.undo": "Undo",
   "projects.open": "Open",
-  "projects.actionFailed": "That didn't work. Try again.",
+  "projects.actionFailed": "That didn’t work. Try again.",
 
   "library.description": "Files you can use in any project of {workspace}.",
   "library.documentTitle": "Library · {workspace} — Grafy",
@@ -162,7 +162,7 @@ export const workspace = {
   "settings.teams.exists": "A team with that name already exists.",
   "settings.teams.createFailed": "The team could not be created.",
   "settings.teams.loading": "Loading teams…",
-  "settings.teams.loadFailed": "Teams couldn't be loaded.",
+  "settings.teams.loadFailed": "Teams couldn’t be loaded.",
   "settings.teams.retry": "Try again",
   "settings.teams.search": "Search teams",
   "settings.teams.noMatch": "No teams match “{query}”.",
@@ -177,7 +177,7 @@ export const workspace = {
   "settings.invitations.intro":
     "Invitations to join a team workspace. Nothing is shared with you until you accept.",
   "settings.invitations.loading": "Loading invitations…",
-  "settings.invitations.loadFailed": "Invitations couldn't be loaded.",
+  "settings.invitations.loadFailed": "Invitations couldn’t be loaded.",
   "settings.invitations.acceptFailed":
     "The invitation could not be accepted. It may have expired or changed.",
   "settings.invitations.declineFailed":
@@ -234,19 +234,19 @@ export const workspace = {
   "settings.mcp.hint.claudeCode": "Run this in a terminal.",
   "settings.mcp.hint.codex": "Add this to ~/.codex/config.toml.",
   "settings.mcp.hint.json":
-    "Add this to the client's MCP servers file, for example .cursor/mcp.json.",
+    "Add this to the client’s MCP servers file, for example .cursor/mcp.json.",
   "settings.mcp.copySnippet": "Copy snippet",
   "settings.mcp.footer":
     "Revoke a token under Access tokens and every client using it stops at once. Signing in to the browser does not sign in a client.",
   "settings.keys.intro":
     "Keys let steps such as Read document use online services. Everyone in this workspace can use them; only owners can change them.",
   "settings.ownerOnly": "Only owners can change this.",
-  "settings.offline": "No connection. Changes can't be saved right now.",
+  "settings.offline": "No connection. Changes can’t be saved right now.",
   "settings.invitations.empty": "No invitations.",
   "settings.invitations.accept": "Accept",
   "settings.invitations.decline": "Decline",
   "settings.invitations.role":
-    "{inviter} invited you to {workspace}. You'll be able to {roleSentence}.",
+    "{inviter} invited you to {workspace}. You’ll be able to {roleSentence}.",
 
   "account.session.checking": "Checking session",
   "account.session.signIn": "Sign in",

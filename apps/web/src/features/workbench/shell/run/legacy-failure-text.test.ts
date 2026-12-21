@@ -13,7 +13,7 @@ describe("legacyFailureText", () => {
     );
     expect(copy).toMatchObject({
       code: "missing_key",
-      sentence: "Read document couldn't start: Mistral OCR needs an API key.",
+      sentence: "Read document couldn’t start: Mistral OCR needs an API key.",
       actionLabel: "Add key",
       engineNodeId: "mistral-1",
     });

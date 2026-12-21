@@ -21,7 +21,7 @@ describe("t", () => {
   it("fills named placeholders", () => {
     expect(
       t("failure.missingKey", { step: "Read document", engine: "Mistral OCR" }),
-    ).toBe("Read document couldn't start: Mistral OCR needs an API key.");
+    ).toBe("Read document couldn’t start: Mistral OCR needs an API key.");
   });
 
   it("fills the other placeholders of a plural message", () => {
@@ -36,12 +36,12 @@ describe("t", () => {
         total: 200,
         reason: "the page is blank",
       }),
-    ).toBe("Read document couldn't read page 4 of 200: the page is blank");
+    ).toBe("Read document couldn’t read page 4 of 200: the page is blank");
   });
 
   it("formats numeric params for the locale", () => {
     expect(t("failure.memoKept", { count: 1200 })).toBe(
-      "1,200 pages are done and won't be read again.",
+      "1,200 pages are done and won’t be read again.",
     );
   });
 
@@ -53,7 +53,7 @@ describe("t", () => {
     // Only reachable by defeating the types, which is what the cast does.
     const params = {} as { step: string; engine: string };
     expect(t("failure.missingKey", params)).toBe(
-      "{step} couldn't start: {engine} needs an API key.",
+      "{step} couldn’t start: {engine} needs an API key.",
     );
   });
 });
@@ -67,7 +67,7 @@ describe("tParts", () => {
       }),
     ).toEqual([
       { param: "step", text: "Read document" },
-      { text: " couldn't start: " },
+      { text: " couldn’t start: " },
       { param: "engine", text: "Mistral" },
       { text: " needs an API key." },
     ]);

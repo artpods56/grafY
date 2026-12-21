@@ -434,7 +434,7 @@ describe("workspace graph browser", () => {
     browserState.isLoading = false;
     browserState.error = new Error("offline");
     const failed = await renderBrowser();
-    expect(failed.textContent).toContain("Projects couldn't be loaded.");
+    expect(failed.textContent).toContain("Projects couldn’t be loaded.");
     await click(button(failed, "Try again"));
     expect(browserState.mutate).toHaveBeenCalledOnce();
 

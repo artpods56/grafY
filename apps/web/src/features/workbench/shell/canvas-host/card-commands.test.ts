@@ -258,7 +258,7 @@ describe("useCardCommands", () => {
     });
     expect(toastManager.add).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "Couldn't save to Library",
+        title: "Couldn’t save to Library",
         description: "Quota reached",
         type: "error",
       }),

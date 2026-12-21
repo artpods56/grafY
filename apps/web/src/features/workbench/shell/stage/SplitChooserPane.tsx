@@ -91,6 +91,7 @@ const s = stylex.create({
     gap: tokens.space1,
   },
   heading: {
+    textWrap: "balance",
     margin: 0,
     fontSize: tokens.fontSizeLg,
     lineHeight: tokens.lineHeightTight,
@@ -99,6 +100,7 @@ const s = stylex.create({
     overflowWrap: "anywhere",
   },
   subtitle: {
+    textWrap: "pretty",
     margin: 0,
     fontSize: tokens.fontSizeSm,
     lineHeight: tokens.lineHeightBody,

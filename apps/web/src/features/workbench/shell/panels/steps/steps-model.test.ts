@@ -232,10 +232,10 @@ describe("stepsModel", () => {
     );
     const [item] = model.attention;
     expect(item?.sentence).toContain(
-      "Read document couldn't read 2 of 200 pages",
+      "Read document couldn’t read 2 of 200 pages",
     );
     expect(item?.action).toBe("run.retryFailed");
-    expect(item?.note).toBe("198 pages are done and won't be read again.");
+    expect(item?.note).toBe("198 pages are done and won’t be read again.");
     expect(item?.removeItemIndex).toBe(56);
     expect(model.rows[0]?.progress).toBe("198 of 200 pages · 2 failed");
     expect(model.rows[0]?.itemsFailed).toBe(true);
@@ -256,7 +256,7 @@ describe("stepsModel", () => {
       }),
     );
     expect(model.attention[0]?.sentence).toBe(
-      "Read document couldn't start: Mistral OCR needs an API key.",
+      "Read document couldn’t start: Mistral OCR needs an API key.",
     );
     expect(model.attention[0]?.action).toBe("step.addKey");
     expect(model.attention[0]?.engineNodeId).toBe("ocr");
@@ -333,7 +333,7 @@ describe("stepsModel raw-port line", () => {
     const line = model.attention.find((item) => item.nodeId === "csv");
     expect(line).toMatchObject({
       sentence:
-        "Save as CSV reads Read document's text without your corrections.",
+        "Save as CSV reads Read document’s text without your corrections.",
       action: "steps.useCorrected",
       actionLabel: "Use corrected text",
       edgeId: "e3",

@@ -27,6 +27,7 @@ export const workspaceSettingsStyles = stylex.create({
     marginTop: "2px",
   },
   headingTitle: {
+    textWrap: "balance",
     margin: 0,
     color: tokens.colorTextEmphasis,
     fontSize: "16px",
@@ -34,6 +35,7 @@ export const workspaceSettingsStyles = stylex.create({
     letterSpacing: "-0.01em",
   },
   headingText: {
+    textWrap: "pretty",
     margin: 0,
     marginTop: "4px",
     color: tokens.colorMuted,

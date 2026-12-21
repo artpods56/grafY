@@ -44,7 +44,7 @@ describe("MoreSheet", () => {
       b.textContent?.startsWith("Delete"),
     );
     expect(row?.disabled).toBe(true);
-    expect(row?.textContent).toBe("DeleteYou can't edit this graph right now.");
+    expect(row?.textContent).toBe("DeleteYou can’t edit this graph right now.");
   });
 
   it("draws nothing while closed", () => {

@@ -26,7 +26,7 @@ export const review = {
   "review.sourceMenu": "Source: {level}",
   "review.unaligned": "Paged alongside by position, not matched.",
   "review.loading": "Loading this output…",
-  "review.error": "Couldn't load this output.",
+  "review.error": "Couldn’t load this output.",
   "review.retry": "Try again",
   "review.missing": "That output is no longer in this graph.",
   "review.runStep": "Run {step}",
@@ -40,8 +40,8 @@ export const review = {
     other:
       "This step failed on {count} pages. Retry them to see their readings.",
   },
-  "review.failedReason": "Couldn't read this page: {reason}",
-  "review.failedUnknown": "Couldn't read this page.",
+  "review.failedReason": "Couldn’t read this page: {reason}",
+  "review.failedUnknown": "Couldn’t read this page.",
   "review.retryFailed": "Retry failed pages",
   "review.pager": "{unit} {index} of {count}",
   "review.goTo": "Go to {unit}",
@@ -72,8 +72,8 @@ export const review = {
   "review.correctionTitle.page": "{output} · page {index} (corrected)",
   "review.correctionTitle.item": "{output} · item {index} (corrected)",
   "review.outputCorrected": "{output} · ✎ {count} corrected · in {step}",
-  "review.saveFailed": "Couldn't save this correction.",
-  "review.checkFailed": "Couldn't save the Checked mark.",
+  "review.saveFailed": "Couldn’t save this correction.",
+  "review.checkFailed": "Couldn’t save the Checked mark.",
   "review.readOnly": "View only",
   "review.correctedBy": "Corrected by {name} · {when}",
   "review.edit": "Edit",
@@ -89,7 +89,7 @@ export const review = {
   "review.keepEditing": "Keep editing",
   "review.conflict": "{name} corrected this page while you were editing.",
   "review.keepMine": "Keep mine",
-  "review.useTheirs": "Use {name}'s",
+  "review.useTheirs": "Use {name}’s",
   "review.check": "Checked, next",
   "review.checkedBy": "Checked by {name}",
   "review.uncheck": "Not checked",
@@ -134,16 +134,16 @@ export const review = {
     other: "The earlier output had {count} pages.",
   },
   "review.useEarlier": "Use the earlier text for this page",
-  "review.noEditor": "This kind of output can't be corrected here yet.",
-  "review.noOutput": "This step hasn't made anything yet.",
+  "review.noEditor": "This kind of output can’t be corrected here yet.",
+  "review.noOutput": "This step hasn’t made anything yet.",
   "review.nothing": "Nothing to review yet. Run a step first.",
   "review.outOfDate":
     "This output was made before the step changed. Run to update it.",
-  "review.running": "{step} is working. You're looking at its previous output.",
+  "review.running": "{step} is working. You’re looking at its previous output.",
   "review.history": "Output from the {when} run",
   "review.calledGraph": "Open {graph} on its own to correct its outputs.",
   "review.offline":
-    "No connection. Corrections can be saved when you're back online.",
+    "No connection. Corrections can be saved when you’re back online.",
   "review.queue.inputsChanged":
     "The review inputs changed. Reopen this view to review the latest data.",
   "review.queue.openSaved": "Open the saved review to submit your decisions.",
@@ -151,14 +151,14 @@ export const review = {
   "review.queue.empty": "No data is available in this view yet.",
   "review.queue.noTable": "This step has no table to review yet.",
   "review.queue.connectTable":
-    "Run it, or wire a table into its Items input. The queue reads the step's latest output.",
+    "Run it, or wire a table into its Items input. The queue reads the step’s latest output.",
   "review.queue.keyRequired":
     "The step needs a key column before it can hold decisions.",
   "review.queue.pickKey":
     "Pick the column that names each record, so a decision still lands on the same row after the table is re-run.",
   "review.queue.originalCoordinates": "original coordinates",
   "review.queue.recordName": "Record name",
-  "review.queue.noMatches": 'No rows match "{query}".',
+  "review.queue.noMatches": "No rows match “{query}”.",
   "review.queue.allReviewed": "All rows have been reviewed.",
   "review.queue.noProposals": "No agent proposals to review.",
   "review.queue.noHandbacks": "Nothing handed back to the agent.",
@@ -201,7 +201,7 @@ export const review = {
   "review.queue.choiceGone":
     "The previous choice is no longer available. Review the current candidates.",
   "review.queue.choiceGoneNamed":
-    "The chosen candidate {candidate} is no longer among this record's candidates. Choose another, or reset the decision.",
+    "The chosen candidate {candidate} is no longer among this record’s candidates. Choose another, or reset the decision.",
   "review.queue.autoAdvance": "Advance to next row after decision",
   "review.queue.autoAdvanceHint":
     "Approve and Reject move on to the next row in the queue",
@@ -316,7 +316,7 @@ export const review = {
   "review.queue.connection":
     "Your edits are still here. Check your connection and try again.",
   "review.queue.tableFailed": "The table could not be loaded.",
-  "review.queue.candidateKey": "Set the step's key column to match candidates.",
+  "review.queue.candidateKey": "Set the step’s key column to match candidates.",
   "review.queue.candidateTable": "The candidates input is not a table.",
   "review.queue.candidateColumn":
     "The candidates table has no {column} column to match items on.",

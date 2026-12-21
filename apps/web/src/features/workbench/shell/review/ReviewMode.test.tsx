@@ -411,7 +411,7 @@ describe("ReviewMode corrections and checks", () => {
       "Anna corrected this page while you were editing.",
     );
     click(button("Keep mine"));
-    click(button("Use Anna's"));
+    click(button("Use Anna’s"));
     expect(actions.map((action) => action.type)).toEqual([
       "keepMine",
       "useTheirs",

@@ -288,7 +288,7 @@ describe("useCanvasFilePlacement.uploadFilesOntoCanvas", () => {
     expect(input.mutateCache).toHaveBeenCalledWith(["library-tree", "ws"]);
     expect(input.setCanvasUpload).toHaveBeenLastCalledWith(null);
     expect(input.setRunError).toHaveBeenCalledWith(
-      "Couldn't upload lost.txt (disk on fire).",
+      "Couldn’t upload lost.txt (disk on fire).",
     );
   });
 

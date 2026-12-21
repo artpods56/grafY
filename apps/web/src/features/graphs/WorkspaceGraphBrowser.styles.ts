@@ -201,6 +201,7 @@ export const browserStyles = stylex.create({
     lineHeight: "20px",
   },
   meta: {
+    fontVariantNumeric: "tabular-nums",
     flexBasis: { default: "auto", "@media (max-width: 1100px)": "100%" },
     marginLeft: { default: "auto", "@media (max-width: 1100px)": "0" },
     overflow: "hidden",
@@ -229,11 +230,15 @@ export const browserStyles = stylex.create({
     fontSize: tokens.fontSizeMd,
   },
   stateTitle: {
+    textWrap: "balance",
     margin: 0,
     color: tokens.colorTextEmphasis,
     fontSize: tokens.fontSizeMd,
     fontWeight: 600,
   },
-  stateBody: { margin: 0 },
+  stateBody: {
+    textWrap: "pretty",
+    margin: 0,
+  },
   sentinel: { height: "1px" },
 });

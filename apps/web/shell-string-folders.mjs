@@ -52,4 +52,6 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workspaces/WorkspaceCredentials.tsx",
   "src/features/workspaces/WorkspaceMembersDialog.tsx",
   "src/features/workbench/shell/stage/SplitChooserPane.tsx",
+  "src/features/workbench/artifacts/side-panel/LibraryPanel.tsx",
+  "src/features/workbench/artifacts/side-panel/LibraryArtifactTile.tsx",
 ];

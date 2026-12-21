@@ -7,7 +7,7 @@ export const run = {
   "run.button.short": "Run {count}",
   "run.button.upToDate": "Up to date",
   "run.button.plain": "Run",
-  "run.button.blocked": "Some steps can't run yet",
+  "run.button.blocked": "Some steps can’t run yet",
   "run.othersSomeone": "Someone",
   "run.strip.label": "Your run",
   "run.strip.working": "{step} · Working",
@@ -39,8 +39,8 @@ export const run = {
   },
   "run.freshness.update": "Update",
   "run.freshness.updateAria": {
-    one: "Update: run the graph's {count} out-of-date step",
-    other: "Update: run the graph's {count} out-of-date steps",
+    one: "Update: run the graph’s {count} out-of-date step",
+    other: "Update: run the graph’s {count} out-of-date steps",
   },
   "run.freshness.menuAll": "Run graph: all out-of-date steps",
   "run.freshness.menuLead": "Update recomputes",
@@ -71,8 +71,8 @@ export const run = {
 
   "preflight.title": "Before you run",
   "preflight.blocked": {
-    one: "{count} step can't run yet.",
-    other: "{count} steps can't run yet.",
+    one: "{count} step can’t run yet.",
+    other: "{count} steps can’t run yet.",
   },
   "preflight.engine": "{step} needs an engine.",
   "preflight.key": "{engine} needs an API key.",
@@ -95,7 +95,7 @@ export const run = {
     other: "{count} oversized windows, first at item {index}.",
   },
   "preflight.setting": "{step}: {issue}",
-  "preflight.unavailable": "{step} isn't available: {issue}",
+  "preflight.unavailable": "{step} isn’t available: {issue}",
   "preflight.cancel": "Not now",
 
   "notice.run.done": {
@@ -110,23 +110,23 @@ export const run = {
   "notice.run.compare": "Compare with the earlier output",
   "notice.run.show": "Show",
 
-  "failure.missingKey": "{step} couldn't start: {engine} needs an API key.",
-  "failure.keyRejected": "{engine} didn't accept the API key “{key}”.",
-  "failure.keyRejectedUnnamed": "{engine} didn't accept its API key.",
+  "failure.missingKey": "{step} couldn’t start: {engine} needs an API key.",
+  "failure.keyRejected": "{engine} didn’t accept the API key “{key}”.",
+  "failure.keyRejectedUnnamed": "{engine} didn’t accept its API key.",
   "failure.missingEngine": "{step} has no engine.",
   "failure.missingInput": "{step} needs “{input}” before it can run.",
   "failure.itemsFailed": {
-    one: "{step} couldn't read page {first} of {total}: {reason}",
+    one: "{step} couldn’t read page {first} of {total}: {reason}",
     other:
-      "{step} couldn't read {count} of {total} pages, starting with page {first}.",
+      "{step} couldn’t read {count} of {total} pages, starting with page {first}.",
   },
-  "failure.itemsFailedPage": "{step} couldn't read page {first} of {total}.",
+  "failure.itemsFailedPage": "{step} couldn’t read page {first} of {total}.",
   "failure.itemsTried": "{attempted} of {total} pages were tried.",
   "failure.providerUnavailable":
-    "{engine} couldn't be reached. Try again in a moment.",
+    "{engine} couldn’t be reached. Try again in a moment.",
   "failure.invalidSetting":
-    "{step} has a setting this version doesn't use: “{field}”.",
-  "failure.conversion": "{file} couldn't be turned into {type}.",
+    "{step} has a setting this version doesn’t use: “{field}”.",
+  "failure.conversion": "{file} couldn’t be turned into {type}.",
   "failure.interrupted":
     "The server restarted while {step} was running. Finished steps are kept.",
   "failure.internal": "{step} stopped because of a problem in Grafy.",
@@ -135,8 +135,8 @@ export const run = {
     "The server restarted during this run. Finished steps are kept; run again to finish the rest.",
   "failure.engineFallback": "its engine",
   "failure.memoKept": {
-    one: "{count} page is done and won't be read again.",
-    other: "{count} pages are done and won't be read again.",
+    one: "{count} page is done and won’t be read again.",
+    other: "{count} pages are done and won’t be read again.",
   },
   "failure.action.addKey": "Add key",
   "failure.action.checkKey": "Check key",
@@ -197,8 +197,8 @@ export const run = {
   "runs.changed.toggle": "What changed",
   "runs.changed.label": "Steps whose output changed in this run",
   "runs.changed.loading": "Looking for changed steps…",
-  "runs.changed.none": "No step's output changed in this run.",
-  "runs.changed.error": "Couldn't read what changed in this run.",
+  "runs.changed.none": "No step’s output changed in this run.",
+  "runs.changed.error": "Couldn’t read what changed in this run.",
   "runs.changed.current": "{step} · shown now",
   "runs.by.member": "by another member",
   "runs.by.former": "by a former member",

@@ -43,7 +43,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { COMPACT_QUERY } from "@/lib/breakpoints";
-import { t } from "@/lib/i18n";
+import { formatList, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
 import {
@@ -88,15 +88,11 @@ const CATEGORY_OPTIONS: readonly {
   value: LibraryArtifactCategory;
   label: string;
 }[] = [
-  { value: "image", label: "Images" },
-  { value: "table", label: "Tables" },
-  { value: "doc", label: "Docs" },
-  { value: "other", label: "Other" },
+  { value: "image", label: t("library.images") },
+  { value: "table", label: t("library.tables") },
+  { value: "doc", label: t("library.docs") },
+  { value: "other", label: t("library.other") },
 ];
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
 
 /**
  * The sentence the panel shows when the server refused.
@@ -119,21 +115,23 @@ function operationErrorMessage(
       (folder) => folder.parent_id === error.folderId,
     ).length;
     const parts = [
-      artifactCount > 0 ? plural(artifactCount, "artifact") : null,
-      childCount > 0 ? plural(childCount, "folder") : null,
+      artifactCount > 0
+        ? t("library.count.artifacts", { count: artifactCount })
+        : null,
+      childCount > 0 ? t("library.count.folders", { count: childCount }) : null,
     ].filter((part): part is string => part !== null);
     if (parts.length === 0) {
       // The server counted something this listing never received — another
       // browser filed it. The refusal stands; only the number is unknown.
-      return "Move them out first — this folder is not empty.";
+      return t("library.notEmptyUnknown");
     }
-    return `Move them out first — this folder still holds ${parts.join(" and ")}.`;
+    return t("library.notEmpty", { contents: formatList(parts) });
   }
   if (error instanceof LibraryFolderCycleError) {
-    return "A folder cannot be moved inside itself.";
+    return t("library.cycle");
   }
   if (error instanceof LibraryFolderNameTakenError) {
-    return `There is already a folder called ${error.folderName} here.`;
+    return t("library.duplicate", { name: error.folderName });
   }
   if (error instanceof LibraryArtifactInUseError) {
     // The references live in saved revisions and run history, neither of which
@@ -142,7 +140,7 @@ function operationErrorMessage(
     return error.detail;
   }
   if (error instanceof Error && error.message) return error.message;
-  return "That could not be done.";
+  return t("library.failed");
 }
 
 /**
@@ -371,9 +369,7 @@ export function LibraryPanel({
       for (const [index, file] of files.entries()) {
         const uploaded = await uploadFile(workspaceId, file);
         if (uploaded.artifact_id == null) {
-          throw new Error(
-            `Upload of ${file.name} completed without an artifact.`,
-          );
+          throw new Error(t("library.uploadMissing", { name: file.name }));
         }
         await saveUploadedArtifactToLibrary(workspaceId, {
           artifact_id: uploaded.artifact_id,
@@ -579,7 +575,7 @@ export function LibraryPanel({
       } catch (refusal) {
         refused.push({
           artifactId,
-          name: item ? displayName(item) : "That artifact",
+          name: item ? displayName(item) : t("library.missing"),
           detail: operationErrorMessage(refusal, folders, items),
         });
       }
@@ -621,7 +617,7 @@ export function LibraryPanel({
   const libraryActions = canEdit ? (
     <>
       <IconButton
-        label="New folder"
+        label={t("library.newFolder")}
         size="sm"
         xstyle={[panelStyles.iconButton, phoneTouch.square]}
         onClick={() => void createFolder(null)}
@@ -629,7 +625,7 @@ export function LibraryPanel({
         <FolderPlus size={14} />
       </IconButton>
       <IconButton
-        label="Upload files to the Library"
+        label={t("library.uploadFiles")}
         size="sm"
         xstyle={[panelStyles.iconButton, phoneTouch.square]}
         disabled={upload !== null}
@@ -684,7 +680,7 @@ export function LibraryPanel({
   const dropRegion = (
     <div
       role="region"
-      aria-label="Workspace Library files"
+      aria-label={t("library.list")}
       // The background is the root of the tree: it takes uploads, artifacts
       // and folders, and a drop over a row never reaches it.
       onDragOver={(event) => {
@@ -717,19 +713,19 @@ export function LibraryPanel({
                   aria-hidden="true"
                   {...stylex.props(panelStyles.spinner)}
                 />
-                Loading the Library…
+                {t("library.loading")}
               </span>
             ) : null}
             {error && data === undefined ? (
               <p role="alert" {...stylex.props(s.notice, s.error)}>
-                The Library could not be loaded.
+                {t("library.loadFailed")}
                 <button
                   type="button"
                   onClick={() => void mutate()}
                   {...stylex.props(s.inlineAction)}
                 >
                   <RotateCw size={11} aria-hidden="true" />
-                  Try again
+                  {t("app.error.tryAgain")}
                 </button>
               </p>
             ) : null}
@@ -737,7 +733,7 @@ export function LibraryPanel({
               <p role="alert" {...stylex.props(s.notice, s.error)}>
                 <span {...stylex.props(s.messageText)}>{message}</span>
                 <IconButton
-                  label="Dismiss"
+                  label={t("notice.dismiss")}
                   size="xs"
                   xstyle={[panelStyles.iconButton, s.dismiss]}
                   onClick={() => setMessage(null)}
@@ -755,8 +751,8 @@ export function LibraryPanel({
             {data && filtering && tree.length === 0 && !emptyLibrary ? (
               <p {...stylex.props(s.notice)}>
                 {query.trim() !== ""
-                  ? `Nothing in the Library matches “${query.trim()}”.`
-                  : "No files in this category."}{" "}
+                  ? t("library.noMatch", { query: query.trim() })
+                  : t("library.noCategory")}{" "}
                 <Button
                   variant="plain"
                   size="text"
@@ -791,9 +787,7 @@ export function LibraryPanel({
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
       {rootDrag?.kind === "upload" ? (
-        <span {...stylex.props(s.dropHint)}>
-          Drop to add to the Workspace Library
-        </span>
+        <span {...stylex.props(s.dropHint)}>{t("library.drop")}</span>
       ) : null}
     </div>
   );
@@ -803,7 +797,9 @@ export function LibraryPanel({
       {embedded ? null : (
         <header {...stylex.props(s.header)}>
           <div {...stylex.props(s.headerStart)}>
-            {headerStart ?? <h2 {...stylex.props(s.title)}>Library</h2>}
+            {headerStart ?? (
+              <h2 {...stylex.props(s.title)}>{t("library.title")}</h2>
+            )}
           </div>
           <div {...stylex.props(s.headerActions)}>
             {libraryActions}
@@ -827,9 +823,7 @@ export function LibraryPanel({
       >
         <IconButton
           label={
-            sort === "name"
-              ? "Sort artifacts by newest"
-              : "Sort artifacts by name"
+            sort === "name" ? t("library.sortNewest") : t("library.sortName")
           }
           size="sm"
           xstyle={[panelStyles.iconButton, phoneTouch.square]}
@@ -843,7 +837,7 @@ export function LibraryPanel({
       {availableCategories.length >= 2 ? (
         <div
           role="group"
-          aria-label="Filter by file type"
+          aria-label={t("library.filterType")}
           {...stylex.props(s.categories)}
         >
           {[
@@ -902,14 +896,14 @@ export function LibraryPanel({
                   icon={<FolderPlus size={13} />}
                   onClick={() => void createFolder(null)}
                 >
-                  New folder
+                  {t("library.newFolder")}
                 </MenuItem>
                 <MenuItem
                   icon={<Upload size={13} />}
                   disabled={upload !== null}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  Upload files to the Library
+                  {t("library.uploadFiles")}
                 </MenuItem>
               </MenuContent>
             </ContextMenu.Root>
@@ -960,12 +954,18 @@ export function LibraryPanel({
               ? t("files.library.hidden", { count: hiddenCount })
               : null,
             upload
-              ? `Uploading ${Math.min(upload.done + 1, upload.total)} of ${upload.total}…`
+              ? t("library.uploading", {
+                  current: Math.min(upload.done + 1, upload.total),
+                  total: upload.total,
+                })
               : selecting
                 ? null
                 : filtering
-                  ? `${shownCount} of ${plural(items.length, "artifact")}`
-                  : `${plural(items.length, "artifact")} · ${plural(folders.length, "folder")}`,
+                  ? t("library.count.shown", {
+                      shown: shownCount,
+                      count: items.length,
+                    })
+                  : `${t("library.count.artifacts", { count: items.length })} · ${t("library.count.folders", { count: folders.length })}`,
           ]
             .filter((part): part is string => part !== null)
             .join(" · ")}
@@ -1079,10 +1079,12 @@ export function LibraryPanel({
           <DialogHeader>
             <DialogTitle>
               {deleteTarget?.name
-                ? `Delete ${deleteTarget.name}?`
-                : `Delete ${deleteTarget?.artifactIds.length ?? 0} artifacts?`}
+                ? t("library.deleteNamed", { name: deleteTarget.name })
+                : t("library.deleteCount", {
+                    count: deleteTarget?.artifactIds.length ?? 0,
+                  })}
             </DialogTitle>
-            <DialogDescription>This can&apos;t be undone.</DialogDescription>
+            <DialogDescription>{t("library.irreversible")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <div {...stylex.props(s.dialogActions)}>
@@ -1092,7 +1094,7 @@ export function LibraryPanel({
                 disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
               >
-                Cancel
+                {t("app.dialog.cancel")}
               </Button>
               <Button
                 variant="primary"
@@ -1100,7 +1102,7 @@ export function LibraryPanel({
                 disabled={deleting}
                 onClick={() => void confirmDeleteArtifacts()}
               >
-                {deleting ? "Deleting…" : "Delete"}
+                {deleting ? t("library.deleting") : t("app.dialog.delete")}
               </Button>
             </div>
           </DialogBody>

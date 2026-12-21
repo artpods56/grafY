@@ -121,7 +121,7 @@ describe("runsModel", () => {
     });
     const row = model.earlier[0]?.rows[0];
     expect(row?.failure).toMatchObject({
-      sentence: "Read document couldn't start: Mistral OCR needs an API key.",
+      sentence: "Read document couldn’t start: Mistral OCR needs an API key.",
       action: "step.addKey",
       actionLabel: "Add key",
       engineNodeId: "ocr",

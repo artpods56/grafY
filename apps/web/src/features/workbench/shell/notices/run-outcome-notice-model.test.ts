@@ -412,7 +412,7 @@ describe("buildRunOutcomeNotice", () => {
     );
     expect(notice?.kind).toBe("error");
     expect(notice?.title).toBe(
-      "Read document couldn't start: Mistral OCR needs an API key.",
+      "Read document couldn’t start: Mistral OCR needs an API key.",
     );
     expect(labels(notice)).toEqual(["Add key", "Show step"]);
     click(notice, "Add key");

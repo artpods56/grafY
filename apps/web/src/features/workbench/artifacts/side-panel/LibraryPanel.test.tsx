@@ -890,7 +890,7 @@ describe("LibraryPanel", () => {
           '[aria-label="Selected artifact"] button',
         ),
       ]
-        .find((button) => button.textContent === "Show where it's used")!
+        .find((button) => button.textContent === "Show where it’s used")!
         .click();
     });
 

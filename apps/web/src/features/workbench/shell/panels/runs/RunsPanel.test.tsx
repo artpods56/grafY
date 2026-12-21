@@ -317,13 +317,13 @@ describe("RunsPanel", () => {
     expect(get("[data-run-changed-step]").textContent).toContain(
       "Read document",
     );
-    expect(document.body.textContent).toContain("Couldn't read what changed");
-    expect(document.body.textContent).not.toContain("No step's output changed");
+    expect(document.body.textContent).toContain("Couldn’t read what changed");
+    expect(document.body.textContent).not.toContain("No step’s output changed");
     await act(async () => button("Try again").click());
     expect(document.body.textContent).not.toContain(
-      "Couldn't read what changed",
+      "Couldn’t read what changed",
     );
-    expect(document.body.textContent).toContain("No step's output changed");
+    expect(document.body.textContent).toContain("No step’s output changed");
   });
 
   it("only repeats a scope this graph can reproduce", async () => {

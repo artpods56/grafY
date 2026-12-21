@@ -117,7 +117,7 @@ describe("runFreshness", () => {
     expect(model.label).toBe("Map and 2 other outputs out of date");
     expect(model.actionLabel).toBe("Update");
     expect(model.actionAriaLabel).toBe(
-      "Update: run the graph's 3 out-of-date steps",
+      "Update: run the graph’s 3 out-of-date steps",
     );
   });
 

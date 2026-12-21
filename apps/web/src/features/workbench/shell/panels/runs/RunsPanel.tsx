@@ -399,6 +399,7 @@ const s = stylex.create({
     padding: tokens.space4,
   },
   emptyText: {
+    textWrap: "pretty",
     margin: 0,
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeSm,

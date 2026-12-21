@@ -18,7 +18,7 @@ describe("failureCopy", () => {
       }),
     ).toEqual({
       code: "missing_key",
-      sentence: "Read document couldn't start: Mistral OCR needs an API key.",
+      sentence: "Read document couldn’t start: Mistral OCR needs an API key.",
       action: "step.addKey",
       actionLabel: "Add key",
       engineNodeId: "m",
@@ -33,7 +33,7 @@ describe("failureCopy", () => {
         detail: { count: 2, total: 200, first: 14 },
       }).sentence,
     ).toBe(
-      "Read document couldn't read 2 of 200 pages, starting with page 14.",
+      "Read document couldn’t read 2 of 200 pages, starting with page 14.",
     );
   });
 
@@ -75,10 +75,10 @@ describe("structuredFailureFacts", () => {
       }),
     ).toMatchObject({
       sentence:
-        "Read document couldn't read 2 of 200 pages, starting with page 57.",
+        "Read document couldn’t read 2 of 200 pages, starting with page 57.",
       action: "run.retryFailed",
       actionLabel: "Retry failed pages",
-      note: "198 pages are done and won't be read again.",
+      note: "198 pages are done and won’t be read again.",
     });
     const aborted = copy("items_failed", {
       count: 5,
@@ -87,9 +87,9 @@ describe("structuredFailureFacts", () => {
       first: 0,
     });
     expect(aborted.sentence).toBe(
-      "Read document couldn't read 5 of 200 pages, starting with page 1. 9 of 200 pages were tried.",
+      "Read document couldn’t read 5 of 200 pages, starting with page 1. 9 of 200 pages were tried.",
     );
-    expect(aborted.note).toBe("4 pages are done and won't be read again.");
+    expect(aborted.note).toBe("4 pages are done and won’t be read again.");
   });
 
   it("promises nothing kept when no page finished", () => {
@@ -98,7 +98,7 @@ describe("structuredFailureFacts", () => {
     ).toBeUndefined();
     expect(
       copy("items_failed", { count: 2, total: 3, attempted: 3, first: 0 }).note,
-    ).toBe("1 page is done and won't be read again.");
+    ).toBe("1 page is done and won’t be read again.");
   });
 
   it("gives one failed page its reason from the REST item list, or none from a room summary", () => {
@@ -110,18 +110,18 @@ describe("structuredFailureFacts", () => {
         attempted: 10,
         first: 3,
       }).sentence,
-    ).toBe("Read document couldn't read page 4 of 10: Blank page.");
+    ).toBe("Read document couldn’t read page 4 of 10: Blank page.");
     expect(
       copy("items_failed", { count: 1, total: 10, attempted: 10, first: 3 })
         .sentence,
-    ).toBe("Read document couldn't read page 4 of 10.");
+    ).toBe("Read document couldn’t read page 4 of 10.");
   });
 
   it("names the engine a missing key belongs to by its title, never its id", () => {
     expect(
       copy("missing_key", { secret_name: "api_key", node_id: "ocr" }),
     ).toMatchObject({
-      sentence: "Read document couldn't start: Mistral OCR needs an API key.",
+      sentence: "Read document couldn’t start: Mistral OCR needs an API key.",
       action: "step.addKey",
       engineNodeId: "ocr",
     });
@@ -135,11 +135,11 @@ describe("structuredFailureFacts", () => {
         secret_name: "api_key",
         provider_node_id: "ocr",
       }).sentence,
-    ).toBe("Mistral OCR didn't accept its API key.");
+    ).toBe("Mistral OCR didn’t accept its API key.");
     expect(
       copy("provider_unavailable", { provider: "mistral", status: null }),
     ).toMatchObject({
-      sentence: "Mistral OCR couldn't be reached. Try again in a moment.",
+      sentence: "Mistral OCR couldn’t be reached. Try again in a moment.",
       action: "run.tryAgain",
     });
   });
@@ -151,7 +151,7 @@ describe("structuredFailureFacts", () => {
     expect(
       copy("invalid_setting", { field: "dpi", provider_node_id: "ocr" })
         .sentence,
-    ).toBe("Mistral OCR has a setting this version doesn't use: “dpi”.");
+    ).toBe("Mistral OCR has a setting this version doesn’t use: “dpi”.");
   });
 
   it("reads a Run-level detail's step, and the step's own sentence", () => {

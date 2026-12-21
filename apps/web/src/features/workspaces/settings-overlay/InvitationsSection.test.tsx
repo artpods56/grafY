@@ -55,7 +55,7 @@ it("says the role as a sentence and lands on the Workspace's Projects on Accept"
   const root = createRoot(container);
   await act(async () => root.render(<InvitationsSection />));
   expect(container.textContent).toContain(
-    "Grace invited you to Atlas. You'll be able to see, create, edit and run its projects.",
+    "Grace invited you to Atlas. You’ll be able to see, create, edit and run its projects.",
   );
   expect(container.textContent).not.toContain("editor");
   const accept = [...container.querySelectorAll("button")].find(
