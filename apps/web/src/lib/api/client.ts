@@ -278,6 +278,7 @@ export class ApiError extends Error {
 
 interface RequestOptions {
   body?: unknown;
+  reviver?: Parameters<typeof JSON.parse>[1];
   signal?: AbortSignal;
 }
 
@@ -401,5 +402,7 @@ export async function request<T>(
   if (res.status === 204) {
     return undefined as T;
   }
+  if (options.reviver)
+    return JSON.parse(await res.text(), options.reviver) as T;
   return (await res.json()) as T;
 }

@@ -45,6 +45,7 @@ import {
   JSON_EDITOR,
   UNSUPPORTED_CREATE_TYPES,
 } from "./registry";
+import { reviveTableNumber } from "./table-editor-reducer";
 import type { ArtifactEditorIntent, ArtifactEditorSession } from "./types";
 
 const s = stylex.create({
@@ -250,7 +251,15 @@ function ArtifactEditorDialogSession({
       dispatch: React.Dispatch<ArtifactEditorDialogAction>,
     ) => {
       if (effect.type === "load") {
-        void fetchArtifactJsonPayload(effect.workspaceId, effect.artifactId)
+        void fetchArtifactJsonPayload(
+          effect.workspaceId,
+          effect.artifactId,
+          undefined,
+          session.kind !== "create" &&
+            session.sourceRef.artifact_type === "table.data"
+            ? reviveTableNumber
+            : undefined,
+        )
           .then((payload) => dispatch({ type: "loaded", payload }))
           .catch((error: unknown) =>
             dispatch({

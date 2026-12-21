@@ -77,6 +77,47 @@ describe("Review cell editing", () => {
     ]);
   });
 
+  it.each([
+    { valueType: "json", literal: "9007199254740993e0" },
+    { valueType: "mixed", literal: "9007199254740993.0" },
+    { valueType: "unknown", literal: "-9.007199254740993E+15" },
+  ] as const)(
+    "rejects an unsafe $literal in a $valueType edit",
+    ({ valueType, literal }) => {
+      const source = { ...target, valueType, value: { ids: [1] } };
+      const text = `{"ids":[${literal}]}`;
+
+      const result = runEffectSequence(reduceReviewCellEdit, IDLE_REVIEW_CELL, [
+        { type: "begin", source },
+        { type: "draft", text },
+        { type: "save" },
+      ]);
+
+      expect(result.effects).toEqual([]);
+      expect(result.state).toMatchObject({
+        kind: "editing",
+        text,
+        error: expect.stringContaining("safe range"),
+      });
+    },
+  );
+
+  it("rejects a number edit that parses to an unsafe integer", () => {
+    const source = { ...target, valueType: "number" as const, value: 1 };
+
+    const result = runEffectSequence(reduceReviewCellEdit, IDLE_REVIEW_CELL, [
+      { type: "begin", source },
+      { type: "draft", text: "9007199254740993e0" },
+      { type: "save" },
+    ]);
+
+    expect(result.effects).toEqual([]);
+    expect(result.state).toMatchObject({
+      kind: "editing",
+      error: expect.any(String),
+    });
+  });
+
   it("rejects saving an unsafe integer literal in edited JSON instead of rounding it", () => {
     const source = { ...target, valueType: "json" as const, value: undefined };
     const loading = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {

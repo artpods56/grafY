@@ -233,19 +233,23 @@ export function SequenceReviewBridge({
     [dispatch, reviewView],
   );
   const requestTableSave = React.useCallback(
-    (next: boolean) => {
+    (next?: boolean) => {
       const tableEditor = document.querySelector(
         "[data-review-editor] [data-table-editor]",
       );
       if (tableEditor) {
-        pendingSaveNextRef.current = next;
+        pendingSaveNextRef.current = next === true;
         const request = new CustomEvent("grafy:review-save-request", {
           cancelable: true,
         });
         if (!tableEditor.dispatchEvent(request)) return;
         pendingSaveNextRef.current = false;
       }
-      dispatch({ type: "save", next, hasStep });
+      dispatch(
+        next === undefined
+          ? { type: "save", hasStep }
+          : { type: "save", next, hasStep },
+      );
     },
     [dispatch, hasStep],
   );
@@ -338,7 +342,7 @@ export function SequenceReviewBridge({
           {
             label: t("review.save"),
             primary: true,
-            onClick: () => requestTableSave(false),
+            onClick: () => requestTableSave(),
           },
           {
             label: t("review.discard"),
@@ -509,7 +513,7 @@ export function SequenceReviewBridge({
             variant="primary"
             size="md"
             xstyle={phoneTouch.rail}
-            onClick={() => requestTableSave(false)}
+            onClick={() => requestTableSave()}
           >
             {t("review.save")}
           </Button>

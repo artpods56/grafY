@@ -200,11 +200,7 @@ function beginEdit(state: EditingState, replaceWith?: string): EditingState {
   if (column.value_type === "binary") return state;
   const value = table.rows[cursor.row]?.[column.id] ?? null;
   const json = column.value_type === "json" || isJsonContainer(value);
-  const text =
-    replaceWith ??
-    (json && value !== null
-      ? JSON.stringify(value, null, 2)
-      : formatCellInput(value));
+  const text = replaceWith ?? formatCellInput(value, json);
   if (json || (column.value_type === "text" && needsTextSheet(text))) {
     return {
       ...state,
@@ -254,15 +250,15 @@ function commitDraft(state: EditingState): EditingState {
   }
   if (cursor.kind !== "cell") return state;
   const { text } = edit.draft;
-  const result = validateCellDraft(
-    text,
-    column.value_type,
-    edit.on === "sheet" && edit.draft.as === "json",
-    { allowLooseTemporal: true },
-  );
+  const current = table.rows[cursor.row]?.[column.id] ?? null;
+  const asJson = edit.on === "sheet" && edit.draft.as === "json";
+  if (text === formatCellInput(current, asJson))
+    return { ...state, edit: null };
+  const result = validateCellDraft(text, column.value_type, asJson, {
+    allowLooseTemporal: true,
+  });
   if ("error" in result)
     return { ...state, edit: updateCellDraft(edit, { error: result.error }) };
-  const current = table.rows[cursor.row]?.[column.id];
   if (JSON.stringify(current) === JSON.stringify(result.value))
     return { ...state, edit: null };
   return applyTable(state, {

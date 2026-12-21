@@ -41,7 +41,7 @@ describe("standalone table commits", () => {
       ],
     );
 
-    expect(result.effects).toEqual([]);
+    expect(result.effects).toEqual([{ type: "save-rejected" }]);
     expect(result.state.table).toBe(table);
     expect(result.state.draft).toMatchObject({
       text: "1.5",
@@ -65,7 +65,7 @@ describe("standalone table commits", () => {
       [{ type: "draft", row: 0, columnId: "field", text }, { type: "save" }],
     );
 
-    expect(result.effects).toEqual([]);
+    expect(result.effects).toEqual([{ type: "save-rejected" }]);
     expect(result.state.draft?.error).toBeTruthy();
   });
 
@@ -91,9 +91,10 @@ describe("standalone table commits", () => {
       ],
     );
 
-    expect(result.effects.filter((effect) => effect.type === "save")).toEqual(
-      [],
-    );
+    expect(result.effects.map((effect) => effect.type)).toEqual([
+      "publish",
+      "save-rejected",
+    ]);
     expect(result.state.tableError).toContain("1 cell does not match");
   });
 
@@ -126,27 +127,30 @@ describe("standalone table commits", () => {
     expect(undone.state.table.past).toHaveLength(1);
   });
 
-  it("blocks saving when an untouched JSON cell contains an unsafe rounded integer", () => {
-    const table = createTableEditorState({
-      columns: [
-        { id: "meta", title: "Meta", value_type: "json" },
-        { id: "label", title: "Label", value_type: "text" },
-      ],
-      rows: [{ meta: { id: 9007199254740992 }, label: "a" }],
-    });
+  it.each(["json", "mixed", "unknown"])(
+    "blocks an already rounded integer in an untouched %s cell",
+    (value_type) => {
+      const table = createTableEditorState({
+        columns: [
+          { id: "meta", title: "Meta", value_type },
+          { id: "label", title: "Label", value_type: "text" },
+        ],
+        rows: [{ meta: { id: 9007199254740992 }, label: "a" }],
+      });
 
-    const result = runEffectSequence(
-      reduceTableEditorSession,
-      { table, draft: null },
-      [
-        { type: "draft", row: 0, columnId: "label", text: "b" },
-        { type: "save" },
-      ],
-    );
+      const result = runEffectSequence(
+        reduceTableEditorSession,
+        { table, draft: null },
+        [
+          { type: "draft", row: 0, columnId: "label", text: "b" },
+          { type: "save" },
+        ],
+      );
 
-    expect(result.effects.filter((effect) => effect.type === "save")).toEqual(
-      [],
-    );
-    expect(result.state.tableError).toContain("1 cell does not match");
-  });
+      expect(result.effects.filter((effect) => effect.type === "save")).toEqual(
+        [],
+      );
+      expect(result.state.tableError).toContain("1 cell does not match");
+    },
+  );
 });

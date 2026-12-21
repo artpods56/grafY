@@ -1,17 +1,20 @@
 import {
+  isRawNumber,
   parseCellInput,
   type TableEditorCell,
   type TableEditorSnapshot,
   type TableValueType,
 } from "./table-editor-reducer";
 
+export const UNSAFE_JSON_INTEGER =
+  "JSON integer exceeds JavaScript safe range. Quote it as a string to preserve precision.";
 export const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const STORED_DECIMAL = /^[+-]?(?:inf(?:inity)?|s?nan\d*)$/i;
 const BASE64 =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export function isJsonContainer(value: unknown): boolean {
-  return value !== null && typeof value === "object";
+  return value !== null && typeof value === "object" && !isRawNumber?.(value);
 }
 
 export function isFiniteJson(value: TableEditorCell): boolean {
@@ -28,45 +31,6 @@ export function hasUnsafeIntegerValue(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasUnsafeIntegerValue);
   if (value !== null && typeof value === "object") {
     return Object.values(value).some(hasUnsafeIntegerValue);
-  }
-  return false;
-}
-
-/** Detects unquoted integer literals in JSON text that JS would silently round. */
-export function hasUnsafeJsonIntegerLiteral(text: string): boolean {
-  let inString = false;
-  let escaped = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i]!;
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      continue;
-    }
-    if (ch === "-" || (ch >= "0" && ch <= "9")) {
-      let end = i + 1;
-      while (end < text.length && /[0-9.eE+-]/.test(text[end]!)) end += 1;
-      const token = text.slice(i, end);
-      if (/^-?\d+$/.test(token)) {
-        try {
-          const parsed = BigInt(token);
-          if (
-            parsed > BigInt(Number.MAX_SAFE_INTEGER) ||
-            parsed < BigInt(Number.MIN_SAFE_INTEGER)
-          ) {
-            return true;
-          }
-        } catch {
-          return true;
-        }
-      }
-      i = end - 1;
-    }
   }
   return false;
 }
@@ -122,9 +86,16 @@ export function matchesTableColumnType(
     case "text":
       return typeof value === "string";
     case "integer":
-      return typeof value === "number" && Number.isSafeInteger(value);
+      return isRawNumber?.(value)
+        ? /^-?\d+$/.test(value.rawJSON)
+        : typeof value === "number" && Number.isSafeInteger(value);
     case "number":
-      return typeof value === "number" && Number.isFinite(value);
+      return (
+        isRawNumber?.(value) ||
+        (typeof value === "number" &&
+          Number.isFinite(value) &&
+          !hasUnsafeIntegerValue(value))
+      );
     case "decimal": {
       if (typeof value !== "string") return false;
       const decimal = value.trim().replaceAll("_", "");
@@ -146,7 +117,7 @@ export function matchesTableColumnType(
       return typeof value === "string" && BASE64.test(value);
     case "unknown":
     case "mixed":
-      return isFiniteJson(value);
+      return isFiniteJson(value) && !hasUnsafeIntegerValue(value);
   }
 }
 
@@ -180,6 +151,8 @@ export function validateCellDraft(
         ? { value }
         : { error: "Whole number expected" };
     case "number":
+      if (hasUnsafeIntegerValue(value))
+        return { error: "Integer exceeds JavaScript safe range" };
       return typeof value === "number"
         ? { value }
         : { error: "Number expected" };
@@ -207,12 +180,7 @@ export function validateCellDraft(
         ? { value }
         : { error: "Base64 text expected" };
     case "json": {
-      if (hasUnsafeJsonIntegerLiteral(text)) {
-        return {
-          error:
-            "JSON integer exceeds JavaScript safe range; quote it as a string to preserve precision",
-        };
-      }
+      if (hasUnsafeIntegerValue(value)) return { error: UNSAFE_JSON_INTEGER };
       if (value === text) {
         try {
           JSON.parse(text);

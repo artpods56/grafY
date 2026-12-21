@@ -266,11 +266,12 @@ export async function fetchArtifactJsonPayload(
   workspaceId: string,
   artifactId: string,
   signal?: AbortSignal,
+  reviver?: Parameters<typeof JSON.parse>[1],
 ): Promise<Record<string, unknown>> {
   const payload = await request<unknown>(
     "GET",
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/content`,
-    { signal },
+    { signal, reviver },
   );
   if (!isJsonObject(payload)) {
     throw new Error("Artifact content is not a JSON object");

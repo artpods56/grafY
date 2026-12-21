@@ -12,6 +12,7 @@ import {
   JSON_EDITOR,
   getArtifactEditor,
 } from "../../artifacts/editors/registry";
+import { reviveTableNumber } from "../../artifacts/editors/table-editor-reducer";
 import { PaneMessage } from "./ReviewArtifactView";
 
 /** The Review editors: Text and Table, never the Raw JSON fallback (D38). */
@@ -22,7 +23,7 @@ export function reviewEditorFor(
   return editor && editor !== JSON_EDITOR ? editor : null;
 }
 
-type PayloadKey = readonly ["review-edit-payload", string, string];
+type PayloadKey = readonly ["review-edit-payload", string, string, string];
 
 const s = stylex.create({
   // The pane body has a definite height; hand it down so a `reading`-surface
@@ -33,8 +34,13 @@ const s = stylex.create({
   },
 });
 
-function loadPayload([, workspaceId, artifactId]: PayloadKey) {
-  return fetchArtifactJsonPayload(workspaceId, artifactId);
+function loadPayload([, workspaceId, artifactId, artifactType]: PayloadKey) {
+  return fetchArtifactJsonPayload(
+    workspaceId,
+    artifactId,
+    undefined,
+    artifactType === "table.data" ? reviveTableNumber : undefined,
+  );
 }
 
 function samePayload(
@@ -75,6 +81,7 @@ export function ReviewEditor({
     "review-edit-payload",
     workspaceId,
     artifact.artifact_id,
+    artifact.artifact_type,
   ];
   const payload = useSWR(editor ? key : null, loadPayload, {
     revalidateOnFocus: false,

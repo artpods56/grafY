@@ -96,6 +96,7 @@ export function TableArtifactEditor({
   onCancel,
   onDraftChange,
 }: ArtifactEditorProps) {
+  const rootRef = React.useRef<HTMLDivElement>(null);
   const [{ table: state, draft, tableError }, dispatch] = useEffectReducer(
     reduceTableEditorSession,
     () => ({
@@ -104,11 +105,14 @@ export function TableArtifactEditor({
       tableError: null,
     }),
     (effect) => {
-      if (effect.type === "publish") onDraftChange?.(effect.payload);
+      if (effect.type === "save-rejected") {
+        rootRef.current?.dispatchEvent(
+          new CustomEvent("grafy:review-save-rejected", { bubbles: true }),
+        );
+      } else if (effect.type === "publish") onDraftChange?.(effect.payload);
       else void onSave(effect.payload);
     },
   );
-  const rootRef = React.useRef<HTMLDivElement>(null);
   const errorId = React.useId();
   const tableErrorId = React.useId();
   const activeDraftRef = React.useRef(draft);
@@ -129,12 +133,6 @@ export function TableArtifactEditor({
     return () =>
       el.removeEventListener("grafy:review-save-request", onSaveRequest);
   }, [dispatch]);
-  React.useEffect(() => {
-    if (!draft?.error && !tableError) return;
-    rootRef.current?.dispatchEvent(
-      new CustomEvent("grafy:review-save-rejected", { bubbles: true }),
-    );
-  }, [draft?.error, tableError]);
 
   const reduce = (action: TableEditorAction) =>
     dispatch({ type: "table", action });
@@ -310,7 +308,7 @@ export function TableArtifactEditor({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={saving || state.past.length === 0}
+            disabled={saving || (draft === null && state.past.length === 0)}
             onClick={() => reduce({ type: "undo" })}
           >
             Undo

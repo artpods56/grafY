@@ -10,6 +10,7 @@ import {
   parseJsonObject,
   prettyJson,
 } from "./JsonArtifactEditor";
+import { reviveTableNumber } from "./table-editor-reducer";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -60,6 +61,43 @@ describe("parseJsonObject", () => {
 });
 
 describe("JsonArtifactEditor", () => {
+  it("keeps unchanged table integers exact in the Raw JSON view", async () => {
+    const original =
+      '{"columns":[{"id":"meta","value_type":"mixed"}],"rows":[{"meta":{"id":9007199254740993}}]}';
+    const { container, onSave } = await renderEditor({
+      artifactType: "table.data",
+      initialPayload: JSON.parse(original, reviveTableNumber),
+    });
+    const save = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save",
+    )!;
+
+    await act(async () => save.click());
+
+    expect(JSON.stringify(onSave.mock.lastCall?.[0])).toBe(original);
+  });
+
+  it("blocks an unsafe table edit in the Raw JSON view before publishing it", async () => {
+    const onDraftChange = vi.fn();
+    const { container } = await renderEditor({
+      artifactType: "table.data",
+      initialPayload: { rows: [] },
+      onDraftChange,
+    });
+    const textarea = container.querySelector("textarea")!;
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(textarea, '{"rows":[{"meta":{"id":9007199254740993.0}}]}');
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(textarea.getAttribute("aria-invalid")).toBe("true");
+  });
+
   it("saves parsed JSON and blocks invalid input", async () => {
     const { container, onSave } = await renderEditor();
     const textarea = container.querySelector("textarea");

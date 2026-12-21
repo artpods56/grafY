@@ -45,6 +45,7 @@ import {
 import {
   formatCellInput,
   isValueType,
+  reviveTableNumber,
   TABLE_VALUE_TYPES,
   type TableEditorAction,
 } from "../../artifacts/editors/table-editor-reducer";
@@ -292,6 +293,7 @@ function TableArtifactSession({
           effect.workspaceId,
           effect.artifactId,
           controller.signal,
+          reviveTableNumber,
         ).then(
           (payload) => {
             if (!controller.signal.aborted) send({ type: "loaded", payload });

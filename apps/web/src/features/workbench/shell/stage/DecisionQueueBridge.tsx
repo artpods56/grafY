@@ -1013,14 +1013,34 @@ function DecisionQueue({
   const appliedDecision = activeItem?.hasNewData ? null : activeItem?.decision;
 
   const activeItemKey = activeItem?.key ?? null;
-  const selectionEpochRef = React.useRef(0);
-  const previousActiveKeyRef = React.useRef<string | null>(activeItemKey);
-  React.useLayoutEffect(() => {
-    if (previousActiveKeyRef.current !== activeItemKey) {
-      previousActiveKeyRef.current = activeItemKey;
-      selectionEpochRef.current += 1;
+
+  const rowBySourceIndex = React.useMemo(() => {
+    const rows = new Map<
+      number,
+      TableReviewRowOverlay & { candidateId?: string }
+    >();
+    for (const item of session.items) {
+      const overlay = buildReviewRowOverlay(
+        item,
+        session.config,
+        relatedReflectionFor(item, session.related),
+      );
+      rows.set(item.sourceRowIndex, overlay);
+      for (const [position, index] of item.sourceRowIndices.entries()) {
+        if (index === item.sourceRowIndex) continue;
+        const candidate = item.candidates[position];
+        if (!candidate) continue;
+        // Only a committed change should switch the group's chosen row.
+        rows.set(index, {
+          ...overlay,
+          candidateId: candidate.id,
+          effectiveValues: candidate.fields,
+          editedColumnIds: new Set(),
+        });
+      }
     }
-  }, [activeItemKey]);
+    return rows;
+  }, [session.config, session.items, session.related]);
 
   // The queue dispatches against its current session synchronously. Apply the
   // validated field before saveAll snapshots the decisions, even in one key event.
@@ -1030,25 +1050,25 @@ function DecisionQueue({
     (effect, send) => {
       if (effect.type === "load") {
         const { target } = effect;
-        const epoch = selectionEpochRef.current;
+        // The reducer matches the request's unique target by identity, even
+        // when selecting its row and starting the load share an event.
         void getArtifactTableCell(
           workspaceId,
           target.artifactId,
           target.rowIndex,
           target.columnId,
         ).then(
-          (cell) => {
-            if (selectionEpochRef.current !== epoch) return;
-            send({ type: "loaded", target, cell });
-          },
-          () => {
-            if (selectionEpochRef.current !== epoch) return;
-            send({ type: "failed", target });
-          },
+          (cell) => send({ type: "loaded", target, cell }),
+          () => send({ type: "failed", target }),
         );
       } else if (effect.type === "edit") {
-        selectKey(effect.target.key);
-        session.editField(effect.target.columnId, effect.value);
+        const { key, rowIndex, columnId } = effect.target;
+        const row = rowBySourceIndex.get(rowIndex);
+        if (!row || row.key !== key) return;
+        selectKey(key);
+        if (row.candidateId !== undefined)
+          session.pickCandidate(row.candidateId);
+        session.editField(columnId, effect.value);
       } else {
         void session.saveAll();
       }
@@ -1173,35 +1193,6 @@ function DecisionQueue({
         }
       : undefined;
 
-  // Map 0-based source row indices to queue items & overlays.
-  const { itemByRowIndex, rowBySourceIndex } = React.useMemo(() => {
-    const byRow = new Map<number, DecisionQueueItem>();
-    const overlayByRow = new Map<number, TableReviewRowOverlay>();
-    for (const item of session.items) {
-      const overlay = buildReviewRowOverlay(
-        item,
-        session.config,
-        relatedReflectionFor(item, session.related),
-      );
-      for (const index of item.sourceRowIndices) {
-        byRow.set(index, item);
-        overlayByRow.set(
-          index,
-          index === item.sourceRowIndex
-            ? overlay
-            : {
-                ...overlay,
-                effectiveValues: {},
-                editedColumnIds: new Set(),
-              },
-        );
-      }
-      byRow.set(item.sourceRowIndex, item);
-      overlayByRow.set(item.sourceRowIndex, overlay);
-    }
-    return { itemByRowIndex: byRow, rowBySourceIndex: overlayByRow };
-  }, [session.config, session.items, session.related]);
-
   // Publish the active review row to Stage Record Lineage so sibling panes
   // (map, source register, OCR readings, transliteration) stay in sync.
   const activeSourceRowIndex = activeItem?.sourceRowIndex ?? null;
@@ -1226,7 +1217,7 @@ function DecisionQueue({
   React.useEffect(() => {
     if (!incomingLineageKey || incomingLineageRowIndex === null) return;
     if (appliedIncomingKeyRef.current === incomingLineageKey) return;
-    const matched = itemByRowIndex.get(incomingLineageRowIndex);
+    const matched = rowBySourceIndex.get(incomingLineageRowIndex);
     if (!matched) return;
     appliedIncomingKeyRef.current = incomingLineageKey;
     if (matched.key !== activeItem?.key) {
@@ -1236,7 +1227,7 @@ function DecisionQueue({
     activeItem?.key,
     incomingLineageKey,
     incomingLineageRowIndex,
-    itemByRowIndex,
+    rowBySourceIndex,
     selectKey,
   ]);
 
@@ -1958,10 +1949,10 @@ function DecisionQueue({
 
   const onSelectRow = React.useCallback(
     (sourceRowIndex: number) => {
-      const item = itemByRowIndex.get(sourceRowIndex);
-      if (item) selectKey(item.key);
+      const row = rowBySourceIndex.get(sourceRowIndex);
+      if (row) selectKey(row.key);
     },
-    [itemByRowIndex, selectKey],
+    [rowBySourceIndex, selectKey],
   );
 
   const extraHeaderTools = useMode ? null : (

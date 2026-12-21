@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
 
-import { cleanup, render } from "../dialogs/test-render";
+import {
+  button,
+  cleanup,
+  click,
+  render,
+  typeInto,
+} from "../dialogs/test-render";
 import { initialReviewState } from "../review/review-reducer";
 import type { ReviewView } from "../review/review-view";
 import { SequenceReviewBridge } from "./SequenceReviewBridge";
@@ -21,7 +27,10 @@ vi.mock("../review/ReviewArtifactView", () => ({
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const saved: StageView = {
   id: "reading",
@@ -49,7 +58,11 @@ const saved: StageView = {
   },
 };
 
-function openReader(overrides: Partial<ReviewView> = {}, compact = false) {
+function openReader(
+  overrides: Partial<ReviewView> = {},
+  compact = false,
+  mode: "edit" | "use" = "use",
+) {
   const page = {
     artifact_id: "Page 1",
     artifact_type: "image.raster",
@@ -112,7 +125,7 @@ function openReader(overrides: Partial<ReviewView> = {}, compact = false) {
     ...overrides,
   };
   render(
-    <StageModeContext.Provider value="use">
+    <StageModeContext.Provider value={mode}>
       <SequenceReviewBridge
         reviewView={view}
         stageView={saved}
@@ -138,6 +151,96 @@ function press(key: string, ctrlKey = false) {
     );
   });
 }
+
+async function openTableEditor(id: string, content: string) {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(content)));
+  const onDraft = vi.fn();
+  const { dispatch } = openReader(
+    {
+      state: {
+        ...initialReviewState(),
+        count: 2,
+        phase: { kind: "editing", dirty: false, error: null, ask: null },
+      },
+      editing: {
+        available: true,
+        disabled: false,
+        reason: null,
+        hasStep: true,
+        producerTitle: "Table",
+        base: {
+          artifact_id: id,
+          artifact_type: "table.data",
+          schema_version: 1,
+        },
+        onDraft,
+      },
+    },
+    false,
+    "edit",
+  );
+  await React.act(async () => {});
+  const cell = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Count, row 1"]',
+  )!;
+  return { cell, dispatch, onDraft };
+}
+
+describe("sequence table corrections", () => {
+  it.each(["mixed", "unknown", "json"])(
+    "preserves the exact integer in untouched %s JSON when saving another cell",
+    async (valueType) => {
+      const original = '{"ids":[9007199254740993,-9007199254740993e0]}';
+      const { cell, onDraft, dispatch } = await openTableEditor(
+        valueType,
+        `{
+          "columns": [
+            {"id":"count","title":"Count","value_type":"integer"},
+            {"id":"meta","title":"Meta","value_type":"${valueType}"}
+          ],
+          "rows": [{"count":1,"meta":${original}}]
+        }`,
+      );
+      typeInto(cell, "2");
+
+      click(button("Save"));
+
+      expect(dispatch).toHaveBeenCalledWith({ type: "save", hasStep: true });
+      const saved = onDraft.mock.lastCall?.[0];
+      expect(JSON.stringify(saved.rows)).toBe(
+        `[{"count":2,"meta":${original}}]`,
+      );
+    },
+  );
+
+  it("clears Save next after each rejected Ctrl+Enter so a corrected Save stays on the record", async () => {
+    const { cell, dispatch } = await openTableEditor(
+      "retry",
+      `{
+        "columns": [{"id":"count","title":"Count","value_type":"integer"}],
+        "rows": [{"count":1}]
+      }`,
+    );
+    const rejected = vi.fn();
+    cell
+      .closest("[data-table-editor]")!
+      .addEventListener("grafy:review-save-rejected", rejected);
+    typeInto(cell, "1.5");
+
+    press("Enter", true);
+    press("Enter", true);
+
+    expect(rejected).toHaveBeenCalledTimes(2);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "save" }),
+    );
+
+    typeInto(cell, "2");
+    click(button("Save"));
+
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "save", hasStep: true });
+  });
+});
 
 describe("shared sequence review", () => {
   it.each([false, true])(

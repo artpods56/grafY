@@ -295,8 +295,8 @@ function mockReviewColumn(
   );
 }
 
-async function startCell(container: ParentNode, column = "detail") {
-  const cell = tableRows(container)[0]!.querySelector(
+async function startCell(container: ParentNode, column = "detail", row = 0) {
+  const cell = tableRows(container)[row]!.querySelector(
     `td[data-column-id="${column}"]`,
   )!;
   await React.act(async () => {
@@ -320,6 +320,8 @@ const roots: Root[] = [];
 
 interface MountOptions {
   readonly decisions?: readonly Record<string, unknown>[];
+  readonly itemKeys?: readonly string[];
+  readonly groupCandidateIds?: readonly string[];
   readonly itemsArtifactRef?: ArtifactRef | null;
   readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly nodeConfig?: Readonly<Record<string, unknown>>;
@@ -392,7 +394,7 @@ function mount(options: MountOptions = {}) {
       decisions_artifact_id:
         merged.decisionsOrigin?.artifactRef?.artifact_id ?? null,
       decisions: merged.decisions ?? [],
-      group_candidate_ids: [],
+      group_candidate_ids: merged.groupCandidateIds ?? [],
       related_candidate_keys: [
         ["a", "c1"],
         ["a", "c2"],
@@ -400,7 +402,8 @@ function mount(options: MountOptions = {}) {
         ["b", "c1"],
       ],
       item_keys:
-        merged.nodeConfig?.key_column === "match_id" ? ["m-1"] : ["a", "b"],
+        merged.itemKeys ??
+        (merged.nodeConfig?.key_column === "match_id" ? ["m-1"] : ["a", "b"]),
       evidence_hashes: {
         a: { item: hashA, related: { c1: "c".repeat(64), c2: "d".repeat(64) } },
         b: { item: "b".repeat(64), related: { c1: "e".repeat(64) } },
@@ -641,40 +644,102 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     ]);
   });
 
-  it("loads the full cell when the queue row lacks the field", async () => {
-    mockReviewColumn("text", undefined, "short…", true);
-    const request = Promise.withResolvers<unknown>();
-    api.getArtifactTableCell.mockReturnValue(request.promise);
-    const { container } = mount();
-    await settle(() => tableRows(container).length === 2);
-
-    await startCell(container);
-
-    expect(api.getArtifactTableCell).toHaveBeenCalledWith(
-      "ws",
-      "items-1",
-      0,
-      "detail",
+  it("edits and submits the second candidate on its own row", async () => {
+    mockArtifacts();
+    api.fetchArtifactJsonPayload.mockResolvedValue({
+      ...itemsPayload,
+      rows: [rowA, { ...rowB, seat_id: "a" }],
+    });
+    const { container } = mount({
+      nodeConfig: { ...CONFIG, mode: "candidate_groups" },
+      itemKeys: ["a", "a"],
+      groupCandidateIds: ["alpha-id", "beta-id"],
+    });
+    await React.act(async () => {});
+    await React.act(async () =>
+      container
+        .querySelector<HTMLElement>("[data-decision-filter-menu]")!
+        .click(),
     );
-    expect(
-      container.querySelector('td[data-column-id="detail"] input'),
-    ).toBeNull();
+    await React.act(async () =>
+      document
+        .querySelector<HTMLElement>("[data-decision-filter='all']")!
+        .click(),
+    );
+    const names = container.querySelectorAll<HTMLTableCellElement>(
+      'td[data-column-id="name"]',
+    );
+    const input = await startCell(container, "name", 1);
+
+    expect(input.value).toBe("Beta");
+    expect(api.getArtifactTableCell).not.toHaveBeenCalled();
+
+    await typeCell(input, "Beta edited");
+
+    await React.act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+
+    expect([...names].map((cell) => cell.textContent)).toEqual([
+      "Alpha",
+      "Beta edited",
+    ]);
 
     await React.act(async () =>
-      request.resolve({
-        row_index: 0,
-        column_id: "detail",
-        value: "short and complete",
-        encoding: "native",
-      }),
+      container
+        .querySelector<HTMLButtonElement>("[data-decision-save]")!
+        .click(),
     );
 
-    expect(
-      container.querySelector<HTMLInputElement>(
-        'td[data-column-id="detail"] input',
-      )?.value,
-    ).toBe("short and complete");
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+      {
+        record_key: "a",
+        picked_candidate: "beta-id",
+        picked_candidate_source: "group",
+        field_overrides: { name: "Beta edited" },
+      },
+    ]);
   });
+
+  it.each([
+    { row: 0, selection: "selected" },
+    { row: 1, selection: "unselected" },
+  ])(
+    "loads a truncated cell on the $selection row when the queue lacks the field",
+    async ({ row }) => {
+      mockReviewColumn("text", undefined, "short…", true);
+      const request = Promise.withResolvers<unknown>();
+      api.getArtifactTableCell.mockReturnValue(request.promise);
+      const { container } = mount();
+      await React.act(async () => {});
+
+      await startCell(container, "detail", row);
+
+      expect(api.getArtifactTableCell).toHaveBeenCalledWith(
+        "ws",
+        "items-1",
+        row,
+        "detail",
+      );
+      const cell = tableRows(container)[row]!.querySelector(
+        'td[data-column-id="detail"]',
+      )!;
+      expect(cell.querySelector("input")).toBeNull();
+
+      await React.act(async () =>
+        request.resolve({
+          row_index: row,
+          column_id: "detail",
+          value: "short and complete",
+          encoding: "native",
+        }),
+      );
+
+      expect(cell.querySelector("input")?.value).toBe("short and complete");
+    },
+  );
 
   it.each([
     { type: "number", value: 12, invalid: "-", error: "Number expected" },

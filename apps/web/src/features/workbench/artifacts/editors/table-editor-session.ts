@@ -32,6 +32,7 @@ export type TableEditorSessionAction =
   | { type: "table"; action: TableEditorAction };
 
 export type TableEditorEffect =
+  | { type: "save-rejected" }
   | { type: "publish"; payload: Record<string, unknown> }
   | { type: "save"; payload: Record<string, unknown> };
 
@@ -95,7 +96,10 @@ export function reduceTableEditorSession(
   const next = discard
     ? { table: state.table, draft: null, tableError: null }
     : commitCell(state);
-  if (next.draft) return next;
+  if (next.draft) {
+    if (action.type === "save") exec({ type: "save-rejected" });
+    return next;
+  }
   const table =
     action.type === "table"
       ? reduceTableEditor(next.table, action.action)
@@ -103,6 +107,7 @@ export function reduceTableEditorSession(
   if (action.type === "save") {
     const mismatches = tableMismatchCount(table);
     if (mismatches > 0) {
+      exec({ type: "save-rejected" });
       return {
         table,
         draft: null,

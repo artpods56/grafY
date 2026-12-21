@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
 import {
+  reviveTableNumber,
   tableEditorPayload,
   type TableEditorCell,
   type TableValueType,
@@ -407,6 +408,19 @@ describe("inline table edit session", () => {
     expect(editing().edit).toBeNull();
     expect(isInlineTableDirty(editing().table)).toBe(false);
     expect(effects).toHaveLength(1);
+  });
+
+  it("leaves an opened JSON sheet untouched when it contains an exact large integer", () => {
+    const original = '{"id":9007199254740993}';
+    const value = JSON.parse(original, reviveTableNumber);
+    const { send, editing } = load(oneColumn("mixed", value));
+    send({ type: "begin_edit" });
+
+    send({ type: "commit_edit", then: "stay" });
+
+    expect(editing().edit).toBeNull();
+    expect(editing().table.past).toHaveLength(0);
+    expect(JSON.stringify(editing().table.rows[0]?.value)).toBe(original);
   });
 
   it("blocks save for mismatched columns and invalid drafts", () => {
