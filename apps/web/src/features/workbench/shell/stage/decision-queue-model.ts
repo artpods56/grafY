@@ -13,6 +13,7 @@ import type {
   TableIdentityHint,
 } from "@/lib/api";
 import type { DecisionStatus } from "@/lib/api/contract";
+import { isStoredNumber } from "@/lib/lossless-json";
 
 import { createUuid } from "../../authoring/uuid";
 import type { GraphCommand } from "../../authoring/graph-document";
@@ -159,6 +160,7 @@ function columnText(value: unknown): string | null {
 export function cellText(value: unknown): string | null {
   if (typeof value === "string") return value.trim() === "" ? null : value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (isStoredNumber(value)) return value.source;
   if (typeof value === "boolean") return String(value);
   return null;
 }

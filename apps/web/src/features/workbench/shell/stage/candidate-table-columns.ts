@@ -14,6 +14,7 @@
  * No React, no DOM.
  */
 
+import { isStoredNumber } from "@/lib/lossless-json";
 import type {
   PlaceCandidateRow,
   PlaceMatchKind,
@@ -220,6 +221,7 @@ function cellLine(value: unknown): string {
   if (typeof value === "string") return value.trim();
   if (typeof value === "number" || typeof value === "boolean")
     return String(value);
+  if (isStoredNumber(value)) return value.source;
   if (Array.isArray(value)) return value.map(cellLine).join(", ");
   return "";
 }
