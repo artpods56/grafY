@@ -8,6 +8,7 @@ import {
   partitionSceneForMovingCards,
   rectsOverlap,
   resolveNonOverlappingDelta,
+  movedCardsForDrag,
   updateGroupDragSession,
 } from "./cell-group-drag";
 import type { CellCardModel, CellPipeModel } from "./cell-model";
@@ -38,32 +39,31 @@ describe("group drag", () => {
     expect(session.grabOffsetWorld).toEqual({ x: 65, y: 40 });
 
     // The card changes cell 0.74 cells (18.5px) past its origin.
-    const near = updateGroupDragSession(session, cards, { x: 133, y: 15 });
+    const near = updateGroupDragSession(session, { x: 133, y: 15 });
     expect(near.snappedDelta).toEqual({ col: 0, row: 0 });
     expect(near.changedCell).toBe(false);
-    expect(near.visualOffset.x).toBeCloseTo(2.7);
-    expect(near.visualOffset.y).toBe(0);
 
-    const over = updateGroupDragSession(near.session, cards, { x: 134, y: 15 });
+    const over = updateGroupDragSession(near.session, { x: 134, y: 15 });
     expect(over.snappedDelta).toEqual({ col: 1, row: 0 });
     expect(over.changedCell).toBe(true);
-    expect(over.visualOffset.x).toBeCloseTo(-0.9);
-    expect(over.visualOffset.y).toBe(0);
-    expect(over.movedCards[0]).toMatchObject({ col: 3, row: -1 });
-    expect(over.movedCards[1]).toBe(cards[1]);
+    expect(movedCardsForDrag(over.session, cards)[0]).toMatchObject({
+      col: 3,
+      row: -1,
+    });
+    expect(movedCardsForDrag(over.session, cards)[1]).toBe(cards[1]);
 
-    const back = updateGroupDragSession(over.session, over.movedCards, {
+    const back = updateGroupDragSession(over.session, {
       x: 123,
       y: 15,
     });
     expect(back.snappedDelta).toEqual({ col: 1, row: 0 });
     expect(back.changedCell).toBe(false);
-    const returned = updateGroupDragSession(back.session, back.movedCards, {
+    const returned = updateGroupDragSession(back.session, {
       x: 120,
       y: 15,
     });
     expect(returned.snappedDelta).toEqual({ col: 0, row: 0 });
-    expect(returned.movedCards).toEqual(cards);
+    expect(movedCardsForDrag(returned.session, cards)).toEqual(cards);
   });
 
   it("applies one integer delta to each selected card's initial cell", () => {
@@ -83,26 +83,26 @@ describe("group drag", () => {
       },
     );
     expect(session.movingCardIds).toEqual(new Set(["a", "b", "c"]));
-    const forward = updateGroupDragSession(session, cards, {
+    const forward = updateGroupDragSession(session, {
       x: 73.5,
       y: 29.5,
     });
     expect(forward.snappedDelta).toEqual({ col: 3, row: -2 });
-    const reverse = updateGroupDragSession(
-      forward.session,
-      forward.movedCards,
-      { x: -35, y: 160 },
-    );
+    const reverse = updateGroupDragSession(forward.session, { x: -35, y: 160 });
     expect(reverse.snappedDelta).toEqual({ col: -1, row: 3 });
     expect(
-      reverse.movedCards.map(({ id, col, row }) => [id, col, row]),
+      movedCardsForDrag(reverse.session, cards).map(({ id, col, row }) => [
+        id,
+        col,
+        row,
+      ]),
     ).toEqual([
       ["a", -3, 6],
       ["b", 4, 7],
       ["c", 9, -2],
       ["rest", 20, 0],
     ]);
-    expect(reverse.movedCards[3]).toBe(cards[3]);
+    expect(movedCardsForDrag(reverse.session, cards)[3]).toBe(cards[3]);
   });
 
   it("returns positive zero for a snap from a negative coordinate to the origin", () => {
@@ -111,15 +111,18 @@ describe("group drag", () => {
       x: 0,
       y: 0,
     });
-    const left = updateGroupDragSession(session, cards, { x: -25, y: -25 });
+    const left = updateGroupDragSession(session, { x: -25, y: -25 });
     expect(left.snappedDelta).toEqual({ col: -1, row: -1 });
-    const back = updateGroupDragSession(left.session, left.movedCards, {
+    const back = updateGroupDragSession(left.session, {
       x: -5,
       y: -5,
     });
     expect(back.snappedDelta.col).toBe(0);
     expect(back.snappedDelta.row).toBe(0);
-    expect(back.movedCards[0]).toMatchObject({ col: 0, row: 0 });
+    expect(movedCardsForDrag(back.session, cards)[0]).toMatchObject({
+      col: 0,
+      row: 0,
+    });
   });
 
   it("keeps wells shared with resting pipes in the resting scene", () => {

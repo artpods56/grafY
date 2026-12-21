@@ -10,7 +10,7 @@ import {
   type CellRect,
   type WorldPoint,
 } from "./cell-model";
-import { magneticTugOffset, snapCellWithHysteresis } from "./cell-transitions";
+import { snapCellWithHysteresis } from "./cell-transitions";
 
 export interface GroupDragSession {
   anchorCardId: string;
@@ -61,14 +61,11 @@ export function createGroupDragSession(
 
 export function updateGroupDragSession(
   session: GroupDragSession,
-  cards: readonly CellCardModel[],
   pointerWorld: WorldPoint,
 ): {
   session: GroupDragSession;
   snappedDelta: CellCoord;
-  visualOffset: WorldPoint;
   changedCell: boolean;
-  movedCards: CellCardModel[];
 } {
   const { anchorInitialCell, currentDelta, grabOffsetWorld } = session;
   const anchorRawOrigin = {
@@ -86,7 +83,19 @@ export function updateGroupDragSession(
   const changedCell =
     snappedDelta.col !== currentDelta.col ||
     snappedDelta.row !== currentDelta.row;
-  const movedCards = cards.map((card) => {
+  return {
+    session: changedCell ? { ...session, currentDelta: snappedDelta } : session,
+    snappedDelta,
+    changedCell,
+  };
+}
+
+export function movedCardsForDrag(
+  session: GroupDragSession,
+  cards: readonly CellCardModel[],
+) {
+  const snappedDelta = session.currentDelta;
+  return cards.map((card) => {
     if (!session.movingCardIds.has(card.id)) return card;
     const initial = session.initialCells.get(card.id);
     if (!initial) return card;
@@ -94,13 +103,6 @@ export function updateGroupDragSession(
     const row = initial.row + snappedDelta.row;
     return col === card.col && row === card.row ? card : { ...card, col, row };
   });
-  return {
-    session: changedCell ? { ...session, currentDelta: snappedDelta } : session,
-    snappedDelta,
-    visualOffset: magneticTugOffset(anchorRawOrigin, snappedAnchor),
-    changedCell,
-    movedCards,
-  };
 }
 
 function pipeWellKeys(pipe: CellPipeModel): [string, string] {

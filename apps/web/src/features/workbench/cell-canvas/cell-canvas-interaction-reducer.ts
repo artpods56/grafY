@@ -38,6 +38,7 @@ import {
   createGroupDragSession,
   partitionSceneForMovingCards,
   resolveNonOverlappingDelta,
+  movedCardsForDrag,
   updateGroupDragSession,
   type GroupDragSession,
 } from "./cell-group-drag";
@@ -1720,18 +1721,10 @@ function morphPipesToCell(
     cellToWorldOrigin(anchorTarget.col, anchorTarget.row),
     now,
   );
-  const movedForeground = phase.graphAtPickup.cards
-    .map((card) => {
-      if (!phase.session.movingCardIds.has(card.id)) return card;
-      const initial = phase.session.initialCells.get(card.id);
-      if (!initial) return card;
-      return {
-        ...card,
-        col: initial.col + snappedDelta.col,
-        row: initial.row + snappedDelta.row,
-      };
-    })
-    .filter((card) => !isAnnotationCard(card.id, phase.surfacesAtPickup));
+  const movedForeground = movedCardsForDrag(
+    phase.session,
+    phase.graphAtPickup.cards,
+  ).filter((card) => !isAnnotationCard(card.id, phase.surfacesAtPickup));
   const movedDocking = detectCellDockedJoins(
     { cards: movedForeground, pipes: phase.graphAtPickup.pipes },
     resolvePortColor,
@@ -1799,11 +1792,7 @@ function onDragMove(
   const layoutChanged = next.openSpread?.layout !== action.openSpread?.layout;
   next = { ...next, openSpread: action.openSpread };
   next = trackMergeTarget(next, action.worldPoint, exec);
-  const step = updateGroupDragSession(
-    next.session,
-    next.graphAtPickup.cards,
-    action.worldPoint,
-  );
+  const step = updateGroupDragSession(next.session, action.worldPoint);
   next = { ...next, session: step.session };
   let rerouteCount = state.rerouteCount;
   if (step.changedCell || layoutChanged) {

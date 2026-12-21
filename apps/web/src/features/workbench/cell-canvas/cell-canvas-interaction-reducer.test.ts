@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   runEffectReducer,
@@ -411,6 +411,35 @@ describe("marquee", () => {
 });
 
 describe("card press and drag", () => {
+  it("does not rebuild the card array for drag samples inside one cell", () => {
+    const scene = sceneOf(
+      Array.from({ length: 100 }, (_, i) => card(String(i), i * 12, 0)),
+    );
+    const down = act(initial, press(scene, "0"));
+    const move = {
+      kind: "dragMove",
+      pointerId: 1,
+      now: 1,
+      openSpread: null,
+      worldPoint: { x: 8, y: 0 },
+      clientPoint: { x: 7, y: 0 },
+    } as const;
+    let { state } = act(down.state, move);
+    const rebuild = vi.spyOn(scene.graph.cards, "map");
+
+    for (let i = 0; i < 60; i++) {
+      const x = 8 + (i % 5);
+      state = act(state, {
+        ...move,
+        worldPoint: { x, y: 0 },
+        now: i + 2,
+      }).state;
+    }
+
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(dragPhase(state).session.currentDelta).toEqual({ col: 0, row: 0 });
+  });
+
   const board = sceneOf(
     [card("loose", 40, 2), card("stack", 12, 2), card("frame", 0, 20)],
     {
