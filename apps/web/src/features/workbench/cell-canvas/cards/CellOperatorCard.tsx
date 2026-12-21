@@ -146,6 +146,7 @@ export interface CellCardBaseProps {
     event: React.PointerEvent<HTMLButtonElement>,
   ) => void;
   resizeBlocked?: CellResizeEdge | null;
+  onResizeStep?: (cardId: string, edge: "e" | "s", delta: number) => void;
   onResizeStart?: CellResizeHandler;
   onResizeMove?: CellResizeHandler;
   onResizeEnd?: CellResizeHandler;
@@ -873,6 +874,7 @@ export function CellCardShell({
   onCardPointerDown,
   onPortPointerDown,
   resizeBlocked,
+  onResizeStep,
   onResizeStart,
   onResizeMove,
   onResizeEnd,
@@ -1250,7 +1252,8 @@ export function CellCardShell({
       {toolbar}
       {resizable && !focused ? (
         <CellResizeGrip
-          cardId={card.id}
+          card={card}
+          onResizeStep={onResizeStep}
           edge="se"
           visible={selected && !dragging}
           blocked={resizeBlocked}

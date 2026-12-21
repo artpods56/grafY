@@ -2398,6 +2398,37 @@ export function CellCanvas({
     [],
   );
 
+  const onResizeStep = React.useCallback(
+    (cardId: string, edge: "e" | "s", delta: number) => {
+      const card = indexRef.current?.cardsById.get(cardId);
+      if (
+        !card ||
+        !editableRef.current ||
+        gestureListenersRef.current ||
+        store.getCardState(cardId).resizing
+      )
+        return;
+      dispatch({
+        kind: "startResize",
+        card,
+        edge,
+        startWorld: { x: 0, y: 0 },
+        editable: true,
+      });
+      dispatch({
+        kind: "resizeEnd",
+        cardId,
+        edge,
+        obstacles: resizeObstacles(cardId),
+        worldPoint: {
+          x: edge === "e" ? delta * CELL_SIZE : 0,
+          y: edge === "s" ? delta * CELL_SIZE : 0,
+        },
+      });
+    },
+    [dispatch, resizeObstacles, store],
+  );
+
   const onResizeMove = React.useCallback(
     (
       cardId: string,
@@ -2949,6 +2980,7 @@ export function CellCanvas({
               ? phase.blocked
               : null,
           onResizeStart: editable ? onResizeStart : undefined,
+          onResizeStep: editable ? onResizeStep : undefined,
           onResizeMove: editable ? onResizeMove : undefined,
           onResizeEnd: editable ? onResizeEnd : undefined,
           onRemove: editable ? onRemoveSingleCard : undefined,

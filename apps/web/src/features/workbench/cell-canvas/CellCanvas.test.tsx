@@ -2339,6 +2339,44 @@ describe("CellCanvas", () => {
     }
   });
 
+  it.each([
+    ["ArrowLeft", 11, 6],
+    ["ArrowRight", 13, 6],
+    ["ArrowUp", 12, 5],
+    ["ArrowDown", 12, 7],
+  ] as const)(
+    "resizes a selected card by one cell with %s",
+    (key, widthCells, heightCells) => {
+      const onResizeCard = vi.fn();
+      const { container } = mountCanvas({
+        onResizeCard,
+        selectedCardIds: new Set(["source"]),
+      });
+      const grip = container.querySelector<HTMLElement>(
+        '[data-resize-card-id="source"]',
+      )!;
+      grip.focus();
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key,
+      });
+
+      React.act(() => {
+        grip.dispatchEvent(event);
+      });
+
+      expect(document.activeElement).toBe(grip);
+      expect(grip.getAttribute("aria-label")).toBe("Resize Source");
+      expect(event.defaultPrevented).toBe(true);
+      expect(onResizeCard).toHaveBeenCalledExactlyOnceWith({
+        cardId: "source",
+        widthCells,
+        heightCells,
+      });
+    },
+  );
+
   it("shows a blocked edge and stops a resize at a muted neighbour", () => {
     const onResizeCard = vi.fn();
     const { container } = mountCanvas({

@@ -263,34 +263,43 @@ export function minCardHeightCellsForPorts(
   );
 }
 
+export function cellResizeLimits(card: CellCardModel) {
+  const bounds = card.resizeBounds;
+  return {
+    minWidth: bounds?.minWidthCells ?? 6,
+    maxWidth: bounds?.maxWidthCells ?? 80,
+    minHeight: Math.max(
+      minCardHeightCellsForPorts(card),
+      bounds?.minHeightCells ?? 4,
+    ),
+    maxHeight: bounds?.maxHeightCells ?? 80,
+  };
+}
+
 export function computeCellResize(
   card: CellCardModel,
   edge: CellResizeEdge,
   startPointerWorld: WorldPoint,
   currentPointerWorld: WorldPoint,
 ): CellResizeCommit {
-  const bounds = card.resizeBounds;
+  const limits = cellResizeLimits(card);
   let { widthCells, heightCells } = card;
   if (edge === "e" || edge === "se") {
     const delta = Math.round(
       (currentPointerWorld.x - startPointerWorld.x) / CELL_SIZE,
     );
     widthCells = Math.max(
-      bounds?.minWidthCells ?? 6,
-      Math.min(bounds?.maxWidthCells ?? 80, widthCells + delta),
+      limits.minWidth,
+      Math.min(limits.maxWidth, widthCells + delta),
     );
   }
   if (edge === "s" || edge === "se") {
     const delta = Math.round(
       (currentPointerWorld.y - startPointerWorld.y) / CELL_SIZE,
     );
-    const minHeight = Math.max(
-      minCardHeightCellsForPorts(card),
-      bounds?.minHeightCells ?? 4,
-    );
     heightCells = Math.max(
-      minHeight,
-      Math.min(bounds?.maxHeightCells ?? 80, heightCells + delta),
+      limits.minHeight,
+      Math.min(limits.maxHeight, heightCells + delta),
     );
   }
   return { cardId: card.id, widthCells, heightCells };

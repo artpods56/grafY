@@ -13,6 +13,8 @@ import type {
   CellResizeEdge,
   CellViewportApi,
 } from "./cell-contracts";
+import { cellResizeLimits } from "./cell-group-drag";
+import type { CellCardModel } from "./cell-model";
 import type { StageViewport } from "./cell-glass-stage";
 
 /**
@@ -315,7 +317,9 @@ const EDGE_MARK_STYLE = { e: s.edgeBarE, s: s.edgeBarS } as const;
  * cells.
  */
 export function CellResizeGrip({
-  cardId,
+  card,
+  label = card.title,
+  onResizeStep,
   edge = "se",
   visible = true,
   blocked,
@@ -323,7 +327,9 @@ export function CellResizeGrip({
   onResizeMove,
   onResizeEnd,
 }: {
-  cardId: string;
+  card: CellCardModel;
+  label?: string;
+  onResizeStep?: (cardId: string, edge: "e" | "s", delta: number) => void;
   edge?: CellResizeEdge;
   visible?: boolean;
   blocked?: CellResizeEdge | null;
@@ -333,6 +339,27 @@ export function CellResizeGrip({
 }) {
   const activePointer = React.useRef<number | null>(null);
   if (!visible) return null;
+  const cardId = card.id;
+  const limits = cellResizeLimits(card);
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !onResizeStep ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      activePointer.current !== null
+    )
+      return;
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+    if (!(horizontal && edge !== "s") && !(vertical && edge !== "e")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const shrink = event.key === "ArrowLeft" || event.key === "ArrowUp";
+    onResizeStep(cardId, horizontal ? "e" : "s", shrink ? -1 : 1);
+  };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -360,7 +387,13 @@ export function CellResizeGrip({
   return (
     <div
       role="separator"
-      aria-label={`Resize ${cardId}`}
+      aria-label={`Resize ${label || "card"}`}
+      tabIndex={onResizeStep ? 0 : undefined}
+      aria-valuenow={edge === "s" ? card.heightCells : card.widthCells}
+      aria-valuemin={edge === "s" ? limits.minHeight : limits.minWidth}
+      aria-valuemax={edge === "s" ? limits.maxHeight : limits.maxWidth}
+      aria-valuetext={`${card.widthCells} by ${card.heightCells} cells`}
+      onKeyDown={onKeyDown}
       aria-orientation={edge === "s" ? "horizontal" : "vertical"}
       data-cell-resize-grip={edge}
       data-resize-grip={edge}
