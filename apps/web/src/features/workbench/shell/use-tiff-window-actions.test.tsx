@@ -353,7 +353,7 @@ it("keeps Stage open when placement rejects an edit at commit time", () => {
 });
 
 it("uses the live item port for a picked window and rejects the draft after its fingerprint changes", () => {
-  const ref = { ...scan, artifact_type: "image.tiff_window" };
+  const ref = { ...scan, artifact_type: "image.virtual_raster" };
   const pick = {
     id: "pick",
     position: upstream.position,

@@ -551,16 +551,16 @@ describe("file-type badges, renderable images, and category filtering", () => {
   });
 });
 
-it("shows TIFF window thumbnails without treating the JSON as image bytes", () => {
+it("shows Virtual raster thumbnails without treating the JSON as image bytes", () => {
   const window = item("area", {
-    artifact_type: "image.tiff_window",
+    artifact_type: "image.virtual_raster",
     content_type: "application/json",
     original_filename: "area.json",
   });
 
   const badge = libraryFileBadge(window);
 
-  expect(badge).toMatchObject({ kind: "image", typeLabel: "TIFF window" });
+  expect(badge).toMatchObject({ kind: "image", typeLabel: "Virtual raster" });
   expect(isBrowserRenderableImage(window)).toBe(false);
   expect(isThumbnailableImage(window)).toBe(true);
 });

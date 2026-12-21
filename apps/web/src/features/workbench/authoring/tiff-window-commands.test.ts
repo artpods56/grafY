@@ -53,7 +53,7 @@ it.each(["preprocess", "mask"])(
 it.each([
   ["library", ref],
   [undefined, ref],
-  ["area-card", { ...ref, artifact_type: "image.tiff_window" }],
+  ["area-card", { ...ref, artifact_type: "image.virtual_raster" }],
 ] as const)("preserves the source of a stored scan %s", (cardId, ref) => {
   const commands = tiffWindowCommands({
     ...create,

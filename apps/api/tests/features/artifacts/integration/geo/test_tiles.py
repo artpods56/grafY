@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from grafy_core.raster.windows import TiffPixelWindow
 from PIL import Image
 
 from apps.api.tests.features.artifacts.raster_support import (
@@ -14,11 +15,20 @@ from apps.api.tests.features.artifacts.raster_support import (
 
 
 @pytest.mark.parametrize("via_map_layer", [False, True])
-async def test_gis_services_render_masked_virtual_raster(via_map_layer: bool) -> None:
-    harness = await make_masked(Image.new("RGB", (512, 512), (10, 200, 30)))
+@pytest.mark.parametrize(
+    "window", [None, TiffPixelWindow(page=2, col=20, row=30, width=300, height=300)]
+)
+async def test_gis_services_render_masked_virtual_raster(
+    via_map_layer: bool, window: TiffPixelWindow | None
+) -> None:
+    harness = await make_masked(
+        Image.new("RGB", (512, 512), (10, 200, 30)), window=window
+    )
     assert harness.geo is not None
     assert harness.tiles is not None
     artifact = await add_map_layer(harness) if via_map_layer else harness.virtual
+    # Prime the same TIFF's page-zero cache before resolving the virtual raster.
+    await harness.tiles.load_raster_tilejson(harness.tiff, workspace_id=WS)
     expected_bounds = (
         10.0 + 100.0 / 512,
         41.0 - 200.0 / 512,
@@ -34,6 +44,7 @@ async def test_gis_services_render_masked_virtual_raster(via_map_layer: bool) ->
 
     tilejson = await harness.tiles.load_raster_tilejson(artifact, workspace_id=WS)
     assert_close_sequence(tilejson.bounds, expected_bounds)
+    assert harness.tiler.info_pages == ([0, 2] if window else [0])
 
     disjoint = await harness.tiles.load_raster_tile(
         artifact, workspace_id=WS, z=2, x=0, y=0
@@ -47,6 +58,7 @@ async def test_gis_services_render_masked_virtual_raster(via_map_layer: bool) ->
     assert boundary is not None
     assert boundary.content_type == "image/png"
     assert harness.tiler.geo_tiles == [(2, 2, 1)]
+    assert harness.tiler.geo_tile_pages == [2 if window else 0]
     opened = open_image(boundary.content)
     assert opened.mode == "RGBA"
     rgba = opened.convert("RGBA")

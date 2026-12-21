@@ -370,11 +370,7 @@ function Presented({
 
 /** Kinds whose own presentation runs live tools, so the pane adds no second menu. */
 function isTiffPreview(previewKind: ArtifactPreviewKind | null): boolean {
-  return (
-    previewKind === "tiff-window" ||
-    previewKind === "tiff" ||
-    previewKind === "tiff-text"
-  );
+  return previewKind === "tiff" || previewKind === "tiff-text";
 }
 
 /**

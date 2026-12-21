@@ -14,10 +14,9 @@ import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 
 import { TiffTextArtifact } from "../../artifact-renderers/tiff-text-renderer";
 import { TiffArtifactView } from "../../TiffArtifactView";
-import type { TiffWindow, TiffWindowDescriptor } from "../../tiff-window";
-import { useTiffWindow } from "../../use-tiff-window";
-import { WindowView } from "../../artifact-renderers/tiff-window-renderer";
-import { useVirtualRaster } from "../../virtual-raster";
+import type { TiffWindowSelection } from "../../TiffWindowSelector";
+import type { TiffWindow } from "../../tiff-window";
+import { useVirtualRaster, type VirtualRaster } from "../../virtual-raster";
 import { PaneLiveToolDock } from "../pane-live-tools";
 import type { PaneSelection, PaneToolResultPreview } from "../selection-tools";
 import { useLiveNodeTool } from "../useLiveNodeTool";
@@ -56,12 +55,12 @@ function PlainTiffPane({
   artifact,
   title,
   liveTools,
-  descriptor,
+  raster,
   editor,
   selectArea,
   editArea,
 }: {
-  descriptor?: TiffWindowDescriptor;
+  raster?: VirtualRaster;
   editor?: AreaEditor;
   selectArea?: (page: number) => void;
   editArea?: () => void;
@@ -70,16 +69,11 @@ function PlainTiffPane({
   readonly title: string;
   readonly liveTools?: PaneLiveToolHost;
 }) {
-  const { data: raster } = useVirtualRaster(
-    workspaceId,
-    artifact.artifact_type === "image.virtual_raster"
-      ? artifact.artifact_id
-      : undefined,
-  );
+  const area = raster?.window;
   const [{ page, window }, setPage] = React.useState<{
     page: number;
     window: TiffWindow | null;
-  }>({ page: descriptor?.window.page ?? editor?.page ?? 0, window: null });
+  }>({ page: area?.page ?? editor?.page ?? 0, window: null });
   const slots = React.useMemo(
     () =>
       (selectArea || editArea) && !editor
@@ -128,27 +122,21 @@ function PlainTiffPane({
     },
     [editor],
   );
+  const selectedArea = area ?? window;
   const selection = React.useMemo<PaneSelection | null>(
     () =>
       !liveTools
         ? null
-        : descriptor
+        : selectedArea
           ? {
               kind: "tiff-window",
-              tiffRef: descriptor.raster ?? descriptor.source,
-              sourceRef: descriptor.source,
-              window: descriptor.window,
-              windowRef: artifact,
+              tiffRef: artifact,
+              raster,
+              window: selectedArea,
+              windowRef: area ? artifact : undefined,
             }
-          : window === null
-            ? null
-            : {
-                kind: "tiff-window",
-                tiffRef: artifact,
-                sourceRef: raster?.source,
-                window,
-              },
-    [artifact, liveTools, window, descriptor, raster],
+          : null,
+    [artifact, liveTools, area, selectedArea, raster],
   );
   const liveTool = useLiveNodeTool({
     workspaceId,
@@ -199,49 +187,51 @@ function PlainTiffPane({
     };
   }, [dismiss, liveResult, liveTools, output]);
 
+  function viewerSelection(): TiffWindowSelection | undefined {
+    if (!selectedArea) return undefined;
+    if (editor) {
+      return {
+        window:
+          area && editor.seed
+            ? { ...editor.seed, page: area.page }
+            : selectedArea,
+        bounds: area ?? undefined,
+        editing: true,
+        onCancel: editor.cancel,
+        onChange: (next, whole) => editor.apply(next, !!whole),
+      };
+    }
+    if (area) return { window: area, readOnly: true };
+    return {
+      window: selectedArea,
+      singleCrop,
+      onChange: (next) => setPage({ page, window: next }),
+    };
+  }
+
   return (
     <>
-      {descriptor ? (
-        <WindowView
-          workspaceId={workspaceId}
-          title={title}
-          descriptor={descriptor}
-          editor={editor}
-        />
-      ) : (
-        <TiffArtifactView
-          workspaceId={workspaceId}
-          artifactId={artifact.artifact_id}
-          name={title}
-          preview={
-            artifact.artifact_type === "image.virtual_raster" &&
-            artifact.schema_version === 1
-              ? { virtual: true }
-              : undefined
-          }
-          pagination={{
-            page,
-            onChange: (next) => setPage({ page: next, window: null }),
-          }}
-          selection={
-            window
-              ? editor
-                ? {
-                    window,
-                    editing: true,
-                    onChange: (next, whole) => editor.apply(next, !!whole),
-                    onCancel: editor.cancel,
-                  }
-                : {
-                    window,
-                    singleCrop,
-                    onChange: (next) => setPage({ page, window: next }),
-                  }
-              : undefined
-          }
-          onSize={onSize}
-        />
-      )}
+      <TiffArtifactView
+        workspaceId={workspaceId}
+        artifactId={artifact.artifact_id}
+        name={title}
+        preview={
+          artifact.artifact_type === "image.virtual_raster" &&
+          artifact.schema_version === 1
+            ? { virtual: true, area: area ?? undefined }
+            : undefined
+        }
+        pagination={
+          area
+            ? undefined
+            : {
+                page,
+                onChange: (next) => setPage({ page: next, window: null }),
+              }
+        }
+        selection={viewerSelection()}
+        onSize={onSize}
+      />
       {liveTools ? (
         <PaneLiveToolDock
           liveTool={liveTool}
@@ -263,7 +253,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
     cardId ?? (origin?.port === "window" ? origin.nodeId : undefined);
   const editArea =
     canAuthor &&
-    props.artifact.artifact_type === "image.tiff_window" &&
+    props.artifact.artifact_type === "image.virtual_raster" &&
     !origin?.historyId &&
     origin?.isCurrentSingle !== false &&
     editId
@@ -298,15 +288,25 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
   // Keep the Stage anchor while following a replacement input. Remounting by
   // ID drops both the old page dimensions and any uncommitted pointer gesture.
   const scan = editor?.input ?? props.artifact;
-  const isWindow = scan.artifact_type === "image.tiff_window";
-  const { data: descriptor, error } = useTiffWindow(
+  const isVirtual = scan.artifact_type === "image.virtual_raster";
+  const {
+    data: descriptor,
+    error,
+    mutate,
+  } = useVirtualRaster(
     props.workspaceId,
-    isWindow ? scan.artifact_id : undefined,
+    isVirtual ? scan.artifact_id : undefined,
   );
-  if (isWindow && !descriptor)
+  if (isVirtual && !descriptor)
     return (
       <span role="status">
-        {error ? "Could not load TIFF window." : "Loading area…"}
+        {error ? (
+          <Button onClick={() => void mutate().catch(() => undefined)}>
+            Retry loading virtual raster
+          </Button>
+        ) : (
+          "Loading area…"
+        )}
       </span>
     );
   if (isTiffText(props)) {
@@ -342,7 +342,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
           editor?.seed,
         ])}
         editor={editor}
-        descriptor={descriptor}
+        raster={descriptor}
         selectArea={selectArea}
         editArea={editArea}
         workspaceId={props.workspaceId}
@@ -362,10 +362,5 @@ export const TIFF_ENTRY: ArtifactPresentationEntry = {
 
 export const TIFF_TEXT_ENTRY: ArtifactPresentationEntry = {
   ...presentationMetadata("tiff-text"),
-  PaneRenderer: TiffPaneRenderer,
-};
-
-export const TIFF_WINDOW_ENTRY: ArtifactPresentationEntry = {
-  ...presentationMetadata("tiff-window"),
   PaneRenderer: TiffPaneRenderer,
 };

@@ -19,7 +19,6 @@ from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetecto
 from grafy_core.contracts.metrics import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
 from grafy_core.plugins import PluginRegistry
 from grafy_core.raster.transforms import VIRTUAL_RASTER
-from grafy_core.raster.windows import TIFF_WINDOW
 from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_image import IMAGES
@@ -70,7 +69,6 @@ def test_builtin_catalog_keeps_artifact_support_without_retired_operators() -> N
         INTEGER_VALUE.key,
         RASTER_IMAGE.key,
         VIRTUAL_RASTER.key,
-        TIFF_WINDOW.key,
         TABLE_DATA.key,
         JSON_DATA.key,
     }

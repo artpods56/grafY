@@ -14,10 +14,12 @@ import {
   formatArtifactTypeLabel,
   formatArtifactTypeTooltip,
 } from "../artifact-type-label";
+import { useVirtualRaster } from "../virtual-raster";
+import { numberLabel } from "../tiff-window";
 import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
 import {
   formatLibraryByteSize,
-  isTiffWindowItem,
+  isVirtualRasterItem,
   isBrowserRenderableImage,
   isThumbnailableImage,
   isItemText,
@@ -68,6 +70,10 @@ export function LibraryArtifactTile({
     id: item.artifact.artifact_type,
     schema_version: item.artifact.schema_version,
   };
+  const { data: raster } = useVirtualRaster(
+    workspaceId,
+    isVirtualRasterItem(item) ? item.artifact.artifact_id : undefined,
+  );
   const preview = useTextHead(isItemText(item) ? contentUrl : null);
 
   return (
@@ -90,7 +96,7 @@ export function LibraryArtifactTile({
       </div>
 
       <div {...stylex.props(s.scroll)}>
-        {(isTiffWindowItem(item) || isBrowserRenderableImage(item)) &&
+        {(isVirtualRasterItem(item) || isBrowserRenderableImage(item)) &&
         previewUrl !== null &&
         !imageFailed ? (
           <span {...stylex.props(s.imageFrame)}>
@@ -102,6 +108,13 @@ export function LibraryArtifactTile({
               onError={() => setImageFailed(true)}
               {...stylex.props(s.image)}
             />
+            {raster?.window && (
+              <span {...stylex.props(s.factValue)}>
+                Page {raster.window.page + 1} ·{" "}
+                {numberLabel(raster.window.width)} ×{" "}
+                {numberLabel(raster.window.height)} px
+              </span>
+            )}
           </span>
         ) : null}
         {preview.loading ? (
@@ -124,8 +137,8 @@ export function LibraryArtifactTile({
           <dt {...stylex.props(s.factLabel)}>Type</dt>
           <dd {...stylex.props(s.factValue)}>
             <span title={formatArtifactTypeTooltip(artifactType)}>
-              {isTiffWindowItem(item)
-                ? "TIFF window"
+              {isVirtualRasterItem(item)
+                ? "Virtual raster"
                 : formatArtifactTypeLabel(artifactType, artifactTypes)}
             </span>
             {size ? `, ${size}` : null}

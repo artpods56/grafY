@@ -554,7 +554,8 @@ carried into the renderer.
 `image.virtual_raster@1` is an inline, geometry-preserving lazy view over one
 `file.tiff@1` artifact: a declared reference to the root `file.tiff@1` (`source`),
 an ordered list of up to 32 pixel-filter steps (`transform_id`, `version`,
-`config`), and a bounded list of spatial `RasterMask` entries. Each mask's
+`config`), a bounded list of spatial `RasterMask` entries and an optional
+`window`. Preprocessing and masking preserve a selected window. Each mask's
 `features` reference points to a `geo.feature_collection@1`; raw polygon
 coordinates are never embedded in the virtual raster. Chaining preprocessing
 steps flattens onto the original `file.tiff@1` reference so virtual rasters never
@@ -588,19 +589,18 @@ toggle between them without moving coordinates.
 
 ### TIFF window
 
-`image.tiff_window@1` identifies a rectangle on one zero-based TIFF page.
-`source` references the root TIFF and optional `raster` references a virtual
-raster over that same TIFF. The rectangle starts at `(col, row)` in native
+The optional `window` on a virtual raster fixes one zero-based TIFF page.
+The rectangle starts at `(col, row)` in native
 page pixels and extends right and down by `width` and `height`. A whole page
 is the rectangle starting at the origin with the page's full dimensions.
 
-Select area produces one TIFF window. Given a window, it keeps the input
+Select area produces a virtual raster with a window. Given a window, it keeps the input
 page and selects all or part of that rectangle in native page coordinates.
 Split TIFF into windows subdivides the input in row-major order for mapped
 detection. Both splitting and detection use the entire first page when
-given a TIFF or virtual raster directly. A window carries no OCR result.
+given a TIFF or a virtual raster without a window. A window carries no OCR result.
 Detect text records the scanned rectangle alongside any regions it found,
-including when it found none. See [ADR 0036](docs/adr/0036-tiff-windows-are-artifacts.md).
+including when it found none. It links the raster only for filters or masks. See [ADR 0036](docs/adr/0036-tiff-windows-are-artifacts.md).
 
 ### JSON Schema
 

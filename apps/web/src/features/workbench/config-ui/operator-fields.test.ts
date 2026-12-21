@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { nodeSpecFixture } from "../test-fixtures";
 import { operatorFields } from "./operator-fields";
-it("restores normal page settings when a selector is rewired from a window to a scan", () => {
+it("keeps page settings available for full-page virtual rasters", () => {
   const spec = nodeSpecFixture({
     operator_id: "image.select_tiff_window",
     config_schema: {
@@ -13,13 +13,14 @@ it("restores normal page settings when a selector is rewired from a window to a 
     },
   });
   const nested = operatorFields(spec, {
-    tiff: { connected: true, artifactTypeKey: "image.tiff_window@1" },
+    tiff: { connected: true, artifactTypeKey: "image.virtual_raster@1" },
   });
   const direct = operatorFields(spec, {
     tiff: { connected: true, artifactTypeKey: "file.tiff@1" },
   });
   expect(nested).toMatchObject([
     { name: "scope", enumLabels: { "Whole TIFF page": "Whole area" } },
+    { name: "page" },
   ]);
   expect(direct.map((f) => f.name)).toEqual(["scope", "page"]);
   expect(direct[0]?.enumLabels).toBeUndefined();
