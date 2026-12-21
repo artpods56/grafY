@@ -22,17 +22,23 @@ export function isMacPlatform(): boolean {
   return /mac|iphone|ipad|ipod/i.test(platform ?? "");
 }
 
+export const SHORTCUT_POPUPS =
+  'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]';
+
 /**
- * The canvas guard (`CellCanvas.tsx`, its keydown handler): a shortcut never
- * fires in a text field, an editable region or any dialog or menu over the
- * canvas, which own their keys. ⌘A in a card's text box selects its text.
+ * Mirrors the canvas guard. A draft can own its own save shortcut, but
+ * menus, pickers and dialogs always keep their keys.
  */
-export function isShortcutTarget(target: EventTarget | null): boolean {
+export function isShortcutTarget(
+  target: EventTarget | null,
+  allowTextInput = false,
+): boolean {
   if (typeof HTMLElement === "undefined") return true;
   if (!(target instanceof HTMLElement)) return true;
   if (target.isContentEditable) return false;
+  if (!allowTextInput && target.closest("input, textarea")) return false;
   return !target.closest(
-    'input, textarea, select, [role="combobox"], [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+    `select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="option"], [role="menuitem"], [popover], ${SHORTCUT_POPUPS}`,
   );
 }
 

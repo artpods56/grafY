@@ -1040,6 +1040,24 @@ describe("CellOperatorCard credentials dialog", () => {
     expect(draft.querySelector("[data-vault-draft-message]")).toBeNull();
   });
 
+  it("leaves the key draft open on composing Escape", () => {
+    const { dialog } = openDialog([vaultInput({}, { canManageShared: true })]);
+    const draft = openDraft(dialog);
+    const field = draftField(draft, "API key")!;
+
+    React.act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
+    });
+
+    expect(draft.isConnected).toBe(true);
+  });
+
   it("puts the draft away on Escape or picking another key and keeps the dialog open", () => {
     const { dialog } = openDialog([vaultInput({}, { canManageShared: true })]);
     let draft = openDraft(dialog);

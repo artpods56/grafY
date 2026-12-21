@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { t } from "@/lib/i18n";
 import type { ArtifactRef, TablePage } from "@/lib/api";
 import type { TableQueryInput } from "@/lib/api/artifacts";
 import {
@@ -553,6 +554,17 @@ afterEach(() => {
 });
 
 describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
+  it("shows the catalog's keyboard guidance on editable Review cells", async () => {
+    mockReviewColumn("text", "Full text", "Full…", true);
+    const { container } = mount();
+
+    await settle(() => tableRows(container).length === 2);
+
+    const cell =
+      tableRows(container)[0]!.querySelector<HTMLElement>('td[tabindex="0"]')!;
+    expect(cell.title).toContain(t("review.queue.editCellHint"));
+  });
+
   it.each(["Enter", " "])(
     "leaves %j on the cell detail button to the button",
     async (key) => {
@@ -778,10 +790,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       await press(input, { key: "Tab" });
       await press(input, { key: "Enter" });
       await React.act(async () => input.blur());
-      await press(tableRows(container)[0]!, {
-        key: "s",
-        metaKey: true,
-      });
+      await press(document.body, { key: "s", metaKey: true });
       await React.act(async () =>
         container
           .querySelector<HTMLButtonElement>("[data-decision-save]")!
@@ -825,6 +834,27 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       ).toBe("1");
     },
   );
+
+  it("saves after approval removes the focused row", async () => {
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+    const row = container.querySelector<HTMLElement>("tr[data-review-key]")!;
+    React.act(() => row.focus());
+    expect(document.activeElement).toBe(row);
+
+    await press(row, { key: "x" });
+
+    expect(row.isConnected).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+
+    await press(document.body, { key: "s", metaKey: true });
+
+    expect(api.submitReviewDecisions).toHaveBeenCalledOnce();
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+      { record_key: "a" },
+    ]);
+  });
 
   it.each(["dialog", "menu"])("leaves Cmd+S to an open %s", async (role) => {
     mockArtifacts();
@@ -950,10 +980,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(window, { key: "j" });
     expect(positionLabel(container)).toBe("2 / 2");
     for (const key of ["x", "a", "r", "p"]) await press(window, { key });
-    await press(tableRows(container)[0]!, {
-      key: "s",
-      metaKey: true,
-    });
+    await press(document.body, { key: "s", metaKey: true });
     expect(container.querySelector("[data-decision-save]")).toBeNull();
     expect(
       container
@@ -1198,10 +1225,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(api.createArtifact).not.toHaveBeenCalled();
     await click(container, "Keep decision");
     await settle(() => tableRows(container).length === 1);
-    await press(tableRows(container)[0]!, {
-      key: "s",
-      metaKey: true,
-    });
+    await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
     expect(
       api.submitReviewDecisions.mock.calls[0]?.[4].changes[0],
@@ -1297,10 +1321,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       container.querySelector("[data-decision-save-label]")?.textContent,
     ).toBe("Save & update");
 
-    await press(tableRows(container)[0]!, {
-      key: "s",
-      metaKey: true,
-    });
+    await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
 
     expect(api.createArtifact).not.toHaveBeenCalled();
@@ -1397,10 +1418,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await settle(() => tableRows(container).length === 2);
 
     await press(window, { key: "x" });
-    await press(tableRows(container)[0]!, {
-      key: "s",
-      metaKey: true,
-    });
+    await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length > 0);
 
     expect(api.submitReviewDecisions.mock.calls[0]?.[4]).toMatchObject({
@@ -1413,10 +1431,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     const { container } = mount();
     await settle(() => tableRows(container).length === 2);
 
-    await press(tableRows(container)[0]!, {
-      key: "s",
-      metaKey: true,
-    });
+    await press(document.body, { key: "s", metaKey: true });
     await flush();
     await flush();
     expect(api.createArtifact).not.toHaveBeenCalled();
@@ -3191,7 +3206,7 @@ describe("DecisionQueueBridge related candidates", () => {
     await settle(() => text(tableRows(container)[0]!).includes("Alpha Minor"));
     expect(bridge.overlays.get("p0")?.activePin).toBeNull();
 
-    await press(section(container), { key: "s", metaKey: true });
+    await press(document.body, { key: "s", metaKey: true });
     await settle(() => api.submitReviewDecisions.mock.calls.length === 1);
     expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toEqual([
       expect.objectContaining({

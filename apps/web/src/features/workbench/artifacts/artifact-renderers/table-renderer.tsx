@@ -6,6 +6,7 @@ import { ChevronDown, X } from "lucide-react";
 import useSWR from "swr";
 
 import { type ArtifactSummary, type TablePage } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { isComposingKeyEvent } from "@/lib/keyboard";
 import {
   artifactContentUrl,
@@ -79,8 +80,6 @@ export type {
 } from "./table/review-types";
 
 const DEFAULT_TABLE_PAGE_SIZE = 50;
-const REVIEW_EDIT_HINT =
-  "Double-click or press Enter or F2 to edit. Use Left and Right to move between editable cells.";
 
 /**
  * The formats the table download route serves for `table.data@1`: the type's
@@ -219,6 +218,7 @@ function ReviewCellInput({
     <Control
       size="dense"
       autoFocus
+      data-review-cell-input=""
       aria-label={label}
       aria-invalid={edit.error ? true : undefined}
       aria-describedby={edit.error ? errorId : undefined}
@@ -1944,7 +1944,7 @@ function TableArtifactRendererState({
                             }}
                             title={
                               source
-                                ? [cellTitle, REVIEW_EDIT_HINT]
+                                ? [cellTitle, t("review.queue.editCellHint")]
                                     .filter(Boolean)
                                     .join(" ")
                                 : cellTitle

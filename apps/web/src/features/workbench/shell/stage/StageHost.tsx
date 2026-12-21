@@ -11,7 +11,7 @@ import { isComposingKeyEvent } from "@/lib/keyboard";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { isShortcutTarget } from "../commands/keymap";
+import { isShortcutTarget, SHORTCUT_POPUPS } from "../commands/keymap";
 import { StageObservation } from "../presence/view-session-context";
 import {
   SplitTreeRenderer,
@@ -243,42 +243,54 @@ export function StageHost({
     useMode,
   ]);
 
+  const stageRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!onSaveShortcut && !onSaveNextShortcut) return;
+    const onSaveKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.defaultPrevented || isComposingKeyEvent(event)) return;
+      const key = event.key.toLowerCase();
+      const save =
+        key === "s"
+          ? onSaveShortcut
+          : key === "enter"
+            ? onSaveNextShortcut
+            : undefined;
+      if (!save) return;
+
+      // Approving a row can remove the focused element, leaving focus on body.
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target === document.body) {
+        if (document.activeElement !== target) return;
+      } else if (!stageRef.current?.contains(target)) return;
+      if (
+        document.querySelector(
+          `:is(${SHORTCUT_POPUPS}, [role="listbox"][data-open]):not([hidden], [aria-hidden="true"])`,
+        )
+      )
+        return;
+
+      // Only the active correction and decision drafts own Review's save keys.
+      const draft = target.matches(
+        "[data-review-editor] :is(input, textarea), [data-review-cell-input]",
+      );
+      if (!isShortcutTarget(target, draft)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) save();
+    };
+    document.addEventListener("keydown", onSaveKey, true);
+    return () => document.removeEventListener("keydown", onSaveKey, true);
+  }, [onSaveShortcut, onSaveNextShortcut]);
+
   const title = view.title ?? "View";
 
   return (
     <section
       aria-label={label ?? title}
       data-stage-host="true"
-      onKeyDownCapture={(event) => {
-        if (
-          !(event.metaKey || event.ctrlKey) ||
-          event.altKey ||
-          event.defaultPrevented ||
-          isComposingKeyEvent(event.nativeEvent)
-        )
-          return;
-        const key = event.key.toLowerCase();
-        const save =
-          key === "s"
-            ? onSaveShortcut
-            : key === "enter"
-              ? onSaveNextShortcut
-              : undefined;
-        if (!save) return;
-        // Capture before the editor isolates its keys. Portals still bubble
-        // through React, but a popup owns its own shortcuts.
-        if (
-          !(event.target instanceof Element) ||
-          !event.currentTarget.contains(event.target) ||
-          event.target.closest(
-            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]',
-          )
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) save();
-      }}
+      ref={stageRef}
       data-stage-mode={mode}
       data-compact={compact ? "" : undefined}
       data-view-session-following={followingColor !== null ? "true" : undefined}

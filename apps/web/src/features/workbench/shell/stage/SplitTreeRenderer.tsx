@@ -1262,13 +1262,11 @@ export function SplitTreeRenderer({
                     onResizeSplit(splitId, DEFAULT_SPLIT_RATIO)
                   }
                   onKeyDown={(event) => {
+                    event.stopPropagation();
                     if (event.altKey || event.metaKey || event.ctrlKey) return;
                     const next = ratioForSplitKey(event.key, ratio);
                     if (next === null) return;
-                    // Arrows here move the divider, never page a review or pan
-                    // the canvas behind the Stage.
                     event.preventDefault();
-                    event.stopPropagation();
                     onResizeSplit(splitId, next);
                   }}
                   className={divider.className}

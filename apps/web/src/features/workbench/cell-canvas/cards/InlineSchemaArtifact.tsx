@@ -7,6 +7,7 @@ import useSWR from "swr";
 import { Button } from "@/components/ui/button";
 import { type ArtifactRef } from "@/lib/api";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -232,6 +233,7 @@ export function InlineSchemaArtifact({
         onWheel={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
             save();

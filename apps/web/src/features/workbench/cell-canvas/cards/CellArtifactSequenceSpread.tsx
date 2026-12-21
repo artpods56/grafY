@@ -1849,6 +1849,7 @@ export function CellArtifactSequenceSpread({
               // It sits on the right edge, where an end insertion bar draws.
               (closing || externalInsertSlot !== null) && s.fadingOut,
             )}
+            onKeyDown={(event) => event.stopPropagation()}
             onPointerDown={onResizePointerDown}
             onPointerMove={onResizePointerMove}
             onPointerUp={endResize}

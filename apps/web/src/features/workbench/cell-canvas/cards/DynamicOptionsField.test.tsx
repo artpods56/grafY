@@ -343,6 +343,28 @@ describe("DynamicOptionsField", () => {
     );
   });
 
+  it.each(["Enter", "Escape"])(
+    "keeps the filtered options open on composing %s",
+    async (key) => {
+      const onChange = mount(vi.fn(async () => LISTING));
+      await act(async () => triggerIn(container).click());
+      const input = filterInputInBody()!;
+
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            isComposing: true,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(filterInputInBody()).toBe(input);
+    },
+  );
+
   it("keeps the popover open on Enter with no filter match and closes cleanly on Escape", async () => {
     const listOptions = vi.fn(async () => LISTING);
     const onChange = mount(listOptions);

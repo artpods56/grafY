@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
   useWorkspaceContext: () => ({
     workspace: {
@@ -749,6 +751,17 @@ describe("CellArtifactSequenceSpread", () => {
     ]);
     await React.act(async () => items[1]!.click());
     expect(handlers.onRemoveItem).toHaveBeenCalledWith("pages", 1);
+  });
+
+  it("keeps keys on the resize handle away from the canvas", () => {
+    const { container } = mount(20);
+    const handle = container.querySelector<HTMLElement>(
+      "[data-sequence-resize]",
+    )!;
+
+    const keys = canvasKeysReachingWindow(handle);
+
+    expect(keys).toEqual([]);
   });
 
   it("widens the open row from its right edge in whole cards", () => {

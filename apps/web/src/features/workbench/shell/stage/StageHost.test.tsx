@@ -104,6 +104,109 @@ describe("StageHost", () => {
     },
   };
 
+  it("saves from the Stage while a sibling pane shows an inline listbox", () => {
+    const save = vi.fn();
+    const host = mount(
+      <StageHost
+        {...hostProps({
+          view: pair,
+          onSaveShortcut: save,
+          renderPane: (pane) =>
+            pane.id === "a" ? (
+              <button>Review row</button>
+            ) : (
+              <div role="listbox" aria-label="Related data" />
+            ),
+        })}
+      />,
+    );
+    const row = host.querySelector<HTMLButtonElement>(
+      '[data-stage-pane-id="a"] button',
+    )!;
+    row.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "s",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      row.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it.each(["dialog", "menu", "listbox"])(
+    "does not save from the body under an open %s",
+    (role) => {
+      const save = vi.fn();
+      mount(<StageHost {...hostProps({ onSaveShortcut: save })} />);
+      const popup = document.createElement("div");
+      popup.setAttribute("role", role);
+      popup.setAttribute("data-open", "");
+      document.body.append(popup);
+      const event = new KeyboardEvent("keydown", {
+        key: "s",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      React.act(() => {
+        document.body.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    <input key="input" />,
+    <textarea key="textarea" />,
+    <select key="select" />,
+    <div key="editable" contentEditable />,
+    <React.Fragment key="combobox">
+      <button role="combobox" aria-expanded="true" aria-controls="choices">
+        Show pages
+      </button>
+      <div id="choices" role="listbox" />
+    </React.Fragment>,
+    <div key="listbox" role="listbox" />,
+    <div key="option" role="option" aria-selected="false" />,
+    <div key="menuitem" role="menuitem" />,
+  ])("leaves save shortcuts to a nested $key", (control) => {
+    const save = vi.fn();
+    const host = mount(
+      <StageHost
+        {...hostProps({
+          header: control,
+          onSaveShortcut: save,
+          onSaveNextShortcut: save,
+        })}
+      />,
+    );
+    const target = host.querySelector(
+      "[data-stage-header]",
+    )!.firstElementChild!;
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      target.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("leaves shortcuts in a portalled popup to that popup", () => {
     const onSaveShortcut = vi.fn();
     const props = hostProps({

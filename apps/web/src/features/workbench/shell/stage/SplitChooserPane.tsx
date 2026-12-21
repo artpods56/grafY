@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { RelatedLineageArtifact } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { MatchedGraphTool } from "../../artifacts/presentation/selection-tools";
@@ -466,6 +467,10 @@ export function SplitChooserPane({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isComposingKeyEvent(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -488,7 +493,7 @@ export function SplitChooserPane({
       setActiveId(entry ? splitChooserEntryId(entry) : null);
       return;
     }
-    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+    if (event.key === "Enter") {
       event.preventDefault();
       if (activeEntry) choose(activeEntry);
     }

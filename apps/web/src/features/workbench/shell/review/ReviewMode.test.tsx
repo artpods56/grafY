@@ -21,7 +21,9 @@ import type { ReviewView } from "./review-view";
 // The editor reads the stored payload; a test only needs to see it open.
 vi.mock("./ReviewEditor", () => ({
   ReviewEditor: ({ artifact }: { artifact: ArtifactRef }) => (
-    <textarea data-editing={artifact.artifact_id} aria-label="Review draft" />
+    <div data-review-editor="">
+      <textarea data-editing={artifact.artifact_id} aria-label="Review draft" />
+    </div>
   ),
   reviewEditorFor: () => null,
 }));
@@ -165,6 +167,32 @@ function ReviewMode({
 }
 
 describe("ReviewMode", () => {
+  it.each(["Enter", "Escape"])(
+    "keeps the page input open on composing %s",
+    (key) => {
+      const { view, actions } = fixture();
+      render(<ReviewMode view={view} compact={false} onBack={vi.fn()} />);
+      click(region().querySelector<HTMLElement>('[aria-label="Go to Page"]')!);
+      const page = region().querySelector<HTMLInputElement>(
+        'input[type="number"]',
+      )!;
+      page.value = "3";
+
+      React.act(() => {
+        page.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            isComposing: true,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(document.activeElement).toBe(page);
+      expect(actions).toEqual([]);
+    },
+  );
+
   it("shows the scan beside the text under a header with the pager", () => {
     const { view } = fixture();
     render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
@@ -432,6 +460,59 @@ describe("ReviewMode corrections and checks", () => {
     expect(actions).toEqual([{ type: key === "x" ? "check" : "edit" }]);
   });
 
+  it.each(["s", "Enter"])("saves from the body with Ctrl+%s", (key) => {
+    const { view, actions } = fixture({
+      editing,
+      state: {
+        ...fixture().view.state,
+        phase: { kind: "editing", dirty: true, ask: null, error: null },
+      },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={vi.fn()} />);
+    expect(document.activeElement).toBe(document.body);
+
+    React.act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }),
+      );
+    });
+
+    expect(actions).toEqual([
+      { type: "save", next: key === "Enter", hasStep: false },
+    ]);
+  });
+
+  it.each([
+    ["s", "ctrlKey"],
+    ["s", "metaKey"],
+    ["Enter", "ctrlKey"],
+    ["Enter", "metaKey"],
+  ])("leaves %s with %s to Show pages", (key, modifier) => {
+    const { view, actions } = fixture({
+      editing,
+      state: {
+        ...fixture().view.state,
+        phase: { kind: "editing", dirty: true, ask: null, error: null },
+      },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={vi.fn()} />);
+    const select = region().querySelector<HTMLElement>(
+      '[role="combobox"][aria-label="Show pages"]',
+    )!;
+    React.act(() => select.focus());
+    const event = new KeyboardEvent("keydown", {
+      key,
+      [modifier]: true,
+      bubbles: true,
+    });
+
+    React.act(() => {
+      select.dispatchEvent(event);
+    });
+
+    expect(actions).toEqual([]);
+  });
+
   it.each(["s", "Enter"])("saves once from the editor with Ctrl+%s", (key) => {
     const { view, actions } = fixture({
       editing,
@@ -510,7 +591,7 @@ describe("ReviewMode corrections and checks", () => {
     expect(region().textContent).toContain("You have changes on this page.");
     click(button("Discard changes"));
     React.act(() => {
-      document.querySelector("[data-editing]")!.dispatchEvent(
+      document.body.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "s",
           metaKey: true,

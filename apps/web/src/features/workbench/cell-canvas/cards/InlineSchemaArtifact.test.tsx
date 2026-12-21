@@ -196,6 +196,32 @@ describe("InlineSchemaArtifact", () => {
     }
   });
 
+  it("keeps a schema draft open on composing Ctrl+Enter", async () => {
+    api.createArtifact.mockResolvedValue({ ...artifact, artifact_id: "saved" });
+    await mount({ initiallyEditing: true });
+    await React.act(async () => vi.dynamicImportSettled());
+    await React.act(async () => {
+      rename("invoiceId");
+    });
+    const field = editor()!.querySelector(
+      'input[aria-label="Name for field 1"]',
+    )!;
+
+    await React.act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
+    });
+
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    expect(field.isConnected).toBe(true);
+  });
+
   it("saves only on request, and keeps a dirty draft when deselected", async () => {
     api.createArtifact.mockResolvedValue({ ...artifact, artifact_id: "saved" });
     const { onSave, deselect } = await mount();
