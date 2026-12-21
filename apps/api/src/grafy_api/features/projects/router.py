@@ -1,5 +1,6 @@
 """Project HTTP routes and their ordered subrouter composition (ADR 0020)."""
 
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from grafy_core.domain.identity import ActorContext
 
 from grafy_api.realtime.agent_presence import publish_agent_presence
 from grafy_api.realtime.publish import (
+    actor_presentation_for,
     close_project_room,
     publish_accepted_command,
     rederive_instances,
@@ -56,6 +58,8 @@ from grafy_api.features.projects.schemas import (
     UserProjectStateResponse,
 )
 from grafy_api.features.projects.transfer import router as transfer_router
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/projects", tags=["projects"])
 browser_router = APIRouter(prefix="/me/projects", tags=["project browser"])
@@ -264,24 +268,45 @@ async def submit_project_commands(
     # rebroadcast a batch that peers already applied.
     if submission.receipt.outcome is not CommandReceiptOutcome.IDEMPOTENT_REPLAY:
         resources.auto_checkpointer.note_head_advanced(submission.head)
-        presentation = await publish_accepted_command(
-            resources.project_room_hub,
-            actor=access.actor,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            commands=request.commands,
-            receipt=submission.receipt,
-            uow_factory=uow_factory,
-        )
-        # A token client holds no socket, so this is the one way peers learn it is here.
-        await publish_agent_presence(
-            resources.project_room_hub,
-            actor=access.actor,
-            presentation=presentation,
-            workspace_id=access.workspace_id,
-            project_id=project_id,
-            commands=request.commands,
-        )
+        try:
+            presentation = await publish_accepted_command(
+                resources.project_room_hub,
+                actor=access.actor,
+                workspace_id=access.workspace_id,
+                project_id=project_id,
+                commands=request.commands,
+                receipt=submission.receipt,
+                uow_factory=uow_factory,
+            )
+        except Exception:
+            logger.exception(
+                "project_http_command_publish_failed workspace_id=%s project_id=%s",
+                access.workspace_id,
+                project_id,
+            )
+            presentation = None
+
+        # A failed broadcast must not hide a token client from the room.
+        if access.actor.personal_access_token_id is not None:
+            try:
+                if presentation is None:
+                    presentation = await actor_presentation_for(
+                        uow_factory, access.actor
+                    )
+                await publish_agent_presence(
+                    resources.project_room_hub,
+                    actor=access.actor,
+                    presentation=presentation,
+                    workspace_id=access.workspace_id,
+                    project_id=project_id,
+                    commands=request.commands,
+                )
+            except Exception:
+                logger.exception(
+                    "agent_presence_publish_failed workspace_id=%s project_id=%s",
+                    access.workspace_id,
+                    project_id,
+                )
         # The document moved, so every instance of this Project reads against new
         # fingerprints. What is in flight keeps running; this only re-derives state.
         await rederive_instances(

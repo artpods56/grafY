@@ -1,5 +1,6 @@
 """Project checkpoint and restore HTTP handlers."""
 
+import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -29,6 +30,8 @@ from grafy_api.features.projects.document_schemas import (
     ProjectCheckpointListResponse,
     ProjectCheckpointResponse,
 )
+
+logger = logging.getLogger(__name__)
 
 # The parent in router.py supplies the original prefix and tags.
 router = APIRouter()
@@ -63,7 +66,14 @@ async def checkpoint_project(
     resources = get_resources(http_request.app)
     resources.auto_checkpointer.note_checkpointed(outcome.head)
     if outcome.advanced:
-        await resources.project_room_hub.publish_checkpointed(outcome.head)
+        try:
+            await resources.project_room_hub.publish_checkpointed(outcome.head)
+        except Exception:
+            logger.exception(
+                "project_http_checkpoint_publish_failed workspace_id=%s project_id=%s",
+                access.workspace_id,
+                project_id,
+            )
     return CheckpointProjectResponse(
         head=ProjectHeadResponse.from_head(outcome.head),
         checkpoint_revision=outcome.revision,
@@ -154,12 +164,19 @@ async def restore_project_checkpoint(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     resources = get_resources(http_request.app)
     resources.auto_checkpointer.note_restored(outcome.head)
-    await publish_epoch_reset(
-        resources.project_room_hub,
-        workspace_id=access.workspace_id,
-        project_id=project_id,
-        head=outcome.head,
-    )
+    try:
+        await publish_epoch_reset(
+            resources.project_room_hub,
+            workspace_id=access.workspace_id,
+            project_id=project_id,
+            head=outcome.head,
+        )
+    except Exception:
+        logger.exception(
+            "project_http_epoch_reset_failed workspace_id=%s project_id=%s",
+            access.workspace_id,
+            project_id,
+        )
     await rederive_instances(
         resources.runs, workspace_id=access.workspace_id, project_id=project_id
     )
