@@ -59,8 +59,8 @@ describe("issue notices", () => {
       handlers,
     );
     expect(notices.map((n) => n.title)).toEqual([
-      "Couldn't load the steps",
-      "Couldn't save",
+      "Couldn’t load the steps",
+      "Couldn’t save",
       "Read document couldn't start.",
     ]);
     expect(notices.map((n) => n.channel)).toEqual([

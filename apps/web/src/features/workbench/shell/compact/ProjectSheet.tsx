@@ -27,6 +27,7 @@ import {
   User,
 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { phoneTouch } from "@/components/ui/touch-target";
@@ -138,6 +139,7 @@ export function ProjectSheet({
   account,
 }: ProjectSheetProps) {
   const [renaming, setRenaming] = React.useState(false);
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const [viewQuery, setViewQuery] = React.useState("");
   const feedback = useFeedback();
   const act = (action: () => void) => () => {
@@ -284,9 +286,8 @@ export function ProjectSheet({
                   <TextInput
                     type="search"
                     aria-label={t("mode.views.find")}
-                    placeholder={t("mode.views.findPlaceholder", {
-                      count: projectViews.length,
-                    })}
+                    ref={searchRef}
+                    placeholder={t("mode.views.findPlaceholder")}
                     value={viewQuery}
                     xstyle={[sheetStyles.searchInput, phoneTouch.on]}
                     onChange={(event) => setViewQuery(event.target.value)}
@@ -320,7 +321,20 @@ export function ProjectSheet({
                 );
               })}
               {filteredViews.length === 0 ? (
-                <p {...stylex.props(s.note)}>{t("mode.views.noMatch")}</p>
+                <div {...stylex.props(s.note)} role="status">
+                  {t("mode.views.noMatch", { query: viewQuery.trim() })}{" "}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    xstyle={phoneTouch.on}
+                    onClick={() => {
+                      setViewQuery("");
+                      searchRef.current?.focus();
+                    }}
+                  >
+                    {t("projects.clearSearch")}
+                  </Button>
+                </div>
               ) : null}
             </>
           ) : null}

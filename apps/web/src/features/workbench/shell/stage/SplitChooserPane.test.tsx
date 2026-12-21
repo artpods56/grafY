@@ -303,7 +303,7 @@ describe("SplitChooserPane", () => {
     const { container } = mount(<SplitChooserPane {...props()} />);
     type(container, "zzz");
     expect(container.querySelector("[data-chooser-empty]")?.textContent).toBe(
-      "No matching outputs, tools, or steps.",
+      "No matching outputs, cards, steps or tools.",
     );
   });
 

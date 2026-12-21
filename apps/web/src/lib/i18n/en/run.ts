@@ -7,16 +7,25 @@ export const run = {
   "run.button.short": "Run {count}",
   "run.button.upToDate": "Up to date",
   "run.button.plain": "Run",
-  "run.button.blocked": "Some steps can't run yet",
+  "run.button.blocked": "Some steps can’t run yet",
   "run.othersSomeone": "Someone",
   "run.strip.label": "Your run",
   "run.strip.working": "{step} · Working",
   "run.strip.items": "{step} · {done} of {count}",
-  "run.strip.steps": "{done} of {count} steps",
+  "run.strip.steps": {
+    one: "{done} of {count} step",
+    other: "{done} of {count} steps",
+  },
   "run.button.menu": "More run options",
-  "run.button.progressSteps": "Stop · {done} of {count} steps",
+  "run.button.progressSteps": {
+    one: "Stop · {done} of {count} step",
+    other: "Stop · {done} of {count} steps",
+  },
   "run.button.progressItems": "Stop · {step} {done} of {count}",
-  "run.active.steps": "{done} of {count} steps",
+  "run.active.steps": {
+    one: "{done} of {count} step",
+    other: "{done} of {count} steps",
+  },
   "run.active.items": "{step} · {done} of {count}",
   "run.stop": "Stop",
   "run.stopActive": "Stop your run",
@@ -30,7 +39,7 @@ export const run = {
   "run.menu.all": "Run all out-of-date steps",
   "run.menu.selected": "Run selected steps",
   "run.menu.selectedHint": "Earlier steps they need run too.",
-  "run.menu.retry": "Retry failed pages",
+  "run.menu.retry": "Retry failed items",
   "run.menu.history": "Show runs",
   "run.freshness.one": "{name} out of date",
   "run.freshness.many": {
@@ -39,8 +48,8 @@ export const run = {
   },
   "run.freshness.update": "Update",
   "run.freshness.updateAria": {
-    one: "Update: run the graph's {count} out-of-date step",
-    other: "Update: run the graph's {count} out-of-date steps",
+    one: "Update: run the graph’s {count} out-of-date step",
+    other: "Update: run the graph’s {count} out-of-date steps",
   },
   "run.freshness.menuAll": "Run graph: all out-of-date steps",
   "run.freshness.menuLead": "Update recomputes",
@@ -65,14 +74,17 @@ export const run = {
     one: "{name} is running {count} step",
     other: "{name} is running {count} steps",
   },
-  "run.large.title": "Process {count} items with {engine}?",
+  "run.large.title": {
+    one: "Process {count} item with {engine}?",
+    other: "Process {count} items with {engine}?",
+  },
   "run.large.body":
     "{engine} processes each item separately. If you stop the run, you keep the outputs from completed items.",
 
   "preflight.title": "Before you run",
   "preflight.blocked": {
-    one: "{count} step can't run yet.",
-    other: "{count} steps can't run yet.",
+    one: "{count} step can’t run yet.",
+    other: "{count} steps can’t run yet.",
   },
   "preflight.engine": "{step} needs an engine.",
   "preflight.key": "{engine} needs an API key.",
@@ -95,7 +107,7 @@ export const run = {
     other: "{count} oversized windows, first at item {index}.",
   },
   "preflight.setting": "{step}: {issue}",
-  "preflight.unavailable": "{step} isn't available: {issue}",
+  "preflight.unavailable": "{step} isn’t available: {issue}",
   "preflight.cancel": "Not now",
 
   "notice.run.done": {
@@ -110,23 +122,23 @@ export const run = {
   "notice.run.compare": "Compare with the earlier output",
   "notice.run.show": "Show",
 
-  "failure.missingKey": "{step} couldn't start: {engine} needs an API key.",
-  "failure.keyRejected": "{engine} didn't accept the API key “{key}”.",
-  "failure.keyRejectedUnnamed": "{engine} didn't accept its API key.",
+  "failure.missingKey": "{step} couldn’t start: {engine} needs an API key.",
+  "failure.keyRejected": "{engine} didn’t accept the API key “{key}”.",
+  "failure.keyRejectedUnnamed": "{engine} didn’t accept its API key.",
   "failure.missingEngine": "{step} has no engine.",
   "failure.missingInput": "{step} needs “{input}” before it can run.",
   "failure.itemsFailed": {
-    one: "{step} couldn't read page {first} of {total}: {reason}",
+    one: "{step} failed on item {first} of {total}. {reason}",
     other:
-      "{step} couldn't read {count} of {total} pages, starting with page {first}.",
+      "{step} failed on {count} of {total} items, starting with item {first}.",
   },
-  "failure.itemsFailedPage": "{step} couldn't read page {first} of {total}.",
-  "failure.itemsTried": "{attempted} of {total} pages were tried.",
+  "failure.itemsFailedPage": "{step} failed on item {first} of {total}.",
+  "failure.itemsTried": "Tried {attempted} of {total} items.",
   "failure.providerUnavailable":
-    "{engine} couldn't be reached. Try again in a moment.",
+    "{engine} couldn’t be reached. Try again in a moment.",
   "failure.invalidSetting":
-    "{step} has a setting this version doesn't use: “{field}”.",
-  "failure.conversion": "{file} couldn't be turned into {type}.",
+    "{step} has a setting this version doesn’t use: “{field}”.",
+  "failure.conversion": "{file} couldn’t be turned into {type}.",
   "failure.interrupted":
     "The server restarted while {step} was running. Finished steps are kept.",
   "failure.internal": "{step} stopped because of a problem in Grafy.",
@@ -135,15 +147,15 @@ export const run = {
     "The server restarted during this run. Finished steps are kept; run again to finish the rest.",
   "failure.engineFallback": "its engine",
   "failure.memoKept": {
-    one: "{count} page is done and won't be read again.",
-    other: "{count} pages are done and won't be read again.",
+    one: "{count} item is done and won’t be processed again.",
+    other: "{count} items are done and won’t be processed again.",
   },
   "failure.action.addKey": "Add key",
   "failure.action.checkKey": "Check key",
   "failure.action.pickEngine": "Pick an engine",
   "failure.action.showStep": "Show step",
-  "failure.action.reviewFailed": "Review failed pages",
-  "failure.action.retryFailed": "Retry failed pages",
+  "failure.action.reviewFailed": "Review failed items",
+  "failure.action.retryFailed": "Retry failed items",
   "failure.action.tryAgain": "Try again",
   "failure.action.showFile": "Show file",
   "failure.action.runAgain": "Run again",
@@ -188,7 +200,10 @@ export const run = {
   "runs.empty": "No runs yet. Press Run to update your steps.",
   "runs.draft": "Runs appear after the project is saved.",
   "runs.offline": "Not updating: no connection.",
-  "runs.progress": "{done} of {count} pages · {elapsed}",
+  "runs.progress": {
+    one: "{done} of {count} item · {elapsed}",
+    other: "{done} of {count} items · {elapsed}",
+  },
   "runs.action.showStep": "Show step",
   "runs.action.openOutput": "Open output",
   "runs.action.compareWithNow": "Compare with now",
@@ -197,8 +212,8 @@ export const run = {
   "runs.changed.toggle": "What changed",
   "runs.changed.label": "Steps whose output changed in this run",
   "runs.changed.loading": "Looking for changed steps…",
-  "runs.changed.none": "No step's output changed in this run.",
-  "runs.changed.error": "Couldn't read what changed in this run.",
+  "runs.changed.none": "No step’s output changed in this run.",
+  "runs.changed.error": "Couldn’t read what changed in this run.",
   "runs.changed.current": "{step} · shown now",
   "runs.by.member": "by another member",
   "runs.by.former": "by a former member",
@@ -225,4 +240,46 @@ export const run = {
   "runs.timeline.stepMenu": "Actions for {step}",
   "runs.footer.count": { one: "{count} run", other: "{count} runs" },
   "runs.footer.running": { one: "{count} running", other: "{count} running" },
+
+  "runs.emptyViewer": "Runs will appear here when someone runs a step.",
+
+  "key.ownerOnlyFailed":
+    "Couldn’t copy the request. Select the text above and copy it.",
+
+  "preflight.config.expected": "Expected {type}.",
+  "preflight.config.minimum": "Must be at least {value}.",
+  "preflight.config.maximum": "Must be at most {value}.",
+  "preflight.config.exclusiveMinimum": "Must be greater than {value}.",
+  "preflight.config.exclusiveMaximum": "Must be less than {value}.",
+  "preflight.config.minItems": {
+    one: "Provide at least {count} item.",
+    other: "Provide at least {count} items.",
+  },
+  "preflight.config.maxItems": {
+    one: "Provide at most {count} item.",
+    other: "Provide at most {count} items.",
+  },
+  "preflight.config.minLength": {
+    one: "Use at least {count} character.",
+    other: "Use at least {count} characters.",
+  },
+  "preflight.config.maxLength": {
+    one: "Use at most {count} character.",
+    other: "Use at most {count} characters.",
+  },
+  "preflight.config.depth": "Schema nesting is too deep.",
+  "preflight.config.branch": "Invalid schema branch.",
+  "preflight.config.one": "Value must match exactly one schema.",
+  "preflight.config.choice": "Choose one of the allowed values.",
+  "preflight.config.literal": "Use the required literal value.",
+  "preflight.config.format": "Value does not match the required format.",
+  "preflight.config.invalidPattern":
+    "This field can’t be validated. Check the pattern in the step settings.",
+  "preflight.config.required": "This field is required.",
+  "preflight.config.key": "This key is not allowed.",
+
+  "preflight.area": {
+    one: "{width} × {height} px · {count} pixel",
+    other: "{width} × {height} px · {count} pixels",
+  },
 } as const satisfies Catalog;

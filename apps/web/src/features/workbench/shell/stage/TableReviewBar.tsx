@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { formatCount, formatFixed, t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
@@ -528,7 +528,6 @@ const s = stylex.create({
   evidenceSourceKind: {
     fontWeight: 600,
     color: tokens.colorTextEmphasis,
-    textTransform: "capitalize",
   },
   evidenceSourceMeta: {
     display: "flex",
@@ -682,11 +681,11 @@ function ReviewProgressMenu({
   ) : filtered && active ? (
     <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
       <span {...stylex.props(s.meterFilterName)}>{active.label}</span>
-      <span {...stylex.props(s.meterCount)}>{active.count}</span>
+      <span {...stylex.props(s.meterCount)}>{formatCount(active.count)}</span>
     </span>
   ) : (
     <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
-      {`${progress.decided}/${progress.total}`}
+      {`${formatCount(progress.decided)}/${formatCount(progress.total)}`}
     </span>
   );
 
@@ -816,7 +815,11 @@ function ReviewProgressMenu({
                   )}
                 />
               }
-              hint={<span {...stylex.props(s.menuCount)}>{entry.count}</span>}
+              hint={
+                <span {...stylex.props(s.menuCount)}>
+                  {formatCount(entry.count)}
+                </span>
+              }
             >
               {entry.label}
             </MenuRadioItem>
@@ -1365,7 +1368,7 @@ export function TableReviewBar({
               data-decision-position=""
               {...stylex.props(s.pagerLabel)}
             >
-              {`${position} / ${total}`}
+              {`${formatCount(position)} / ${formatCount(total)}`}
             </span>
             <IconButton
               label={t("review.queue.next")}
@@ -1480,12 +1483,12 @@ export function TableReviewBar({
                             ) : null}
                             {candidate.lat !== null &&
                             candidate.lon !== null ? (
-                              <span>{`${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`}</span>
+                              <span>{`${formatFixed(candidate.lat, 5)}, ${formatFixed(candidate.lon, 5)}`}</span>
                             ) : null}
                             {candidate.distanceKm !== null ? (
                               <span>
                                 {t("review.queue.distance", {
-                                  km: candidate.distanceKm.toFixed(1),
+                                  km: formatFixed(candidate.distanceKm, 1),
                                 })}
                               </span>
                             ) : null}

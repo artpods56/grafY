@@ -22,6 +22,7 @@ import type {
 } from "@/lib/api/contract";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
+import { useRelativeClock } from "@/hooks/use-relative-clock";
 import { formatRelative, t } from "@/lib/i18n";
 
 import {
@@ -273,6 +274,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     registry,
     refreshToken,
   } = input;
+  const clock = useRelativeClock(target ? "relative" : "off");
   const artifactTypes = React.useMemo(
     () => registry?.artifact_types ?? [],
     [registry],
@@ -673,12 +675,12 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       if (mark?.by) {
         return t("review.correctedBy", {
           name: mark.by,
-          when: formatRelative(mark.at),
+          when: formatRelative(mark.at, clock),
         });
       }
       return t("review.corrected");
     },
-    [marks],
+    [marks, clock],
   );
 
   const entryAt = React.useCallback(
@@ -1092,7 +1094,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     banner = {
       kind: "history",
       text: historyEntry
-        ? t("review.history", { when: formatWhen(historyEntry.recorded_at) })
+        ? t("review.history", {
+            when: formatWhen(historyEntry.recorded_at, clock),
+          })
         : t("review.readOnly"),
     };
   } else if (itemsFailed) {
@@ -1101,7 +1105,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       text: output
         ? t("review.failedPages", {
             count: failedCount,
-            when: stored.createdAt ? formatRelative(stored.createdAt) : "",
+            when: stored.createdAt
+              ? formatRelative(stored.createdAt, clock)
+              : "",
           })
         : t("review.failedNoOutput", { count: failedCount }),
       action:
@@ -1269,8 +1275,16 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   );
   const currentUserId = input.currentUserId ?? null;
   const choices = React.useMemo(
-    () => compareChoices({ entries, nowSettings, names, currentUserId, port }),
-    [currentUserId, entries, names, nowSettings, port],
+    () =>
+      compareChoices({
+        entries,
+        nowSettings,
+        names,
+        currentUserId,
+        port,
+        now: clock,
+      }),
+    [currentUserId, entries, names, nowSettings, port, clock],
   );
   const compareValue = viewingHistory ? null : (target?.compare ?? null);
   const compareEntry = React.useMemo(
@@ -1336,7 +1350,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
             : t("review.compare.earlier"),
           nowLabel: nowEntry
             ? t("review.compare.nowAt", {
-                when: formatWhen(nowEntry.recorded_at),
+                when: formatWhen(nowEntry.recorded_at, clock),
               })
             : t("review.compare.now"),
           note: compareNote,

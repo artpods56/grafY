@@ -10,6 +10,8 @@ export const frameDialogStyles = stylex.create({
     gap: tokens.space4,
   },
   message: {
+    textWrap: "pretty",
+    overflowWrap: "anywhere",
     margin: 0,
     fontSize: tokens.fontSizeSm,
     color: tokens.colorText,

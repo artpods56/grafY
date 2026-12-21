@@ -213,7 +213,7 @@ describe("LiveToolCandidatesPane", () => {
       "1",
       "Place 1",
       "Detail 1",
-      "1.3 km",
+      "1.3\u00a0km",
       "Name and near",
       "Choose",
     ]);
@@ -430,7 +430,7 @@ describe("LiveToolCandidatesPane on a table answer", () => {
       "Bircza",
       "dobromilski",
       "miasteczko",
-      "2.0 km",
+      "2.0\u00a0km",
       "Siedziba parafii",
       "Scan",
       "Choose",
@@ -589,7 +589,7 @@ describe("LiveToolCandidatesPane on a table answer", () => {
       "1",
       "Bircza",
       "PL, Subcarpathia",
-      "0.4 km",
+      "0.4\u00a0km",
       "Name and near",
       "Choose",
     ]);
@@ -896,9 +896,9 @@ describe("LiveToolCandidatesPane query strip", () => {
 
 describe("formatCandidateDistance", () => {
   it("rounds to one decimal, whole kilometres from 100", () => {
-    expect(formatCandidateDistance(1.25)).toBe("1.3 km");
-    expect(formatCandidateDistance(0)).toBe("0.0 km");
-    expect(formatCandidateDistance(123.6)).toBe("124 km");
+    expect(formatCandidateDistance(1.25)).toBe("1.3\u00a0km");
+    expect(formatCandidateDistance(0)).toBe("0.0\u00a0km");
+    expect(formatCandidateDistance(123.6)).toBe("124\u00a0km");
     expect(formatCandidateDistance(null)).toBe("");
     expect(formatCandidateDistance(Number.NaN)).toBe("");
   });

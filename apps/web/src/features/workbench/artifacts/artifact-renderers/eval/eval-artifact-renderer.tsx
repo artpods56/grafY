@@ -6,6 +6,7 @@ import useSWR from "swr";
 
 import { type ArtifactPreviewKind } from "@/lib/api";
 import { artifactInlineContentUrl } from "@/lib/api/artifacts";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
@@ -583,8 +584,12 @@ function ConfusionMatrixView({
         <table data-eval-confusion={name} {...stylex.props(s.matrix)}>
           <thead>
             <tr>
-              <th scope="col" {...stylex.props(s.matrixAxis, s.matrixCorner)}>
-                gold ↓ / pred →
+              <th
+                scope="col"
+                aria-label={t("review.eval.axesLabel")}
+                {...stylex.props(s.matrixAxis, s.matrixCorner)}
+              >
+                {t("review.eval.axes")}
               </th>
               {matrix.labels.map((label) => (
                 <th
@@ -923,7 +928,7 @@ export function EvalComparisonView({ data }: { data: EvalComparison }) {
       </Section>
       {data.paired_item_count > 0 && wtl.length ? (
         <Section
-          title="Win / Tie / Loss"
+          title={t("review.eval.outcomes")}
           meta={`${data.paired_item_count} paired`}
         >
           {wtl.map(([label, counts]) => (

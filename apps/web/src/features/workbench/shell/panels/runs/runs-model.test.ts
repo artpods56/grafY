@@ -49,7 +49,7 @@ describe("runsModel", () => {
       statusWord: "Done",
       what: "All out-of-date steps",
       by: "by you",
-      duration: "12s",
+      duration: "12\u00a0s",
       durationMs: 12_000,
       graphName: null,
     });
@@ -121,7 +121,7 @@ describe("runsModel", () => {
     });
     const row = model.earlier[0]?.rows[0];
     expect(row?.failure).toMatchObject({
-      sentence: "Read document couldn't start: Mistral OCR needs an API key.",
+      sentence: "Read document couldn’t start: Mistral OCR needs an API key.",
       action: "step.addKey",
       actionLabel: "Add key",
       engineNodeId: "ocr",
@@ -148,7 +148,7 @@ describe("runsModel", () => {
     ).toEqual(["missing_input", "interrupted", null]);
   });
 
-  it("shows each working mapped step's pages and the time so far", () => {
+  it("shows each working mapped step's items and the time so far", () => {
     const model = runsModel({
       ...base,
       runs: [
@@ -174,7 +174,7 @@ describe("runsModel", () => {
         step: "Read document",
         done: 57,
         total: 200,
-        label: "57 of 200 pages · 3m",
+        label: "57 of 200 items · 3\u00a0m",
       },
     ]);
     // A finished Run shows no live count.
@@ -217,7 +217,7 @@ describe("row parts", () => {
           finished_at: "2026-12-04T11:58:00.765Z",
         }),
       ),
-    ).toBe("765ms");
+    ).toBe("765\u00a0ms");
     expect(
       runDuration(
         run({
@@ -225,11 +225,11 @@ describe("row parts", () => {
           finished_at: "2026-12-04T11:58:03.500Z",
         }),
       ),
-    ).toBe("3.5s");
+    ).toBe("3.5\u00a0s");
     expect(timelineTicks(12_400)).toEqual([
-      { label: "0s", pct: 0 },
-      { label: "6.2s", pct: 50 },
-      { label: "12s", pct: 100 },
+      { label: "0\u00a0s", pct: 0 },
+      { label: "6.2\u00a0s", pct: 50 },
+      { label: "12\u00a0s", pct: 100 },
     ]);
   });
 });

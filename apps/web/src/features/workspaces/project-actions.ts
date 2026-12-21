@@ -104,7 +104,9 @@ export async function deleteProjectRemote(
 /** "{name} copy", within the server's 160-character cap. */
 export function copyName(name: string): string {
   const suffix = " copy";
-  return `${name.slice(0, 160 - suffix.length)}${suffix}`;
+  return `${Array.from(name)
+    .slice(0, 160 - suffix.length)
+    .join("")}${suffix}`;
 }
 
 /**

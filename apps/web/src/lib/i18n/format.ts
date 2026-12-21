@@ -65,7 +65,8 @@ export function parseTemplate(template: string): readonly Token[] {
 }
 
 let pluralRules: Intl.PluralRules | null = null;
-let numberFormat: Intl.NumberFormat | null = null;
+const numberFormat = new Intl.NumberFormat(LOCALE, { signDisplay: "negative" });
+const fixedNumbers = new Map<number, Intl.NumberFormat>();
 
 /** The form of a plural message for `count`, falling back to `other`. */
 export function selectPlural(forms: PluralForms, count: number): string {
@@ -127,8 +128,35 @@ export function tParts<K extends MessageKey>(
 
 /** A number for display: grouping and digits of the locale. */
 export function formatCount(value: number): string {
-  numberFormat ??= new Intl.NumberFormat(LOCALE);
-  return numberFormat.format(value);
+  return numberFormat.format(value).replace("-", "−");
+}
+
+/** Fixed display precision for measurements. Editable values retain their original syntax. */
+export function formatFixed(value: number, digits: number): string {
+  let formatter = fixedNumbers.get(digits);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(LOCALE, {
+      signDisplay: "negative",
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    fixedNumbers.set(digits, formatter);
+  }
+  return formatter.format(value).replace("-", "−");
+}
+
+const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] as const;
+
+/** Keep the binary thresholds and promote a value that rounds up to 1024. */
+export function formatBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (Math.round(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+  return `${formatCount(rounded)}\u00a0${BYTE_UNITS[unit]}`;
 }
 
 const SECOND = 1000;
@@ -136,51 +164,93 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/**
- * When something happened, relative to `now`: "now", "5 minutes ago",
- * "yesterday", "3 days ago"; a calendar date from a week back, with the year
- * only when it is not this year.
- */
+const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
+const narrowRelative = new Intl.RelativeTimeFormat(LOCALE, {
+  numeric: "auto",
+  style: "narrow",
+});
+const monthDay = new Intl.DateTimeFormat(LOCALE, {
+  month: "short",
+  day: "numeric",
+});
+const calendarDate = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
+const dateTime = new Intl.DateTimeFormat(LOCALE, {
+  dateStyle: "medium",
+  timeStyle: "medium",
+});
+const clockTime = new Intl.DateTimeFormat(LOCALE, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Count local calendar boundaries, including days that are 23 or 25 hours long. */
+function calendarDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
+}
+
+function ageLabel(
+  date: Date | number | string,
+  now: Date | number,
+  style: "long" | "narrow" | "compact",
+): string {
+  const then = new Date(date);
+  const reference = new Date(now);
+  const delta = then.getTime() - reference.getTime();
+  const distance = Math.abs(delta);
+  if (!Number.isFinite(distance)) return "";
+  if (distance < 45 * SECOND) return relative.format(0, "second");
+
+  const formatter = style === "narrow" ? narrowRelative : relative;
+  const days = calendarDay(then) - calendarDay(reference);
+  if (Math.abs(days) >= 7) {
+    return then.getFullYear() === reference.getFullYear()
+      ? monthDay.format(then)
+      : calendarDate.format(then);
+  }
+  if (distance >= 22 * HOUR && days !== 0) {
+    return style === "compact"
+      ? `${formatCount(Math.abs(days))}d`
+      : formatter.format(days, "day");
+  }
+  const minutes = distance < 45 * MINUTE;
+  const amount = Math.round(distance / (minutes ? MINUTE : HOUR));
+  if (style === "compact")
+    return `${formatCount(amount)}${minutes ? "m" : "h"}`;
+  return formatter.format(
+    Math.sign(delta) * amount,
+    minutes ? "minute" : "hour",
+  );
+}
+
+/** Relative to now, or a calendar date from a week back. */
 export function formatRelative(
   date: Date | number | string,
   now: Date | number = Date.now(),
+  style: "long" | "narrow" = "long",
 ): string {
-  const then = new Date(date).getTime();
-  const reference = new Date(now).getTime();
-  const elapsed = then - reference;
-  const distance = Math.abs(elapsed);
-  const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
-
-  if (distance < 45 * SECOND) return relative.format(0, "second");
-  if (distance < 45 * MINUTE) {
-    return relative.format(Math.round(elapsed / MINUTE), "minute");
-  }
-  if (distance < 22 * HOUR) {
-    return relative.format(Math.round(elapsed / HOUR), "hour");
-  }
-  if (distance < 7 * DAY) {
-    return relative.format(Math.round(elapsed / DAY), "day");
-  }
-
-  const sameYear =
-    new Date(then).getFullYear() === new Date(reference).getFullYear();
-  return new Intl.DateTimeFormat(LOCALE, {
-    month: "short",
-    day: "numeric",
-    year: sameYear ? undefined : "numeric",
-  }).format(then);
+  return ageLabel(date, now, style);
 }
 
-let dateFormat: Intl.DateTimeFormat | null = null;
+/** Short relative age for dense table cells. */
+export function formatCompactAge(
+  date: Date | number | string,
+  now: Date | number = Date.now(),
+): string {
+  return ageLabel(date, now, "compact");
+}
 
-/** A calendar day for display, the locale's way: "Dec 4, 2026". */
 export function formatDate(date: Date | number | string): string {
-  dateFormat ??= new Intl.DateTimeFormat(LOCALE, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-  return dateFormat.format(new Date(date));
+  return calendarDate.format(new Date(date));
+}
+
+export function formatDateTime(date: Date | number | string): string {
+  const value = new Date(date);
+  return Number.isFinite(value.getTime()) ? dateTime.format(value) : "";
+}
+
+export function formatTime(date: Date | number | string): string {
+  return clockTime.format(new Date(date));
 }
 
 /** Items joined the locale's way: "a, b and c" (or "a, b or c"). */
@@ -191,62 +261,30 @@ export function formatList(
   return new Intl.ListFormat(LOCALE, { style: "long", type }).format(items);
 }
 
-/**
- * Compact precision duration: "0ms", "765ms", "3.5s", "42s", "2m 14s", "1h 3m".
- * One decimal below 10s, integer seconds above.
- */
+/** Round completed durations, with millisecond precision under a second. */
 export function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "0ms";
+  if (!Number.isFinite(ms) || ms <= 0) return "0\u00a0ms";
   const roundedMs = Math.round(ms);
-  if (roundedMs < 1000) return `${roundedMs}ms`;
+  if (roundedMs < SECOND) return `${formatCount(roundedMs)}\u00a0ms`;
   const tenths = Math.round(ms / 100) / 10;
-  if (tenths < 10) return `${tenths.toFixed(1)}s`;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remSeconds = seconds % 60;
-  if (minutes < 60) {
-    return remSeconds > 0 ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  const remMinutes = minutes % 60;
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
+  if (tenths < 10) return `${formatFixed(tenths, 1)}\u00a0s`;
+  return formatSeconds(Math.round(ms / SECOND));
 }
 
-/** Whole-second elapsed ticker ("0s", "12s", "3m", "1h 2m") for live runs. */
+/** A live Run only shows whole seconds already elapsed. */
 export function formatElapsed(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "0s";
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remSeconds = seconds % 60;
-  if (minutes < 60) {
-    return remSeconds > 0 ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  const remMinutes = minutes % 60;
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
+  const seconds = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / SECOND) : 0;
+  return formatSeconds(seconds);
 }
 
-/** Short relative age for dense table cells: "now", "5m", "3h", "2d". */
-export function formatCompactAge(
-  date: Date | number | string,
-  now: Date | number = Date.now(),
-): string {
-  const then = new Date(date).getTime();
-  const reference = new Date(now).getTime();
-  const distance = Math.abs(then - reference);
-  if (!Number.isFinite(distance) || distance < 45 * SECOND) return "now";
-  if (distance < 45 * MINUTE)
-    return `${Math.max(1, Math.round(distance / MINUTE))}m`;
-  if (distance < 22 * HOUR)
-    return `${Math.max(1, Math.round(distance / HOUR))}h`;
-  if (distance < 7 * DAY) return `${Math.max(1, Math.round(distance / DAY))}d`;
-  const sameYear =
-    new Date(then).getFullYear() === new Date(reference).getFullYear();
-  return new Intl.DateTimeFormat(LOCALE, {
-    month: "short",
-    day: "numeric",
-    year: sameYear ? undefined : "numeric",
-  }).format(then);
+function formatSeconds(seconds: number): string {
+  if (seconds < 60) return `${formatCount(seconds)}\u00a0s`;
+  const minutes = Math.floor(seconds / 60);
+  const primary =
+    minutes < 60
+      ? `${formatCount(minutes)}\u00a0m`
+      : `${formatCount(Math.floor(minutes / 60))}\u00a0h`;
+  const remainder = minutes < 60 ? seconds % 60 : minutes % 60;
+  if (!remainder) return primary;
+  return `${primary} ${formatCount(remainder)}\u00a0${minutes < 60 ? "s" : "m"}`;
 }

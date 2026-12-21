@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { createUuid } from "../authoring/uuid";
 
 /** Numeric constraints from a raw property in an operator config schema. */
@@ -284,6 +285,24 @@ function sameJsonValue(left: unknown, right: unknown): boolean {
   );
 }
 
+/** JSON Schema counts Unicode code points. Native HTML limits count UTF-16 units. */
+export function stringLengthIssue(
+  value: unknown,
+  min: unknown,
+  max: unknown,
+): string | undefined {
+  if (
+    typeof value !== "string" ||
+    (typeof min !== "number" && typeof max !== "number")
+  )
+    return;
+  const length = Array.from(value).length;
+  if (typeof min === "number" && length < min)
+    return t("preflight.config.minLength", { count: min });
+  if (typeof max === "number" && length > max)
+    return t("preflight.config.maxLength", { count: max });
+}
+
 function configValueIssues(
   rawSchema: Record<string, unknown>,
   value: unknown,
@@ -291,14 +310,18 @@ function configValueIssues(
   fieldName: string | null,
   depth = 0,
 ): ConfigValidationIssue[] {
-  if (depth > 64)
-    return [{ fieldName, message: "Schema nesting is too deep." }];
+  if (depth > 64) return [{ fieldName, message: t("preflight.config.depth") }];
 
   const issues: ConfigValidationIssue[] = [];
   const schema = resolveSchema(rawSchema, root);
 
   if (!schemaMatchesType(schema.type, value)) {
-    return [{ fieldName, message: `Expected ${String(schema.type)}.` }];
+    return [
+      {
+        fieldName,
+        message: t("preflight.config.expected", { type: String(schema.type) }),
+      },
+    ];
   }
 
   for (const keyword of ["allOf", "anyOf", "oneOf"] as const) {
@@ -308,7 +331,7 @@ function configValueIssues(
       const branchSchema = record(branch);
       return branchSchema
         ? configValueIssues(branchSchema, value, root, fieldName, depth + 1)
-        : [{ fieldName, message: "Invalid schema branch." }];
+        : [{ fieldName, message: t("preflight.config.branch") }];
     });
     const matchingBranches = branchIssues.filter((branch) => !branch.length);
     if (keyword === "allOf") {
@@ -324,7 +347,7 @@ function configValueIssues(
       issues.push(
         ...(bestBranch.length
           ? bestBranch
-          : [{ fieldName, message: "Value must match exactly one schema." }]),
+          : [{ fieldName, message: t("preflight.config.one") }]),
       );
     }
   }
@@ -333,22 +356,29 @@ function configValueIssues(
     Array.isArray(schema.enum) &&
     !schema.enum.some((candidate) => sameJsonValue(candidate, value))
   ) {
-    issues.push({ fieldName, message: "Choose one of the allowed values." });
+    issues.push({ fieldName, message: t("preflight.config.choice") });
   }
 
   if (Object.hasOwn(schema, "const") && !sameJsonValue(schema.const, value)) {
-    issues.push({ fieldName, message: "Use the required literal value." });
+    issues.push({ fieldName, message: t("preflight.config.literal") });
   }
 
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum) {
       issues.push({
         fieldName,
-        message: `Must be at least ${schema.minimum}.`,
+        message: t("preflight.config.minimum", {
+          value: String(schema.minimum),
+        }),
       });
     }
     if (typeof schema.maximum === "number" && value > schema.maximum) {
-      issues.push({ fieldName, message: `Must be at most ${schema.maximum}.` });
+      issues.push({
+        fieldName,
+        message: t("preflight.config.maximum", {
+          value: String(schema.maximum),
+        }),
+      });
     }
     if (
       typeof schema.exclusiveMinimum === "number" &&
@@ -356,7 +386,9 @@ function configValueIssues(
     ) {
       issues.push({
         fieldName,
-        message: `Must be greater than ${schema.exclusiveMinimum}.`,
+        message: t("preflight.config.exclusiveMinimum", {
+          value: String(schema.exclusiveMinimum),
+        }),
       });
     }
     if (
@@ -365,37 +397,28 @@ function configValueIssues(
     ) {
       issues.push({
         fieldName,
-        message: `Must be less than ${schema.exclusiveMaximum}.`,
+        message: t("preflight.config.exclusiveMaximum", {
+          value: String(schema.exclusiveMaximum),
+        }),
       });
     }
   }
 
   if (typeof value === "string") {
-    const length = Array.from(value).length;
-    if (typeof schema.minLength === "number" && length < schema.minLength) {
-      issues.push({
-        fieldName,
-        message: `Use at least ${schema.minLength} characters.`,
-      });
-    }
-    if (typeof schema.maxLength === "number" && length > schema.maxLength) {
-      issues.push({
-        fieldName,
-        message: `Use at most ${schema.maxLength} characters.`,
-      });
-    }
+    const issue = stringLengthIssue(value, schema.minLength, schema.maxLength);
+    if (issue) issues.push({ fieldName, message: issue });
     if (typeof schema.pattern === "string") {
       try {
         if (!new RegExp(schema.pattern).test(value)) {
           issues.push({
             fieldName,
-            message: "Value does not match the required format.",
+            message: t("preflight.config.format"),
           });
         }
       } catch {
         issues.push({
           fieldName,
-          message: "The schema contains an invalid pattern.",
+          message: t("preflight.config.invalidPattern"),
         });
       }
     }
@@ -414,7 +437,7 @@ function configValueIssues(
         // A nested key is reported against the top-level field that owns it.
         issues.push({
           fieldName: fieldName ?? name,
-          message: "This field is required.",
+          message: t("preflight.config.required"),
         });
       }
     }
@@ -437,7 +460,7 @@ function configValueIssues(
       if (schema.additionalProperties === false) {
         issues.push({
           fieldName: fieldName ?? name,
-          message: "This key is not allowed.",
+          message: t("preflight.config.key"),
         });
       } else {
         const extraSchema = record(schema.additionalProperties);
@@ -463,13 +486,13 @@ function configValueIssues(
     if (typeof schema.minItems === "number" && value.length < schema.minItems) {
       issues.push({
         fieldName,
-        message: `Provide at least ${schema.minItems} items.`,
+        message: t("preflight.config.minItems", { count: schema.minItems }),
       });
     }
     if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
       issues.push({
         fieldName,
-        message: `Provide at most ${schema.maxItems} items.`,
+        message: t("preflight.config.maxItems", { count: schema.maxItems }),
       });
     }
     value.forEach((item, index) => {

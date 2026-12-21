@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as stylex from "@stylexjs/stylex";
 
 import type {
@@ -39,7 +40,7 @@ export function FillControls({
       <Switch
         size="dense"
         className="nodrag nopan nowheel"
-        label="Enabled"
+        label={t("stage.map.enabled")}
         checked={value.enabled}
         onCheckedChange={(enabled) => onChange({ ...value, enabled })}
       />
@@ -47,7 +48,7 @@ export function FillControls({
         <ColorField
           size="dense"
           className="nodrag nopan nowheel"
-          label="Color"
+          label={t("stage.map.color")}
           value={value.color}
           onChange={(color) => onChange({ ...value, color })}
         />
@@ -55,7 +56,7 @@ export function FillControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Opacity"
+          label={t("stage.map.opacity")}
           value={value.opacity}
           min={0}
           max={1}
@@ -82,7 +83,7 @@ export function LineControls({
       <Switch
         size="dense"
         className="nodrag nopan nowheel"
-        label="Enabled"
+        label={t("stage.map.enabled")}
         checked={value.enabled}
         onCheckedChange={(enabled) => onChange({ ...value, enabled })}
       />
@@ -90,11 +91,15 @@ export function LineControls({
         <ColorField
           size="dense"
           className="nodrag nopan nowheel"
-          label="Color"
+          label={t("stage.map.color")}
           value={value.color}
           onChange={(color) => onChange({ ...value, color })}
         />
-        <Field label="Width" size="dense" className="nodrag nopan nowheel">
+        <Field
+          label={t("stage.map.width")}
+          size="dense"
+          className="nodrag nopan nowheel"
+        >
           <TextInput
             type="number"
             value={value.width}
@@ -110,7 +115,7 @@ export function LineControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Opacity"
+          label={t("stage.map.opacity")}
           value={value.opacity}
           min={0}
           max={1}
@@ -131,11 +136,11 @@ export function PointControls({
 }) {
   return (
     <div {...stylex.props(s.section)}>
-      <span {...stylex.props(s.sectionTitle)}>Point</span>
+      <span {...stylex.props(s.sectionTitle)}>{t("stage.map.point")}</span>
       <Switch
         size="dense"
         className="nodrag nopan nowheel"
-        label="Enabled"
+        label={t("stage.map.enabled")}
         checked={value.enabled}
         onCheckedChange={(enabled) => onChange({ ...value, enabled })}
       />
@@ -143,18 +148,22 @@ export function PointControls({
         <ColorField
           size="dense"
           className="nodrag nopan nowheel"
-          label="Color"
+          label={t("stage.map.color")}
           value={value.color}
           onChange={(color) => onChange({ ...value, color })}
         />
         <ColorField
           size="dense"
           className="nodrag nopan nowheel"
-          label="Stroke"
+          label={t("stage.map.stroke")}
           value={value.stroke_color}
           onChange={(stroke_color) => onChange({ ...value, stroke_color })}
         />
-        <Field label="Radius" size="dense" className="nodrag nopan nowheel">
+        <Field
+          label={t("stage.map.radius")}
+          size="dense"
+          className="nodrag nopan nowheel"
+        >
           <TextInput
             type="number"
             value={value.radius}
@@ -167,7 +176,7 @@ export function PointControls({
           />
         </Field>
         <Field
-          label="Stroke width"
+          label={t("stage.map.strokeWidth")}
           size="dense"
           className="nodrag nopan nowheel"
         >
@@ -186,7 +195,7 @@ export function PointControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Opacity"
+          label={t("stage.map.opacity")}
           value={value.opacity}
           min={0}
           max={1}
@@ -207,10 +216,10 @@ export function LabelControls({
 }) {
   return (
     <div {...stylex.props(s.section)}>
-      <span {...stylex.props(s.sectionTitle)}>Label</span>
+      <span {...stylex.props(s.sectionTitle)}>{t("stage.map.label")}</span>
       <div {...stylex.props(s.controlGrid)}>
         <Field
-          label="Property"
+          label={t("stage.map.property")}
           size="dense"
           xstyle={s.controlWide}
           className="nodrag nopan nowheel"
@@ -225,18 +234,22 @@ export function LabelControls({
         <ColorField
           size="dense"
           className="nodrag nopan nowheel"
-          label="Color"
+          label={t("stage.map.color")}
           value={value.color}
           onChange={(color) => onChange({ ...value, color })}
         />
         <ColorField
           size="dense"
           className="nodrag nopan nowheel"
-          label="Halo"
+          label={t("stage.map.halo")}
           value={value.halo_color}
           onChange={(halo_color) => onChange({ ...value, halo_color })}
         />
-        <Field label="Size" size="dense" className="nodrag nopan nowheel">
+        <Field
+          label={t("stage.map.size")}
+          size="dense"
+          className="nodrag nopan nowheel"
+        >
           <TextInput
             type="number"
             value={value.size}
@@ -248,7 +261,11 @@ export function LabelControls({
             )}
           />
         </Field>
-        <Field label="Halo width" size="dense" className="nodrag nopan nowheel">
+        <Field
+          label={t("stage.map.haloWidth")}
+          size="dense"
+          className="nodrag nopan nowheel"
+        >
           <TextInput
             type="number"
             value={value.halo_width}
@@ -275,17 +292,17 @@ export function VectorControls({
   return (
     <>
       <FillControls
-        title="Fill"
+        title={t("stage.map.fill")}
         value={value.fill}
         onChange={(fill) => onChange({ ...value, fill })}
       />
       <LineControls
-        title="Line"
+        title={t("stage.map.line")}
         value={value.line}
         onChange={(line) => onChange({ ...value, line })}
       />
       <LineControls
-        title="Outline"
+        title={t("stage.map.outline")}
         value={value.outline}
         onChange={(outline) => onChange({ ...value, outline })}
       />
@@ -304,12 +321,12 @@ export function VectorControls({
             variant="secondary"
             onClick={() => onChange({ ...value, label: null })}
           >
-            Disable labels
+            {t("stage.map.disable")}
           </Button>
         </div>
       ) : (
         <div {...stylex.props(s.section)}>
-          <span {...stylex.props(s.sectionTitle)}>Label</span>
+          <span {...stylex.props(s.sectionTitle)}>{t("stage.map.label")}</span>
           <Button
             size="xs"
             variant="secondary"
@@ -317,7 +334,7 @@ export function VectorControls({
               onChange({ ...value, label: { ...DEFAULT_LABEL_STYLE } })
             }
           >
-            Enable labels
+            {t("stage.map.enable")}
           </Button>
         </div>
       )}
@@ -348,7 +365,7 @@ export function CategorizedPointControls({
     <>
       <div {...stylex.props(s.section)}>
         <span {...stylex.props(s.sectionTitle)}>
-          Categories · {value.category_property}
+          {t("stage.map.categories", { property: value.category_property })}
         </span>
         <div {...stylex.props(s.categoryList)}>
           {value.categories.map((category) => (
@@ -357,7 +374,7 @@ export function CategorizedPointControls({
                 size="dense"
                 className="nodrag nopan nowheel"
                 checked={category.point.enabled}
-                aria-label={`Show ${category.title}`}
+                aria-label={t("stage.map.show", { name: category.title })}
                 onCheckedChange={(enabled) =>
                   updateCategory(category.id, (current) => ({
                     ...current,
@@ -373,7 +390,7 @@ export function CategorizedPointControls({
                 block={false}
                 xstyle={s.categoryColor}
                 value={category.point.color}
-                label={`${category.title} color`}
+                label={t("stage.map.categoryColor", { name: category.title })}
                 onChange={(color) =>
                   updateCategory(category.id, (current) => ({
                     ...current,
@@ -389,11 +406,18 @@ export function CategorizedPointControls({
                   {category.title}
                 </span>
                 <span
-                  title={`${category.values.join(", ")} · zoom ${category.min_zoom}–${category.max_zoom}`}
+                  title={t("stage.map.zoom", {
+                    values: category.values.join(", "),
+                    min: category.min_zoom,
+                    max: category.max_zoom,
+                  })}
                   {...stylex.props(s.categoryMeta)}
                 >
-                  {category.values.join(", ")} · z{category.min_zoom}–
-                  {category.max_zoom}
+                  {t("stage.map.shortZoom", {
+                    values: category.values.join(", "),
+                    min: category.min_zoom,
+                    max: category.max_zoom,
+                  })}
                 </span>
               </span>
               <input
@@ -402,8 +426,10 @@ export function CategorizedPointControls({
                 min={0}
                 max={128}
                 step={0.5}
-                aria-label={`${category.title} radius`}
-                title="Point radius"
+                aria-label={t("stage.map.categoryRadius", {
+                  name: category.title,
+                })}
+                title={t("stage.map.pointRadius")}
                 {...stylex.props(s.categoryRadius)}
                 onChange={(event) => {
                   const radius = Number(event.currentTarget.value);
@@ -432,12 +458,12 @@ export function CategorizedPointControls({
             variant="secondary"
             onClick={() => onChange({ ...value, label: null })}
           >
-            Disable labels
+            {t("stage.map.disable")}
           </Button>
         </div>
       ) : (
         <div {...stylex.props(s.section)}>
-          <span {...stylex.props(s.sectionTitle)}>Label</span>
+          <span {...stylex.props(s.sectionTitle)}>{t("stage.map.label")}</span>
           <Button
             size="xs"
             variant="secondary"
@@ -445,7 +471,7 @@ export function CategorizedPointControls({
               onChange({ ...value, label: { ...DEFAULT_LABEL_STYLE } })
             }
           >
-            Enable labels
+            {t("stage.map.enable")}
           </Button>
         </div>
       )}
@@ -462,13 +488,13 @@ export function RasterControls({
 }) {
   return (
     <div {...stylex.props(s.section)}>
-      <span {...stylex.props(s.sectionTitle)}>Raster</span>
+      <span {...stylex.props(s.sectionTitle)}>{t("stage.map.raster")}</span>
       <div {...stylex.props(s.controlGrid)}>
         <Slider
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Opacity"
+          label={t("stage.map.opacity")}
           value={value.opacity}
           min={0}
           max={1}
@@ -479,7 +505,7 @@ export function RasterControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Brightness min"
+          label={t("stage.map.brightnessMin")}
           value={value.brightness_min}
           min={0}
           max={value.brightness_max}
@@ -492,7 +518,7 @@ export function RasterControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Brightness max"
+          label={t("stage.map.brightnessMax")}
           value={value.brightness_max}
           min={value.brightness_min}
           max={1}
@@ -505,7 +531,7 @@ export function RasterControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Contrast"
+          label={t("stage.map.contrast")}
           value={value.contrast}
           min={-1}
           max={1}
@@ -516,7 +542,7 @@ export function RasterControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Saturation"
+          label={t("stage.map.saturation")}
           value={value.saturation}
           min={-1}
           max={1}
@@ -527,7 +553,7 @@ export function RasterControls({
           size="dense"
           className="nodrag nopan nowheel"
           xstyle={s.controlWide}
-          label="Hue"
+          label={t("stage.map.hue")}
           value={value.hue}
           min={0}
           max={359}
@@ -535,7 +561,7 @@ export function RasterControls({
           onValueChange={(hue) => onChange({ ...value, hue })}
         />
         <Field
-          label="Resampling"
+          label={t("stage.map.resampling")}
           size="dense"
           xstyle={s.controlWide}
           className="nodrag nopan nowheel"
@@ -543,8 +569,8 @@ export function RasterControls({
           <Select
             value={value.resampling}
             options={[
-              { value: "linear", label: "linear" },
-              { value: "nearest", label: "nearest" },
+              { value: "linear", label: t("stage.map.linear") },
+              { value: "nearest", label: t("stage.map.nearest") },
             ]}
             onValueChange={(resampling) =>
               onChange({

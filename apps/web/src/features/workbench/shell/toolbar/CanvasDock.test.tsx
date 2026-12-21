@@ -222,7 +222,7 @@ describe("CanvasDock", () => {
     );
     React.act(() => button(dock, "More").click());
     expect(item("Delete").getAttribute("aria-disabled")).toBe("true");
-    expect(item("Delete").getAttribute("title")).toContain("can't edit");
+    expect(item("Delete").getAttribute("title")).toContain("can’t edit");
   });
 
   it("shows the same enabled set as the context menu for every §6.3 row", () => {

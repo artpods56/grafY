@@ -412,7 +412,7 @@ describe("buildRunOutcomeNotice", () => {
     );
     expect(notice?.kind).toBe("error");
     expect(notice?.title).toBe(
-      "Read document couldn't start: Mistral OCR needs an API key.",
+      "Read document couldn’t start: Mistral OCR needs an API key.",
     );
     expect(labels(notice)).toEqual(["Add key", "Show step"]);
     click(notice, "Add key");
@@ -506,7 +506,7 @@ describe("buildRunOutcomeNotice", () => {
     expect(pickEngineFor).toHaveBeenCalledWith("read");
   });
 
-  it("retries failed pages only when a run can start", () => {
+  it("retries failed items only when a run can start", () => {
     const failed = {
       runOutcome: outcome("failed"),
       runStates: { read: { state: "failed" as const } },
@@ -522,8 +522,8 @@ describe("buildRunOutcomeNotice", () => {
     const allowed = buildRunOutcomeNotice(
       input({ ...failed, canStartRun: true, runWorkflow }),
     );
-    expect(labels(allowed)).toEqual(["Retry failed pages", "Show step"]);
-    click(allowed, "Retry failed pages");
+    expect(labels(allowed)).toEqual(["Retry failed items", "Show step"]);
+    click(allowed, "Retry failed items");
     expect(runWorkflow).toHaveBeenCalledWith("selected", ["read"]);
 
     const blocked = buildRunOutcomeNotice(

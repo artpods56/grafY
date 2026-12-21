@@ -12,6 +12,7 @@
  * owns everything that follows.
  */
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
@@ -50,25 +51,41 @@ export const PLACE_LOOKUP_RADII_KM = [5, 10, 25, 50] as const;
 export const SGKP_RADII_KM = [5, 10, 25, 50, 100] as const;
 
 const SGKP_SCOPE_OPTIONS: readonly { value: SgkpScope; label: string }[] = [
-  { value: "headwords", label: "Headwords" },
-  { value: "everywhere", label: "Everywhere" },
-  { value: "powiat_name", label: "Powiat name" },
-  { value: "powiat_id", label: "Powiat ID" },
+  { value: "headwords", label: t("review.lookup.headwords") },
+  { value: "everywhere", label: t("review.lookup.everywhere") },
+  { value: "powiat_name", label: t("review.lookup.powiatName") },
+  { value: "powiat_id", label: t("review.lookup.powiatId") },
 ];
 
 const SGKP_MATCH_OPTIONS: readonly { value: SgkpMatchMode; label: string }[] = [
-  { value: "contains", label: "Contains" },
-  { value: "exact", label: "Exact" },
-  { value: "starts_with", label: "Starts with" },
-  { value: "regex", label: "Pattern" },
+  { value: "contains", label: t("review.lookup.contains") },
+  { value: "exact", label: t("review.lookup.exact") },
+  { value: "starts_with", label: t("review.lookup.starts") },
+  { value: "regex", label: t("review.lookup.pattern") },
 ];
 
 /** The answer columns a person can name, and the role each one plays. */
 const OUTPUT_ROLES = [
-  { field: "outputLabelColumn", detected: "labelColumn", label: "Label" },
-  { field: "outputLonColumn", detected: "lonColumn", label: "Longitude" },
-  { field: "outputLatColumn", detected: "latColumn", label: "Latitude" },
-  { field: "outputIdColumn", detected: "idColumn", label: "ID" },
+  {
+    field: "outputLabelColumn",
+    detected: "labelColumn",
+    label: t("review.lookup.label"),
+  },
+  {
+    field: "outputLonColumn",
+    detected: "lonColumn",
+    label: t("review.lookup.longitude"),
+  },
+  {
+    field: "outputLatColumn",
+    detected: "latColumn",
+    label: t("review.lookup.latitude"),
+  },
+  {
+    field: "outputIdColumn",
+    detected: "idColumn",
+    label: t("review.lookup.id"),
+  },
 ] as const;
 
 export type PlaceLookupNear = "original" | "none" | "columns";
@@ -236,11 +253,11 @@ export function placeLookupSetupBlocker(
 ): string | null {
   if (value.toolKey === NEW_GEONAMES_TOOL && value.account === null) {
     return accounts.credentials.length === 0 && !accounts.hasDeploymentDefault
-      ? "Add a GeoNames API key in Settings first."
-      : "Choose a GeoNames API key.";
+      ? t("review.lookup.needKey")
+      : t("review.lookup.selectKey");
   }
   if (value.near === "columns" && (!value.lonColumn || !value.latColumn))
-    return "Choose a longitude and a latitude column.";
+    return t("review.lookup.coordinatesRequired");
   return null;
 }
 
@@ -339,7 +356,7 @@ export function PlaceLookupSetupForm({
   columns,
   busy = false,
   error = null,
-  submitLabel = "Enable",
+  submitLabel = t("review.lookup.enable"),
   onEnable,
   onCancel,
   onOpenInCanvas,
@@ -369,14 +386,17 @@ export function PlaceLookupSetupForm({
 
   const toolOptions: SelectOption[] = [
     ...(defaults.canCreateGeoNames
-      ? [{ value: NEW_GEONAMES_TOOL, label: "GeoNames (new tool Graph)" }]
+      ? [{ value: NEW_GEONAMES_TOOL, label: t("review.lookup.geoNames") }]
       : []),
     ...(defaults.canCreateSgkp
-      ? [{ value: NEW_SGKP_TOOL, label: "SGKP (new tool Graph)" }]
+      ? [{ value: NEW_SGKP_TOOL, label: t("review.lookup.sgkp") }]
       : []),
     ...tools.map((tool) => ({
       value: tool.key,
-      label: tool.nodeId === null ? `${tool.title} (Graph)` : tool.title,
+      label:
+        tool.nodeId === null
+          ? t("review.lookup.graph", { title: tool.title })
+          : tool.title,
     })),
   ];
   const accountOptions: SelectOption[] = [
@@ -385,7 +405,12 @@ export function PlaceLookupSetupForm({
       label: credential.label,
     })),
     ...(accounts.hasDeploymentDefault
-      ? [{ value: DEPLOYMENT_DEFAULT_ACCOUNT, label: "Workspace default" }]
+      ? [
+          {
+            value: DEPLOYMENT_DEFAULT_ACCOUNT,
+            label: t("review.lookup.default"),
+          },
+        ]
       : []),
   ];
   const columnOptions: SelectOption[] = columns.map((column) => ({
@@ -394,12 +419,19 @@ export function PlaceLookupSetupForm({
   }));
   const nameOptions: SelectOption[] =
     defaults.labelColumn === null
-      ? [{ value: RECORD_LABEL_COLUMN, label: "Record name" }, ...columnOptions]
+      ? [
+          { value: RECORD_LABEL_COLUMN, label: t("review.lookup.record") },
+          ...columnOptions,
+        ]
       : columnOptions;
   const nearOptions: SelectOption[] = [
-    ...(hasPins ? [{ value: "original", label: "Original coordinates" }] : []),
-    ...(creating ? [{ value: "none", label: "None (name only)" }] : []),
-    { value: "columns", label: "Longitude and latitude columns" },
+    ...(hasPins
+      ? [{ value: "original", label: t("review.lookup.original") }]
+      : []),
+    ...(creating
+      ? [{ value: "none", label: t("review.lookup.nameOnly") }]
+      : []),
+    { value: "columns", label: t("review.lookup.coordinates") },
   ];
   const near = nearOptions.some((option) => option.value === value.near)
     ? value.near
@@ -434,7 +466,9 @@ export function PlaceLookupSetupForm({
     <form
       data-place-lookup-setup={variant}
       aria-labelledby={variant === "popover" ? labelId("heading") : undefined}
-      aria-label={variant === "inspector" ? "Lookup settings" : undefined}
+      aria-label={
+        variant === "inspector" ? t("review.lookup.settings") : undefined
+      }
       {...stylex.props(s.form, variant === "inspector" && s.formInspector)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -444,12 +478,12 @@ export function PlaceLookupSetupForm({
     >
       {variant === "popover" ? (
         <h2 id={labelId("heading")} {...stylex.props(s.heading)}>
-          Look up places
+          {t("review.lookup.title")}
         </h2>
       ) : null}
       <div {...stylex.props(s.grid)}>
         <span id={labelId("tool")} {...stylex.props(s.label)}>
-          Search with
+          {t("review.lookup.searchWith")}
         </span>
         <Select
           size="sm"
@@ -457,7 +491,7 @@ export function PlaceLookupSetupForm({
           aria-labelledby={labelId("tool")}
           value={value.toolKey}
           options={toolOptions}
-          placeholder="No lookup available"
+          placeholder={t("review.lookup.none")}
           disabled={busy || toolOptions.length === 0}
           onValueChange={(toolKey) => set({ toolKey })}
         />
@@ -465,11 +499,11 @@ export function PlaceLookupSetupForm({
         {creatingGeoNames ? (
           <>
             <span id={labelId("account")} {...stylex.props(s.label)}>
-              API key
+              {t("review.lookup.key")}
             </span>
             {noAccount ? (
               <p data-place-lookup-no-account="" {...stylex.props(s.hint)}>
-                No GeoNames API key yet.
+                {t("review.lookup.noKey")}
               </p>
             ) : (
               <Select
@@ -478,7 +512,7 @@ export function PlaceLookupSetupForm({
                 aria-labelledby={labelId("account")}
                 value={value.account}
                 options={accountOptions}
-                placeholder="Choose an API key"
+                placeholder={t("review.lookup.choose")}
                 disabled={busy}
                 onValueChange={(account) => set({ account })}
               />
@@ -494,13 +528,12 @@ export function PlaceLookupSetupForm({
                         data-place-lookup-settings=""
                         onClick={onOpenCredentialSettings}
                       >
-                        Configure in Settings
+                        {t("review.lookup.configure")}
                       </Button>
                     ) : undefined
                   }
                 >
-                  Add a GeoNames API key (your GeoNames username) once in
-                  Settings.
+                  {t("review.lookup.addKey")}
                 </Notice>
               </div>
             ) : null}
@@ -508,7 +541,7 @@ export function PlaceLookupSetupForm({
         ) : null}
 
         <span id={labelId("name")} {...stylex.props(s.label)}>
-          Place name
+          {t("review.lookup.name")}
         </span>
         <Select
           size="sm"
@@ -521,7 +554,7 @@ export function PlaceLookupSetupForm({
         />
 
         <span id={labelId("near")} {...stylex.props(s.label)}>
-          Near
+          {t("review.lookup.near")}
         </span>
         <Select
           size="sm"
@@ -539,20 +572,20 @@ export function PlaceLookupSetupForm({
               <Select
                 size="sm"
                 block
-                aria-label="Longitude column"
+                aria-label={t("review.lookup.longitudeColumn")}
                 value={value.lonColumn}
                 options={columnOptions}
-                placeholder="Longitude"
+                placeholder={t("review.lookup.longitude")}
                 disabled={busy}
                 onValueChange={(lonColumn) => set({ lonColumn })}
               />
               <Select
                 size="sm"
                 block
-                aria-label="Latitude column"
+                aria-label={t("review.lookup.latitudeColumn")}
                 value={value.latColumn}
                 options={columnOptions}
-                placeholder="Latitude"
+                placeholder={t("review.lookup.latitude")}
                 disabled={busy}
                 onValueChange={(latColumn) => set({ latColumn })}
               />
@@ -563,7 +596,7 @@ export function PlaceLookupSetupForm({
         {creatingGeoNames && near !== "none" ? (
           <>
             <span id={labelId("radius")} {...stylex.props(s.label)}>
-              Search radius
+              {t("review.lookup.radius")}
             </span>
             <Select
               size="sm"
@@ -572,7 +605,7 @@ export function PlaceLookupSetupForm({
               value={String(value.radiusKm)}
               options={PLACE_LOOKUP_RADII_KM.map((km) => ({
                 value: String(km),
-                label: `${km} km`,
+                label: t("review.queue.distance", { km }),
               }))}
               disabled={busy}
               onValueChange={(radius) => set({ radiusKm: Number(radius) })}
@@ -583,7 +616,7 @@ export function PlaceLookupSetupForm({
         {creatingSgkp ? (
           <>
             <span id={labelId("scope")} {...stylex.props(s.label)}>
-              Scope
+              {t("review.lookup.scope")}
             </span>
             <Select
               size="sm"
@@ -595,7 +628,7 @@ export function PlaceLookupSetupForm({
               onValueChange={(scope) => set({ sgkpScope: scope as SgkpScope })}
             />
             <span id={labelId("match")} {...stylex.props(s.label)}>
-              Match
+              {t("review.lookup.match")}
             </span>
             <Select
               size="sm"
@@ -611,7 +644,7 @@ export function PlaceLookupSetupForm({
             {near !== "none" ? (
               <>
                 <span id={labelId("radius")} {...stylex.props(s.label)}>
-                  Search radius
+                  {t("review.lookup.radius")}
                 </span>
                 <Select
                   size="sm"
@@ -623,10 +656,10 @@ export function PlaceLookupSetupForm({
                       : String(value.sgkpRadiusKm)
                   }
                   options={[
-                    { value: ANY_DISTANCE, label: "Any distance" },
+                    { value: ANY_DISTANCE, label: t("review.lookup.any") },
                     ...SGKP_RADII_KM.map((km) => ({
                       value: String(km),
-                      label: `${km} km`,
+                      label: t("review.queue.distance", { km }),
                     })),
                   ]}
                   disabled={busy}
@@ -643,16 +676,16 @@ export function PlaceLookupSetupForm({
         ) : null}
 
         <span id={labelId("mode")} {...stylex.props(s.label)}>
-          Mode
+          {t("review.lookup.mode")}
         </span>
         <SegmentedControl<PlaceLookupMode>
           size="sm"
-          aria-label="Mode"
+          aria-label={t("review.lookup.mode")}
           value={value.mode}
           disabled={busy}
           options={[
-            { value: "follow", label: "Follow record" },
-            { value: "manual", label: "On request" },
+            { value: "follow", label: t("review.lookup.follow") },
+            { value: "manual", label: t("review.lookup.manual") },
           ]}
           onValueChange={(mode) => set({ mode })}
         />
@@ -660,7 +693,7 @@ export function PlaceLookupSetupForm({
         {maps.length > 0 ? (
           <>
             <span id={labelId("maps")} {...stylex.props(s.label, s.labelTop)}>
-              Show pins on
+              {t("review.lookup.pins")}
             </span>
             <div
               role="group"
@@ -712,7 +745,7 @@ export function PlaceLookupSetupForm({
                 ) : (
                   <ChevronRight size={12} aria-hidden="true" />
                 )}
-                Output columns
+                {t("review.lookup.columns")}
               </Button>
             </div>
             {outputOpen ? (
@@ -737,7 +770,11 @@ export function PlaceLookupSetupForm({
                         options={[
                           {
                             value: AUTO_COLUMN,
-                            label: detected ? `Auto (${detected})` : "Auto",
+                            label: detected
+                              ? t("review.lookup.detected", {
+                                  column: detected,
+                                })
+                              : t("review.lookup.auto"),
                           },
                           ...outputColumnOptions,
                         ]}
@@ -759,14 +796,10 @@ export function PlaceLookupSetupForm({
       </div>
 
       {value.mode === "follow" && creatingGeoNames ? (
-        <p {...stylex.props(s.hint)}>
-          GeoNames is searched for each record you move to, until you pause.
-        </p>
+        <p {...stylex.props(s.hint)}>{t("review.lookup.geoNamesFollow")}</p>
       ) : null}
       {value.mode === "follow" && creatingSgkp ? (
-        <p {...stylex.props(s.hint)}>
-          SGKP is searched for each record you move to, until you pause.
-        </p>
+        <p {...stylex.props(s.hint)}>{t("review.lookup.sgkpFollow")}</p>
       ) : null}
       {error ? (
         <p role="alert" data-place-lookup-error="" {...stylex.props(s.error)}>
@@ -785,23 +818,26 @@ export function PlaceLookupSetupForm({
               if (chosenTool.graphId) onOpenInCanvas(chosenTool.graphId);
             }}
           >
-            Open in Canvas
+            {t("review.lookup.open")}
           </Button>
         ) : null}
         <span {...stylex.props(s.spacer)} />
         <Button variant="ghost" size="xs" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t("app.dialog.cancel")}
         </Button>
         {once ? (
           <Button
             variant="secondary"
             size="xs"
             data-place-lookup-search-once=""
-            title={`Search ${chosenTool?.title ?? "this lookup"} for ${once.recordLabel} once, without a pane`}
+            title={t("review.lookup.onceHint", {
+              tool: chosenTool?.title ?? t("review.lookup.fallback"),
+              record: once.recordLabel,
+            })}
             disabled={busy}
             onClick={once.onSearch}
           >
-            Search once
+            {t("review.lookup.once")}
           </Button>
         ) : null}
         <Button
@@ -812,7 +848,7 @@ export function PlaceLookupSetupForm({
           disabled={busy || blocker !== null}
           title={blocker ?? undefined}
         >
-          {busy ? "Enabling…" : submitLabel}
+          {busy ? t("review.lookup.enabling") : submitLabel}
         </Button>
       </div>
     </form>
@@ -853,7 +889,7 @@ export function PlaceLookupSetupPopover({
           data-place-lookup-trigger=""
           render={
             <IconButton
-              label="Look up places"
+              label={t("review.lookup.title")}
               size="sm"
               xstyle={phoneTouch.rail}
             />
@@ -868,12 +904,12 @@ export function PlaceLookupSetupPopover({
             <Button
               variant="ghost"
               size="xs"
-              title="Search a gazetteer for each record's place name"
+              title={t("review.lookup.searchHint")}
             />
           }
         >
           <MapPinned size={13} aria-hidden="true" />
-          Look up places
+          {t("review.lookup.title")}
         </Popover.Trigger>
       )}
       <Popover.Portal>

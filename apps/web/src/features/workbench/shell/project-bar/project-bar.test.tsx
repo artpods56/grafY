@@ -202,7 +202,7 @@ describe("ProjectBar", () => {
     );
     const remove = Array.from(
       document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ).find((candidate) => candidate.textContent === "Delete project…");
+    ).find((candidate) => candidate.textContent === "Move to Trash…");
     click(remove as HTMLElement);
     expect(actOn).toHaveBeenCalledWith("delete", "p2");
     expect(props.onNavigate).not.toHaveBeenCalled();

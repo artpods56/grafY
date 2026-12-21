@@ -1,6 +1,7 @@
 import Mustache from "mustache";
 import useSWR from "swr";
 
+import { t } from "@/lib/i18n";
 import { type TablePage } from "@/lib/api";
 import {
   artifactInlineContentUrl,
@@ -104,7 +105,7 @@ export function isHtmlPageArtifact(
 }
 
 export function sourceFailure(name: string): SourceFailure {
-  return { name, message: `${name} could not be read` };
+  return { name, message: t("stage.html.readFailed", { name }) };
 }
 
 /** `total` rows exist and this page is only the first slice the route will give. */
@@ -114,7 +115,7 @@ export function tableShortfall(
   total: number,
 ): string | null {
   if (total <= shown) return null;
-  return `showing ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows of ${name}`;
+  return t("stage.html.rows", { shown, count: total, name });
 }
 
 export function rowsFromTablePage(

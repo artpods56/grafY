@@ -328,7 +328,7 @@ describe("PlaceLookupSetupForm", () => {
       "Team GeoNames",
     );
     expect(triggerFor(container, "Search radius").textContent).toContain(
-      "10 km",
+      "10\u00a0km",
     );
     press(enable(container));
     expect(onEnable).toHaveBeenCalledWith(
@@ -380,7 +380,10 @@ describe("PlaceLookupSetupForm", () => {
       triggerFor(container, "Near"),
       "Longitude and latitude columns",
     );
-    await pickSelectOption(triggerFor(container, "Search radius"), "25 km");
+    await pickSelectOption(
+      triggerFor(container, "Search radius"),
+      "25\u00a0km",
+    );
     press(
       [...container.querySelectorAll("[role='radio']")].find(
         (radio) => radio.textContent === "On request",
@@ -483,7 +486,10 @@ describe("PlaceLookupSetupForm", () => {
     expect(container.textContent).not.toContain("GeoNames is searched");
     await pickSelectOption(triggerFor(container, "Scope"), "Powiat name");
     await pickSelectOption(triggerFor(container, "Match"), "Pattern");
-    await pickSelectOption(triggerFor(container, "Search radius"), "100 km");
+    await pickSelectOption(
+      triggerFor(container, "Search radius"),
+      "100\u00a0km",
+    );
     press(enable(container));
     expect(onEnable).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -518,11 +524,11 @@ describe("PlaceLookupSetupForm", () => {
     ]);
     expect(await optionsOf("Search radius")).toEqual([
       "Any distance",
-      "5 km",
-      "10 km",
-      "25 km",
-      "50 km",
-      "100 km",
+      "5\u00a0km",
+      "10\u00a0km",
+      "25\u00a0km",
+      "50\u00a0km",
+      "100\u00a0km",
     ]);
   });
 

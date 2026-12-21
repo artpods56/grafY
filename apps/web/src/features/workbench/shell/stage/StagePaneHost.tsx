@@ -1148,7 +1148,7 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       available: Boolean(found && found.count > 0),
       summary: found
         ? found.isList
-          ? `${found.count} items`
+          ? t("files.dataCount", { count: found.count })
           : (port.title ?? port.name)
         : null,
     };

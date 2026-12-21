@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft, LoaderCircle, Plus } from "lucide-react";
@@ -286,16 +287,16 @@ function ProviderStep({
   return (
     <div
       role="group"
-      aria-label="Choose a provider"
+      aria-label={t("key.form.choose")}
       data-credential-form="choosing"
       {...stylex.props(styles.form, bare && styles.formBare)}
     >
       <div {...stylex.props(styles.nav)}>
-        {onBack && <BackButton label="Back" onClick={onBack} />}
-        <h4 {...stylex.props(styles.title)}>Choose a provider</h4>
+        {onBack && <BackButton label={t("key.form.back")} onClick={onBack} />}
+        <h4 {...stylex.props(styles.title)}>{t("key.form.choose")}</h4>
         {onCancel && (
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-            Cancel
+            {t("app.dialog.cancel")}
           </Button>
         )}
       </div>
@@ -337,7 +338,7 @@ export function CredentialForm({
   workspaceId,
   providers,
   layout = "grid",
-  keyLabel = "API key",
+  keyLabel = t("key.form.key"),
   startOpen = false,
   initialPreset,
   onCancel,
@@ -423,7 +424,7 @@ export function CredentialForm({
         {state.kind === "saved" && (
           <CredentialCallout
             tone={credentialStatusTone(state.saved.verification_status)}
-            title={`Saved “${state.saved.label}”`}
+            title={t("key.form.saved", { label: state.saved.label })}
           >
             {state.saved.verification_message ??
               credentialStatusLabel[state.saved.verification_status]}
@@ -437,7 +438,7 @@ export function CredentialForm({
           onClick={() => dispatch({ kind: "open", choose: canChoose })}
         >
           <Plus size={ICON_SIZE} aria-hidden="true" />
-          Add credential
+          {t("key.form.add")}
         </Button>
       </div>
     );
@@ -473,25 +474,25 @@ export function CredentialForm({
   );
   const submitLabel = canVerify
     ? saving
-      ? "Verifying…"
-      : "Verify & save"
+      ? t("key.form.verifying")
+      : t("key.form.verify")
     : saving
-      ? "Saving…"
-      : "Save";
+      ? t("key.form.saving")
+      : t("app.dialog.save");
   // One way back: to the tiles when there were tiles, else out to the host.
   const back = canChoose
     ? {
-        label: "Providers",
+        label: t("key.form.providers"),
         onClick: () => dispatch({ kind: "change-provider" }),
       }
     : onCancel
-      ? { label: "Back", onClick: onCancel }
+      ? { label: t("key.form.back"), onClick: onCancel }
       : null;
 
   return (
     <form
       ref={formRef}
-      aria-label="Add credential"
+      aria-label={t("key.form.add")}
       data-credential-form={state.kind}
       data-provider-preset={preset.id}
       {...stylex.props(styles.form, bare && styles.formBare)}
@@ -579,7 +580,7 @@ export function CredentialForm({
               name={field}
               type="url"
               mono
-              placeholder="https://…"
+              placeholder={t("key.form.url")}
               defaultValue={
                 field === BASE_URL_FIELD
                   ? presetUrl
@@ -593,7 +594,7 @@ export function CredentialForm({
         <Field label={keyLabel}>
           <TextInput
             name="value"
-            placeholder={preset.keyHint ?? "Paste key"}
+            placeholder={preset.keyHint ?? t("key.form.paste")}
             type="password"
             mono
             autoComplete="off"
@@ -606,7 +607,7 @@ export function CredentialForm({
             required
           />
         </Field>
-        <Field label="Name" aside="Optional">
+        <Field label={t("key.form.name")} aside={t("key.form.optional")}>
           <TextInput
             name="label"
             placeholder={(preset.editUrl && typedHost) || preset.name}
@@ -625,7 +626,7 @@ export function CredentialForm({
             const form = formRef.current;
             if (!form) throw new Error("Missing credential form");
             const candidate = readCandidate(new FormData(form), choice);
-            if (!candidate) throw new Error("Enter an API key first.");
+            if (!candidate) throw new Error(t("key.form.enter"));
             return listCandidateCredentialFieldOptions(workspaceId, fieldName, {
               provider_kind: provider.kind,
               value: candidate.value,
@@ -637,7 +638,9 @@ export function CredentialForm({
       {state.kind === "failed" && (
         <CredentialCallout
           tone={state.canSave ? "warning" : "danger"}
-          title={state.canSave ? "Not verified" : "Not saved"}
+          title={
+            state.canSave ? t("key.form.notVerified") : t("key.form.notSaved")
+          }
         >
           {state.message}
         </CredentialCallout>
@@ -655,7 +658,7 @@ export function CredentialForm({
             variant="secondary"
             disabled={saving}
           >
-            Save anyway
+            {t("key.form.saveAnyway")}
           </Button>
         )}
         {!onCancel && (
@@ -667,7 +670,7 @@ export function CredentialForm({
             xstyle={styles.push}
             onClick={close}
           >
-            Cancel
+            {t("app.dialog.cancel")}
           </Button>
         )}
       </div>

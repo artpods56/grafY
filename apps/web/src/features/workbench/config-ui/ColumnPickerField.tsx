@@ -17,6 +17,7 @@ import { Field, TextInput } from "@/components/ui/field";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { stringLengthIssue } from "./config-schema";
 
 /** One column of the table the field reads, as the column picker shows it. */
 export interface ColumnPickerColumn {
@@ -495,7 +496,7 @@ export function ColumnPickerField({
   placeholder,
   minLength,
   maxLength,
-  issue,
+  issue: fieldIssue,
   readOnly = false,
   valueTypes,
   state,
@@ -504,6 +505,7 @@ export function ColumnPickerField({
   xstyle,
   onChange,
 }: ColumnPickerFieldProps) {
+  const issue = fieldIssue ?? stringLengthIssue(value, minLength, maxLength);
   const dense = size === "dense";
   const textValue = typeof value === "string" ? value : "";
   const columns = state.status === "ready" ? state.columns : [];
@@ -834,8 +836,6 @@ export function ColumnPickerField({
         role="combobox"
         value={textValue}
         placeholder={placeholder}
-        minLength={minLength}
-        maxLength={maxLength}
         disabled={readOnly}
         autoComplete="off"
         spellCheck={false}

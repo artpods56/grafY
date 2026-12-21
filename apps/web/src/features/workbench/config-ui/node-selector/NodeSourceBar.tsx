@@ -69,7 +69,7 @@ export function NodeSourceBar({
     <div {...stylex.props(s.bar)}>
       <div
         role="toolbar"
-        aria-label="Areas"
+        aria-label={t("nodes.filter.areas")}
         aria-orientation="horizontal"
         {...stylex.props(s.chips)}
       >
@@ -156,8 +156,12 @@ function FiltersMenu({
   return (
     <Menu>
       <MenuTrigger
-        aria-label={active ? `Filters, ${active} on` : "Filters"}
-        title="Filters"
+        aria-label={
+          active
+            ? t("nodes.filter.active", { count: active })
+            : t("nodes.filter.label")
+        }
+        title={t("nodes.filter.label")}
         {...stylex.props(s.filtersButton, active > 0 && s.filtersButtonOn)}
       >
         <SlidersHorizontal size={14} aria-hidden="true" />
@@ -178,18 +182,18 @@ function FiltersMenu({
           onCheckedChange={(checked) => onInputNodesOnlyChange(checked)}
           closeOnClick={false}
         >
-          Starts a workflow
+          {t("nodes.filter.starts")}
         </MenuCheckboxItem>
         <MenuSeparator />
         <MenuGroup>
-          <MenuLabel>Takes or makes</MenuLabel>
+          <MenuLabel>{t("nodes.filter.ports")}</MenuLabel>
           <MenuRadioGroup
             value={artifactFilterId ?? ""}
             onValueChange={(value: string) =>
               onArtifactFilterChange(value || null)
             }
           >
-            {[{ id: "", title: "Any type" }, ...artifactOptions].map(
+            {[{ id: "", title: t("nodes.filter.any") }, ...artifactOptions].map(
               (option) => (
                 <MenuRadioItem key={option.id} value={option.id} closeOnClick>
                   {option.title}

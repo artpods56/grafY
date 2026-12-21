@@ -153,7 +153,7 @@ describe("StepsPanel", () => {
     expect(html).toContain("1 failed");
     expect(html).toContain("Transcription");
     expect(html).toContain("Text");
-    expect(html).toContain("200 pages");
+    expect(html).toContain("200 items");
     expect(html).toContain("From an earlier version of this step");
     expect(html).toContain("Place on canvas");
     expect(html).toContain('data-flow-mark="step:failed"');
@@ -463,8 +463,8 @@ describe("Graphs panel", () => {
         onReviewOutput,
         onRemoveFromList,
         removeConfirm: () => ({
-          title: "Remove page 57?",
-          body: "Remove page 57 from the list?",
+          title: "Remove item 57?",
+          body: "Remove item 57 from the list?",
         }),
       });
       chooseLayout(name);
@@ -475,9 +475,9 @@ describe("Graphs panel", () => {
       expect(get('[aria-label^="Focus Maps"]')).toBeTruthy();
       click(get('[aria-label$="Show Read document on canvas"]'));
       expect(onShowStep).toHaveBeenCalledWith("read");
-      click(button("Retry failed pages"));
+      click(button("Retry failed items"));
       expect(onAttention).toHaveBeenCalledWith(model.attention[0]);
-      click(button("Review failed pages"));
+      click(button("Review failed items"));
       expect(onReviewOutput).toHaveBeenCalledWith("read", null, {
         failed: true,
       });
@@ -526,11 +526,11 @@ describe("Graphs panel", () => {
     chooseLayout("Graph navigator");
     expect(document.querySelector('[aria-label="Run graph"]')).toBeNull();
     click(get('[aria-label^="Needs attention "]'));
-    expect(document.body.textContent).not.toContain("Retry failed pages");
+    expect(document.body.textContent).not.toContain("Retry failed items");
     expect(document.body.textContent).not.toContain("Remove from the list");
     click(get('[aria-label$="Show Read document on canvas"]'));
     expect(onShowStep).toHaveBeenCalledWith("read");
-    click(button("Review failed pages"));
+    click(button("Review failed items"));
     expect(onReviewOutput).toHaveBeenCalledWith("read", null, { failed: true });
   });
 

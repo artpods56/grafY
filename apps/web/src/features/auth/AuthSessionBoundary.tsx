@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import { SWRConfig, type Cache, type State } from "swr";
 
@@ -74,8 +75,8 @@ function AuthFrame({
   if (state.kind === "loading") {
     return (
       <ThresholdStatus
-        title="Checking session"
-        detail="Opening your graphs…"
+        title={t("account.session.checking")}
+        detail={t("app.splash.opening")}
         loading
       />
     );
@@ -83,11 +84,11 @@ function AuthFrame({
   if (state.kind === "signed-out") {
     return (
       <ThresholdStatus
-        title="Sign in"
-        detail="Your graphs and Team locations are available after authentication."
+        title={t("account.session.signIn")}
+        detail={t("account.session.signInDetail")}
         action={
           <Button variant="primary" size="lg" onClick={openLogin}>
-            Continue with SSO
+            {t("account.session.continue")}
           </Button>
         }
       />
@@ -96,11 +97,11 @@ function AuthFrame({
   if (state.kind === "expired") {
     return (
       <ThresholdStatus
-        title="Your session has expired"
-        detail="Sign in again to return to the same surface."
+        title={t("account.session.expired")}
+        detail={t("account.session.expiredDetail")}
         action={
           <Button variant="primary" size="lg" onClick={openLogin}>
-            Sign in again
+            {t("account.session.again")}
           </Button>
         }
       />
@@ -109,11 +110,11 @@ function AuthFrame({
   if (state.kind === "unavailable") {
     return (
       <ThresholdStatus
-        title="Session service unavailable"
-        detail="Could not confirm your session. Check the connection and try again."
+        title={t("account.session.unavailable")}
+        detail={t("account.session.unavailableDetail")}
         action={
           <Button variant="primary" size="lg" onClick={onRetry}>
-            Try again
+            {t("app.error.tryAgain")}
           </Button>
         }
       />
@@ -122,8 +123,8 @@ function AuthFrame({
   if (state.kind === "signing-out") {
     return (
       <ThresholdStatus
-        title="Signing out"
-        detail="Revoking this session…"
+        title={t("account.session.signingOut")}
+        detail={t("account.session.revoking")}
         loading
       />
     );
@@ -131,11 +132,11 @@ function AuthFrame({
   if (state.kind === "logout-failed") {
     return (
       <ThresholdStatus
-        title="Sign out could not be completed"
-        detail="The server could not revoke this session. Try again before leaving."
+        title={t("account.session.logoutFailed")}
+        detail={t("account.session.logoutDetail")}
         action={
           <Button variant="primary" size="lg" onClick={onLogout}>
-            Try sign out again
+            {t("app.error.tryAgain")}
           </Button>
         }
       />

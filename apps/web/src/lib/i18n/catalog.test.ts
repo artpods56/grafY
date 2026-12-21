@@ -76,6 +76,10 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   "review.queue.fixHint": ["agent"],
   "review.queue.inspect": ["agent"],
   "review.queue.theirHandback": ["agent"],
+  // Membership administration lists access to artifacts across the workspace.
+  "settings.members.viewer": ["artifact"],
+  // The feedback inbox offers operators a handoff to the agent.
+  "feedback.inbox.send": ["agent"],
   // Operators only: the Help menu shows it to operators, never to members.
   "help.canvasLab": ["canvas lab"],
   // Permanent Library deletion covers both uploads and saved outputs.
@@ -100,9 +104,32 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // file exists to name.
   "canvas.empty.title": ["source"],
   "projects.empty.body": ["source"],
-  // The Nodes tab is the name the owner chose for the catalog (Grafy draws
-  // graphs of nodes). The rest of the app still says "step" until that rename
-  // lands on its own; these keys are the tab's, and only the tab's.
+  // The Library lists and manages artifacts separately from folders.
+  "library.missing": ["artifact"],
+  "library.sortNewest": ["artifact"],
+  "library.sortName": ["artifact"],
+  "library.count.artifacts": ["artifact"],
+  "library.count.shown": ["artifact"],
+  "library.uploadMissing": ["artifact"],
+  "library.deleteCount": ["artifact"],
+  "library.preview.selected": ["artifact"],
+  // The link target is a Library artifact, distinct from a card or step output.
+  "library.artifact": ["artifact"],
+  // The Nodes tab and Add node picker name catalog definitions.
+  "nodes.picker.description": ["node"],
+  "nodes.picker.noMatch": ["node"],
+  "nodes.picker.information": ["node"],
+  "nodes.picker.loading": ["node"],
+  "nodes.picker.unavailable": ["node"],
+  "nodes.picker.all": ["node"],
+  "nodes.picker.loadingList": ["node"],
+  "nodes.picker.loadFailed": ["node"],
+  "nodes.picker.group": ["node"],
+  "nodes.picker.count": ["node"],
+  "nodes.details.missing": ["node"],
+  "nodes.details.starts": ["node"],
+  // Return to the list of matching nodes in the picker.
+  "nodes.picker.back": ["result"],
   "panel.nodes": ["node"],
   "nodes.summary": ["node"],
   "nodes.search.placeholder": ["node"],
@@ -233,6 +260,16 @@ describe("the English catalog", () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it("uses typographic apostrophes, quotes and ellipses in English copy", () => {
+    const bad = entries.filter(([key, message]) => {
+      // The undo notice is maintained with the undo flow.
+      if (key === "notice.undoFailed") return false;
+      return formsOf(message).some(([, form]) => /['"]|\.{3}/.test(form));
+    });
+
+    expect(bad.map(([key]) => key)).toEqual([]);
   });
 
   it("holds no HTML", () => {

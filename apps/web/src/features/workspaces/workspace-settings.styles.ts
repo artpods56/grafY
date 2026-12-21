@@ -27,6 +27,7 @@ export const workspaceSettingsStyles = stylex.create({
     marginTop: "2px",
   },
   headingTitle: {
+    textWrap: "balance",
     margin: 0,
     color: tokens.colorTextEmphasis,
     fontSize: "16px",
@@ -34,6 +35,7 @@ export const workspaceSettingsStyles = stylex.create({
     letterSpacing: "-0.01em",
   },
   headingText: {
+    textWrap: "pretty",
     margin: 0,
     marginTop: "4px",
     color: tokens.colorMuted,
@@ -185,6 +187,7 @@ export const workspaceSettingsStyles = stylex.create({
     marginBlock: "12px",
   },
   promptCard: {
+    gridTemplateColumns: "minmax(0, 1fr)",
     display: "grid",
     justifyItems: "start",
     gap: "12px",
@@ -225,6 +228,7 @@ export const workspaceSettingsStyles = stylex.create({
     minWidth: 0,
   },
   codeBlockText: {
+    maxWidth: "100%",
     margin: 0,
     paddingBlock: "10px",
     paddingInlineStart: "12px",

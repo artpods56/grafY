@@ -148,7 +148,7 @@ describe("config input ports: an operator card", () => {
     // Typed in, an empty required setting still says so.
     expect(
       surface.configFields?.find(({ id }) => id === "instructions")?.issue,
-    ).toBe("Use at least 1 characters.");
+    ).toBe("Use at least 1 character.");
     expect(
       surface.configFields?.find(({ id }) => id === "max_words")?.binding,
     ).toEqual({ portId: "config.max_words", artifactTypeId: "scalar.integer" });

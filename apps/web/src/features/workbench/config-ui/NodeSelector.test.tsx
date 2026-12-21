@@ -352,7 +352,7 @@ describe("NodeSelector", () => {
 
     // Nodes that take no inputs because they are inputs themselves.
     await openFilters();
-    const startsWorkflow = menuItem("menuitemcheckbox", "Starts a workflow");
+    const startsWorkflow = menuItem("menuitemcheckbox", "Starts a graph");
     await React.act(async () => startsWorkflow.click());
     expect(startsWorkflow.getAttribute("aria-checked")).toBe("true");
     expect(options().map((option) => option.textContent)).toEqual([
@@ -858,7 +858,7 @@ describe("NodeSelector", () => {
     );
     expect(add.disabled).toBe(true);
     expect(add.title).toBe(
-      "This saved operator is not in the live registry, so it cannot be inserted.",
+      "This saved node is unavailable. Choose another node.",
     );
     await React.act(async () => add.click());
     expect(onAddNode).not.toHaveBeenCalled();

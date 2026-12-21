@@ -136,12 +136,16 @@ const s = stylex.create({
     },
   },
   title: {
+    textWrap: "balance",
+    overflowWrap: "anywhere",
     fontSize: tokens.fontSizeLg,
     fontWeight: 700,
     color: tokens.colorText,
     lineHeight: 1.3,
   },
   description: {
+    textWrap: "pretty",
+    overflowWrap: "anywhere",
     fontSize: tokens.fontSizeSm,
     color: tokens.colorMuted,
     marginTop: tokens.space1,

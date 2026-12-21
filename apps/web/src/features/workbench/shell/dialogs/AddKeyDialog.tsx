@@ -25,6 +25,7 @@ import {
 } from "@/features/credentials/provider-presets";
 import { ProviderIcon } from "@/features/credentials/ProviderIcon";
 import type { Credential, NodeSpec } from "@/lib/api";
+import { useCopyText } from "@/hooks/use-copy-text";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -139,7 +140,6 @@ export function AddKeyDialog({
   onSaved,
   onOpenChange,
 }: AddKeyDialogProps) {
-  const [copied, setCopied] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [selectingId, setSelectingId] = React.useState<string | null>(null);
 
@@ -164,9 +164,10 @@ export function AddKeyDialog({
     provider: providerName,
   });
 
+  const { copy, reset, status } = useCopyText(request);
   const handleClose = (open: boolean) => {
     if (!open) {
-      setCopied(false);
+      reset();
       setCreating(false);
       setSelectingId(null);
     }
@@ -271,6 +272,11 @@ export function AddKeyDialog({
           ) : (
             <div {...stylex.props(s.form)}>
               <p {...stylex.props(s.message)}>{request}</p>
+              {status === "failed" ? (
+                <p role="alert" {...stylex.props(s.message)}>
+                  {t("key.ownerOnlyFailed")}
+                </p>
+              ) : null}
               <div {...stylex.props(s.actions)}>
                 <Button
                   variant="secondary"
@@ -282,16 +288,13 @@ export function AddKeyDialog({
                 <Button
                   variant="primary"
                   xstyle={phoneTouch.on}
-                  onClick={() => {
-                    void navigator.clipboard
-                      ?.writeText(request)
-                      .then(() => setCopied(true))
-                      .catch(() => undefined);
-                  }}
+                  onClick={() => void copy()}
                 >
-                  {copied
-                    ? t("key.ownerOnlyCopied")
-                    : t("failure.action.copyRequest")}
+                  <span role="status">
+                    {status === "copied"
+                      ? t("key.ownerOnlyCopied")
+                      : t("failure.action.copyRequest")}
+                  </span>
                 </Button>
               </div>
             </div>

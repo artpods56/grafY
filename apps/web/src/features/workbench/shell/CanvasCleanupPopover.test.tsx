@@ -127,7 +127,7 @@ describe("CanvasCleanupPopover", () => {
     expect(container.textContent).toContain("Branch gap");
     expect(container.textContent).toContain("Stack gap");
     expect(container.textContent).toContain("Experiment gap");
-    expect(container.textContent).toContain("Resize cards to canonical sizes");
+    expect(container.textContent).toContain("Reset card sizes");
     expect(container.textContent).toContain("Tuck single-use providers");
     // Scope picker stays hidden until 2+ cards are selected
     expect(container.textContent).not.toContain("Whole canvas");
@@ -224,7 +224,8 @@ describe("CanvasCleanupPopover", () => {
       );
 
       const actions = Array.from(container.querySelectorAll("button")).filter(
-        (button) => /Undo|Restore initial/.test(button.textContent ?? ""),
+        (button) =>
+          /Undo|Restore original layout/.test(button.textContent ?? ""),
       );
       act(() => actions.forEach((button) => button.click()));
 
@@ -258,7 +259,7 @@ describe("CanvasCleanupPopover", () => {
       (btn) => btn.textContent?.includes("Undo step"),
     );
     const initialButton = Array.from(container.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.includes("Restore initial"),
+      (btn) => btn.textContent?.includes("Restore original layout"),
     );
     expect(stepButton).toBeTruthy();
     expect(initialButton).toBeTruthy();

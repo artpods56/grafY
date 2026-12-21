@@ -47,9 +47,9 @@ export const CLEANUP_LAYOUTS = (
 
 const CARD_SIZE_OPTIONS: readonly SegmentedOption<CellCleanupCardSizePreset>[] =
   [
-    { value: "compact", label: "Compact" },
-    { value: "default", label: "Default" },
-    { value: "roomy", label: "Roomy" },
+    { value: "compact", label: t("canvas.cleanup.compact") },
+    { value: "default", label: t("canvas.cleanup.default") },
+    { value: "roomy", label: t("canvas.cleanup.roomy") },
   ];
 
 function isDefaultParams(params: CellCleanupParams): boolean {
@@ -230,21 +230,21 @@ export function CanvasCleanupPopover({
   return (
     <div
       role="dialog"
-      aria-label="Layout settings"
+      aria-label={t("canvas.cleanup.title")}
       data-canvas-cleanup-panel="true"
       {...stylex.props(s.panel)}
     >
       <div {...stylex.props(s.header)}>
         <div {...stylex.props(s.titleGroup)}>
           <LayoutGrid size={13} />
-          <h2 {...stylex.props(s.title)}>Layout settings</h2>
+          <h2 {...stylex.props(s.title)}>{t("canvas.cleanup.title")}</h2>
         </div>
         <div {...stylex.props(s.headerActions)}>
           <IconButton
             size="xs"
             variant="ghost"
-            label="Reset cleanup defaults"
-            title="Reset to default parameters"
+            label={t("canvas.cleanup.reset")}
+            title={t("canvas.cleanup.resetHint")}
             disabled={atDefaults}
             onClick={onReset}
           >
@@ -253,7 +253,7 @@ export function CanvasCleanupPopover({
           <IconButton
             size="xs"
             variant="ghost"
-            label="Close cleanup options"
+            label={t("canvas.cleanup.close")}
             onClick={onClose}
           >
             <X size={13} />
@@ -279,15 +279,22 @@ export function CanvasCleanupPopover({
         {hasSelection ? (
           <>
             <div {...stylex.props(s.section)}>
-              <p {...stylex.props(s.sectionHeading)}>Scope</p>
+              <p {...stylex.props(s.sectionHeading)}>
+                {t("canvas.cleanup.scope")}
+              </p>
               <SegmentedControl
-                aria-label="Cleanup scope"
+                aria-label={t("canvas.cleanup.scopeLabel")}
                 size="sm"
                 value={effectiveScope}
                 onValueChange={setScope}
                 options={[
-                  { value: "all", label: "Whole canvas" },
-                  { value: "selected", label: `Selection (${selectedCount})` },
+                  { value: "all", label: t("canvas.cleanup.all") },
+                  {
+                    value: "selected",
+                    label: t("canvas.cleanup.selection", {
+                      count: selectedCount,
+                    }),
+                  },
                 ]}
               />
             </div>
@@ -296,9 +303,11 @@ export function CanvasCleanupPopover({
         ) : null}
 
         <div {...stylex.props(s.section)}>
-          <p {...stylex.props(s.sectionHeading)}>Spacing (px)</p>
+          <p {...stylex.props(s.sectionHeading)}>
+            {t("canvas.cleanup.spacing")}
+          </p>
           <Slider
-            label="Column gap"
+            label={t("canvas.cleanup.column")}
             value={params.columnGapCells}
             min={2}
             max={10}
@@ -307,7 +316,7 @@ export function CanvasCleanupPopover({
             onValueChange={(value) => patch("columnGapCells", value)}
           />
           <Slider
-            label="Branch gap"
+            label={t("canvas.cleanup.branch")}
             value={params.laneGapCells}
             min={1}
             max={8}
@@ -316,7 +325,7 @@ export function CanvasCleanupPopover({
             onValueChange={(value) => patch("laneGapCells", value)}
           />
           <Slider
-            label="Stack gap"
+            label={t("canvas.cleanup.stack")}
             value={params.stackGapCells}
             min={1}
             max={6}
@@ -325,7 +334,7 @@ export function CanvasCleanupPopover({
             onValueChange={(value) => patch("stackGapCells", value)}
           />
           <Slider
-            label="Experiment gap"
+            label={t("canvas.cleanup.experiment")}
             value={params.experimentGapCells}
             min={2}
             max={12}
@@ -338,15 +347,15 @@ export function CanvasCleanupPopover({
         <span aria-hidden="true" {...stylex.props(s.divider)} />
 
         <div {...stylex.props(s.section)}>
-          <p {...stylex.props(s.sectionHeading)}>Card size</p>
+          <p {...stylex.props(s.sectionHeading)}>{t("canvas.cleanup.size")}</p>
           <Switch
             size="sm"
-            label="Resize cards to canonical sizes"
+            label={t("canvas.cleanup.resize")}
             checked={params.resizeCards}
             onCheckedChange={(checked) => patch("resizeCards", checked)}
           />
           <SegmentedControl
-            aria-label="Card size preset"
+            aria-label={t("canvas.cleanup.preset")}
             size="sm"
             value={params.cardSize}
             disabled={!params.resizeCards}
@@ -358,29 +367,31 @@ export function CanvasCleanupPopover({
         <span aria-hidden="true" {...stylex.props(s.divider)} />
 
         <div {...stylex.props(s.section)}>
-          <p {...stylex.props(s.sectionHeading)}>Connections</p>
+          <p {...stylex.props(s.sectionHeading)}>
+            {t("canvas.cleanup.connections")}
+          </p>
           <div {...stylex.props(s.switches)}>
             <Switch
               size="sm"
-              label="Tuck single-use providers"
+              label={t("canvas.cleanup.tuck")}
               checked={params.tuckProviders}
               onCheckedChange={(checked) => patch("tuckProviders", checked)}
             />
             <Switch
               size="sm"
-              label="Align straight ports"
+              label={t("canvas.cleanup.align")}
               checked={params.alignPorts}
               onCheckedChange={(checked) => patch("alignPorts", checked)}
             />
             <Switch
               size="sm"
-              label="Keep side-by-side pairs"
+              label={t("canvas.cleanup.pairs")}
               checked={params.keepCompanions}
               onCheckedChange={(checked) => patch("keepCompanions", checked)}
             />
             <Switch
               size="sm"
-              label="Clear manual wire bends"
+              label={t("canvas.cleanup.clear")}
               checked={params.clearRouteOffsets}
               onCheckedChange={(checked) => patch("clearRouteOffsets", checked)}
             />
@@ -395,25 +406,25 @@ export function CanvasCleanupPopover({
               type="button"
               variant="secondary"
               size="sm"
-              title="Undo the last cleanup step"
+              title={t("canvas.cleanup.undoHint")}
               xstyle={s.footerSplitButton}
               disabled={!canApply}
               onClick={onUndo}
             >
               <Undo2 size={13} />
-              Undo step
+              {t("canvas.cleanup.undo")}
             </Button>
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              title="Restore the original layout from before cleanup"
+              title={t("canvas.cleanup.originalHint")}
               xstyle={s.footerSplitButton}
               disabled={!canApply}
               onClick={onRevertInitial}
             >
               <RotateCcw size={12} />
-              Restore initial
+              {t("canvas.cleanup.original")}
             </Button>
           </div>
         ) : null}
@@ -423,12 +434,12 @@ export function CanvasCleanupPopover({
               type="button"
               variant="secondary"
               size="sm"
-              title="Restore the layout from before cleanup"
+              title={t("canvas.cleanup.restore")}
               disabled={!canApply}
               onClick={onUndo}
             >
               <Undo2 size={13} />
-              Undo
+              {t("notice.undo")}
             </Button>
           ) : null}
           <Button
@@ -441,8 +452,8 @@ export function CanvasCleanupPopover({
           >
             <LayoutGrid size={13} />
             {effectiveScope === "selected"
-              ? `Tidy up ${selectedCount} selected`
-              : "Tidy up"}
+              ? t("canvas.cleanup.selected", { count: selectedCount })
+              : t("canvas.tidyUp")}
           </Button>
         </div>
       </div>

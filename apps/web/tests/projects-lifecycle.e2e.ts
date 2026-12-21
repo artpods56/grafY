@@ -82,13 +82,17 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
   await view.getByRole("radio", { name: "All" }).click();
   await expect(list.getByRole("listitem")).toHaveCount(2);
 
-  // Delete the copy for good, and the original stays.
+  // Move the copy to Trash, and the original stays.
   await screen.getByRole("button", { name: "Actions for Atlas copy" }).click();
-  await screen.getByRole("menuitem", { name: "Delete…" }).click();
-  const confirm = screen.getByRole("dialog", { name: "Delete project?" });
+  await screen.getByRole("menuitem", { name: "Move to Trash…" }).click();
+  const confirm = screen.getByRole("dialog", {
+    name: "Move project to Trash?",
+  });
   await expect(confirm).toBeVisible();
-  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(screen.getByText("Deleted “Atlas copy”.")).toBeVisible();
+  await confirm
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await expect(screen.getByText("Moved “Atlas copy” to Trash.")).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("link", { name: /^Atlas\b/ })).toBeVisible();
 });

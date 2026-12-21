@@ -4,7 +4,7 @@ import "./globals.css";
 
 import { RouteError } from "@/components/route-error";
 import { Button } from "@/components/ui/button";
-import { t } from "@/lib/i18n";
+import { LOCALE, t } from "@/lib/i18n";
 
 /**
  * The last safety net: it replaces the root layout, so it brings its own
@@ -19,7 +19,7 @@ export default function GlobalError({
   unstable_retry: () => void;
 }) {
   return (
-    <html lang="en">
+    <html lang={LOCALE}>
       <body>
         <RouteError error={error} onRetry={unstable_retry} boundary="global">
           <Button variant="secondary" onClick={() => window.location.reload()}>

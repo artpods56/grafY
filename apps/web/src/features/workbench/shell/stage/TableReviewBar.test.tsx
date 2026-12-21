@@ -859,7 +859,7 @@ describe("agent proposals and handbacks in the review bar", () => {
       "[data-proposal-sources] li",
     );
     expect(sources).toHaveLength(2);
-    expect(sources[0]?.textContent).toContain("region — Scan p. 3");
+    expect(sources[0]?.textContent).toContain("Region — Scan p. 3");
     expect(sources[0]?.textContent).toContain("Scan p. 3");
     expect(sources[0]?.textContent).toContain("p. 3");
     expect(sources[0]?.textContent).toContain("с. Городище");

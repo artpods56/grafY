@@ -3,14 +3,14 @@ import type { Catalog } from "../catalog";
 /** The Workspace frame: app splash, Workspace, account, help, Projects, Library, Settings. */
 export const workspace = {
   "app.splash.opening": "Opening your projects…",
-  "app.splash.failed": "Workspaces couldn't be loaded",
+  "app.splash.failed": "Workspaces couldn’t be loaded",
   "app.splash.failedDetail":
     "Grafy could not determine which workspace to open.",
 
   "workspace.personal": "Personal",
   "workspace.switcher.teams": "Teams…",
   "workspace.status.loading": "Loading workspace…",
-  "workspace.status.unavailable": "This workspace isn't available right now.",
+  "workspace.status.unavailable": "This workspace isn’t available right now.",
   "workspace.status.removed": "You no longer have access to this workspace.",
   "workspace.status.notFound": "Workspace not found.",
   "workspace.status.goHome": "Go to your projects",
@@ -29,7 +29,7 @@ export const workspace = {
   "account.light": "Light",
   "account.dark": "Dark",
   "account.system": "System",
-  "account.logout": "Log out",
+  "account.logout": "Sign out",
   "account.menu": "Account menu",
 
   "help.title": "Help",
@@ -71,7 +71,7 @@ export const workspace = {
   "projects.menu.export": "Export project file",
   "projects.menu.archive": "Archive",
   "projects.menu.restore": "Restore from archive",
-  "projects.menu.delete": "Delete…",
+  "projects.menu.delete": "Move to Trash…",
   "projects.duplicated": "Duplicated as “{name}”.",
   "projects.copy.note": "Files, corrections and keys stay in {workspace}.",
   "projects.delete.confirm":
@@ -86,14 +86,13 @@ export const workspace = {
   "projects.star.remove": "Unstar {name}",
   "projects.documentTitle": "Projects · {workspace} — Grafy",
   "projects.loading": "Loading projects",
-  "projects.loadFailed": "Projects couldn't be loaded.",
+  "projects.loadFailed": "Projects couldn’t be loaded.",
   "projects.refreshFailed": "The latest project list could not be refreshed.",
   "projects.tryAgain": "Try again",
   "projects.importing": "Importing…",
   "projects.import.field": "Project file to import",
   "projects.import.invalidJson": "The selected file is not valid JSON.",
-  "projects.import.invalidFile":
-    "The selected file is not a valid Grafy project export.",
+  "projects.import.invalidFile": "Choose a JSON file exported from grafY.",
   "projects.import.failed": "The project could not be imported.",
   "projects.import.warnings": {
     one: "Imported “{name}” with {count} warning:",
@@ -125,7 +124,7 @@ export const workspace = {
   "projects.unarchived": "Restored “{name}” from the archive.",
   "projects.undo": "Undo",
   "projects.open": "Open",
-  "projects.actionFailed": "That didn't work. Try again.",
+  "projects.actionFailed": "That didn’t work. Try again.",
 
   "library.description": "Files you can use in any project of {workspace}.",
   "library.documentTitle": "Library · {workspace} — Grafy",
@@ -163,7 +162,7 @@ export const workspace = {
   "settings.teams.exists": "A team with that name already exists.",
   "settings.teams.createFailed": "The team could not be created.",
   "settings.teams.loading": "Loading teams…",
-  "settings.teams.loadFailed": "Teams couldn't be loaded.",
+  "settings.teams.loadFailed": "Teams couldn’t be loaded.",
   "settings.teams.retry": "Try again",
   "settings.teams.search": "Search teams",
   "settings.teams.noMatch": "No teams match “{query}”.",
@@ -178,7 +177,7 @@ export const workspace = {
   "settings.invitations.intro":
     "Invitations to join a team workspace. Nothing is shared with you until you accept.",
   "settings.invitations.loading": "Loading invitations…",
-  "settings.invitations.loadFailed": "Invitations couldn't be loaded.",
+  "settings.invitations.loadFailed": "Invitations couldn’t be loaded.",
   "settings.invitations.acceptFailed":
     "The invitation could not be accepted. It may have expired or changed.",
   "settings.invitations.declineFailed":
@@ -235,17 +234,217 @@ export const workspace = {
   "settings.mcp.hint.claudeCode": "Run this in a terminal.",
   "settings.mcp.hint.codex": "Add this to ~/.codex/config.toml.",
   "settings.mcp.hint.json":
-    "Add this to the client's MCP servers file, for example .cursor/mcp.json.",
+    "Add this to the client’s MCP servers file, for example .cursor/mcp.json.",
   "settings.mcp.copySnippet": "Copy snippet",
   "settings.mcp.footer":
     "Revoke a token under Access tokens and every client using it stops at once. Signing in to the browser does not sign in a client.",
   "settings.keys.intro":
     "Keys let steps such as Read document use online services. Everyone in this workspace can use them; only owners can change them.",
   "settings.ownerOnly": "Only owners can change this.",
-  "settings.offline": "No connection. Changes can't be saved right now.",
+  "settings.offline": "No connection. Changes can’t be saved right now.",
   "settings.invitations.empty": "No invitations.",
   "settings.invitations.accept": "Accept",
   "settings.invitations.decline": "Decline",
   "settings.invitations.role":
-    "{inviter} invited you to {workspace}. You'll be able to {roleSentence}.",
+    "{inviter} invited you to {workspace}. You’ll be able to {roleSentence}.",
+
+  "account.session.checking": "Checking session",
+  "account.session.signIn": "Sign in",
+  "account.session.signInDetail":
+    "Sign in to open your projects and workspaces.",
+  "account.session.continue": "Continue with SSO",
+  "account.session.expired": "Your session has expired",
+  "account.session.expiredDetail":
+    "Sign in again to pick up where you left off.",
+  "account.session.again": "Sign in again",
+  "account.session.unavailable": "Session service unavailable",
+  "account.session.unavailableDetail":
+    "Could not confirm your session. Check the connection and try again.",
+  "account.session.signingOut": "Signing out",
+  "account.session.revoking": "Revoking this session…",
+  "account.session.logoutFailed": "Sign out could not be completed",
+  "account.session.logoutDetail":
+    "The server could not revoke this session. Try again before leaving.",
+
+  "feedback.picker.title": "Pick what your feedback is about",
+  "feedback.picker.busy": "Taking a screenshot…",
+  "feedback.picker.select": "Select an area or the whole page.",
+  "feedback.picker.escape": "· Esc to cancel",
+  "feedback.picker.whole": "Whole page",
+
+  "feedback.inbox.screenDetail": "{width}×{height} @{ratio}×, {theme} theme",
+  "feedback.inbox.shown": "{count} shown",
+  "feedback.inbox.moreShown": "{count}+ shown",
+  "feedback.inbox.screenshot": "Screenshot sent with the report from {name}",
+  "feedback.inbox.deleteTitle": "Delete this report and its screenshot?",
+  "feedback.inbox.deleteDetail": "This can’t be undone.",
+  "feedback.inbox.deleteLinked":
+    "This can’t be undone. The linked GitHub issue and anything in it stay on GitHub.",
+  "feedback.inbox.deleteReport": "Delete report",
+  "feedback.inbox.open": "Open",
+  "feedback.inbox.resolved": "Resolved",
+  "feedback.inbox.all": "All",
+  "feedback.inbox.bug": "Problem",
+  "feedback.inbox.idea": "Idea",
+  "feedback.inbox.other": "Other",
+  "feedback.inbox.deleted": "Deleted user",
+  "feedback.inbox.unnamed": "Unnamed user",
+  "feedback.inbox.sendFailed": "The report could not be sent. Try again.",
+  "feedback.inbox.invalidLink": "That is not a GitHub issue link.",
+  "feedback.inbox.updateFailed": "The report could not be updated. Try again.",
+  "feedback.inbox.from": "From",
+  "feedback.inbox.workspace": "Workspace",
+  "feedback.inbox.page": "Page",
+  "feedback.inbox.element": "Element",
+  "feedback.inbox.selector": "Selector",
+  "feedback.inbox.canvasItem": "Canvas item",
+  "feedback.inbox.screen": "Screen",
+  "feedback.inbox.browser": "Browser",
+  "feedback.inbox.sent": "Sent",
+  "feedback.inbox.resolve": "Mark resolved",
+  "feedback.inbox.reopen": "Reopen",
+  "feedback.inbox.issue": "Open linked issue",
+  "feedback.inbox.unlink": "Unlink",
+  "feedback.inbox.send": "Send to agent",
+  "feedback.inbox.draft": "Draft GitHub issue",
+  "feedback.inbox.link": "Filed issue link",
+  "feedback.inbox.linkHint": "https://github.com/…/issues/123",
+  "feedback.inbox.save": "Save link",
+  "feedback.inbox.restricted":
+    "Only operators of this deployment can read feedback reports.",
+  "feedback.inbox.show": "Show reports",
+  "feedback.inbox.loading": "Loading…",
+  "feedback.inbox.loadFailed": "Feedback reports could not be loaded.",
+  "feedback.inbox.noOpen": "No open reports.",
+  "feedback.inbox.empty": "No reports here.",
+  "feedback.inbox.more": "Load more",
+
+  "key.form.saved": "Saved “{label}”",
+  "key.form.choose": "Choose a provider",
+  "key.form.back": "Back",
+  "key.form.add": "Add credential",
+  "key.form.key": "API key",
+  "key.form.verifying": "Verifying…",
+  "key.form.verify": "Verify & save",
+  "key.form.saving": "Saving…",
+  "key.form.providers": "Providers",
+  "key.form.url": "https://…",
+  "key.form.paste": "Paste key",
+  "key.form.name": "Name",
+  "key.form.optional": "Optional",
+  "key.form.notVerified": "Not verified",
+  "key.form.notSaved": "Not saved",
+  "key.form.saveAnyway": "Save anyway",
+  "key.form.enter": "Enter an API key first.",
+
+  "key.list.edit": "Edit {label}",
+  "key.list.verify": "Re-verify {label}",
+  "key.list.confirm": "Delete “{label}”?",
+  "key.list.delete": "Delete {label}",
+  "key.list.renamed": "Renamed to “{label}”.",
+  "key.list.label": "Label",
+  "key.list.replacement": "Replacement key",
+  "key.list.hint": "Leave empty to keep the current key.",
+  "key.list.rotate": "Paste a new key to rotate",
+  "key.list.save": "Save changes",
+  "key.list.locked":
+    "This key cannot be decrypted with the server’s current keys.",
+  "key.list.unavailable": "Unavailable",
+  "key.list.deleting": "Deleting…",
+  "key.list.confirmDelete": "Confirm delete",
+  "key.list.verifyHint": "Re-verify with the provider",
+  "key.list.unsupported": "This provider cannot check keys",
+  "key.list.editHint": "Edit credential settings",
+  "key.list.deleteHint": "Delete key",
+  "key.list.done": "Done",
+  "key.list.options": "Curated options saved.",
+  "key.list.loading": "Loading credentials…",
+  "key.list.loadFailed": "Credentials could not be loaded.",
+  "key.list.empty": "No keys in this workspace yet.",
+  "key.list.askOwner":
+    "No keys in this workspace yet. Ask a workspace owner to add one.",
+  "key.list.intro":
+    "Keys let steps such as Read document use online services. Everyone in this workspace can use them; only owners can change them.",
+  "key.list.hidden": "Your role cannot see this workspace’s keys.",
+
+  "settings.members.toViewer":
+    "Change their role from {from} to {to}. {description} Review access will be off.",
+  "settings.members.changeRole":
+    "Change their role from {from} to {to}. {description}",
+  "settings.members.inviteAs":
+    "Invite as {role}. The invitation expires in seven days and grants no access until accepted.",
+  "settings.members.expires": "{email} · {role} · expires {date}",
+  "settings.members.revokeFor": "Revoke review access for {person}",
+  "settings.members.grantFor": "Grant review access for {person}",
+  "settings.members.roleFor": "Role for {person}",
+  "settings.members.failedStatus": "Member change failed ({status}).",
+  "settings.members.removeMember": "Remove member",
+  "settings.members.confirmRole": "Change role",
+  "settings.members.viewer":
+    "Can view graphs, artifacts, history, and shared activity.",
+  "settings.members.editor":
+    "Can also submit review decisions and create, edit, and run graphs.",
+  "settings.members.owner":
+    "Has full access, including member and workspace administration.",
+  "settings.members.person": "Workspace member",
+  "settings.members.removeDetail":
+    "They will immediately lose workspace access and active collaboration sessions will close.",
+  "settings.members.revokeDetail":
+    "They will keep view access and lose the ability to submit decisions in this workspace. Saved decisions will stay in place.",
+  "settings.members.grantDetail":
+    "They will be able to submit decisions in all projects in this workspace. They will remain a viewer and cannot edit or run graphs.",
+  "settings.members.refreshFailed":
+    "Change saved, but member list refresh failed.",
+  "settings.members.failed": "The member change could not be completed.",
+  "settings.members.denied":
+    "Permission changed. Member management is unavailable until your access is updated; the denied change was not retried.",
+  "settings.members.missing":
+    "The requested person or workspace is no longer available.",
+  "settings.members.conflict":
+    "The member or invitation state changed elsewhere. Refresh and try again.",
+  "settings.members.sent":
+    "Invitation sent. Access will begin only after it is accepted.",
+  "settings.members.cancelled": "Invitation cancelled.",
+  "settings.members.email": "Verified email",
+  "settings.members.placeholder": "person@example.com",
+  "settings.members.role": "Requested role",
+  "settings.members.find": "Find person",
+  "settings.members.confirmInvitation": "Confirm invitation",
+  "settings.members.ownerWarning":
+    "Owners can manage members and all workspace settings.",
+  "settings.members.back": "Back",
+  "settings.members.send": "Send invitation",
+  "settings.members.pendingFailed": "Pending invitations could not be loaded.",
+  "settings.members.pending": "Pending invitations",
+  "settings.members.cancel": "Cancel invitation",
+  "settings.members.loadFailed": "Members could not be loaded.",
+  "settings.members.loading": "Loading members…",
+  "settings.members.empty": "No members returned.",
+  "settings.members.noEmail": "No email available",
+  "settings.members.revoke": "Revoke review access",
+  "settings.members.grant": "Grant review access",
+  "settings.members.removeAction": "Remove",
+
+  "projects.empty.viewer":
+    "Projects will appear here when someone creates one.",
+  "projects.import.readFailed":
+    "Couldn’t read “{name}”. Check that you can open it and try again.",
+  "projects.trash.restoreFailed": "Couldn’t restore “{name}”. Try again.",
+  "projects.failure.star": "Couldn’t update the star for “{name}”. Try again.",
+  "projects.failure.export": "Couldn’t export “{name}”. Try again.",
+  "projects.failure.duplicate": "Couldn’t duplicate “{name}”. Try again.",
+  "projects.failure.archive": "Couldn’t archive “{name}”. Try again.",
+  "projects.failure.restore":
+    "Couldn’t restore “{name}” from the archive. Try again.",
+  "projects.failure.rename": "Couldn’t rename “{name}”. Try again.",
+  "projects.failure.move": "Couldn’t move “{name}”. Try again.",
+  "projects.failure.copy": "Couldn’t copy “{name}”. Try again.",
+  "projects.failure.delete": "Couldn’t move “{name}” to Trash. Try again.",
+  "projects.failure.folder": "Couldn’t create the folder “{name}”. Try again.",
+
+  "settings.mcp.copied": "Copied",
+  "settings.mcp.copyFailed":
+    "Couldn’t copy. Select the text above and copy it.",
+  "settings.mcp.prompt.failed":
+    "Couldn’t copy the prompt. Select it below and copy it.",
 } as const satisfies Catalog;

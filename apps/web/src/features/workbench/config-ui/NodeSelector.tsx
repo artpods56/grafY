@@ -121,7 +121,7 @@ function NodeBrowser({
   loading = false,
   canInsert = true,
   onManagePacks,
-  insertDisabledReason = "You do not have permission to edit this graph.",
+  insertDisabledReason = t("nodes.picker.noPermission"),
   onAddNode,
   onRetry,
   searchRef,
@@ -356,14 +356,16 @@ function NodeBrowser({
   // --- What the list says -----------------------------------------------------
 
   const listTitle =
-    activeSource.id === "all" ? "All nodes" : `${activeSource.title} nodes`;
+    activeSource.id === "all"
+      ? t("nodes.picker.all")
+      : t("nodes.picker.group", { name: activeSource.title });
   const status = loading
-    ? "Loading nodes…"
+    ? t("nodes.picker.loadingList")
     : errorMessage
-      ? "Nodes could not be loaded."
+      ? t("nodes.picker.loadFailed")
       : foundNodes.length === 0
-        ? "No steps found."
-        : `${foundNodes.length} ${foundNodes.length === 1 ? "node" : "nodes"}.`;
+        ? t("nodes.picker.none")
+        : t("nodes.picker.count", { count: foundNodes.length });
   const narrowed =
     searching ||
     activeSource.id !== "all" ||
@@ -383,7 +385,7 @@ function NodeBrowser({
             id="node-selector-description"
             {...stylex.props(s.visuallyHidden)}
           >
-            Choose what to add to your workflow.
+            {t("nodes.picker.description")}
           </DialogDescription>
         </div>
         <label {...stylex.props(s.search, showingDetailsOnly && s.hidden)}>
@@ -463,8 +465,8 @@ function NodeBrowser({
             <>
               <span>
                 {compatibility
-                  ? "No nodes match this port and the current search or filter."
-                  : "No steps match this search."}
+                  ? t("nodes.picker.noMatch")
+                  : t("nodes.picker.noSteps")}
               </span>
               {narrowed ? (
                 <Button
@@ -472,7 +474,7 @@ function NodeBrowser({
                   size="sm"
                   onClick={resetSearchAndFilters}
                 >
-                  Reset search and filter
+                  {t("nodes.picker.reset")}
                 </Button>
               ) : null}
             </>
@@ -497,7 +499,7 @@ function NodeBrowser({
         />
 
         <aside
-          aria-label="Node information"
+          aria-label={t("nodes.picker.information")}
           aria-labelledby={selectedSpec ? INSPECTOR_TITLE_ID : undefined}
           {...stylex.props(
             s.inspector,
@@ -526,7 +528,8 @@ function NodeBrowser({
                       setPhoneDetailsOpen(false);
                     }}
                   >
-                    <ArrowLeft size={16} aria-hidden="true" /> Back to results
+                    <ArrowLeft size={16} aria-hidden="true" />{" "}
+                    {t("nodes.picker.back")}
                   </Button>
                 ) : null
               }
@@ -537,10 +540,10 @@ function NodeBrowser({
           ) : (
             <div {...stylex.props(s.empty)}>
               {loading
-                ? "Loading node details…"
+                ? t("nodes.picker.loading")
                 : errorMessage
-                  ? "Node details are unavailable until the list loads."
-                  : "Select a step to see what it needs and what it produces."}
+                  ? t("nodes.picker.unavailable")
+                  : t("nodes.picker.select")}
             </div>
           )}
         </aside>

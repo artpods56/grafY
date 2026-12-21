@@ -71,12 +71,14 @@ const styles = stylex.create({
     minWidth: 0,
   },
   title: {
+    textWrap: "balance",
     fontSize: "clamp(1.45rem, 2.4vw, 1.9rem)",
     fontWeight: 500,
     letterSpacing: "-0.03em",
     lineHeight: 1.1,
   },
   detail: {
+    textWrap: "pretty",
     maxWidth: "520px",
     color: tokens.colorMuted,
     fontSize: "14px",

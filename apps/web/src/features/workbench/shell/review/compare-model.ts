@@ -7,7 +7,7 @@
 
 import type { ArtifactOutputValue, ArtifactRef } from "@/lib/api";
 import type { InstanceHistoryEntry } from "@/lib/api/contract";
-import { formatDate, LOCALE, t } from "@/lib/i18n";
+import { formatDate, formatTime, t } from "@/lib/i18n";
 
 import { itemIdentities } from "./checks-model";
 import { outputItems } from "./review-pairing";
@@ -202,11 +202,7 @@ export function formatWhen(
 ): string {
   const then = new Date(date);
   const reference = new Date(now);
-  const time = new Intl.DateTimeFormat(LOCALE, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(then);
+  const time = formatTime(then);
   if (sameDay(then, reference)) return time;
   const yesterday = new Date(reference);
   yesterday.setDate(reference.getDate() - 1);

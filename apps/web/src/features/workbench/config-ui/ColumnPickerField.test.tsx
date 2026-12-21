@@ -347,3 +347,23 @@ describe("ColumnPickerField", () => {
     expect(document.body.querySelector("[data-column-autofill]")).toBeNull();
   });
 });
+
+describe("column name character limits", () => {
+  it.each([
+    { value: "😀", issue: null },
+    { value: "😀a", issue: "Use at most 1 character." },
+    { value: "", issue: "Use at least 1 character." },
+  ])(
+    "counts code points in “$value” like Run preflight",
+    ({ value, issue }) => {
+      mount({ value, minLength: 1, maxLength: 1 });
+
+      const field = input();
+
+      expect(field.hasAttribute("maxlength")).toBe(false);
+      expect(field.hasAttribute("minlength")).toBe(false);
+      expect(field.getAttribute("aria-invalid")).toBe(issue ? "true" : null);
+      if (issue) expect(field.title).toBe(issue);
+    },
+  );
+});

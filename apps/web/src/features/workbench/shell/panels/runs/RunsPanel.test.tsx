@@ -88,6 +88,15 @@ function get(selector: string): HTMLElement {
 }
 
 describe("RunsPanel", () => {
+  it("only suggests Run when the viewer can start one", async () => {
+    await mount([], { canStart: false });
+
+    expect(document.body.textContent).toContain(
+      "Runs will appear here when someone runs a step.",
+    );
+    expect(document.body.textContent).not.toContain("Press Run");
+  });
+
   it("shows a stable page count and stops only the permitted run", async () => {
     const active = run({ status: "running", finished_at: null });
     const ctx = await mount([active, { ...active, id: "someone-else" }], {
@@ -205,7 +214,7 @@ describe("RunsPanel", () => {
     expect(document.querySelector("pre")).toBeNull();
   });
 
-  it("retries failed pages while a different own Run is active", async () => {
+  it("retries failed items while a different own Run is active", async () => {
     const ctx = await mount(
       [
         run({ id: "active", status: "running", finished_at: null }),
@@ -224,7 +233,7 @@ describe("RunsPanel", () => {
       { ownRunIds: new Set(["active"]) },
     );
 
-    click(button("Retry failed pages"));
+    click(button("Retry failed items"));
 
     expect(ctx.onFailureAction).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -251,7 +260,7 @@ describe("RunsPanel", () => {
       }),
     ]);
     const problem = get("[data-run-failure]");
-    expect(problem.textContent).toContain("7 pages are done");
+    expect(problem.textContent).toContain("7 items are done");
     expect(problem.textContent).not.toContain("Read document");
     expect(problem.querySelector("button")).toBeNull();
     expect(
@@ -308,13 +317,13 @@ describe("RunsPanel", () => {
     expect(get("[data-run-changed-step]").textContent).toContain(
       "Read document",
     );
-    expect(document.body.textContent).toContain("Couldn't read what changed");
-    expect(document.body.textContent).not.toContain("No step's output changed");
+    expect(document.body.textContent).toContain("Couldn’t read what changed");
+    expect(document.body.textContent).not.toContain("No step’s output changed");
     await act(async () => button("Try again").click());
     expect(document.body.textContent).not.toContain(
-      "Couldn't read what changed",
+      "Couldn’t read what changed",
     );
-    expect(document.body.textContent).toContain("No step's output changed");
+    expect(document.body.textContent).toContain("No step’s output changed");
   });
 
   it("only repeats a scope this graph can reproduce", async () => {

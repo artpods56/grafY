@@ -19,7 +19,9 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
-import { formatRelative, t } from "@/lib/i18n";
+import { ApiError } from "@/lib/api/client";
+import { RelativeTime } from "@/components/relative-time";
+import { tParts, t } from "@/lib/i18n";
 import {
   useWorkspaceContext,
   workspaceSelectorLabel,
@@ -72,12 +74,18 @@ function readFileText(file: File): Promise<string> {
   });
 }
 
-function rowMeta(project: ProjectBrowserItem): string {
-  return t("projects.row.meta", {
+function rowMeta(project: ProjectBrowserItem) {
+  return tParts("projects.row.meta", {
     graphs: t("projects.count.graphs", { count: project.graph_count }),
     steps: t("projects.count.steps", { count: project.node_count }),
-    when: formatRelative(project.updated_at),
-  });
+    when: project.updated_at,
+  }).map((part) =>
+    "param" in part && part.param === "when" ? (
+      <RelativeTime key="when" dateTime={part.text} />
+    ) : (
+      part.text
+    ),
+  );
 }
 
 function actionTarget(project: ProjectBrowserItem): ProjectActionTarget {
@@ -183,9 +191,19 @@ function WorkspaceGraphBrowserContent() {
     if (!file || !canCreate || importing) return;
     setNotice(null);
     setImportWarnings(null);
+    let text: string;
+    try {
+      text = await readFileText(file);
+    } catch {
+      setNotice({
+        tone: "error",
+        message: t("projects.import.readFailed", { name: file.name }),
+      });
+      return;
+    }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await readFileText(file));
+      parsed = JSON.parse(text);
     } catch {
       setNotice({ tone: "error", message: t("projects.import.invalidJson") });
       return;
@@ -218,8 +236,9 @@ function WorkspaceGraphBrowserContent() {
       setNotice({
         tone: "error",
         message:
-          caught instanceof Error && caught.message
-            ? caught.message
+          caught instanceof ApiError &&
+          (caught.status === 422 || caught.status === 400)
+            ? t("projects.import.invalidFile")
             : t("projects.import.failed"),
       });
     } finally {
@@ -439,7 +458,11 @@ function WorkspaceGraphBrowserContent() {
         ) : inWorkspace.length === 0 ? (
           <section {...stylex.props(s.state)}>
             <h2 {...stylex.props(s.stateTitle)}>{t("projects.empty.title")}</h2>
-            <p {...stylex.props(s.stateBody)}>{t("projects.empty.body")}</p>
+            <p {...stylex.props(s.stateBody)}>
+              {canCreate
+                ? t("projects.empty.body")
+                : t("projects.empty.viewer")}
+            </p>
             {canCreate ? (
               <Button
                 variant="secondary"
@@ -683,17 +706,17 @@ function ProjectTrash({
     { dedupingInterval: 0 },
   );
   const [busy, setBusy] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failedName, setFailedName] = React.useState<string | null>(null);
 
   async function restore(id: string, name: string) {
     setBusy(true);
-    setFailed(false);
+    setFailedName(null);
     try {
       await restoreProjectFromTrash(workspaceId, id);
       await mutate(undefined, { revalidate: false });
       onRestored(name);
     } catch {
-      setFailed(true);
+      setFailedName(name);
       void mutate();
     } finally {
       setBusy(false);
@@ -712,7 +735,11 @@ function ProjectTrash({
           <DialogTitle>{t("projects.trash")}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          {failed && <p role="alert">{t("projects.actionFailed")}</p>}
+          {failedName !== null && (
+            <p role="alert">
+              {t("projects.trash.restoreFailed", { name: failedName })}
+            </p>
+          )}
           {error ? (
             <p role="alert">{t("projects.loadFailed")}</p>
           ) : !data ? (

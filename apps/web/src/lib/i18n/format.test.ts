@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatBytes,
+  formatDuration,
+  formatElapsed,
+  formatFixed,
   formatCount,
+  formatCompactAge,
   formatDate,
   formatList,
   formatRelative,
@@ -21,7 +26,7 @@ describe("t", () => {
   it("fills named placeholders", () => {
     expect(
       t("failure.missingKey", { step: "Read document", engine: "Mistral OCR" }),
-    ).toBe("Read document couldn't start: Mistral OCR needs an API key.");
+    ).toBe("Read document couldn’t start: Mistral OCR needs an API key.");
   });
 
   it("fills the other placeholders of a plural message", () => {
@@ -34,15 +39,23 @@ describe("t", () => {
         count: 1,
         first: 4,
         total: 200,
-        reason: "the page is blank",
+        reason: "The page is blank.",
       }),
-    ).toBe("Read document couldn't read page 4 of 200: the page is blank");
+    ).toBe("Read document failed on item 4 of 200. The page is blank.");
   });
 
   it("formats numeric params for the locale", () => {
     expect(t("failure.memoKept", { count: 1200 })).toBe(
-      "1,200 pages are done and won't be read again.",
+      "1,200 items are done and won’t be processed again.",
     );
+  });
+
+  it("names the same retry action in the Run menu and Review", () => {
+    const menu = t("run.menu.retry");
+    const review = t("review.retryFailed");
+
+    expect(menu).toBe("Retry failed items");
+    expect(review).toBe(menu);
   });
 
   it("returns a message with no placeholder as written", () => {
@@ -53,7 +66,7 @@ describe("t", () => {
     // Only reachable by defeating the types, which is what the cast does.
     const params = {} as { step: string; engine: string };
     expect(t("failure.missingKey", params)).toBe(
-      "{step} couldn't start: {engine} needs an API key.",
+      "{step} couldn’t start: {engine} needs an API key.",
     );
   });
 });
@@ -67,7 +80,7 @@ describe("tParts", () => {
       }),
     ).toEqual([
       { param: "step", text: "Read document" },
-      { text: " couldn't start: " },
+      { text: " couldn’t start: " },
       { param: "engine", text: "Mistral" },
       { text: " needs an API key." },
     ]);
@@ -103,6 +116,19 @@ describe("formatCount", () => {
   it("groups digits", () => {
     expect(formatCount(1234567)).toBe("1,234,567");
   });
+
+  it.each([
+    [-0, "0"],
+    [-0.0004, "0"],
+    [-0.0005, "−0.001"],
+  ] as const)(
+    "shows a minus only if %s rounds below zero",
+    (value, expected) => {
+      const label = formatCount(value);
+
+      expect(label).toBe(expected);
+    },
+  );
 });
 
 describe("formatRelative", () => {
@@ -134,6 +160,29 @@ describe("formatRelative", () => {
     expect(formatRelative(new Date("2025-02-14T12:00:00Z"), now)).toBe(
       "Feb 14, 2025",
     );
+  });
+
+  it("keeps a late event on the same calendar date in hours", () => {
+    const start = new Date(2026, 2, 10, 0, 15);
+    const end = new Date(2026, 2, 10, 22, 45);
+
+    const label = formatRelative(start, end);
+
+    expect(label).toBe("23 hours ago");
+  });
+
+  it("rounds half minutes symmetrically", () => {
+    const past = formatRelative(now.getTime() - 90_000, now);
+    const future = formatRelative(now.getTime() + 90_000, now);
+
+    expect(past).toBe("2 minutes ago");
+    expect(future).toBe("in 2 minutes");
+  });
+
+  it("carries a nearly complete hour in a compact age", () => {
+    const age = formatCompactAge(now.getTime() - 3_599_000, now);
+
+    expect(age).toBe("1h");
   });
 
   it("accepts an ISO string", () => {
@@ -170,4 +219,40 @@ describe("formatDate", () => {
   it("names a calendar day with its year", () => {
     expect(formatDate(new Date(2026, 11, 4, 15, 30))).toBe("Dec 4, 2026");
   });
+});
+
+describe("formatBytes", () => {
+  it.each([
+    [0, "0\u00a0B"],
+    [1023, "1,023\u00a0B"],
+    [1024, "1\u00a0KiB"],
+    [1536, "1.5\u00a0KiB"],
+    [1_048_575, "1\u00a0MiB"],
+    [2 ** 40, "1\u00a0TiB"],
+  ] as const)("formats %d bytes in binary units", (bytes, expected) => {
+    const label = formatBytes(bytes);
+
+    expect(label).toBe(expected);
+  });
+});
+
+it.each([
+  [-0, 5, "0.00000"],
+  [-0.000004, 5, "0.00000"],
+  [-0.000005, 5, "−0.00001"],
+  [-0.3, 2, "−0.30"],
+] as const)("formats %s at %i decimal places", (value, digits, expected) => {
+  const label = formatFixed(value, digits);
+
+  expect(label).toBe(expected);
+});
+
+it("rounds a finished duration but floors the live ticker", () => {
+  const elapsed = 59_999;
+
+  const live = formatElapsed(elapsed);
+  const completed = formatDuration(elapsed);
+
+  expect(live).toBe("59\u00a0s");
+  expect(completed).toBe("1\u00a0m");
 });

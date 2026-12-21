@@ -95,6 +95,14 @@ describe("project actions", () => {
     expect(copyName("a".repeat(200))).toHaveLength(160);
   });
 
+  it("keeps a complete supplementary character beside the copy suffix", () => {
+    const prefix = "a".repeat(154);
+
+    const copy = copyName(`${prefix}😀x`);
+
+    expect(copy).toBe(`${prefix}😀 copy`);
+  });
+
   it("names a portable file safely and downloads a version by revision", async () => {
     expect(projectFileName(' a/b: "c" ')).toBe("a-b- -c-.grafy.json");
     expect(projectFileName("   ")).toBe("project.grafy.json");

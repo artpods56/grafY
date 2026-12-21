@@ -1136,3 +1136,30 @@ describe("schema field picker hints", () => {
     ).toBe(false);
   });
 });
+
+describe("schema limit messages", () => {
+  it.each([
+    { schema: { minItems: 1 }, value: [], message: "Provide at least 1 item." },
+    {
+      schema: { maxItems: 1 },
+      value: [1, 2],
+      message: "Provide at most 1 item.",
+    },
+    {
+      schema: { minLength: 2 },
+      value: "😀",
+      message: "Use at least 2 characters.",
+    },
+    {
+      schema: { maxLength: 1 },
+      value: "😀a",
+      message: "Use at most 1 character.",
+    },
+  ])("reports $message", ({ schema, value, message }) => {
+    const config = { properties: { input: schema } };
+
+    const issues = validateConfig(config, { input: value });
+
+    expect(issues).toEqual([{ fieldName: "input", message }]);
+  });
+});

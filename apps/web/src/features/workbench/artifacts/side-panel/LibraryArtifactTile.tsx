@@ -8,7 +8,7 @@ import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { type LibraryFolder, type PlacedLibraryItem } from "@/lib/api";
 import { artifactContentUrl, artifactThumbnailUrl } from "@/lib/api/artifacts";
-import { t } from "@/lib/i18n";
+import { formatDateTime, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   formatArtifactTypeLabel,
@@ -71,7 +71,7 @@ export function LibraryArtifactTile({
   const preview = useTextHead(isItemText(item) ? contentUrl : null);
 
   return (
-    <aside aria-label="Selected artifact" {...stylex.props(s.dock)}>
+    <aside aria-label={t("library.preview.selected")} {...stylex.props(s.dock)}>
       <div {...stylex.props(s.header)}>
         <span {...stylex.props(s.typeIcon)}>
           <FileTypeIcon item={item} size={15} />
@@ -80,7 +80,7 @@ export function LibraryArtifactTile({
           {name}
         </span>
         <IconButton
-          label="Close preview"
+          label={t("library.preview.close")}
           size="sm"
           xstyle={[panelStyles.iconButton, phoneTouch.square]}
           onClick={onClose}
@@ -97,7 +97,7 @@ export function LibraryArtifactTile({
             {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
             <img
               src={previewUrl}
-              alt={`Preview of ${name}`}
+              alt={t("library.preview.alt", { name })}
               decoding="async"
               onError={() => setImageFailed(true)}
               {...stylex.props(s.image)}
@@ -111,7 +111,7 @@ export function LibraryArtifactTile({
               aria-hidden="true"
               {...stylex.props(panelStyles.spinner)}
             />
-            Reading preview…
+            {t("library.preview.loading")}
           </span>
         ) : null}
         {preview.text ? (
@@ -119,22 +119,24 @@ export function LibraryArtifactTile({
         ) : null}
 
         <dl {...stylex.props(s.facts)}>
-          <dt {...stylex.props(s.factLabel)}>Folder</dt>
+          <dt {...stylex.props(s.factLabel)}>{t("library.preview.folder")}</dt>
           <dd {...stylex.props(s.factValue)}>{location.join(" / ")}</dd>
-          <dt {...stylex.props(s.factLabel)}>Type</dt>
+          <dt {...stylex.props(s.factLabel)}>{t("library.preview.type")}</dt>
           <dd {...stylex.props(s.factValue)}>
             <span title={formatArtifactTypeTooltip(artifactType)}>
               {isTiffWindowItem(item)
-                ? "TIFF window"
+                ? t("library.preview.window")
                 : formatArtifactTypeLabel(artifactType, artifactTypes)}
             </span>
             {size ? `, ${size}` : null}
           </dd>
-          <dt {...stylex.props(s.factLabel)}>From</dt>
+          <dt {...stylex.props(s.factLabel)}>{t("library.preview.origin")}</dt>
           <dd {...stylex.props(s.factValue)}>{libraryProvenanceLine(item)}</dd>
-          <dt {...stylex.props(s.factLabel)}>Saved</dt>
+          <dt {...stylex.props(s.factLabel)}>{t("library.preview.saved")}</dt>
           <dd {...stylex.props(s.factValue)}>
-            {formatDateTime(provenance.saved_at)}
+            <time dateTime={provenance.saved_at}>
+              {formatDateTime(provenance.saved_at)}
+            </time>
           </dd>
         </dl>
       </div>
@@ -170,13 +172,6 @@ export function LibraryArtifactTile({
       ) : null}
     </aside>
   );
-}
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 /**
@@ -323,6 +318,7 @@ const s = stylex.create({
   },
   factLabel: { color: tokens.colorMuted },
   factValue: {
+    fontVariantNumeric: "tabular-nums",
     margin: 0,
     color: tokens.colorText,
     overflowWrap: "anywhere",
