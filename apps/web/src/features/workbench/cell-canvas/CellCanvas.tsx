@@ -531,6 +531,7 @@ const NATIVE_MENU_SELECTOR =
  * and any dialog or menu over the canvas.
  */
 const SPACE_OWNED_SELECTOR = [
+  "[data-cell-interactive-viewport]",
   "input",
   "textarea",
   "select",
@@ -1651,6 +1652,7 @@ export function CellCanvas({
     onSelectionChangeRef.current?.(store.getSelection());
   }, [store]);
 
+  const resizing = phase.kind === "resizingCard";
   // Safari's own pinch: iOS and macOS Safari raise `gesture*` events for two
   // fingers or a trackpad pinch. Cancel their default page zoom on the canvas.
   // A touch screen's pinch already reaches the camera as two pointers.
@@ -1666,14 +1668,23 @@ export function CellCanvas({
       clientY: number;
     };
     const trackpad = navigator.maxTouchPoints === 0;
+    let owned = false;
     let start: { zoom: number; world: WorldPoint } | null = null;
     let ctrlWheelAt = Number.NEGATIVE_INFINITY;
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) ctrlWheelAt = event.timeStamp;
     };
     const onStart = (event: Event) => {
+      start = null;
+      owned =
+        !event.defaultPrevented &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest("[data-cell-interactive-viewport]")
+        );
+      if (!owned) return;
       event.preventDefault();
-      if (!trackpad) return;
+      if (!trackpad || gestureListenersRef.current || resizing) return;
       const { clientX, clientY } = event as SafariGesture;
       // A native pinch starts from the frame under the fingers, not from the
       // destination of a wheel ease still in flight.
@@ -1684,7 +1695,12 @@ export function CellCanvas({
       };
     };
     const onChange = (event: Event) => {
+      if (!owned || event.defaultPrevented) return;
       event.preventDefault();
+      if (gestureListenersRef.current) {
+        start = null;
+        return;
+      }
       if (!start || event.timeStamp - ctrlWheelAt < 200) return;
       const { scale, clientX, clientY } = event as SafariGesture;
       const box = root.getBoundingClientRect();
@@ -1697,7 +1713,8 @@ export function CellCanvas({
       );
     };
     const onEnd = (event: Event) => {
-      event.preventDefault();
+      if (owned) event.preventDefault();
+      owned = false;
       start = null;
     };
     const listeners = [
@@ -1715,7 +1732,7 @@ export function CellCanvas({
         root.removeEventListener(kind, listener);
       }
     };
-  }, [screenToWorld, takeOver, viewAt]);
+  }, [resizing, screenToWorld, takeOver, viewAt]);
 
   // Sync controlled selection props into store without re-emitting onSelectionChange.
   React.useEffect(() => {
@@ -2382,11 +2399,22 @@ export function CellCanvas({
     };
   }, [wiring, index, punched, dropSocket, obstacles]);
 
+  const canvasOwnsKey = (event: KeyboardEvent) =>
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    !containerRef.current?.closest("[inert]");
+
   // Space held turns a primary press into a pan. A field, a control Space
   // presses, or a dialog over the canvas keeps the key.
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== " " || event.metaKey || event.ctrlKey) return;
+      if (
+        !canvasOwnsKey(event) ||
+        event.key !== " " ||
+        event.metaKey ||
+        event.ctrlKey
+      )
+        return;
       const target = event.target;
       if (
         target instanceof HTMLElement &&
@@ -2416,12 +2444,13 @@ export function CellCanvas({
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!canvasOwnsKey(event)) return;
       const target = event.target;
       if (
         target instanceof HTMLElement &&
         (target.isContentEditable ||
           target.closest(
-            'input, textarea, select, [role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="dialog"], [role="alertdialog"]',
+            'input, textarea, select, [data-cell-interactive-viewport], [role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="dialog"], [role="alertdialog"]',
           ))
       ) {
         // A dialog over the canvas owns its keys. Deleting the card behind an

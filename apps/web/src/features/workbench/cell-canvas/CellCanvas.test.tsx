@@ -268,6 +268,59 @@ describe("CellCanvas", () => {
     expect(renderCard).not.toHaveBeenCalled();
   });
 
+  it.each(["viewer", "consumed", "canvas"])(
+    "keeps Safari pinch ownership from gesturestart on the %s",
+    (owner) => {
+      const points = Object.getOwnPropertyDescriptor(
+        navigator,
+        "maxTouchPoints",
+      );
+      Object.defineProperty(navigator, "maxTouchPoints", {
+        configurable: true,
+        value: 0,
+      });
+      try {
+        const { container } = mountCanvas({
+          autoFitOnMount: false,
+          exposeDebugApi: true,
+          children: <div data-cell-interactive-viewport />,
+        });
+        const canvas = container.querySelector("[data-cell-canvas]")!;
+        const viewer = container.querySelector(
+          "[data-cell-interactive-viewport]",
+        )!;
+        const start = new MouseEvent("gesturestart", {
+          bubbles: true,
+          cancelable: true,
+        });
+        if (owner === "consumed") start.preventDefault();
+        const change = Object.assign(
+          new MouseEvent("gesturechange", { bubbles: true, cancelable: true }),
+          { scale: 1.5 },
+        );
+        const end = new Event("gestureend", {
+          bubbles: true,
+          cancelable: true,
+        });
+
+        React.act(() => {
+          (owner === "viewer" ? viewer : canvas).dispatchEvent(start);
+          (owner === "canvas" ? viewer : canvas).dispatchEvent(change);
+          canvas.dispatchEvent(end);
+        });
+
+        expect(change.defaultPrevented).toBe(owner === "canvas");
+        expect(end.defaultPrevented).toBe(owner === "canvas");
+        expect(window.__cellCanvas!.getViewport().zoom).toBe(
+          owner === "canvas" ? 1.5 : 1,
+        );
+      } finally {
+        if (points) Object.defineProperty(navigator, "maxTouchPoints", points);
+        else Reflect.deleteProperty(navigator, "maxTouchPoints");
+      }
+    },
+  );
+
   it("zooms around the pointer with a plain mouse wheel", () => {
     const { container } = mountCanvas({
       autoFitOnMount: false,
@@ -1449,6 +1502,30 @@ describe("CellCanvas", () => {
     expect(onRemoveCards).not.toHaveBeenCalled();
     expect(onRemovePipes).not.toHaveBeenCalled();
   });
+
+  it.each(["inert", "consumed", "composing"])(
+    "preserves selection for %s Escape",
+    (reason) => {
+      const onSelectionChange = vi.fn();
+      const { container } = mountCanvas({
+        selectedCardIds: new Set(["source"]),
+        onSelectionChange,
+      });
+      if (reason === "inert") container.setAttribute("inert", "");
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        isComposing: reason === "composing",
+      });
+      if (reason === "consumed") escape.preventDefault();
+
+      React.act(() => {
+        window.dispatchEvent(escape);
+      });
+
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    },
+  );
 
   it("leaves the canvas alone when a key arrives from inside a dialog", () => {
     const onRemoveCards = vi.fn();
