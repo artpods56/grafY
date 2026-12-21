@@ -13,6 +13,7 @@ import { Select, type SelectOption } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { createUuid } from "../../authoring/uuid";
@@ -1541,6 +1542,7 @@ function PrimitiveListControl({
         commit(draft, kind);
       }}
       onKeyDown={(event) => {
+        if (isComposingKeyEvent(event.nativeEvent)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           commit(draft, kind);
@@ -2509,6 +2511,7 @@ export function CellConfigBand({
   return (
     <div
       data-config-band="true"
+      onKeyDown={(event) => event.stopPropagation()}
       onPointerDown={onPointerDown}
       className={[band.className, className].filter(Boolean).join(" ")}
       style={{ ...band.style, ...style }}

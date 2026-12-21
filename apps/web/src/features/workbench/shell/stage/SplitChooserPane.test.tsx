@@ -236,6 +236,21 @@ describe("SplitChooserPane", () => {
     ]);
   });
 
+  it.each(["Enter", "Escape"])("leaves IME %s to the search field", (key) => {
+    const handlers = props({ relatedArtifacts: [related("a-matches")] });
+    const { container } = mount(<SplitChooserPane {...handlers} />);
+    const input = search(container);
+
+    React.act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key, keyCode: 229, bubbles: true }),
+      );
+    });
+
+    expect(handlers.onSelectSource).not.toHaveBeenCalled();
+    expect(handlers.onCancel).not.toHaveBeenCalled();
+  });
+
   it("walks the rows with the arrows and opens one with Enter", () => {
     const onSelectSource = vi.fn<(source: PaneSource) => void>();
     const { container } = mount(

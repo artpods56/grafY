@@ -7,6 +7,7 @@ import useSWR from "swr";
 import { Button } from "@/components/ui/button";
 import { type ArtifactRef } from "@/lib/api";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import { isComposingKeyEvent, isEditorSaveShortcut } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -232,12 +233,13 @@ export function InlineSchemaArtifact({
         onWheel={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
-          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+          if (isEditorSaveShortcut(event.nativeEvent, event.currentTarget)) {
             event.preventDefault();
             save();
           } else if (
             event.key === "Escape" &&
             !event.defaultPrevented &&
+            !isComposingKeyEvent(event.nativeEvent) &&
             event.target instanceof Element &&
             // Escape belongs to an open option list first, and the kit Select
             // draws that list in a portal: it is told apart by its roles,

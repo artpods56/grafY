@@ -1224,11 +1224,13 @@ describe("LibraryPanel", () => {
     const imagesFilter = [...group!.querySelectorAll("button")].find(
       (btn) => btn.textContent === "Images",
     );
-    expect(imagesFilter).toBeDefined();
+    expect(imagesFilter?.getAttribute("aria-pressed")).toBe("false");
 
     await React.act(async () => {
       imagesFilter!.click();
     });
+
+    expect(imagesFilter?.getAttribute("aria-pressed")).toBe("true");
 
     expect(rows().map((el) => el.dataset.treeLabel)).toEqual([
       "harbour-front.jpg",

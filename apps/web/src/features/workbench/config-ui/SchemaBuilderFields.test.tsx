@@ -126,6 +126,24 @@ describe("SchemaBuilderFields", () => {
     ]);
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps a field rename in draft on IME Enter %o",
+    (ime) => {
+      const view = mount([year]);
+      const input = view.name(1);
+      type(input, "年代");
+
+      act(() => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...ime }),
+        );
+      });
+
+      expect(view.saved).toEqual([]);
+      expect(input.value).toBe("年代");
+    },
+  );
+
   it("commits a rename on Enter inside the name input", () => {
     const view = mount([year]);
     const input = view.name(1);

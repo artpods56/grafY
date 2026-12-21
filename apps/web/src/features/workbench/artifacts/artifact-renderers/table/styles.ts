@@ -327,6 +327,11 @@ export const s = stylex.create({
   tableCellNull: { color: tokens.colorSubtle, fontStyle: "italic" },
   tableCellEditable: {
     cursor: "text",
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccent}`,
+    },
+    outlineOffset: "-2px",
   },
   tableCellEdited: {
     backgroundColor: tokens.colorWarningSoft,

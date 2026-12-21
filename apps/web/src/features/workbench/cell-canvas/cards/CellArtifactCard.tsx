@@ -29,6 +29,7 @@ import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import { type ArtifactRef } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import {
   artifactInlineContentUrl,
   createArtifact,
@@ -2115,7 +2116,7 @@ function LiveCardText({
         onDoubleClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
-          if (event.nativeEvent.isComposing) return;
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
             commit();

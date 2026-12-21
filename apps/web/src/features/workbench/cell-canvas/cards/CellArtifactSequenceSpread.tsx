@@ -17,6 +17,7 @@ import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { stopCanvasShortcut } from "../canvas-shortcuts";
 import type { OpenSequenceSpreadLayout } from "../cell-artifact-stacking";
 import type {
   ArtifactCardSurfaceData,
@@ -1854,6 +1855,7 @@ export function CellArtifactSequenceSpread({
               // It sits on the right edge, where an end insertion bar draws.
               (closing || externalInsertSlot !== null) && s.fadingOut,
             )}
+            onKeyDown={stopCanvasShortcut}
             onPointerDown={onResizePointerDown}
             onPointerMove={onResizePointerMove}
             onPointerUp={endResize}

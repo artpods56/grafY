@@ -4,6 +4,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 import { PanelHost } from "./PanelHost";
 import type { PanelContext } from "./panel-module";
 import { SIDE_PANEL_MOTION_MS, type WorkbenchPanelState } from "./panel-state";
@@ -100,6 +102,18 @@ beforeEach(() => {
 });
 
 describe("PanelHost", () => {
+  it.each(['[role="separator"]', "header button"])(
+    "keeps canvas shortcuts out of the dock's %s",
+    async (selector) => {
+      await renderPanel(state());
+      const control = docked()!.querySelector<HTMLElement>(selector)!;
+
+      const escaped = canvasKeysReachingWindow(control);
+
+      expect(escaped).toEqual([]);
+    },
+  );
+
   it("parks an empty, inert column while closed", async () => {
     await renderPanel(state({ open: false }));
 

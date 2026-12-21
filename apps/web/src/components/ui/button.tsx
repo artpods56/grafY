@@ -441,7 +441,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <BaseButton
         ref={ref}
         {...props}
-        aria-pressed={pressed}
+        aria-pressed={pressed ?? props["aria-pressed"]}
         className={joinClassNames(styled.className, className)}
         style={styled.style}
       >
@@ -529,7 +529,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         {...props}
         aria-label={label}
         title={tooltip === "native" ? (tooltipText ?? undefined) : undefined}
-        aria-pressed={pressed}
+        aria-pressed={pressed ?? props["aria-pressed"]}
         className={joinClassNames(styled.className, className)}
         style={styled.style}
       >

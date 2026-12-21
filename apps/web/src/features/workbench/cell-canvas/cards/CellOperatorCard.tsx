@@ -1,6 +1,7 @@
 "use client";
 
 import { t } from "@/lib/i18n";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import * as React from "react";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -1039,14 +1040,14 @@ export function CellCardShell({
             onDoubleClick={(event) => event.stopPropagation()}
             onChange={(event) => titleEditor.onChange(event.target.value)}
             onKeyDown={(event) => {
+              event.stopPropagation();
+              if (isComposingKeyEvent(event.nativeEvent)) return;
               if (event.key === "Enter") {
                 event.preventDefault();
-                event.stopPropagation();
                 titleCancelRef.current = true;
                 titleEditor.onCommit();
               } else if (event.key === "Escape") {
                 event.preventDefault();
-                event.stopPropagation();
                 titleCancelRef.current = true;
                 titleEditor.onCancel();
               }

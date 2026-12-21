@@ -5,6 +5,9 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+import { commandsOn } from "../commands/registry";
+
 import {
   COLLAPSED_RAIL_SIZE,
   computePaneFlipTransform,
@@ -331,6 +334,47 @@ describe("SplitTreeRenderer on a desktop", () => {
       "50",
     ]);
     expect(host.querySelectorAll("[data-stage-pane-id]")).toHaveLength(4);
+  });
+
+  it("keeps keys on the resize handle away from the canvas", () => {
+    const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
+    const { container } = mount(<SplitTreeRenderer {...props(view)} />);
+    const handle = container.querySelector<HTMLElement>('[role="separator"]')!;
+
+    const keys = canvasKeysReachingWindow(handle);
+
+    expect(keys).toEqual([]);
+  });
+
+  it("keeps all registered canvas and selection shortcuts off the canvas", () => {
+    const view = viewOf(split("s", "row", leaf("a"), leaf("b")));
+    const { container } = mount(<SplitTreeRenderer {...props(view)} />);
+    const handle = separators(container)[0]!;
+    const shortcuts = commandsOn("kbd")
+      .filter(({ group }) => group === "canvas" || group === "selection")
+      .flatMap(({ shortcut }) => shortcut ?? []);
+    const escaped = vi.fn();
+    window.addEventListener("keydown", escaped);
+    try {
+      for (const shortcut of shortcuts) {
+        for (const key of [shortcut.key ?? "", ...(shortcut.alsoKeys ?? [])]) {
+          handle.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              code: shortcut.code,
+              ctrlKey: shortcut.mod,
+              altKey: shortcut.alt,
+              shiftKey: shortcut.shift,
+              bubbles: true,
+            }),
+          );
+        }
+      }
+
+      expect(escaped).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", escaped);
+    }
   });
 
   it("resizes from the keyboard and resets on a double click", () => {

@@ -196,6 +196,61 @@ describe("InlineSchemaArtifact", () => {
     }
   });
 
+  it.each([
+    {
+      target: 'input[aria-label="Name for field 1"]',
+      keys: { ctrlKey: true, isComposing: true },
+    },
+    {
+      target: 'input[aria-label="Name for field 1"]',
+      keys: { ctrlKey: true, keyCode: 229 },
+    },
+    { target: '[role="combobox"]', keys: { metaKey: true } },
+  ])(
+    "keeps a schema draft open on $keys + Enter in $target",
+    async ({ target, keys }) => {
+      api.createArtifact.mockResolvedValue({
+        ...artifact,
+        artifact_id: "saved",
+      });
+      await mount({ initiallyEditing: true });
+      await React.act(async () => vi.dynamicImportSettled());
+      await React.act(async () => {
+        rename("invoiceId");
+      });
+      const field = editor()!.querySelector(target)!;
+
+      await React.act(async () => {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            ...keys,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(api.createArtifact).not.toHaveBeenCalled();
+      expect(field.isConnected).toBe(true);
+
+      const name = editor()!.querySelector(
+        'input[aria-label="Name for field 1"]',
+      )!;
+      await React.act(async () => {
+        name.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            ctrlKey: true,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(api.createArtifact).toHaveBeenCalledOnce();
+      expect(editor()).toBeNull();
+    },
+  );
+
   it("saves only on request, and keeps a dirty draft when deselected", async () => {
     api.createArtifact.mockResolvedValue({ ...artifact, artifact_id: "saved" });
     const { onSave, deselect } = await mount();

@@ -290,6 +290,30 @@ describe("TableReviewBar", () => {
     expect(props.onFilterChange).toHaveBeenCalledWith("verified");
   });
 
+  it("keeps the row filter on composing Escape", () => {
+    const props = barProps({ searchQuery: "Gor" });
+    const container = mount(
+      <PaneSubHeaderPlacementContext.Provider value="row">
+        <TableReviewBar {...props} />
+      </PaneSubHeaderPlacementContext.Provider>,
+    );
+    const search = container.querySelector(
+      "input[aria-label='Filter review rows']",
+    )!;
+
+    React.act(() => {
+      search.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
+    });
+
+    expect(props.onSearchChange).not.toHaveBeenCalled();
+  });
+
   it("keeps the row filter an icon until it is wanted or holds text", () => {
     const container = mount(
       <PaneSubHeaderPlacementContext.Provider value="row">
@@ -874,6 +898,38 @@ describe("agent proposals and handbacks in the review bar", () => {
       container.querySelector<HTMLElement>("[data-reopen-inspection]")?.click();
     });
     expect(props.onReopenInspection).toHaveBeenCalledWith(INSPECTION_CONTEXT);
+  });
+
+  it("does not submit hand-back guidance on composing Cmd+Enter", async () => {
+    const props = barProps({ activeItem: proposedItem() });
+    const container = mount(<TableReviewBar {...props} />);
+    await React.act(async () =>
+      container.querySelector<HTMLElement>("[data-decision-handback]")!.click(),
+    );
+    const note = document.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Hand-back guidance for the agent']",
+    )!;
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(note, "Check the scan");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await React.act(async () => {
+      note.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          metaKey: true,
+          isComposing: true,
+          bubbles: true,
+        }),
+      );
+    });
+
+    expect(props.onHandBack).not.toHaveBeenCalled();
+    expect(note.isConnected).toBe(true);
   });
 
   it("hands the record back with the guidance note", async () => {
