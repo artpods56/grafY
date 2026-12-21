@@ -200,8 +200,29 @@ either the original TIFF (`source`, default) or the preprocessed `raster`
 straightens the crop before sending it to the connected recognizer. Both
 `ocr.tiff_text_regions@1` and `ocr.tiff_recognized_text@1` keep `source`
 pointing at the canonical `file.tiff@1` and propagate optional `raster` so
-georeferencing stays anchored to the source TIFF while viewers can toggle
-`Preprocessed | Original` in place.
+georeferencing stays anchored to the source TIFF.
+
+### Comparing the scan and its layers
+
+Live cards and Stage panes offer **Original | Layers** on standalone virtual
+rasters and on detected or recognized regions. They read the descriptor through
+artifact content, cached by Workspace and artifact. Settled cards never request
+layer details. A filter applies to every page, a mask only to its own page.
+Layers is the default where either applies. Plain TIFFs, empty pipelines and
+pages with masks only elsewhere have no switch. Details list the affected pages.
+A descriptor failure leaves the image usable and details can be retried.
+
+The switch changes only the preview. The viewer keeps its camera and swaps
+tiles once the target pyramid describes its encoding, including PNG to JPEG.
+Browsing pages leaves the configured detection window alone. Live tools keep
+the pane artifact or the detector input (`raster` when present, otherwise
+`source`). Regions attach only to that input and the current result. Two
+rasters over the same source cannot share detection outlines.
+
+Recognition and background are independent. Details show the recorded
+`crop_source` only with Run and artifact read access and one matching history
+entry for the output and Run. Missing or ambiguous provenance is **Unknown**.
+The step's current settings cannot establish how an earlier result was read.
 
 ## Virtual rasters
 

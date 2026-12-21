@@ -54,11 +54,16 @@ function PlainTiffPane({
   readonly liveTools?: PaneLiveToolHost;
 }) {
   const [window, setWindow] = React.useState<TiffWindow | null>(null);
-  const onSize = React.useCallback((width: number, height: number) => {
-    setWindow(
-      (current) => current ?? { page: 0, col: 0, row: 0, width, height },
-    );
-  }, []);
+  const onSize = React.useCallback(
+    (width: number, height: number, page: number) => {
+      setWindow((current) =>
+        current?.page === page
+          ? current
+          : { page, col: 0, row: 0, width, height },
+      );
+    },
+    [],
+  );
   const selection = React.useMemo<PaneSelection | null>(
     () =>
       liveTools === undefined || window === null
@@ -115,6 +120,12 @@ function PlainTiffPane({
         workspaceId={workspaceId}
         artifactId={artifact.artifact_id}
         name={title}
+        preview={
+          artifact.artifact_type === "image.virtual_raster" &&
+          artifact.schema_version === 1
+            ? { virtual: true }
+            : undefined
+        }
         selection={
           window ? { window, onChange: (next) => setWindow(next) } : undefined
         }
@@ -143,6 +154,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
           )}
           workspaceId={props.workspaceId}
           artifactRef={props.artifact}
+          origin={props.resultOrigin}
           recognized={
             props.artifact.artifact_type === "ocr.tiff_recognized_text"
           }
@@ -158,6 +170,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
   return (
     <div {...stylex.props(s.fill)}>
       <PlainTiffPane
+        key={props.artifact.artifact_id}
         workspaceId={props.workspaceId}
         artifact={props.artifact}
         title={props.title}

@@ -18,6 +18,7 @@ import type {
   TableColumnFetchScope,
 } from "../config-ui/table-columns";
 import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
+import type { ResultOrigin } from "../artifacts/recognition-history";
 import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
 
 import type { StageViewport } from "./cell-glass-stage";
@@ -546,6 +547,7 @@ export interface ArtifactCardSurfaceData {
   tiffWindow?: { artifactId: string; selection: TiffWindowSelection };
   /** TIFF text overlay, and the scan window it is read against when one is wired. */
   tiffText?: {
+    origin?: ResultOrigin;
     /**
      * While a recognition card has no result: the regions its producer reads,
      * shown in its place.

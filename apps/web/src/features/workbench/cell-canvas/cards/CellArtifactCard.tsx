@@ -78,6 +78,7 @@ import {
 import {
   TiffTextArtifact,
   useTiffTextOverlay,
+  currentTiffOverlay,
 } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import {
   type PageRect,
@@ -1116,7 +1117,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         onSetInlineEditingCardId={props.onSetInlineEditingCardId}
         onInlineArtifactSaved={props.onInlineArtifactSaved}
         onRequestOpenInStage={
-          props.onRequestOpenInStage
+          !onInspect && props.onRequestOpenInStage
             ? () => props.onRequestOpenInStage?.(card.id)
             : undefined
         }
@@ -1724,7 +1725,6 @@ function FileTile({
  * painted over it. The result is the only place a standalone card learns its
  * `raster`, so it is read here, through the key the live viewer reads, falling
  * back to the wired scan while it loads. An offscreen card reads nothing new.
- * While the producer works, the last picture holds under the loading shine.
  */
 function StaticTiffTextPreview({
   card,
@@ -1746,8 +1746,8 @@ function StaticTiffTextPreview({
   const url = tiffText?.url ?? tiffText?.inputRegionsUrl ?? null;
   const working = tiffText?.producerState === "working";
   const { data } = useTiffTextOverlay(url, !offscreen);
-  const overlay = data?.overlay;
   const linked = tiffText?.linkedWindow;
+  const overlay = currentTiffOverlay(data, url, linked?.artifactId);
   const scanId =
     overlay?.rasterRef?.artifact_id ??
     overlay?.sourceRef.artifact_id ??
@@ -1769,9 +1769,6 @@ function StaticTiffTextPreview({
     ([, path, page]) => getImageInfo(path, page),
   );
   const picture = tiffTextCardPictureRect(window);
-  // With no result to wait for and no run under way, the held regions are
-  // out of date: the scan stays, its old outlines go.
-  const outlines = url !== null || working ? overlay : undefined;
   const shine = working ? <PlateShine /> : null;
   if (!workspaceId || !scanId) {
     return (
@@ -1782,9 +1779,9 @@ function StaticTiffTextPreview({
     );
   }
   const drawOutlines = (picture: PageRect) =>
-    outlines && outlines.polygons.length > 0 ? (
+    overlay && overlay.polygons.length > 0 ? (
       <TiffTextRegionOutlines
-        polygons={outlines.polygons}
+        polygons={overlay.polygons}
         picture={picture}
         recognized={
           !!tiffText?.recognized &&
@@ -2305,6 +2302,7 @@ export function ArtifactPlatePreview({
   const [activated, setActivated] = React.useState(false);
   if (!canActivate && activated) setActivated(false);
   const mode = canActivate && activated ? "live" : previewMode;
+  const hand = stylex.props(s.viewerToggle);
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
@@ -2403,14 +2401,17 @@ export function ArtifactPlatePreview({
           />
         </ErrorBoundary>
         {canActivate ? (
-          <span {...stylex.props(s.viewerToggle)}>
+          <span
+            className={`nodrag nopan ${hand.className}`}
+            style={hand.style}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
             <IconButton
               size="xs"
               label="Pan and zoom"
               title={activated ? "Return to moving the card" : "Pan and zoom"}
               pressed={activated}
               onPointerDown={stopCardDrag}
-              onKeyDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
                 setActivated(!activated);
@@ -2530,6 +2531,12 @@ function ArtifactPreview({
               workspaceId={workspaceId}
               artifactId={artifact.artifact_id}
               name={alt}
+              preview={
+                artifact.artifact_type === "image.virtual_raster" &&
+                artifact.schema_version === 1
+                  ? { virtual: true }
+                  : undefined
+              }
               fitContent={
                 artifact.artifact_type === "image.virtual_raster" &&
                 !surface.tiffWindow
@@ -2629,6 +2636,7 @@ function ArtifactPreview({
             height={height}
             linkedWindow={tiffText.linkedWindow}
             recognized={tiffText.recognized}
+            origin={tiffText.origin}
             overview={
               !editing &&
               !focused &&
