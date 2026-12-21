@@ -11,6 +11,7 @@ import {
   typeInto,
 } from "../dialogs/test-render";
 import type { SavedPresentationView } from "../stage/stage-views-adapter";
+import type { GraphMenuModel } from "./use-graph-menu";
 import { ViewBar, type ViewBarProps } from "./ViewBar";
 
 afterEach(cleanup);
@@ -60,142 +61,12 @@ function mount(overrides: Partial<ViewBarProps> = {}) {
   return fns;
 }
 
-const PROJECT_VIEWS = [
-  { graphId: "main", graphName: "Canvas", viewId: "view-a", title: "Places" },
-  {
-    graphId: "ocr",
-    graphName: "Transcription",
-    viewId: "view-a",
-    title: "Places",
-  },
-  {
-    graphId: "ocr",
-    graphName: "Transcription",
-    viewId: "view-only",
-    title: "Register",
-  },
-];
-
-describe("Project view navigation", () => {
-  it("distinguishes overlapping ids, keeps edit actions on the owner and opens another definition", () => {
-    const fns = mount({
-      savedViews: [saved("view-a", "Places")],
-      openGraphId: "main",
-      projectViews: PROJECT_VIEWS,
-      activeSavedViewId: "view-a",
-      stageOpen: true,
-    });
-    click(button("Views"));
-    const here = get('[data-view-graph="main"]');
-    const there = get('[data-view-graph="ocr"][data-view-tab="view-a"]');
-    expect(here.textContent).toBe("Places · Canvas");
-    expect(there.textContent).toBe("Places · Transcription");
-    expect(here.getAttribute("aria-current")).toBe("page");
-    expect(there.getAttribute("aria-current")).toBeNull();
-    expect(document.querySelectorAll("[data-view-actions]")).toHaveLength(1);
-    click(there);
-    expect(fns.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "ocr", viewId: "view-a" },
-      "edit",
-    );
-    expect(fns.onSelectSavedView).not.toHaveBeenCalled();
-    click(button("Views"));
-    click(get('[data-view-graph="main"]'));
-    expect(fns.onSelectSavedView).toHaveBeenCalledWith("view-a");
-  });
-
-  it("opens Use and copies a link that names the active owner", () => {
-    const fns = mount({
-      savedViews: [saved("view-a", "Places")],
-      openGraphId: "main",
-      projectViews: PROJECT_VIEWS,
-      activeSavedViewId: "view-a",
-      stageOpen: true,
-    });
-    click(get("[data-view-use]"));
-    expect(fns.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "main", viewId: "view-a" },
-      "use",
-    );
-    click(get("[data-view-actions]"));
-    click(item("Copy Use link"));
-    expect(fns.onCopyUseLink).toHaveBeenCalledWith({
-      graphId: "main",
-      viewId: "view-a",
-    });
-  });
-
-  it("keeps a dirty layout open until explicitly updated or reset", () => {
-    const fns = mount({
-      savedViews: [saved("view-a", "Places")],
-      openGraphId: "main",
-      projectViews: PROJECT_VIEWS,
-      activeSavedViewId: "view-a",
-      stageOpen: true,
-      activeViewDirty: true,
-    });
-    for (const selector of ["[data-view-canvas]", "[data-view-use]"]) {
-      const target = get(selector);
-      expect(target.hasAttribute("disabled")).toBe(true);
-      expect(target.title).toContain("Update or reset");
-      click(target);
-    }
-    click(button("Views"));
-    const remote = get('[data-view-graph="ocr"]');
-    expect(remote.getAttribute("aria-disabled")).toBe("true");
-    expect(remote.title).toContain("Update or reset");
-    click(remote);
-    click(button("Views"));
-    expect(fns.onOpenProjectView).not.toHaveBeenCalled();
-    expect(fns.onSelectCanvas).not.toHaveBeenCalled();
-    click(get("[data-view-actions]"));
-    click(item("Reset to saved"));
-    expect(fns.onResetActiveView).toHaveBeenCalledOnce();
-  });
-
-  it("routes reviewers to Use even when the current definition has no saved views", () => {
-    const fns = mount({
-      openGraphId: "other",
-      projectViews: PROJECT_VIEWS,
-      canEdit: false,
-      openInUse: true,
-    });
-    click(button("Views"));
-    expect(query("[data-add-view-trigger]")).toBeNull();
-    click(get('[data-view-tab="view-only"]'));
-    expect(fns.onOpenProjectView).toHaveBeenCalledWith(
-      { graphId: "ocr", viewId: "view-only" },
-      "use",
-    );
-  });
-
-  it("blocks cross-definition navigation while edits are pending, including later views", () => {
-    const remote = Array.from({ length: 5 }, (_, i) => ({
-      graphId: "ocr",
-      graphName: "Transcription",
-      viewId: `view-${i}`,
-      title: `Page ${i}`,
-    }));
-    const fns = mount({
-      openGraphId: "main",
-      projectViews: remote,
-      switchBlocked: "Saving",
-    });
-    click(button("Views"));
-    const first = get('[data-view-tab="view-0"]');
-    expect(first.getAttribute("aria-disabled")).toBe("true");
-    expect(first.title).toBe("Saving");
-    expect(item("Page 4").getAttribute("aria-disabled")).toBe("true");
-    expect(fns.onOpenProjectView).not.toHaveBeenCalled();
-  });
-});
-
 function query(selector: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(selector);
 }
 
-function get(selector: string): HTMLElement {
-  const found = query(selector);
+function get<T extends HTMLElement = HTMLElement>(selector: string): T {
+  const found = document.querySelector<T>(selector);
   if (!found) throw new Error(`Nothing matches ${selector}`);
   return found;
 }
@@ -222,20 +93,45 @@ function menuItems(): string[] {
   );
 }
 
+const PROJECT_VIEWS = [
+  { graphId: "main", graphName: "Canvas", viewId: "view-a", title: "Places" },
+  {
+    graphId: "ocr",
+    graphName: "Transcription",
+    viewId: "view-a",
+    title: "Places",
+  },
+  {
+    graphId: "ocr",
+    graphName: "Transcription",
+    viewId: "view-only",
+    title: "Register",
+  },
+];
+
 const TWO = [saved("view-a", "Places"), saved("view-b", "Review")];
 
 describe("ViewBar without saved views", () => {
-  it("opens the Stage from the same Views control before the first save", () => {
+  it("renders a calm + View button on Canvas with zero saved views", () => {
     const fns = mount();
-    expect(get("[data-view-canvas]").getAttribute("aria-pressed")).toBe("true");
-    expect(get("[data-view-picker]").textContent).toBe("Views");
-    expect(query("[data-save-view-trigger]")).toBeNull();
-    click(button("Views"));
+    expect(query("[data-view-pill]")).toBeNull();
+    const trigger = get("[data-add-view-trigger]");
+    expect(trigger.textContent).toBe("View");
+    click(trigger);
+    expect(fns.onNewBlankView).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a viewer open an ad-hoc View when no saved views exist", () => {
+    const fns = mount({ canEdit: false });
+    const trigger = get("[data-view-calm]");
+    expect(trigger.textContent).toBe("View");
+    click(trigger);
     expect(fns.onSelectAdHocView).toHaveBeenCalledTimes(1);
   });
 
-  it("saves the open layout under the suggested name, or a typed one", () => {
+  it("shows an unsaved layout inline with Save and Dismiss inside the pill", () => {
     const fns = mount({ stageOpen: true });
+    expect(get("[data-view-draft]").textContent).toBe("Match places");
     click(get("[data-save-view-trigger]"));
     expect(nameInput().value).toBe("Match places");
     click(button("Save"));
@@ -245,79 +141,133 @@ describe("ViewBar without saved views", () => {
     typeInto(nameInput(), "  Mine ");
     click(button("Save"));
     expect(fns.onSaveNewView).toHaveBeenLastCalledWith("Mine");
+
+    click(get("[data-dismiss-view]"));
+    expect(fns.onSelectCanvas).toHaveBeenCalledTimes(1);
   });
 
-  it("offers no save to a viewer or for a layout with nothing to keep", () => {
-    mount({ stageOpen: true, canEdit: false });
-    expect(query("[data-save-view-trigger]")).toBeNull();
-    cleanup();
+  it("disables inline Save when nothing persistable is open and hides it for viewers", () => {
     mount({ stageOpen: true, canSaveCurrent: false });
+    expect(get<HTMLButtonElement>("[data-save-view-trigger]").disabled).toBe(
+      true,
+    );
+    cleanup();
+    mount({ stageOpen: true, canEdit: false });
     expect(query("[data-save-view-trigger]")).toBeNull();
   });
 });
 
 describe("ViewBar with saved views", () => {
-  it("keeps Canvas and Views in place and opens saved layouts from Views", () => {
+  it("renders Canvas and up to three inline saved views in one pill", () => {
     const fns = mount({ savedViews: TWO });
-    const bar = get("[data-view-bar]");
-    expect(bar.textContent).toBe("CanvasViews");
     expect(get("[data-view-canvas]").getAttribute("aria-pressed")).toBe("true");
-    click(button("Views"));
-    expect(menuItems()).toEqual(["Places", "Review", "New view"]);
+    expect(get('[data-view-tab="view-a"]').textContent).toBe("Places");
+    expect(get('[data-view-tab="view-b"]').textContent).toBe("Review");
+    expect(query("[data-view-overflow]")).toBeNull();
     click(get('[data-view-tab="view-b"]'));
     expect(fns.onSelectSavedView).toHaveBeenCalledWith("view-b");
-    click(button("Canvas"));
-    expect(fns.onSelectCanvas).toHaveBeenCalledTimes(1);
+    click(get("[data-add-view-trigger]"));
+    expect(fns.onNewBlankView).toHaveBeenCalledTimes(1);
   });
 
-  it("marks the active view and unsaved state, with actions for that view only", () => {
-    mount({
-      savedViews: TWO,
-      stageOpen: true,
+  it("distinguishes colliding titles across definitions and opens another definition", () => {
+    const fns = mount({
+      savedViews: [saved("view-a", "Places")],
+      openGraphId: "main",
+      projectViews: PROJECT_VIEWS,
       activeSavedViewId: "view-a",
-      activeViewDirty: true,
+      stageOpen: true,
     });
-    expect(button("Views").getAttribute("aria-pressed")).toBe("true");
-    expect(query("[data-view-dirty]")).not.toBeNull();
-    expect(
-      query('[data-view-actions="view-a"]')?.getAttribute("aria-label"),
-    ).toBe("Actions for Places");
-    expect(query('[data-view-actions="view-b"]')).toBeNull();
-    click(button("Views"));
-    expect(get('[data-view-tab="view-a"]').getAttribute("aria-current")).toBe(
-      "page",
+    const here = get('[data-view-graph="main"][data-view-tab="view-a"]');
+    const there = get('[data-view-graph="ocr"][data-view-tab="view-a"]');
+    const unique = get('[data-view-graph="ocr"][data-view-tab="view-only"]');
+    expect(here.textContent).toBe("Places · Canvas");
+    expect(there.textContent).toBe("Places · Transcription");
+    expect(unique.textContent).toBe("Register");
+    expect(here.getAttribute("aria-current")).toBe("page");
+    expect(document.querySelectorAll("[data-view-actions]")).toHaveLength(1);
+    click(there);
+    expect(fns.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "ocr", viewId: "view-a" },
+      "edit",
     );
   });
 
-  it("updates, resets, duplicates and deletes the active view", () => {
+  it("keeps Use mode and Copy Use link inside the active view's inline ⋯ menu", () => {
     const fns = mount({
-      savedViews: TWO,
-      stageOpen: true,
+      savedViews: [saved("view-a", "Places")],
+      openGraphId: "main",
+      projectViews: PROJECT_VIEWS,
       activeSavedViewId: "view-a",
-      activeViewDirty: true,
+      stageOpen: true,
     });
+    // No standalone Use button outside the menu.
+    expect(query("[data-view-use]")).toBeNull();
     click(get('[data-view-actions="view-a"]'));
-    expect(menuItems()).toEqual([
-      "Update view",
-      "Reset to saved",
-      "Rename…",
-      "Duplicate",
-      "Delete view",
-    ]);
-    click(item("Update view"));
-    expect(fns.onUpdateActiveView).toHaveBeenCalledTimes(1);
+    click(item("Open in Use mode"));
+    expect(fns.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "main", viewId: "view-a" },
+      "use",
+    );
     click(get('[data-view-actions="view-a"]'));
-    click(item("Reset to saved"));
-    expect(fns.onResetActiveView).toHaveBeenCalledTimes(1);
-    click(get('[data-view-actions="view-a"]'));
-    click(item("Duplicate"));
-    expect(fns.onDuplicateView).toHaveBeenCalledWith("view-a");
-    click(get('[data-view-actions="view-a"]'));
-    click(item("Delete view"));
-    expect(fns.onDeleteView).toHaveBeenCalledWith("view-a");
+    click(item("Copy Use link"));
+    expect(fns.onCopyUseLink).toHaveBeenCalledWith({
+      graphId: "main",
+      viewId: "view-a",
+    });
   });
 
-  it("renames the active view through the kit dialog", () => {
+  it("holds leaving a dirty layout with a resumable warning banner and inline Save", () => {
+    const fns = mount({
+      savedViews: TWO,
+      openGraphId: "main",
+      projectViews: [
+        {
+          graphId: "main",
+          graphName: "Main",
+          viewId: "view-a",
+          title: "Places",
+        },
+        {
+          graphId: "main",
+          graphName: "Main",
+          viewId: "view-b",
+          title: "Review",
+        },
+      ],
+      activeSavedViewId: "view-a",
+      stageOpen: true,
+      activeViewDirty: true,
+    });
+    expect(query("[data-view-dirty]")).not.toBeNull();
+    click(get("[data-view-inline-save]"));
+    expect(fns.onUpdateActiveView).toHaveBeenCalledTimes(1);
+
+    // Trying to return to Canvas holds navigation behind the warning banner.
+    click(get("[data-view-canvas]"));
+    expect(fns.onSelectCanvas).not.toHaveBeenCalled();
+    expect(query("[data-view-dirty-banner]")).not.toBeNull();
+
+    // Keep editing clears the banner without leaving.
+    click(button("Keep editing"));
+    expect(query("[data-view-dirty-banner]")).toBeNull();
+    expect(fns.onSelectCanvas).not.toHaveBeenCalled();
+
+    // Switching to another View and choosing Discard changes resets and resumes.
+    click(get('[data-view-tab="view-b"]'));
+    expect(fns.onSelectSavedView).not.toHaveBeenCalled();
+    click(button("Discard changes"));
+    expect(fns.onResetActiveView).toHaveBeenCalledTimes(1);
+    expect(fns.onSelectSavedView).toHaveBeenCalledWith("view-b");
+
+    // Choosing Update view saves first and resumes the held action.
+    click(get("[data-view-canvas]"));
+    click(button("Update view"));
+    expect(fns.onUpdateActiveView).toHaveBeenCalledTimes(2);
+    expect(fns.onSelectCanvas).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms deletion before deleting the active view and supports rename and duplicate", () => {
     const fns = mount({
       savedViews: TWO,
       stageOpen: true,
@@ -331,98 +281,126 @@ describe("ViewBar with saved views", () => {
     typeInto(input, "Places by parish");
     click(button("Rename"));
     expect(fns.onRenameView).toHaveBeenCalledWith("view-a", "Places by parish");
-  });
 
-  it("lets a viewer reset local changes but not edit the view", () => {
-    mount({
-      savedViews: TWO,
-      stageOpen: true,
-      activeSavedViewId: "view-a",
-      activeViewDirty: true,
-      canEdit: false,
-    });
     click(get('[data-view-actions="view-a"]'));
-    expect(menuItems()).toEqual(["Reset to saved"]);
-    expect(query("[data-add-view-trigger]")).toBeNull();
+    click(item("Duplicate"));
+    expect(fns.onDuplicateView).toHaveBeenCalledWith("view-a");
+
+    click(get('[data-view-actions="view-a"]'));
+    click(item("Delete view"));
+    expect(fns.onDeleteView).not.toHaveBeenCalled();
+    click(button("Delete"));
+    expect(fns.onDeleteView).toHaveBeenCalledWith("view-a");
   });
 
-  it("keeps all saved views in one picker with a stable action for the last one", () => {
-    const six = Array.from({ length: 6 }, (_, index) =>
-      saved(`view-${index}`, `V${index}`),
-    );
-    const fns = mount({ savedViews: six });
-    click(button("Views"));
-    expect(menuItems()).toEqual([
-      "V0",
-      "V1",
-      "V2",
-      "V3",
-      "V4",
-      "V5",
-      "New view",
-    ]);
-    click(item("V5"));
-    expect(fns.onSelectSavedView).toHaveBeenCalledWith("view-5");
-
-    cleanup();
-    mount({ savedViews: six, stageOpen: true, activeSavedViewId: "view-5" });
-    expect(get("[data-view-actions]").getAttribute("aria-label")).toBe(
-      "Actions for V5",
-    );
-    click(button("Views"));
-    expect(item("V5").getAttribute("aria-current")).toBe("page");
-  });
-
-  it("lets an ad-hoc layout be saved while other views exist", () => {
-    const fns = mount({ savedViews: TWO, stageOpen: true });
-    expect(get("[data-view-picker]").getAttribute("aria-pressed")).toBe("true");
-    click(get("[data-save-view-trigger]"));
-    click(button("Save"));
-    expect(fns.onSaveNewView).toHaveBeenCalledWith("Match places");
-  });
-
-  it("adds a view by saving the current layout or starting blank", () => {
+  it("overflows beyond 3 views into a searchable Polish-accent-folding popover and promotes the active view", () => {
+    const views = [
+      { graphId: "g1", graphName: "Main", viewId: "v0", title: "Overview" },
+      { graphId: "g1", graphName: "Main", viewId: "v1", title: "Errors" },
+      { graphId: "g1", graphName: "Main", viewId: "v2", title: "Maps" },
+      { graphId: "g1", graphName: "Main", viewId: "v3", title: "Łódź catalog" },
+      { graphId: "g1", graphName: "Main", viewId: "v4", title: "Śląsk index" },
+    ];
     const fns = mount({
-      savedViews: TWO,
+      openGraphId: "g1",
+      savedViews: views.map((v) => saved(v.viewId, v.title)),
+      projectViews: views,
       stageOpen: true,
-      activeSavedViewId: "view-a",
+      activeSavedViewId: "v4",
     });
-    click(button("Views"));
-    expect(menuItems()).toEqual([
-      "Places",
-      "Review",
-      "Save current layout…",
-      "New view",
-    ]);
-    click(item("New view"));
-    expect(fns.onNewBlankView).toHaveBeenCalledTimes(1);
-    cleanup();
-    mount({ savedViews: TWO });
-    click(button("Views"));
-    expect(menuItems()).toEqual(["Places", "Review", "New view"]);
+    // Active overflow view is promoted into the 3rd inline slot.
+    expect(get('[data-view-tab="v4"]').getAttribute("aria-current")).toBe(
+      "page",
+    );
+    const more = get('[data-view-overflow="2"]');
+    expect(more.textContent).toBe("+2");
+    click(more);
+    const search = get<HTMLInputElement>("[data-view-search]");
+    typeInto(search, "lodz");
+    const rows = Array.from(document.querySelectorAll("[data-view-row]"));
+    expect(rows.map((row) => row.textContent)).toEqual(["Łódź catalog"]);
+    click(rows[0] as HTMLElement);
+    expect(fns.onSelectSavedView).toHaveBeenCalledWith("v3");
   });
 
-  it("stops adding at the limit of twenty views", () => {
+  it("blocks cross-definition navigation while edits are pending", () => {
+    const remote = Array.from({ length: 5 }, (_, i) => ({
+      graphId: "ocr",
+      graphName: "Transcription",
+      viewId: `view-${i}`,
+      title: `Page ${i}`,
+    }));
+    const fns = mount({
+      openGraphId: "main",
+      projectViews: remote,
+      switchBlocked: "Saving",
+    });
+    const first = get<HTMLButtonElement>('[data-view-tab="view-0"]');
+    expect(first.disabled).toBe(true);
+    expect(first.title).toBe("Saving");
+    click(get('[data-view-overflow="2"]'));
+    const later = get<HTMLButtonElement>('[data-view-row="view-4"]');
+    expect(later.disabled).toBe(true);
+    expect(fns.onOpenProjectView).not.toHaveBeenCalled();
+  });
+
+  it("shows the active callable subgraph on the Canvas segment and exits back to the caller", () => {
+    const back = vi.fn();
+    const graphMenu = {
+      open: false,
+      setOpen: vi.fn(),
+      graphs: [
+        { id: "main", name: "Main" },
+        { id: "sub", name: "Normalise spelling" },
+      ],
+      openGraph: { id: "sub", name: "Normalise spelling" },
+      triggerLabel: "Graph: Normalise spelling",
+      canEdit: true,
+      canSwitch: true,
+      blockedReason: null,
+      backLabel: "Back to Main",
+      trailText: null,
+      openCallLabel: null,
+      dialog: null,
+      switchTo: vi.fn(),
+      add: vi.fn(),
+      duplicate: vi.fn(),
+      requestRename: vi.fn(),
+      requestDelete: vi.fn(),
+      openSelectedCall: vi.fn(),
+      back,
+      closeDialog: vi.fn(),
+      confirmRename: vi.fn(),
+      confirmDelete: vi.fn(),
+    } as unknown as GraphMenuModel;
+    mount({ graphMenu });
+    const canvas = get('[data-view-canvas="Normalise spelling"]');
+    expect(canvas.textContent).toBe("Canvas · Normalise spelling");
+    click(canvas);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes viewers to Use and stops adding at twenty views", () => {
     const full = Array.from({ length: 20 }, (_, index) =>
       saved(`view-${index}`, `V${index}`),
     );
     mount({ savedViews: full, stageOpen: true, activeSavedViewId: "view-0" });
-    click(button("Views"));
     expect(query("[data-add-view-trigger]")).toBeNull();
-    click(button("Views"));
     click(get('[data-view-actions="view-0"]'));
     expect(menuItems()).toEqual(["Rename…", "Delete view"]);
-  });
 
-  it("draws no Flow toggle: Data flow is a Stage tile, not bar chrome", () => {
-    mount({ stageOpen: true });
-    expect(query("[data-stage-flow-toggle]")).toBeNull();
     cleanup();
-    mount({
-      savedViews: [saved("view-0", "Places")],
-      activeSavedViewId: "view-0",
-      stageOpen: true,
+    const fns = mount({
+      openGraphId: "other",
+      projectViews: PROJECT_VIEWS,
+      canEdit: false,
+      openInUse: true,
     });
-    expect(query("[data-stage-flow-toggle]")).toBeNull();
+    expect(query("[data-add-view-trigger]")).toBeNull();
+    click(get('[data-view-tab="view-only"]'));
+    expect(fns.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "ocr", viewId: "view-only" },
+      "use",
+    );
   });
 });

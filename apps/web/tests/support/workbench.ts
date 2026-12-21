@@ -85,18 +85,24 @@ export async function expectDraftSaved({
  * Wait for the room before an interaction that depends on the selection.
  */
 export async function expectRoomCurrent({
-  screen,
   browser,
 }: WorkbenchHandles): Promise<void> {
   await expect(
     browser.locator('[role="status"]').filter({ hasText: "Graph current" }),
   ).toHaveCount(1);
-  await expect(screen.getByRole("button", { name: /^Graph: / })).toBeVisible();
 }
 
-/** The project bar's Run button, which names its count in full ("Run 1 step"). */
-export function projectRunButton(screen: Screen): Locator {
-  return screen.getByRole("button", { name: /^Run \d+ steps?$/ });
+/** Open the Graphs panel (if not already open) and run all out-of-date steps. */
+export async function runStaleSteps({
+  screen,
+  browser,
+}: WorkbenchHandles): Promise<void> {
+  const trigger = browser.locator("[data-run-stale]");
+  if ((await trigger.count()) === 0) {
+    await screen.getByRole("button", { name: "Graphs" }).click();
+  }
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
 }
 
 /** The ids a saved Project's URL carries, and the Workspace's id for the API. */

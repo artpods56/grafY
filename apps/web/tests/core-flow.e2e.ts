@@ -5,7 +5,6 @@ import {
   expectDraftSaved,
   expectRoomCurrent,
   openNewProject,
-  projectRunButton,
   syncStatus as sync,
 } from "./support/workbench";
 
@@ -82,16 +81,11 @@ test("sign in, create a Graph, and run after a live edit", async ({
   expect(selectedText).toBe(liveText);
   await input.press("Tab");
   await expect(syncStatus).toHaveText(/Saved/);
-  // The project bar's Run names its count in full; the anchored pattern never
-  // matches the card's own "Run Text input".
-  await expect(projectRunButton(screen)).toBeEnabled();
   await run.click();
   await expect(
     node.getByRole("status", { name: "Text input done", exact: true }),
   ).toBeVisible();
-  await expect(
-    screen.getByRole("button", { name: "Up to date", exact: true }),
-  ).toBeVisible();
+  await expect(browser.locator("[data-active-run]")).toHaveCount(0);
 
   // A text output's row opens Review of it (§15.3 #25); Esc closes it.
   await browser

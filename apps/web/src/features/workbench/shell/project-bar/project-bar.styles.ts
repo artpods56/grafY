@@ -235,13 +235,9 @@ export const projectBarStyles = stylex.create({
   modeSlot: {
     display: "flex",
     alignItems: "center",
-    flexShrink: 0,
-    marginInlineStart: tokens.space3,
-    paddingInlineStart: tokens.space2,
-    borderInlineStartStyle: "solid",
-    borderInlineStartWidth: 1,
-    borderInlineStartColor: tokens.colorDivider,
-    height: "20px",
+    minWidth: 0,
+    flexShrink: 1,
+    marginInlineStart: tokens.space1,
   },
   spacer: {
     flex: 1,
@@ -279,48 +275,227 @@ export const projectBarStyles = stylex.create({
   },
 });
 
-/** Two quiet navigation tabs, with a single baseline for the active one. */
+/** Production segmented pill for Canvas and Project Views, plus anchored View search popover. */
 export const viewBarStyles = stylex.create({
   row: {
     display: "flex",
     alignItems: "center",
+    minWidth: 0,
     gap: tokens.space1,
   },
-  modes: {
+  well: {
     display: "flex",
     alignItems: "center",
-    gap: tokens.space1,
+    gap: "2px",
+    padding: "2px",
+    minWidth: 0,
+    boxSizing: "border-box",
+    borderRadius: tokens.radiusLg,
+    backgroundColor: tokens.colorSurfaceSunken,
+    boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
   },
-  mode: {
-    display: "inline-flex",
-    alignItems: "center",
-    position: "relative",
-    height: "var(--grafy-project-bar-height, 48px)",
-  },
-  current: {
-    boxShadow: `inset 0 -2px 0 ${tokens.colorTextEmphasis}`,
+  /* Hairline divider between adjacent inactive segments inside the pill. */
+  divider: {
+    flexShrink: 0,
+    width: "1px",
+    height: "12px",
+    backgroundColor: tokens.colorDivider,
+    marginInline: "1px",
   },
   tab: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
     gap: tokens.space1,
+    height: "24px",
+    paddingInline: "10px",
+    minWidth: 0,
+    boxSizing: "border-box",
+    borderWidth: 0,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorHover,
+    },
+    color: {
+      default: tokens.colorMuted,
+      ":hover:not(:disabled)": tokens.colorText,
+      ":disabled": tokens.colorTextDisabled,
+    },
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+    },
+    minHeight: { default: "unset", [breakpoints.coarse]: "36px" },
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+  },
+  savedTab: {
+    minWidth: "58px",
+  },
+  fixed: {
+    flexShrink: 0,
+  },
+  iconTab: {
+    flexShrink: 0,
+    paddingInline: "6px",
+  },
+  activeTab: {
+    backgroundColor: {
+      default: tokens.colorSurfaceElevated,
+      ":hover:not(:disabled)": tokens.colorSurfaceElevated,
+    },
+    boxShadow: tokens.shadowNode,
+    color: {
+      default: tokens.colorTextEmphasis,
+      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+    },
+    flexShrink: 0.6,
+  },
+  /* Lifted composite segment holding the active View label + inline controls. */
+  activeSegment: {
+    display: "inline-flex",
+    alignItems: "center",
+    height: "24px",
+    minHeight: { default: "unset", [breakpoints.coarse]: "36px" },
+    minWidth: 0,
+    flexShrink: 0.6,
+    boxSizing: "border-box",
+    paddingInlineEnd: "2px",
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.colorSurfaceElevated,
+    boxShadow: tokens.shadowNode,
+    color: tokens.colorTextEmphasis,
+  },
+  activeSegmentDraft: {
+    flexShrink: 0,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: tokens.colorBorderStrong,
+  },
+  tabInSegment: {
+    paddingInlineEnd: "4px",
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": "transparent",
+    },
+    color: {
+      default: "inherit",
+      ":hover:not(:disabled)": "inherit",
+    },
+  },
+  draftText: {
+    fontStyle: "italic",
+  },
+  segmentAction: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: "20px",
+    height: "20px",
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorHover,
+    },
     color: {
       default: tokens.colorMuted,
       ":hover:not(:disabled)": tokens.colorTextEmphasis,
       ":disabled": tokens.colorTextDisabled,
     },
-    minHeight: { default: "unset", [breakpoints.coarse]: "44px" },
-  },
-  splitTab: { paddingInlineEnd: "2px" },
-  activeTab: {
-    boxShadow: "none",
-    backgroundColor: {
-      default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
     },
-    color: tokens.colorTextEmphasis,
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-1px",
   },
-  dirty: {
-    display: "inline-flex",
-    alignItems: "center",
+  title: {
+    maxWidth: "160px",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    minWidth: 0,
+  },
+  dot: {
+    flexShrink: 0,
+    width: "6px",
+    height: "6px",
+    borderRadius: "50%",
+    backgroundColor: tokens.colorAccent,
+  },
+  positioner: {
+    zIndex: layers.popups,
+  },
+  panel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    padding: tokens.space2,
+    boxSizing: "border-box",
+    width: "300px",
+    maxWidth: "var(--available-width)",
+    maxHeight: "min(400px, var(--available-height))",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    borderRadius: tokens.radiusLg,
+    boxShadow: tokens.shadowNodeRaised,
+    backgroundColor: tokens.colorSurfaceElevated,
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeSm,
+    outline: "none",
+  },
+  list: {
+    overflowY: "auto",
+    minHeight: 0,
+    overscrollBehavior: "contain",
+    scrollbarWidth: "thin",
+  },
+  rowButton: {
+    width: "100%",
+    justifyContent: "flex-start",
+    textAlign: "start",
+    minHeight: "34px",
+    gap: tokens.space2,
+  },
+  rowLabel: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  empty: {
+    padding: tokens.space3,
     color: tokens.colorMuted,
+  },
+  dirtyBannerWrap: {
+    position: "absolute",
+    top: "100%",
+    insetInline: 0,
+    zIndex: layers.frame,
+  },
+  dirtyBanner: {
+    alignItems: "center",
+  },
+  dirtyActions: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: tokens.space1,
   },
 });

@@ -15,8 +15,6 @@ import {
   type PresenceCornerProps,
 } from "../presence/PresenceCorner";
 
-import { CrumbChevron } from "./CrumbChevron";
-import { GraphMenu } from "./GraphMenu";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { OpenProjectActions } from "./ProjectActionItems";
 import { ProjectSwitcherMenu } from "./ProjectSwitcherMenu";
@@ -85,8 +83,9 @@ function plainClick(event: React.MouseEvent): boolean {
 
 /**
  * The Project frame's top bar (§4 F1, §3.4): Y All projects › Workspace ›
- * Project › current graph or view. Canvas and Views are peers, separate
- * from the current location. The phone moves navigation to the project sheet.
+ * Project, followed by the Canvas/Views segmented pill. The desktop breadcrumb
+ * stops cleanly at the Project; the top-right holds Sync status, presence, and
+ * a transient active-run indicator only while a Run is executing.
  */
 export function ProjectBar({
   homeHref,
@@ -111,7 +110,16 @@ export function ProjectBar({
   progress = null,
 }: ProjectBarProps) {
   const [renaming, setRenaming] = React.useState(false);
-  const context = activeViewTitle ?? graphMenu?.breadcrumb;
+  const inCallable = Boolean(
+    graphMenu &&
+    graphMenu.openGraph &&
+    graphMenu.graphs[0] &&
+    graphMenu.openGraph.id !== graphMenu.graphs[0].id,
+  );
+  const compactContext =
+    activeViewTitle ??
+    (inCallable ? graphMenu?.openGraph?.name : null) ??
+    t("graph.canvas");
   if (compact) {
     return (
       <header
@@ -159,7 +167,7 @@ export function ProjectBar({
           </button>
           <span {...stylex.props(s.titleMeta)}>
             <span data-project-context="" {...stylex.props(s.titleGraph)}>
-              {context ?? t("graph.canvas")}
+              {compactContext}
             </span>
             <span aria-hidden="true">·</span>
             <SyncStatus status={sync} />
@@ -168,9 +176,11 @@ export function ProjectBar({
         {presenceBar ? (
           <PresenceCorner variant="bar" compact {...presenceBar} />
         ) : null}
-        <span data-run-slot="" {...stylex.props(s.runSlot)}>
-          {run}
-        </span>
+        {run ? (
+          <span data-run-slot="" {...stylex.props(s.runSlot)}>
+            {run}
+          </span>
+        ) : null}
         {progress}
       </header>
     );
@@ -207,34 +217,21 @@ export function ProjectBar({
           onExport={onExport}
           actions={projectActions}
         />
-        {graphMenu && !modeSwitch && !activeViewTitle ? (
-          <GraphMenu menu={graphMenu} />
-        ) : context ? (
-          <span
-            aria-current="page"
-            data-project-context={activeViewTitle ? "view" : "graph"}
-            title={context}
-            {...stylex.props(s.context)}
-          >
-            <CrumbChevron open={false} />
-            <span {...stylex.props(s.truncate)}>{context}</span>
-          </span>
-        ) : null}
       </div>
       {modeSwitch ? (
         <span {...stylex.props(s.modeSlot)}>{modeSwitch}</span>
       ) : null}
       <span {...stylex.props(s.spacer)} />
+      {run ? (
+        <span data-run-slot="" {...stylex.props(s.runSlot)}>
+          {run}
+        </span>
+      ) : null}
       <SyncStatus status={sync} />
       {presenceBar ? (
         <PresenceCorner variant="bar" compact={compact} {...presenceBar} />
       ) : presenceStore ? (
         <PresenceAvatars store={presenceStore} />
-      ) : null}
-      {run ? (
-        <span data-run-slot="" {...stylex.props(s.runSlot)}>
-          {run}
-        </span>
       ) : null}
       {progress}
       <RenameDialog

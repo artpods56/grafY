@@ -37,6 +37,7 @@ import {
 } from "../../dialogs/test-render";
 import type { PanelContext, StepsPanelContext } from "../panel-module";
 
+import type { GraphMenuModel } from "../../project-bar/use-graph-menu";
 import {
   canvasGraphs,
   type CanvasGraphGroup,
@@ -626,5 +627,57 @@ describe("Graphs panel", () => {
       "add",
     );
     expect(graphs.onRun).not.toHaveBeenCalled();
+  });
+
+  it("shows Run out of date, inline graph run, stale dot, and Callable subgraphs in the Graphs panel", () => {
+    const onRunOutOfDate = vi.fn();
+    const switchTo = vi.fn();
+    const add = vi.fn();
+    const graphMenu = {
+      open: false,
+      setOpen: vi.fn(),
+      graphs: [
+        { id: "main", name: "Main" },
+        { id: "sub", name: "Normalise spelling" },
+      ],
+      openGraph: { id: "main", name: "Main" },
+      triggerLabel: "Graph: Canvas",
+      canEdit: true,
+      canSwitch: true,
+      blockedReason: null,
+      backLabel: null,
+      trailText: null,
+      openCallLabel: null,
+      dialog: null,
+      switchTo,
+      add,
+      duplicate: vi.fn(),
+      requestRename: vi.fn(),
+      requestDelete: vi.fn(),
+      openSelectedCall: vi.fn(),
+      back: vi.fn(),
+      closeDialog: vi.fn(),
+      confirmRename: vi.fn(),
+      confirmDelete: vi.fn(),
+    } as unknown as GraphMenuModel;
+    const graphs = mount({}, true, true, {
+      model: failedModel(),
+      graphMenu,
+      onRunOutOfDate,
+      canRunAll: true,
+    });
+    const runStale = get("[data-run-stale]");
+    expect(runStale.textContent).toContain("Run out of date (1)");
+    click(runStale);
+    expect(onRunOutOfDate).toHaveBeenCalledOnce();
+
+    expect(document.querySelector("[data-graph-stale]")).not.toBeNull();
+    click(get('[data-graph-run="maps"]'));
+    expect(graphs.onRun).toHaveBeenCalledWith(graphs.groups[0]);
+
+    click(get('[data-callable-graph="sub"]'));
+    expect(switchTo).toHaveBeenCalledWith("sub");
+    click(button("New callable subgraph…"));
+    expect(add).toHaveBeenCalledOnce();
   });
 });

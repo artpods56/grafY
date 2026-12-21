@@ -1289,7 +1289,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       closeFloating,
       togglePanelView,
       togglePanel: panel.toggle,
-      openGraphMenu: () => graphMenu.setOpen(true),
+      openGraphMenu: () => panel.openView("steps"),
       openShortcuts: () => setShortcutsOpen(true),
       toggleSettings: () => settingsRoute.toggle(),
     });
@@ -1396,7 +1396,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
             ? () => settingsRoute.open("packs")
             : undefined,
         },
-        steps: { ...stepsPanel, graphs },
+        steps: {
+          ...stepsPanel,
+          graphs,
+          graphMenu,
+          onRunOutOfDate: runLaunch.startRunAll,
+          canRunAll:
+            runFlow.allRun.model.kind === "run" && runFlow.allRun.model.enabled,
+        },
         runs: {
           revision: projectRoom.runsRevision,
           live: projectRoom.status === "ready",
@@ -1476,6 +1483,18 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       stageChrome={stageChrome}
       openGraphId={openGraphId}
       graphMenu={graphMenu}
+      isolatedTitle={
+        graphs.isolatedId
+          ? (graphs.groups.find((group) => group.id === graphs.isolatedId)
+              ?.title ?? null)
+          : null
+      }
+      hiddenCount={graphs.hiddenIds.size}
+      onShowAll={showAll}
+      canRunCallable={
+        runFlow.allRun.model.kind === "run" && runFlow.allRun.model.enabled
+      }
+      onRunCallable={canStartRun ? runLaunch.startRunAll : undefined}
       presenceCards={presenceCards}
       savedViews={savedViews}
       commands={commands}
@@ -1662,6 +1681,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         commitAuthoringCommands={commitAuthoringCommands}
         registry={registry}
         nodeInstanceStates={nodeInstanceStates}
+        runModel={runFlow.model}
+        runSteps={runFlow.steps}
+        expensiveSteps={expensiveSteps}
         runStates={runStates}
         savedStale={savedStale}
         recordSavedFreshness={savedFreshness.recordSaved}
@@ -1773,14 +1795,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         openFromCompact(() => setProjectSheetOpen(true))
       }
       runModel={runFlow.model}
-      allRunModel={runFlow.allRun.model}
-      onRunAll={runLaunch.startRunAll}
-      runSteps={runFlow.steps}
-      runStates={runStates}
-      expensiveSteps={expensiveSteps}
-      savedStale={savedStale}
       commands={commands}
-      onShowStep={showStep}
       onShowRuns={() => togglePanelView("runs")}
     />
   );

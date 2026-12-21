@@ -89,6 +89,19 @@ const s = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
+  staleDot: {
+    flexShrink: 0,
+    width: "6px",
+    height: "6px",
+    borderRadius: "50%",
+    backgroundColor: tokens.colorWarning,
+  },
+  titleRow: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    minWidth: 0,
+  },
   spacer: { width: "22px", flexShrink: 0 },
 });
 
@@ -96,6 +109,7 @@ export function GraphHeading({
   graph,
   layout,
   count,
+  outOfDate = false,
   preview,
   current,
   disclosure,
@@ -108,6 +122,7 @@ export function GraphHeading({
   readonly graph: CanvasGraphGroup;
   readonly layout: GraphLayout;
   readonly count: number;
+  readonly outOfDate?: boolean;
   readonly preview?: ReactNode;
   readonly current: boolean;
   readonly disclosure?: {
@@ -183,7 +198,18 @@ export function GraphHeading({
           preview
         )}
         <span {...stylex.props(s.stack)}>
-          <span {...stylex.props(s.title)}>{graph.title}</span>
+          <span {...stylex.props(s.titleRow)}>
+            <span {...stylex.props(s.title)}>{graph.title}</span>
+            {outOfDate ? (
+              <span
+                role="img"
+                aria-label={t("steps.graph.outOfDate")}
+                title={t("steps.graph.outOfDate")}
+                data-graph-stale=""
+                {...stylex.props(s.staleDot)}
+              />
+            ) : null}
+          </span>
           {visual ? (
             <span {...stylex.props(s.status, s.overflow)}> {detail}</span>
           ) : null}
@@ -191,6 +217,18 @@ export function GraphHeading({
       </Button>
       {!visual && (state || layout === "navigator" || !disclosure?.expanded) ? (
         <span {...stylex.props(s.status)}>{state ?? summary}</span>
+      ) : null}
+      {!loose && canStart && layout !== "navigator" ? (
+        <IconButton
+          size="xs"
+          data-graph-run={graph.id}
+          label={t("run.button.graph", { name: graph.title })}
+          disabled={!controls.canRun || graph.nodeIds.length === 0}
+          xstyle={phoneTouch.square}
+          onClick={() => controls.onRun(graph)}
+        >
+          <Play size={12} aria-hidden="true" />
+        </IconButton>
       ) : null}
       {!loose ? (
         <Menu>

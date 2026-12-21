@@ -9,6 +9,7 @@ type CanvasStageProps = Pick<
   StageHostProps,
   | "view"
   | "compact"
+  | "banners"
   | "highlightedPaneId"
   | "onMovePane"
   | "onCloseStage"

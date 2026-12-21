@@ -340,6 +340,8 @@ export interface DecisionQueueBridgeProps {
    * Project.
    */
   readonly onReopenInspection?: (context: InspectionContext) => void;
+  /** Optional banners drawn above the split panes (e.g. View freshness). */
+  readonly banners?: React.ReactNode;
 }
 
 /** A new GeoNames lookup Graph, with the API key it binds. */
@@ -974,6 +976,7 @@ function DecisionQueue({
   onOpenGraphInCanvas,
   onOpenCredentialSettings,
   onReopenInspection,
+  banners,
 }: DecisionQueueBridgeProps) {
   const session = useDecisionQueueSession({
     workspaceId,
@@ -2232,6 +2235,7 @@ function DecisionQueue({
         view={stageView}
         compact={compact}
         label={t("review.queue.reviewDecisions")}
+        banners={banners}
         highlightedPaneId={highlightedPaneId}
         onMovePane={onMovePane}
         onCloseStage={onBack}

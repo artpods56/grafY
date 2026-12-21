@@ -261,12 +261,10 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
       node_id: "review",
       proposals,
     });
-    const views = browser.locator('[data-view-picker][aria-haspopup="menu"]');
-    const review = screen.getByRole("menuitem", {
+    const review = screen.getByRole("button", {
       name: "Settlement review",
       exact: true,
     });
-    await views.click();
     await review.click();
     const queue = browser.locator("[data-decision-queue-pane]");
     await expect(queue).toBeVisible();
@@ -293,7 +291,6 @@ test("a historian accepts, corrects, rejects and hands back an agent's proposals
       ),
     ).toBeVisible();
     await app.screenshot("restored-source");
-    await views.click();
     await review.click();
     await expect(queue).toBeVisible();
     await expect(row("p01")).toBeVisible();

@@ -67,13 +67,12 @@ test("a project View opens its own definition from the main canvas and a direct 
       },
     });
 
-    await expect(
-      screen.getByRole("button", { name: "Graph: Canvas", exact: true }),
-    ).toBeVisible();
-    await browser.locator('[data-view-picker][aria-haspopup="menu"]').click();
-    await screen
-      .getByRole("menuitem", { name: "Historical index", exact: true })
-      .click();
+    const viewTab = screen.getByRole("button", {
+      name: "Historical index",
+      exact: true,
+    });
+    await expect(viewTab).toBeVisible();
+    await viewTab.click();
     const seen = browser
       .locator('[data-stage-pane-id="index"]')
       .getByRole("cell", { name: "Mogilev", exact: true });
@@ -81,7 +80,7 @@ test("a project View opens its own definition from the main canvas and a direct 
     await expect(browser).toHaveURL(/[?&]graph=register(?:&|$)/);
     await browser.locator("[data-view-canvas]").click();
     await expect(
-      screen.getByRole("button", { name: "Graph: Gazetteer", exact: true }),
+      browser.locator('[data-view-canvas="Gazetteer"]'),
     ).toBeVisible();
 
     await app.open(

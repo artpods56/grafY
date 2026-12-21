@@ -16,6 +16,8 @@ export const run = {
   "run.button.menu": "More run options",
   "run.button.progressSteps": "Stop · {done} of {count} steps",
   "run.button.progressItems": "Stop · {step} {done} of {count}",
+  "run.active.steps": "{done} of {count} steps",
+  "run.active.items": "{step} · {done} of {count}",
   "run.stop": "Stop",
   "run.stopping": "Stopping…",
   "run.stopped": "Stopped. Steps another run still needs keep going.",

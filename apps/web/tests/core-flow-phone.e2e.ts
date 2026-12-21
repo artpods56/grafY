@@ -63,26 +63,14 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     screen.getByRole("navigation", { name: "Project tabs" }),
   ).toBeVisible();
 
-  // The top bar's Run: "Run 1" on screen, the full label as its name.
-  const run = screen.getByRole("button", { name: /^Run \d+ steps?$/ });
-  await expect(run).toBeEnabled();
-  await run.click();
-  await expect(
-    screen.getByRole("button", { name: "Up to date", exact: true }),
-  ).toBeVisible();
-  // A card shows its run status in the header only while it is selected.
-  await node.getByText("Text input", { exact: true }).click();
-  await expect(
-    node.getByRole("status", { name: "Text input done", exact: true }),
-  ).toBeVisible();
-  await screen
-    .getByRole("toolbar", { name: "Selection actions" })
-    .getByRole("button", { name: "Clear selection" })
-    .click();
-
+  // Run stale steps directly from the Graphs sheet.
+  await tabs.getByRole("button", { name: "Graphs" }).click();
+  const runStale = browser.locator("[data-run-stale]");
+  await expect(runStale).toBeEnabled();
+  await runStale.click();
+  await expect(runStale).toHaveCount(0);
   // The graph layout lives in the draggable sheet header. Tapping the
   // control must not start a swipe or hide the tab bar underneath the sheet.
-  await tabs.getByRole("button", { name: "Graphs" }).click();
   await screen.getByRole("radio", { name: "Graph navigator" }).click();
   const outline = browser.locator('[data-graph-layout="navigator"]');
   await expect(outline).toBeVisible();
@@ -92,6 +80,16 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
   await expect(browser.locator('[data-files-scope="library"]')).toBeVisible();
   await screen.getByRole("button", { name: "Hide panel" }).click();
   await expect(browser.locator("#grafy-side-panel")).toHaveCount(0);
+
+  // A card shows its run status in the header only while it is selected.
+  await node.getByText("Text input", { exact: true }).click();
+  await expect(
+    node.getByRole("status", { name: "Text input done", exact: true }),
+  ).toBeVisible();
+  await screen
+    .getByRole("toolbar", { name: "Selection actions" })
+    .getByRole("button", { name: "Clear selection" })
+    .click();
 
   // The View tab opens Review; its ‹ returns to the canvas and the tab bar.
   await screen

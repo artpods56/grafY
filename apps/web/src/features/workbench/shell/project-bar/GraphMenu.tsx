@@ -43,7 +43,6 @@ export function GraphMenu({
   menu: GraphMenuModel;
   inline?: boolean;
 }) {
-  const { dialog } = menu;
   const name = menu.breadcrumb ?? t("graph.canvas");
   return (
     <>
@@ -174,6 +173,16 @@ export function GraphMenu({
         </MenuContent>
       </Menu>
 
+      <GraphMenuDialogs menu={menu} />
+    </>
+  );
+}
+
+/** Rename, delete, and delete-refused dialogs for callable graph definitions. */
+export function GraphMenuDialogs({ menu }: { readonly menu: GraphMenuModel }) {
+  const { dialog } = menu;
+  return (
+    <>
       <RenameDialog
         open={dialog?.kind === "rename"}
         title={t("graph.rename.title")}

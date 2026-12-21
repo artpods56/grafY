@@ -6,10 +6,10 @@ import { ProjectRoomPresenceStore } from "../../collaboration";
 import type { PresenceParticipant } from "../../collaboration";
 import { renderHook } from "../../test/renderHook";
 import { cleanup, click, render } from "../dialogs/test-render";
-import { ModeSwitch } from "./ModeSwitch";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
 import { useGraphMenu } from "./use-graph-menu";
+import { ViewBar } from "./ViewBar";
 
 afterEach(cleanup);
 
@@ -82,54 +82,71 @@ async function graphMenu(activeName: string | null) {
 }
 
 describe("ProjectBar", () => {
-  it("renders Canvas once and keeps the graph menu accessible alongside Views", async () => {
-    const menu = await graphMenu(null);
+  it("stops the desktop breadcrumb at Project and lets the ViewBar pill own Canvas and Views", async () => {
+    const menu = await graphMenu("Invoices");
     mount({
       graphMenu: menu,
       modeSwitch: (
-        <ModeSwitch graphMenu={menu} mode="canvas" onChange={vi.fn()} />
+        <ViewBar
+          graphMenu={menu}
+          projectViews={[
+            {
+              graphId: "main",
+              graphName: "Main",
+              viewId: "v1",
+              title: "Review totals",
+            },
+          ]}
+          openGraphId="main"
+          switchBlocked={null}
+          openInUse={false}
+          savedViews={[]}
+          activeSavedViewId={null}
+          stageOpen={false}
+          activeViewDirty={false}
+          canEdit
+          canSaveCurrent
+          suggestedSaveTitle="Review totals"
+          onOpenProjectView={vi.fn()}
+          onCopyUseLink={vi.fn()}
+          onSelectCanvas={vi.fn()}
+          onSelectAdHocView={vi.fn()}
+          onSelectSavedView={vi.fn()}
+          onSaveNewView={vi.fn()}
+          onUpdateActiveView={vi.fn()}
+          onResetActiveView={vi.fn()}
+          onRenameView={vi.fn()}
+          onDuplicateView={vi.fn()}
+          onDeleteView={vi.fn()}
+          onNewBlankView={vi.fn()}
+        />
       ),
     });
     expect(
       document.querySelector("header")?.textContent?.match(/Canvas/g),
     ).toHaveLength(1);
     expect(document.querySelector("[data-project-context]")).toBeNull();
-    expect(
-      document.querySelector('[aria-label="Graph: Canvas"]'),
-    ).not.toBeNull();
-    expect(nameButton("Views")).toBeTruthy();
-  });
-
-  it("uses a single project-level slot for the active graph or view", async () => {
-    const menu = await graphMenu("Invoices");
-    mount({
-      graphMenu: menu,
-      modeSwitch: (
-        <ModeSwitch graphMenu={menu} mode="canvas" onChange={vi.fn()} />
-      ),
-    });
-    expect(
-      document.querySelector('[data-project-context="graph"]')?.textContent,
-    ).toBe("Invoices");
-    cleanup();
-    mount({
-      graphMenu: menu,
-      activeViewTitle: "Review totals",
-      modeSwitch: (
-        <ModeSwitch graphMenu={menu} mode="view" onChange={vi.fn()} />
-      ),
-    });
-    expect(
-      document.querySelector('[data-project-context="view"]')?.textContent,
-    ).toBe("Review totals");
     expect(document.querySelector("header")?.textContent).not.toContain(
       "Invoices",
     );
+    expect(document.querySelector('[data-view-tab="v1"]')?.textContent).toBe(
+      "Review totals",
+    );
+  });
+
+  it("shows the active view title on compact while leaving the desktop breadcrumb at Project", async () => {
+    const menu = await graphMenu("Invoices");
+    mount({
+      graphMenu: menu,
+      activeViewTitle: "Review totals",
+    });
+    expect(document.querySelector("[data-project-context]")).toBeNull();
     cleanup();
     mount({ graphMenu: menu, compact: true, activeViewTitle: "Review totals" });
     expect(document.querySelector("[data-project-context]")?.textContent).toBe(
       "Review totals",
     );
+    expect(document.querySelector("[data-run-slot]")).toBeNull();
   });
 
   it("says a draft is not saved yet, in the Sync status", () => {

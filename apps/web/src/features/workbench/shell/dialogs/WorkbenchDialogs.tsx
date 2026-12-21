@@ -25,6 +25,7 @@ import { MoreSheet } from "../compact/MoreSheet";
 import { ProjectSheet } from "../compact/ProjectSheet";
 import type { WorkbenchToastManager } from "../notices/NoticeHost";
 import { noticeKey, noticeToast } from "../notices/notice-model";
+import { GraphMenuDialogs } from "../project-bar/GraphMenu";
 import type { ProjectBarProps } from "../project-bar/ProjectBar";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import { VersionHistoryDialog } from "../project-bar/VersionHistoryDialog";
@@ -265,6 +266,7 @@ export function WorkbenchDialogs({
           />
           <ProjectSheet
             projectViews={projectViews}
+            openInUse={!canEditProject}
             activeViewDirty={activeViewDirty}
             activeSavedViewId={activeSavedViewId}
             onUpdateActiveView={
@@ -293,6 +295,8 @@ export function WorkbenchDialogs({
           />
         </>
       ) : null}
+
+      <GraphMenuDialogs menu={graphMenu} />
 
       <DialogBoundary
         name="shortcuts dialog"

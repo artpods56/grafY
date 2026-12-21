@@ -5,6 +5,7 @@ import type { NodeRegistry, NodeSpec, PlacedLibraryItem } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
 import type { FailureAction } from "../run/failure-copy";
+import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import type { StoredOutput } from "../../artifacts/use-graph-outputs";
 import type { TaskAssembly } from "../../authoring/task-assembly";
 import type { AttentionItem, StepsModel } from "./steps/steps-model";
@@ -53,6 +54,12 @@ export interface NodesPanelContext {
 /** The Graphs panel also hosts the output index and the attention queue. */
 export interface StepsPanelContext {
   readonly graphs?: CanvasGraphsControls;
+  /** Project-level callable subgraph definitions and navigation. */
+  readonly graphMenu?: GraphMenuModel;
+  /** Runs all out-of-date steps on the open canvas definition. */
+  readonly onRunOutOfDate?: () => void;
+  /** Whether the whole-canvas Run action is currently enabled. */
+  readonly canRunAll?: boolean;
   /** The outline, Needs attention and the summary, derived once per render. */
   readonly model: StepsModel;
   /** `edit_project` and the room lets this person edit now. */

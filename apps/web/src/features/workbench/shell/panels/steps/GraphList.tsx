@@ -193,6 +193,12 @@ export function GraphList({
                 selection={selection}
                 layout={layout}
                 count={count}
+                outOfDate={rows.some(
+                  (row) =>
+                    row.chip === "outOfDate" ||
+                    row.chip === "notRun" ||
+                    row.chip === "failed",
+                )}
                 current={section === current}
                 disclosure={disclosure}
                 preview={

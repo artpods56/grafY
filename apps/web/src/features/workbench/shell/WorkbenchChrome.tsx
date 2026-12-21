@@ -33,13 +33,8 @@ import { syncStatus } from "./project-bar/sync-status-model";
 import type { GraphMenuModel } from "./project-bar/use-graph-menu";
 import { ViewBar } from "./project-bar/ViewBar";
 import type { ProjectViewNavigation } from "./project-views";
-import { RunButton } from "./run/RunButton";
-import type {
-  RunButtonModel,
-  RunInstanceFacts,
-  RunStepFacts,
-} from "./run/run-button-model";
-import { runFreshness, type SavedCause } from "./run/run-freshness-model";
+import { ActiveRunPill } from "./run/ActiveRunPill";
+import type { RunButtonModel } from "./run/run-button-model";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import type { ShellUiState } from "./session/shell-ui-reducer";
@@ -138,14 +133,7 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly projectSheetOpen: boolean;
   readonly onOpenProjectSheet: () => void;
   readonly runModel: RunButtonModel;
-  readonly allRunModel?: RunButtonModel;
-  readonly onRunAll?: () => void;
-  readonly runSteps: readonly RunStepFacts[];
-  readonly runStates: Readonly<Record<string, RunInstanceFacts>>;
-  readonly expensiveSteps: ReadonlySet<string>;
-  readonly savedStale: ReadonlyMap<string, SavedCause>;
   readonly commands: WorkbenchCommands;
-  readonly onShowStep: (nodeId: string) => void;
   readonly onShowRuns: () => void;
 }
 
@@ -184,14 +172,7 @@ export function WorkbenchProjectBar({
   projectSheetOpen,
   onOpenProjectSheet,
   runModel,
-  allRunModel,
-  onRunAll,
-  runSteps,
-  runStates,
-  expensiveSteps,
-  savedStale,
   commands,
-  onShowStep,
   onShowRuns,
 }: WorkbenchProjectBarProps) {
   const chrome = useStageChromeSelector(stageChrome, selectProjectBarChrome);
@@ -211,19 +192,6 @@ export function WorkbenchProjectBar({
     hasPending: hasPendingCommands,
     unsavedDecisions: chrome.unsavedDecisionCount,
   });
-
-  // In a View, Run reads as what is out of date (#454), naming the open panes
-  // whose result it is first.
-  const freshness = chrome.stageOpen
-    ? runFreshness({
-        run: runModel,
-        steps: runSteps,
-        states: runStates,
-        expensive: expensiveSteps,
-        panes: chrome.freshnessPanes,
-        saved: savedStale,
-      })
-    : null;
 
   return (
     <ProjectBar
@@ -306,16 +274,10 @@ export function WorkbenchProjectBar({
         )
       }
       run={
-        <RunButton
+        <ActiveRunPill
           model={runModel}
-          allRunModel={allRunModel}
-          onRunAll={onRunAll}
-          freshness={freshness}
           compact={compact}
-          commands={commands}
-          onRun={() => commands.run("run.outOfDate")}
           onStop={() => commands.run("run.stop")}
-          onShowStep={onShowStep}
           onShowRuns={onShowRuns}
         />
       }

@@ -2,14 +2,32 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronRight } from "lucide-react";
+import {
+  ArrowLeft,
+  Braces,
+  ChevronRight,
+  Copy,
+  MoreHorizontal,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+} from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ConfirmDialog } from "../../dialogs/ConfirmDialog";
+import type { GraphMenuModel } from "../../project-bar/use-graph-menu";
 import { ColumnHeader } from "../flow/ColumnHeader";
 import { FlowMark } from "../flow/FlowMark";
 import { PanelFooter } from "../flow/PanelFooter";
@@ -114,7 +132,167 @@ const s = stylex.create({
     fontWeight: 500,
     cursor: "pointer",
   },
+  callables: {
+    display: "grid",
+    gap: "2px",
+    padding: tokens.space2,
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: tokens.colorDivider,
+  },
+  callablesTitle: {
+    paddingInline: tokens.space1,
+    paddingBlock: tokens.space1,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+  },
+  callableRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    borderRadius: tokens.radiusSm,
+  },
+  callableActive: {
+    backgroundColor: tokens.colorAccentSoft,
+  },
+  callableButton: {
+    flex: "1 1 0%",
+    minWidth: 0,
+    justifyContent: "flex-start",
+    paddingInline: tokens.space1,
+  },
+  callableName: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  callableNote: {
+    paddingInline: tokens.space1,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  headerSpacer: {
+    flex: 1,
+  },
 });
+
+function CallableSubgraphsSection({
+  graphMenu,
+}: {
+  readonly graphMenu: GraphMenuModel;
+}) {
+  if (graphMenu.graphs.length === 0) return null;
+  const main = graphMenu.graphs[0]!;
+  const callables = graphMenu.graphs.slice(1);
+  const inCallable =
+    graphMenu.openGraph !== null && graphMenu.openGraph.id !== main.id;
+  if (callables.length === 0 && !graphMenu.canEdit && !inCallable) {
+    return null;
+  }
+  return (
+    <div
+      data-callable-subgraphs=""
+      role="group"
+      aria-label={t("graph.callables")}
+      {...stylex.props(s.callables)}
+    >
+      <div {...stylex.props(s.callablesTitle)}>{t("graph.callables")}</div>
+      {inCallable ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!graphMenu.canSwitch}
+          xstyle={[s.callableButton, phoneTouch.on]}
+          onClick={() => {
+            if (graphMenu.backLabel !== null) graphMenu.back();
+            else graphMenu.switchTo(main.id);
+          }}
+        >
+          <ArrowLeft size={13} aria-hidden="true" />
+          <span {...stylex.props(s.callableName)}>
+            {graphMenu.backLabel ?? t("graph.backToCanvas")}
+          </span>
+        </Button>
+      ) : null}
+      {callables.map((graph) => {
+        const current = graph.id === graphMenu.openGraph?.id;
+        return (
+          <div
+            key={graph.id}
+            {...stylex.props(s.callableRow, current && s.callableActive)}
+          >
+            <Button
+              size="sm"
+              variant="ghost"
+              data-callable-graph={graph.id}
+              aria-current={current ? "true" : undefined}
+              disabled={!graphMenu.canSwitch && !current}
+              title={graph.name}
+              xstyle={[s.callableButton, phoneTouch.on]}
+              onClick={() => graphMenu.switchTo(graph.id)}
+            >
+              <Braces size={13} aria-hidden="true" />
+              <span {...stylex.props(s.callableName)}>{graph.name}</span>
+            </Button>
+            {graphMenu.canEdit ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <IconButton
+                      size="xs"
+                      label={t("graph.row.actions", { name: graph.name })}
+                      xstyle={phoneTouch.square}
+                    />
+                  }
+                >
+                  <MoreHorizontal size={14} aria-hidden="true" />
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem
+                    icon={<Pencil size={13} />}
+                    onClick={() => graphMenu.requestRename(graph.id)}
+                  >
+                    {t("graph.rename")}
+                  </MenuItem>
+                  <MenuItem
+                    icon={<Copy size={13} />}
+                    onClick={() => graphMenu.duplicate(graph.id)}
+                  >
+                    {t("graph.duplicate")}
+                  </MenuItem>
+                  <MenuSeparator />
+                  <MenuItem
+                    icon={<Trash2 size={13} />}
+                    danger
+                    onClick={() => graphMenu.requestDelete(graph.id)}
+                  >
+                    {t("graph.delete")}
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            ) : null}
+          </div>
+        );
+      })}
+      {graphMenu.blockedReason !== null && callables.length > 0 ? (
+        <div {...stylex.props(s.callableNote)}>{graphMenu.blockedReason}</div>
+      ) : null}
+      {graphMenu.canEdit ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!graphMenu.canSwitch}
+          xstyle={[s.callableButton, phoneTouch.on]}
+          onClick={graphMenu.add}
+        >
+          <Plus size={13} aria-hidden="true" />
+          <span {...stylex.props(s.callableName)}>{t("graph.add")}</span>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 /** Arrow keys stay in the current level of the outline. */
 function moveFocus(list: HTMLElement | null, delta: number): boolean {
@@ -171,27 +349,32 @@ export function StepsPanel(panel: PanelContext) {
   const canNameSelection = steps.canEdit && selection.canName;
   if (model.rows.length === 0 && !graphs?.groups.length && !canNameSelection) {
     return (
-      <div {...stylex.props(s.empty)}>
-        <PanelMessage>{t("steps.empty")}</PanelMessage>
-        {steps.canEdit ? (
-          <span {...stylex.props(s.emptyActions)}>
-            <Button
-              variant="secondary"
-              size="sm"
-              xstyle={phoneTouch.on}
-              onClick={steps.onAddStep}
-            >
-              {t("canvas.addStep")}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              xstyle={phoneTouch.on}
-              onClick={steps.onAddFiles}
-            >
-              {t("canvas.addFiles")}
-            </Button>
-          </span>
+      <div {...stylex.props(s.root)}>
+        <div {...stylex.props(s.empty)}>
+          <PanelMessage>{t("steps.empty")}</PanelMessage>
+          {steps.canEdit ? (
+            <span {...stylex.props(s.emptyActions)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                xstyle={phoneTouch.on}
+                onClick={steps.onAddStep}
+              >
+                {t("canvas.addStep")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                xstyle={phoneTouch.on}
+                onClick={steps.onAddFiles}
+              >
+                {t("canvas.addFiles")}
+              </Button>
+            </span>
+          ) : null}
+        </div>
+        {steps.graphMenu ? (
+          <CallableSubgraphsSection graphMenu={steps.graphMenu} />
         ) : null}
       </div>
     );
@@ -274,6 +457,8 @@ export function StepsPanel(panel: PanelContext) {
           onNameSelection={
             canNameSelection ? () => dispatch({ kind: "selection" }) : undefined
           }
+          onRunOutOfDate={steps.canStart ? steps.onRunOutOfDate : undefined}
+          canRunAll={steps.canRunAll}
         />
       ) : (
         <PanelHeader>
@@ -305,6 +490,27 @@ export function StepsPanel(panel: PanelContext) {
           ) : (
             <PanelHeaderTitle>{model.summary}</PanelHeaderTitle>
           )}
+          {model.counts.outOfDate + model.counts.failed > 0 &&
+          steps.canStart &&
+          steps.onRunOutOfDate ? (
+            <>
+              <span {...stylex.props(s.headerSpacer)} />
+              <Button
+                variant="secondary"
+                size="xs"
+                data-run-stale=""
+                title={t("steps.graph.runStaleTitle")}
+                disabled={!steps.canRunAll}
+                xstyle={phoneTouch.on}
+                onClick={steps.onRunOutOfDate}
+              >
+                <Play size={11} aria-hidden="true" />
+                {t("steps.graph.runStale", {
+                  count: model.counts.outOfDate + model.counts.failed,
+                })}
+              </Button>
+            </>
+          ) : null}
         </PanelHeader>
       )}
       <div {...stylex.props(s.content)}>
@@ -363,6 +569,9 @@ export function StepsPanel(panel: PanelContext) {
             </>
           )}
         </div>
+        {steps.graphMenu ? (
+          <CallableSubgraphsSection graphMenu={steps.graphMenu} />
+        ) : null}
       </div>
 
       <PanelFooter

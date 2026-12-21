@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Frame, ListFilter } from "lucide-react";
+import { Frame, ListFilter, Play } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
@@ -77,6 +77,14 @@ const s = stylex.create({
     marginInline: tokens.space2,
     marginBottom: tokens.space1,
   },
+  actionBar: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: tokens.space1,
+    paddingInline: tokens.space2,
+    marginBottom: tokens.space1,
+  },
 });
 
 function layoutLabel(name: string, short: string) {
@@ -97,6 +105,8 @@ export function GraphTools({
   onQuery,
   model,
   onNameSelection,
+  onRunOutOfDate,
+  canRunAll = false,
 }: {
   readonly layout: GraphLayout;
   readonly onLayout: (layout: GraphLayout) => void;
@@ -106,6 +116,8 @@ export function GraphTools({
   readonly onQuery: (query: string) => void;
   readonly model: StepsModel;
   readonly onNameSelection?: () => void;
+  readonly onRunOutOfDate?: () => void;
+  readonly canRunAll?: boolean;
 }) {
   const options = [
     { value: "all", label: t("steps.filter.all"), count: model.counts.steps },
@@ -187,6 +199,7 @@ export function GraphTools({
       ) : null}
     </div>
   );
+  const runnableCount = model.counts.outOfDate + model.counts.failed;
   return (
     <>
       <PanelHeader>
@@ -231,16 +244,34 @@ export function GraphTools({
         {inHeader && tools}
       </PanelHeader>
       {!inHeader && tools}
-      {onNameSelection ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          xstyle={[s.name, phoneTouch.on]}
-          onClick={onNameSelection}
-        >
-          <Frame size={14} aria-hidden="true" />
-          {t("steps.graph.nameSelection")}
-        </Button>
+      {onNameSelection || (runnableCount > 0 && onRunOutOfDate) ? (
+        <div {...stylex.props(s.actionBar)}>
+          {runnableCount > 0 && onRunOutOfDate ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              data-run-stale=""
+              title={t("steps.graph.runStaleTitle")}
+              disabled={!canRunAll}
+              xstyle={phoneTouch.on}
+              onClick={onRunOutOfDate}
+            >
+              <Play size={11} aria-hidden="true" />
+              {t("steps.graph.runStale", { count: runnableCount })}
+            </Button>
+          ) : null}
+          {onNameSelection ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              xstyle={phoneTouch.on}
+              onClick={onNameSelection}
+            >
+              <Frame size={14} aria-hidden="true" />
+              {t("steps.graph.nameSelection")}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </>
   );

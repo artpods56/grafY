@@ -5,7 +5,7 @@ import {
   expectDraftSaved,
   expectRoomCurrent,
   openNewProject,
-  projectRunButton,
+  runStaleSteps,
   syncStatus,
 } from "./support/workbench";
 
@@ -225,11 +225,7 @@ test("loads and runs a saved graph containing Schema Builder", async ({
     .filter({ hasText: "Schema Builder" });
   await expect(builder).toHaveCount(1);
 
-  await expect(projectRunButton(screen)).toBeEnabled();
-  await projectRunButton(screen).click();
-  await expect(
-    screen.getByRole("button", { name: "Up to date" }),
-  ).toBeVisible();
+  await runStaleSteps({ screen, browser });
   await expect(
     builder.getByRole("button", { name: "Preview Answer format" }),
   ).toBeVisible();

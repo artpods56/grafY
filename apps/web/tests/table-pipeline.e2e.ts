@@ -4,7 +4,7 @@ import {
   expectDraftSaved,
   expectRoomCurrent,
   openNewProject,
-  projectRunButton,
+  runStaleSteps,
   syncStatus,
 } from "./support/workbench";
 
@@ -53,10 +53,9 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
   await expect(sheet).toHaveCount(1);
 
   // Running before the edit is saved would be refused ("Waiting for recent
-  // edits to finish saving"), so wait for Saved and an enabled Run.
+  // edits to finish saving"), so wait for Saved before running stale steps.
   await expect(syncStatus(screen)).toHaveText(/Saved/);
-  await expect(projectRunButton(screen)).toBeEnabled();
-  await projectRunButton(screen).click();
+  await runStaleSteps(handles);
   await expect(
     sheet.getByRole("status", { name: "Read a spreadsheet done" }),
   ).toBeVisible();
