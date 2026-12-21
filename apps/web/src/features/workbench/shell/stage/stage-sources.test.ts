@@ -18,6 +18,7 @@ import {
   isMapPaneSource,
   isPlaceLookupStep,
   resolveStagePaneArtifactId,
+  resolveStagePaneLineage,
   stageGraphArtifactIds,
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
@@ -771,6 +772,103 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
     },
   };
   const graph = { nodes: [producer], viewers: [card], viewerEdges: [] };
+
+  it.each([
+    { kind: "card", cardId: "card-1" },
+    { kind: "output", nodeId: "match", port: "matches" },
+  ] as const)("keeps the ordered members of a $kind sequence", (source) => {
+    const ids = ["scan-c", "scan-a", "scan-b", "scan-a"];
+    const value = {
+      artifact_type: "file.image",
+      schema_version: 1,
+      ordered: true,
+      index_key: "order_index",
+      item_refs: ids.map((artifact_id) => ({
+        artifact_id,
+        artifact_type: "file.image",
+        schema_version: 1,
+      })),
+    };
+    const run = producer.data.run;
+    if (!run) throw new Error("Missing run");
+    const graph = {
+      nodes: [
+        {
+          ...producer,
+          data: {
+            ...producer.data,
+            run: {
+              ...run,
+              outputs: [
+                {
+                  port: "matches",
+                  kind: "sequence" as const,
+                  value,
+                  artifacts: value.item_refs.map((ref) => ({
+                    ...ref,
+                    content_hash: null,
+                  })),
+                },
+              ],
+            },
+          },
+        },
+      ],
+      viewers: [{ ...card, data: { ...card.data, artifactRef: value } }],
+      viewerEdges: [],
+    };
+
+    const artifactTypes = [
+      {
+        key: { id: "file.image", schema_version: 1 },
+        title: "Image",
+        preview_kind: "image",
+      },
+    ] as unknown as ArtifactTypeSpec[];
+
+    const pane = resolveStagePaneLineage(source, graph, artifactTypes);
+
+    expect(pane).toEqual({ artifactId: "scan-c", sequenceArtifactIds: ids });
+  });
+
+  it.each(["pdf", "tiff"] as const)(
+    "keeps only the first member for %s sequences",
+    (previewKind) => {
+      const ids = ["doc-a", "doc-b"];
+      const typeId = previewKind === "pdf" ? "file.pdf" : "image.tiff";
+      const value = {
+        artifact_type: typeId,
+        schema_version: 1,
+        ordered: true,
+        index_key: "order_index",
+        item_refs: ids.map((artifact_id) => ({
+          artifact_id,
+          artifact_type: typeId,
+          schema_version: 1,
+        })),
+      };
+      const localGraph = {
+        nodes: [],
+        viewers: [{ ...card, data: { ...card.data, artifactRef: value } }],
+        viewerEdges: [],
+      };
+      const artifactTypes = [
+        {
+          key: { id: typeId, schema_version: 1 },
+          title: previewKind.toUpperCase(),
+          preview_kind: previewKind,
+        },
+      ] as unknown as ArtifactTypeSpec[];
+
+      const pane = resolveStagePaneLineage(
+        { kind: "card", cardId: "card-1" },
+        localGraph,
+        artifactTypes,
+      );
+
+      expect(pane).toEqual({ artifactId: "doc-a" });
+    },
+  );
 
   it("reads each pane's artifact from what the Graph already holds", () => {
     expect(

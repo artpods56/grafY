@@ -8,7 +8,10 @@ import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { ImageCardPreview } from "../../artifact-renderers/image-card-preview";
+import {
+  ImageCardPreview,
+  type FocusedImagePage,
+} from "../../artifact-renderers/image-card-preview";
 import { usePdfPageInfos } from "../../use-pdf-page-infos";
 import type {
   ArtifactPaneRendererProps,
@@ -85,7 +88,42 @@ function ImagePaneRenderer({
   artifact,
   previewKind,
   title,
+  sequenceRefs,
+  interaction,
 }: ArtifactPaneRendererProps) {
+  const pages = React.useMemo<FocusedImagePage[] | undefined>(() => {
+    if (previewKind !== "image" || !sequenceRefs || sequenceRefs.length < 2)
+      return;
+    return sequenceRefs.map((ref, index) => ({
+      imageUrl: artifactInlineContentUrl(workspaceId, ref.artifact_id),
+      label: t("review.pager", {
+        unit: t("review.unit.item"),
+        index: index + 1,
+        count: sequenceRefs.length,
+      }),
+    }));
+  }, [previewKind, sequenceRefs, workspaceId]);
+  const incoming = interaction?.lineageIncoming;
+  const matches = React.useMemo(() => {
+    if (!sequenceRefs || !incoming || incoming.syncMode === "off") return;
+    if (incoming.status !== "resolved" && incoming.status !== "no_match")
+      return;
+    // A page index counts within one scan. The sequence defines reading order,
+    // deduplicated by artifact identity to match lineage badge counts.
+    const ids = new Set(incoming.pageMatches?.map((match) => match.artifactId));
+    const seen = new Set<string>();
+    const positions: number[] = [];
+    sequenceRefs.forEach((ref, index) => {
+      if (!ids.has(ref.artifact_id) || seen.has(ref.artifact_id)) return;
+      seen.add(ref.artifact_id);
+      positions.push(index);
+    });
+    return {
+      positions,
+      filter: incoming.syncMode === "filter",
+      revision: incoming.selectionRevision ?? positions.join(","),
+    };
+  }, [incoming, sequenceRefs]);
   if (previewKind === "pdf") {
     return (
       <PdfPane
@@ -98,7 +136,11 @@ function ImagePaneRenderer({
   return (
     <div {...stylex.props(s.fill)}>
       <ImageCardPreview
+        key={sequenceRefs?.map((ref) => ref.artifact_id).join(",")}
         imageUrl={artifactInlineContentUrl(workspaceId, artifact.artifact_id)}
+        pages={pages}
+        unit="item"
+        matches={matches}
         alt={title}
         focused
       />

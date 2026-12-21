@@ -73,11 +73,20 @@ export interface ArtifactLineageFeatureMatch {
   readonly roles: readonly string[];
 }
 
+export interface ArtifactLineagePageMatch {
+  readonly artifactId: string;
+  readonly kind: "page" | "item";
+  readonly index?: number;
+  readonly id?: string;
+}
+
 /** Another pane's selection, resolved through backend lineage onto this artifact. */
 export interface ArtifactLineageIncoming {
   readonly syncMode: PaneSyncMode;
   readonly sourcePaneId: string;
-  readonly status: "resolved" | "artifact_only" | "unrelated";
+  readonly selectionRevision?: number;
+  readonly pageMatches?: readonly ArtifactLineagePageMatch[];
+  readonly status: "resolved" | "no_match" | "artifact_only" | "unrelated";
   readonly relationship:
     "self" | "downstream" | "upstream" | "sibling" | "unrelated";
   readonly rowIndices: readonly number[];

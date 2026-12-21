@@ -89,6 +89,164 @@ describe("useStageLineageLinks", () => {
     };
   }
 
+  const ids = Array.from(
+    { length: 65 },
+    (_, i) => `scan-${String(i).padStart(2, "0")}`,
+  );
+  const sequence = {
+    workspaceId: "ws-1",
+    openPanes: [
+      { paneId: "pane-table", artifactId: "table-1" },
+      {
+        paneId: "images",
+        artifactId: "scan-00",
+        sequenceArtifactIds: [...ids, "scan-01"],
+      },
+    ],
+    graphArtifactIds: Array.from(
+      { length: 260 },
+      (_, index) => `other-${index}`,
+    ),
+  };
+  const selection = {
+    artifactId: "table-1",
+    items: [{ kind: "row" as const, index: 8 }],
+  };
+
+  function scanAnswer(id: string): ResolveLineageResponse {
+    return {
+      source_artifact_id: "table-1",
+      targets: {
+        [id]: {
+          artifact_id: id,
+          artifact_type: "file.image",
+          relationship: "upstream",
+          status: "resolved",
+          matches: [{ artifact_id: id, kind: "page", index: 0 }],
+        },
+      },
+    };
+  }
+
+  it("publishes all batches together and pins their combined matches", async () => {
+    const first = Promise.withResolvers<ResolveLineageResponse>();
+    const last = Promise.withResolvers<ResolveLineageResponse>();
+    api.resolveArtifactLineage
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(last.promise);
+    const view = mount(sequence);
+
+    act(() => view.links.publishSelection("pane-table", selection));
+
+    const requests = api.resolveArtifactLineage.mock.calls.map(
+      ([, body]) => body,
+    );
+    expect(requests.map((body) => body.target_artifact_ids)).toEqual([
+      ids.slice(0, 64),
+      ids.slice(64),
+    ]);
+    for (const body of requests) {
+      expect(body.graph_artifact_ids).toHaveLength(256);
+      expect(body.graph_artifact_ids).toEqual(
+        expect.arrayContaining(["table-1", ...body.target_artifact_ids]),
+      );
+    }
+
+    await act(async () => last.resolve(scanAnswer("scan-64")));
+
+    expect(view.links.incomingFor("images", "scan-00")).toBeNull();
+
+    await act(async () => first.resolve(scanAnswer("scan-02")));
+
+    const merged = view.links.mergeInteraction("images", "scan-00");
+    expect(merged?.lineageIncoming).toMatchObject({
+      selectionRevision: 1,
+      pageMatches: [{ artifactId: "scan-02" }, { artifactId: "scan-64" }],
+    });
+    expect(view.links.mergeInteraction("images", "scan-00")).toBe(merged);
+
+    act(() => view.links.setSyncMode("images", "pinned"));
+    act(() => view.links.clearSelection());
+
+    expect(view.links.incomingFor("images", "scan-00")).toEqual({
+      ...merged?.lineageIncoming,
+      syncMode: "pinned",
+    });
+
+    view.rerender({
+      ...sequence,
+      openPanes: [
+        {
+          paneId: "images",
+          artifactId: "scan-00",
+          sequenceArtifactIds: ids.slice(0, 2),
+        },
+      ],
+    });
+
+    expect(view.links.syncModeFor("images")).toBe("follow");
+  });
+
+  it("keeps a successful batch when another fails", async () => {
+    api.resolveArtifactLineage
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValueOnce(scanAnswer("scan-64"));
+    const view = mount(sequence);
+
+    await act(async () => view.links.publishSelection("pane-table", selection));
+
+    expect(view.links.incomingFor("images", "scan-00")?.pageMatches).toEqual([
+      { artifactId: "scan-64", kind: "page", index: 0 },
+    ]);
+  });
+
+  it("aborts every superseded batch and ignores late answers", async () => {
+    const previous = Promise.withResolvers<ResolveLineageResponse>();
+    api.resolveArtifactLineage
+      .mockReturnValueOnce(previous.promise)
+      .mockReturnValueOnce(previous.promise)
+      .mockResolvedValueOnce(scanAnswer("scan-02"))
+      .mockResolvedValueOnce({ targets: {} });
+    const view = mount(sequence);
+    act(() => view.links.publishSelection("pane-table", selection));
+
+    await act(async () =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 4 }],
+      }),
+    );
+    await act(async () => previous.resolve(scanAnswer("scan-64")));
+
+    const signals = api.resolveArtifactLineage.mock.calls.map(
+      ([, , signal]) => signal,
+    );
+    expect(signals.map((signal) => signal.aborted)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(view.links.incomingFor("images", "scan-00")).toMatchObject({
+      selectionRevision: 2,
+      pageMatches: [{ artifactId: "scan-02" }],
+    });
+  });
+
+  it("aborts pending batches on unmount", () => {
+    api.resolveArtifactLineage.mockImplementation(() => new Promise(() => {}));
+    const view = mount(sequence);
+    act(() => view.links.publishSelection("pane-table", selection));
+
+    act(() => roots.pop()?.unmount());
+
+    expect(
+      api.resolveArtifactLineage.mock.calls.map(
+        ([, , signal]) => signal.aborted,
+      ),
+    ).toEqual([true, true]);
+  });
+
   it("resolves a published row onto the other panes and never echoes it back", async () => {
     api.resolveArtifactLineage.mockResolvedValue(answer(4));
     const view = mount({

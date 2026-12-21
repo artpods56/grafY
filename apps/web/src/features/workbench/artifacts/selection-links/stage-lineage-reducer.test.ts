@@ -300,6 +300,7 @@ describe("convertResolvedTarget", () => {
         { artifactId: "features-2", layerId: null, featureIndex: 0, roles: [] },
       ],
       regionIndices: [5],
+      pageMatches: [{ artifactId: "ocr", kind: "item", id: "abc" }],
     });
   });
 });
@@ -393,5 +394,122 @@ describe("lineageTargetArtifactIds", () => {
         { paneId: "pane-f", artifactId: "map-b" },
       ]),
     ).toEqual(["map-b"]);
+  });
+});
+
+describe("sequence lineage", () => {
+  const members = ["c", "a", "b"];
+  const target: ResolvedLineageTarget = {
+    artifact_id: "c",
+    artifact_type: "file.image",
+    relationship: "upstream",
+    status: "resolved",
+    matches: [],
+  };
+  const answers = {
+    c: convertResolvedTarget("pane-a", target, 1),
+    a: convertResolvedTarget(
+      "pane-a",
+      {
+        ...target,
+        artifact_id: "a",
+        matches: [{ artifact_id: "a", kind: "page", index: 0 }],
+      },
+      1,
+    ),
+    b: convertResolvedTarget(
+      "pane-a",
+      {
+        ...target,
+        artifact_id: "b",
+        matches: [{ artifact_id: "b", kind: "item", index: 0 }],
+      },
+      1,
+    ),
+  };
+
+  it("distinguishes an empty resolution from a linked scan", () => {
+    const emptyAnswers = Object.fromEntries(
+      members.map((id) => [
+        id,
+        convertResolvedTarget("pane-a", { ...target, artifact_id: id }, 1),
+      ]),
+    );
+    const state = withAnswer(published(), emptyAnswers);
+
+    const empty = incomingLineageForPane(state, "images", "c", members);
+
+    expect(empty).toMatchObject({ status: "no_match", pageMatches: [] });
+  });
+
+  it("treats an incomplete sequence resolution as unknown instead of no match", () => {
+    const state = withAnswer(published(), {
+      c: answers.c,
+      a: convertResolvedTarget("pane-a", { ...target, artifact_id: "a" }, 1),
+    });
+
+    const incomplete = incomingLineageForPane(state, "images", "c", members);
+
+    expect(incomplete).toBeNull();
+  });
+
+  it.each(["follow", "filter"] as const)(
+    "aggregates by artifact in %s mode",
+    (mode) => {
+      const state = reduceStageLineage(withAnswer(published(), answers), {
+        type: "set_sync_mode",
+        paneId: "images",
+        mode,
+        snapshotIncoming: null,
+      });
+
+      const incoming = incomingLineageForPane(state, "images", "c", members);
+
+      expect(incoming).toMatchObject({
+        syncMode: mode,
+        status: "resolved",
+        selectionRevision: 1,
+        pageMatches: [
+          { artifactId: "a", kind: "page", index: 0 },
+          { artifactId: "b", kind: "item", index: 0 },
+        ],
+      });
+    },
+  );
+
+  it("pins the whole answer and stops receiving it when switched off", () => {
+    const state = withAnswer(published(), answers);
+    const snapshotIncoming = incomingLineageForPane(
+      state,
+      "images",
+      "c",
+      members,
+    );
+
+    const pinned = reduceStageLineage(state, {
+      type: "set_sync_mode",
+      paneId: "images",
+      mode: "pinned",
+      snapshotIncoming,
+    });
+    const cleared = reduceStageLineage(pinned, {
+      type: "publish_selection",
+      paneId: "pane-a",
+      selection: null,
+    });
+
+    expect(incomingLineageForPane(cleared, "images", "c", members)).toEqual({
+      ...snapshotIncoming,
+      syncMode: "pinned",
+    });
+
+    const off = reduceStageLineage(cleared, {
+      type: "set_sync_mode",
+      paneId: "images",
+      mode: "off",
+      snapshotIncoming: null,
+    });
+
+    expect(incomingLineageForPane(off, "images", "c", members)).toBeNull();
   });
 });

@@ -261,7 +261,7 @@ function PaneNotice({ children }: { readonly children: React.ReactNode }) {
 
 function Presented({
   resultOrigin,
-  isSequence,
+  sequenceRefs,
   workspaceId,
   artifact,
   previewKind,
@@ -281,7 +281,7 @@ function Presented({
   onVisibleColumnsChange,
 }: {
   readonly resultOrigin?: ResultOrigin;
-  readonly isSequence?: boolean;
+  readonly sequenceRefs?: readonly ArtifactRef[];
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind | null;
@@ -316,7 +316,8 @@ function Presented({
       <Chrome>
         <Renderer
           resultOrigin={resultOrigin}
-          isSequence={isSequence}
+          isSequence={sequenceRefs !== undefined}
+          sequenceRefs={sequenceRefs}
           workspaceId={workspaceId}
           artifact={artifact}
           previewKind={previewKind ?? "file"}
@@ -613,7 +614,7 @@ function CardBody({
       <Presented
         workspaceId={data.workspaceId}
         artifact={artifact}
-        isSequence={isRefSequence(value)}
+        sequenceRefs={isRefSequence(value) ? value.item_refs : undefined}
         previewKind={previewKind}
         title={title}
         resultOrigin={
@@ -966,7 +967,7 @@ function OutputBody({
           artifact={artifact}
           previewKind={previewKind}
           title={portTitle}
-          isSequence={isRefSequence(value)}
+          sequenceRefs={isRefSequence(value) ? value.item_refs : undefined}
           resultOrigin={
             hasOverride
               ? undefined

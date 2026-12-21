@@ -10,6 +10,7 @@ import type { ResolvedLineageTarget } from "@/lib/api";
 import type {
   ArtifactLineageFeatureMatch,
   ArtifactLineageIncoming,
+  ArtifactLineagePageMatch,
   ArtifactLineageSelection,
   PaneSyncMode,
 } from "../artifact-interactions";
@@ -245,11 +246,22 @@ function sortedUnique(values: readonly number[]): number[] {
 export function convertResolvedTarget(
   sourcePaneId: string,
   target: ResolvedLineageTarget,
+  selectionRevision?: number,
 ): ArtifactLineageIncoming {
   const rows: number[] = [];
   const regions: number[] = [];
   const featureMatches: ArtifactLineageFeatureMatch[] = [];
+  const pageMatches: ArtifactLineagePageMatch[] = [];
   for (const match of target.matches ?? []) {
+    if (match.kind === "page" || match.kind === "item") {
+      pageMatches.push({
+        artifactId: match.artifact_id,
+        kind: match.kind,
+        ...(match.index != null ? { index: match.index } : {}),
+        ...(match.id != null ? { id: match.id } : {}),
+      });
+      continue;
+    }
     if (typeof match.index !== "number") continue;
     if (match.kind === "row") rows.push(match.index);
     else if (match.kind === "region") regions.push(match.index);
@@ -265,7 +277,12 @@ export function convertResolvedTarget(
   return {
     syncMode: DEFAULT_PANE_SYNC_MODE,
     sourcePaneId,
-    status: target.status,
+    selectionRevision,
+    pageMatches,
+    status:
+      target.status === "resolved" && !target.matches?.length
+        ? "no_match"
+        : target.status,
     relationship: target.relationship,
     rowIndices: sortedUnique(rows),
     featureMatches,
@@ -289,9 +306,52 @@ export function resolvedLineageForPane(
   state: StageLineageState,
   paneId: string,
   artifactId: string | null,
+  sequenceArtifactIds?: readonly string[],
 ): ArtifactLineageIncoming | null {
   if (!artifactId || paneId === state.activeSourcePaneId) return null;
-  const resolved = state.resolvedByArtifactId[artifactId];
+  return resolvedPaneArtifacts(state.resolvedByArtifactId, {
+    artifactId,
+    sequenceArtifactIds,
+  });
+}
+
+/** The live matches for a pane, also used by the Data flow tile. */
+export function resolvedPaneArtifacts(
+  resolvedByArtifactId: StageLineageState["resolvedByArtifactId"],
+  {
+    artifactId,
+    sequenceArtifactIds,
+  }: Pick<StageLineagePane, "artifactId" | "sequenceArtifactIds">,
+): ArtifactLineageIncoming | null {
+  if (!artifactId) return null;
+  const resolved = resolvedByArtifactId[artifactId];
+  if (sequenceArtifactIds?.length) {
+    // Match indices are local to each artifact. Never combine row or feature
+    // indices across members of a sequence displayed by a scalar renderer.
+    const members = new Set(sequenceArtifactIds);
+    const pageMatches: ArtifactLineagePageMatch[] = [];
+    let firstMatch: ArtifactLineageIncoming | undefined;
+    let empty: ArtifactLineageIncoming | undefined;
+    let complete = true;
+    for (const id of members) {
+      const answer = resolvedByArtifactId[id];
+      if (!answer) {
+        complete = false;
+        continue;
+      }
+      if (answer.status === "no_match") empty ??= answer;
+      if (answer.status !== "resolved") continue;
+      for (const match of answer.pageMatches ?? []) {
+        if (!members.has(match.artifactId)) continue;
+        firstMatch ??= answer;
+        pageMatches.push(match);
+      }
+    }
+    if (firstMatch) return { ...firstMatch, pageMatches };
+    // Never treat a partial batch failure as proof that no sequence member matched.
+    if (!complete) return null;
+    if (empty && resolved?.status !== "resolved") return empty;
+  }
   if (!resolved || resolved.status === "unrelated") return null;
   return resolved;
 }
@@ -301,19 +361,26 @@ export function incomingLineageForPane(
   state: StageLineageState,
   paneId: string,
   artifactId: string | null,
+  sequenceArtifactIds?: readonly string[],
 ): ArtifactLineageIncoming | null {
   // A pane never receives its own selection back.
   if (!artifactId || paneId === state.activeSourcePaneId) return null;
   const mode = syncModeForPane(state, paneId);
   if (mode === "off") return null;
   if (mode === "pinned") return state.pinnedIncoming[paneId] ?? null;
-  const resolved = resolvedLineageForPane(state, paneId, artifactId);
+  const resolved = resolvedLineageForPane(
+    state,
+    paneId,
+    artifactId,
+    sequenceArtifactIds,
+  );
   return resolved ? { ...resolved, syncMode: mode } : null;
 }
 
 export interface StageLineagePane {
   readonly paneId: string;
   readonly artifactId: string | null;
+  readonly sequenceArtifactIds?: readonly string[];
 }
 
 /** The artifacts a resolve must answer for: each listening pane but the publisher. */
@@ -326,7 +393,9 @@ export function lineageTargetArtifactIds(
     if (pane.artifactId === null) continue;
     if (pane.paneId === state.activeSourcePaneId) continue;
     const mode = syncModeForPane(state, pane.paneId);
-    if (mode === "follow" || mode === "filter") ids.add(pane.artifactId);
+    if (mode !== "follow" && mode !== "filter") continue;
+    ids.add(pane.artifactId);
+    for (const id of pane.sequenceArtifactIds ?? []) ids.add(id);
   }
   return [...ids].sort();
 }

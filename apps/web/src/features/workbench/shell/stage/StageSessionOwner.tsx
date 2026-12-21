@@ -106,6 +106,7 @@ import {
   findCompanionMapSourceForDecisionNode,
   isMapPaneSource,
   resolveStagePaneArtifactId,
+  resolveStagePaneLineage,
   stageGraphArtifactIds,
   stageSourceOptions,
 } from "./stage-sources";
@@ -882,28 +883,34 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     }),
     [artifactViewers.edges, artifactViewers.nodes, nodes],
   );
-  const stagePaneArtifactIdFor = React.useCallback(
-    (pane: { readonly source: PaneSource }): string | null =>
-      pane.source.kind === "decision-queue" &&
-      pane.source.nodeId === decisionQueueNodeId
-        ? (decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null)
-        : resolveStagePaneArtifactId(pane.source, stagePaneGraph),
-    [
-      decisionQueueInputs.itemsArtifactRef?.artifact_id,
-      decisionQueueNodeId,
-      stagePaneGraph,
-    ],
-  );
-  const stageLineagePanes = React.useMemo(
-    () =>
-      stageView
-        ? Object.values(stageView.panes).map((pane) => ({
-            paneId: pane.id,
-            artifactId: stagePaneArtifactIdFor(pane),
-          }))
-        : [],
-    [stagePaneArtifactIdFor, stageView],
-  );
+  const stageLineagePanes = React.useMemo(() => {
+    if (!stageView) return [];
+    return Object.values(stageView.panes).map(({ id, source }) => {
+      if (
+        source.kind === "decision-queue" &&
+        source.nodeId === decisionQueueNodeId
+      ) {
+        return {
+          paneId: id,
+          artifactId: decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null,
+        };
+      }
+      return {
+        paneId: id,
+        ...resolveStagePaneLineage(
+          source,
+          stagePaneGraph,
+          registry?.artifact_types,
+        ),
+      };
+    });
+  }, [
+    decisionQueueInputs.itemsArtifactRef?.artifact_id,
+    decisionQueueNodeId,
+    registry?.artifact_types,
+    stagePaneGraph,
+    stageView,
+  ]);
   const stageGraphIds = React.useMemo(() => {
     const ids = stageGraphArtifactIds(stagePaneGraph);
     const itemsId = decisionQueueInputs.itemsArtifactRef?.artifact_id;
@@ -1021,6 +1028,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           );
         }
         provenanceSummary = `${verb} ${stagePaneTitleById(incoming.sourcePaneId)}: ${details.join(", ")}`;
+      } else if (incoming?.status === "no_match") {
+        provenanceSummary = `No matches from ${stagePaneTitleById(incoming.sourcePaneId)}`;
       } else if (incoming?.status === "artifact_only") {
         provenanceSummary = `No record lineage from ${stagePaneTitleById(incoming.sourcePaneId)}`;
       }
@@ -1044,7 +1053,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
             activeSelection: stageLineage.activeSelection,
             resolvedByArtifactId: stageLineage.resolvedByArtifactId,
             paneTitle: stagePaneTitleById,
-            paneArtifactId: stagePaneArtifactIdFor,
+            lineagePanes: stageLineagePanes,
             onActivatePane: stageSession.activatePane,
             onClearSelection: stageLineage.clearSelection,
             onOpenCanvas: () => leaveReview(),
@@ -1057,7 +1066,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       stageLineage.activeSourcePaneId,
       stageLineage.clearSelection,
       stageLineage.resolvedByArtifactId,
-      stagePaneArtifactIdFor,
+      stageLineagePanes,
       stagePaneTitleById,
       stageSession.activatePane,
       stageView,

@@ -20,6 +20,11 @@ export function incomingLineageBadge(
   if (incoming.regionIndices.length > 0) {
     return plural(incoming.regionIndices.length, "region", "regions");
   }
+  if (incoming.pageMatches?.length) {
+    const count = new Set(incoming.pageMatches.map((match) => match.artifactId))
+      .size;
+    return plural(count, "item", "items");
+  }
   return "Linked";
 }
 
