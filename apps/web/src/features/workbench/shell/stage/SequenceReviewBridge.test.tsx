@@ -4,8 +4,15 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 
-import { cleanup, render } from "../dialogs/test-render";
+import {
+  button,
+  cleanup,
+  click,
+  render,
+  typeInto,
+} from "../dialogs/test-render";
 import { initialReviewState } from "../review/review-reducer";
 import type { ReviewView } from "../review/review-view";
 import { SequenceReviewBridge } from "./SequenceReviewBridge";
@@ -21,7 +28,10 @@ vi.mock("../review/ReviewArtifactView", () => ({
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const saved: StageView = {
   id: "reading",
@@ -49,7 +59,11 @@ const saved: StageView = {
   },
 };
 
-function openReader(overrides: Partial<ReviewView> = {}, compact = false) {
+function openReader(
+  overrides: Partial<ReviewView> = {},
+  compact = false,
+  mode: "edit" | "use" = "use",
+) {
   const page = {
     artifact_id: "Page 1",
     artifact_type: "image.raster",
@@ -112,7 +126,7 @@ function openReader(overrides: Partial<ReviewView> = {}, compact = false) {
     ...overrides,
   };
   render(
-    <StageModeContext.Provider value="use">
+    <StageModeContext.Provider value={mode}>
       <SequenceReviewBridge
         reviewView={view}
         stageView={saved}
@@ -138,6 +152,164 @@ function press(key: string, ctrlKey = false) {
     );
   });
 }
+
+async function openTableEditor(id: string, content: string) {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(content)));
+  const onDraft = vi.fn();
+  const { dispatch } = openReader(
+    {
+      state: {
+        ...initialReviewState(),
+        count: 2,
+        phase: { kind: "editing", dirty: false, error: null, ask: null },
+      },
+      editing: {
+        available: true,
+        disabled: false,
+        reason: null,
+        hasStep: true,
+        producerTitle: "Table",
+        base: {
+          artifact_id: id,
+          artifact_type: "table.data",
+          schema_version: 1,
+        },
+        onDraft,
+      },
+    },
+    false,
+    "edit",
+  );
+  await React.act(async () => {});
+  const cell = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Count, row 1"]',
+  )!;
+  return { cell, dispatch, onDraft };
+}
+
+describe("sequence table corrections", () => {
+  it("shows a stored integer exactly and saves another cell without native JSON source access", async () => {
+    const parse = JSON.parse;
+    vi.stubGlobal("JSON", {
+      parse: (text: string) => parse(text),
+      stringify: JSON.stringify,
+    });
+    const { cell, dispatch } = await openTableEditor(
+      "portable",
+      `{
+        "columns": [
+          {"id":"count","title":"Count","value_type":"integer"},
+          {"id":"id","title":"ID","value_type":"integer"}
+        ],
+        "rows": [{"count":1,"id":9007199254740993}]
+      }`,
+    );
+    const id = document.querySelector<HTMLInputElement>(
+      'input[aria-label="ID, row 1"]',
+    )!;
+
+    typeInto(cell, "2");
+    click(button("Save"));
+
+    expect(id.value).toBe("9007199254740993");
+    expect(dispatch).toHaveBeenCalledWith({ type: "save", hasStep: true });
+  });
+
+  it.each(["mixed", "unknown", "json"])(
+    "preserves the exact integer in untouched %s JSON when saving another cell",
+    async (valueType) => {
+      const original = '{"ids":[9007199254740993,-9007199254740993e0]}';
+      const { cell, onDraft, dispatch } = await openTableEditor(
+        valueType,
+        `{
+          "columns": [
+            {"id":"count","title":"Count","value_type":"integer"},
+            {"id":"meta","title":"Meta","value_type":"${valueType}"}
+          ],
+          "rows": [{"count":1,"meta":${original}}]
+        }`,
+      );
+      typeInto(cell, "2");
+
+      click(button("Save"));
+
+      expect(dispatch).toHaveBeenCalledWith({ type: "save", hasStep: true });
+      const saved = onDraft.mock.lastCall?.[0];
+      expect(stringifyLosslessJson(saved.rows)).toBe(
+        `[{"count":2,"meta":${original}}]`,
+      );
+    },
+  );
+
+  it.each([
+    { shortcut: "Ctrl+S", keys: { key: "s", ctrlKey: true }, next: false },
+    { shortcut: "Cmd+S", keys: { key: "s", metaKey: true }, next: false },
+    {
+      shortcut: "Ctrl+Enter",
+      keys: { key: "Enter", ctrlKey: true },
+      next: true,
+    },
+  ])(
+    "commits an open cell with $shortcut when the body has focus",
+    async ({ shortcut, keys, next }) => {
+      const { cell, dispatch, onDraft } = await openTableEditor(
+        shortcut,
+        `{
+          "columns": [{"id":"count","title":"Count","value_type":"integer"}],
+          "rows": [{"count":1}]
+        }`,
+      );
+      const save = vi.fn();
+      dispatch.mockImplementation((action) => {
+        if (action.type === "save")
+          save(onDraft.mock.lastCall?.[0].rows, action.next ?? false);
+      });
+      typeInto(cell, "2");
+      expect(document.activeElement).toBe(document.body);
+      expect(onDraft.mock.lastCall?.[0].rows).toEqual([{ count: 1 }]);
+      const event = new KeyboardEvent("keydown", {
+        ...keys,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      React.act(() => {
+        document.body.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(save).toHaveBeenCalledExactlyOnceWith([{ count: 2 }], next);
+    },
+  );
+
+  it("clears Save next after each rejected Ctrl+Enter so a corrected Save stays on the record", async () => {
+    const { cell, dispatch } = await openTableEditor(
+      "retry",
+      `{
+        "columns": [{"id":"count","title":"Count","value_type":"integer"}],
+        "rows": [{"count":1}]
+      }`,
+    );
+    const rejected = vi.fn();
+    cell
+      .closest("[data-table-editor]")!
+      .addEventListener("grafy:review-save-rejected", rejected);
+    typeInto(cell, "1.5");
+
+    press("Enter", true);
+    press("Enter", true);
+
+    expect(rejected).toHaveBeenCalledTimes(2);
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "save" }),
+    );
+
+    typeInto(cell, "2");
+    click(button("Save"));
+
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "save", hasStep: true });
+  });
+});
 
 describe("shared sequence review", () => {
   it.each([false, true])(

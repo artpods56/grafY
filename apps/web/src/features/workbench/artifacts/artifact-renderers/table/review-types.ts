@@ -11,16 +11,19 @@ export type TableReviewRowStatus =
 export interface TableReviewRowOverlay {
   readonly key: string;
   readonly status: TableReviewRowStatus;
+  readonly readOnlyColumns?: ReadonlyMap<string, string>;
   readonly isDirty: boolean;
   readonly hasNewData: boolean;
   readonly note: string | null;
   readonly effectiveValues: Readonly<Record<string, unknown>>;
+  readonly fieldOverrides?: Readonly<Record<string, unknown>>;
   readonly editedColumnIds: ReadonlySet<string>;
 }
 
 export interface TableReviewOverlay {
   readonly canEdit: boolean;
   readonly editableColumnIds: ReadonlySet<string>;
+  readonly coordinateColumnIds: ReadonlySet<string>;
   readonly activeRowIndex: number | null;
   /**
    * 0-based source row indices currently matching the review filter/search.

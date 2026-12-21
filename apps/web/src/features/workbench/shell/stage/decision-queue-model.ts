@@ -13,6 +13,7 @@ import type {
   TableIdentityHint,
 } from "@/lib/api";
 import type { DecisionStatus } from "@/lib/api/contract";
+import { isStoredNumber } from "@/lib/lossless-json";
 
 import { createUuid } from "../../authoring/uuid";
 import type { GraphCommand } from "../../authoring/graph-document";
@@ -90,6 +91,7 @@ export interface DecisionQueueColumnView {
 
 export interface DecisionQueueCandidate {
   readonly id: string;
+  readonly ambiguous: boolean;
   readonly source: string;
   readonly label: string;
   readonly lon: number | null;
@@ -158,6 +160,7 @@ function columnText(value: unknown): string | null {
 export function cellText(value: unknown): string | null {
   if (typeof value === "string") return value.trim() === "" ? null : value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (isStoredNumber(value)) return value.source;
   if (typeof value === "boolean") return String(value);
   return null;
 }
@@ -477,6 +480,12 @@ export function buildDecisionQueueRows(
     config.autoStatusColumn,
   );
 
+  // A group shares its decision point. Only the remaining fields belong to
+  // individual candidate rows (#600).
+  const candidateFieldIds = itemsTable.columns
+    .map((column) => column.id)
+    .filter((id) => id !== lonColumn && id !== latColumn);
+
   const groups: {
     key: string;
     rows: Record<string, unknown>[];
@@ -505,6 +514,7 @@ export function buildDecisionQueueRows(
     buildItem({
       key,
       keyColumn,
+      candidateFieldIds,
       groupIds:
         config.mode === "candidate_groups"
           ? rowIndices.map((i) => evidence.group_candidate_ids[i]!)
@@ -540,6 +550,7 @@ export function buildDecisionQueueRows(
 function buildItem(input: {
   readonly keyColumn: string;
   readonly needsReview: boolean | undefined;
+  readonly candidateFieldIds: readonly string[];
   readonly groupIds: readonly string[];
   readonly hashes: QueueEvidence["evidence_hashes"][string];
   readonly key: string;
@@ -593,11 +604,16 @@ function buildItem(input: {
   const sourceRowIndex = rowIndices[pickedPos >= 0 ? pickedPos : 0] ?? 0;
   const showCandidates = config.mode === "candidate_groups";
   const reference = pinFrom(rows[0] ?? {}, lonColumn, latColumn);
+  const idCounts = new Map<string, number>();
+  for (const id of input.groupIds)
+    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
   const candidates = showCandidates
     ? rows.map((row, index) =>
         candidateFrom(
           row,
+          input.candidateFieldIds,
           input.groupIds[index]!,
+          idCounts.get(input.groupIds[index]!) !== 1,
           key,
           labelColumn,
           lonColumn,
@@ -651,7 +667,9 @@ function buildItem(input: {
 
 function candidateFrom(
   row: Record<string, unknown>,
+  fieldIds: readonly string[],
   id: string,
+  ambiguous: boolean,
   key: string,
   labelColumn: string | null,
   lonColumn: string | null,
@@ -666,12 +684,13 @@ function candidateFrom(
   const distanceKm = reference && pin ? haversineKm(reference, pin) : null;
   return {
     id,
+    ambiguous,
     source,
     label,
     lon: pin?.lon ?? null,
     lat: pin?.lat ?? null,
     distanceKm,
-    fields: copyRow(row),
+    fields: Object.fromEntries(fieldIds.map((id) => [id, row[id]])),
   };
 }
 

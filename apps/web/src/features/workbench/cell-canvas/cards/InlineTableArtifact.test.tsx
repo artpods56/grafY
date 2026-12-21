@@ -245,6 +245,7 @@ describe("InlineTableArtifact", () => {
       "ws-1",
       "table-original",
       expect.any(AbortSignal),
+      expect.any(Function),
     );
     const input = find<HTMLInputElement>('input[aria-label="Name, row 2"]');
     expect(document.activeElement).toBe(input);

@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, X } from "lucide-react";
 import useSWR from "swr";
 
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 import { type ArtifactSummary, type TablePage } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { isComposingKeyEvent } from "@/lib/keyboard";
@@ -138,7 +139,7 @@ function tableCellText(value: unknown): string {
     return String(value);
   }
   try {
-    return JSON.stringify(value);
+    return stringifyLosslessJson(value);
   } catch {
     return "[unavailable value]";
   }
@@ -692,13 +693,10 @@ function TableArtifactRendererState({
   }, [shownOffset, pageSize, filterSignature]);
 
   const [focusedColumn, setFocusedColumn] = React.useState<string | null>(null);
-  const editableColumns =
+  const reviewColumns =
     page?.columns.filter((column) =>
       review?.editableColumnIds.has(column.id),
     ) ?? [];
-  const tabColumn =
-    editableColumns.find((column) => column.id === focusedColumn) ??
-    editableColumns[0];
   const editOrigin = React.useRef<HTMLTableCellElement | null>(null);
   React.useLayoutEffect(() => {
     if (editingCell || !editOrigin.current) return;
@@ -1668,13 +1666,30 @@ function TableArtifactRendererState({
                   const inHand = selected || linkedSourceIndices.has(rowIndex);
                   const highlighted = highlightedSourceIndices.has(rowIndex);
                   const rowInteractive = Boolean(interaction || review);
+                  const readOnlyColumns = reviewRow?.readOnlyColumns;
+                  const editableColumns = readOnlyColumns
+                    ? reviewColumns.filter(
+                        (column) => !readOnlyColumns.has(column.id),
+                      )
+                    : reviewColumns;
+                  const tabColumn =
+                    editableColumns.find(
+                      (column) => column.id === focusedColumn,
+                    ) ?? editableColumns[0];
                   const sourceFor = (column: TablePage["columns"][number]) => {
                     if (
                       !reviewRow ||
+                      readOnlyColumns?.has(column.id) ||
                       !review?.canEdit ||
                       !review.editableColumnIds.has(column.id)
                     )
                       return;
+                    const coordinate = review.coordinateColumnIds.has(
+                      column.id,
+                    );
+                    const overrides = reviewRow.fieldOverrides;
+                    const hasOverride =
+                      overrides && Object.hasOwn(overrides, column.id);
                     return {
                       artifactId: artifact.artifact_id,
                       key: reviewRow.key,
@@ -1684,6 +1699,11 @@ function TableArtifactRendererState({
                       value: Object.hasOwn(reviewRow.effectiveValues, column.id)
                         ? reviewRow.effectiveValues[column.id]
                         : undefined,
+                      currentValue:
+                        coordinate && hasOverride
+                          ? overrides[column.id]
+                          : undefined,
+                      createOverride: coordinate && !hasOverride,
                     };
                   };
                   const commitCellEdit = (delta: -1 | 0 | 1) => {
@@ -1943,11 +1963,12 @@ function TableArtifactRendererState({
                               })?.(event);
                             }}
                             title={
-                              source
+                              readOnlyColumns?.get(column.id) ??
+                              (source
                                 ? [cellTitle, t("review.queue.editCellHint")]
                                     .filter(Boolean)
                                     .join(" ")
-                                : cellTitle
+                                : cellTitle)
                             }
                             {...stylex.props(
                               s.tableCell,

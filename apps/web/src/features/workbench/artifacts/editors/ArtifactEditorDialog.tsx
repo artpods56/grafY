@@ -22,6 +22,7 @@ import {
   fetchArtifactJsonPayload,
 } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
+import { parseLosslessJson } from "@/lib/lossless-json";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { artifactTypeKey } from "../artifact-type-key";
@@ -250,7 +251,12 @@ function ArtifactEditorDialogSession({
       dispatch: React.Dispatch<ArtifactEditorDialogAction>,
     ) => {
       if (effect.type === "load") {
-        void fetchArtifactJsonPayload(effect.workspaceId, effect.artifactId)
+        void fetchArtifactJsonPayload(
+          effect.workspaceId,
+          effect.artifactId,
+          undefined,
+          parseLosslessJson,
+        )
           .then((payload) => dispatch({ type: "loaded", payload }))
           .catch((error: unknown) =>
             dispatch({

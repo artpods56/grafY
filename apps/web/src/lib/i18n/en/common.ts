@@ -2,6 +2,7 @@ import type { Catalog } from "../catalog";
 
 /** Words more than one surface shares: the status words on chips, rows and cards. */
 export const common = {
+  "files.json.tooDeep": "JSON is nested too deeply. Use fewer levels.",
   "status.upToDate": "Up to date",
   "status.outOfDate": "Out of date",
   "status.notRun": "Not run yet",

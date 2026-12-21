@@ -278,6 +278,8 @@ export class ApiError extends Error {
 
 interface RequestOptions {
   body?: unknown;
+  parseJson?: (text: string) => unknown;
+  stringifyJson?: (value: unknown) => string;
   signal?: AbortSignal;
 }
 
@@ -377,7 +379,7 @@ export async function request<T>(
       init.body = body;
     } else {
       headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(body);
+      init.body = (options.stringifyJson ?? JSON.stringify)(body);
     }
   }
 
@@ -401,5 +403,6 @@ export async function request<T>(
   if (res.status === 204) {
     return undefined as T;
   }
+  if (options.parseJson) return options.parseJson(await res.text()) as T;
   return (await res.json()) as T;
 }

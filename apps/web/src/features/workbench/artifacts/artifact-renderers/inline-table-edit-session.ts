@@ -1,11 +1,14 @@
 import type { ArtifactRef } from "@/lib/api";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 
 import {
-  DECIMAL,
-  isFiniteJson,
   isJsonContainer,
+  matchesTableColumnType,
+  tableMismatchCount,
   validateCellDraft,
 } from "../editors/table-cell-draft";
+
+export { matchesTableColumnType, tableMismatchCount };
 import {
   createTableEditorState,
   formatCellInput,
@@ -163,8 +166,8 @@ export function moveTableCursor(
 
 export function isInlineTableDirty(table: TableEditorState): boolean {
   return (
-    JSON.stringify(tableEditorPayload(table)) !==
-    JSON.stringify(tableEditorPayload(table.initial))
+    stringifyLosslessJson(tableEditorPayload(table)) !==
+    stringifyLosslessJson(tableEditorPayload(table.initial))
   );
 }
 
@@ -172,7 +175,6 @@ function needsTextSheet(text: string): boolean {
   return text.includes("\n") || text.length > 120;
 }
 
-const STORED_DECIMAL = /^[+-]?(?:inf(?:inity)?|s?nan\d*)$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATETIME_START = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
@@ -184,97 +186,6 @@ export function hasTableDateWarning(
   if (valueType === "date") return !ISO_DATE.test(value);
   if (valueType === "datetime") return !ISO_DATETIME_START.test(value);
   return false;
-}
-
-function isIsoDate(value: string): boolean {
-  const week = /^(\d{4})(?:-W(\d{2})(?:-[1-7])?|W(\d{2})[1-7]?)$/.exec(value);
-  if (week) {
-    const year = Number(week[1]);
-    const number = Number(week[2] ?? week[3]);
-    // A year has ISO week 53 when Jan 1 is Thursday, or Wednesday in a leap year.
-    const jan1 = new Date(0);
-    jan1.setUTCFullYear(year, 0, 1);
-    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    return (
-      year > 0 &&
-      number > 0 &&
-      (number <= 52 ||
-        (number === 53 &&
-          (jan1.getUTCDay() === 4 || (jan1.getUTCDay() === 3 && leap))))
-    );
-  }
-  const date = /^(\d{4})(-?)(\d{2})\2(\d{2})$/.exec(value);
-  if (!date) return false;
-  const year = Number(date[1]);
-  const month = Number(date[3]) - 1;
-  const day = Number(date[4]);
-  const parsed = new Date(0);
-  parsed.setUTCFullYear(year, month, day);
-  return (
-    year > 0 &&
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month &&
-    parsed.getUTCDate() === day
-  );
-}
-
-function isIsoDateTime(value: string): boolean {
-  if (isIsoDate(value)) return true;
-  const match =
-    /^(\d{4}(?:-\d{2}-\d{2}|\d{4}|-W\d{2}(?:-[1-7])?|W\d{2}[1-7]?))[\s\S]([01]\d|2[0-3])(?:(:?)[0-5]\d(?:\3[0-5]\d)?)?(?:[.,]\d+)?(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?(?::?[0-5]\d)?(?:[.,]\d+)?)?$/u.exec(
-      value,
-    );
-  return match?.[1] !== undefined && isIsoDate(match[1]);
-}
-
-// The table codec checks declared types when it writes a table bundle.
-export function matchesTableColumnType(
-  value: TableEditorCell,
-  valueType: TableValueType,
-): boolean {
-  if (value === null) return true;
-  switch (valueType) {
-    case "text":
-      return typeof value === "string";
-    case "integer":
-      return typeof value === "number" && Number.isSafeInteger(value);
-    case "number":
-      return typeof value === "number" && Number.isFinite(value);
-    case "decimal": {
-      if (typeof value !== "string") return false;
-      const decimal = value.trim().replaceAll("_", "");
-      return DECIMAL.test(decimal) || STORED_DECIMAL.test(decimal);
-    }
-    case "boolean":
-      return typeof value === "boolean";
-    case "json":
-      return isJsonContainer(value) && isFiniteJson(value);
-    case "date":
-      return typeof value === "string" && isIsoDate(value);
-    case "datetime":
-      return typeof value === "string" && isIsoDateTime(value);
-    case "binary":
-      return (
-        typeof value === "string" &&
-        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-          value,
-        )
-      );
-    case "unknown":
-    case "mixed":
-      return isFiniteJson(value);
-  }
-}
-
-export function tableMismatchCount(table: TableEditorState): number {
-  let count = 0;
-  for (const row of table.rows) {
-    for (const column of table.columns) {
-      if (!matchesTableColumnType(row[column.id] ?? null, column.value_type))
-        count++;
-    }
-  }
-  return count;
 }
 
 function beginEdit(state: EditingState, replaceWith?: string): EditingState {
@@ -290,11 +201,7 @@ function beginEdit(state: EditingState, replaceWith?: string): EditingState {
   if (column.value_type === "binary") return state;
   const value = table.rows[cursor.row]?.[column.id] ?? null;
   const json = column.value_type === "json" || isJsonContainer(value);
-  const text =
-    replaceWith ??
-    (json && value !== null
-      ? JSON.stringify(value, null, 2)
-      : formatCellInput(value));
+  const text = replaceWith ?? formatCellInput(value, json);
   if (json || (column.value_type === "text" && needsTextSheet(text))) {
     return {
       ...state,
@@ -344,15 +251,17 @@ function commitDraft(state: EditingState): EditingState {
   }
   if (cursor.kind !== "cell") return state;
   const { text } = edit.draft;
-  const result = validateCellDraft(
-    text,
-    column.value_type,
-    edit.on === "sheet" && edit.draft.as === "json",
-  );
+  const current = table.rows[cursor.row]?.[column.id] ?? null;
+  const asJson = edit.on === "sheet" && edit.draft.as === "json";
+  if (text === formatCellInput(current, asJson))
+    return { ...state, edit: null };
+  const result = validateCellDraft(text, column.value_type, asJson, {
+    allowLooseTemporal: true,
+    original: current,
+  });
   if ("error" in result)
     return { ...state, edit: updateCellDraft(edit, { error: result.error }) };
-  const current = table.rows[cursor.row]?.[column.id];
-  if (JSON.stringify(current) === JSON.stringify(result.value))
+  if (stringifyLosslessJson(current) === stringifyLosslessJson(result.value))
     return { ...state, edit: null };
   return applyTable(state, {
     type: "set-cell",

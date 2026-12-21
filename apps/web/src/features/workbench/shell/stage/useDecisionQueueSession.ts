@@ -19,6 +19,7 @@ import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
 
 import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";
+import { parseLosslessJson } from "@/lib/lossless-json";
 import type {
   GeoMapEditOverlay,
   GeoMapToolMode,
@@ -164,7 +165,11 @@ export interface UseDecisionQueueSessionResult {
    */
   readonly pickRelatedCandidate: (row: PlaceCandidateRow) => void;
   readonly moveOrDropPin: (lon: number, lat: number) => void;
-  readonly editField: (columnId: string, value: unknown) => void;
+  readonly editField: (
+    columnId: string,
+    value: unknown,
+    groupCandidateId?: string,
+  ) => void;
   readonly setNote: (note: string | null) => void;
   /**
    * Whether Approve and Reject move on to the next visible row once they have
@@ -247,7 +252,14 @@ interface SessionHost {
 }
 
 function loadDecisionArtifact([, workspaceId, artifactId]: ArtifactKey) {
-  return fetchArtifactJsonPayload(workspaceId, artifactId);
+  // Reflected cells belong to the candidate artifact. Keep their exact tokens
+  // here so editing them never requires a fallback read from the items table.
+  return fetchArtifactJsonPayload(
+    workspaceId,
+    artifactId,
+    undefined,
+    parseLosslessJson,
+  );
 }
 
 function initialUi(scope: string): QueueUi {
@@ -825,7 +837,7 @@ export function useDecisionQueueSession(
   );
 
   const editField = React.useCallback(
-    (columnId: string, value: unknown) => {
+    (columnId: string, value: unknown, groupCandidateId?: string) => {
       const item = activeFromRef();
       if (!item) return;
       if (
@@ -838,7 +850,8 @@ export function useDecisionQueueSession(
         type: "edit_field",
         columnId,
         value,
-        ...draftInput(item),
+        groupCandidateId,
+        ...draftInput(item, groupCandidateId !== undefined),
       });
     },
     [activeFromRef, dispatch, draftInput, ignored],

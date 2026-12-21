@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { parseLosslessJson } from "@/lib/lossless-json";
 import {
   numberPlaceCandidateRows,
   parseTablePlaceCandidates,
@@ -400,5 +401,22 @@ describe("planCandidateTableColumns", () => {
       "text",
     ]);
     expect(cells(columns, rows[0])).toEqual(["1", "Scan", "Bircza", "22.4"]);
+  });
+});
+
+describe("candidateCellText", () => {
+  it("shows the exact source of an integer too large for a number", () => {
+    const cells = parseLosslessJson(
+      '{"sheet_id": 10000000000000001}',
+    ) as Record<string, unknown>;
+    const row = { label: "Gniezno", cells } as unknown as PlaceCandidateRow;
+    const column = {
+      kind: "text",
+      columnId: "sheet_id",
+    } as unknown as CandidateTableColumn;
+
+    const text = candidateCellText(column, row);
+
+    expect(text).toBe("10000000000000001");
   });
 });
