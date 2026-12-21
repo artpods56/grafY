@@ -1084,7 +1084,14 @@ describe("typed TIFF windows", () => {
         detectSpec({
           operator_id,
           operator_version: 2,
-          inputs: [artifactInput("window", "image.tiff_window")],
+          inputs: [
+            artifactInput("window", "image.tiff_window", 1, {
+              also_accepts: [
+                typeKey("file.tiff"),
+                typeKey("image.virtual_raster"),
+              ],
+            }),
+          ],
         }),
       );
       const raster = {

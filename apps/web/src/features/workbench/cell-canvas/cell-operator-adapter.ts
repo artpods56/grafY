@@ -70,6 +70,7 @@ import {
   resolvePortTableSources,
   type TableColumnFetchScope,
 } from "../config-ui/table-columns";
+import { operatorFields } from "../config-ui/operator-fields";
 import { connectedInputPortsForDocumentNode } from "../config-ui/connected-inputs";
 import {
   exclusiveInputLabel,
@@ -821,7 +822,7 @@ export function buildOperatorCardsAndSurfaces(
     const configFields = isCollection
       ? []
       : buildSchemaConfigEntries({
-          fields: schemaFields(spec?.config_schema).filter(
+          fields: operatorFields(spec, connectedInputPorts).filter(
             (field) => !portBandFields.has(field.name),
           ),
           config,
@@ -954,6 +955,7 @@ export function buildOperatorCardsAndSurfaces(
       collection ?? {
         kind: "operator",
         operatorId: node.operator_id,
+        ...(spec?.catalog_visible === false ? { legacy: true } : {}),
         ...(spec && isServiceProviderNode(spec) ? { isEngine: true } : {}),
         ...(runState?.statusLabel !== undefined
           ? { statusLabel: runState.statusLabel }

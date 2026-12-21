@@ -107,16 +107,32 @@ export type Action =
 export function startDraft(window: TiffWindow): Draft {
   return { mode: "Draw", window, lastValid: window, drag: null };
 }
-const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n));
-export function reduceDraft(state: Draft, action: Action, size: Size): Draft {
+export function withinArea(w: TiffWindow, bounds: TiffWindow) {
+  return (
+    w.page === bounds.page &&
+    w.col >= bounds.col &&
+    w.row >= bounds.row &&
+    withinPage(
+      { ...w, col: w.col - bounds.col, row: w.row - bounds.row },
+      bounds,
+    )
+  );
+}
+const clamp = (n: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, n));
+export function reduceDraft(
+  state: Draft,
+  action: Action,
+  bounds: TiffWindow,
+): Draft {
   const { drag, window } = state;
   switch (action.type) {
     case "cancel":
       return { ...state, window: state.lastValid, drag: null };
     case "whole":
-      return startDraft(wholePage(window.page, size));
+      return startDraft(bounds);
     case "mode":
-      return drag || (action.mode === "Move" && !withinPage(window, size))
+      return drag || (action.mode === "Move" && !withinArea(window, bounds))
         ? state
         : { ...state, mode: action.mode };
     case "start": {
@@ -124,10 +140,10 @@ export function reduceDraft(state: Draft, action: Action, size: Size): Draft {
       if (
         drag ||
         state.mode === "Pan" ||
-        start.x < 0 ||
-        start.y < 0 ||
-        start.x > size.width ||
-        start.y > size.height
+        start.x < bounds.col ||
+        start.y < bounds.row ||
+        start.x > bounds.col + bounds.width ||
+        start.y > bounds.row + bounds.height
       )
         return state;
       return {
@@ -143,31 +159,42 @@ export function reduceDraft(state: Draft, action: Action, size: Size): Draft {
     case "update":
     case "end": {
       if (!drag || drag.pointerId !== action.pointerId) return state;
-      const next = windowFromDrag(drag, action.point, size);
+      const next = windowFromDrag(drag, action.point, bounds);
       const done = action.type === "end";
       return {
         ...state,
         window: next,
         drag: done ? null : drag,
-        lastValid: done && withinPage(next, size) ? next : state.lastValid,
+        lastValid: done && withinArea(next, bounds) ? next : state.lastValid,
       };
     }
   }
 }
-function windowFromDrag(drag: Drag, point: Point, size: Size): TiffWindow {
+function windowFromDrag(
+  drag: Drag,
+  point: Point,
+  bounds: TiffWindow,
+): TiffWindow {
+  const right = bounds.col + bounds.width;
+  const bottom = bounds.row + bounds.height;
   const { start, original } = drag;
   if (drag.move) {
     return {
       ...original,
-      col: clamp(original.col + point.x - start.x, size.width - original.width),
+      col: clamp(
+        original.col + point.x - start.x,
+        bounds.col,
+        right - original.width,
+      ),
       row: clamp(
         original.row + point.y - start.y,
-        size.height - original.height,
+        bounds.row,
+        bottom - original.height,
       ),
     };
   }
-  const x = clamp(point.x, size.width);
-  const y = clamp(point.y, size.height);
+  const x = clamp(point.x, bounds.col, right);
+  const y = clamp(point.y, bounds.row, bottom);
   return {
     page: original.page,
     col: Math.min(start.x, x),

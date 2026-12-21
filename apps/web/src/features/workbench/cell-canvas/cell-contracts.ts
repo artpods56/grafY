@@ -418,6 +418,7 @@ export interface ServicePortPrompt {
 }
 
 export interface OperatorCardSurfaceData {
+  legacy?: boolean;
   kind: "operator";
   /** A service provider belongs to a graph but has no independent run target. */
   isEngine?: boolean;

@@ -795,3 +795,25 @@ describe("schema builder plug ports", () => {
     ]);
   });
 });
+
+it("marks a hidden operator without changing its card geometry or ports", () => {
+  const document = fixtureDocument([ask]);
+  const hidden = {
+    ...richRegistry,
+    nodes: richRegistry.nodes.map((spec) => ({
+      ...spec,
+      catalog_visible: false,
+    })),
+  };
+
+  const current = buildOperatorCardsAndSurfaces(document, richRegistry);
+  const legacy = buildOperatorCardsAndSurfaces(document, hidden);
+
+  expect(legacy.surfaces.get("ask")).toMatchObject({
+    kind: "operator",
+    legacy: true,
+  });
+  expect(current.surfaces.get("ask")?.kind).toBe("operator");
+  expect(current.surfaces.get("ask")).not.toHaveProperty("legacy");
+  expect(legacy.cards).toEqual(current.cards);
+});

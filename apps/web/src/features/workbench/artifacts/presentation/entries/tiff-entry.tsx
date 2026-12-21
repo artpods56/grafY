@@ -77,7 +77,7 @@ function PlainTiffPane({
   const [{ page, window }, setPage] = React.useState<{
     page: number;
     window: TiffWindow | null;
-  }>({ page: editor?.page ?? descriptor?.window.page ?? 0, window: null });
+  }>({ page: descriptor?.window.page ?? editor?.page ?? 0, window: null });
   const slots = React.useMemo(
     () =>
       selectArea && !editor
@@ -190,6 +190,7 @@ function PlainTiffPane({
           workspaceId={workspaceId}
           title={title}
           descriptor={descriptor}
+          editor={editor}
         />
       ) : (
         <TiffArtifactView
@@ -270,6 +271,17 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
   // Keep the Stage anchor while following a replacement input. Remounting by
   // ID drops both the old page dimensions and any uncommitted pointer gesture.
   const scan = editor?.input ?? props.artifact;
+  const isWindow = scan.artifact_type === "image.tiff_window";
+  const { data: descriptor, error } = useTiffWindow(
+    props.workspaceId,
+    isWindow ? scan.artifact_id : undefined,
+  );
+  if (isWindow && !descriptor)
+    return (
+      <span role="status">
+        {error ? "Could not load TIFF window." : "Loading area…"}
+      </span>
+    );
   if (isTiffText(props)) {
     return (
       <div {...stylex.props(s.fill)}>
@@ -303,6 +315,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
           editor?.seed,
         ])}
         editor={editor}
+        descriptor={descriptor}
         selectArea={selectArea}
         workspaceId={props.workspaceId}
         artifact={scan}
@@ -324,31 +337,7 @@ export const TIFF_TEXT_ENTRY: ArtifactPresentationEntry = {
   PaneRenderer: TiffPaneRenderer,
 };
 
-function TiffWindowPane(props: ArtifactPaneRendererProps) {
-  const { data, error } = useTiffWindow(
-    props.workspaceId,
-    props.artifact.artifact_id,
-  );
-  if (!data)
-    return (
-      <span role="status">
-        {error ? "Could not load TIFF window." : "Loading area…"}
-      </span>
-    );
-  return (
-    <div {...stylex.props(s.fill)}>
-      <PlainTiffPane
-        key={props.artifact.artifact_id}
-        workspaceId={props.workspaceId}
-        title={props.title}
-        artifact={props.artifact}
-        descriptor={data}
-        liveTools={props.liveTools}
-      />
-    </div>
-  );
-}
 export const TIFF_WINDOW_ENTRY: ArtifactPresentationEntry = {
   ...presentationMetadata("tiff-window"),
-  PaneRenderer: TiffWindowPane,
+  PaneRenderer: TiffPaneRenderer,
 };

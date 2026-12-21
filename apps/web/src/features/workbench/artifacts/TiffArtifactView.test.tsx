@@ -14,7 +14,10 @@ import {
   type ViewSessionPane,
 } from "./presentation/view-session-context";
 import { TiffWindowContext } from "../authoring/tiff-window-context";
-import { TIFF_ENTRY } from "./presentation/entries/tiff-entry";
+import {
+  TIFF_ENTRY,
+  TIFF_WINDOW_ENTRY,
+} from "./presentation/entries/tiff-entry";
 import { PaneShell } from "./presentation/PaneShell";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
 
@@ -1994,6 +1997,115 @@ it("waits for new dimensions after a Stage draft loses its fresh input or change
       { page: 1, col: 0, row: 0, width: 444, height: 600 },
       true,
     );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("locks a nested Stage draft to its parent page, frames the area and resets only to that area", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const source = {
+    artifact_id: "00000000-0000-4000-8000-000000000001",
+    artifact_type: "file.tiff",
+    schema_version: 1,
+  };
+  const raster = {
+    ...source,
+    artifact_id: "00000000-0000-4000-8000-000000000002",
+    artifact_type: "image.virtual_raster",
+  };
+  const ref = {
+    ...source,
+    artifact_id: "parent",
+    artifact_type: "image.tiff_window",
+  };
+  const parent = { page: 2, col: 100, row: 200, width: 600, height: 350 };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("/parent/content"))
+      return Response.json({ source, raster, window: parent });
+    if (url.includes("/content"))
+      return Response.json({
+        source,
+        steps: [{ transform_id: "image.median_denoise" }],
+      });
+    return Response.json({
+      width: 36000,
+      height: 36000,
+      page_count: 5,
+      tile_size: 256,
+      min_level: 8,
+      max_level: 16,
+      tile_format: "png",
+    });
+  });
+  document.body.append(host);
+  const root = createRoot(host);
+  const apply = vi.fn();
+  const select = vi.fn();
+  const Pane = TIFF_WINDOW_ENTRY.PaneRenderer;
+  const editor = {
+    source: { kind: "artifact" as const, ref },
+    input: ref,
+    page: 0,
+    seed: { ...parent, page: 0, col: 125, width: 100 },
+    apply,
+    cancel: vi.fn(),
+  };
+  const render = (editing: boolean) =>
+    root.render(
+      <TiffWindowContext.Provider
+        value={{ edit: new Map(), select, editor: editing ? editor : null }}
+      >
+        <PaneShell headerLeading="Area" ariaLabel="Area">
+          <Pane
+            workspaceId="ws"
+            artifact={ref}
+            title="Area"
+            previewKind="tiff-window"
+            editing={false}
+            canEdit
+          />
+        </PaneShell>
+      </TiffWindowContext.Provider>,
+    );
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  try {
+    await act(async () => render(false));
+    await act(async () => button("Select area…").click());
+    expect(select).toHaveBeenCalledWith(ref, undefined, undefined, 2);
+
+    await act(async () => render(true));
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+
+    expect(host.textContent).toContain("Page 3 (from input window)");
+    expect(host.textContent).toContain("Original");
+    expect(host.querySelector('[aria-label="Layer details"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Next page"]')).toBeNull();
+    expect(open.imageRectangle).toHaveBeenCalledWith(100, 200, 600, 350);
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+    expect(
+      document
+        .querySelector('[aria-label="Input window boundary"]')
+        ?.getAttribute("width"),
+    ).toBe("600");
+    expect(
+      document
+        .querySelector('svg[aria-label="Detection window"] rect')
+        ?.getAttribute("x"),
+    ).toBe("125");
+
+    await act(async () => button("Whole area").click());
+    await act(async () => button("Apply").click());
+
+    expect(apply).toHaveBeenCalledExactlyOnceWith(parent, true);
   } finally {
     await act(async () => root.unmount());
   }

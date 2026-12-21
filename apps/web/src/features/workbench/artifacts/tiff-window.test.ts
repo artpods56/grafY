@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import {
   decodeTiffWindow,
+  reduceDraft,
+  startDraft,
   withinPage,
   exceedsSingleCropLimit,
   pixelCount,
@@ -57,4 +59,42 @@ it.each([
   const over = exceedsSingleCropLimit({ width, height });
   expect(pixelCount({ width, height })).toBe(expected ? 1_000_001 : 1_000_000);
   expect(over).toBe(expected);
+});
+
+it("draws and moves inside a parent in page coordinates and restores the entire input", () => {
+  const parent = { page: 4, col: 300, row: 200, width: 100, height: 80 };
+  const start = startDraft(parent);
+  const draw = reduceDraft(
+    start,
+    { type: "start", pointerId: 1, point: { x: 350, y: 230 } },
+    parent,
+  );
+  const drawn = reduceDraft(
+    draw,
+    { type: "end", pointerId: 1, point: { x: 0, y: 0 } },
+    parent,
+  );
+  expect(drawn.window).toEqual({ ...parent, width: 50, height: 30 });
+
+  const move = reduceDraft(drawn, { type: "mode", mode: "Move" }, parent);
+  const drag = reduceDraft(
+    move,
+    { type: "start", pointerId: 2, point: { x: 325, y: 215 } },
+    parent,
+  );
+  const moved = reduceDraft(
+    drag,
+    { type: "end", pointerId: 2, point: { x: 900, y: 900 } },
+    parent,
+  );
+  expect(moved.window).toEqual({
+    ...parent,
+    col: 350,
+    row: 250,
+    width: 50,
+    height: 30,
+  });
+
+  const reset = reduceDraft(moved, { type: "whole" }, parent);
+  expect(reset.window).toEqual(parent);
 });

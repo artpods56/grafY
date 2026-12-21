@@ -56,6 +56,11 @@ export function tiffWindowInputs(
     if (!value) return [];
     return "item_refs" in value ? value.item_refs : [value];
   }
+  function read(ref: ArtifactRef, page: number): WindowRead {
+    return ref.artifact_type === "image.tiff_window"
+      ? { id: ref.artifact_id }
+      : { id: ref.artifact_id, page };
+  }
   const edge = incoming(node.id, "window");
   const upstream = edge ? byId.get(edge.source) : null;
   const selector =
@@ -85,6 +90,10 @@ export function tiffWindowInputs(
       const count = Math.max(1, refs(selector.id, "tiff").length);
       return Array.from({ length: count }, () => ({ width, height }));
     }
+    const inputs = refs(selector.id, "tiff");
+    // A window supplies its own page even if the page config has a wire.
+    if (inputs.every((ref) => ref.artifact_type === "image.tiff_window"))
+      return inputs.map((ref) => ({ id: ref.artifact_id }));
     if (
       typeof page !== "number" ||
       !Number.isSafeInteger(page) ||
@@ -92,12 +101,9 @@ export function tiffWindowInputs(
       bound(selector.id, "page")
     )
       return [];
-    return refs(selector.id, "tiff").map((ref) => ({
-      id: ref.artifact_id,
-      page,
-    }));
+    return inputs.map((ref) => read(ref, page));
   }
-  return refs(node.id, "window").map((ref) => ({ id: ref.artifact_id }));
+  return refs(node.id, "window").map((ref) => read(ref, 0));
 }
 
 export function tiffWindowIssue(

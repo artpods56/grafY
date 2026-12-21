@@ -588,8 +588,11 @@ raster over that same TIFF. The rectangle starts at `(col, row)` in native
 page pixels and extends right and down by `width` and `height`. A whole page
 is the rectangle starting at the origin with the page's full dimensions.
 
-Select area produces one TIFF window. Split TIFF into windows subdivides it
-in row-major order for mapped detection. A window carries no OCR result.
+Select area produces one TIFF window. Given a window, it keeps the input
+page and selects all or part of that rectangle in native page coordinates.
+Split TIFF into windows subdivides the input in row-major order for mapped
+detection. Both splitting and detection use the entire first page when
+given a TIFF or virtual raster directly. A window carries no OCR result.
 Detect text records the scanned rectangle alongside any regions it found,
 including when it found none. See [ADR 0036](docs/adr/0036-tiff-windows-are-artifacts.md).
 

@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -8,13 +9,14 @@ from grafy_core.contracts.ocr import TiffPage
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
-from grafy_core.raster.windows import TiffPixelWindow
+from grafy_core.raster.windows import TIFF_WINDOW, TiffPixelWindow, TiffWindow
 from grafy_workbench.image.select_tiff_window import (
     SelectTiffWindowConfig,
     SelectTiffWindowInput,
     SelectTiffWindowNode,
 )
 
+WINDOW_REF = Ref[TiffWindow].from_key(artifact_id=UUID(int=7), key=TIFF_WINDOW.key)
 SOURCE = Ref[TiffFile].from_key(artifact_id=UUID(int=1), key=TIFF_FILE.key)
 RASTER = Ref[VirtualRaster].from_key(artifact_id=UUID(int=2), key=VIRTUAL_RASTER.key)
 
@@ -84,4 +86,87 @@ async def test_selected_area_cannot_extend_past_the_page() -> None:
     with pytest.raises(UserFacingNodeError, match="beyond"):
         await SelectTiffWindowNode(_open).run(
             context, config, SelectTiffWindowInput(tiff=SOURCE)
+        )
+
+
+PARENT = TiffWindow(
+    source=SOURCE,
+    raster=RASTER,
+    window=TiffPixelWindow(page=4, col=100, row=200, width=300, height=400),
+)
+
+
+@pytest.mark.parametrize("raster", [None, RASTER])
+async def test_subselection_keeps_parent_page_and_full_page_coordinates(
+    raster: Ref[VirtualRaster] | None,
+) -> None:
+    parent = PARENT.model_copy(update={"raster": raster})
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+    resolve = AsyncMock(return_value=parent)
+    open_page = AsyncMock(wraps=_open)
+    config = SelectTiffWindowConfig(
+        scope="Selected area", col=150, row=230, width=250, height=370
+    )
+
+    result = await SelectTiffWindowNode(open_page, resolve).run(
+        context, config, SelectTiffWindowInput(tiff=WINDOW_REF)
+    )
+
+    resolve.assert_awaited_once_with(WINDOW_REF, context.workspace_id)
+    open_page.assert_awaited_once_with(
+        context.workspace_id, (raster or SOURCE).artifact_id, page=4
+    )
+    assert result.window == TiffWindow(
+        source=SOURCE,
+        raster=raster,
+        window=TiffPixelWindow(page=4, col=150, row=230, width=250, height=370),
+    )
+
+
+async def test_whole_input_preserves_parent_rectangle() -> None:
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+    node = SelectTiffWindowNode(_open, AsyncMock(return_value=PARENT))
+
+    result = await node.run(
+        context, SelectTiffWindowConfig(page=7), SelectTiffWindowInput(tiff=WINDOW_REF)
+    )
+
+    assert result.window == PARENT
+
+
+@pytest.mark.parametrize(
+    ("col", "row"), [(99, 200), (100, 199), (101, 200), (100, 201)]
+)
+async def test_subselection_cannot_cross_parent_boundary(col: int, row: int) -> None:
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+    node = SelectTiffWindowNode(_open, AsyncMock(return_value=PARENT))
+    config = SelectTiffWindowConfig(
+        scope="Selected area", col=col, row=row, width=300, height=400
+    )
+
+    with pytest.raises(UserFacingNodeError, match="input TIFF window"):
+        await node.run(context, config, SelectTiffWindowInput(tiff=WINDOW_REF))
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        (SOURCE, "not a TIFF window"),
+        (
+            PARENT.model_copy(
+                update={
+                    "source": SOURCE.model_copy(update={"artifact_id": UUID(int=9)})
+                }
+            ),
+            "does not match",
+        ),
+    ],
+)
+async def test_invalid_parent_is_rejected(value: object, reason: str) -> None:
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+    node = SelectTiffWindowNode(_open, AsyncMock(return_value=value))
+
+    with pytest.raises(UserFacingNodeError, match=reason):
+        await node.run(
+            context, SelectTiffWindowConfig(), SelectTiffWindowInput(tiff=WINDOW_REF)
         )
