@@ -215,6 +215,8 @@ export interface CellCanvasHandle {
 
 export interface CellCanvasProps extends InlineArtifactEditingProps {
   graph: CellGraph;
+  /** Cards before the workbench hides or folds graph members. */
+  allCards?: readonly CellCardModel[];
   namedGraphs?: ReadonlyMap<string, NamedGraphPresentation>;
   mutedCardIds?: ReadonlySet<string>;
   /** A marquee may only pick pipes with both original endpoints visible. */
@@ -663,6 +665,7 @@ function cancelDragFrame(frameRef: { current: number }): void {
 
 export function CellCanvas({
   graph,
+  allCards = graph.cards,
   namedGraphs,
   mutedCardIds,
   wholePipeIds,
@@ -854,7 +857,7 @@ export function CellCanvas({
   const graphRef = React.useRef(graph);
   const surfaceByIdRef = React.useRef(surfaceById);
   const marqueeCardsRef = React.useRef<readonly CellCardModel[]>(graph.cards);
-  const foregroundRef = React.useRef<readonly CellCardModel[]>(graph.cards);
+  const occupiedCardsRef = React.useRef<readonly CellCardModel[]>(graph.cards);
   const indexRef = React.useRef<GraphIndex | null>(null);
   const dockingRef = React.useRef<ReturnType<
     typeof detectCellDockedJoins
@@ -1126,7 +1129,7 @@ export function CellCanvas({
               move(event);
               dispatchAction({
                 kind: "dragUp",
-                foreground: foregroundRef.current,
+                foreground: occupiedCardsRef.current,
                 pointerId,
                 now: performance.now(),
               });
@@ -1527,6 +1530,15 @@ export function CellCanvas({
     [effectiveGraph, surfaceById],
   );
 
+  const occupiedCards = React.useMemo(() => {
+    if (allCards === graph.cards) return foregroundCards;
+    const hidden = allCards.filter(
+      ({ id }) =>
+        !index.cardsById.has(id) && !isAnnotationCard(id, surfaceById),
+    );
+    return foregroundCards.concat(hidden);
+  }, [allCards, graph.cards, foregroundCards, index, surfaceById]);
+
   const resting = React.useMemo(
     () =>
       restingScene(
@@ -1695,7 +1707,7 @@ export function CellCanvas({
     graphRef.current = effectiveGraph;
     surfaceByIdRef.current = surfaceById;
     marqueeCardsRef.current = marqueeCards;
-    foregroundRef.current = foregroundCards;
+    occupiedCardsRef.current = occupiedCards;
     indexRef.current = index;
     dockingRef.current = docking;
     layoutRef.current = restingLayout;
@@ -2400,7 +2412,9 @@ export function CellCanvas({
   // Muted foreground cards still occupy cells. Notes and frames may overlap.
   const resizeObstacles = React.useCallback(
     (id: string) =>
-      isAnnotationCard(id, surfaceByIdRef.current) ? [] : foregroundRef.current,
+      isAnnotationCard(id, surfaceByIdRef.current)
+        ? []
+        : occupiedCardsRef.current,
     [],
   );
 

@@ -2512,6 +2512,38 @@ describe("CellCanvas", () => {
     expect(grip.hasAttribute("data-resize-blocked")).toBe(false);
   });
 
+  it("checks a hidden graph member's current position before committing a drag", () => {
+    const onMoveCards = vi.fn();
+    const onDragCardsProgress = vi.fn();
+    const hidden = { ...TEST_GRAPH.cards[0]!, id: "hidden", col: 60 };
+    const props = { autoFitOnMount: false, onMoveCards, onDragCardsProgress };
+    const { container, render } = mountCanvas({
+      ...props,
+      allCards: [...TEST_GRAPH.cards, hidden],
+    });
+    const header = container.querySelector(
+      '[data-card-id="sink"] [data-card-header]',
+    )!;
+    React.act(() => {
+      header.dispatchEvent(touch("pointerdown", 6, 500, 60));
+      window.dispatchEvent(touch("pointermove", 6, 900, 60));
+    });
+    expect(onDragCardsProgress).toHaveBeenLastCalledWith([
+      { cardId: "sink", col: 34, row: 2 },
+    ]);
+
+    render({
+      ...props,
+      allCards: [...TEST_GRAPH.cards, { ...hidden, col: 34 }],
+    });
+    React.act(() => {
+      window.dispatchEvent(touch("pointerup", 6, 900, 60));
+    });
+
+    expect(onMoveCards).not.toHaveBeenCalled();
+    expect(onDragCardsProgress).toHaveBeenLastCalledWith(null);
+  });
+
   it("cancels card drag and resize on pointercancel without committing", () => {
     const onMoveCards = vi.fn();
     const onResizeCard = vi.fn();

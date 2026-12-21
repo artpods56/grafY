@@ -38,6 +38,7 @@ import {
   limitResizeToFreeCells,
   createGroupDragSession,
   partitionSceneForMovingCards,
+  rectsOverlap,
   resolveNonOverlappingDelta,
   movedCardsForDrag,
   updateGroupDragSession,
@@ -344,10 +345,7 @@ export type CellCanvasGesturePhase =
       readonly target: WireTarget | null;
       /** Over empty canvas, the card a release would place. */
       readonly ghost: WireGhost | null;
-      /**
-       * Where a finger pressed the port, or `null` for a mouse or pen. A
-       * finger lifted within {@link TOUCH_SLOP_PX} of it tapped the port.
-       */
+      /** A touch can open the chooser until it first crosses the tap slop. */
       readonly touchStartClient: WorldPoint | null;
       /** Cleared once the pointer crosses the drag threshold. */
       readonly pendingStartClient: WorldPoint | null;
@@ -1293,7 +1291,6 @@ function movesFrom(phase: DraggingCardsPhase): CellCardMove[] {
 function resolveLanding(
   phase: DraggingCardsPhase,
   delta: CellCoord,
-  foreground = phase.foregroundAtPickup,
 ): CellCoord {
   if (phase.annotationsOnly) return delta;
   // Only legacy sections constrain a landing. Crossing a named graph's
@@ -1304,7 +1301,7 @@ function resolveLanding(
       !phase.session.movingCardIds.has(card.id),
   );
   return resolveNonOverlappingDelta(
-    obstacleForeground(foreground, phase.openSpread),
+    obstacleForeground(phase.foregroundAtPickup, phase.openSpread),
     phase.session.movingCardIds,
     delta,
     undefined,
@@ -1894,7 +1891,7 @@ function onDragUp(
   ) {
     return state;
   }
-  let phase = state.phase;
+  const phase = state.phase;
   if (!phase.movedBeyondClick) {
     exec({ kind: "detachWindowGesture" });
     exec({ kind: "cancelDragFrame" });
@@ -1945,17 +1942,27 @@ function onDragUp(
     });
     return cleared;
   }
-  // Moves are absolute from pickup. Do not overwrite a peer's move of the
-  // same card, and keep the previewed landing only if it is still free.
+  // A peer may have moved a held card or occupied the preview. In either
+  // case cancel the whole drag instead of committing an unseen landing.
+  const obstacles = obstacleForeground(action.foreground, phase.openSpread);
+  const { initialCells } = phase.session;
   for (const card of action.foreground) {
-    const initial = phase.session.initialCells.get(card.id);
-    if (initial && (card.col !== initial.col || card.row !== initial.row))
+    const initial = initialCells.get(card.id);
+    if (!initial) continue;
+    if (card.col !== initial.col || card.row !== initial.row)
+      return cancelDrag(state, phase, exec);
+    const landing = {
+      ...card,
+      col: card.col + phase.landingDelta.col,
+      row: card.row + phase.landingDelta.row,
+    };
+    if (
+      obstacles.some(
+        (other) => !initialCells.has(other.id) && rectsOverlap(landing, other),
+      )
+    )
       return cancelDrag(state, phase, exec);
   }
-  phase = {
-    ...phase,
-    landingDelta: resolveLanding(phase, phase.landingDelta, action.foreground),
-  };
   // Only the visual settle may be interrupted after release.
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "notifyDragProgress", moves: null });
@@ -2228,12 +2235,11 @@ function onConnectMove(
   ) {
     return state;
   }
-  const start = state.phase.pendingStartClient;
-  if (
-    start &&
-    Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y) <
-      DRAG_THRESHOLD_PX
-  )
+  const start = state.phase.pendingStartClient ?? state.phase.touchStartClient;
+  const travel = start
+    ? Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y)
+    : Infinity;
+  if (state.phase.pendingStartClient && travel < DRAG_THRESHOLD_PX)
     return state;
   const target = findWireTarget(
     state.phase.fromCardId,
@@ -2273,6 +2279,8 @@ function onConnectMove(
     phase: {
       ...state.phase,
       pendingStartClient: null,
+      touchStartClient:
+        travel < TOUCH_SLOP_PX ? state.phase.touchStartClient : null,
       cursor: action.cursor,
       target,
       ghost,
@@ -2295,14 +2303,8 @@ function onConnectEnd(
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "setStoreActivePortKey", key: null });
   if (action.isCancel) return { ...state, phase: IDLE_PHASE };
-  // A port is a few pixels wide under a fingertip, and a tap on it draws no
-  // pipe: it opens the port chooser on that port.
-  const start = phase.touchStartClient;
-  if (
-    start !== null &&
-    Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y) <
-      TOUCH_SLOP_PX
-  ) {
+  // The final pointer sample has already passed through connectMove.
+  if (phase.touchStartClient) {
     exec({
       kind: "openPortChooser",
       cardId: phase.fromCardId,

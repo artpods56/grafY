@@ -36,6 +36,12 @@ import {
 } from "./cell-document-adapter";
 
 import { createWorkflowNodeData } from "../authoring/types";
+import {
+  fixtureDocument,
+  fixtureNode,
+  richRegistry,
+  schemaSourceSpec,
+} from "./cell-config-fixtures.test-support";
 import { placeOperatorAtPort } from "./cell-operator-adapter";
 
 const textType = { id: "scalar.text", schema_version: 2 };
@@ -815,6 +821,67 @@ describe("cell document adapter", () => {
     });
   });
 
+  it.each([
+    { collapsed: false, bodyHeight: 550 },
+    { collapsed: true, bodyHeight: 550 },
+    { collapsed: false, bodyHeight: null },
+  ])(
+    "keeps the height on a width step with a live appendix (collapsed $collapsed, body $bodyHeight)",
+    ({ collapsed, bodyHeight }) => {
+      const document = fixtureDocument([
+        {
+          ...fixtureNode("source", schemaSourceSpec),
+          layout: {
+            width: 300,
+            body_height: bodyHeight,
+            appendix_height: null,
+          },
+        },
+      ]);
+      const options = {
+        nodeRunState: {
+          source: {
+            appendix: {
+              title: "Outputs",
+              kindBadge: "Text",
+              summaryText: "1 item",
+              heightCells: 4,
+              collapsed,
+            },
+          },
+        },
+      };
+      const scene = cellGraphFromAuthoredDocument(
+        document,
+        richRegistry,
+        options,
+      );
+      const card = scene.graph.cards[0]!;
+
+      const commands = graphCommandsFromCellResizeForDocument(
+        document,
+        {
+          cardId: card.id,
+          widthCells: card.widthCells + 1,
+          heightCells: card.heightCells,
+        },
+        scene.surfaceById[card.id],
+      );
+      const updated = commands.reduce(applyGraphCommandNormalized, document);
+      const reloaded = cellGraphFromAuthoredDocument(
+        updated,
+        richRegistry,
+        options,
+      );
+
+      expect(updated.nodes[0]?.layout?.body_height).toBe(bodyHeight);
+      expect(reloaded.graph.cards[0]).toMatchObject({
+        widthCells: card.widthCells + 1,
+        heightCells: card.heightCells,
+      });
+    },
+  );
+
   it("applies one move command and a resize through the normalized graph reducer", () => {
     const document = authoredGraphDocument(savedDocument());
     const moves = graphCommandsFromCellMoves([
@@ -838,7 +905,7 @@ describe("cell document adapter", () => {
       {
         kind: "update_node_layout",
         node_id: "source",
-        layout: { width: 500, body_height: 600, appendix_height: 120 },
+        layout: { width: 500, body_height: 475, appendix_height: 120 },
       },
     ]);
     const updated = [...moves, ...resize].reduce(
@@ -850,7 +917,7 @@ describe("cell document adapter", () => {
       col: -2,
       row: 4,
       widthCells: 20,
-      heightCells: 29,
+      heightCells: 24,
     });
     expect(graph.cards[1]).toMatchObject({ col: 6, row: 3 });
     const withoutAppendix = graphCommandsFromCellResize({
