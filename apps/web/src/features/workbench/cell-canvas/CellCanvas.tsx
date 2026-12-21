@@ -1048,7 +1048,11 @@ export function CellCanvas({
             };
             return;
           }
-          const move = (event: PointerEvent) => {
+          let lastDrag: PointerEvent | null = null;
+          const move = (
+            event: PointerEvent,
+            precision = event.ctrlKey || event.metaKey,
+          ) => {
             if (event.pointerId !== pointerId) return;
             const clientPoint = { x: event.clientX, y: event.clientY };
             if (effect.gesture === "touchPress") {
@@ -1068,8 +1072,11 @@ export function CellCanvas({
               event.clientY,
             );
             if (effect.gesture === "drag") {
+              lastDrag = event;
               dispatchAction({
                 kind: "dragMove",
+                zoom: viewportRef.current.zoom,
+                precision,
                 pointerId,
                 clientPoint,
                 worldPoint,
@@ -1081,6 +1088,7 @@ export function CellCanvas({
             }
             dispatchAction({
               kind: "connectMove",
+              zoom: viewportRef.current.zoom,
               pointerId,
               cursor: worldPoint,
               now: performance.now(),
@@ -1132,7 +1140,25 @@ export function CellCanvas({
           };
           // A pan can inherit the finger still captured by a resize grip.
           const capture = effect.gesture === "pan";
-          gestureListenersRef.current = { move, up, capture };
+          const listeners: GestureListeners = { move, up, capture };
+          if (effect.gesture === "drag") {
+            const onPrecisionKey = (event: KeyboardEvent) => {
+              if (
+                !lastDrag ||
+                event.repeat ||
+                (event.key !== "Control" && event.key !== "Meta")
+              )
+                return;
+              move(lastDrag, event.ctrlKey || event.metaKey);
+            };
+            window.addEventListener("keydown", onPrecisionKey);
+            window.addEventListener("keyup", onPrecisionKey);
+            listeners.dispose = () => {
+              window.removeEventListener("keydown", onPrecisionKey);
+              window.removeEventListener("keyup", onPrecisionKey);
+            };
+          }
+          gestureListenersRef.current = listeners;
           window.addEventListener("pointermove", move, capture);
           window.addEventListener("pointerup", up, capture);
           window.addEventListener("pointercancel", up, capture);
@@ -2318,6 +2344,7 @@ export function CellCanvas({
       event.stopPropagation();
       dispatch({
         kind: "startConnect",
+        zoom: viewportRef.current.zoom,
         pointerId: event.pointerId,
         fromCardId: cardId,
         fromPort: port,

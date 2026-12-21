@@ -3058,6 +3058,53 @@ describe("CellCanvas artifact sequences", () => {
     expect(onDragCardsProgress).toHaveBeenLastCalledWith(null);
   });
 
+  it("suspends a merge under a stationary pointer while Control is held", () => {
+    const onMergeArtifactCards = vi.fn();
+    const onMoveCards = vi.fn();
+    const { container } = mountCanvas({
+      graph,
+      surfaceById: surfaces,
+      autoFitOnMount: false,
+      canMergeArtifactCards: () => true,
+      onMergeArtifactCards,
+      onMoveCards,
+    });
+    const header = container.querySelector(
+      '[data-card-id="loose"] [data-card-header="true"]',
+    )!;
+    const point = { clientX: 400, clientY: 120 };
+    React.act(() => {
+      header.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 1050,
+          clientY: 60,
+        }),
+      );
+      window.dispatchEvent(new PointerEvent("pointermove", point));
+    });
+    expect(
+      container.querySelector("[data-artifact-merge-target]"),
+    ).not.toBeNull();
+
+    React.act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Control", ctrlKey: true }),
+      );
+    });
+
+    expect(container.querySelector("[data-artifact-merge-target]")).toBeNull();
+
+    React.act(() => {
+      window.dispatchEvent(
+        new PointerEvent("pointerup", { ...point, ctrlKey: true }),
+      );
+    });
+
+    expect(onMergeArtifactCards).not.toHaveBeenCalled();
+    expect(onMoveCards).toHaveBeenCalledOnce();
+  });
+
   it.each(["before pickup", "before release"])(
     "keeps a stack muted %s as an obstacle only",
     (when) => {

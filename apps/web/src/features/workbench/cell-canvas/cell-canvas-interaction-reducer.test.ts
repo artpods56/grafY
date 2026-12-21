@@ -805,6 +805,35 @@ describe("card press and drag", () => {
     ]);
   });
 
+  it("drops merge attraction as soon as precision mode is held", () => {
+    const start = act(
+      initial,
+      press(board, "loose", {
+        worldPoint: { x: 1000, y: 60 },
+        canMergeArtifactCards: () => true,
+        hasMergeCallback: true,
+      }),
+    );
+    const move = {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: 12, y: 0 },
+      worldPoint: { x: 400, y: 120 },
+      now: 1,
+      openSpread: null,
+    } as const;
+    const attracted = act(start.state, move);
+    expect(dragPhase(attracted.state).mergeTargetId).toBe("stack");
+
+    const precise = act(attracted.state, { ...move, precision: true });
+
+    expect(dragPhase(precise.state).mergeTargetId).toBeNull();
+    expect(precise.effects).toContainEqual({
+      kind: "setMergeTarget",
+      target: null,
+    });
+  });
+
   it("arms pipes, reroutes on a cell change, and commits the landing before settle", () => {
     const pressed = act(
       initial,
@@ -1323,6 +1352,40 @@ describe("connect", () => {
     });
     expect(kinds(lifted.effects)).not.toContain("openPortChooser");
   });
+
+  it.each([0.15, 0.5, 1, 2])(
+    "captures and retains a wire target in screen pixels at zoom %f",
+    (zoom) => {
+      const move = (offset: number) =>
+        ({
+          kind: "connectMove",
+          now: 0,
+          pointerId: 5,
+          zoom,
+          cards,
+          surfaces: {},
+          punched: false,
+          cursor: { x: sinkCentre.x + offset / zoom, y: sinkCentre.y },
+        }) as const;
+      const start = begin();
+
+      const outside = act(start.state, move(22.5));
+
+      expect(outside.state.phase).toMatchObject({ target: null });
+
+      const inside = act(outside.state, move(21));
+
+      expect(inside.state.phase).toMatchObject({ target: { cardId: "sink" } });
+
+      const held = act(inside.state, move(22.5));
+
+      expect(held.state.phase).toMatchObject({ target: { cardId: "sink" } });
+
+      const released = act(held.state, move(26));
+
+      expect(released.state.phase).toMatchObject({ target: null });
+    },
+  );
 
   it("snaps to a port inside the radius and commits that connection", () => {
     expect(WIRE_SNAP_RADIUS).toBe(22);

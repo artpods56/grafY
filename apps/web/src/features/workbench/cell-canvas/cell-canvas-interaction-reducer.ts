@@ -90,7 +90,7 @@ export const TOUCH_SLOP_PX = 8;
  * a long press leaves the selection to the menu.
  */
 export const TOUCH_LONG_PRESS_MS = 500;
-/** How close, in flow units, the cursor must come to a port to wire to it. */
+/** How close, in CSS pixels, the cursor must come to a port to wire to it. */
 export const WIRE_SNAP_RADIUS = 22;
 
 export interface CellCardMove {
@@ -486,6 +486,8 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "dragMove";
+      readonly zoom?: number;
+      readonly precision?: boolean;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
       readonly worldPoint: WorldPoint;
@@ -529,6 +531,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "startConnect";
+      readonly zoom?: number;
       readonly pointerId: number;
       readonly fromCardId: string;
       readonly fromPort: CellPort;
@@ -546,6 +549,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "connectMove";
+      readonly zoom?: number;
       readonly pointerId: number;
       readonly cursor: WorldPoint;
       readonly now: number;
@@ -1155,16 +1159,25 @@ export function findWireTarget(
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
   punched: boolean,
   canConnect: ((candidate: CellConnectionEnds) => boolean) | undefined,
+  zoom = 1,
+  previous: WireTarget | null = null,
 ): WireTarget | null {
   let target: WireTarget | null = null;
   let nearest = WIRE_SNAP_RADIUS;
+  // Retain a target through small hand tremors, but never by more than
+  // a fraction of the space between neighbouring ports.
+  const retention = Math.min(3, CELL_SIZE * zoom * 0.15);
   const wanted = fromPort.direction === "output" ? "input" : "output";
   for (const other of cards) {
     if (other.id === fromCardId) continue;
     for (const candidate of allCardPorts(other, surfaces[other.id])) {
       if (candidate.direction !== wanted) continue;
       const centre = portAnchorCenter(other, candidate, punched);
-      const distance = Math.hypot(centre.x - cursor.x, centre.y - cursor.y);
+      const retained =
+        previous?.cardId === other.id && previous.port.id === candidate.id;
+      const distance =
+        Math.hypot(centre.x - cursor.x, centre.y - cursor.y) * zoom -
+        (retained ? retention : 0);
       if (distance > nearest) continue;
 
       const ends = connectionEnds(fromCardId, fromPort, other.id, candidate);
@@ -1667,9 +1680,10 @@ function trackMergeTarget(
   phase: DraggingCardsPhase,
   at: WorldPoint,
   exec: Exec,
+  precision = false,
 ): DraggingCardsPhase {
   if (!phase.mergeable) return phase;
-  const canMerge = phase.canMergeArtifactCards;
+  const canMerge = precision ? null : phase.canMergeArtifactCards;
   const { openSpread, spreadCardIdAtPickup } = phase;
   if (
     openSpread &&
@@ -1705,7 +1719,11 @@ function trackMergeTarget(
     next = { ...next, spreadInsert: null };
     exec({ kind: "setSpreadInsertTarget", target: null });
   }
-  if (!phase.hasMergeCallback || !canMerge) return next;
+  if (!phase.hasMergeCallback || !canMerge) {
+    if (next.mergeTargetId === null) return next;
+    exec({ kind: "setMergeTarget", target: null });
+    return { ...next, mergeTargetId: null, mergeItemCount: 0 };
+  }
   const mergeCandidates = spreadCardIdAtPickup
     ? phase.foregroundAtPickup.filter(
         (card) => card.id !== spreadCardIdAtPickup,
@@ -1814,8 +1832,13 @@ function onDragMove(
   // Closing a spread frees its former slots even if the pointer stays put.
   const layoutChanged = next.openSpread?.layout !== action.openSpread?.layout;
   next = { ...next, openSpread: action.openSpread };
-  next = trackMergeTarget(next, action.worldPoint, exec);
-  const step = updateGroupDragSession(next.session, action.worldPoint);
+  next = trackMergeTarget(next, action.worldPoint, exec, action.precision);
+  const step = updateGroupDragSession(
+    next.session,
+    action.worldPoint,
+    action.zoom,
+    action.precision,
+  );
   next = { ...next, session: step.session };
   let rerouteCount = state.rerouteCount;
   if (step.changedCell || layoutChanged) {
@@ -2080,6 +2103,7 @@ function onStartConnect(
     action.surfaces,
     action.punched,
     action.canConnect,
+    action.zoom,
   );
   exec({ kind: "setStoreActivePortKey", key: activePortKey(target) });
   exec({
@@ -2118,6 +2142,7 @@ function nextWireGhost(
   ghost: WireGhost | null,
   wire: {
     fromPort: CellPort;
+    zoom?: number;
     cursor: WorldPoint;
     punched: boolean;
     now: number;
@@ -2142,6 +2167,7 @@ function nextWireGhost(
   const cell = snapCellWithHysteresis(
     skeletonOriginForDrop(wire.cursor, direction, wire.punched),
     ghost.slot,
+    wire.zoom,
   );
   if (cell.col === ghost.slot.col && cell.row === ghost.slot.row) return ghost;
   const slot = { ...ghost.slot, col: cell.col, row: cell.row };
@@ -2175,6 +2201,8 @@ function onConnectMove(
     action.surfaces,
     action.punched,
     action.canConnect,
+    action.zoom,
+    state.phase.target,
   );
   if (
     state.phase.cursor.x === action.cursor.x &&

@@ -62,6 +62,8 @@ export function createGroupDragSession(
 export function updateGroupDragSession(
   session: GroupDragSession,
   pointerWorld: WorldPoint,
+  zoom = 1,
+  precision = false,
 ): {
   session: GroupDragSession;
   snappedDelta: CellCoord;
@@ -72,10 +74,15 @@ export function updateGroupDragSession(
     x: pointerWorld.x - grabOffsetWorld.x,
     y: pointerWorld.y - grabOffsetWorld.y,
   };
-  const snappedAnchor = snapCellWithHysteresis(anchorRawOrigin, {
-    col: anchorInitialCell.col + currentDelta.col,
-    row: anchorInitialCell.row + currentDelta.row,
-  });
+  const snappedAnchor = snapCellWithHysteresis(
+    anchorRawOrigin,
+    {
+      col: anchorInitialCell.col + currentDelta.col,
+      row: anchorInitialCell.row + currentDelta.row,
+    },
+    zoom,
+    precision,
+  );
   const snappedDelta = {
     col: normalizeZero(snappedAnchor.col - anchorInitialCell.col),
     row: normalizeZero(snappedAnchor.row - anchorInitialCell.row),

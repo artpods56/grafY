@@ -79,6 +79,34 @@ describe("snapCellWithHysteresis", () => {
     expect(snapCellWithHysteresis(at(2.24, 1), current).col).toBe(2);
   });
 
+  it.each([1, 2])(
+    "keeps six screen pixels of resistance at zoom %i",
+    (zoom) => {
+      const origin = { col: 0, row: 0 };
+      const point = {
+        x: CELL_SIZE / 2 + 5 / zoom,
+        y: CELL_SIZE / 2 + 7 / zoom,
+      };
+
+      const snapped = snapCellWithHysteresis(point, origin, zoom);
+
+      expect(snapped).toEqual({ col: 0, row: 1 });
+    },
+  );
+
+  it("removes resistance in precision mode while retaining integer cells", () => {
+    const point = { x: 13, y: -13 };
+
+    const snapped = snapCellWithHysteresis(
+      point,
+      { col: 0, row: 0 },
+      0.15,
+      true,
+    );
+
+    expect(snapped).toEqual({ col: 1, row: -1 });
+  });
+
   it("treats each axis on its own", () => {
     expect(snapCellWithHysteresis(at(2.8, 5.7), { col: 2, row: 5 })).toEqual({
       col: 3,
