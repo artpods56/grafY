@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { type ArtifactRef } from "@/lib/api";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
+import { isEditorSaveShortcut } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { createUuid } from "../../../authoring/uuid";
@@ -331,11 +332,10 @@ function SchemaPaneEditor({
       data-schema-pane="edit"
       {...stylex.props(s.scroll)}
       onKeyDown={(event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-          event.preventDefault();
-          event.stopPropagation();
-          save();
-        }
+        if (!isEditorSaveShortcut(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        save();
       }}
     >
       <div {...stylex.props(s.page)}>

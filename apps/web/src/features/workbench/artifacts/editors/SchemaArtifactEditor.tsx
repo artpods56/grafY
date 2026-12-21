@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { isEditorSaveShortcut } from "@/lib/keyboard";
+
 import { ArtifactEditorActions } from "./editor-actions";
 import {
   initialSchemaEditorState,
@@ -33,11 +35,10 @@ export function SchemaArtifactEditor({
     <div
       className="grafy-dialog-stack"
       onKeyDown={(event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-          event.preventDefault();
-          event.stopPropagation();
-          save();
-        }
+        if (!isEditorSaveShortcut(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        save();
       }}
     >
       <SchemaFieldEditor

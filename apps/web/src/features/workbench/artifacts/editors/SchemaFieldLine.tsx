@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { TextInput } from "@/components/ui/field";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { useLeaving } from "./use-leaving";
@@ -160,6 +161,7 @@ export function SchemaFieldLine<Type extends string>({
           onChange={(event) => onRename(event.target.value)}
           onBlur={() => onRenameCommit?.()}
           onKeyDown={(event) => {
+            if (isComposingKeyEvent(event.nativeEvent)) return;
             if (event.key === "Enter") onRenameCommit?.();
           }}
         />

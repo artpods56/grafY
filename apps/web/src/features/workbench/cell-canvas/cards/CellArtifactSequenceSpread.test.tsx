@@ -764,6 +764,34 @@ describe("CellArtifactSequenceSpread", () => {
     expect(keys).toEqual([]);
   });
 
+  it("closes on Escape from the focused resize handle", () => {
+    const { container, handlers } = mount(20);
+    const handle = q(container, "[data-sequence-resize]")!;
+    handle.focus();
+
+    React.act(() => {
+      handle.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("pages the spread from the focused resize handle", () => {
+    const { container, handlers } = mount(20);
+    const handle = q(container, "[data-sequence-resize]")!;
+    handle.focus();
+
+    React.act(() => {
+      handle.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+
+    expect(handlers.onWindowStartChange).toHaveBeenCalledWith(1);
+  });
+
   it("widens the open row from its right edge in whole cards", () => {
     const layout = open(20);
     const { container, handlers, render } = mount(20);

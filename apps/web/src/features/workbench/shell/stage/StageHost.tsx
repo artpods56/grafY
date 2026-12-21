@@ -7,11 +7,14 @@ import { ArrowLeft } from "lucide-react";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
-import { isComposingKeyEvent } from "@/lib/keyboard";
+import {
+  isComposingKeyEvent,
+  isSaveShortcutTarget,
+  isShortcutTarget,
+} from "@/lib/keyboard";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { isShortcutTarget, SHORTCUT_POPUPS } from "../commands/keymap";
 import { StageObservation } from "../presence/view-session-context";
 import {
   SplitTreeRenderer,
@@ -264,18 +267,12 @@ export function StageHost({
       if (target === document.body) {
         if (document.activeElement !== target) return;
       } else if (!stageRef.current?.contains(target)) return;
-      if (
-        document.querySelector(
-          `:is(${SHORTCUT_POPUPS}, [role="listbox"][data-open]):not([hidden], [aria-hidden="true"])`,
-        )
-      )
-        return;
 
       // Only the active correction and decision drafts own Review's save keys.
       const draft = target.matches(
         "[data-review-editor] :is(input, textarea), [data-review-cell-input]",
       );
-      if (!isShortcutTarget(target, draft)) return;
+      if (!isSaveShortcutTarget(target, draft)) return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) save();

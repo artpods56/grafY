@@ -3,6 +3,8 @@ import { t } from "@/lib/i18n";
 import { COMMANDS, type CommandId } from "./registry";
 import type { Shortcut } from "./types";
 
+export { isShortcutTarget } from "@/lib/keyboard";
+
 /** The parts of a key event the keymap reads. */
 export interface KeyChord {
   readonly key: string;
@@ -20,26 +22,6 @@ export function isMacPlatform(): boolean {
     (navigator as Navigator & { userAgentData?: { platform?: string } })
       .userAgentData?.platform ?? navigator.platform;
   return /mac|iphone|ipad|ipod/i.test(platform ?? "");
-}
-
-export const SHORTCUT_POPUPS =
-  'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]';
-
-/**
- * Mirrors the canvas guard. A draft can own its own save shortcut, but
- * menus, pickers and dialogs always keep their keys.
- */
-export function isShortcutTarget(
-  target: EventTarget | null,
-  allowTextInput = false,
-): boolean {
-  if (typeof HTMLElement === "undefined") return true;
-  if (!(target instanceof HTMLElement)) return true;
-  if (target.isContentEditable) return false;
-  if (!allowTextInput && target.closest("input, textarea")) return false;
-  return !target.closest(
-    `select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="option"], [role="menuitem"], [popover], ${SHORTCUT_POPUPS}`,
-  );
 }
 
 /**

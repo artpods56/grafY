@@ -17,6 +17,7 @@ import {
   ViewSessionPaneProvider,
   type ViewSessionPane,
 } from "../../artifacts/presentation/view-session-context";
+import { stopCanvasShortcut } from "../../cell-canvas/canvas-shortcuts";
 import { StageObservation } from "../presence/view-session-context";
 import { useStageMode } from "./stage-mode";
 
@@ -1262,10 +1263,20 @@ export function SplitTreeRenderer({
                     onResizeSplit(splitId, DEFAULT_SPLIT_RATIO)
                   }
                   onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (event.altKey || event.metaKey || event.ctrlKey) return;
+                    const modified =
+                      event.altKey || event.metaKey || event.ctrlKey;
+                    // The decision queue binds R to reject and V to select.
+                    if (
+                      !modified &&
+                      view.coordinator?.kind === "decision-queue" &&
+                      ["r", "v"].includes(event.key.toLowerCase())
+                    )
+                      return;
+                    stopCanvasShortcut(event);
+                    if (modified) return;
                     const next = ratioForSplitKey(event.key, ratio);
                     if (next === null) return;
+                    event.stopPropagation();
                     event.preventDefault();
                     onResizeSplit(splitId, next);
                   }}

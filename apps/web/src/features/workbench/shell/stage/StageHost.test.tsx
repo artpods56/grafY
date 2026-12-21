@@ -16,6 +16,7 @@ import { StageModeContext } from "./stage-mode";
 import type { PaneSource, StageView } from "./stage-types";
 import { StageObservation } from "../presence/view-session-context";
 import type { ViewSnapshot } from "@/lib/api/contract";
+import { SchemaArtifactEditor } from "../../artifacts/editors/SchemaArtifactEditor";
 import { useViewSessionPane } from "../../artifacts/presentation/view-session-context";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -206,6 +207,71 @@ describe("StageHost", () => {
     expect(event.defaultPrevented).toBe(false);
     expect(save).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      target: '[aria-label="Name for field 1"]',
+      keys: { ctrlKey: true, isComposing: true },
+    },
+    {
+      target: '[aria-label="Name for field 1"]',
+      keys: { metaKey: true, keyCode: 229 },
+    },
+    { target: '[role="combobox"]', keys: { ctrlKey: true } },
+    {
+      target: '[aria-label="Format name"]',
+      keys: { metaKey: true },
+      menu: true,
+    },
+  ])(
+    "keeps a schema correction open on $keys + Enter in $target",
+    async ({ target, keys, menu }) => {
+      const save = vi.fn();
+      const value = JSON.stringify({
+        type: "object",
+        properties: { city: { type: "string" } },
+      });
+      const host = mount(
+        <StageHost
+          {...hostProps({
+            onSaveNextShortcut: save,
+            header: menu
+              ? createPortal(<div role="menu" />, document.body)
+              : null,
+            renderPane: () => (
+              <div data-review-editor="">
+                <SchemaArtifactEditor
+                  workspaceId="ws"
+                  artifactType="json.schema"
+                  schemaVersion={1}
+                  surface="reading"
+                  initialPayload={{ value }}
+                  onSave={save}
+                  onCancel={vi.fn()}
+                />
+              </div>
+            ),
+          })}
+        />,
+      );
+      await React.act(async () => vi.dynamicImportSettled());
+      const control = host.querySelector<HTMLElement>(
+        `[data-review-editor] ${target}`,
+      )!;
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ...keys,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      await React.act(async () => {
+        control.dispatchEvent(event);
+      });
+
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
 
   it("leaves shortcuts in a portalled popup to that popup", () => {
     const onSaveShortcut = vi.fn();
@@ -404,6 +470,44 @@ describe("StageHost", () => {
     expect(host.querySelector("[data-stage-footer] nav")).not.toBeNull();
     expect(host.textContent).not.toContain("Split");
   });
+
+  it("closes on Escape from the focused split separator", () => {
+    const onCloseStage = vi.fn();
+    const host = mount(
+      <StageHost {...hostProps({ view: pair, onCloseStage })} />,
+    );
+    const separator = host.querySelector<HTMLElement>('[role="separator"]')!;
+    separator.focus();
+
+    const event = pressEscape(separator);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(onCloseStage).toHaveBeenCalledOnce();
+  });
+
+  it.each(["j", "r", "v"])(
+    "leaves %s on a split separator to the decision queue",
+    (key) => {
+      const view: StageView = {
+        ...pair,
+        coordinator: { kind: "decision-queue", nodeId: "n" },
+      };
+      const host = mount(<StageHost {...hostProps({ view })} />);
+      const separator = host.querySelector<HTMLElement>('[role="separator"]')!;
+      const onKey = vi.fn();
+      window.addEventListener("keydown", onKey);
+
+      try {
+        separator.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+
+        expect(onKey).toHaveBeenCalledOnce();
+      } finally {
+        window.removeEventListener("keydown", onKey);
+      }
+    },
+  );
 
   it("closes on Escape, but not from a field", () => {
     const onCloseStage = vi.fn();
