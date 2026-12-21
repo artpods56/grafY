@@ -20,7 +20,8 @@ import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { ApiError } from "@/lib/api/client";
-import { formatRelative, t } from "@/lib/i18n";
+import { RelativeTime } from "@/components/relative-time";
+import { tParts, t } from "@/lib/i18n";
 import {
   useWorkspaceContext,
   workspaceSelectorLabel,
@@ -73,12 +74,18 @@ function readFileText(file: File): Promise<string> {
   });
 }
 
-function rowMeta(project: ProjectBrowserItem): string {
-  return t("projects.row.meta", {
+function rowMeta(project: ProjectBrowserItem) {
+  return tParts("projects.row.meta", {
     graphs: t("projects.count.graphs", { count: project.graph_count }),
     steps: t("projects.count.steps", { count: project.node_count }),
-    when: formatRelative(project.updated_at),
-  });
+    when: project.updated_at,
+  }).map((part) =>
+    "param" in part && part.param === "when" ? (
+      <RelativeTime key="when" dateTime={part.text} />
+    ) : (
+      part.text
+    ),
+  );
 }
 
 function actionTarget(project: ProjectBrowserItem): ProjectActionTarget {

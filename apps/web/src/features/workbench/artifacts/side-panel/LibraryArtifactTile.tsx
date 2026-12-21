@@ -8,7 +8,7 @@ import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { type LibraryFolder, type PlacedLibraryItem } from "@/lib/api";
 import { artifactContentUrl, artifactThumbnailUrl } from "@/lib/api/artifacts";
-import { t } from "@/lib/i18n";
+import { formatDateTime, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   formatArtifactTypeLabel,
@@ -134,7 +134,9 @@ export function LibraryArtifactTile({
           <dd {...stylex.props(s.factValue)}>{libraryProvenanceLine(item)}</dd>
           <dt {...stylex.props(s.factLabel)}>{t("library.preview.saved")}</dt>
           <dd {...stylex.props(s.factValue)}>
-            {formatDateTime(provenance.saved_at)}
+            <time dateTime={provenance.saved_at}>
+              {formatDateTime(provenance.saved_at)}
+            </time>
           </dd>
         </dl>
       </div>
@@ -170,13 +172,6 @@ export function LibraryArtifactTile({
       ) : null}
     </aside>
   );
-}
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 /**

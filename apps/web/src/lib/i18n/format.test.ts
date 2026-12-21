@@ -6,6 +6,7 @@ import {
   formatElapsed,
   formatFixed,
   formatCount,
+  formatCompactAge,
   formatDate,
   formatList,
   formatRelative,
@@ -138,6 +139,29 @@ describe("formatRelative", () => {
     expect(formatRelative(new Date("2025-02-14T12:00:00Z"), now)).toBe(
       "Feb 14, 2025",
     );
+  });
+
+  it("keeps a late event on the same calendar date in hours", () => {
+    const start = new Date(2026, 2, 10, 0, 15);
+    const end = new Date(2026, 2, 10, 22, 45);
+
+    const label = formatRelative(start, end);
+
+    expect(label).toBe("23 hours ago");
+  });
+
+  it("rounds half minutes symmetrically", () => {
+    const past = formatRelative(now.getTime() - 90_000, now);
+    const future = formatRelative(now.getTime() + 90_000, now);
+
+    expect(past).toBe("2 minutes ago");
+    expect(future).toBe("in 2 minutes");
+  });
+
+  it("carries a nearly complete hour in a compact age", () => {
+    const age = formatCompactAge(now.getTime() - 3_599_000, now);
+
+    expect(age).toBe("1h");
   });
 
   it("accepts an ISO string", () => {

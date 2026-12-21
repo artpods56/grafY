@@ -11,7 +11,8 @@ import {
   artifactDownloadUrl,
   artifactInlineContentUrl,
 } from "@/lib/api/artifacts";
-import { formatCompactAge, t } from "@/lib/i18n";
+import { RelativeTime } from "@/components/relative-time";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { triggerArtifactDownload } from "../../../artifacts/artifact-download";
@@ -152,7 +153,6 @@ export function OutputRow({
             : artifactInlineContentUrl(workspaceId, single.artifact_id),
         )
     : null;
-  const age = createdAt ? formatCompactAge(createdAt) : null;
   const tooltipParts = [
     `${title} (${typeLabel})`,
     earlier ? t("steps.output.earlier") : null,
@@ -190,7 +190,11 @@ export function OutputRow({
         {output.isList ? (
           <span>{t("steps.output.size", { count: output.count })}</span>
         ) : null}
-        {age ? <span {...stylex.props(s.age)}>{age}</span> : null}
+        {createdAt ? (
+          <span {...stylex.props(s.age)}>
+            <RelativeTime dateTime={createdAt} compact />
+          </span>
+        ) : null}
       </span>
       <span {...stylex.props(s.actions)}>
         {onReview ? (

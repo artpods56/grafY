@@ -11,7 +11,7 @@ import {
 import type { ThumbnailEdge } from "@/lib/api/contract";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
-import { t } from "@/lib/i18n";
+import { formatRelative, t } from "@/lib/i18n";
 import {
   artifactTypeFor,
   cardArtifactRefs,
@@ -546,15 +546,7 @@ function formatRelativeCompletedAt(
   if (!iso) return null;
   const timestamp = Date.parse(iso);
   if (!Number.isFinite(timestamp)) return null;
-  const diffSeconds = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
-  if (diffSeconds < 45) return "Just now";
-  if (diffSeconds < 3600) {
-    return `${Math.max(1, Math.round(diffSeconds / 60))}m ago`;
-  }
-  if (diffSeconds < 86400) {
-    return `${Math.round(diffSeconds / 3600)}h ago`;
-  }
-  return `${Math.round(diffSeconds / 86400)}d ago`;
+  return formatRelative(timestamp, nowMs, "narrow");
 }
 
 function estimateErrorAppendixCells(errorText: string): number {

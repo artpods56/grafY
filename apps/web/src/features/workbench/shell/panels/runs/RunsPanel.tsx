@@ -21,7 +21,8 @@ import { Progress } from "@/components/ui/progress";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { type RunList } from "@/lib/api";
 import { getInstanceHistory } from "@/lib/api/runs";
-import { formatDuration, t } from "@/lib/i18n";
+import { useRelativeClock } from "@/hooks/use-relative-clock";
+import { formatCount, formatDateTime, formatDuration, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
@@ -761,12 +762,7 @@ export function RunsPanel(context: PanelContext) {
     return () => window.clearInterval(timer);
   }, [mutate, poll]);
 
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    const intervalMs = anyActive ? 1000 : 30_000;
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [anyActive]);
+  const now = useRelativeClock(anyActive ? "elapsed" : "relative");
 
   if (projectId === null) return <PanelMessage>{t("runs.draft")}</PanelMessage>;
 
@@ -1051,14 +1047,26 @@ function RunRowView({
           >
             {stopping ? t("run.stopping") : row.statusWord}
             {single && single.total > 0
-              ? ` ${single.done}/${single.total}`
+              ? ` ${formatCount(single.done)}/${formatCount(single.total)}`
               : null}
           </span>
           <span
             title={when}
             {...stylex.props(s.who, expanded && s.expandedTitle)}
           >
-            {when}
+            {row.active ? (
+              row.by
+            ) : (
+              <>
+                <time
+                  dateTime={new Date(row.startedAtMs).toISOString()}
+                  title={formatDateTime(row.startedAtMs)}
+                >
+                  {row.when}
+                </time>{" "}
+                {row.by}
+              </>
+            )}
           </span>
         </span>
       </button>

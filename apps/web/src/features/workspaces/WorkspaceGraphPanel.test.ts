@@ -52,12 +52,12 @@ describe("workspace graph panel listing", () => {
     expect(filterGraphsByQuery(graphs, "nothing")).toHaveLength(0);
   });
 
-  it("summarises graph age in coarse buckets", () => {
+  it("uses the shared relative age labels", () => {
     const now = Date.parse("2026-08-10T12:00:00Z");
-    expect(graphAgeLabel("2026-08-10T11:59:30Z", now)).toBe("just now");
-    expect(graphAgeLabel("2026-08-10T11:15:00Z", now)).toBe("45m ago");
-    expect(graphAgeLabel("2026-08-10T09:00:00Z", now)).toBe("3h ago");
-    expect(graphAgeLabel("2026-08-06T12:00:00Z", now)).toBe("4d ago");
+    expect(graphAgeLabel("2026-08-10T11:59:30Z", now)).toBe("now");
+    expect(graphAgeLabel("2026-08-10T11:15:00Z", now)).toBe("1 hour ago");
+    expect(graphAgeLabel("2026-08-10T09:00:00Z", now)).toBe("3 hours ago");
+    expect(graphAgeLabel("2026-08-06T12:00:00Z", now)).toBe("4 days ago");
   });
 
   it("labels every graph summary with the same node and edge wording", () => {

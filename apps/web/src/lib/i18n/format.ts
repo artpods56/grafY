@@ -163,51 +163,93 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/**
- * When something happened, relative to `now`: "now", "5 minutes ago",
- * "yesterday", "3 days ago"; a calendar date from a week back, with the year
- * only when it is not this year.
- */
+const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
+const narrowRelative = new Intl.RelativeTimeFormat(LOCALE, {
+  numeric: "auto",
+  style: "narrow",
+});
+const monthDay = new Intl.DateTimeFormat(LOCALE, {
+  month: "short",
+  day: "numeric",
+});
+const calendarDate = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium" });
+const dateTime = new Intl.DateTimeFormat(LOCALE, {
+  dateStyle: "medium",
+  timeStyle: "medium",
+});
+const clockTime = new Intl.DateTimeFormat(LOCALE, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Count local calendar boundaries, including days that are 23 or 25 hours long. */
+function calendarDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
+}
+
+function ageLabel(
+  date: Date | number | string,
+  now: Date | number,
+  style: "long" | "narrow" | "compact",
+): string {
+  const then = new Date(date);
+  const reference = new Date(now);
+  const delta = then.getTime() - reference.getTime();
+  const distance = Math.abs(delta);
+  if (!Number.isFinite(distance)) return "";
+  if (distance < 45 * SECOND) return relative.format(0, "second");
+
+  const formatter = style === "narrow" ? narrowRelative : relative;
+  const days = calendarDay(then) - calendarDay(reference);
+  if (Math.abs(days) >= 7) {
+    return then.getFullYear() === reference.getFullYear()
+      ? monthDay.format(then)
+      : calendarDate.format(then);
+  }
+  if (distance >= 22 * HOUR && days !== 0) {
+    return style === "compact"
+      ? `${formatCount(Math.abs(days))}d`
+      : formatter.format(days, "day");
+  }
+  const minutes = distance < 45 * MINUTE;
+  const amount = Math.round(distance / (minutes ? MINUTE : HOUR));
+  if (style === "compact")
+    return `${formatCount(amount)}${minutes ? "m" : "h"}`;
+  return formatter.format(
+    Math.sign(delta) * amount,
+    minutes ? "minute" : "hour",
+  );
+}
+
+/** Relative to now, or a calendar date from a week back. */
 export function formatRelative(
   date: Date | number | string,
   now: Date | number = Date.now(),
+  style: "long" | "narrow" = "long",
 ): string {
-  const then = new Date(date).getTime();
-  const reference = new Date(now).getTime();
-  const elapsed = then - reference;
-  const distance = Math.abs(elapsed);
-  const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
-
-  if (distance < 45 * SECOND) return relative.format(0, "second");
-  if (distance < 45 * MINUTE) {
-    return relative.format(Math.round(elapsed / MINUTE), "minute");
-  }
-  if (distance < 22 * HOUR) {
-    return relative.format(Math.round(elapsed / HOUR), "hour");
-  }
-  if (distance < 7 * DAY) {
-    return relative.format(Math.round(elapsed / DAY), "day");
-  }
-
-  const sameYear =
-    new Date(then).getFullYear() === new Date(reference).getFullYear();
-  return new Intl.DateTimeFormat(LOCALE, {
-    month: "short",
-    day: "numeric",
-    year: sameYear ? undefined : "numeric",
-  }).format(then);
+  return ageLabel(date, now, style);
 }
 
-let dateFormat: Intl.DateTimeFormat | null = null;
+/** Short relative age for dense table cells. */
+export function formatCompactAge(
+  date: Date | number | string,
+  now: Date | number = Date.now(),
+): string {
+  return ageLabel(date, now, "compact");
+}
 
-/** A calendar day for display, the locale's way: "Dec 4, 2026". */
 export function formatDate(date: Date | number | string): string {
-  dateFormat ??= new Intl.DateTimeFormat(LOCALE, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-  return dateFormat.format(new Date(date));
+  return calendarDate.format(new Date(date));
+}
+
+export function formatDateTime(date: Date | number | string): string {
+  const value = new Date(date);
+  return Number.isFinite(value.getTime()) ? dateTime.format(value) : "";
+}
+
+export function formatTime(date: Date | number | string): string {
+  return clockTime.format(new Date(date));
 }
 
 /** Items joined the locale's way: "a, b and c" (or "a, b or c"). */
@@ -244,27 +286,4 @@ function formatSeconds(seconds: number): string {
   const remainder = minutes < 60 ? seconds % 60 : minutes % 60;
   if (!remainder) return primary;
   return `${primary} ${formatCount(remainder)}\u00a0${minutes < 60 ? "s" : "m"}`;
-}
-
-/** Short relative age for dense table cells: "now", "5m", "3h", "2d". */
-export function formatCompactAge(
-  date: Date | number | string,
-  now: Date | number = Date.now(),
-): string {
-  const then = new Date(date).getTime();
-  const reference = new Date(now).getTime();
-  const distance = Math.abs(then - reference);
-  if (!Number.isFinite(distance) || distance < 45 * SECOND) return "now";
-  if (distance < 45 * MINUTE)
-    return `${Math.max(1, Math.round(distance / MINUTE))}m`;
-  if (distance < 22 * HOUR)
-    return `${Math.max(1, Math.round(distance / HOUR))}h`;
-  if (distance < 7 * DAY) return `${Math.max(1, Math.round(distance / DAY))}d`;
-  const sameYear =
-    new Date(then).getFullYear() === new Date(reference).getFullYear();
-  return new Intl.DateTimeFormat(LOCALE, {
-    month: "short",
-    day: "numeric",
-    year: sameYear ? undefined : "numeric",
-  }).format(then);
 }

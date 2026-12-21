@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { formatDateTime, t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -19,7 +19,7 @@ import { Field, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ConfirmDialog } from "@/features/workbench/shell/dialogs/ConfirmDialog";
-import { graphAgeLabel } from "@/features/workspaces/WorkspaceGraphPanel";
+import { RelativeTime } from "@/components/relative-time";
 import { ApiError } from "@/lib/api/client";
 import type {
   FeedbackKind,
@@ -295,7 +295,6 @@ function FeedbackReportRow({
     reporterName(report),
     report.workspace?.name,
     report.page_path,
-    graphAgeLabel(report.created_at),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -323,7 +322,9 @@ function FeedbackReportRow({
             ) : null}
             <span {...stylex.props(s.message)}>{report.message}</span>
           </span>
-          <span {...stylex.props(s.byline)}>{byline}</span>
+          <span {...stylex.props(s.byline)}>
+            {byline} · <RelativeTime dateTime={report.created_at} />
+          </span>
         </span>
         <span {...stylex.props(s.trailing)}>
           {report.screenshot ? (
@@ -405,7 +406,9 @@ function FeedbackReportRow({
             </dd>
             <dt {...stylex.props(s.factName)}>{t("feedback.inbox.sent")}</dt>
             <dd {...stylex.props(s.factValue)}>
-              {new Date(report.created_at).toLocaleString()}
+              <time dateTime={report.created_at}>
+                {formatDateTime(report.created_at)}
+              </time>
             </dd>
           </dl>
 

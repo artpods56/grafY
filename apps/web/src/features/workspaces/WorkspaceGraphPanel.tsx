@@ -21,19 +21,7 @@ export function filterGraphsByQuery<G extends { readonly name: string }>(
   return graphs.filter((graph) => graph.name.toLowerCase().includes(needle));
 }
 
-/** Relative age, coarse enough to stay stable without a re-render timer. */
-export function graphAgeLabel(updatedAt: string, now = Date.now()): string {
-  const elapsed = now - Date.parse(updatedAt);
-  if (!Number.isFinite(elapsed)) return "";
-  const minutes = Math.floor(elapsed / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(updatedAt).toLocaleDateString();
-}
+export { formatRelative as graphAgeLabel } from "@/lib/i18n";
 
 /** Node and edge counts describe the durable live head. */
 export function graphCountLabel(graph: {

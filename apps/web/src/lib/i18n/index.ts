@@ -14,6 +14,8 @@ export {
   formatCompactAge,
   formatCount,
   formatDate,
+  formatDateTime,
+  formatTime,
   formatDuration,
   formatElapsed,
   formatList,
