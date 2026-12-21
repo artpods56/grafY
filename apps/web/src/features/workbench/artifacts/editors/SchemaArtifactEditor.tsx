@@ -35,7 +35,8 @@ export function SchemaArtifactEditor({
     <div
       className="grafy-dialog-stack"
       onKeyDown={(event) => {
-        if (!isEditorSaveShortcut(event.nativeEvent)) return;
+        if (!isEditorSaveShortcut(event.nativeEvent, event.currentTarget))
+          return;
         event.preventDefault();
         event.stopPropagation();
         save();

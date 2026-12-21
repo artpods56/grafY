@@ -332,7 +332,8 @@ function SchemaPaneEditor({
       data-schema-pane="edit"
       {...stylex.props(s.scroll)}
       onKeyDown={(event) => {
-        if (!isEditorSaveShortcut(event.nativeEvent)) return;
+        if (!isEditorSaveShortcut(event.nativeEvent, event.currentTarget))
+          return;
         event.preventDefault();
         event.stopPropagation();
         save();

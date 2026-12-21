@@ -233,7 +233,7 @@ export function InlineSchemaArtifact({
         onWheel={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
-          if (isEditorSaveShortcut(event.nativeEvent)) {
+          if (isEditorSaveShortcut(event.nativeEvent, event.currentTarget)) {
             event.preventDefault();
             save();
           } else if (
