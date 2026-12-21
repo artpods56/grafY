@@ -513,6 +513,7 @@ type GestureListeners = {
   move: (event: PointerEvent) => void;
   up: (event: PointerEvent) => void;
   capture: boolean;
+  updateMarquee?: () => void;
   dispose?: () => void;
 };
 
@@ -995,7 +996,6 @@ export function CellCanvas({
               previousTime = time;
               panByRef.current(speed.x * seconds, speed.y * seconds);
               flushPanRef.current();
-              update();
               frame = requestAnimationFrame(scroll);
             };
             const sample = (event: PointerEvent | KeyboardEvent) => {
@@ -1041,6 +1041,7 @@ export function CellCanvas({
               move,
               up,
               capture: true,
+              updateMarquee: update,
               dispose() {
                 window.removeEventListener("keydown", key);
                 window.removeEventListener("keyup", key);
@@ -1089,6 +1090,7 @@ export function CellCanvas({
             }
             dispatchAction({
               kind: "connectMove",
+              clientPoint,
               animate: shouldAnimateMotion(),
               zoom: viewportRef.current.zoom,
               pointerId,
@@ -1124,6 +1126,7 @@ export function CellCanvas({
               move(event);
               dispatchAction({
                 kind: "dragUp",
+                foreground: foregroundRef.current,
                 pointerId,
                 now: performance.now(),
               });
@@ -1733,6 +1736,10 @@ export function CellCanvas({
     onStatsChangeRef.current = onStatsChange;
   });
 
+  React.useLayoutEffect(() => {
+    gestureListenersRef.current?.updateMarquee?.();
+  }, [viewport.x, viewport.y, viewport.zoom]);
+
   React.useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -2069,12 +2076,12 @@ export function CellCanvas({
       viewAt,
       viewCenter,
       cancelGesture: () => dispatch({ kind: "cancelGesture" }),
-      isMarqueeActive: () => store.getMarquee() !== null,
+      isMarqueeActive: () =>
+        gestureListenersRef.current?.updateMarquee !== undefined,
       openPortChooser,
     }),
     [
       openPortChooser,
-      store,
       dispatch,
       fitCards,
       fitGraph,
@@ -2348,7 +2355,7 @@ export function CellCanvas({
       event.stopPropagation();
       dispatch({
         kind: "startConnect",
-        zoom: viewportRef.current.zoom,
+        clientPoint: { x: event.clientX, y: event.clientY },
         pointerId: event.pointerId,
         fromCardId: cardId,
         fromPort: port,
@@ -2356,7 +2363,6 @@ export function CellCanvas({
         cards: graphRef.current.cards,
         surfaces: surfaceByIdRef.current,
         punched: punchedRef.current,
-        canConnect: onCanConnectRef.current,
         asSecondFinger: isTouch(event)
           ? touchDownAction(event, cardId)
           : undefined,
@@ -2453,7 +2459,7 @@ export function CellCanvas({
       event: React.PointerEvent<HTMLDivElement>,
     ) => {
       if (!store.getCardState(cardId).resizing) return;
-      if (event.type === "pointercancel") {
+      if (event.type !== "pointerup") {
         dispatch({ kind: "cancelGesture" });
         return;
       }
@@ -2647,8 +2653,8 @@ export function CellCanvas({
         if (!active) clearSelection();
         return;
       }
-      // F and Delete act on the committed selection, hidden by the preview.
-      if (store.getMarquee()) return;
+      // Protect the held selection from the initial press through release.
+      if (handle.isMarqueeActive()) return;
       if (
         (event.key === "f" || event.key === "F") &&
         !event.metaKey &&
@@ -2684,7 +2690,7 @@ export function CellCanvas({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clearSelection, dispatch, openCardsInStage, phase.kind, store]);
+  }, [clearSelection, dispatch, handle, openCardsInStage, phase.kind, store]);
 
   React.useEffect(() => {
     if (!exposeDebugApi) return;

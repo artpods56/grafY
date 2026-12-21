@@ -349,6 +349,8 @@ export type CellCanvasGesturePhase =
        * finger lifted within {@link TOUCH_SLOP_PX} of it tapped the port.
        */
       readonly touchStartClient: WorldPoint | null;
+      /** Cleared once the pointer crosses the drag threshold. */
+      readonly pendingStartClient: WorldPoint | null;
     };
 
 /** Card and pipe ids, as a selection effect carries them. */
@@ -501,6 +503,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "dragUp";
+      readonly foreground: readonly CellCardModel[];
       readonly pointerId: number;
       readonly now: number;
     }
@@ -537,7 +540,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "startConnect";
-      readonly zoom?: number;
+      readonly clientPoint: WorldPoint;
       readonly pointerId: number;
       readonly fromCardId: string;
       readonly fromPort: CellPort;
@@ -545,7 +548,6 @@ export type CellCanvasInteractionAction =
       readonly cards: readonly CellCardModel[];
       readonly surfaces: Readonly<Record<string, CellCardSurfaceData>>;
       readonly punched: boolean;
-      readonly canConnect?: (candidate: CellConnectionEnds) => boolean;
       /**
        * Set when the press is a finger: if another finger already pans or
        * drags, this press is the second finger of a pinch instead. A finger
@@ -555,6 +557,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "connectMove";
+      readonly clientPoint: WorldPoint;
       readonly animate?: boolean;
       readonly zoom?: number;
       readonly pointerId: number;
@@ -1290,6 +1293,7 @@ function movesFrom(phase: DraggingCardsPhase): CellCardMove[] {
 function resolveLanding(
   phase: DraggingCardsPhase,
   delta: CellCoord,
+  foreground = phase.foregroundAtPickup,
 ): CellCoord {
   if (phase.annotationsOnly) return delta;
   // Only legacy sections constrain a landing. Crossing a named graph's
@@ -1300,7 +1304,7 @@ function resolveLanding(
       !phase.session.movingCardIds.has(card.id),
   );
   return resolveNonOverlappingDelta(
-    obstacleForeground(phase.foregroundAtPickup, phase.openSpread),
+    obstacleForeground(foreground, phase.openSpread),
     phase.session.movingCardIds,
     delta,
     undefined,
@@ -1890,7 +1894,7 @@ function onDragUp(
   ) {
     return state;
   }
-  const phase = state.phase;
+  let phase = state.phase;
   if (!phase.movedBeyondClick) {
     exec({ kind: "detachWindowGesture" });
     exec({ kind: "cancelDragFrame" });
@@ -1941,6 +1945,17 @@ function onDragUp(
     });
     return cleared;
   }
+  // Moves are absolute from pickup. Do not overwrite a peer's move of the
+  // same card, and keep the previewed landing only if it is still free.
+  for (const card of action.foreground) {
+    const initial = phase.session.initialCells.get(card.id);
+    if (initial && (card.col !== initial.col || card.row !== initial.row))
+      return cancelDrag(state, phase, exec);
+  }
+  phase = {
+    ...phase,
+    landingDelta: resolveLanding(phase, phase.landingDelta, action.foreground),
+  };
   // Only the visual settle may be interrupted after release.
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "notifyDragProgress", moves: null });
@@ -2048,10 +2063,15 @@ function resizeCommit(
     phase.startWorld,
     action.worldPoint,
   );
+  // The live card has the current position but already shows the preview
+  // dimensions. Measure growth against the original size.
+  const obstacles = action.obstacles ?? [];
+  const { col, row } =
+    obstacles.find((card) => card.id === action.cardId) ?? phase.cardSnapshot;
   return limitResizeToFreeCells(
-    phase.cardSnapshot,
+    { ...phase.cardSnapshot, col, row },
     request,
-    action.obstacles ?? [],
+    obstacles,
   );
 }
 
@@ -2116,17 +2136,7 @@ function onStartConnect(
     return onTouchDown(state, action.asSecondFinger, exec);
   }
   const base = cancelActive(state, exec);
-  const target = findWireTarget(
-    action.fromCardId,
-    action.fromPort,
-    action.cursor,
-    action.cards,
-    action.surfaces,
-    action.punched,
-    action.canConnect,
-    action.zoom,
-  );
-  exec({ kind: "setStoreActivePortKey", key: activePortKey(target) });
+  exec({ kind: "setStoreActivePortKey", key: null });
   exec({
     kind: "attachWindowGesture",
     gesture: "connect",
@@ -2140,9 +2150,9 @@ function onStartConnect(
       fromCardId: action.fromCardId,
       fromPort: action.fromPort,
       cursor: action.cursor,
-      target,
-      ghost:
-        target === null ? nextWireGhost(null, { ...action, now: 0 }) : null,
+      target: null,
+      ghost: nextWireGhost(null, { ...action, now: 0 }),
+      pendingStartClient: action.clientPoint,
       touchStartClient: action.asSecondFinger?.clientPoint ?? null,
     },
   };
@@ -2218,6 +2228,13 @@ function onConnectMove(
   ) {
     return state;
   }
+  const start = state.phase.pendingStartClient;
+  if (
+    start &&
+    Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y) <
+      DRAG_THRESHOLD_PX
+  )
+    return state;
   const target = findWireTarget(
     state.phase.fromCardId,
     state.phase.fromPort,
@@ -2230,6 +2247,7 @@ function onConnectMove(
     state.phase.target,
   );
   if (
+    !start &&
     state.phase.cursor.x === action.cursor.x &&
     state.phase.cursor.y === action.cursor.y &&
     sameWireTarget(state.phase.target, target)
@@ -2252,7 +2270,13 @@ function onConnectMove(
     exec({ kind: "scheduleDragFrame" });
   return {
     ...state,
-    phase: { ...state.phase, cursor: action.cursor, target, ghost },
+    phase: {
+      ...state.phase,
+      pendingStartClient: null,
+      cursor: action.cursor,
+      target,
+      ghost,
+    },
   };
 }
 

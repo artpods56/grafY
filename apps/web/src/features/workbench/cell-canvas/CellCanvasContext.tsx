@@ -409,6 +409,7 @@ export function CellResizeGrip({
       onPointerMove={onPointerMove}
       onPointerUp={finish}
       onPointerCancel={finish}
+      onLostPointerCapture={finish}
     >
       {edge === "se" ? (
         <svg
