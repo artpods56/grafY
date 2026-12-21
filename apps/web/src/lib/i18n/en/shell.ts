@@ -339,6 +339,9 @@ export const shell = {
   "app.dialog.rename": "Rename",
   "app.dialog.save": "Save",
   "app.dialog.delete": "Delete",
+  "app.dialog.copied": "Copied",
+  "app.dialog.copyFailed":
+    "Couldn’t copy. Select the text and copy it manually.",
   "app.dialog.copy": "Copy",
   "app.title.project": "{project} · {graph} — Grafy",
 
