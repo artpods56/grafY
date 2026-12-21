@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { act } from "react";
+import { mutate } from "swr";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -705,4 +706,140 @@ describe("workspace graph browser address filters", () => {
       "/workspaces/atlas/projects/project-warned",
     );
   });
+});
+
+it.each([
+  { ctrlKey: true },
+  { metaKey: true },
+  { altKey: true },
+  { shiftKey: true },
+  { repeat: true },
+  { isComposing: true },
+])("leaves modified or composing S alone (%o)", async (options) => {
+  browserState.data = { projects: [project("a", "One")] };
+  const container = await renderBrowser();
+  const row = container.querySelector<HTMLElement>("[data-project-row]")!;
+  const event = new KeyboardEvent("keydown", {
+    key: "s",
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  apiMocks.starProject.mockClear();
+
+  await act(async () => {
+    row.dispatchEvent(event);
+  });
+
+  expect(event.defaultPrevented).toBe(false);
+  expect(apiMocks.starProject).not.toHaveBeenCalled();
+});
+
+it.each([{ key: "." }, { key: "F10", shiftKey: true }, { key: "ContextMenu" }])(
+  "opens a row menu via $key with one tab stop across 100 projects",
+  async (options) => {
+    browserState.data = {
+      projects: Array.from({ length: 100 }, (_, i) =>
+        project(String(i), String(i)),
+      ),
+    };
+    const container = await renderBrowser();
+    const list = container.querySelector<HTMLElement>(
+      'ul[aria-label="Projects"]',
+    )!;
+    const stops = Array.from(
+      list.querySelectorAll<HTMLElement>("li,button,a"),
+    ).filter((el) => el.tabIndex === 0);
+
+    await act(async () => {
+      stops[0]!.dispatchEvent(
+        new KeyboardEvent("keydown", { ...options, bubbles: true }),
+      );
+    });
+
+    expect(stops).toHaveLength(1);
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  },
+);
+
+it.each([
+  ["a", "b"],
+  ["b", "c"],
+  ["c", "b"],
+])("moves focus when project %s disappears", async (id, next) => {
+  const projects = [
+    project("a", "One"),
+    project("b", "Two"),
+    project("c", "Three"),
+  ];
+  browserState.data = { projects };
+  const container = await renderBrowser();
+  act(() =>
+    container.querySelector<HTMLElement>(`[data-project-row="${id}"]`)!.focus(),
+  );
+
+  browserState.data = { projects: projects.filter((item) => item.id !== id) };
+  await rerender();
+
+  expect(document.activeElement).toBe(
+    container.querySelector(`[data-project-row="${next}"]`),
+  );
+  expect((document.activeElement as HTMLElement).tabIndex).toBe(0);
+});
+
+it("focuses search when the last starred project leaves the list", async () => {
+  browserState.data = {
+    projects: [project("a", "One", undefined, { starred: true })],
+  };
+  const container = await renderBrowser("?view=starred");
+  act(() =>
+    container.querySelector<HTMLElement>("[data-project-row]")!.focus(),
+  );
+
+  browserState.data = { projects: [project("a", "One")] };
+  await rerender();
+
+  expect(document.activeElement).toBe(searchInput(container));
+});
+
+it("keeps the name, metadata and action slots while loading", async () => {
+  browserState.data = undefined;
+  browserState.isLoading = true;
+
+  const container = await renderBrowser();
+
+  const row = container.querySelector('[aria-label="Loading projects"] li')!;
+  expect(row.children).toHaveLength(3);
+  expect(row.children[1]?.querySelector(".meta")).not.toBeNull();
+});
+
+it("leaves cached Trash rows available with a retry after revalidation fails", async () => {
+  browserState.workspace = {
+    ...browserState.workspace,
+    id: "stale-trash",
+    capabilities: ["view_project", "delete_project"],
+  };
+  await mutate(
+    ["project-trash", "stale-trash"],
+    { projects: [project("stale", "Field notes")] },
+    { revalidate: false },
+  );
+  apiMocks.listProjectTrash
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ projects: [] });
+  const container = await renderBrowser();
+
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Trash"]')!.click(),
+  );
+
+  expect(document.body.textContent).toContain("Field notes");
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Try again"),
+  );
+  const retry = button(document.body, "Try again");
+
+  await act(async () => retry.click());
+
+  expect(document.body.textContent).not.toContain("Field notes");
 });

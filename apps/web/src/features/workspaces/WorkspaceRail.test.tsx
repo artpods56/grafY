@@ -28,7 +28,6 @@ function mountRail() {
     root.render(
       <WorkspaceRail
         workspaces={[]}
-        activeSlug={null}
         session={{
           id: "session",
           user_id: "user",
@@ -38,6 +37,7 @@ function mountRail() {
           created_at: "",
           expires_at: "",
           last_used_at: null,
+          revoked_at: null,
         }}
         onLogout={async () => {}}
       />,

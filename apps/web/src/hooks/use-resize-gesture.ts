@@ -21,7 +21,8 @@ export function useResizeGesture() {
     const session = begin();
     if (!session) return;
     event.preventDefault();
-    const { currentTarget: handle, pointerId } = event;
+    const handle: HTMLElement = event.currentTarget;
+    const pointerId = event.pointerId;
     const listeners = new window.AbortController();
     const options = { signal: listeners.signal };
     let frame: number | null = null;

@@ -232,7 +232,13 @@ export function useProjectActions({
   // A menu item is gone by now, so fall back to Base UI's default then.
   const restoreFocus = () =>
     openerRef.current?.isConnected ? openerRef.current : true;
-  const project = dialog?.project ?? null;
+  const [shown, setShown] = React.useState(dialog);
+  if (dialog && dialog !== shown) setShown(dialog);
+  const project = shown?.project ?? null;
+  const onOpenChangeComplete = (open: boolean) => {
+    if (!open && !dialog)
+      setShown((current) => (current === shown ? null : current));
+  };
 
   const dialogs = (
     <ErrorBoundary
@@ -274,6 +280,7 @@ export function useProjectActions({
       )}
     >
       <Dialog
+        onOpenChangeComplete={onOpenChangeComplete}
         open={dialog?.kind === "rename"}
         onOpenChange={(open) => (open ? null : close())}
       >
@@ -286,7 +293,7 @@ export function useProjectActions({
             <DialogTitle>{t("projects.rename.title")}</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            {dialog?.kind === "rename" && project ? (
+            {shown?.kind === "rename" && project ? (
               <RenameForm
                 initialName={project.name}
                 onCancel={close}
@@ -308,6 +315,7 @@ export function useProjectActions({
       </Dialog>
 
       <Dialog
+        onOpenChangeComplete={onOpenChangeComplete}
         open={dialog?.kind === "move"}
         onOpenChange={(open) => (open ? null : close())}
       >
@@ -322,7 +330,7 @@ export function useProjectActions({
             </DialogTitle>
           </DialogHeader>
           <DialogBody>
-            {dialog?.kind === "move" && project ? (
+            {shown?.kind === "move" && project ? (
               <MoveForm
                 workspaceId={workspace.id}
                 current={project.folderId ?? null}
@@ -351,6 +359,7 @@ export function useProjectActions({
       </Dialog>
 
       <Dialog
+        onOpenChangeComplete={onOpenChangeComplete}
         open={dialog?.kind === "copy"}
         onOpenChange={(open) => (open ? null : close())}
       >
@@ -368,7 +377,7 @@ export function useProjectActions({
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
-            {dialog?.kind === "copy" && project ? (
+            {shown?.kind === "copy" && project ? (
               <CopyForm
                 targets={copyTargets(workspaces, workspace.id)}
                 onCancel={close}
@@ -400,6 +409,7 @@ export function useProjectActions({
       </Dialog>
 
       <Dialog
+        onOpenChangeComplete={onOpenChangeComplete}
         open={dialog?.kind === "delete"}
         onOpenChange={(open) => (open ? null : close())}
       >

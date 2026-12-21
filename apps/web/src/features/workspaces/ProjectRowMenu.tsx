@@ -21,6 +21,8 @@ import {
   Menu,
   MenuContent,
   MenuItem,
+  MenuLabel,
+  MenuGroup,
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
@@ -55,12 +57,18 @@ export function ProjectRowMenu({
   open,
   onOpenChange,
 }: ProjectRowMenuProps) {
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const reasonId = React.useId();
   const readOnly = t("projects.readOnly");
   const gate = (allowed: boolean) =>
-    allowed ? {} : { disabled: true, title: readOnly };
+    allowed
+      ? {}
+      : { disabled: true, title: readOnly, "aria-describedby": reasonId };
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <MenuTrigger
+        ref={triggerRef}
+        tabIndex={-1}
         render={
           <IconButton
             label={t("projects.menu.label", { name: project.name })}
@@ -75,8 +83,20 @@ export function ProjectRowMenu({
       </MenuTrigger>
       <MenuContent
         aria-label={t("projects.menu.label", { name: project.name })}
+        finalFocus={() =>
+          triggerRef.current?.closest<HTMLElement>("[data-project-row]") ?? true
+        }
         align="end"
       >
+        {!permissions.canEdit ||
+        !permissions.canDuplicate ||
+        !permissions.canDelete ? (
+          <MenuGroup>
+            <MenuLabel>
+              <span id={reasonId}>{readOnly}</span>
+            </MenuLabel>
+          </MenuGroup>
+        ) : null}
         <MenuItem
           icon={<FolderOpen size={13} />}
           onClick={() => onAction("open")}
