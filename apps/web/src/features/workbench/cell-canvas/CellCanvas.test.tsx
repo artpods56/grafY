@@ -456,6 +456,34 @@ describe("CellCanvas", () => {
     },
   );
 
+  it("ignores Delete while a marquee shows a selection preview", () => {
+    const onRemoveCards = vi.fn();
+    const onRemovePipes = vi.fn();
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      onRemoveCards,
+      onRemovePipes,
+      selectedCardIds: new Set(["sink"]),
+      selectedPipeIds: new Set(["pipe-1"]),
+    });
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+    React.act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+      window.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 100, clientY: 100 }),
+      );
+    });
+
+    React.act(() =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
+    );
+
+    expect(onRemoveCards).not.toHaveBeenCalled();
+    expect(onRemovePipes).not.toHaveBeenCalled();
+  });
+
   it("uses the release point for a Shift marquee with no preceding move", () => {
     const onSelectionChange = vi.fn();
     const { container } = mountCanvas({
@@ -2019,6 +2047,27 @@ describe("CellCanvas artifact sequences", () => {
     React.act(() => trigger?.click());
     await React.act(async () => vi.dynamicImportSettled());
   }
+
+  it("closes an open spread when isolation mutes its card", async () => {
+    const view = mountCanvas({
+      graph: openGraph,
+      surfaceById: openSurfaces,
+    });
+    await expandStack(view.container);
+    expect(
+      view.container.querySelector('[data-artifact-sequence-spread="stack"]'),
+    ).not.toBeNull();
+
+    view.render({
+      graph: openGraph,
+      surfaceById: openSurfaces,
+      mutedCardIds: new Set(["stack"]),
+    });
+
+    expect(
+      view.container.querySelector("[data-artifact-sequence-spread]"),
+    ).toBeNull();
+  });
 
   it("spreads a stack in place from its header count and closes it on Escape", async () => {
     const { container } = mountCanvas({

@@ -134,22 +134,25 @@ describe("the live canvas and the Graphs outline", () => {
       nodes: ["match", "verify"],
       annotations: [],
       pipes: ["2"],
+      selectAllPipes: ["2"],
     },
     {
       change: "onToggleIsolate",
       nodes: ["ocr", "clean"],
       annotations: ["annotation-names", "annotation-note"],
       pipes: ["0"],
+      selectAllPipes: ["0"],
     },
     {
       change: "onToggleCollapsed",
       nodes: ["match", "verify"],
       annotations: ["annotation-names"],
       pipes: ["1", "2"],
+      selectAllPipes: ["2"],
     },
   ] as const)(
     "limits Select All, Delete and Undo after $change",
-    async ({ change, nodes, annotations, pipes }) => {
+    async ({ change, nodes, annotations, pipes, selectAllPipes }) => {
       vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) =>
         fn(0),
       );
@@ -181,7 +184,7 @@ describe("the live canvas and the Graphs outline", () => {
       expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith({
         nodeIds: nodes,
         annotationIds: annotations,
-        edgeIds: pipes,
+        edgeIds: selectAllPipes,
         agentIds: [],
         viewerIds: [],
       });

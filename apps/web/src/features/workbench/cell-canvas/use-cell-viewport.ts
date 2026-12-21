@@ -94,6 +94,10 @@ export interface UseCellViewportResult {
   scheduleViewport: (next: StageViewport) => void;
   /** The latest viewport, including a pan or pinch not yet rendered. */
   getViewport: () => StageViewport;
+  /** The viewport currently on screen while an ease or glide is in flight. */
+  getDisplayedViewport: () => StageViewport;
+  /** Freezes any running ease at the frame currently on screen. */
+  takeOver: () => StageViewport;
   flushPan: (commit?: boolean) => void;
   zoomAtCenter: (nextZoom: number, motion?: ViewportMotion) => void;
   zoomBy: (factor: number) => void;
@@ -879,6 +883,8 @@ export function useCellViewport(
     getViewport,
     flushPan,
     zoomAtCenter,
+    getDisplayedViewport: displayedViewport,
+    takeOver,
     zoomBy,
     zoomIn,
     zoomOut,

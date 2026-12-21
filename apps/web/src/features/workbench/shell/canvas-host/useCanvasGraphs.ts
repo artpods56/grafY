@@ -150,12 +150,28 @@ export function useCanvasGraphs({
     const cards = graph?.cards.filter(({ id }) => !mutedCardIds.has(id)) ?? [];
     const cardIds = new Set(cards.map(({ id }) => id));
     const pipeIds = new Set<string>();
+    // A boundary pipe of a folded graph is drawn between visible cards, but
+    // cutting it can end a hidden member. Select All keeps only the pipes
+    // whose own ends are both on screen.
+    const wholePipeIds = new Set<string>();
+    const originalPipes = new Map(
+      (scene?.pipes ?? []).map((pipe) => [pipe.id, pipe]),
+    );
     for (const pipe of graph?.pipes ?? []) {
-      if (cardIds.has(pipe.sourceCardId) && cardIds.has(pipe.targetCardId))
-        pipeIds.add(pipe.id);
+      if (!cardIds.has(pipe.sourceCardId) || !cardIds.has(pipe.targetCardId))
+        continue;
+      pipeIds.add(pipe.id);
+      const original = originalPipes.get(pipe.id);
+      if (
+        original &&
+        cardIds.has(original.sourceCardId) &&
+        cardIds.has(original.targetCardId)
+      ) {
+        wholePipeIds.add(pipe.id);
+      }
     }
-    return { cards, cardIds, pipeIds };
-  }, [projection, mutedCardIds]);
+    return { cards, cardIds, pipeIds, wholePipeIds };
+  }, [projection, mutedCardIds, scene?.pipes]);
   // Unprojected selections can briefly lead the scene when placing a card.
   const restricted = projection?.graph !== scene || mutedCardIds.size > 0;
   const selectedIds = React.useMemo(
@@ -199,7 +215,12 @@ export function useCanvasGraphs({
   const selectAll = () =>
     selectOnly(
       partitionCellSelection(
-        { cardIds: scope.cardIds, pipeIds: selectedPipeIds },
+        {
+          cardIds: scope.cardIds,
+          pipeIds: new Set(
+            [...selectedPipeIds].filter((id) => scope.wholePipeIds.has(id)),
+          ),
+        },
         document,
         presentation,
       ),

@@ -728,6 +728,7 @@ export function CellCanvas({
     panBy,
     scheduleViewport,
     getViewport,
+    takeOver,
     flushPan,
     zoomAtCenter,
     zoomBy,
@@ -1604,8 +1605,11 @@ export function CellCanvas({
       event.preventDefault();
       if (!trackpad) return;
       const { clientX, clientY } = event as SafariGesture;
+      // A native pinch starts from the frame under the fingers, not from the
+      // destination of a wheel ease still in flight.
+      const view = takeOver();
       start = {
-        zoom: getViewport().zoom,
+        zoom: view.zoom,
         world: screenToWorld(clientX, clientY),
       };
     };
@@ -1641,7 +1645,7 @@ export function CellCanvas({
         root.removeEventListener(kind, listener);
       }
     };
-  }, [getViewport, screenToWorld, viewAt]);
+  }, [screenToWorld, takeOver, viewAt]);
 
   // Sync controlled selection props into store without re-emitting onSelectionChange.
   React.useEffect(() => {
@@ -1797,7 +1801,19 @@ export function CellCanvas({
         undefined,
         "glide",
       );
-      if (pipeEnds.every(onScreen)) return;
+      // The fit above only schedules an animated move, so the ends are judged
+      // against where the camera is headed, not the frame still on screen.
+      const destination = getViewport();
+      const onScreenAtDestination = (card: CellCardModel) =>
+        card.col * CELL_SIZE * destination.zoom + destination.x >= 0 &&
+        card.row * CELL_SIZE * destination.zoom + destination.y >= 0 &&
+        (card.col + card.widthCells) * CELL_SIZE * destination.zoom +
+          destination.x <=
+          box.width &&
+        (card.row + card.heightCells) * CELL_SIZE * destination.zoom +
+          destination.y <=
+          box.height;
+      if (pipeEnds.every(onScreenAtDestination)) return;
       viewAt(
         (offScreen.col + offScreen.widthCells / 2) * CELL_SIZE,
         (offScreen.row + offScreen.heightCells / 2) * CELL_SIZE,
@@ -2368,6 +2384,9 @@ export function CellCanvas({
       }
       if (event.key !== "Backspace" && event.key !== "Delete") return;
       if (!editableRef.current) return;
+      // The marquee shows a preview selection; the committed one is what a
+      // delete would remove, and the person cannot see it.
+      if (phase.kind === "marquee") return;
       const current = store.getSelection();
       if (current.pipeIds.size === 0 && current.cardIds.size === 0) return;
       event.preventDefault();
@@ -2512,6 +2531,7 @@ export function CellCanvas({
     layout: OpenSequenceSpreadLayout;
   } | null =
     expandedCard &&
+    !mutedCardIds?.has(expandedCard.id) &&
     expandedSurface?.kind === "artifact" &&
     expandedLayout?.canExpand
       ? { card: expandedCard, surface: expandedSurface, layout: expandedLayout }
