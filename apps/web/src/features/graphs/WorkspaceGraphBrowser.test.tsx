@@ -843,3 +843,29 @@ it("leaves cached Trash rows available with a retry after revalidation fails", a
 
   expect(document.body.textContent).not.toContain("Field notes");
 });
+
+it("keeps the Project name in the rename form through the exit transition", async () => {
+  browserState.workspace = {
+    ...browserState.workspace,
+    capabilities: ["view_project", "edit_project"],
+  };
+  browserState.data = { projects: [project("a", "Atlas notes")] };
+  const container = await renderBrowser();
+  const row = container.querySelector<HTMLElement>("[data-project-row]")!;
+  await act(async () => {
+    row.focus();
+    row.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "F2", bubbles: true }),
+    );
+  });
+  const popup = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const exit = Promise.withResolvers<void>();
+  Object.assign(popup, { getAnimations: () => [{ finished: exit.promise }] });
+  const cancel = button(popup, "Cancel");
+
+  await act(async () => cancel.click());
+
+  expect(popup.isConnected).toBe(true);
+  expect(popup.querySelector("input")?.value).toBe("Atlas notes");
+  exit.resolve();
+});

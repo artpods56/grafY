@@ -93,6 +93,7 @@ async function render() {
   roots.add(root);
   await act(async () => root.render(<SettingsOverlay />));
   await act(async () => vi.dynamicImportSettled());
+  return root;
 }
 
 function dialog(): HTMLElement {
@@ -238,4 +239,19 @@ it("reports an offline change in the Settings header without replacing the secti
   } finally {
     online.mockRestore();
   }
+});
+
+it("keeps the current section mounted while Settings exits", async () => {
+  const root = await render();
+  const popup = dialog();
+  const keys = popup.querySelector('[data-body="keys"]')!;
+  const exit = Promise.withResolvers<void>();
+  Object.assign(popup, { getAnimations: () => [{ finished: exit.promise }] });
+
+  window.history.replaceState(null, "", "/workspaces/operations/projects");
+  await act(async () => root.render(<SettingsOverlay />));
+
+  expect(keys.isConnected).toBe(true);
+  expect(popup.querySelector('[data-body="general"]')).toBeNull();
+  exit.resolve();
 });
