@@ -12,6 +12,7 @@ import {
   LibraryArtifactInUseError,
   LibraryFolderNotEmptyError,
   type LibraryFolder,
+  type LibraryTreeData,
   type PlacedLibraryItem,
 } from "@/lib/api";
 
@@ -589,6 +590,36 @@ describe("LibraryPanel", () => {
       name: "Cold store",
     });
   });
+
+  it.each([
+    ["zoo", "fieldwork"],
+    ["fieldwork", "zoo"],
+  ])(
+    "focuses the surviving row when deleting %s then %s before refresh",
+    async (first, second) => {
+      const last = { ...FIELDWORK, folder_id: "zoo", name: "Zoo" };
+      const folders = [EMPTY_FOLDER, FIELDWORK, last];
+      await renderPanel({ folders, items: [] });
+      const firstRefresh = Promise.withResolvers<LibraryTreeData>();
+      listTree
+        .mockReturnValueOnce(firstRefresh.promise)
+        .mockResolvedValueOnce({ folders: [EMPTY_FOLDER], items: [] });
+
+      await selectMenuItem(await deleteItemOfFolder(first));
+      await selectMenuItem(await deleteItemOfFolder(second));
+      await React.act(async () => {
+        firstRefresh.resolve({
+          folders: folders.filter((folder) => folder.folder_id !== first),
+          items: [],
+        });
+      });
+
+      const survivor = folderRow("archive");
+      expect(rows()).toEqual([survivor]);
+      expect(document.activeElement).toBe(survivor);
+      expect(survivor.tabIndex).toBe(0);
+    },
+  );
 
   it("refuses a folder delete and names what it still holds", async () => {
     deleteFolder.mockRejectedValue(new LibraryFolderNotEmptyError("fieldwork"));

@@ -562,6 +562,11 @@ function ProjectRows({
     [searchRef],
   );
 
+  function captureRowFocus(row: HTMLElement) {
+    const neighbor = rowDestination(row);
+    return () => (row.isConnected ? row : neighbor);
+  }
+
   // React detaches this stable ref before removing its row. Move only focus
   // owned by that row, so a filter change leaves the search field alone.
   const keepFocus = React.useCallback(
@@ -617,7 +622,9 @@ function ProjectRows({
       onAction("star", project);
     } else if (key === "F2") {
       event.preventDefault();
-      if (permissions.canEdit) onAction("rename", project);
+      if (permissions.canEdit) {
+        onAction("rename", project, captureRowFocus(event.currentTarget));
+      }
     } else if (
       key === "." ||
       key === "ContextMenu" ||
@@ -678,7 +685,7 @@ function ProjectRows({
             onAction={(action, returnFocus) =>
               onAction(action, project, returnFocus)
             }
-            rowDestination={rowDestination}
+            captureRowFocus={captureRowFocus}
           />
         </li>
       ))}

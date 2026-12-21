@@ -60,6 +60,37 @@ for (const action of ["Archive", "Delete…"]) {
   });
 }
 
+test("F2 rename returns focus to the next Project when the filter drops the row during exit", async ({
+  page,
+}) => {
+  await signIn(page);
+  const query = `Rename ${Date.now()}`;
+  const next = await createProject(page, `${query} neighbor`);
+  const target = await createProject(page, `${query} target`);
+  await page.goto(`${target.projectsPath}?q=${encodeURIComponent(query)}`);
+  const row = page.locator(`[data-project-row="${target.id}"]`);
+  const neighbor = page.locator(`[data-project-row="${next.id}"]`);
+  await page.addStyleTag({
+    content:
+      '[role="dialog"][data-ending-style] { transition-duration: 1s !important; }',
+  });
+  await row.press("F2");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveCSS("opacity", "1");
+  const name = dialog.getByRole("textbox", { name: "Project name" });
+  await name.fill("Outside the filter");
+
+  await name.press("Enter");
+
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('[role="dialog"][data-ending-style]')).toHaveCount(
+    1,
+  );
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await expect(neighbor).toBeFocused();
+  await expect(neighbor).toHaveAttribute("tabindex", "0");
+});
+
 async function openLibrary(page: Page, count: number) {
   await signIn(page);
   const project = await createProject(page, `Library ${Date.now()}`);

@@ -42,8 +42,8 @@ export interface ProjectRowMenuProps {
     action: ProjectAction,
     returnFocus?: () => HTMLElement | null,
   ) => void;
-  /** The next keyboard stop if the action removes this row. */
-  readonly rowDestination?: (row: HTMLElement) => HTMLElement | null;
+  /** Capture the row and its fallback before the action changes the list. */
+  readonly captureRowFocus?: (row: HTMLElement) => () => HTMLElement | null;
   /** Controlled, so `.` on a focused row can open it. */
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
@@ -59,7 +59,7 @@ export function ProjectRowMenu({
   project,
   permissions,
   onAction: act,
-  rowDestination,
+  captureRowFocus,
   open,
   onOpenChange,
 }: ProjectRowMenuProps) {
@@ -67,9 +67,8 @@ export function ProjectRowMenu({
   const afterAction = React.useRef<(() => HTMLElement | null) | null>(null);
   function onAction(action: ProjectAction) {
     const row = triggerRef.current?.closest<HTMLElement>("[data-project-row]");
-    if (!row || !rowDestination) return act(action);
-    const neighbor = rowDestination(row);
-    const returnFocus = () => (row.isConnected ? row : neighbor);
+    if (!row || !captureRowFocus) return act(action);
+    const returnFocus = captureRowFocus(row);
     afterAction.current = returnFocus;
     act(action, returnFocus);
   }

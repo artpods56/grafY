@@ -262,17 +262,17 @@ export function LibraryPanel({
     return region;
   }
 
-  // The folder and its menu can disappear in the same commit.
-  // Wait for that commit, even if the DELETE resolves well before the refresh.
-  const removedFolder = React.useRef<{
-    row: HTMLElement;
-    next: HTMLElement;
-  } | null>(null);
+  // One refresh can remove both the folder and its intended neighbor.
+  // Resolve the most recent row's fallback against the committed tree.
+  const removedFolders = React.useRef(new Set<string>());
   React.useLayoutEffect(() => {
-    const removed = removedFolder.current;
-    if (!removed || removed.row.isConnected) return;
-    removedFolder.current = null;
-    if (document.activeElement === document.body) removed.next.focus();
+    for (const id of removedFolders.current) {
+      if (folders.some((folder) => folder.folder_id === id)) continue;
+      removedFolders.current.delete(id);
+      if (document.activeElement !== document.body) continue;
+      const row = restoreRow();
+      if (row) row.focus();
+    }
   }, [folders]);
 
   const artifactTypes = useArtifactTypeCatalog();
@@ -578,12 +578,9 @@ export function LibraryPanel({
     },
     deleteFolder(folderId) {
       rememberRow(libraryFolderKey(folderId));
-      const row = restoreRow();
-      focusKeys.current.shift();
-      const next = restoreRow();
       void run(async () => {
         await libraryFoldersApi.deleteFolder({ workspaceId, folderId });
-        if (row && next) removedFolder.current = { row, next };
+        removedFolders.current.add(folderId);
       });
     },
     requestDeleteArtifact: (artifactId) => {
