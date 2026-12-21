@@ -170,7 +170,6 @@ export type SharedEditAction =
           }
         | {
             readonly type: "edit_field";
-            readonly point?: { lon: number | null; lat: number | null };
             readonly columnId: string;
             readonly value: unknown;
           }
@@ -600,7 +599,6 @@ export function reduceSharedEdit(
       else fieldOverrides[action.columnId] = action.value;
       return withDraft(state, {
         ...seeded,
-        ...action.point,
         status: "edited",
         fieldOverrides,
         basedOnHash: action.basedOnHash,

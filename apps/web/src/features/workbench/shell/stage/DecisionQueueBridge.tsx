@@ -711,7 +711,15 @@ export function relatedReflectionFor(
   const index = related?.index;
   if (!index || !related.reflectedColumnIds.length) return null;
   const row = pickedRelatedRow(index, item.key, item.decision);
-  return row ? reflectedValues(row, related.reflectedColumnIds) : null;
+  if (!row) return null;
+  const values = reflectedValues(row, related.reflectedColumnIds);
+  // A candidate with only one coordinate must not show the item's other half.
+  if (related.coordinateColumnIds.some((id) => Object.hasOwn(values, id))) {
+    for (const id of related.coordinateColumnIds) {
+      if (!Object.hasOwn(row, id)) values[id] = undefined;
+    }
+  }
+  return values;
 }
 
 export function buildReviewRowOverlay(
@@ -1019,35 +1027,52 @@ function DecisionQueue({
       number,
       TableReviewRowOverlay & { candidateId?: string }
     >();
+    const relatedCoordinates = new Map(
+      session.related?.coordinateColumnIds.map((id) => [
+        id,
+        t("review.queue.readOnlyCoordinates"),
+      ]),
+    );
+    const duplicateReason = t("review.queue.duplicateCandidate");
+    const duplicateColumns = new Map(
+      session.columns.map((column) => [column.id, duplicateReason]),
+    );
     for (const item of session.items) {
       const overlay = buildReviewRowOverlay(
         item,
         session.config,
         relatedReflectionFor(item, session.related),
       );
-      rows.set(item.sourceRowIndex, overlay);
+      const relatedPick =
+        !item.hasNewData && item.decision?.pickedCandidateSource === "related";
+      rows.set(
+        item.sourceRowIndex,
+        relatedPick
+          ? { ...overlay, readOnlyColumns: relatedCoordinates }
+          : overlay,
+      );
       for (const [position, index] of item.sourceRowIndices.entries()) {
         const candidate = item.candidates[position];
         if (!candidate) continue;
-        const readOnlyReason = candidate.ambiguous
-          ? t("review.queue.duplicateCandidate")
+        const readOnlyColumns = candidate.ambiguous
+          ? duplicateColumns
           : undefined;
         if (index === item.sourceRowIndex) {
-          if (readOnlyReason) rows.set(index, { ...overlay, readOnlyReason });
+          if (readOnlyColumns) rows.set(index, { ...overlay, readOnlyColumns });
           continue;
         }
         // Only a committed change should switch the group's chosen row.
         rows.set(index, {
           ...overlay,
           candidateId: candidate.id,
-          readOnlyReason,
+          readOnlyColumns,
           effectiveValues: candidate.fields,
           editedColumnIds: new Set(),
         });
       }
     }
     return rows;
-  }, [session.config, session.items, session.related]);
+  }, [session.columns, session.config, session.items, session.related]);
 
   // The queue dispatches against its current session synchronously. Apply the
   // validated field before saveAll snapshots the decisions, even in one key event.
@@ -1071,7 +1096,8 @@ function DecisionQueue({
       } else if (effect.type === "edit") {
         const { key, rowIndex, columnId } = effect.target;
         const row = rowBySourceIndex.get(rowIndex);
-        if (!row || row.readOnlyReason || row.key !== key) return;
+        if (!row || row.readOnlyColumns?.has(columnId) || row.key !== key)
+          return;
         selectKey(key);
         if (row.candidateId !== undefined)
           session.pickCandidate(row.candidateId);

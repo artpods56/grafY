@@ -109,7 +109,6 @@ export interface DecisionQueueItem {
   readonly autoResolved: boolean;
   readonly hasNewData: boolean;
   readonly missingCandidate?: boolean;
-  readonly readOnlyCoordinateIds?: readonly string[];
   readonly currentHash: string;
   /** A real label cell, before the display title falls back to the row key. */
   readonly queryLabel?: string | null;
@@ -273,11 +272,10 @@ function pinFrom(
   row: Record<string, unknown>,
   lonColumn: string | null,
   latColumn: string | null,
-  decision?: Pick<RecordDecision, "fieldOverrides">,
 ): GeoPoint | null {
   if (!lonColumn || !latColumn) return null;
-  const lon = cellNumber(lookupCell(row, decision, lonColumn));
-  const lat = cellNumber(lookupCell(row, decision, latColumn));
+  const lon = cellNumber(row[lonColumn]);
+  const lat = cellNumber(row[latColumn]);
   if (lon == null || lat == null) return null;
   return { lon, lat };
 }
@@ -635,9 +633,7 @@ function buildItem(input: {
   const effectivePin =
     decidedLon != null && decidedLat != null
       ? { lon: decidedLon, lat: decidedLat }
-      : applicable
-        ? pinFrom(baseRow, lonColumn, latColumn, applicable)
-        : originalPin;
+      : originalPin;
   const autoResolved =
     decision == null &&
     autoColumn != null &&

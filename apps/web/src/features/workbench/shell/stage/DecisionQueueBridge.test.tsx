@@ -671,67 +671,6 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     return container;
   }
 
-  it.each([
-    { column: "longitude", value: 53, lon: 53, lat: 4 },
-    { column: "latitude", value: 54, lon: 3, lat: 54 },
-    { column: "longitude", value: null, lon: null, lat: null },
-  ])(
-    "keeps Beta's $column override ($value) and decision point in sync",
-    async ({ column, value, lon, lat }) => {
-      const container = await openCandidateGroup();
-      const input = await startCell(container, column, 1);
-      const cell = input.closest("td")!;
-
-      await typeCell(input, String(value ?? ""));
-      await React.act(async () => {
-        input.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "s",
-            ctrlKey: true,
-            bubbles: true,
-          }),
-        );
-      });
-
-      expect(
-        api.submitReviewDecisions.mock.calls[0]?.[4].changes,
-      ).toMatchObject([
-        {
-          record_key: "a",
-          picked_candidate: "beta-id",
-          decision_lon: lon,
-          decision_lat: lat,
-          field_overrides: { [column]: value },
-        },
-      ]);
-      expect(cell.textContent).toBe(String(value ?? "—"));
-    },
-  );
-
-  it("keeps the first corrected coordinate when editing the other one", async () => {
-    const container = await openCandidateGroup();
-    const longitude = await startCell(container, "longitude", 1);
-    await typeCell(longitude, "53");
-    await React.act(async () => longitude.blur());
-    const latitude = await startCell(container, "latitude", 1);
-
-    await typeCell(latitude, "54");
-    await React.act(async () =>
-      container
-        .querySelector<HTMLButtonElement>("[data-decision-save]")!
-        .click(),
-    );
-
-    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
-      {
-        picked_candidate: "beta-id",
-        decision_lon: 53,
-        decision_lat: 54,
-        field_overrides: { longitude: 53, latitude: 54 },
-      },
-    ]);
-  });
-
   it.each([0, 1])(
     "explains why duplicate candidate row %i is read-only",
     async (row) => {
@@ -3123,12 +3062,12 @@ describe("DecisionQueueBridge related candidates", () => {
     ],
   };
 
-  function mockWithCandidates() {
+  function mockWithCandidates(payload: unknown = candidatesPayload) {
     mockArtifacts();
     const items = api.fetchArtifactJsonPayload.getMockImplementation();
     api.fetchArtifactJsonPayload.mockImplementation(
       async (workspace: string, id: string) =>
-        id === "cands-1" ? candidatesPayload : items?.(workspace, id),
+        id === "cands-1" ? payload : items?.(workspace, id),
     );
   }
 
@@ -3174,6 +3113,66 @@ describe("DecisionQueueBridge related candidates", () => {
     expect(text(section(container))).toContain("Beta Prime");
     expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
   });
+
+  it.each([
+    { coordinates: { longitude: 5 }, lon: null, lat: null, display: "—" },
+    {
+      coordinates: { longitude: 5, latitude: 6 },
+      lon: 5,
+      lat: 6,
+      display: "6",
+    },
+  ])(
+    "keeps related coordinates $coordinates read-only without borrowing the item's latitude",
+    async ({ coordinates, lon, lat, display }) => {
+      const candidate = {
+        seat_id: "a",
+        candidate_id: "c1",
+        name: "Alpha Prime",
+        ...coordinates,
+      };
+      mockWithCandidates({
+        columns: candidatesPayload.columns.filter((column) =>
+          Object.hasOwn(candidate, column.id),
+        ),
+        rows: [candidate],
+      });
+      const { container } = mount({
+        candidatesArtifactRef: artifact("cands-1"),
+      });
+      await React.act(async () => {});
+      await click(section(container), "Choose Alpha Prime");
+
+      const longitude = await startCell(container, "longitude");
+      await press(document.body, { key: "j" });
+      const latitude = await startCell(container, "latitude");
+
+      expect(longitude).toBeNull();
+      expect(latitude).toBeNull();
+      const row = tableRows(container)[0]!;
+      expect(
+        row
+          .querySelector('td[data-column-id="longitude"]')
+          ?.getAttribute("title"),
+      ).toContain("on the map");
+      expect(
+        row.querySelector('td[data-column-id="latitude"]')?.textContent,
+      ).toBe(display);
+      expect(api.getArtifactTableCell).not.toHaveBeenCalled();
+
+      await press(document.body, { key: "s", metaKey: true });
+
+      expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toEqual([
+        expect.objectContaining({
+          picked_candidate: "c1",
+          picked_candidate_source: "related",
+          decision_lon: lon,
+          decision_lat: lat,
+          field_overrides: {},
+        }),
+      ]);
+    },
+  );
 
   it("keeps the related source separate, shows the choice and saves the server hash", async () => {
     mockWithCandidates();

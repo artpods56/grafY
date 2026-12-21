@@ -1652,7 +1652,7 @@ function TableArtifactRendererState({
                   const sourceFor = (column: TablePage["columns"][number]) => {
                     if (
                       !reviewRow ||
-                      reviewRow.readOnlyReason ||
+                      reviewRow.readOnlyColumns?.has(column.id) ||
                       !review?.canEdit ||
                       !review.editableColumnIds.has(column.id)
                     )
@@ -1670,8 +1670,10 @@ function TableArtifactRendererState({
                   };
                   const commitCellEdit = (delta: -1 | 0 | 1) => {
                     if (!editingCell || !review) return;
-                    const columns = page.columns.filter((col) =>
-                      review.editableColumnIds.has(col.id),
+                    const columns = page.columns.filter(
+                      (col) =>
+                        review.editableColumnIds.has(col.id) &&
+                        !reviewRow?.readOnlyColumns?.has(col.id),
                     );
                     const index = columns.findIndex(
                       (col) => col.id === editingCell.target.columnId,
@@ -1818,7 +1820,7 @@ function TableArtifactRendererState({
                           editingCell.target.columnId === column.id;
                         const reviewEditable = Boolean(
                           reviewRow &&
-                          !reviewRow.readOnlyReason &&
+                          !reviewRow.readOnlyColumns?.has(column.id) &&
                           review?.canEdit &&
                           review.editableColumnIds.has(column.id),
                         );
@@ -1862,7 +1864,7 @@ function TableArtifactRendererState({
                               })?.(event);
                             }}
                             title={
-                              reviewRow?.readOnlyReason ??
+                              reviewRow?.readOnlyColumns?.get(column.id) ??
                               (isOverridden
                                 ? `Edited · Original: ${tableCellText(cell.display)}`
                                 : cell.truncated

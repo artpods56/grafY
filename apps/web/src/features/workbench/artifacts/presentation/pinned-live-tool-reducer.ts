@@ -53,7 +53,6 @@ export type PinnedLiveToolPhase =
       readonly toolNodeId: string;
       readonly toolTitle: string;
       readonly candidates: ParsedPlaceCandidates;
-      readonly notice?: string;
       /** The output the pane opens as its table; `null` when nothing wrote one. */
       readonly artifactRef: ArtifactRef | null;
     }

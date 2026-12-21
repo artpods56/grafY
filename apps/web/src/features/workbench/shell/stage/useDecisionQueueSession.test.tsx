@@ -19,10 +19,7 @@ import {
 } from "../../artifacts/artifact-renderers/table/review-cell-edit";
 import type { RecordDecision } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { relatedReflectionFor } from "./DecisionQueueBridge";
-import {
-  relatedCandidateRows,
-  relatedCandidatesPhase,
-} from "./related-candidates-model";
+import { relatedCandidateRows } from "./related-candidates-model";
 
 import {
   autoSelectQueueKey,
@@ -112,7 +109,6 @@ function publish(id: string, decisions: Record<string, RecordDecision>) {
 
 interface HarnessProps {
   decisionsId: string | null;
-  groupCandidateIds?: string[];
   relatedKeys?: string[][];
   useMode?: boolean;
   canEdit?: boolean;
@@ -124,7 +120,6 @@ interface HarnessProps {
 
 function SessionProbe({
   decisionsId,
-  groupCandidateIds,
   useMode,
   canEdit = true,
   candidatesId,
@@ -141,7 +136,6 @@ function SessionProbe({
     graphId,
     nodeId: "step-1",
     nodeConfig: {
-      mode: groupCandidateIds ? "candidate_groups" : "single_row",
       key_column: "seat_id",
       label_column: "name",
       lon_column: "longitude",
@@ -227,11 +221,11 @@ describe("useDecisionQueueSession", () => {
               savedRecords.get(props.decisionsId) ?? {},
             ).decisions
           : [],
-        item_keys: props.groupCandidateIds ? ["a", "a"] : ["a", "b"],
-        group_candidate_ids: props.groupCandidateIds ?? [],
+        item_keys: ["a", "b"],
+        group_candidate_ids: [],
         related_candidate_keys: props.relatedKeys ?? [["a", "c1"]],
         evidence_hashes: {
-          a: { item: hashA, related: { c1: relatedHash, c2: "d".repeat(64) } },
+          a: { item: hashA, related: { c1: relatedHash } },
           b: { item: hashB, related: {} },
         },
       }));
@@ -601,161 +595,6 @@ describe("useDecisionQueueSession", () => {
       field_overrides: { name: "Corrected" },
       based_on_hash: hashA,
     });
-  });
-
-  it.each([
-    { type: "integer", lon: 3, lat: 4, edit: 53 },
-    { type: "decimal", lon: "3.00", lat: "4.00", edit: "53.00" },
-  ])(
-    "keeps a grouped candidate's $type override free of floating-point replacements",
-    async ({ type, lon, lat, edit }) => {
-      const harness = await mount(
-        { decisionsId: null, groupCandidateIds: ["first", "second"] },
-        {
-          columns: itemsPayload.columns.map((column) =>
-            column.value_type === "number"
-              ? { ...column, value_type: type }
-              : column,
-          ),
-          rows: [
-            { ...rowA, longitude: null, latitude: null },
-            { ...rowB, seat_id: "a", longitude: lon, latitude: lat },
-          ],
-        },
-      );
-
-      await React.act(async () => {
-        harness.session().pickCandidate("second");
-        harness.session().editField("longitude", edit);
-        await harness.session().saveAll();
-      });
-
-      const change = api.submitReviewDecisions.mock.calls[0]?.[4].changes[0];
-      expect(change).toMatchObject({
-        picked_candidate: "second",
-        decision_lon: null,
-        decision_lat: null,
-        field_overrides: { longitude: edit },
-      });
-      expect(harness.session().items[0]?.effectivePin).toEqual({
-        lon: 53,
-        lat: 4,
-      });
-    },
-  );
-
-  it.each([
-    { type: "number", longitude: null, latitude: null },
-    { type: "number", longitude: 5, latitude: null },
-    { type: "number", longitude: null, latitude: 6 },
-    { type: "integer", longitude: 5, latitude: 6 },
-    { type: "decimal", longitude: "5.00", latitude: "6.00" },
-  ])(
-    "protects the related $type point ($longitude, $latitude) from edits and item defaults",
-    async ({ type, longitude, latitude }) => {
-      const columns = itemsPayload.columns.map((column) =>
-        column.value_type === "number"
-          ? { ...column, value_type: type }
-          : column,
-      );
-      payloads.set("related", {
-        columns: [...columns, candidateIdColumn],
-        rows: [{ seat_id: "a", candidate_id: "c1", longitude, latitude }],
-      });
-      const harness = await mount(
-        { decisionsId: null, candidatesId: "related" },
-        {
-          columns,
-          rows:
-            type === "decimal"
-              ? [{ ...rowA, longitude: "1.00", latitude: "2.00" }]
-              : itemsPayload.rows,
-        },
-      );
-      const candidates = relatedCandidateRows(
-        harness.session().related!.index!,
-        "a",
-      );
-
-      React.act(() =>
-        harness.session().pickRelatedCandidate(candidates.rows[0]!),
-      );
-      const { phase } = relatedCandidatesPhase({
-        item: harness.session().activeItem,
-        loading: false,
-        error: null,
-        candidates,
-      });
-      const editable = harness
-        .session()
-        .columns.filter((column) => column.editable)
-        .map((column) => column.id);
-
-      expect(editable).toEqual(["name"]);
-      expect(phase).toMatchObject({
-        notice: expect.stringContaining("Coordinates are read-only"),
-      });
-
-      await React.act(async () => {
-        harness
-          .session()
-          .editField("longitude", type === "decimal" ? "53.00" : 53);
-        harness.session().editField("name", "Corrected");
-        await harness.session().saveAll();
-      });
-
-      const change = api.submitReviewDecisions.mock.calls[0]?.[4].changes[0];
-      expect(change?.decision_lat).toBeNull();
-      expect(change?.decision_lon).toBeNull();
-      expect(change?.field_overrides).toEqual({ name: "Corrected" });
-      expect(harness.session().items[0]?.effectivePin).toEqual(
-        longitude === null || latitude === null ? null : { lon: 5, lat: 6 },
-      );
-    },
-  );
-
-  it("drops previous coordinate edits on a pick and unlocks a complete number pair", async () => {
-    payloads.set("related", {
-      columns: [...itemsPayload.columns, candidateIdColumn],
-      rows: [
-        { seat_id: "a", candidate_id: "c1", longitude: 5, latitude: null },
-        { seat_id: "a", candidate_id: "c2", longitude: 5, latitude: 6 },
-      ],
-    });
-    const harness = await mount({
-      decisionsId: null,
-      candidatesId: "related",
-      relatedKeys: [
-        ["a", "c1"],
-        ["a", "c2"],
-      ],
-    });
-    const [partial, complete] = relatedCandidateRows(
-      harness.session().related!.index!,
-      "a",
-    ).rows;
-
-    React.act(() => {
-      harness.session().editField("longitude", 12);
-      harness.session().pickRelatedCandidate(partial!);
-    });
-
-    expect(harness.session().activeItem?.decision?.fieldOverrides).toEqual({});
-    expect(harness.session().activeItem?.effectivePin).toBeNull();
-
-    await React.act(async () => {
-      harness.session().pickRelatedCandidate(complete!);
-      harness.session().editField("latitude", 54);
-      await harness.session().saveAll();
-    });
-
-    const change = api.submitReviewDecisions.mock.calls[0]?.[4].changes[0];
-    expect(change).toMatchObject({
-      picked_candidate: "c2",
-      decision_lon: 5,
-      decision_lat: 54,
-    });
-    expect(change?.field_overrides).toEqual({ latitude: 54 });
   });
 
   it("edits JSON from the related row without reloading the item's cell", async () => {

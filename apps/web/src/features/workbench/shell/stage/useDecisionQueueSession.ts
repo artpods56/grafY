@@ -41,9 +41,7 @@ import {
   buildDecisionQueueRows,
   type QueueEvidence,
   buildMapEditOverlayForItem,
-  cellNumber,
   filterItems,
-  lookupCell,
   parseDecisionQueueConfig,
   parseTablePayload,
   resolveColumnId,
@@ -56,7 +54,10 @@ import {
   type DecisionQueueRows,
   type TablePayload,
 } from "./decision-queue-model";
-import type { PlaceCandidateRow } from "../../artifacts/presentation/place-candidates-model";
+import {
+  detectTablePlaceColumns,
+  type PlaceCandidateRow,
+} from "../../artifacts/presentation/place-candidates-model";
 import {
   choosableRelatedIndices,
   indexRelatedCandidates,
@@ -119,6 +120,7 @@ export interface RelatedCandidatesState {
   readonly index: RelatedCandidatesIndex | null;
   /** Item columns a picked candidate stands in for. */
   readonly reflectedColumnIds: readonly string[];
+  readonly coordinateColumnIds: readonly string[];
   /** Reads the table again after a failed load. */
   readonly retry: () => void;
 }
@@ -352,40 +354,20 @@ function queueRows(
   config: DecisionQueueConfig | null,
   edit: SharedEditState,
   evidence: QueueEvidence | undefined,
-  related: RelatedCandidatesIndex | null,
 ) {
-  if (!evidence || !table || !config) return EMPTY_ROWS;
-  const model = buildDecisionQueueRows(table, config, edit, evidence);
-  if (!related) return model;
-  return {
-    ...model,
-    items: projectRelatedPins(model.items, related, table, config),
-  };
-}
-
-// Apply Decisions writes the floating-point pair after typed field overrides.
-// Only two number columns can take that pair without changing the stored type.
-function coordinateColumns(
-  table: TablePayload,
-  config: DecisionQueueConfig | null,
-) {
-  const lon = resolveColumnIdOrNull(table, config?.lonColumn);
-  const lat = resolveColumnIdOrNull(table, config?.latColumn);
-  const x = table.columns.find((column) => column.id === lon);
-  const y = table.columns.find((column) => column.id === lat);
-  const acceptsPoint =
-    lon !== lat && x?.value_type === "number" && y?.value_type === "number";
-  return { lon, lat, acceptsPoint };
+  return evidence
+    ? buildDecisionQueueRows(table, config, edit, evidence)
+    : EMPTY_ROWS;
 }
 
 function columnViews(
   table: TablePayload | null,
   config: DecisionQueueConfig | null,
   ignored: ReadonlySet<string>,
-  item: DecisionQueueItem | null,
 ): DecisionQueueColumnView[] {
   if (!table) return [];
   const keyId = resolveColumnIdOrNull(table, config?.keyColumn);
+
   return table.columns.map((column) => ({
     id: column.id,
     title: column.title,
@@ -394,7 +376,6 @@ function columnViews(
     editable:
       column.id !== keyId &&
       keyId !== null &&
-      !item?.readOnlyCoordinateIds?.includes(column.id) &&
       !DECISION_COLUMNS.has(column.id) &&
       !ignored.has(column.id),
   }));
@@ -494,6 +475,22 @@ export function useDecisionQueueSession(
         )
       : null;
   }, [candidatesSwr.data, relatedConfig, queue]);
+  const relatedCoordinateIds = React.useMemo(() => {
+    if (!itemsTable || !relatedIndex) return [];
+    const detected = detectTablePlaceColumns(
+      relatedIndex.table.columns,
+      relatedIndex.columns,
+    );
+    const ids = [
+      resolveColumnIdOrNull(itemsTable, config?.lonColumn),
+      resolveColumnIdOrNull(itemsTable, config?.latColumn),
+      detected.lonColumn,
+      detected.latColumn,
+    ];
+    return itemsTable.columns
+      .map((column) => column.id)
+      .filter((id) => ids.includes(id));
+  }, [itemsTable, relatedIndex, config]);
   const ignored = React.useMemo(() => {
     const ids = new Set<string>();
     const add = (refs: unknown, table: TablePayload | null) => {
@@ -547,8 +544,13 @@ export function useDecisionQueueSession(
   const model =
     itemsArtifactRef && !itemsSwr.data
       ? EMPTY_ROWS
-      : queueRows(loadedTable, config, edit, remote.evidence, relatedIndex);
-  const { items } = model;
+      : queueRows(loadedTable, config, edit, remote.evidence);
+  // A related row can explicitly clear the source point. Keep the original
+  // as evidence, but do not draw it as the chosen candidate's location.
+  const items =
+    relatedIndex && loadedTable && config
+      ? projectRelatedPins(model.items, relatedIndex, loadedTable, config)
+      : model.items;
   // A fully proposed batch still needs human review. Keep an explicit filter.
   const shownUi =
     !scopedUi.filterChosen &&
@@ -627,7 +629,6 @@ export function useDecisionQueueSession(
       configRef.current,
       state,
       remoteRef.current.evidence,
-      relatedRef.current,
     );
   }, []);
 
@@ -767,18 +768,12 @@ export function useDecisionQueueSession(
         (entry) => entry.id === candidateId,
       );
       if (!candidate || candidate.ambiguous) return;
-      const table = tableRef.current;
-      const config = configRef.current;
-      if (!table) return;
-      const { lon, lat, acceptsPoint } = coordinateColumns(table, config);
-      const clearOverrides = [lon, lat].filter((id) => id !== null);
       void dispatch({
         type: "pick_candidate",
-        clearOverrides,
         candidateId,
         candidateSource: "group",
-        lon: acceptsPoint ? candidate.lon : null,
-        lat: acceptsPoint ? candidate.lat : null,
+        lon: candidate.lon,
+        lat: candidate.lat,
         ...draftInput(item, true),
       });
     },
@@ -811,16 +806,20 @@ export function useDecisionQueueSession(
         return;
       const table = tableRef.current;
       const itemConfig = configRef.current;
-      if (!table) return;
-      const keyColumn = resolveColumnIdOrNull(table, itemConfig?.keyColumn);
-      const { lon, lat, acceptsPoint } = coordinateColumns(table, itemConfig);
-      const hasPoint = acceptsPoint && row.lon !== null && row.lat !== null;
-      const clearOverrides = staleOverrideColumns(
-        index,
-        item.key,
-        reflectedColumnIds(table.columns, index, keyColumn),
-        [lon, lat],
-      );
+      const keyColumn = table
+        ? (resolveColumnIdOrNull(table, itemConfig?.keyColumn) ?? null)
+        : null;
+      const clearOverrides = table
+        ? staleOverrideColumns(
+            index,
+            item.key,
+            reflectedColumnIds(table.columns, index, keyColumn),
+            [
+              resolveColumnIdOrNull(table, itemConfig?.lonColumn),
+              resolveColumnIdOrNull(table, itemConfig?.latColumn),
+            ],
+          )
+        : [];
       const hashes =
         remoteRef.current.evidence!.evidence_hashes[item.key]!.related;
       const hash = Object.hasOwn(hashes, row.id) ? hashes[row.id] : undefined;
@@ -829,8 +828,8 @@ export function useDecisionQueueSession(
         type: "pick_candidate",
         candidateId: row.id,
         candidateSource: "related",
-        lon: hasPoint ? row.lon : null,
-        lat: hasPoint ? row.lat : null,
+        lon: row.pinIndex === null ? null : row.lon,
+        lat: row.pinIndex === null ? null : row.lat,
         ...draftInput(item),
         basedOnHash: hash,
         clearOverrides,
@@ -856,42 +855,27 @@ export function useDecisionQueueSession(
   const editField = React.useCallback(
     (columnId: string, value: unknown) => {
       const item = activeFromRef();
-      const table = tableRef.current;
-      const config = configRef.current;
-      if (!item || !table) return;
+      if (!item) return;
       if (
-        !columnViews(table, config, ignored, item).some(
+        !item.hasNewData &&
+        item.decision?.pickedCandidateSource === "related" &&
+        relatedCoordinateIds.includes(columnId)
+      )
+        return;
+      if (
+        !columnViews(tableRef.current, configRef.current, ignored).some(
           (column) => column.id === columnId && column.editable,
         )
       )
         return;
-      // Update only an existing point. A plain cell correction belongs in
-      // field_overrides and must never borrow a coordinate from another row.
-      const { lon, lat, acceptsPoint } = coordinateColumns(table, config);
-      let point;
-      if (columnId === lon || columnId === lat) {
-        const decision = item.hasNewData ? null : item.decision;
-        const number = cellNumber(value);
-        point =
-          acceptsPoint &&
-          number !== null &&
-          decision?.lon != null &&
-          decision.lat != null
-            ? {
-                lon: columnId === lon ? number : decision.lon,
-                lat: columnId === lat ? number : decision.lat,
-              }
-            : { lon: null, lat: null };
-      }
       void dispatch({
         type: "edit_field",
-        point,
         columnId,
         value,
         ...draftInput(item),
       });
     },
-    [activeFromRef, dispatch, draftInput, ignored],
+    [activeFromRef, dispatch, draftInput, ignored, relatedCoordinateIds],
   );
 
   const setNote = React.useCallback(
@@ -1056,6 +1040,7 @@ export function useDecisionQueueSession(
           : relatedError,
       index: relatedError ? null : relatedIndex,
       reflectedColumnIds: relatedReflected,
+      coordinateColumnIds: relatedCoordinateIds,
       retry: () => void retryCandidates(),
     };
   }, [
@@ -1066,6 +1051,7 @@ export function useDecisionQueueSession(
     relatedConfig,
     relatedIndex,
     relatedReflected,
+    relatedCoordinateIds,
     retryCandidates,
     useMode,
   ]);
@@ -1076,7 +1062,7 @@ export function useDecisionQueueSession(
     error: failure,
     related,
     config,
-    columns: columnViews(loadedTable, config, ignored, activeItem),
+    columns: columnViews(loadedTable, config, ignored),
     items,
     visibleItems,
     activeItem,
@@ -1124,42 +1110,33 @@ function projectRelatedPins(
   table: TablePayload,
   config: DecisionQueueConfig,
 ): readonly DecisionQueueItem[] {
-  const { lon, lat, acceptsPoint } = coordinateColumns(table, config);
-  const readOnlyCoordinateIds = [lon, lat].filter((id) => id !== null);
-  if (!readOnlyCoordinateIds.length) return items;
+  const lon = resolveColumnIdOrNull(table, config.lonColumn);
+  const lat = resolveColumnIdOrNull(table, config.latColumn);
+  if (!lon || !lat) return items;
+  const x = index.columns.lonColumn ?? lon;
+  const y = index.columns.latColumn ?? lat;
   return items.map((item) => {
-    const decision = item.decision;
-    if (item.hasNewData || decision?.pickedCandidateSource !== "related")
+    if (
+      item.hasNewData ||
+      !item.decision ||
+      item.decision.lon != null ||
+      item.decision.lat != null
+    )
       return item;
-    if (acceptsPoint && decision.lon !== null && decision.lat !== null)
-      return item;
-    const row = pickedRelatedRow(index, item.key, decision);
+    const row = pickedRelatedRow(index, item.key, item.decision);
     if (!row) return item;
-    // The candidate supplies the base values, but overrides use item column ids.
-    const coordinates =
-      lon && lat
-        ? {
-            [lon]: row[index.columns.lonColumn ?? lon],
-            [lat]: row[index.columns.latColumn ?? lat],
-          }
-        : undefined;
-    const longitude = lon
-      ? cellNumber(lookupCell(coordinates, decision, lon))
-      : null;
-    const latitude = lat
-      ? cellNumber(lookupCell(coordinates, decision, lat))
-      : null;
-    const pin =
-      longitude !== null && latitude !== null
-        ? { lon: longitude, lat: latitude }
-        : null;
-    return {
-      ...item,
-      readOnlyCoordinateIds,
-      effectivePin: pin,
-      effectiveLon: pin?.lon ?? null,
-      effectiveLat: pin?.lat ?? null,
-    };
+    if (
+      (Object.hasOwn(row, x) || Object.hasOwn(row, y)) &&
+      (row[x] == null || row[y] == null)
+    ) {
+      return {
+        ...item,
+        effectivePin: null,
+        effectiveLon: null,
+        effectiveLat: null,
+      };
+    }
+    return item;
   });
 }
 
