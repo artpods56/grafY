@@ -46,7 +46,7 @@ export interface ProjectRowMenuProps {
  * The ⋯ of a Projects row (W4): Open · Rename… · Star/Unstar · Move to
  * folder… · Duplicate · Copy to another workspace… · Export project file ·
  * Archive/Restore · Delete…. A missing capability leaves the item disabled
- * with "Only editors can do this."
+ * with an explanation specific to the action.
  */
 export function ProjectRowMenu({
   project,
@@ -55,9 +55,8 @@ export function ProjectRowMenu({
   open,
   onOpenChange,
 }: ProjectRowMenuProps) {
-  const readOnly = t("projects.readOnly");
-  const gate = (allowed: boolean) =>
-    allowed ? {} : { disabled: true, title: readOnly };
+  const gate = (allowed: boolean, title: string) =>
+    allowed ? {} : { disabled: true, title };
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <MenuTrigger
@@ -85,7 +84,7 @@ export function ProjectRowMenu({
         </MenuItem>
         <MenuItem
           icon={<Pencil size={13} />}
-          {...gate(permissions.canEdit)}
+          {...gate(permissions.canEdit, t("projects.denied.rename"))}
           onClick={() => onAction("rename")}
         >
           {t("projects.menu.rename")}
@@ -98,7 +97,7 @@ export function ProjectRowMenu({
         </MenuItem>
         <MenuItem
           icon={<FolderInput size={13} />}
-          {...gate(permissions.canEdit)}
+          {...gate(permissions.canEdit, t("projects.denied.move"))}
           onClick={() => onAction("move")}
         >
           {t("projects.menu.moveToFolder")}
@@ -106,7 +105,7 @@ export function ProjectRowMenu({
         <MenuSeparator />
         <MenuItem
           icon={<Copy size={13} />}
-          {...gate(permissions.canDuplicate)}
+          {...gate(permissions.canDuplicate, t("projects.denied.duplicate"))}
           onClick={() => onAction("duplicate")}
         >
           {t("projects.menu.duplicate")}
@@ -128,7 +127,14 @@ export function ProjectRowMenu({
               <Archive size={13} />
             )
           }
-          {...gate(permissions.canEdit)}
+          {...gate(
+            permissions.canEdit,
+            t(
+              project.archived
+                ? "projects.denied.restore"
+                : "projects.denied.archive",
+            ),
+          )}
           onClick={() => onAction("archive")}
         >
           {t(
@@ -141,7 +147,7 @@ export function ProjectRowMenu({
         <MenuItem
           icon={<Trash2 size={13} />}
           danger
-          {...gate(permissions.canDelete)}
+          {...gate(permissions.canDelete, t("projects.denied.delete"))}
           onClick={() => onAction("delete")}
         >
           {t("projects.menu.delete")}

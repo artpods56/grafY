@@ -65,15 +65,15 @@ it("offers the W4 items in order and reports the one chosen", async () => {
 
 it("disables editing items for a viewer and says why", async () => {
   await renderMenu({ canEdit: false, canDuplicate: false, canDelete: false });
-  for (const label of [
-    "Rename…",
-    "Move to folder…",
-    "Duplicate",
-    "Archive",
-    "Delete…",
-  ]) {
+  for (const [label, explanation] of [
+    ["Rename…", "You can’t rename this project."],
+    ["Move to folder…", "You can’t move this project to a folder."],
+    ["Duplicate", "You can’t duplicate this project."],
+    ["Archive", "You can’t archive this project."],
+    ["Delete…", "You can’t move this project to Trash."],
+  ] as const) {
     expect(item(label).getAttribute("aria-disabled")).toBe("true");
-    expect(item(label).getAttribute("title")).toBe("Only editors can do this.");
+    expect(item(label).getAttribute("title")).toBe(explanation);
   }
   expect(item("Open").getAttribute("aria-disabled")).not.toBe("true");
   expect(item("Export project file").getAttribute("aria-disabled")).not.toBe(

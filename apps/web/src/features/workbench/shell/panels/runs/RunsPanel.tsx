@@ -710,6 +710,17 @@ export function RunsPanel(context: PanelContext) {
   const [scope, setScope] = React.useState<RunsScope>(
     ctx?.hasBackgroundRuns ? "all" : "graph",
   );
+  const [expandedRunIds, setExpandedRunIds] = React.useState<
+    ReadonlySet<string>
+  >(new Set());
+  function toggleRun(id: string) {
+    setExpandedRunIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
   const allGraphsRequest = ctx?.allGraphsRequest ?? 0;
   const lastAllGraphsRequestRef = React.useRef(allGraphsRequest);
   React.useEffect(() => {
@@ -785,6 +796,7 @@ export function RunsPanel(context: PanelContext) {
     model.earlier.reduce((sum, group) => sum + group.rows.length, 0);
 
   const rowProps = {
+    toggleRun,
     ctx,
     workspaceId,
     projectId,
@@ -857,6 +869,7 @@ export function RunsPanel(context: PanelContext) {
                   {model.now.map((row) => (
                     <RunRowView
                       key={row.id}
+                      expanded={expandedRunIds.has(row.id)}
                       row={row}
                       maxDurationMs={0}
                       {...rowProps}
@@ -878,6 +891,7 @@ export function RunsPanel(context: PanelContext) {
                   {group.rows.map((row) => (
                     <RunRowView
                       key={row.id}
+                      expanded={expandedRunIds.has(row.id)}
                       row={row}
                       maxDurationMs={
                         group.rows.length > 1 ? group.maxDurationMs : 0
@@ -952,6 +966,8 @@ const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
 
 function RunRowView({
   row,
+  expanded,
+  toggleRun,
   maxDurationMs,
   ctx,
   workspaceId,
@@ -960,6 +976,8 @@ function RunRowView({
   openGraphId,
 }: {
   row: RunRow;
+  expanded: boolean;
+  toggleRun: (id: string) => void;
   maxDurationMs: number;
   ctx: PanelContext["runs"];
   workspaceId: string;
@@ -967,7 +985,6 @@ function RunRowView({
   nodeTitles: Readonly<Record<string, string>>;
   openGraphId: string | null;
 }) {
-  const [expanded, setExpanded] = React.useState(false);
   const canShowChanged =
     !row.active &&
     row.graphId === openGraphId &&
@@ -1012,7 +1029,7 @@ function RunRowView({
         aria-controls={expanded ? detailsId : undefined}
         data-run-changed={canShowChanged ? "" : undefined}
         {...stylex.props(s.expand)}
-        onClick={() => setExpanded((value) => !value)}
+        onClick={() => toggleRun(row.id)}
       >
         <ChevronRight
           size={14}

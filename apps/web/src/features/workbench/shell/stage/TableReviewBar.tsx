@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { formatPercent, t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
@@ -1034,7 +1034,7 @@ function ProposalEvidenceControl({
   const confidence =
     evidence?.confidence != null
       ? t("review.queue.confidence", {
-          percent: Math.round(evidence.confidence * 100),
+          percent: formatPercent(evidence.confidence),
         })
       : null;
   return (

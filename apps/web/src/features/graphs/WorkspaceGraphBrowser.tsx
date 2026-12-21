@@ -153,10 +153,7 @@ function WorkspaceGraphBrowserContent() {
   const { act, dialogs } = useProjectActions({
     workspace,
     workspaces,
-    onChanged: () =>
-      Promise.all([mutate(), refreshProjects(workspace.id)]).then(
-        () => undefined,
-      ),
+    onChanged: () => refreshProjects(workspace.id),
     notify: setNotice,
     onOpen: openProject,
   });

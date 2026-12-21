@@ -128,7 +128,7 @@ export interface AddKeyDialogProps {
 /**
  * Add key (§7.4): lets the user pick an already-configured Workspace key for
  * this provider, or add a new one without leaving the page. Without
- * `manage_secrets` and with no matching saved key, it says who can add one.
+ * `manage_secrets` and with no matching saved key, it offers a request to copy.
  */
 export function AddKeyDialog({
   target,

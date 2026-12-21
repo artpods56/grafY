@@ -88,6 +88,22 @@ function get(selector: string): HTMLElement {
 }
 
 describe("RunsPanel", () => {
+  it("keeps a Run expanded as it moves from active to history", async () => {
+    const active = run({ status: "running", finished_at: null });
+    await mount([active]);
+    click(get("[data-run-row] button[aria-expanded]"));
+    api.listRuns.mockResolvedValue({ runs: [run({ id: "other" }), run()] });
+
+    await act(async () => get('button[aria-label="Refresh runs"]').click());
+
+    const disclosures = [
+      ...document.querySelectorAll("[data-run-row] button[aria-expanded]"),
+    ];
+    expect(
+      disclosures.map((node) => node.getAttribute("aria-expanded")),
+    ).toEqual(["false", "true"]);
+  });
+
   it("shows a stable page count and stops only the permitted run", async () => {
     const active = run({ status: "running", finished_at: null });
     const ctx = await mount([active, { ...active, id: "someone-else" }], {

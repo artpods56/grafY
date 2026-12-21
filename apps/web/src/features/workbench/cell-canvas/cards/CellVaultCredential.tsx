@@ -28,6 +28,7 @@ import {
   type Credential,
   type CredentialVerificationStatus,
 } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { NodeCredentialSelection } from "../../authoring/node-secrets";
 import type { CellSecretInputSpec } from "../cell-contracts";
@@ -775,7 +776,7 @@ export function CellVaultCredential({
           </div>
         ) : (
           <p data-connection-empty="member" {...stylex.props(styles.helper)}>
-            No keys in this workspace yet. Ask a workspace owner to add one.
+            {t("key.noneAvailable")}
           </p>
         ))}
 

@@ -814,6 +814,31 @@ describe("agent proposals and handbacks in the review bar", () => {
     ]);
   });
 
+  it.each([
+    [0.996, "99.6%"],
+    [0.995, "99.5%"],
+    [0.004, "0.4%"],
+    [1, "100%"],
+  ] as const)(
+    "reports %s confidence without rounding to a boundary",
+    async (confidence, expected) => {
+      const activeItem = proposedItem({
+        evidence: { ...PROPOSAL_EVIDENCE, confidence },
+      });
+      const container = mount(<TableReviewBar {...barProps({ activeItem })} />);
+
+      await React.act(async () =>
+        container
+          .querySelector<HTMLElement>("[data-proposal-evidence]")!
+          .click(),
+      );
+
+      expect(
+        document.querySelector("[data-proposal-status]")?.textContent,
+      ).toContain(`${expected} confidence`);
+    },
+  );
+
   it("shows the evidence, handback, and reopen controls for a proposal", async () => {
     const props = barProps({
       counts: {

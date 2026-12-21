@@ -10,6 +10,8 @@
  * throw.
  */
 
+import { formatPercent, LOCALE } from "@/lib/i18n";
+
 import { record } from "../payload";
 
 export type MetricDirection =
@@ -579,33 +581,43 @@ export function formatMetricValue(
   value: number,
   metricUnit: MetricUnit,
 ): string {
+  function decimal(digits: number) {
+    // Preserve a small non-zero measurement when the normal precision would hide it.
+    if (value !== 0 && Math.abs(value) < 0.5 * 10 ** -digits) {
+      return new Intl.NumberFormat(LOCALE, {
+        maximumSignificantDigits: 2,
+      }).format(value);
+    }
+    return value.toFixed(digits);
+  }
   switch (metricUnit) {
     case "ratio":
-      return `${(value * 100).toFixed(1)}%`;
+      return formatPercent(value, 1);
     case "percent":
-      return `${value.toFixed(1)}%`;
+      return formatPercent(value / 100, 1);
     case "count":
       return Number.isInteger(value)
         ? Math.round(value).toString()
-        : value.toFixed(1);
+        : decimal(1);
     case "distance_km":
-      return `${value.toFixed(2)} km`;
+      return `${decimal(2)} km`;
     case "seconds":
-      return `${value.toFixed(2)}s`;
+      return `${decimal(2)}s`;
     case "raw":
-      return Number.isInteger(value) ? String(value) : value.toFixed(3);
+      return Number.isInteger(value) ? String(value) : decimal(3);
   }
 }
 
-/** A signed change: `+4.2%`, `-0.35 km`, `+0.0%` for no change. */
+/** Numerical noise is neutral in both the text and the colour. */
+const DELTA_EPSILON = 1e-9;
+
 export function formatMetricDelta(
   delta: number,
   metricUnit: MetricUnit,
 ): string {
+  if (Math.abs(delta) < DELTA_EPSILON) return formatMetricValue(0, metricUnit);
   const magnitude = formatMetricValue(Math.abs(delta), metricUnit);
-  // A delta that rounds to zero prints as `+0.0%`, never `-0.0%`.
-  const sign = delta < 0 && /[1-9]/.test(magnitude) ? "-" : "+";
-  return `${sign}${magnitude}`;
+  return (delta < 0 ? "-" : "+") + magnitude;
 }
 
 export type DeltaSentiment = "positive" | "negative" | "neutral";
@@ -615,7 +627,8 @@ export function deltaSentiment(
   delta: number,
   metricDirection: MetricDirection,
 ): DeltaSentiment {
-  if (Math.abs(delta) < 1e-9 || metricDirection === "neutral") return "neutral";
+  if (Math.abs(delta) < DELTA_EPSILON || metricDirection === "neutral")
+    return "neutral";
   if (metricDirection === "higher_is_better") {
     return delta > 0 ? "positive" : "negative";
   }

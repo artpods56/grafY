@@ -5,9 +5,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/client";
 import type { Session, Workspace } from "@/lib/api";
 
-import {
+import WorkspaceLayout, {
   isProjectFrameRoute,
   resolveSelectedWorkspace,
   sessionDisplayName,
@@ -26,6 +27,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const testState = vi.hoisted(() => ({
   pathname: "/workspaces/operations/projects",
   push: vi.fn(),
+  useWorkspaces: vi.fn(),
   invitations: [] as unknown[],
 }));
 
@@ -49,7 +51,19 @@ vi.mock("@/components/theme", () => ({
   useTheme: () => ({ setPreference: vi.fn(), preference: "system" }),
 }));
 
+vi.mock("@/features/auth/AuthSessionBoundary", () => ({
+  useAuthSession: () => ({ session: testSession, logout: vi.fn() }),
+}));
+vi.mock("./settings-overlay/use-settings-route", () => ({
+  useSettingsRouteActions: () => ({ toggle: vi.fn() }),
+}));
+vi.mock("./settings-overlay/SettingsOverlay", () => ({
+  SettingsOverlay: () => null,
+}));
+vi.mock("./workspace-commands", () => ({ useWorkspaceCommands: vi.fn() }));
+
 vi.mock("@/hooks/use-api", () => ({
+  useWorkspaces: testState.useWorkspaces,
   useMyWorkspaceInvitations: () => ({ data: testState.invitations }),
   // No operator status means Help shows no "Feedback reports" entry.
   useOperatorStatus: () => ({ data: undefined }),
@@ -95,6 +109,99 @@ const testSession: Session = {
   last_used_at: null,
   revoked_at: null,
 };
+
+describe("Workspace refresh", () => {
+  function mountProject() {
+    testState.pathname = "/workspaces/operations/projects/p";
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    mountedRoots.add(root);
+    const render = () =>
+      act(() =>
+        root.render(
+          React.createElement(
+            WorkspaceLayout,
+            null,
+            React.createElement("input", { "aria-label": "Draft" }),
+          ),
+        ),
+      );
+    render();
+    return { host, render };
+  }
+
+  it.each([new TypeError("offline"), new ApiError(503, "busy")])(
+    "keeps a mounted project on %s and offers retry",
+    (error) => {
+      const data = [workspace([])];
+      const mutate = vi.fn();
+      testState.useWorkspaces.mockReturnValue({ data, mutate });
+      const { host, render } = mountProject();
+      const draft = host.querySelector("input");
+      testState.useWorkspaces.mockReturnValue({ data, error, mutate });
+
+      render();
+
+      expect(host.querySelector("input")).toBe(draft);
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        "Couldn’t refresh",
+      );
+      act(() => host.querySelector("button")!.click());
+      expect(mutate).toHaveBeenCalledOnce();
+
+      testState.useWorkspaces.mockReturnValue({ data, mutate });
+      render();
+
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(host.querySelector("input")).toBe(draft);
+    },
+  );
+
+  it.each([401, 403, 404])(
+    "withdraws cached project content on HTTP %i",
+    (status) => {
+      const data = [workspace([])];
+      testState.useWorkspaces.mockReturnValue({ data });
+      const { host, render } = mountProject();
+      testState.useWorkspaces.mockReturnValue({
+        data,
+        error: new ApiError(status, "denied"),
+      });
+
+      render();
+
+      expect(host.querySelector("input")).toBeNull();
+      expect(host.textContent).toContain(
+        status === 404 ? "Workspace not found" : "no longer have access",
+      );
+
+      testState.useWorkspaces.mockReturnValue({
+        data,
+        error: new TypeError("offline"),
+      });
+      render();
+
+      expect(host.querySelector("input")).toBeNull();
+
+      testState.useWorkspaces.mockReturnValue({ data });
+      render();
+
+      expect(host.querySelector("input")).not.toBeNull();
+    },
+  );
+
+  it("offers a full retry when no workspace has loaded", () => {
+    testState.useWorkspaces.mockReturnValue({
+      error: new TypeError("offline"),
+    });
+
+    const { host } = mountProject();
+
+    expect(host.querySelector("input")).toBeNull();
+    expect(host.textContent).toContain("Try again");
+  });
+});
 
 async function renderRail(
   props: Partial<React.ComponentProps<typeof WorkspaceRail>> = {},
@@ -226,6 +333,21 @@ describe("workspace route and capability state", () => {
     );
     expect(resolveSelectedWorkspace(undefined, undefined)).toBeUndefined();
   });
+
+  it.each([
+    [null, "U"],
+    ["👩🏽‍💻 Ada", "👩🏽‍💻A"],
+    ["élodie", "ÉL"],
+  ])(
+    "uses whole graphemes and a private fallback for %s",
+    (display_name, expected) => {
+      const session = { display_name, email: null, user_id: "ac01" };
+
+      const initials = sessionInitials(session);
+
+      expect(initials).toBe(expected);
+    },
+  );
 
   it("derives account label and initials from the session profile", () => {
     expect(

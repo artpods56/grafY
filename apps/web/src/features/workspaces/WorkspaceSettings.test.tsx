@@ -599,13 +599,64 @@ describe("WorkspaceSettings", () => {
     const container = await renderSettings();
     const panel = container.querySelector("#keys");
     expect(panel?.textContent).toContain(
-      "No keys in this workspace yet. Ask a workspace owner to add one.",
+      "No keys in this workspace yet. Ask someone who manages API keys to add one.",
     );
     expect(
       [...(panel?.querySelectorAll("button") ?? [])].some(
         (button) => button.textContent === "Add credential",
       ),
     ).toBe(false);
+  });
+
+  it("expires each active token on time without enabling revoked tokens", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-20T08:59:59Z"));
+    mocks.listTokens.mockResolvedValue([
+      token(),
+      token({
+        id: "later",
+        label: "Later",
+        expires_at: "2026-09-20T09:00:01Z",
+      }),
+      token({ id: "revoked", revoked_at: "2026-09-19T00:00:00Z" }),
+    ]);
+    const container = await renderSettings();
+    const revoke = container.querySelector<HTMLButtonElement>(
+      "[aria-label='Revoke Existing publisher']",
+    );
+    expect(revoke?.disabled).toBe(false);
+
+    await React.act(async () => vi.advanceTimersByTimeAsync(1000));
+
+    expect(revoke?.disabled).toBe(true);
+    expect(container.querySelectorAll('[data-state="expired"]')).toHaveLength(
+      1,
+    );
+    expect(container.textContent).toContain("Expired Sep");
+
+    await React.act(async () => vi.advanceTimersByTimeAsync(1000));
+
+    expect(container.querySelectorAll('[data-state="expired"]')).toHaveLength(
+      2,
+    );
+    expect(container.querySelectorAll('[data-state="revoked"]')).toHaveLength(
+      1,
+    );
+  });
+
+  it("checks expiry and revalidates tokens when returning to the tab", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-01T12:00:00Z"));
+    const container = await renderSettings();
+    mocks.listTokens.mockClear();
+    vi.setSystemTime(new Date("2026-09-21T12:00:00Z"));
+
+    await React.act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(container.querySelector('[data-state="expired"]')).toBeTruthy();
+    expect(mocks.listTokens).toHaveBeenCalled();
   });
 
   it("creates, reveals, copies, and revokes a graph automation PAT", async () => {

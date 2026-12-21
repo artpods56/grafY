@@ -15,6 +15,7 @@ export {
   formatDuration,
   formatElapsed,
   formatList,
+  formatPercent,
   formatRelative,
   t,
   tParts,

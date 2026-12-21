@@ -7,10 +7,13 @@ import { useParams, usePathname } from "next/navigation";
 
 import { ThresholdStatus } from "@/components/threshold-status";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useWorkspaces } from "@/hooks/use-api";
 import type { Workspace } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import { t } from "@/lib/i18n";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { AppHeader } from "./AppHeader";
@@ -47,6 +50,14 @@ export {
 export { WorkspaceRail } from "./WorkspaceRail";
 
 const s = stylex.create({
+  refreshNotice: {
+    position: "fixed",
+    bottom: tokens.space4,
+    insetInlineEnd: tokens.space4,
+    maxWidth: "calc(100vw - 32px)",
+    zIndex: layers.notices,
+    boxShadow: tokens.shadowNodeRaised,
+  },
   skeletonBar: {
     height: "28px",
     borderRadius: tokens.radiusSm,
@@ -132,7 +143,7 @@ export default function WorkspaceLayout({
   const projectFrame = isProjectFrameRoute(pathname);
   useFrameMark(projectFrame);
   const { session, logout } = useAuthSession();
-  const { data, error, mutate } = useWorkspaces(session.user_id);
+  const { data, error, mutate, isValidating } = useWorkspaces(session.user_id);
   const settings = useSettingsRouteActions();
   const [previouslyResolvedWorkspace, setPreviouslyResolvedWorkspace] =
     React.useState<Pick<Workspace, "slug" | "id"> | undefined>(undefined);
@@ -150,15 +161,29 @@ export default function WorkspaceLayout({
     workspace,
     previouslyResolvedWorkspace,
   );
+  // SWR keeps the last data after a failure. A later network error must
+  // never revive a cached membership after an explicit denial.
+  const status = error instanceof ApiError ? error.status : undefined;
+  const [denied, setDenied] = React.useState(false);
+  const accessLost =
+    Boolean(error) &&
+    (denied || status === 401 || status === 403 || status === 404);
+  if (accessLost !== denied) setDenied(accessLost);
   useWorkspaceCommands({
-    enabled: Boolean(workspace) && !projectFrame,
+    enabled: Boolean(workspace) && !accessLost && !projectFrame,
     toggleSettings: settings.toggle,
   });
 
-  if (error) {
+  if (error && (!workspace || accessLost)) {
     return (
       <WorkspaceRouteStatus
-        title={t("workspace.status.unavailable")}
+        title={
+          status === 404
+            ? t("workspace.status.notFound")
+            : accessLost
+              ? t("workspace.status.removed")
+              : t("workspace.status.unavailable")
+        }
         onRetry={() => void mutate()}
       />
     );
@@ -183,6 +208,7 @@ export default function WorkspaceLayout({
 
   return (
     <WorkspaceContextScope
+      key={`${session.user_id}:${workspace.id}`}
       value={{
         workspace,
         workspaces: data,
@@ -215,6 +241,24 @@ export default function WorkspaceLayout({
       <React.Suspense fallback={null}>
         <SettingsOverlay />
       </React.Suspense>
+      {error ? (
+        <Notice
+          tone="warning"
+          xstyle={s.refreshNotice}
+          action={
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={isValidating}
+              onClick={() => void mutate()}
+            >
+              {t("workspace.status.tryAgain")}
+            </Button>
+          }
+        >
+          {t("workspace.status.refreshFailed")}
+        </Notice>
+      ) : null}
     </WorkspaceContextScope>
   );
 }

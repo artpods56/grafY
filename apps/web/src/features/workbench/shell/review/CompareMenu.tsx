@@ -85,6 +85,8 @@ export function CompareMenu({
             <MenuRadioItem
               key={choice.id}
               value={choice.id}
+              title={choice.details}
+              aria-description={choice.details}
               closeOnClick
               onClick={() => compare.pick(choice.id)}
             >

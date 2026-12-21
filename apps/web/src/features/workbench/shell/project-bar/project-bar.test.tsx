@@ -171,6 +171,42 @@ describe("ProjectBar", () => {
     expect(document.querySelector('[aria-label="Project menu"]')).toBeNull();
   });
 
+  it("explains a denied Trash move independently of editing access", () => {
+    mount({
+      projectActions: {
+        act: vi.fn(),
+        actOn: vi.fn(),
+        archivedOf: () => false,
+        permissions: { canEdit: true, canDuplicate: true, canDelete: false },
+        archived: false,
+        onVersionHistory: vi.fn(),
+      },
+    });
+
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Project: Untitled project"]',
+      )!,
+    );
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Actions for Untitled project"]',
+      )!,
+    );
+
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    const remove = items.find((item) => item.textContent === "Delete project…");
+    expect(remove?.title).toBe("You can’t move this project to Trash.");
+    expect(remove?.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      items
+        .find((item) => item.textContent === "Archive")
+        ?.getAttribute("aria-disabled"),
+    ).not.toBe("true");
+  });
+
   it("acts on another Project from its row's ⋯ without opening it", () => {
     const actOn = vi.fn();
     const props = mount({

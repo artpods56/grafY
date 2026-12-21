@@ -52,6 +52,7 @@ import {
 } from "@/lib/api";
 import { credentialVerificationFailure } from "@/lib/api/credentials";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { workspaceSettingsStyles as settings } from "./workspace-settings.styles";
 
@@ -591,7 +592,7 @@ function CredentialList({
           <span>
             {canManage
               ? "No keys in this workspace yet."
-              : "No keys in this workspace yet. Ask a workspace owner to add one."}
+              : t("key.noneAvailable")}
           </span>
         </p>
       )}

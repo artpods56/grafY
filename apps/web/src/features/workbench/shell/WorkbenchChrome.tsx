@@ -282,7 +282,9 @@ export function WorkbenchProjectBar({
         />
       }
       progress={
-        compact ? null : <RunProgressLine progress={runModel.progress} />
+        compact ? null : (
+          <RunProgressLine key={runModel.runId} progress={runModel.progress} />
+        )
       }
     />
   );

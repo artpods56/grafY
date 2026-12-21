@@ -63,19 +63,31 @@ export function settingsSnapshot(
 
 const VALUE_MAX = 32;
 
-/** A setting's value as a person reads it, kept short. */
-export function settingValue(value: unknown): string {
-  let text: string;
+/** History contains the public configuration recorded for that output. */
+function settingValue(value: unknown): string {
   if (value === null || value === undefined || value === "") {
     return t("review.compare.unset");
-  } else if (typeof value === "string") {
-    text = value;
-  } else if (typeof value === "number" || typeof value === "boolean") {
-    text = String(value);
-  } else {
-    text = JSON.stringify(value);
   }
-  return text.length > VALUE_MAX ? `${text.slice(0, VALUE_MAX - 1)}…` : text;
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** Keep the first difference in view, even after a long common prefix. */
+function changeExcerpt({ from, to }: SettingChange) {
+  let offset = 0;
+  while (offset < from.length && from[offset] === to[offset]) offset++;
+  const start = offset < VALUE_MAX - 1 ? 0 : offset - Math.floor(VALUE_MAX / 2);
+  function excerpt(value: string) {
+    if (value.length <= VALUE_MAX) return value;
+    const prefix = start ? "…" : "";
+    const end = start + VALUE_MAX - prefix.length;
+    return (
+      prefix +
+      (end < value.length
+        ? value.slice(start, end - 1) + "…"
+        : value.slice(start))
+    );
+  }
+  return { from: excerpt(from), to: excerpt(to) };
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -119,14 +131,15 @@ function configChanges(
 /**
  * What differs between the settings an earlier output was made with and
  * the current ones: the step's own fields, then each engine's (a changed
- * engine reads "Engine: Mistral OCR → OpenAI").
+ * engine reads "Engine: Mistral OCR → OpenAI"). Missing snapshots return null.
+ * Only two comparable snapshots can produce an empty list.
  */
 export function settingsChanges(
   earlier: SettingsSnapshot | null,
   now: SettingsSnapshot | null,
   names: SettingsNames,
-): SettingChange[] {
-  if (!earlier || !now) return [];
+): SettingChange[] | null {
+  if (!earlier || !now) return null;
   const changes = configChanges(
     earlier.config,
     now.config,
@@ -169,19 +182,20 @@ const SUMMARY_MAX = 2;
 
 /** "Model: gpt-4.1-mini → gemma-4", or "Model: gpt-4.1-mini" (earlier only). */
 export function changesSummary(
-  changes: readonly SettingChange[],
-  { earlierOnly = false }: { earlierOnly?: boolean } = {},
+  changes: readonly SettingChange[] | null,
+  {
+    earlierOnly = false,
+    full = false,
+  }: { earlierOnly?: boolean; full?: boolean } = {},
 ): string {
-  if (changes.length === 0) return "";
-  const shown = changes.slice(0, SUMMARY_MAX).map((change) =>
-    earlierOnly
-      ? t("review.compare.value", { field: change.field, value: change.from })
-      : t("review.compare.change", {
-          field: change.field,
-          from: change.from,
-          to: change.to,
-        }),
-  );
+  if (changes === null) return t("review.compare.unavailable");
+  const visible = full ? changes : changes.slice(0, SUMMARY_MAX);
+  const shown = visible.map((change) => {
+    const { from, to } = full ? change : changeExcerpt(change);
+    return earlierOnly
+      ? t("review.compare.value", { field: change.field, value: from })
+      : t("review.compare.change", { field: change.field, from, to });
+  });
   const rest = changes.length - shown.length;
   if (rest > 0) shown.push(t("review.compare.more", { count: rest }));
   return shown.join(", ");
@@ -237,6 +251,7 @@ export interface CompareChoice {
   readonly when: string;
   /** The settings it differs by from now, earlier side only. */
   readonly earlierSummary: string;
+  readonly details?: string;
 }
 
 export interface CompareChoicesInput {
@@ -272,6 +287,7 @@ export function compareChoices(input: CompareChoicesInput): CompareChoice[] {
             names,
           );
       const summary = changesSummary(changes);
+      const details = changesSummary(changes, { full: true });
       const parts = entry.current
         ? t(who ? "review.compare.nowWho" : "review.compare.nowAt", {
             when,
@@ -286,6 +302,7 @@ export function compareChoices(input: CompareChoicesInput): CompareChoice[] {
         id: entry.id,
         current: entry.current,
         label: parts,
+        ...(details !== summary ? { details } : {}),
         when,
         earlierSummary: changesSummary(changes, { earlierOnly: true }),
       };

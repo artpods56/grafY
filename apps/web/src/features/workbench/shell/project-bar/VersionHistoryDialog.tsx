@@ -288,6 +288,23 @@ export function VersionHistoryDialog({
                 >
                   {selected === null ? (
                     <p {...stylex.props(s.muted)}>{t("history.pick")}</p>
+                  ) : version.error ? (
+                    <Notice
+                      tone="danger"
+                      variant="inline"
+                      action={
+                        <Button
+                          size="xs"
+                          variant="secondary"
+                          disabled={version.isValidating}
+                          onClick={() => void version.mutate()}
+                        >
+                          {t("history.tryAgain")}
+                        </Button>
+                      }
+                    >
+                      {t("history.detailFailed")}
+                    </Notice>
                   ) : !version.data ? (
                     <p role="status" {...stylex.props(s.muted)}>
                       {t("history.loading")}
@@ -348,14 +365,17 @@ export function VersionHistoryDialog({
                         <Button
                           variant="secondary"
                           xstyle={phoneTouch.on}
-                          onClick={() =>
+                          onClick={() => {
+                            setError(null);
                             void downloadProjectFile(
                               workspaceId,
                               projectId,
                               projectName,
                               selected,
-                            ).catch(() => setError(t("history.failed")))
-                          }
+                            ).catch(() =>
+                              setError(t("history.downloadFailed")),
+                            );
+                          }}
                         >
                           <Download size={14} aria-hidden="true" />
                           {t("history.download")}

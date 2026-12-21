@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -40,7 +40,10 @@ const head = {
   document: nowDoc,
 } as never;
 
+let root: Root;
+
 afterEach(() => {
+  act(() => root.unmount());
   document.body.replaceChildren();
   vi.clearAllMocks();
 });
@@ -53,15 +56,7 @@ function button(text: string): HTMLButtonElement {
   return found;
 }
 
-async function flush() {
-  for (let index = 0; index < 5; index += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
-
-it("lists versions with Current, shows the diff, and restores after confirming", async () => {
+async function openHistory(canRestore = true) {
   api.listProjectCheckpoints.mockResolvedValue({
     checkpoints: [
       { revision: 3, name: "P", created_at: new Date().toISOString() },
@@ -79,9 +74,12 @@ it("lists versions with Current, shows the diff, and restores after confirming",
   const onRestored = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
+  root = createRoot(container);
   await act(async () =>
-    createRoot(container).render(
-      <SWRConfig value={{ provider: () => new Map() }}>
+    root.render(
+      <SWRConfig
+        value={{ provider: () => new Map(), shouldRetryOnError: false }}
+      >
         <VersionHistoryDialog
           open
           onOpenChange={() => undefined}
@@ -89,14 +87,54 @@ it("lists versions with Current, shows the diff, and restores after confirming",
           projectId="p"
           projectName="Census"
           head={head}
-          canRestore
+          canRestore={canRestore}
           runActive={false}
           onRestored={onRestored}
         />
       </SWRConfig>,
     ),
   );
-  await flush();
+  return onRestored;
+}
+
+it("retries a failed selection without offering restore until the detail loads", async () => {
+  api.getProjectCheckpoint.mockRejectedValueOnce(new Error("offline"));
+  await openHistory();
+
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[data-version="2"]')!.click(),
+  );
+
+  expect(document.body.textContent).toContain("Couldn’t load this version.");
+  expect(document.body.textContent).not.toContain("Restore this version");
+  expect(document.body.textContent).not.toContain("Loading versions");
+
+  await act(async () => button("Try again").click());
+
+  expect(api.getProjectCheckpoint).toHaveBeenLastCalledWith("ws", "p", 2);
+  expect(document.body.textContent).toContain("1 graph · 3 steps");
+});
+
+it("reports a download failure without suggesting a restore", async () => {
+  api.exportProject.mockRejectedValueOnce(new Error("offline"));
+  await openHistory(false);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[data-version="2"]')!.click(),
+  );
+  expect(document.body.textContent).toContain(
+    "You can view and download this version.",
+  );
+
+  await act(async () => button("Download this version").click());
+
+  expect(document.body.textContent).toContain(
+    "Couldn’t download this version.",
+  );
+  expect(document.body.textContent).not.toContain("restored");
+});
+
+it("lists versions with Current, shows the diff, and restores after confirming", async () => {
+  const onRestored = await openHistory();
   expect(document.body.textContent).toContain("Today");
   expect(document.body.textContent).toContain("Current");
 
@@ -104,14 +142,12 @@ it("lists versions with Current, shows the diff, and restores after confirming",
     ...document.querySelectorAll<HTMLButtonElement>("button[data-version]"),
   ];
   await act(async () => entries[1]?.click());
-  await flush();
   expect(document.body.textContent).toContain("1 graph · 3 steps");
   expect(document.body.textContent).toContain(
     "Compared with now: 2 steps added",
   );
 
   await act(async () => button("Restore this version").click());
-  await flush();
   expect(document.body.textContent).toContain(
     "The current version is saved first",
   );
@@ -119,7 +155,6 @@ it("lists versions with Current, shows the diff, and restores after confirming",
     element.textContent?.includes("Restore this version"),
   );
   await act(async () => confirm[confirm.length - 1]?.click());
-  await flush();
   expect(api.checkpointProject).not.toHaveBeenCalled();
   expect(api.restoreProjectCheckpoint).toHaveBeenCalledWith("ws", "p", 2, {
     expected_room_epoch: "epoch-1",
@@ -132,9 +167,12 @@ it("says there are no earlier versions yet", async () => {
   api.listProjectCheckpoints.mockResolvedValue({ checkpoints: [] });
   const container = document.createElement("div");
   document.body.append(container);
+  root = createRoot(container);
   await act(async () =>
-    createRoot(container).render(
-      <SWRConfig value={{ provider: () => new Map() }}>
+    root.render(
+      <SWRConfig
+        value={{ provider: () => new Map(), shouldRetryOnError: false }}
+      >
         <VersionHistoryDialog
           open
           onOpenChange={() => undefined}
@@ -149,6 +187,5 @@ it("says there are no earlier versions yet", async () => {
       </SWRConfig>,
     ),
   );
-  await flush();
   expect(document.body.textContent).toContain("No earlier versions yet.");
 });

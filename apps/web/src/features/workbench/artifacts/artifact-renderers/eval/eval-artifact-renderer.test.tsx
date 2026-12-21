@@ -282,11 +282,36 @@ describe("eval formatting", () => {
     expect(formatMetricValue(0.12345, "raw")).toBe("0.123");
   });
 
+  it.each([
+    [0, "ratio", "0.0%", "neutral"],
+    [-0.0004, "ratio", "-0.04%", "negative"],
+    [-0.00001, "ratio", "-0.001%", "negative"],
+    [0.04, "percent", "+0.04%", "positive"],
+    [-0.0004, "seconds", "-0.0004s", "negative"],
+    [1e-12, "ratio", "0.0%", "neutral"],
+  ] as const)(
+    "keeps %s %s consistent with its sentiment",
+    (delta, unit, expected, direction) => {
+      const text = formatMetricDelta(delta, unit);
+      const sentiment = deltaSentiment(delta, "higher_is_better");
+
+      expect(text).toBe(expected);
+      expect(sentiment).toBe(direction);
+    },
+  );
+
+  it.each([
+    [0.9996, "ratio"],
+    [99.96, "percent"],
+  ] as const)("keeps %s %s below certainty", (value, unit) => {
+    const text = formatMetricValue(value, unit);
+
+    expect(text).toBe("99.96%");
+  });
+
   it("signs deltas", () => {
     expect(formatMetricDelta(0.042, "ratio")).toBe("+4.2%");
     expect(formatMetricDelta(-0.35, "distance_km")).toBe("-0.35 km");
-    expect(formatMetricDelta(0, "ratio")).toBe("+0.0%");
-    expect(formatMetricDelta(-0.00001, "ratio")).toBe("+0.0%");
     expect(formatMetricDelta(-3, "count")).toBe("-3");
   });
 
