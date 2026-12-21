@@ -2346,14 +2346,27 @@ describe("CellEdgeSelectorPill", () => {
 
 describe("CellMarqueeOverlay", () => {
   it("draws nothing without a marquee", () => {
-    expect(renderToStaticMarkup(<CellMarqueeOverlay marquee={null} />)).toBe(
-      "",
+    expect(
+      renderToStaticMarkup(<CellMarqueeOverlay zoom={1} marquee={null} />),
+    ).toBe("");
+  });
+
+  it("counter-scales the marquee border at distant zoom", () => {
+    const marquee = { start: { x: 0, y: 0 }, current: { x: 200, y: 100 } };
+
+    const html = renderToStaticMarkup(
+      <CellMarqueeOverlay zoom={0.25} marquee={marquee} />,
     );
+
+    expect(html).toContain("width:50px");
+    expect(html).toContain("height:25px");
+    expect(html).toContain("transform:scale(4)");
   });
 
   it("normalizes a drag in any direction into one box", () => {
     const html = renderToStaticMarkup(
       <CellMarqueeOverlay
+        zoom={1}
         marquee={{ start: { x: 320, y: 90 }, current: { x: 120, y: 240 } }}
       />,
     );
@@ -2436,6 +2449,7 @@ describe("CellViewportLayer", () => {
     const html = renderToStaticMarkup(
       <CellViewportLayer layer="over-cards">
         <CellMarqueeOverlay
+          zoom={1}
           marquee={{ start: { x: 0, y: 0 }, current: { x: 10, y: 10 } }}
         />
       </CellViewportLayer>,

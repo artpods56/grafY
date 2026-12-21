@@ -219,8 +219,8 @@ const s = stylex.create({
     boxSizing: "border-box",
     color: tokens.colorText,
     pointerEvents: "none",
-    willChange: "transform",
   },
+  moving: { willChange: "transform" },
   header: {
     boxSizing: "border-box",
     display: "flex",
@@ -1002,10 +1002,11 @@ export function CellCardShell({
         {
           width,
           height,
-          transform: `translate3d(${x}px, ${y}px, 0)`,
+          transform: `translate(${x}px, ${y}px)`,
           zIndex: dragging ? 20 : selected ? 10 : 1,
         },
         s.root,
+        (dragging || !!visualOffset) && s.moving,
       )}
     >
       <div

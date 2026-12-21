@@ -1146,6 +1146,14 @@ describe("CellCanvas", () => {
     }
   });
 
+  it("keeps a settled card on the shared two-dimensional plane", () => {
+    const { container } = mountCanvas({ autoFitOnMount: false });
+
+    const card = container.querySelector<HTMLElement>('[data-card-id="sink"]')!;
+
+    expect(card.style.transform).toBe("translate(450px, 50px)");
+  });
+
   it("animates the actual card during a remote drag and holds it across release", () => {
     vi.useFakeTimers();
     try {
@@ -1163,7 +1171,7 @@ describe("CellCanvas", () => {
         '[data-card-id="sink"]',
       );
       const readX = () =>
-        Number(card?.style.transform.match(/translate3d\(([^p]+)px/)?.[1]);
+        Number(card?.style.transform.match(/translate\(([^p]+)px/)?.[1]);
       expect(readX()).toBe(450);
 
       React.act(() => vi.advanceTimersByTime(96));
