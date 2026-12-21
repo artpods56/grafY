@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 
 import {
   button,
@@ -187,6 +188,33 @@ async function openTableEditor(id: string, content: string) {
 }
 
 describe("sequence table corrections", () => {
+  it("shows a stored integer exactly and saves another cell without native JSON source access", async () => {
+    const parse = JSON.parse;
+    vi.stubGlobal("JSON", {
+      parse: (text: string) => parse(text),
+      stringify: JSON.stringify,
+    });
+    const { cell, dispatch } = await openTableEditor(
+      "portable",
+      `{
+        "columns": [
+          {"id":"count","title":"Count","value_type":"integer"},
+          {"id":"id","title":"ID","value_type":"integer"}
+        ],
+        "rows": [{"count":1,"id":9007199254740993}]
+      }`,
+    );
+    const id = document.querySelector<HTMLInputElement>(
+      'input[aria-label="ID, row 1"]',
+    )!;
+
+    typeInto(cell, "2");
+    click(button("Save"));
+
+    expect(id.value).toBe("9007199254740993");
+    expect(dispatch).toHaveBeenCalledWith({ type: "save", hasStep: true });
+  });
+
   it.each(["mixed", "unknown", "json"])(
     "preserves the exact integer in untouched %s JSON when saving another cell",
     async (valueType) => {
@@ -207,7 +235,7 @@ describe("sequence table corrections", () => {
 
       expect(dispatch).toHaveBeenCalledWith({ type: "save", hasStep: true });
       const saved = onDraft.mock.lastCall?.[0];
-      expect(JSON.stringify(saved.rows)).toBe(
+      expect(stringifyLosslessJson(saved.rows)).toBe(
         `[{"count":2,"meta":${original}}]`,
       );
     },

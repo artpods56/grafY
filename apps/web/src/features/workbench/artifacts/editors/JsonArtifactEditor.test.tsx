@@ -5,12 +5,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { parseLosslessJson, stringifyLosslessJson } from "@/lib/lossless-json";
+
 import {
   JsonArtifactEditor,
   parseJsonObject,
   prettyJson,
 } from "./JsonArtifactEditor";
-import { reviveTableNumber } from "./table-editor-reducer";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -66,7 +67,7 @@ describe("JsonArtifactEditor", () => {
       '{"columns":[{"id":"meta","value_type":"mixed"}],"rows":[{"meta":{"id":9007199254740993}}]}';
     const { container, onSave } = await renderEditor({
       artifactType: "table.data",
-      initialPayload: JSON.parse(original, reviveTableNumber),
+      initialPayload: parseLosslessJson(original) as Record<string, unknown>,
     });
     const save = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Save",
@@ -74,8 +75,65 @@ describe("JsonArtifactEditor", () => {
 
     await act(async () => save.click());
 
-    expect(JSON.stringify(onSave.mock.lastCall?.[0])).toBe(original);
+    expect(stringifyLosslessJson(onSave.mock.lastCall?.[0])).toBe(original);
   });
+
+  it("saves a sibling edit without changing the original large integer", async () => {
+    const original = '{"rows":[{"id":9007199254740993,"name":"Alpha"}]}';
+    const { container, onSave } = await renderEditor({
+      artifactType: "table.data",
+      initialPayload: parseLosslessJson(original) as Record<string, unknown>,
+    });
+    const textarea = container.querySelector("textarea")!;
+    const save = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save",
+    )!;
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(textarea, textarea.value.replace("Alpha", "Beta"));
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => save.click());
+
+    expect(save.disabled).toBe(false);
+    expect(stringifyLosslessJson(onSave.mock.lastCall?.[0])).toBe(
+      original.replace("Alpha", "Beta"),
+    );
+  });
+
+  it.each([
+    { name: "overflowing exponent", number: "1e309" },
+    { name: "310-digit integer", number: "9".repeat(310) },
+  ])(
+    "blocks a nested $name before publishing the draft",
+    async ({ number }) => {
+      const onDraftChange = vi.fn();
+      const { container } = await renderEditor({
+        artifactType: "table.data",
+        initialPayload: { rows: [] },
+        onDraftChange,
+      });
+      const textarea = container.querySelector("textarea")!;
+      const save = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Save",
+      )!;
+
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )!.set!.call(textarea, `{"rows":[{"meta":{"values":[${number}]}}]}`);
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+      expect(container.textContent).toContain("JSON numbers must be finite");
+      expect(save.disabled).toBe(true);
+      expect(onDraftChange).not.toHaveBeenCalled();
+    },
+  );
 
   it("blocks an unsafe table edit in the Raw JSON view before publishing it", async () => {
     const onDraftChange = vi.fn();

@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, X } from "lucide-react";
 import useSWR from "swr";
 
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 import { type ArtifactSummary, type TablePage } from "@/lib/api";
 import {
   artifactContentUrl,
@@ -136,7 +137,7 @@ function tableCellText(value: unknown): string {
     return String(value);
   }
   try {
-    return JSON.stringify(value);
+    return stringifyLosslessJson(value);
   } catch {
     return "[unavailable value]";
   }
@@ -1651,6 +1652,7 @@ function TableArtifactRendererState({
                   const sourceFor = (column: TablePage["columns"][number]) => {
                     if (
                       !reviewRow ||
+                      reviewRow.readOnlyReason ||
                       !review?.canEdit ||
                       !review.editableColumnIds.has(column.id)
                     )
@@ -1816,6 +1818,7 @@ function TableArtifactRendererState({
                           editingCell.target.columnId === column.id;
                         const reviewEditable = Boolean(
                           reviewRow &&
+                          !reviewRow.readOnlyReason &&
                           review?.canEdit &&
                           review.editableColumnIds.has(column.id),
                         );
@@ -1859,13 +1862,14 @@ function TableArtifactRendererState({
                               })?.(event);
                             }}
                             title={
-                              isOverridden
+                              reviewRow?.readOnlyReason ??
+                              (isOverridden
                                 ? `Edited · Original: ${tableCellText(cell.display)}`
                                 : cell.truncated
                                   ? "Preview truncated; click to inspect"
                                   : reviewEditable
                                     ? "Double-click to edit"
-                                    : undefined
+                                    : undefined)
                             }
                             {...stylex.props(
                               s.tableCell,

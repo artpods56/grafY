@@ -1,3 +1,5 @@
+import { stringifyLosslessJson } from "@/lib/lossless-json";
+
 import {
   isJsonContainer,
   tableMismatchCount,
@@ -47,6 +49,7 @@ function commitCell({ table, draft }: TableEditorSession): TableEditorSession {
     text,
     column.value_type,
     isJsonContainer(current),
+    { original: current },
   );
   if ("error" in parsed)
     return {
@@ -54,7 +57,7 @@ function commitCell({ table, draft }: TableEditorSession): TableEditorSession {
       draft: { ...draft, error: parsed.error },
       tableError: null,
     };
-  if (JSON.stringify(parsed.value) === JSON.stringify(current))
+  if (stringifyLosslessJson(parsed.value) === stringifyLosslessJson(current))
     return { table, draft: null, tableError: null };
   return {
     table: reduceTableEditor(table, {

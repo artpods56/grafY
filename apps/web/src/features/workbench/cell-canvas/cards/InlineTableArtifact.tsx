@@ -17,6 +17,7 @@ import {
   fetchArtifactJsonPayload,
 } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
+import { parseLosslessJson } from "@/lib/lossless-json";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
@@ -45,7 +46,6 @@ import {
 import {
   formatCellInput,
   isValueType,
-  reviveTableNumber,
   TABLE_VALUE_TYPES,
   type TableEditorAction,
 } from "../../artifacts/editors/table-editor-reducer";
@@ -293,7 +293,7 @@ function TableArtifactSession({
           effect.workspaceId,
           effect.artifactId,
           controller.signal,
-          reviveTableNumber,
+          parseLosslessJson,
         ).then(
           (payload) => {
             if (!controller.signal.aborted) send({ type: "loaded", payload });

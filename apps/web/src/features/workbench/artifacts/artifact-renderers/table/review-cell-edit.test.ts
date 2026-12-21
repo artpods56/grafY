@@ -5,6 +5,7 @@ import {
   runEffectSequence,
 } from "@/lib/state/effect-reducer";
 
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 import { IDLE_REVIEW_CELL, reduceReviewCellEdit } from "./review-cell-edit";
 
 const target = {
@@ -118,7 +119,7 @@ describe("Review cell editing", () => {
     });
   });
 
-  it("rejects saving an unsafe integer literal in edited JSON instead of rounding it", () => {
+  it("preserves an unchanged large integer from a full cell read when editing another field", () => {
     const source = { ...target, valueType: "json" as const, value: undefined };
     const loading = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
       type: "begin",
@@ -138,6 +139,36 @@ describe("Review cell editing", () => {
         },
       },
       { type: "draft", text: '{"id":9007199254740993,"name":"b"}' },
+      { type: "commit" },
+    ]);
+
+    const edit = result.effects[0];
+    if (edit?.type !== "edit") throw new Error("Expected an edit");
+    expect(stringifyLosslessJson(edit.value)).toBe(
+      '{"id":9007199254740993,"name":"b"}',
+    );
+  });
+
+  it("rejects a changed unsafe token even when both integers round to the same value", () => {
+    const source = { ...target, valueType: "json" as const, value: undefined };
+    const loading = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
+      type: "begin",
+      source,
+    });
+    if (loading.state.kind !== "loading") throw new Error("Expected loading");
+
+    const result = runEffectSequence(reduceReviewCellEdit, loading.state, [
+      {
+        type: "loaded",
+        target: loading.state.target,
+        cell: {
+          encoding: "json",
+          value: '{"id":9007199254740993,"name":"a"}',
+          column_id: "notes",
+          row_index: 0,
+        },
+      },
+      { type: "draft", text: '{"id":9007199254740992,"name":"a"}' },
       { type: "commit" },
     ]);
 

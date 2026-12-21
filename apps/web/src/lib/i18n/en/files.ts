@@ -2,6 +2,9 @@ import type { Catalog } from "../catalog";
 
 /** The Data panel, Add files and Use in a step. */
 export const files = {
+  "files.json.nonFinite": "JSON numbers must be finite",
+  "files.json.unsafeInteger":
+    "JSON integer exceeds JavaScript safe range. Quote it as a string to preserve precision.",
   "files.scope.project": "Project",
   "files.scope.library": "Library",
   "files.tag.inProject": "In project",

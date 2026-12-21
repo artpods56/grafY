@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "@/lib/api";
+import { stringifyLosslessJson } from "@/lib/lossless-json";
 
 import {
   isJsonContainer,
@@ -165,8 +166,8 @@ export function moveTableCursor(
 
 export function isInlineTableDirty(table: TableEditorState): boolean {
   return (
-    JSON.stringify(tableEditorPayload(table)) !==
-    JSON.stringify(tableEditorPayload(table.initial))
+    stringifyLosslessJson(tableEditorPayload(table)) !==
+    stringifyLosslessJson(tableEditorPayload(table.initial))
   );
 }
 
@@ -256,10 +257,11 @@ function commitDraft(state: EditingState): EditingState {
     return { ...state, edit: null };
   const result = validateCellDraft(text, column.value_type, asJson, {
     allowLooseTemporal: true,
+    original: current,
   });
   if ("error" in result)
     return { ...state, edit: updateCellDraft(edit, { error: result.error }) };
-  if (JSON.stringify(current) === JSON.stringify(result.value))
+  if (stringifyLosslessJson(current) === stringifyLosslessJson(result.value))
     return { ...state, edit: null };
   return applyTable(state, {
     type: "set-cell",

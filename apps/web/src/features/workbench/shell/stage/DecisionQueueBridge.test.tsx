@@ -644,7 +644,9 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     ]);
   });
 
-  it("edits and submits the second candidate on its own row", async () => {
+  async function openCandidateGroup(
+    groupCandidateIds = ["alpha-id", "beta-id"],
+  ) {
     mockArtifacts();
     api.fetchArtifactJsonPayload.mockResolvedValue({
       ...itemsPayload,
@@ -653,7 +655,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     const { container } = mount({
       nodeConfig: { ...CONFIG, mode: "candidate_groups" },
       itemKeys: ["a", "a"],
-      groupCandidateIds: ["alpha-id", "beta-id"],
+      groupCandidateIds,
     });
     await React.act(async () => {});
     await React.act(async () =>
@@ -666,6 +668,85 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
         .querySelector<HTMLElement>("[data-decision-filter='all']")!
         .click(),
     );
+    return container;
+  }
+
+  it.each([
+    { column: "longitude", value: 53, lon: 53, lat: 4 },
+    { column: "latitude", value: 54, lon: 3, lat: 54 },
+    { column: "longitude", value: null, lon: null, lat: null },
+  ])(
+    "keeps Beta's $column override ($value) and decision point in sync",
+    async ({ column, value, lon, lat }) => {
+      const container = await openCandidateGroup();
+      const input = await startCell(container, column, 1);
+      const cell = input.closest("td")!;
+
+      await typeCell(input, String(value ?? ""));
+      await React.act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "s",
+            ctrlKey: true,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(
+        api.submitReviewDecisions.mock.calls[0]?.[4].changes,
+      ).toMatchObject([
+        {
+          record_key: "a",
+          picked_candidate: "beta-id",
+          decision_lon: lon,
+          decision_lat: lat,
+          field_overrides: { [column]: value },
+        },
+      ]);
+      expect(cell.textContent).toBe(String(value ?? "—"));
+    },
+  );
+
+  it("keeps the first corrected coordinate when editing the other one", async () => {
+    const container = await openCandidateGroup();
+    const longitude = await startCell(container, "longitude", 1);
+    await typeCell(longitude, "53");
+    await React.act(async () => longitude.blur());
+    const latitude = await startCell(container, "latitude", 1);
+
+    await typeCell(latitude, "54");
+    await React.act(async () =>
+      container
+        .querySelector<HTMLButtonElement>("[data-decision-save]")!
+        .click(),
+    );
+
+    expect(api.submitReviewDecisions.mock.calls[0]?.[4].changes).toMatchObject([
+      {
+        picked_candidate: "beta-id",
+        decision_lon: 53,
+        decision_lat: 54,
+        field_overrides: { longitude: 53, latitude: 54 },
+      },
+    ]);
+  });
+
+  it.each([0, 1])(
+    "explains why duplicate candidate row %i is read-only",
+    async (row) => {
+      const container = await openCandidateGroup(["duplicate", "duplicate"]);
+
+      const input = await startCell(container, "name", row);
+
+      expect(input).toBeNull();
+      expect(container.textContent).toContain("Candidates with the same ID");
+      expect(api.submitReviewDecisions).not.toHaveBeenCalled();
+    },
+  );
+
+  it("edits and submits the second candidate on its own row", async () => {
+    const container = await openCandidateGroup();
     const names = container.querySelectorAll<HTMLTableCellElement>(
       'td[data-column-id="name"]',
     );
@@ -753,7 +834,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       type: "integer",
       value: 42,
       invalid: "9007199254740993",
-      error: "Whole number expected",
+      error: "safe range",
     },
   ] as const)(
     "keeps invalid $type input through navigation, blur and Save until Escape",

@@ -1,3 +1,4 @@
+import { parseLosslessJson, stringifyLosslessJson } from "../lossless-json";
 import { request } from "./client";
 import type {
   OutputCheckList,
@@ -21,6 +22,7 @@ export function listReviewDecisions(
       projectId,
       `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
     ),
+    { parseJson: parseLosslessJson },
   );
 }
 
@@ -39,7 +41,11 @@ export function submitReviewDecisions(
       projectId,
       `/graphs/${encodeURIComponent(graphId)}/reviews/${encodeURIComponent(nodeId)}/decisions`,
     ),
-    { body },
+    {
+      body,
+      parseJson: parseLosslessJson,
+      stringifyJson: stringifyLosslessJson,
+    },
   );
 }
 

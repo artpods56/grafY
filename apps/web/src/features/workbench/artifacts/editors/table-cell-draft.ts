@@ -1,38 +1,19 @@
+import { isStoredNumber, jsonNumberError } from "@/lib/lossless-json";
+
 import {
-  isRawNumber,
   parseCellInput,
   type TableEditorCell,
   type TableEditorSnapshot,
   type TableValueType,
 } from "./table-editor-reducer";
 
-export const UNSAFE_JSON_INTEGER =
-  "JSON integer exceeds JavaScript safe range. Quote it as a string to preserve precision.";
 export const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const STORED_DECIMAL = /^[+-]?(?:inf(?:inity)?|s?nan\d*)$/i;
 const BASE64 =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export function isJsonContainer(value: unknown): boolean {
-  return value !== null && typeof value === "object" && !isRawNumber?.(value);
-}
-
-export function isFiniteJson(value: TableEditorCell): boolean {
-  if (typeof value === "number") return Number.isFinite(value);
-  if (value !== null && typeof value === "object")
-    return Object.values(value).every(isFiniteJson);
-  return true;
-}
-
-export function hasUnsafeIntegerValue(value: unknown): boolean {
-  if (typeof value === "number") {
-    return Number.isInteger(value) && !Number.isSafeInteger(value);
-  }
-  if (Array.isArray(value)) return value.some(hasUnsafeIntegerValue);
-  if (value !== null && typeof value === "object") {
-    return Object.values(value).some(hasUnsafeIntegerValue);
-  }
-  return false;
+  return value !== null && typeof value === "object" && !isStoredNumber(value);
 }
 
 export function isIsoDate(value: string): boolean {
@@ -86,15 +67,13 @@ export function matchesTableColumnType(
     case "text":
       return typeof value === "string";
     case "integer":
-      return isRawNumber?.(value)
-        ? /^-?\d+$/.test(value.rawJSON)
+      return isStoredNumber(value)
+        ? /^-?\d+$/.test(value.source)
         : typeof value === "number" && Number.isSafeInteger(value);
     case "number":
       return (
-        isRawNumber?.(value) ||
-        (typeof value === "number" &&
-          Number.isFinite(value) &&
-          !hasUnsafeIntegerValue(value))
+        isStoredNumber(value) ||
+        (typeof value === "number" && !jsonNumberError(value))
       );
     case "decimal": {
       if (typeof value !== "string") return false;
@@ -104,11 +83,7 @@ export function matchesTableColumnType(
     case "boolean":
       return typeof value === "boolean";
     case "json":
-      return (
-        isJsonContainer(value) &&
-        isFiniteJson(value) &&
-        !hasUnsafeIntegerValue(value)
-      );
+      return isJsonContainer(value) && !jsonNumberError(value, value);
     case "date":
       return typeof value === "string" && isIsoDate(value);
     case "datetime":
@@ -117,7 +92,7 @@ export function matchesTableColumnType(
       return typeof value === "string" && BASE64.test(value);
     case "unknown":
     case "mixed":
-      return isFiniteJson(value) && !hasUnsafeIntegerValue(value);
+      return !jsonNumberError(value, value);
   }
 }
 
@@ -137,25 +112,38 @@ export function validateCellDraft(
   text: string,
   valueType: TableValueType,
   asJson: boolean,
-  options?: { allowLooseTemporal?: boolean },
+  options?: { allowLooseTemporal?: boolean; original?: unknown },
 ): { value: TableEditorCell } | { error: string } {
   if (!text.trim()) return { value: null };
   const inputType =
     asJson && (valueType === "unknown" || valueType === "mixed")
       ? "json"
       : valueType;
-  const value = parseCellInput(text, inputType);
+  let value;
+  try {
+    value = parseCellInput(text, inputType);
+  } catch (error) {
+    return {
+      error: error instanceof Error ? error.message : "Valid JSON expected",
+    };
+  }
   switch (inputType) {
     case "integer":
-      return typeof value === "number" && Number.isSafeInteger(value)
-        ? { value }
-        : { error: "Whole number expected" };
-    case "number":
-      if (hasUnsafeIntegerValue(value))
-        return { error: "Integer exceeds JavaScript safe range" };
+    case "number": {
+      const error =
+        typeof value === "number" || DECIMAL.test(text.trim())
+          ? jsonNumberError(Number(text))
+          : null;
+      if (error) return { error };
       return typeof value === "number"
         ? { value }
-        : { error: "Number expected" };
+        : {
+            error:
+              inputType === "integer"
+                ? "Whole number expected"
+                : "Number expected",
+          };
+    }
     case "decimal":
       // Keep the original precision and scale in the codec's string format.
       return typeof value === "number" && DECIMAL.test(text.trim())
@@ -180,18 +168,8 @@ export function validateCellDraft(
         ? { value }
         : { error: "Base64 text expected" };
     case "json": {
-      if (hasUnsafeIntegerValue(value)) return { error: UNSAFE_JSON_INTEGER };
-      if (value === text) {
-        try {
-          JSON.parse(text);
-        } catch (error) {
-          return {
-            error:
-              error instanceof Error ? error.message : "Valid JSON expected",
-          };
-        }
-      }
-      if (!isFiniteJson(value)) return { error: "JSON numbers must be finite" };
+      const error = jsonNumberError(value, options?.original);
+      if (error) return { error };
       if (valueType === "json" && value !== null && !isJsonContainer(value)) {
         return { error: "JSON array or object expected" };
       }

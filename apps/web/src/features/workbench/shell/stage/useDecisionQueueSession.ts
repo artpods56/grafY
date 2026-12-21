@@ -40,7 +40,9 @@ import {
   buildDecisionQueueRows,
   type QueueEvidence,
   buildMapEditOverlayForItem,
+  cellNumber,
   filterItems,
+  lookupCell,
   parseDecisionQueueConfig,
   parseTablePayload,
   resolveColumnId,
@@ -739,9 +741,18 @@ export function useDecisionQueueSession(
       const candidate = item.candidates.find(
         (entry) => entry.id === candidateId,
       );
-      if (!candidate) return;
+      if (!candidate || candidate.ambiguous) return;
+      const table = tableRef.current;
+      const config = configRef.current;
+      const clearOverrides = table
+        ? [
+            resolveColumnIdOrNull(table, config?.lonColumn),
+            resolveColumnIdOrNull(table, config?.latColumn),
+          ].filter((id) => id !== null)
+        : [];
       void dispatch({
         type: "pick_candidate",
+        clearOverrides,
         candidateId,
         candidateSource: "group",
         lon: candidate.lon,
@@ -827,15 +838,40 @@ export function useDecisionQueueSession(
   const editField = React.useCallback(
     (columnId: string, value: unknown) => {
       const item = activeFromRef();
-      if (!item) return;
+      const table = tableRef.current;
+      const config = configRef.current;
+      if (!item || !table) return;
       if (
-        !columnViews(tableRef.current, configRef.current, ignored).some(
+        !columnViews(table, config, ignored).some(
           (column) => column.id === columnId && column.editable,
         )
       )
         return;
+      // Apply Decisions writes the point after field overrides. Keep the two
+      // coordinates together, or clear both when either cell is empty.
+      const x = resolveColumnIdOrNull(table, config?.lonColumn);
+      const y = resolveColumnIdOrNull(table, config?.latColumn);
+      let point;
+      if (x && y && (columnId === x || columnId === y)) {
+        const decision = item.hasNewData ? null : item.decision;
+        const lon =
+          columnId === x
+            ? cellNumber(value)
+            : (decision?.lon ??
+              cellNumber(lookupCell(item.baseRow, decision, x)));
+        const lat =
+          columnId === y
+            ? cellNumber(value)
+            : (decision?.lat ??
+              cellNumber(lookupCell(item.baseRow, decision, y)));
+        point =
+          lon === null || lat === null
+            ? { lon: null, lat: null }
+            : { lon, lat };
+      }
       void dispatch({
         type: "edit_field",
+        point,
         columnId,
         value,
         ...draftInput(item),

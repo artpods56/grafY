@@ -1,6 +1,11 @@
 import type { TableCell } from "@/lib/api/contract";
 import {
-  hasUnsafeIntegerValue,
+  isStoredNumber,
+  jsonNumberError,
+  parseLosslessJson,
+  stringifyLosslessJson,
+} from "@/lib/lossless-json";
+import {
   isJsonContainer,
   validateCellDraft,
 } from "../../editors/table-cell-draft";
@@ -31,7 +36,6 @@ export type ReviewCellEdit =
       target: Target;
       original: string;
       originalValue: unknown;
-      hasOriginalValue: boolean;
       text: string;
       asJson: boolean;
       error: string | null;
@@ -55,6 +59,8 @@ export const IDLE_REVIEW_CELL: ReviewCellEdit = { kind: "idle" };
 
 function sameJsonValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (isStoredNumber(a) || isStoredNumber(b))
+    return isStoredNumber(a) && isStoredNumber(b) && a.source === b.source;
   if (
     a === null ||
     b === null ||
@@ -81,14 +87,6 @@ function isUnchangedValue(
   next: unknown,
   state: Extract<ReviewCellEdit, { kind: "editing" }>,
 ): boolean {
-  if (!state.hasOriginalValue) {
-    if (!state.asJson) return false;
-    try {
-      return sameJsonValue(next, JSON.parse(state.original));
-    } catch {
-      return false;
-    }
-  }
   const original = state.originalValue;
   if (state.target.valueType === "decimal") return next === original;
   if (state.asJson || isJsonContainer(original) || isJsonContainer(next)) {
@@ -105,13 +103,17 @@ function beginEdit(
   exec: (effect: ReviewCellEffect) => void,
   fromLoad = false,
 ): ReviewCellEdit {
-  if (value === undefined || (!fromLoad && hasUnsafeIntegerValue(value))) {
+  if (value === undefined || (!fromLoad && jsonNumberError(value, value))) {
     exec({ type: "load", target });
     return { kind: "loading", target };
   }
   const asJson = target.valueType === "json" || isJsonContainer(value);
   const original =
-    value === null ? "" : asJson ? JSON.stringify(value) : String(value);
+    value === null
+      ? ""
+      : asJson || isStoredNumber(value)
+        ? stringifyLosslessJson(value)
+        : String(value);
   const originalValue =
     !asJson &&
     typeof value === "string" &&
@@ -128,7 +130,6 @@ function beginEdit(
     target,
     original,
     originalValue,
-    hasOriginalValue: true,
     text: original,
     asJson,
     error: null,
@@ -155,17 +156,23 @@ export function reduceReviewCellEdit(
         cell.column_id !== target.columnId
       )
         return { kind: "failed", target };
-      if (cell.encoding === "json" && typeof cell.value === "string")
+      if (cell.encoding === "json" && typeof cell.value === "string") {
+        let originalValue;
+        try {
+          originalValue = parseLosslessJson(cell.value);
+        } catch {
+          return { kind: "failed", target };
+        }
         return {
           kind: "editing",
           target,
           original: cell.value,
-          originalValue: undefined,
-          hasOriginalValue: false,
+          originalValue,
           text: cell.value,
           asJson: true,
           error: null,
         };
+      }
       return beginEdit({ ...target, value: cell.value }, exec, true);
     }
     case "failed":
@@ -189,6 +196,7 @@ export function reduceReviewCellEdit(
                 valueType === "boolean" ? text.toLowerCase() : text,
                 valueType,
                 asJson,
+                { original: state.originalValue },
               );
         if ("error" in result) return { ...state, error: result.error };
         if (!isUnchangedValue(result.value, state)) {

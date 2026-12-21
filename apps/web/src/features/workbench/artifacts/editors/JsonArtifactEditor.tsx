@@ -5,10 +5,15 @@ import * as stylex from "@stylexjs/stylex";
 
 import { Field, TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import {
+  isStoredNumber,
+  jsonNumberError,
+  parseLosslessJson,
+  stringifyLosslessJson,
+} from "@/lib/lossless-json";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ArtifactEditorActions } from "./editor-actions";
-import { hasUnsafeIntegerValue, UNSAFE_JSON_INTEGER } from "./table-cell-draft";
 import type { ArtifactEditorProps } from "./types";
 
 const s = stylex.create({
@@ -26,7 +31,7 @@ const s = stylex.create({
 
 export function prettyJson(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2) ?? "";
+    return stringifyLosslessJson(value, 2) ?? "";
   } catch {
     return "";
   }
@@ -34,30 +39,36 @@ export function prettyJson(value: unknown): string {
 
 export function parseJsonObject(
   text: string,
+  original?: Record<string, unknown>,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as unknown;
+    parsed = parseLosslessJson(text);
   } catch (error) {
     return {
       ok: false,
-      error:
-        error instanceof SyntaxError
-          ? error.message
-          : "This is not valid JSON.",
+      error: error instanceof Error ? error.message : "This is not valid JSON.",
     };
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    isStoredNumber(parsed)
+  ) {
     return {
       ok: false,
       error: "JSON must be an object, not an array or value.",
     };
   }
+  if (original) {
+    const error = jsonNumberError(parsed, original);
+    if (error) return { ok: false, error };
+  }
   return { ok: true, value: parsed as Record<string, unknown> };
 }
 
 export function JsonArtifactEditor({
-  artifactType,
   initialPayload,
   saving = false,
   error = null,
@@ -65,30 +76,18 @@ export function JsonArtifactEditor({
   onCancel,
   onDraftChange,
 }: ArtifactEditorProps) {
-  const initialText = React.useMemo(
-    () => prettyJson(initialPayload),
-    [initialPayload],
-  );
-  const [text, setText] = React.useState(initialText);
-  const parseDraft = React.useCallback(
-    (next: string) => {
-      if (artifactType !== "table.data") return parseJsonObject(next);
-      const result =
-        next === initialText
-          ? { ok: true as const, value: initialPayload }
-          : parseJsonObject(next);
-      if (result.ok && hasUnsafeIntegerValue(result.value)) {
-        return { ok: false as const, error: UNSAFE_JSON_INTEGER };
-      }
-      return result;
-    },
-    [artifactType, initialPayload, initialText],
-  );
-  const parsed = React.useMemo(() => parseDraft(text), [parseDraft, text]);
+  // The dialog echoes every valid draft back as initialPayload. Keep the
+  // original tokens and Reset target stable for this editor session.
+  const [original] = React.useState(initialPayload);
+  const initialText = React.useMemo(() => prettyJson(original), [original]);
+  const [{ text, parsed }, setDraft] = React.useState(() => ({
+    text: initialText,
+    parsed: parseJsonObject(initialText, original),
+  }));
 
   const update = (next: string) => {
-    setText(next);
-    const result = parseDraft(next);
+    const result = parseJsonObject(next, original);
+    setDraft({ text: next, parsed: result });
     if (result.ok) onDraftChange?.(result.value);
   };
 

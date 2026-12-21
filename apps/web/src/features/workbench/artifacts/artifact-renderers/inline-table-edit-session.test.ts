@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
+import { parseLosslessJson, stringifyLosslessJson } from "@/lib/lossless-json";
 import {
-  reviveTableNumber,
   tableEditorPayload,
   type TableEditorCell,
   type TableValueType,
@@ -198,7 +198,7 @@ describe("inline table edit session", () => {
     {
       type: "number",
       bad: "1e999",
-      error: "Number expected",
+      error: "JSON numbers must be finite",
       good: "1.5",
       value: 1.5,
     },
@@ -412,7 +412,7 @@ describe("inline table edit session", () => {
 
   it("leaves an opened JSON sheet untouched when it contains an exact large integer", () => {
     const original = '{"id":9007199254740993}';
-    const value = JSON.parse(original, reviveTableNumber);
+    const value = parseLosslessJson(original) as TableEditorCell;
     const { send, editing } = load(oneColumn("mixed", value));
     send({ type: "begin_edit" });
 
@@ -420,7 +420,27 @@ describe("inline table edit session", () => {
 
     expect(editing().edit).toBeNull();
     expect(editing().table.past).toHaveLength(0);
-    expect(JSON.stringify(editing().table.rows[0]?.value)).toBe(original);
+    expect(stringifyLosslessJson(editing().table.rows[0]?.value)).toBe(
+      original,
+    );
+  });
+
+  it("keeps an untouched large integer inside the edited JSON cell", () => {
+    const original = '{"id":9007199254740993,"label":"a"}';
+    const value = parseLosslessJson(original) as TableEditorCell;
+    const { send, effects } = load(oneColumn("json", value));
+    const text = '{"id":9007199254740993,"label":"b"}';
+
+    send(
+      { type: "begin_edit" },
+      { type: "draft", text },
+      { type: "commit_edit", then: "stay" },
+      save,
+    );
+
+    const saved = effects[1];
+    if (saved?.kind !== "save") throw new Error("Expected save effect");
+    expect(stringifyLosslessJson(saved.payload.rows)).toContain(text);
   });
 
   it("blocks save for mismatched columns and invalid drafts", () => {

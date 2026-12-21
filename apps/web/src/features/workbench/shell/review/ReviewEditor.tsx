@@ -6,13 +6,13 @@ import useSWR from "swr";
 
 import { type ArtifactRef } from "@/lib/api";
 import { fetchArtifactJsonPayload } from "@/lib/api/artifacts";
+import { parseLosslessJson, stringifyLosslessJson } from "@/lib/lossless-json";
 import { t } from "@/lib/i18n";
 
 import {
   JSON_EDITOR,
   getArtifactEditor,
 } from "../../artifacts/editors/registry";
-import { reviveTableNumber } from "../../artifacts/editors/table-editor-reducer";
 import { PaneMessage } from "./ReviewArtifactView";
 
 /** The Review editors: Text and Table, never the Raw JSON fallback (D38). */
@@ -39,7 +39,7 @@ function loadPayload([, workspaceId, artifactId, artifactType]: PayloadKey) {
     workspaceId,
     artifactId,
     undefined,
-    artifactType === "table.data" ? reviveTableNumber : undefined,
+    artifactType === "table.data" ? parseLosslessJson : undefined,
   );
 }
 
@@ -47,7 +47,7 @@ function samePayload(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
 ): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  return stringifyLosslessJson(left) === stringifyLosslessJson(right);
 }
 
 /**

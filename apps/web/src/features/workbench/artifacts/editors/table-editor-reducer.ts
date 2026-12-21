@@ -1,3 +1,9 @@
+import {
+  isStoredNumber,
+  parseLosslessJson,
+  stringifyLosslessJson,
+} from "@/lib/lossless-json";
+
 export const TABLE_VALUE_TYPES = [
   "text",
   "integer",
@@ -96,33 +102,8 @@ function pushPast(state: TableEditorState): readonly TableEditorSnapshot[] {
   return past.length > MAX_UNDO ? past.slice(past.length - MAX_UNDO) : past;
 }
 
-// These JSON APIs are newer than the project's TypeScript library declarations.
-const json = JSON as JSON & {
-  rawJSON?: (source: string) => { readonly rawJSON: string };
-  isRawJSON?: (value: unknown) => value is { readonly rawJSON: string };
-};
-export const isRawNumber = json.isRawJSON;
-
-/** Retain the source token only for stored integers that a JS number cannot safely carry. */
-export function reviveTableNumber(
-  _key: string,
-  value: unknown,
-  context?: { source?: string },
-): unknown {
-  if (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    !Number.isSafeInteger(value) &&
-    context?.source &&
-    json.rawJSON
-  ) {
-    return json.rawJSON(context.source);
-  }
-  return value;
-}
-
 function parseCell(value: unknown): TableEditorCell {
-  if (isRawNumber?.(value)) return value;
+  if (isStoredNumber(value)) return value;
   if (
     value === null ||
     typeof value === "string" ||
@@ -356,13 +337,8 @@ export function parseCellInput(
       if (trimmed === "false") return false;
       return raw;
     }
-    case "json": {
-      try {
-        return parseCell(JSON.parse(raw) as unknown);
-      } catch {
-        return raw;
-      }
-    }
+    case "json":
+      return parseCell(parseLosslessJson(raw));
     default:
       return raw;
   }
@@ -373,13 +349,13 @@ export function formatCellInput(
   asJson = false,
 ): string {
   if (value === null) return "";
-  if (asJson) return JSON.stringify(value, null, 2);
+  if (asJson) return stringifyLosslessJson(value, 2);
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
   try {
-    return JSON.stringify(value);
+    return stringifyLosslessJson(value);
   } catch {
     return "";
   }

@@ -1458,13 +1458,18 @@ export function TableReviewBar({
                     })}
                   </p>
                   <div {...stylex.props(s.candidateList)}>
-                    {activeItem.candidates.map((candidate) => {
+                    {activeItem.candidates.map((candidate, index) => {
                       const picked = candidate.id === pickedCandidateId;
                       return (
                         <button
-                          key={candidate.id}
+                          key={activeItem.sourceRowIndices[index]}
                           type="button"
-                          disabled={!canEdit}
+                          disabled={!canEdit || candidate.ambiguous}
+                          title={
+                            candidate.ambiguous
+                              ? t("review.queue.duplicateCandidate")
+                              : undefined
+                          }
                           {...stylex.props(
                             s.candidateItem,
                             picked ? s.candidateItemPicked : null,

@@ -22,6 +22,7 @@ import {
   fetchArtifactJsonPayload,
 } from "@/lib/api/artifacts";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
+import { parseLosslessJson } from "@/lib/lossless-json";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { artifactTypeKey } from "../artifact-type-key";
@@ -45,7 +46,6 @@ import {
   JSON_EDITOR,
   UNSUPPORTED_CREATE_TYPES,
 } from "./registry";
-import { reviveTableNumber } from "./table-editor-reducer";
 import type { ArtifactEditorIntent, ArtifactEditorSession } from "./types";
 
 const s = stylex.create({
@@ -255,10 +255,7 @@ function ArtifactEditorDialogSession({
           effect.workspaceId,
           effect.artifactId,
           undefined,
-          session.kind !== "create" &&
-            session.sourceRef.artifact_type === "table.data"
-            ? reviveTableNumber
-            : undefined,
+          parseLosslessJson,
         )
           .then((payload) => dispatch({ type: "loaded", payload }))
           .catch((error: unknown) =>

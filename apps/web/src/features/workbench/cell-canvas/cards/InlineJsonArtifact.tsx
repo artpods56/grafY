@@ -140,12 +140,16 @@ export function InlineJsonArtifact({
   const editable = canEditInline && baseText !== null && !truncated;
   const showEditor = editable && (selected || editing || draft !== null);
   const text = draft?.draftText ?? baseText ?? "";
-  const parsed = React.useMemo(() => parseJsonObject(text), [text]);
-  const baseKey = React.useMemo(() => {
+  const base = React.useMemo(() => {
     if (baseText === null) return null;
-    const base = parseJsonObject(baseText);
-    return base.ok ? jsonValueKey(base.value) : null;
+    const result = parseJsonObject(baseText);
+    return result.ok ? result.value : null;
   }, [baseText]);
+  const parsed = React.useMemo(
+    () => parseJsonObject(text, base ?? undefined),
+    [text, base],
+  );
+  const baseKey = React.useMemo(() => base && jsonValueKey(base), [base]);
   const semanticDirty =
     draft !== null &&
     text !== baseText &&

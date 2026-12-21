@@ -6,6 +6,7 @@
  * and runs the declared persist effect.
  */
 
+import { isStoredNumber, stringifyLosslessJson } from "@/lib/lossless-json";
 import type {
   DecisionStatus,
   ReviewDecisionRecord,
@@ -169,6 +170,7 @@ export type SharedEditAction =
           }
         | {
             readonly type: "edit_field";
+            readonly point?: { lon: number | null; lat: number | null };
             readonly columnId: string;
             readonly value: unknown;
           }
@@ -237,6 +239,7 @@ function finiteOrNull(value: number | null): number | null {
 }
 
 function canonicalize(value: unknown): unknown {
+  if (isStoredNumber(value)) return value;
   if (
     value === null ||
     typeof value === "boolean" ||
@@ -259,7 +262,7 @@ function canonicalize(value: unknown): unknown {
 }
 
 function canonicalJson(value: unknown): string {
-  return JSON.stringify(canonicalize(value));
+  return stringifyLosslessJson(canonicalize(value));
 }
 
 function reviewShape(decision: {
@@ -597,6 +600,7 @@ export function reduceSharedEdit(
       else fieldOverrides[action.columnId] = action.value;
       return withDraft(state, {
         ...seeded,
+        ...action.point,
         status: "edited",
         fieldOverrides,
         basedOnHash: action.basedOnHash,

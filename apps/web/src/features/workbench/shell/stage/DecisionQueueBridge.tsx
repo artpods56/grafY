@@ -1027,13 +1027,20 @@ function DecisionQueue({
       );
       rows.set(item.sourceRowIndex, overlay);
       for (const [position, index] of item.sourceRowIndices.entries()) {
-        if (index === item.sourceRowIndex) continue;
         const candidate = item.candidates[position];
         if (!candidate) continue;
+        const readOnlyReason = candidate.ambiguous
+          ? t("review.queue.duplicateCandidate")
+          : undefined;
+        if (index === item.sourceRowIndex) {
+          if (readOnlyReason) rows.set(index, { ...overlay, readOnlyReason });
+          continue;
+        }
         // Only a committed change should switch the group's chosen row.
         rows.set(index, {
           ...overlay,
           candidateId: candidate.id,
+          readOnlyReason,
           effectiveValues: candidate.fields,
           editedColumnIds: new Set(),
         });
@@ -1064,7 +1071,7 @@ function DecisionQueue({
       } else if (effect.type === "edit") {
         const { key, rowIndex, columnId } = effect.target;
         const row = rowBySourceIndex.get(rowIndex);
-        if (!row || row.key !== key) return;
+        if (!row || row.readOnlyReason || row.key !== key) return;
         selectKey(key);
         if (row.candidateId !== undefined)
           session.pickCandidate(row.candidateId);
@@ -2019,7 +2026,11 @@ function DecisionQueue({
     </>
   );
 
+  const duplicateCandidates = activeItem?.candidates.some(
+    (candidate) => candidate.ambiguous,
+  );
   const paneBanners =
+    duplicateCandidates ||
     session.error ||
     session.saveError ||
     session.conflict ||
@@ -2036,6 +2047,11 @@ function DecisionQueue({
             {...stylex.props(s.bannerText)}
           >
             {useMode ? t("review.queue.loadFailed") : session.error}
+          </p>
+        ) : null}
+        {duplicateCandidates ? (
+          <p role="status" {...stylex.props(s.bannerText, s.bannerWarning)}>
+            {t("review.queue.duplicateCandidate")}
           </p>
         ) : null}
         {relatedStale ? (

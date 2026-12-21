@@ -90,6 +90,7 @@ export interface DecisionQueueColumnView {
 
 export interface DecisionQueueCandidate {
   readonly id: string;
+  readonly ambiguous: boolean;
   readonly source: string;
   readonly label: string;
   readonly lon: number | null;
@@ -271,10 +272,11 @@ function pinFrom(
   row: Record<string, unknown>,
   lonColumn: string | null,
   latColumn: string | null,
+  decision?: Pick<RecordDecision, "fieldOverrides">,
 ): GeoPoint | null {
   if (!lonColumn || !latColumn) return null;
-  const lon = cellNumber(row[lonColumn]);
-  const lat = cellNumber(row[latColumn]);
+  const lon = cellNumber(lookupCell(row, decision, lonColumn));
+  const lat = cellNumber(lookupCell(row, decision, latColumn));
   if (lon == null || lat == null) return null;
   return { lon, lat };
 }
@@ -575,18 +577,28 @@ function buildItem(input: {
     relatedPick !== null && Object.hasOwn(input.hashes.related, relatedPick)
       ? input.hashes.related[relatedPick]
       : undefined;
-  const missingCandidate = relatedPick !== null && !relatedHash;
+  const idCounts = new Map<string, number>();
+  for (const id of input.groupIds)
+    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
+  const missingGroupPick =
+    config.mode === "candidate_groups" &&
+    effective?.pickedCandidateSource === "group" &&
+    effective.pickedCandidate !== null &&
+    idCounts.get(effective.pickedCandidate) !== 1;
+  const missingCandidate =
+    missingGroupPick || (relatedPick !== null && !relatedHash);
   const currentHash = relatedHash ?? input.hashes.item;
-  // Saved decisions use the server verdict. Local drafts can be newer than that read.
+  // Even a proposed pick cannot be previewed if its ID no longer identifies a row.
   const hasNewData =
-    input.needsReview ??
-    Boolean(
-      effective &&
-      effective.status !== "proposed" &&
-      effective.status !== "handback" &&
-      !standalonePin(effective, input.keyColumn, lonColumn, latColumn) &&
-      (missingCandidate || effective.basedOnHash !== currentHash),
-    );
+    missingGroupPick ||
+    (input.needsReview ??
+      Boolean(
+        effective &&
+        effective.status !== "proposed" &&
+        effective.status !== "handback" &&
+        !standalonePin(effective, input.keyColumn, lonColumn, latColumn) &&
+        (missingCandidate || effective.basedOnHash !== currentHash),
+      ));
   const applicable = hasNewData ? null : decision;
   const baseRow = selectBaseRow(rows, applicable, config.mode, input.groupIds);
   const pickedPos = rows.indexOf(baseRow);
@@ -598,6 +610,7 @@ function buildItem(input: {
         candidateFrom(
           row,
           input.groupIds[index]!,
+          idCounts.get(input.groupIds[index]!) !== 1,
           key,
           labelColumn,
           lonColumn,
@@ -621,7 +634,9 @@ function buildItem(input: {
   const effectivePin =
     decidedLon != null && decidedLat != null
       ? { lon: decidedLon, lat: decidedLat }
-      : originalPin;
+      : applicable
+        ? pinFrom(baseRow, lonColumn, latColumn, applicable)
+        : originalPin;
   const autoResolved =
     decision == null &&
     autoColumn != null &&
@@ -652,6 +667,7 @@ function buildItem(input: {
 function candidateFrom(
   row: Record<string, unknown>,
   id: string,
+  ambiguous: boolean,
   key: string,
   labelColumn: string | null,
   lonColumn: string | null,
@@ -666,6 +682,7 @@ function candidateFrom(
   const distanceKm = reference && pin ? haversineKm(reference, pin) : null;
   return {
     id,
+    ambiguous,
     source,
     label,
     lon: pin?.lon ?? null,
@@ -692,6 +709,7 @@ export function buildMapEditOverlayForItem(
       : (item.decision?.pickedCandidate ?? null);
   const candidates: GeoMapCandidatePin[] = [];
   for (const candidate of item.candidates) {
+    if (candidate.ambiguous) continue;
     if (candidate.lon == null || candidate.lat == null) continue;
     if (!Number.isFinite(candidate.lon) || !Number.isFinite(candidate.lat)) {
       continue;
