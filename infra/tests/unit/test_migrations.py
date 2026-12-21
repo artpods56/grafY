@@ -117,12 +117,14 @@ def test_revisions_form_one_chain() -> None:
         "0009_output_checks_and_history.py",
         "0010_credential_preferences.py",
         "0011_review_grant.py",
+        "0012_project_trash.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0011_review_grant"]
+    assert script.get_heads() == ["0012_project_trash"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0012_project_trash",
         "0011_review_grant",
         "0010_credential_preferences",
         "0009_output_checks_and_history",

@@ -64,9 +64,16 @@ class SqlCollaborationRepository(CollaborationRepositoryPort):
         for_update: bool,
     ) -> ProjectHead | None:
         table = schema.project_heads
-        statement = select(table).where(
-            table.c.workspace_id == workspace_id,
-            table.c.project_id == project_id,
+        projects = schema.projects
+        statement = (
+            select(table)
+            .join(projects, projects.c.id == table.c.project_id)
+            .where(
+                projects.c.workspace_id == workspace_id,
+                projects.c.trashed_at.is_(None),
+                table.c.workspace_id == workspace_id,
+                table.c.project_id == project_id,
+            )
         )
         if for_update:
             statement = statement.with_for_update()

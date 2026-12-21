@@ -23,6 +23,7 @@ async def list_accessible(
     user_id: UUID,
     *,
     workspace_id: UUID | None = None,
+    trashed: bool = False,
 ) -> list[ProjectBrowserItem]:
     projects = schema.projects
     memberships = schema.workspace_memberships
@@ -110,6 +111,11 @@ async def list_accessible(
                 ),
             )
             .outerjoin(creator, creator.c.id == projects.c.created_by_user_id)
+        )
+        .where(
+            projects.c.trashed_at.is_not(None)
+            if trashed
+            else projects.c.trashed_at.is_(None)
         )
         .order_by(
             heads.c.updated_at.desc(),

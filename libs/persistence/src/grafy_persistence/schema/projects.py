@@ -54,6 +54,7 @@ projects = Table(
     Column("name", String(160), nullable=False),
     Column("created_at", UTCDateTime(), nullable=False),
     Column("updated_at", UTCDateTime(), nullable=False),
+    Column("trashed_at", UTCDateTime()),
     # A Project carries no document and no revision: the head and the checkpoints
     # own the content, so nothing here has to agree with a counter it does not own.
     UniqueConstraint("workspace_id", "id", name="uq_projects_workspace_id_id"),

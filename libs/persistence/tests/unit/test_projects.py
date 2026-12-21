@@ -231,6 +231,31 @@ async def test_list_orders_by_updated_at_desc_then_id_asc(database: Database) ->
 
 
 @pytest.mark.asyncio
+async def test_only_the_owning_workspace_can_restore_a_trashed_project(
+    database: Database,
+) -> None:
+    project_id = UUID("00000000-0000-0000-0000-000000000109")
+    async with _session(database) as session:
+        projects = SqlProjectRepository(session)
+        project = await _add_project(session, project_id=project_id)
+        await projects.set_trashed(WORKSPACE_ID, project_id, trashed=True)
+
+        foreign = await projects.set_trashed(
+            OTHER_WORKSPACE_ID, project_id, trashed=False
+        )
+        hidden = await projects.get(WORKSPACE_ID, project_id)
+
+        assert not foreign
+        assert hidden is None
+
+        restored = await projects.set_trashed(WORKSPACE_ID, project_id, trashed=False)
+        visible = await projects.get(WORKSPACE_ID, project_id)
+
+        assert restored
+        assert visible == project
+
+
+@pytest.mark.asyncio
 async def test_remove_deletes_scoped_project_only(database: Database) -> None:
     project_id = UUID("00000000-0000-0000-0000-000000000103")
     async with _session(database) as session:

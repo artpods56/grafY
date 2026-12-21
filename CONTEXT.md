@@ -205,6 +205,12 @@ checkpoints. A Project owns its main Canvas, data references, Views and callable
 definitions. Folders, archive, starring and last-opened state attach to it.
 Every Project belongs to one Workspace. Workspace membership, token scope and
 capability govern access. There is no per-Project ACL.
+
+Deleting a Project moves it to the Workspace Trash. Only members with
+`delete_project` can list or restore trashed Projects. Trash hides a Project
+from ordinary reads and editing. Its draft, checkpoints, Run results and
+Library references remain intact. Restoration keeps the same Project identity
+and archive state. There is no automatic expiry.
 _Avoid_: saved graph, workspace document, canvas
 
 ### Canvas

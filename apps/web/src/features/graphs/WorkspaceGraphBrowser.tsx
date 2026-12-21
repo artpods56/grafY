@@ -2,10 +2,18 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { MoreHorizontal, Plus, Search, Star } from "lucide-react";
+import { MoreHorizontal, Plus, Search, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import useSWR from "swr";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
@@ -38,7 +46,11 @@ import {
   type ProjectBrowserItem,
   type ProjectImportWarning,
 } from "@/lib/api";
-import { importProject } from "@/lib/api/projects";
+import {
+  importProject,
+  listProjectTrash,
+  restoreProjectFromTrash,
+} from "@/lib/api/projects";
 
 import { GraphViewToggle } from "./GraphViewToggle";
 import { browserStyles as s } from "./WorkspaceGraphBrowser.styles";
@@ -112,6 +124,7 @@ function WorkspaceGraphBrowserContent() {
   } | null>(null);
 
   const workspaceName = workspaceSelectorLabel(workspace);
+  const [trashOpen, setTrashOpen] = React.useState(false);
   const canCreate = workspace.capabilities.includes("create_project");
   const permissions = projectActionPermissions(workspace.capabilities);
   const folders = folderData?.folders ?? [];
@@ -231,6 +244,42 @@ function WorkspaceGraphBrowserContent() {
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
           </label>
+          {permissions.canDelete && (
+            <>
+              <IconButton
+                label={t("projects.trash")}
+                variant="ghost"
+                size="md"
+                xstyle={phoneTouch.square}
+                onClick={() => setTrashOpen(true)}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </IconButton>
+              {trashOpen && (
+                <ProjectTrash
+                  key={workspace.id}
+                  workspaceId={workspace.id}
+                  close={() => setTrashOpen(false)}
+                  onRestored={(name) => {
+                    setTrashOpen(false);
+                    setNotice({
+                      tone: "success",
+                      message: t("projects.trash.restored", { name }),
+                    });
+                    void Promise.all([
+                      mutate(),
+                      refreshProjects(workspace.id),
+                    ]).catch(() =>
+                      setNotice({
+                        tone: "error",
+                        message: t("projects.refreshFailed"),
+                      }),
+                    );
+                  }}
+                />
+              )}
+            </>
+          )}
           {canCreate ? (
             <>
               <input
@@ -616,5 +665,81 @@ function LoadingShell() {
         <SkeletonRows />
       </div>
     </div>
+  );
+}
+
+function ProjectTrash({
+  workspaceId,
+  close,
+  onRestored,
+}: {
+  workspaceId: string;
+  close: () => void;
+  onRestored: (name: string) => void;
+}) {
+  const { data, error, mutate } = useSWR(
+    ["project-trash", workspaceId],
+    () => listProjectTrash(workspaceId),
+    { dedupingInterval: 0 },
+  );
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+
+  async function restore(id: string, name: string) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await restoreProjectFromTrash(workspaceId, id);
+      await mutate(undefined, { revalidate: false });
+      onRestored(name);
+    } catch {
+      setFailed(true);
+      void mutate();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent size="compact" closeLabel={t("projects.cancel")}>
+        <DialogHeader>
+          <DialogTitle>{t("projects.trash")}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          {failed && <p role="alert">{t("projects.actionFailed")}</p>}
+          {error ? (
+            <p role="alert">{t("projects.loadFailed")}</p>
+          ) : !data ? (
+            <p role="status">{t("projects.loading")}</p>
+          ) : data.projects.length === 0 ? (
+            <p>{t("projects.trash.empty")}</p>
+          ) : (
+            <ul {...stylex.props(s.list)}>
+              {data.projects.map((project) => (
+                <li key={project.id} {...stylex.props(s.row)}>
+                  <Trash2 size={15} aria-hidden="true" />
+                  <span {...stylex.props(s.name)} title={project.name}>
+                    {project.name}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void restore(project.id, project.name)}
+                  >
+                    {t("projects.trash.restore")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 }
