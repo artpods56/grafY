@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 
 import { createWorkflowNodeData } from "../authoring/types";
+import { deferred } from "../test/deferred";
 import { nodeSpecFixture } from "../test-fixtures";
 import { useTiffWindowActions } from "./use-tiff-window-actions";
 
@@ -48,7 +49,9 @@ const edge = {
   conversion_path: [],
 };
 const area = { id: "area", position: { x: 0, y: 0 }, data: selector };
+const fresh = { state: "fresh", last_result_fingerprint: "fp" } as const;
 const props: Props = {
+  nodeInstanceStates: { preprocess: fresh },
   enabled: true,
   graph: "graph",
   registry: { nodes: [spec] },
@@ -225,6 +228,69 @@ it.each(["idle", "running"] as const)(
 
     expect(actions?.editor?.input).toEqual(scan);
     expect(place).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["edit", "select"])(
+  "invalidates %s immediately when the room changes during a pending result refresh",
+  async (action) => {
+    const graph = { ...props.document, origins: [], edges: [edge] };
+    act(() => root.render(<Host {...props} document={graph} />));
+    act(() => {
+      if (action === "edit") actions?.edit.get("area")?.();
+      else actions?.select?.(raster, "raster-card");
+    });
+    const draft = actions?.editor;
+    expect(draft?.input).toEqual(raster);
+
+    const refresh = deferred<Props["nodes"]>();
+    const next = { preprocess: { ...fresh, last_result_fingerprint: "next" } };
+    const published = refresh.promise.then((nodes) =>
+      root.render(
+        <Host
+          {...props}
+          document={graph}
+          nodes={nodes}
+          nodeInstanceStates={next}
+        />,
+      ),
+    );
+    const stale = { preprocess: { ...fresh, state: "stale" as const } };
+    act(() =>
+      root.render(
+        <Host {...props} document={graph} nodeInstanceStates={stale} />,
+      ),
+    );
+
+    expect(actions?.editor).toBeNull();
+    expect(actions?.edit.has("area")).toBe(false);
+
+    act(() => draft?.apply(rect, false));
+
+    expect(place).not.toHaveBeenCalled();
+
+    act(() =>
+      root.render(
+        <Host {...props} document={graph} nodeInstanceStates={next} />,
+      ),
+    );
+
+    expect(actions?.editor).toBeNull();
+    expect(actions?.edit.has("area-card")).toBe(false);
+
+    await act(async () => {
+      const run = { ...producer.run!, result_fingerprint: "next" };
+      refresh.resolve([{ ...upstream, data: { ...producer, run } }, area]);
+      await published;
+    });
+    act(() => draft?.apply(rect, false));
+
+    expect(actions?.editor?.input).toEqual(raster);
+    expect(place).not.toHaveBeenCalled();
+
+    act(() => actions?.editor?.apply(rect, false));
+
+    expect(place).toHaveBeenCalledOnce();
   },
 );
 

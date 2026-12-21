@@ -1676,6 +1676,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     registry,
     viewers: artifactViewers,
     nodes,
+    nodeInstanceStates,
     document: authoredDocument,
     place: canvas.placeTiffWindow,
     leave: stageActions.requestLeave,

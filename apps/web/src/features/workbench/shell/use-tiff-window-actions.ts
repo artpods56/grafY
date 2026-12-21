@@ -15,7 +15,11 @@ import type { WorkflowNode } from "../authoring/types";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import type { CanvasPlacement } from "./canvas-host/useCanvasPlacement";
 import type { LeaveIntent } from "./review/decision-leave-reducer";
-import { singleInputRef, singleOutputRef } from "./single-input-ref";
+import {
+  type ProducerStates,
+  singleInputRef,
+  singleOutputRef,
+} from "./single-input-ref";
 
 type Intent = {
   graph: string | null;
@@ -29,6 +33,7 @@ export function useTiffWindowActions({
   registry,
   viewers,
   nodes,
+  nodeInstanceStates,
   document,
   place,
   leave,
@@ -39,6 +44,7 @@ export function useTiffWindowActions({
   registry: Pick<NodeRegistry, "nodes"> | null | undefined;
   viewers: ArtifactViewerCanvasState;
   nodes: readonly WorkflowNode[];
+  nodeInstanceStates: ProducerStates;
   document: AuthoredGraphDocument;
   place: CanvasPlacement["placeTiffWindow"];
   leave: (intent: LeaveIntent) => void;
@@ -76,7 +82,13 @@ export function useTiffWindowActions({
         hasBoundAreaField(node.id, document)
       )
         continue;
-      const ref = singleInputRef("tiff", node.id, byId, document, "fresh");
+      const ref = singleInputRef(
+        "tiff",
+        node.id,
+        byId,
+        document,
+        nodeInstanceStates,
+      );
       if (!ref) continue;
       const edge = document.edges.find(
         (e) =>
@@ -121,7 +133,7 @@ export function useTiffWindowActions({
         ? singleOutputRef(
             byId.get(intent.source.nodeId),
             intent.source.port,
-            "fresh",
+            nodeInstanceStates,
           )
         : intent.source.ref;
     // Unmount the draft even when the previous successful Run is retained.
@@ -151,6 +163,7 @@ export function useTiffWindowActions({
     registry,
     viewers,
     nodes,
+    nodeInstanceStates,
     document,
     place,
     leave,
