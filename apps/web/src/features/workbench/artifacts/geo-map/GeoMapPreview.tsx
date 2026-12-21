@@ -855,7 +855,10 @@ export function GeoMapPreview({
   // features this map draws. Filter hides the rest; Follow and Pinned ring the
   // matches, and Follow also brings them into view once.
   const lineage = interaction?.lineageIncoming ?? null;
-  const resolvedLineage = lineage?.status === "resolved" ? lineage : null;
+  const resolvedLineage =
+    lineage?.status === "resolved" || lineage?.status === "no_match"
+      ? lineage
+      : null;
   const lineageSyncMode = resolvedLineage?.syncMode ?? null;
   const lineageSourcePaneId = resolvedLineage?.sourcePaneId ?? null;
 

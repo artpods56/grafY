@@ -23,6 +23,7 @@ import {
 
 /** How far the backend walks the lineage DAG; the service's own default. */
 const LINEAGE_MAX_HOPS = 8;
+const MAX_TARGET_ARTIFACT_IDS = 64;
 /** The graph bound a resolve sends, so a large Graph keeps the body small. */
 export const MAX_GRAPH_ARTIFACT_IDS = 256;
 
@@ -76,6 +77,10 @@ function sameIncoming(
   return (
     left.syncMode === right.syncMode &&
     left.sourcePaneId === right.sourcePaneId &&
+    left.selectionRevision === right.selectionRevision &&
+    left.pageMatches?.length === right.pageMatches?.length &&
+    (left.pageMatches?.every((match, i) => match === right.pageMatches?.[i]) ??
+      true) &&
     left.status === right.status &&
     left.relationship === right.relationship &&
     left.rowIndices === right.rowIndices &&
@@ -131,25 +136,19 @@ export function useStageLineageLinks({
 
   // What each pane drew last time, so a pane that moves to another artifact
   // drops the pin and the selection it held on the old one.
-  const paneArtifacts = React.useRef(new Map<string, string | null>());
-  const paneArtifactKey = openPanes
-    .map((pane) => `${pane.paneId}\u0001${pane.artifactId ?? ""}`)
-    .join("\u0000");
+  const paneArtifacts = React.useRef(new Map<string, string>());
   React.useEffect(() => {
     const seen = paneArtifacts.current;
-    const next = new Map<string, string | null>();
-    for (const entry of paneArtifactKey
-      ? paneArtifactKey.split("\u0000")
-      : []) {
-      const [paneId = "", artifactId = ""] = entry.split("\u0001");
-      const current = artifactId || null;
+    const next = new Map<string, string>();
+    for (const { paneId, artifactId, sequenceArtifactIds } of openPanes) {
+      const current = JSON.stringify(sequenceArtifactIds ?? artifactId);
       next.set(paneId, current);
       if (seen.has(paneId) && seen.get(paneId) !== current) {
         dispatch({ type: "pane_artifact_changed", paneId });
       }
     }
     paneArtifacts.current = next;
-  }, [paneArtifactKey]);
+  }, [openPanes]);
 
   const targetKey = lineageTargetArtifactIds(state, openPanes).join("\u0000");
   const graphIds = React.useMemo(
@@ -167,51 +166,60 @@ export function useStageLineageLinks({
     if (!activeSelection || !activeSourcePaneId || !targetKey) return;
     const targetIds = targetKey.split("\u0000");
     const controller = new AbortController();
-    const graph = new Set(graphKey ? graphIdsRef.current : []);
-    graph.add(activeSelection.artifactId);
-    for (const id of targetIds) graph.add(id);
-    resolveArtifactLineage(
-      workspaceId,
-      {
-        source_artifact_id: activeSelection.artifactId,
-        items: activeSelection.items.map((item) => ({
-          kind: item.kind,
-          ...(item.index !== undefined ? { index: item.index } : {}),
-          ...(item.id !== undefined ? { id: item.id } : {}),
-        })),
-        target_artifact_ids: targetIds,
-        graph_artifact_ids: [...graph].slice(0, MAX_GRAPH_ARTIFACT_IDS),
-        max_hops: LINEAGE_MAX_HOPS,
-      },
-      controller.signal,
-    ).then(
-      (response) => {
-        if (controller.signal.aborted) return;
-        const resolvedByArtifactId: Record<string, ArtifactLineageIncoming> =
-          {};
-        for (const [artifactId, target] of Object.entries(response.targets)) {
+    const items = activeSelection.items.map((item) => ({
+      kind: item.kind,
+      ...(item.index !== undefined ? { index: item.index } : {}),
+      ...(item.id !== undefined ? { id: item.id } : {}),
+    }));
+    const batches = [];
+    for (
+      let start = 0;
+      start < targetIds.length;
+      start += MAX_TARGET_ARTIFACT_IDS
+    ) {
+      const targets = targetIds.slice(start, start + MAX_TARGET_ARTIFACT_IDS);
+      const graph = new Set([
+        activeSelection.artifactId,
+        ...targets,
+        ...graphIdsRef.current,
+      ]);
+      batches.push(
+        resolveArtifactLineage(
+          workspaceId,
+          {
+            source_artifact_id: activeSelection.artifactId,
+            items,
+            target_artifact_ids: targets,
+            graph_artifact_ids: [...graph].slice(0, MAX_GRAPH_ARTIFACT_IDS),
+            max_hops: LINEAGE_MAX_HOPS,
+          },
+          controller.signal,
+        ),
+      );
+    }
+    // Publish a single snapshot. A failed batch clears only its own old
+    // answers, leaving successful siblings available for this selection.
+    void Promise.allSettled(batches).then((results) => {
+      if (controller.signal.aborted) return;
+      const resolvedByArtifactId: Record<string, ArtifactLineageIncoming> = {};
+      for (const result of results) {
+        if (result.status === "rejected") continue;
+        for (const [artifactId, target] of Object.entries(
+          result.value.targets,
+        )) {
           resolvedByArtifactId[artifactId] = convertResolvedTarget(
             activeSourcePaneId,
             target,
+            requestSeq,
           );
         }
-        dispatch({
-          type: "resolution_received",
-          requestSeq,
-          resolvedByArtifactId,
-        });
-      },
-      () => {
-        // A failed resolve links nothing rather than leaving the previous
-        // selection's answer on screen.
-        if (controller.signal.aborted) return;
-        dispatch({
-          type: "resolution_received",
-          requestSeq,
-          resolvedByArtifactId: {},
-        });
-      },
-    );
+      }
+      dispatch({
+        type: "resolution_received",
+        requestSeq,
+        resolvedByArtifactId,
+      });
+    });
     return () => controller.abort();
   }, [
     activeSelection,
@@ -248,15 +256,24 @@ export function useStageLineageLinks({
   const setSyncMode = React.useCallback(
     (paneId: string, mode: PaneSyncMode) => {
       const current = stateRef.current;
-      const artifactId =
-        openPanesRef.current.find((pane) => pane.paneId === paneId)
-          ?.artifactId ?? null;
+      const pane = openPanesRef.current.find((pane) => pane.paneId === paneId);
+      const artifactId = pane?.artifactId ?? null;
       // Pinning holds what the pane shows now: its pin if it had one, or the
       // live answer for its artifact.
       const snapshotIncoming =
         mode === "pinned"
-          ? (incomingLineageForPane(current, paneId, artifactId) ??
-            resolvedLineageForPane(current, paneId, artifactId))
+          ? (incomingLineageForPane(
+              current,
+              paneId,
+              artifactId,
+              pane?.sequenceArtifactIds,
+            ) ??
+            resolvedLineageForPane(
+              current,
+              paneId,
+              artifactId,
+              pane?.sequenceArtifactIds,
+            ))
           : null;
       dispatch({ type: "set_sync_mode", paneId, mode, snapshotIncoming });
     },
@@ -284,7 +301,13 @@ export function useStageLineageLinks({
 
   return React.useMemo<StageLineageLinks>(() => {
     const incomingFor = (paneId: string, artifactId: string | null) => {
-      const next = incomingLineageForPane(state, paneId, artifactId);
+      const pane = openPanes.find((pane) => pane.paneId === paneId);
+      const next = incomingLineageForPane(
+        state,
+        paneId,
+        artifactId,
+        pane?.artifactId === artifactId ? pane.sequenceArtifactIds : undefined,
+      );
       const previous = merged.current.get(paneId);
       // The selector spreads a new object each call; hand back the one the
       // pane already holds when nothing in it changed.
@@ -357,6 +380,7 @@ export function useStageLineageLinks({
     activeSourcePaneId,
     applySyncModes,
     clearSelection,
+    openPanes,
     publishSelection,
     setSyncMode,
     sourceSelection,

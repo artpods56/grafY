@@ -1,5 +1,6 @@
 import type {
   ArtifactConversionSpec,
+  ArtifactOutputValue,
   ArtifactRef,
   ArtifactTypeSpec,
   NodeRegistry,
@@ -667,22 +668,17 @@ export interface StagePaneArtifactGraph {
  * card's value, an output's latest run, an artifact pane's own ref. A
  * historic output, a step, a queue, a review slot or a chooser names none.
  */
-export function resolveStagePaneArtifactRef(
+function resolveStagePaneValue(
   source: PaneSource,
   graph: StagePaneArtifactGraph,
-): ArtifactRef | null {
+): ArtifactOutputValue | null {
   switch (source.kind) {
     case "artifact":
       return source.ref;
     case "card": {
       const card = graph.viewers.find((item) => item.id === source.cardId);
       if (!card) return null;
-      const value = artifactCardConnectionValue(
-        card,
-        graph.viewerEdges,
-        graph.nodes,
-      );
-      return cardArtifactRefs(value)[0] ?? null;
+      return artifactCardConnectionValue(card, graph.viewerEdges, graph.nodes);
     }
     case "output": {
       if (source.historyId) return null;
@@ -690,6 +686,7 @@ export function resolveStagePaneArtifactRef(
         .run;
       if (run?.status !== "succeeded") return null;
       const output = run.outputs.find((item) => item.port === source.port);
+      if (output?.kind === "sequence") return output.value;
       return output?.artifacts[0] ?? null;
     }
     case "node":
@@ -704,6 +701,43 @@ export function resolveStagePaneArtifactRef(
       return exhaustive;
     }
   }
+}
+
+export function resolveStagePaneArtifactRef(
+  source: PaneSource,
+  graph: StagePaneArtifactGraph,
+): ArtifactRef | null {
+  const value = resolveStagePaneValue(source, graph);
+  return value && "item_refs" in value ? (value.item_refs[0] ?? null) : value;
+}
+
+/** The first member identifies the pane independently of its current page. */
+export function resolveStagePaneLineage(
+  source: PaneSource,
+  graph: StagePaneArtifactGraph,
+  artifactTypes?: readonly ArtifactTypeSpec[],
+) {
+  const value = resolveStagePaneValue(source, graph);
+  if (value && "item_refs" in value) {
+    const first = value.item_refs[0] ?? null;
+    // Only expand sequence members for renderers that support member paging.
+    if (
+      first !== null &&
+      artifactTypes !== undefined &&
+      previewKindOfType(
+        { id: first.artifact_type, schema_version: first.schema_version },
+        artifactTypes,
+      ) === "image"
+    ) {
+      const sequenceArtifactIds = value.item_refs.map((ref) => ref.artifact_id);
+      return {
+        artifactId: sequenceArtifactIds[0] ?? null,
+        sequenceArtifactIds,
+      };
+    }
+    return { artifactId: first?.artifact_id ?? null };
+  }
+  return { artifactId: value?.artifact_id ?? null };
 }
 
 /** The id of the artifact `resolveStagePaneArtifactRef` finds. */

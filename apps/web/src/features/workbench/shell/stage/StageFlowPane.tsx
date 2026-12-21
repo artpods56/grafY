@@ -11,6 +11,10 @@ import type {
   ArtifactLineageIncoming,
   ArtifactLineageSelection,
 } from "../../artifacts/artifact-interactions";
+import {
+  resolvedPaneArtifacts,
+  type StageLineagePane,
+} from "../../artifacts/selection-links/stage-lineage-reducer";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import type { PaneWindowControlActions } from "../../artifacts/presentation/pane-window-controls";
 
@@ -93,7 +97,7 @@ export interface StageFlowPaneContext {
     Record<string, ArtifactLineageIncoming>
   >;
   readonly paneTitle: (paneId: string) => string;
-  readonly paneArtifactId?: (pane: StagePane) => string | null;
+  readonly lineagePanes?: readonly StageLineagePane[];
   readonly onActivatePane: (paneId: string) => void;
   readonly onClearSelection: () => void;
   readonly onOpenCanvas: () => void;
@@ -189,12 +193,7 @@ export function StageFlowPane({
           return item ? [item] : [];
         }),
         graph,
-        flow.paneArtifactId
-          ? (item) => {
-              const full = view.panes[item.id];
-              return full ? (flow.paneArtifactId?.(full) ?? null) : null;
-            }
-          : undefined,
+        flow.lineagePanes,
       ),
     [flow, graph, leafIds, view.panes],
   );
@@ -227,8 +226,7 @@ export function StageFlowPane({
   const linkedPaneCount = openPanes.filter(
     (item) =>
       item.paneId !== activeSourcePaneId &&
-      item.artifactId !== null &&
-      resolvedByArtifactId[item.artifactId]?.status === "resolved",
+      resolvedPaneArtifacts(resolvedByArtifactId, item)?.status === "resolved",
   ).length;
   const status =
     brushing && activeSelection

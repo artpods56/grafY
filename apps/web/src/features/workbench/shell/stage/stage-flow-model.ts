@@ -12,6 +12,10 @@ import type {
   ArtifactLineageIncoming,
   ArtifactLineageSelection,
 } from "../../artifacts/artifact-interactions";
+import {
+  resolvedPaneArtifacts,
+  type StageLineagePane,
+} from "../../artifacts/selection-links/stage-lineage-reducer";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import type {
   ArtifactViewerEdge,
@@ -34,6 +38,7 @@ import {
   duplicateStepSubtitles,
   isStageStep,
   resolveStagePaneArtifactId,
+  resolveStagePaneLineage,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
   type StagePaneArtifactGraph,
   type StageStepOrigin,
@@ -65,12 +70,10 @@ export type StageFlowLineageStatus =
   "source" | "linked" | "related" | "neutral";
 export type StageFlowEdgeState = "active" | "linked" | "related" | "muted";
 
-export interface StageFlowOpenPane {
-  readonly paneId: string;
+export interface StageFlowOpenPane extends StageLineagePane {
   /** 1-based, in the Stage's reading order. */
   readonly paneNumber: number;
   readonly source: PaneSource;
-  readonly artifactId: string | null;
 }
 
 /** One clickable output of a step: a port, or a decision step's review. */
@@ -291,10 +294,7 @@ function findNodeByArtifact<Node extends ArtifactBearing>(
 export function stageFlowOpenPanes(
   panes: readonly { readonly id: string; readonly source: PaneSource }[],
   graph: StagePaneArtifactGraph,
-  artifactIdForPane?: (pane: {
-    readonly id: string;
-    readonly source: PaneSource;
-  }) => string | null,
+  lineagePanes?: readonly StageLineagePane[],
 ): StageFlowOpenPane[] {
   const open: StageFlowOpenPane[] = [];
   panes.forEach((pane, index) => {
@@ -303,9 +303,8 @@ export function stageFlowOpenPanes(
       paneId: pane.id,
       paneNumber: index + 1,
       source: pane.source,
-      artifactId: artifactIdForPane
-        ? artifactIdForPane(pane)
-        : resolveStagePaneArtifactId(pane.source, graph),
+      ...(lineagePanes?.find((item) => item.paneId === pane.id) ??
+        resolveStagePaneLineage(pane.source, graph)),
     });
   });
   return open;
@@ -767,21 +766,21 @@ function drawerMarks(
     const active = new Set<string>();
     const flowNodes = nodes;
     const resolved = input.resolvedByArtifactId ?? {};
-    const paneArtifactById = new Map(
-      input.openPanes.map((pane) => [pane.paneId, pane.artifactId]),
+    const answers = new Map(
+      input.openPanes.map((pane) => [
+        pane.paneId,
+        resolvedPaneArtifacts(resolved, pane),
+      ]),
     );
     for (const node of flowNodes) {
       if (node.id === source.id) continue;
-      const candidateArtifactIds = [...nodeArtifactIds(node)];
-      for (const paneId of node.openPaneIds) {
-        const paneArtifactId = paneArtifactById.get(paneId);
-        if (paneArtifactId && !candidateArtifactIds.includes(paneArtifactId)) {
-          candidateArtifactIds.push(paneArtifactId);
-        }
-      }
-      const incoming = candidateArtifactIds
-        .map((id) => resolved[id])
-        .find((item) => item?.status === "resolved");
+      const incoming =
+        node.openPaneIds
+          .map((id) => answers.get(id))
+          .find((item) => item?.status === "resolved") ??
+        nodeArtifactIds(node)
+          .map((id) => resolved[id])
+          .find((item) => item?.status === "resolved");
       if (!incoming) continue;
       status.set(node.id, "linked");
       badge.set(node.id, incomingLineageBadge(incoming));

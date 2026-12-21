@@ -500,7 +500,10 @@ function TableArtifactRendererState({
   // table's rows. Filter asks the server for those rows only; Follow and
   // Pinned mark them on the page already shown, so no extra query is made.
   const lineage = interaction?.lineageIncoming ?? null;
-  const resolvedLineage = lineage?.status === "resolved" ? lineage : null;
+  const resolvedLineage =
+    lineage?.status === "resolved" || lineage?.status === "no_match"
+      ? lineage
+      : null;
   const lineageFilterRows =
     resolvedLineage?.syncMode === "filter" ? resolvedLineage.rowIndices : null;
   const reviewFilterRows = review?.visibleRowIndices ?? null;
