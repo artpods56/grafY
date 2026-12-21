@@ -45,6 +45,32 @@ export const files = {
   "files.library.done": "Done",
   "files.library.clearSelection": "Clear selection",
   "files.library.hidden": "{count} hidden",
+  "files.library.delete.title": {
+    one: "Delete {count} Library artifact?",
+    other: "Delete {count} Library artifacts?",
+  },
+  "files.library.delete.hidden": {
+    one: "{count} selected artifact is hidden.",
+    other: "{count} selected artifacts are hidden.",
+  },
+  "files.library.delete.consequence":
+    "This affects everyone in this workspace and cannot be undone.",
+  "files.library.delete.hiddenName": "{name} (hidden)",
+  "files.library.delete.confirm": {
+    one: "Delete {count} artifact",
+    other: "Delete {count} artifacts",
+  },
+  "files.library.delete.pending": "Deleting…",
+  "files.library.delete.done": {
+    one: "{count} artifact deleted.",
+    other: "{count} artifacts deleted.",
+  },
+  "files.library.delete.none": "No artifacts deleted.",
+  "files.library.delete.refused": {
+    one: "{count} artifact could not be deleted.",
+    other: "{count} artifacts could not be deleted.",
+  },
+  "files.library.delete.details": "Show details",
   "files.library.empty": "The Library is empty.",
   "files.library.emptyHint": "Upload files or drop them here to get started.",
   "files.filter.field": "Filter project data",

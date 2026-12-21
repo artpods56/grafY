@@ -95,6 +95,7 @@ export interface WorkbenchCommandsInput {
   readonly handlers: CommandHandlers;
   /** False while something else owns the keyboard (the phone frame, a lab). */
   readonly keyboard?: boolean;
+  readonly isMarqueeActive?: () => boolean;
 }
 
 export interface WorkbenchCommands {
@@ -122,6 +123,7 @@ export function useWorkbenchCommands({
   isEngine,
   handlers,
   keyboard = true,
+  isMarqueeActive,
 }: WorkbenchCommandsInput): WorkbenchCommands {
   const selection = React.useMemo(() => {
     const byId = new Map(cards.map((card) => [card.id, card]));
@@ -137,16 +139,30 @@ export function useWorkbenchCommands({
   const built = buildCommands(context, handlers);
   const { states } = built;
 
-  const live = React.useRef({ states, handlers });
+  const live = React.useRef({ states, handlers, isMarqueeActive });
   React.useLayoutEffect(() => {
-    live.current = { states, handlers };
+    live.current = { states, handlers, isMarqueeActive };
   });
 
   const run = React.useCallback(
-    (id: CommandId, options: CommandRunOptions = {}) => {
-      const state = live.current.states[id];
-      if (!state.visible || !state.enabled) return;
-      live.current.handlers[id]?.(options);
+    (id: CommandId, options: CommandRunOptions = {}, event?: KeyboardEvent) => {
+      const { states, handlers, isMarqueeActive } = live.current;
+      const state = states[id];
+      const handler = handlers[id];
+      if (!state.visible || !state.enabled || !handler) return;
+      event?.preventDefault();
+      // The held cards also determine step placement, section membership
+      // and the active graph for Run, outside the selection toolbar.
+      if (
+        isMarqueeActive?.() &&
+        (commandSpec(id).surfaces.includes("sel") ||
+          id === "canvas.selectAll" ||
+          id === "canvas.addStep" ||
+          id === "canvas.addSection" ||
+          id === "run.outOfDate")
+      )
+        return;
+      handler(options);
     },
     [],
   );
@@ -160,16 +176,11 @@ export function useWorkbenchCommands({
       if (!inSettings && !isShortcutTarget(event.target)) return;
       const id = commandForChord(event, mac);
       if (id === null || (inSettings && id !== "app.settings")) return;
-      const state = live.current.states[id];
-      if (!state.visible || !state.enabled || !live.current.handlers[id]) {
-        return;
-      }
-      event.preventDefault();
-      live.current.handlers[id]?.({});
+      run(id, {}, event);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyboard]);
+  }, [keyboard, run]);
 
   return { ...built, run };
 }

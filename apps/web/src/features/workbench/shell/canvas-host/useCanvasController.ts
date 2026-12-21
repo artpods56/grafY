@@ -28,6 +28,7 @@ import type {
   CellContextualNodeDiscovery,
   ContextualDiscoverySession,
 } from "../../cell-canvas/ContextualNodeDiscovery";
+import type { CellSelectionSnapshot } from "../../cell-canvas/cell-contracts";
 import { isAnnotationCard } from "../../cell-canvas/section-containment";
 import {
   cellToWorldOrigin,
@@ -129,6 +130,8 @@ export interface CanvasControllerInput {
   screenToCanvasPoint: (point: XYPosition) => WorldPoint | undefined;
   canvasReady: boolean;
   selectedNodeIds: readonly string[];
+  selectedEdgeIdSet: ReadonlySet<string>;
+  selectionScope: CellSelectionSnapshot;
   running: boolean;
   runWorkflow: RunState["runWorkflow"];
   nodeInstanceStates: RunState["nodeInstanceStates"];
@@ -194,6 +197,8 @@ export function useCanvasController({
   screenToCanvasPoint,
   canvasReady,
   selectedNodeIds,
+  selectedEdgeIdSet,
+  selectionScope,
   running,
   runWorkflow,
   nodeInstanceStates,
@@ -217,7 +222,6 @@ export function useCanvasController({
   const {
     authoredDocumentRef,
     selectedNodeIdSet,
-    selectedEdgeIdSet,
     selectedAgentIds,
     applyAuthoringCommands,
   } = authoring;
@@ -497,6 +501,7 @@ export function useCanvasController({
     canvasReady,
     selectedNodeIds,
     selectedEdgeIdSet,
+    selectionScope,
     running,
     setPendingConnectionRoute,
     setRunError,

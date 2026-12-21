@@ -137,7 +137,12 @@ export interface CellInteractionStore {
   getPipeState(pipeId: string): CellPipeInteractionState;
 
   subscribeSelection(listener: () => void): () => void;
+  /** Commands read the committed selection, even during a marquee. */
   getSelection(): CellSelectionSnapshot;
+  getDisplayedSelection(): CellSelectionSnapshot;
+  previewSelection(
+    selection: { cardIds: Iterable<string>; pipeIds: Iterable<string> } | null,
+  ): void;
 
   subscribeMarquee(listener: () => void): () => void;
   getMarquee(): CellMarqueeRect | null;

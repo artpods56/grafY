@@ -182,6 +182,8 @@ function makeInput(overrides: Record<string, unknown> = {}) {
     screenToCanvasPoint: vi.fn(() => undefined),
     canvasReady: true,
     selectedNodeIds: [],
+    selectedEdgeIdSet: new Set<string>(),
+    selectionScope: { cardIds: new Set<string>(), pipeIds: new Set<string>() },
     running: false,
     runWorkflow: vi.fn(),
     nodeInstanceStates: {},
