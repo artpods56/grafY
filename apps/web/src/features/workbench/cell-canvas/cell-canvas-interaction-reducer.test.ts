@@ -348,9 +348,8 @@ describe("marquee", () => {
 
     const ended = act(moved.state, { kind: "marqueeEnd", pointerId: 3 });
     expect(ended.state.phase).toEqual({ kind: "idle" });
-    expect(ended.effects[2]).toEqual({ kind: "setStoreMarquee", rect: null });
     expect(ended.effects[1]).toEqual({
-      kind: "commitSelection",
+      kind: "finishMarquee",
       selection: { cardIds: ["source"], pipeIds: [] },
     });
     expect(
@@ -376,9 +375,7 @@ describe("marquee", () => {
       "setStoreMarquee",
       "attachWindowGesture",
       "detachWindowGesture",
-      "commitSelection",
-      "setStoreMarquee",
-      "previewSelection",
+      "finishMarquee",
     ]);
   });
 
@@ -1559,6 +1556,7 @@ function finger(
   return {
     kind: "touchDown",
     pointerId,
+    isPrimary: true,
     clientPoint: { x, y },
     cardId: null,
     now: 0,

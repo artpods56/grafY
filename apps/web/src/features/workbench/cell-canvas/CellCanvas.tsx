@@ -847,7 +847,7 @@ export function CellCanvas({
     typeof detectCellDockedJoins
   > | null>(null);
   const layoutRef = React.useRef<CellRoutingResult | null>(null);
-  const pathsRef = React.useRef<CellPipePaths | null>(null);
+  const selectablePathsRef = React.useRef<CellPipePaths | null>(null);
   const routingRef = React.useRef(routing);
   const viewportRef = React.useRef(viewport);
   const rerouteRef = React.useRef(0);
@@ -967,7 +967,7 @@ export function CellCanvas({
               event.clientY,
             );
             if (effect.gesture === "marquee") {
-              const routedPipes = pathsRef.current;
+              const routedPipes = selectablePathsRef.current;
               if (!routedPipes) return;
               dispatchAction({
                 kind: "marqueeMove",
@@ -1092,8 +1092,28 @@ export function CellCanvas({
           store.setMarquee(effect.rect);
           return;
         case "previewSelection":
-          store.previewSelection(effect.selection);
+        case "finishMarquee": {
+          // A fold or isolation can hide cards and turn a previously
+          // selectable pipe into a boundary pipe during the marquee.
+          const held = effect.selection ?? store.getSelection();
+          const visible = {
+            cardIds: [...held.cardIds].filter(
+              (id) =>
+                indexRef.current?.cardsById.has(id) && !mutedCardIds?.has(id),
+            ),
+            pipeIds: [...held.pipeIds].filter((id) =>
+              selectablePathsRef.current?.has(id),
+            ),
+          };
+          if (effect.kind === "previewSelection") {
+            store.previewSelection(visible);
+          } else {
+            commitSelectionRef.current(visible);
+            store.setMarquee(null);
+            store.previewSelection(null);
+          }
           return;
+        }
         case "commitSelection":
           commitSelectionRef.current(effect.selection);
           return;
@@ -1183,7 +1203,7 @@ export function CellCanvas({
         }
       }
     },
-    [store],
+    [mutedCardIds, store],
   );
 
   const [interaction, dispatch] = useEffectReducer(
@@ -1232,10 +1252,6 @@ export function CellCanvas({
     drag.mergeTargetId !== null &&
     !mutedCardIds?.has(drag.mergeTargetId)
       ? { cardId: drag.mergeTargetId, itemCount: drag.mergeItemCount }
-      : null;
-  const spreadInsertTarget =
-    drag?.spreadInsert && !mutedCardIds?.has(drag.spreadInsert.spreadCardId)
-      ? drag.spreadInsert
       : null;
   const rerouteCount = interaction.rerouteCount;
   const lastConnectDropEmpty = interaction.lastConnectDropEmpty;
@@ -1522,7 +1538,7 @@ export function CellCanvas({
     indexRef.current = index;
     dockingRef.current = docking;
     layoutRef.current = restingLayout;
-    pathsRef.current = selectablePaths;
+    selectablePathsRef.current = selectablePaths;
     routingRef.current = routing;
     viewportRef.current = viewport;
     rerouteRef.current = rerouteCount;
@@ -2063,6 +2079,7 @@ export function CellCanvas({
       return {
         kind: "touchDown",
         pointerId: event.pointerId,
+        isPrimary: event.isPrimary,
         clientPoint: { x: event.clientX, y: event.clientY },
         cardId,
         now: performance.now(),
@@ -2245,7 +2262,7 @@ export function CellCanvas({
         dispatch(touchDownAction(event, null));
         return;
       }
-      const routedPipes = pathsRef.current;
+      const routedPipes = selectablePathsRef.current;
       if (!routedPipes) return;
       // The middle button would start the browser's autoscroll, and a drag
       // with either side button or Shift would select page text.
@@ -2571,6 +2588,10 @@ export function CellCanvas({
   }
   const spreadOpen =
     openSequence !== null && !movingCardIds.has(openSequence.card.id);
+  const spreadInsertTarget =
+    spreadOpen && drag?.spreadInsert?.spreadCardId === openSequence.card.id
+      ? drag.spreadInsert
+      : null;
   const openSequenceIsArtifactSequence =
     openSequence !== null && (openSequence.surface.itemCount ?? 1) > 1;
 
@@ -3063,11 +3084,7 @@ export function CellCanvas({
                   stackStyle={look.stackStyle}
                   cardFill={look.cardFill}
                   well={look.well}
-                  externalInsertSlot={
-                    spreadInsertTarget?.spreadCardId === openSequence.card.id
-                      ? spreadInsertTarget.slot
-                      : null
-                  }
+                  externalInsertSlot={spreadInsertTarget?.slot ?? null}
                   onWindowStartChange={setSpreadWindowStart}
                   onClose={closeSequence}
                   onPreferredVisibleCountChange={setSpreadVisibleCount}

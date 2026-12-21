@@ -226,7 +226,7 @@ describe("the live canvas and the Graphs outline", () => {
     },
   );
 
-  it("keeps a folded empty preview when deleting a marquee across its feed", async () => {
+  async function setupPreviewFeed() {
     const { input, frame } = setup();
     frame.data.memberIds = ["ocr", "preview"];
     const presentation: ArtifactViewerCanvasState = {
@@ -272,54 +272,84 @@ describe("the live canvas and the Graphs outline", () => {
       scene,
       presentation,
     });
-    const { controls } = result.current;
-    act(() => controls.onToggleCollapsed(controls.groups[0]!));
-    const { visibleGraph, scope, namedGraphs } = result.current;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    const removed: string[] = [];
-    act(() =>
-      root.render(
-        <CellCanvas
-          graph={visibleGraph!}
-          namedGraphs={namedGraphs}
-          surfaceById={{ match: { kind: "operator", configFields: [] } }}
-          autoFitOnMount={false}
-          wholePipeIds={scope.wholePipeIds}
-          onRemovePipes={(ids) => removed.push(...ids)}
-        />,
-      ),
-    );
-    const canvas = container.querySelector("[data-cell-canvas]")!;
+    return { input, presentation, result };
+  }
 
-    act(() => {
-      canvas.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          clientX: 19 * CELL_SIZE,
-          clientY: 0,
-        }),
-      );
-      window.dispatchEvent(
-        new PointerEvent("pointerup", {
-          clientX: 22 * CELL_SIZE,
-          clientY: 9 * CELL_SIZE,
-        }),
-      );
-    });
-    act(() =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
-    );
-    act(() => root.unmount());
-    const after = headAfterDelete(
-      { document: input.document, presentation },
-      [],
-      removed,
-    );
+  it.each([
+    { held: "nothing", end: "pointerup" },
+    { held: "feed", end: "pointerup" },
+    { held: "feed", end: "pointercancel" },
+    { held: "preview", end: "pointerup" },
+    { held: "preview", end: "pointercancel" },
+  ])(
+    "keeps a folded empty preview after a marquee with $held held ($end)",
+    async ({ held, end }) => {
+      const { input, presentation, result } = await setupPreviewFeed();
+      const { controls } = result.current;
+      const foldDuringMarquee = held !== "nothing";
+      if (!foldDuringMarquee)
+        act(() => controls.onToggleCollapsed(controls.groups[0]!));
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const removedPipes: string[] = [];
+      const removedCards: string[] = [];
+      const renderCanvas = () => {
+        const { visibleGraph, scope, namedGraphs } = result.current;
+        act(() =>
+          root.render(
+            <CellCanvas
+              graph={visibleGraph!}
+              namedGraphs={namedGraphs}
+              surfaceById={{ match: { kind: "operator", configFields: [] } }}
+              autoFitOnMount={false}
+              selectedCardIds={new Set(held === "preview" ? ["preview"] : [])}
+              selectedPipeIds={new Set(held === "feed" ? ["feed"] : [])}
+              wholePipeIds={scope.wholePipeIds}
+              onRemoveCards={(ids) => removedCards.push(...ids)}
+              onRemovePipes={(ids) => removedPipes.push(...ids)}
+            />,
+          ),
+        );
+      };
+      renderCanvas();
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            shiftKey: foldDuringMarquee,
+            clientX: 19 * CELL_SIZE,
+            clientY: 0,
+          }),
+        );
+      });
 
-    expect(after.presentation.nodes).toEqual(presentation.nodes);
-    expect(after.presentation.edges).toEqual(presentation.edges);
-  });
+      if (foldDuringMarquee) {
+        act(() => controls.onToggleCollapsed(controls.groups[0]!));
+        renderCanvas();
+      }
+      act(() => {
+        window.dispatchEvent(
+          new PointerEvent(end, {
+            clientX: 22 * CELL_SIZE,
+            clientY: 9 * CELL_SIZE,
+          }),
+        );
+      });
+      act(() =>
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
+      );
+      act(() => root.unmount());
+      const after = headAfterDelete(
+        { document: input.document, presentation },
+        removedCards,
+        removedPipes,
+      );
+
+      expect(after.presentation.nodes).toEqual(presentation.nodes);
+      expect(after.presentation.edges).toEqual(presentation.edges);
+    },
+  );
 
   it("isolates, reveals and hides locally including notes and cross-boundary pipes", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));

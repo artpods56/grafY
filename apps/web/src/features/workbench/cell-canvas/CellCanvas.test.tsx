@@ -2120,6 +2120,39 @@ describe("CellCanvas artifact sequences", () => {
     },
   );
 
+  it.each(["item", "grip"])(
+    "keeps the selection when a second finger taps the spread grip and the %s lifts first",
+    async (first) => {
+      const onSelectionChange = vi.fn();
+      const { container } = mountCanvas({
+        graph: openGraph,
+        surfaceById: { stack: image(6), other: image() },
+        autoFitOnMount: false,
+        selectedCardIds: new Set(["stack"]),
+        onSelectionChange,
+      });
+      await expandStack(container);
+      const item = container.querySelector("[data-sequence-item]")!;
+      const grip = container.querySelector("[data-sequence-resize]")!;
+      React.act(() => item.dispatchEvent(touch("pointerdown", 1, 100, 100)));
+      onSelectionChange.mockClear();
+
+      React.act(() =>
+        grip.dispatchEvent(touch("pointerdown", 2, 200, 100, false)),
+      );
+      if (first === "item")
+        React.act(() => item.dispatchEvent(touch("pointerup", 1, 100, 100)));
+      React.act(() =>
+        grip.dispatchEvent(touch("pointerup", 2, 200, 100, false)),
+      );
+      if (first === "grip")
+        React.act(() => item.dispatchEvent(touch("pointerup", 1, 100, 100)));
+
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      expect(grip.hasAttribute("data-sequence-resizing")).toBe(false);
+    },
+  );
+
   it("pinches without clearing the selection when a second finger lands on a spread grip", async () => {
     const onSelectionChange = vi.fn();
     const { container } = mountCanvas({
@@ -2306,9 +2339,13 @@ describe("CellCanvas artifact sequences", () => {
     ).toBeNull();
   });
 
-  it.each(["stack", "other"])(
-    "withdraws a spread insertion when isolation mutes %s during a drag",
-    async (mutedId) => {
+  it.each([
+    { mutedId: "stack", restore: false },
+    { mutedId: "stack", restore: true },
+    { mutedId: "other", restore: false },
+  ])(
+    "withdraws a spread insertion when isolation mutes $mutedId during a drag (restore $restore)",
+    async ({ mutedId, restore }) => {
       const onMoveCards = vi.fn();
       const onInsertArtifactCardIntoSequence = vi.fn();
       const props = {
@@ -2324,7 +2361,7 @@ describe("CellCanvas artifact sequences", () => {
       const header = container.querySelector(
         '[data-card-id="other"] [data-card-header="true"]',
       )!;
-      const slot = { clientX: 22 * CELL_SIZE, clientY: 6 * CELL_SIZE };
+      const slot = { clientX: 32 * CELL_SIZE, clientY: 6 * CELL_SIZE };
       React.act(() =>
         header.dispatchEvent(
           new PointerEvent("pointerdown", {
@@ -2342,10 +2379,18 @@ describe("CellCanvas artifact sequences", () => {
       ).not.toBeNull();
 
       render({ ...props, mutedCardIds: new Set([mutedId]) });
+      if (restore) render(props);
 
       expect(
         container.querySelector("[data-sequence-external-insert]"),
       ).toBeNull();
+
+      if (mutedId === "stack")
+        expect(
+          container.querySelector(
+            '[data-cell-ghost="other"]:not([data-ending-style])',
+          ),
+        ).not.toBeNull();
 
       React.act(() =>
         window.dispatchEvent(new PointerEvent("pointerup", slot)),
@@ -2353,6 +2398,10 @@ describe("CellCanvas artifact sequences", () => {
 
       expect(onInsertArtifactCardIntoSequence).not.toHaveBeenCalled();
       if (mutedId === "other") expect(onMoveCards).not.toHaveBeenCalled();
+      else
+        expect(onMoveCards).toHaveBeenCalledExactlyOnceWith([
+          { cardId: "other", col: 29, row: 5 },
+        ]);
     },
   );
 
