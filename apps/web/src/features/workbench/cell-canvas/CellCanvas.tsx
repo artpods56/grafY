@@ -3347,7 +3347,7 @@ export function CellCanvas({
                   card={openSequence.card}
                   surface={openSequence.surface}
                   layout={openSequence.layout}
-                  foregroundCards={foregroundCards}
+                  foregroundCards={occupiedCards}
                   screenToWorld={screenToWorld}
                   material={look.material}
                   corners={look.corners}

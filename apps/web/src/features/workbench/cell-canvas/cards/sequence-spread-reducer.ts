@@ -2,7 +2,10 @@ import type { EffectReducer, ExecEffect } from "@/lib/state/effect-reducer";
 
 import type { ArtifactStackItem } from "../cell-contracts";
 import type { OpenSequenceSpreadLayout } from "../cell-artifact-stacking";
-import { resolveNonOverlappingDelta } from "../cell-group-drag";
+import {
+  canCommitCardMove,
+  resolveNonOverlappingDelta,
+} from "../cell-group-drag";
 import {
   CELL_SIZE,
   type CellCardModel,
@@ -34,7 +37,6 @@ const WHEEL_STEP_PX = 40;
 
 const LANDING_ID = "\u0000sequence-spread-landing";
 const FRAME_ID = "\u0000sequence-spread-frame";
-const MOVE_ID = "\u0000sequence-spread-move";
 
 const EMPTY_MOTION: ReadonlyMap<string, CardSettleState> = new Map();
 const EMPTY_SIBLINGS: ReadonlyMap<number, CardSettleState> = new Map();
@@ -134,6 +136,7 @@ interface ItemDragData {
 }
 
 interface SpreadMoveData {
+  initialCell: CellCoord;
   pointerId: number;
   startClient: WorldPoint;
   startWorld: WorldPoint;
@@ -288,6 +291,7 @@ export type SequenceSpreadAction =
   | ({ readonly kind: "hoverStackTimerFired" } & MotionClock)
   | {
       readonly kind: "movePointerDown";
+      readonly initialCell: CellCoord;
       readonly pointerId: number;
       readonly button: number;
       readonly clientX: number;
@@ -300,7 +304,6 @@ export type SequenceSpreadAction =
       readonly clientX: number;
       readonly clientY: number;
       readonly world: WorldPoint;
-      readonly scene: SpreadHitScene;
     } & Pick<MotionClock, "nowMs" | "animateMotion">)
   | {
       readonly kind: "movePointerEnd";
@@ -1621,28 +1624,6 @@ function onHoverStackTimer(
   return stepped;
 }
 
-function resolveSpreadMoveDelta(
-  scene: SpreadHitScene,
-  rawDelta: CellCoord,
-): CellCoord {
-  const others = scene.foregroundCards.filter(
-    (candidate) => candidate.id !== scene.card.id,
-  );
-  const spreadBox: CellCardModel = {
-    ...scene.card,
-    id: MOVE_ID,
-    col: scene.layoutStartCol,
-    row: scene.layoutRow,
-    widthCells: scene.layoutTotalCols,
-    heightCells: scene.card.heightCells,
-  };
-  return resolveNonOverlappingDelta(
-    [...others, spreadBox],
-    new Set([MOVE_ID]),
-    rawDelta,
-  );
-}
-
 function onMovePointerDown(
   state: SequenceSpreadState,
   action: Extract<SequenceSpreadAction, { kind: "movePointerDown" }>,
@@ -1659,6 +1640,7 @@ function onMovePointerDown(
     phase: {
       kind: "movingSpread",
       move: {
+        initialCell: action.initialCell,
         pointerId: action.pointerId,
         startClient: { x: action.clientX, y: action.clientY },
         startWorld: { x: action.world.x, y: action.world.y },
@@ -1693,11 +1675,10 @@ function onMovePointerMove(
     move = { ...move, active: true };
     activated = true;
   }
-  const rawDelta: CellCoord = {
+  const landingDelta: CellCoord = {
     col: Math.round((action.world.x - move.startWorld.x) / CELL_SIZE),
     row: Math.round((action.world.y - move.startWorld.y) / CELL_SIZE),
   };
-  const landingDelta = resolveSpreadMoveDelta(action.scene, rawDelta);
   if (
     !activated &&
     landingDelta.col === move.landingDelta.col &&
@@ -1748,19 +1729,29 @@ function onMovePointerEnd(
     ),
   };
   if (!move.active || action.cancelled) return restored;
-  const rawDelta: CellCoord = {
+  const landingDelta: CellCoord = {
     col: Math.round((action.world.x - move.startWorld.x) / CELL_SIZE),
     row: Math.round((action.world.y - move.startWorld.y) / CELL_SIZE),
   };
-  const delta = resolveSpreadMoveDelta(action.scene, rawDelta);
-  if (delta.col !== 0 || delta.row !== 0) {
-    exec({
-      kind: "notifyMove",
-      cardId: action.cardId,
-      col: action.scene.card.col + delta.col,
-      row: action.scene.card.row + delta.row,
-    });
-  }
+  if (landingDelta.col === 0 && landingDelta.row === 0) return restored;
+  const { card, layoutStartCol, layoutRow, layoutTotalCols, foregroundCards } =
+    action.scene;
+  const spread = {
+    ...card,
+    col: layoutStartCol,
+    row: layoutRow,
+    widthCells: layoutTotalCols,
+  };
+  if (
+    !canCommitCardMove(spread, move.initialCell, landingDelta, foregroundCards)
+  )
+    return restored;
+  exec({
+    kind: "notifyMove",
+    cardId: action.cardId,
+    col: card.col + landingDelta.col,
+    row: card.row + landingDelta.row,
+  });
   return restored;
 }
 

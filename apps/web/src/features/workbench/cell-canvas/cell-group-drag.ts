@@ -183,6 +183,26 @@ export function hasCardOverlap(cards: readonly CellCardModel[]): boolean {
   return false;
 }
 
+/** Release can only commit the proposed landing, and only from the original cell. */
+export function canCommitCardMove(
+  card: CellCardModel,
+  initial: CellCoord,
+  delta: CellCoord,
+  occupants: readonly CellCardModel[],
+  movingIds: ReadonlySet<string> = new Set([card.id]),
+): boolean {
+  if (card.col !== initial.col || card.row !== initial.row) return false;
+  const landing = {
+    col: card.col + delta.col,
+    row: card.row + delta.row,
+    widthCells: card.widthCells,
+    heightCells: card.heightCells,
+  };
+  return !occupants.some(
+    (other) => !movingIds.has(other.id) && rectsOverlap(landing, other),
+  );
+}
+
 export function resolveNonOverlappingDelta(
   cards: readonly CellCardModel[],
   movingCardIds: ReadonlySet<string>,

@@ -38,7 +38,7 @@ import {
   limitResizeToFreeCells,
   createGroupDragSession,
   partitionSceneForMovingCards,
-  rectsOverlap,
+  canCommitCardMove,
   resolveNonOverlappingDelta,
   movedCardsForDrag,
   updateGroupDragSession,
@@ -1945,20 +1945,17 @@ function onDragUp(
   // A peer may have moved a held card or occupied the preview. In either
   // case cancel the whole drag instead of committing an unseen landing.
   const obstacles = obstacleForeground(action.foreground, phase.openSpread);
-  const { initialCells } = phase.session;
+  const { initialCells, movingCardIds } = phase.session;
   for (const card of action.foreground) {
     const initial = initialCells.get(card.id);
     if (!initial) continue;
-    if (card.col !== initial.col || card.row !== initial.row)
-      return cancelDrag(state, phase, exec);
-    const landing = {
-      ...card,
-      col: card.col + phase.landingDelta.col,
-      row: card.row + phase.landingDelta.row,
-    };
     if (
-      obstacles.some(
-        (other) => !initialCells.has(other.id) && rectsOverlap(landing, other),
+      !canCommitCardMove(
+        card,
+        initial,
+        phase.landingDelta,
+        obstacles,
+        movingCardIds,
       )
     )
       return cancelDrag(state, phase, exec);

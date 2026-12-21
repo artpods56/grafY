@@ -3166,6 +3166,53 @@ describe("CellCanvas artifact sequences", () => {
     ]);
   });
 
+  it.each([
+    { occupant: "visible", col: 12 },
+    { occupant: "hidden", col: 12 },
+    { occupant: "visible", col: 32 },
+    { occupant: "hidden", col: 32 },
+  ])(
+    "cancels a spread drop when a $occupant card occupies column $col at release",
+    async ({ occupant, col }) => {
+      const onMoveCards = vi.fn();
+      const stack = artifactCard("stack", 12, 2);
+      const props = {
+        surfaceById: openSurfaces,
+        autoFitOnMount: false,
+        onMoveCards,
+      };
+      const { container, render } = mountCanvas({
+        ...props,
+        graph: { cards: [stack], pipes: [] },
+      });
+      await expandStack(container);
+      const handle = container.querySelector("[data-sequence-move]")!;
+      const toClient = worldToClient(container);
+      const start = { bubbles: true, ...toClient(500, 100) };
+      const end = { bubbles: true, ...toClient(500, 100 + 18 * CELL_SIZE) };
+      React.act(() => {
+        handle.dispatchEvent(new PointerEvent("pointerdown", start));
+        window.dispatchEvent(new PointerEvent("pointermove", end));
+      });
+      expect(
+        container.querySelector('[data-sequence-move-ghost="12,20"]'),
+      ).not.toBeNull();
+
+      // The first and last slots cover columns 12 and 32 respectively.
+      const allCards = [stack, artifactCard("other", col, 20)];
+      render({
+        ...props,
+        allCards,
+        graph: { cards: occupant === "hidden" ? [stack] : allCards, pipes: [] },
+      });
+      React.act(() => window.dispatchEvent(new PointerEvent("pointerup", end)));
+
+      expect(onMoveCards).not.toHaveBeenCalled();
+      expect(container.querySelector("[data-sequence-move-ghost]")).toBeNull();
+      expect(container.querySelector("[data-sequence-move]")).toBe(handle);
+    },
+  );
+
   it("disables the count of a stack boxed in too tightly to spread", () => {
     // `left` sits flush against it and `loose` 18 cells to its right.
     const { container } = mountCanvas({ graph, surfaceById: surfaces });
