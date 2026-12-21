@@ -2,6 +2,7 @@ import { t, type MessageKey } from "@/lib/i18n";
 
 import type { InstanceStateName } from "@/lib/api";
 
+import type { OwnRunState } from "../../execution/useRunExecution";
 import type { PreflightBlock, RunPreflight } from "./run-preflight";
 
 /**
@@ -48,12 +49,15 @@ export interface RunButtonInput {
   readonly preflight: RunPreflight | null;
   /** Your Run, while it is active. */
   readonly ownRun: {
+    readonly runId: string;
+    readonly targetName?: string;
     readonly progress: RunProgress;
     readonly stopping: boolean;
   } | null;
-  /** Someone else's Run on this Project. */
+  /** Other active Runs in this Project, including this tab’s background Runs. */
   readonly others: {
-    readonly name: string | null;
+    readonly starter?: string;
+    readonly steps?: number;
     readonly count: number;
   } | null;
   /** `start_run`: without it the button is hidden. */
@@ -83,7 +87,9 @@ export interface RunButtonModel {
   /** The blockers an attempt to run this scope would hit. */
   readonly blocked: readonly PreflightBlock[];
   readonly progress: RunProgress | null;
-  /** "Anna is running 3 steps", linked to the Runs panel. */
+  readonly runId: string | null;
+  readonly targetName?: string;
+  readonly othersCount: number;
   readonly othersLabel: string | null;
   /**
    * Steps whose last failure is `items_failed`, in canvas order: what Retry
@@ -122,6 +128,23 @@ export function outOfDateSteps(
     .map((step) => step.id);
 }
 
+/** Match explicit launch targets, never upstream steps in a progress snapshot. */
+export function ownRunForTargets(
+  runs: readonly OwnRunState[],
+  targets: ReadonlySet<string>,
+): OwnRunState | undefined {
+  if (!targets.size) return;
+  return runs.findLast(
+    (run) =>
+      run.scope !== "all" &&
+      run.targets.length === targets.size &&
+      run.targets.every(
+        (target) =>
+          target.call_path.length === 0 && targets.has(target.node_id),
+      ),
+  );
+}
+
 export function runButtonModel(input: RunButtonInput): RunButtonModel {
   const { graph } = input;
   const outOfDate = outOfDateSteps(
@@ -131,19 +154,25 @@ export function runButtonModel(input: RunButtonInput): RunButtonModel {
     input.states,
   );
   const count = outOfDate.length;
-  const othersLabel =
-    input.others && input.others.count > 0
+  const othersCount = input.others?.count ?? 0;
+  const othersLabel = !othersCount
+    ? null
+    : input.others?.starter && input.others.steps
       ? t("run.others", {
-          count: input.others.count,
-          name: input.others.name ?? t("run.othersSomeone"),
+          name: input.others.starter,
+          count: input.others.steps,
         })
-      : null;
+      : t(input.ownRun ? "run.otherRuns" : "run.activeRuns", {
+          count: othersCount,
+        });
   const base = {
     count,
     outOfDate,
     blocked: input.preflight?.blocked ?? [],
     progress: null,
     othersLabel,
+    othersCount,
+    runId: null,
     reasonKey: null,
     retryFailed: itemsFailedSteps(input.steps, input.states),
     ...(graph
@@ -185,6 +214,8 @@ export function runButtonModel(input: RunButtonInput): RunButtonModel {
     return {
       ...base,
       kind: "stop",
+      runId: input.ownRun.runId,
+      targetName: input.ownRun.targetName,
       label,
       shortLabel: short,
       ariaLabel: label,

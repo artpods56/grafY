@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -51,7 +52,8 @@ async function mount(
     graphNames: { local: "Inbox", other: "Archive" },
     canStart: true,
     canCancel: false,
-    ownRunId: null,
+    ownRunIds: new Set(),
+    hasBackgroundRuns: false,
     cancellingRunIds: new Set(),
     onStop: vi.fn(),
     onRun: vi.fn(),
@@ -89,7 +91,7 @@ describe("RunsPanel", () => {
   it("shows a stable page count and stops only the permitted run", async () => {
     const active = run({ status: "running", finished_at: null });
     const ctx = await mount([active, { ...active, id: "someone-else" }], {
-      ownRunId: active.id,
+      ownRunIds: new Set([active.id]),
       itemsByRun: new Map([
         [
           active.id,
@@ -103,11 +105,38 @@ describe("RunsPanel", () => {
     expect(progress.getAttribute("aria-label")).toBe("Read document");
     expect(progress.getAttribute("aria-valuenow")).toBe("4");
     expect(progress.getAttribute("aria-valuemax")).toBe("8");
-    expect(document.querySelectorAll("button[aria-label=Stop]")).toHaveLength(
-      1,
-    );
-    click(get("button[aria-label=Stop]"));
+    expect(
+      document.querySelectorAll('button[aria-label^="Stop your run for "]'),
+    ).toHaveLength(1);
+    click(get('button[aria-label^="Stop your run for "]'));
     expect(ctx.onStop).toHaveBeenCalledWith(active.id);
+  });
+
+  it("stops each own Run independently and repeats a finished Run while both are active", async () => {
+    const active = run({ status: "running", finished_at: null });
+    const ctx = await mount(
+      [
+        active,
+        { ...active, id: "run-2", graph_id: "other" },
+        run({ id: "done" }),
+      ],
+      { ownRunIds: new Set([active.id, "run-2"]), hasBackgroundRuns: true },
+    );
+
+    const stops = document.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="Stop your run for "]',
+    );
+    expect(stops).toHaveLength(2);
+    expect(stops[0]?.getAttribute("aria-label")).not.toBe(
+      stops[1]?.getAttribute("aria-label"),
+    );
+    for (const stop of stops) click(stop);
+    click(get('button[aria-label="Run these steps again"]'));
+
+    expect(ctx.onStop).toHaveBeenCalledTimes(2);
+    expect(ctx.onStop).toHaveBeenCalledWith(active.id);
+    expect(ctx.onStop).toHaveBeenCalledWith("run-2");
+    expect(ctx.onRunAgain).toHaveBeenCalledExactlyOnceWith("local", ["read"]);
   });
 
   it("keeps simultaneous mapped steps and their counts separate", async () => {
@@ -174,6 +203,36 @@ describe("RunsPanel", () => {
     expect(get("pre").textContent).toBe("Technical stack output");
     click(disclosure);
     expect(document.querySelector("pre")).toBeNull();
+  });
+
+  it("retries failed pages while a different own Run is active", async () => {
+    const ctx = await mount(
+      [
+        run({ id: "active", status: "running", finished_at: null }),
+        run({
+          status: "failed",
+          error_code: "items_failed",
+          error_detail: {
+            count: 1,
+            total: 8,
+            first: 2,
+            attempted: 8,
+            step: { node_id: "read", call_path: [] },
+          },
+        }),
+      ],
+      { ownRunIds: new Set(["active"]) },
+    );
+
+    click(button("Retry failed pages"));
+
+    expect(ctx.onFailureAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "run.retryFailed",
+        nodeId: "read",
+        graphId: "local",
+      }),
+    );
   });
 
   it("does not map a nested failure onto a same-named local node", async () => {
@@ -282,5 +341,60 @@ describe("RunsPanel", () => {
     );
     expect(foreign).toBeTruthy();
     expect(foreign?.textContent).not.toContain("Read document");
+  });
+
+  it("switches an open panel to All graphs when allGraphsRequest increments", async () => {
+    const runs = [run(), run({ id: "foreign", graph_id: "other" })];
+    api.listRuns.mockResolvedValue({ runs });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const baseCtx: RunsPanelContext = {
+      revision: 0,
+      live: true,
+      offline: false,
+      currentUserId: "me",
+      graphNames: { local: "Inbox", other: "Archive" },
+      canStart: true,
+      canCancel: false,
+      ownRunIds: new Set(),
+      hasBackgroundRuns: false,
+      allGraphsRequest: 0,
+      cancellingRunIds: new Set(),
+      onStop: vi.fn(),
+      onRun: vi.fn(),
+      onRunAgain: vi.fn(),
+      onFailureAction: vi.fn(),
+    };
+    const cache = new Map();
+    const view = (ctx: RunsPanelContext) => (
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        <RunsPanel
+          workspaceId="w"
+          projectId="p"
+          graphId="local"
+          nodeTitles={{ read: "Read document", write: "Write table" }}
+          registry={null}
+          canSave
+          refreshToken={0}
+          runs={ctx}
+        />
+      </SWRConfig>
+    );
+
+    try {
+      await act(async () => root.render(view(baseCtx)));
+      expect(get("[data-runs-footer]").textContent).toContain("1 run");
+
+      await act(async () =>
+        root.render(
+          view({ ...baseCtx, hasBackgroundRuns: true, allGraphsRequest: 1 }),
+        ),
+      );
+      expect(get("[data-runs-footer]").textContent).toContain("2 runs");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

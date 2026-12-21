@@ -72,8 +72,7 @@ export const shell = {
     "Delete “{name}”? You can bring it back from Version history.",
   "graph.delete.refused":
     "“{name}” is used by {callers}. Remove those steps first.",
-  "graph.switch.blocked":
-    "Wait until the run finishes or your changes are saved.",
+  "graph.switch.blocked": "Wait until your changes are saved.",
   "graph.missing":
     "That graph is no longer in this project. Showing the first graph instead.",
 

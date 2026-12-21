@@ -223,7 +223,7 @@ export function GraphHeading({
           size="xs"
           data-graph-run={graph.id}
           label={t("run.button.graph", { name: graph.title })}
-          disabled={!controls.canRun || graph.nodeIds.length === 0}
+          disabled={!controls.canRun(graph)}
           xstyle={phoneTouch.square}
           onClick={() => controls.onRun(graph)}
         >
@@ -266,7 +266,7 @@ export function GraphHeading({
             {canStart ? (
               <MenuItem
                 icon={<Play size={14} />}
-                disabled={!controls.canRun || graph.nodeIds.length === 0}
+                disabled={!controls.canRun(graph)}
                 onClick={() => controls.onRun(graph)}
               >
                 {t("steps.graph.run")}

@@ -86,12 +86,12 @@ export interface CommandContext {
   readonly authoring: boolean;
   readonly registryReady: boolean;
   readonly canvasReady: boolean;
-  readonly running: boolean;
+  readonly running?: boolean;
   /** The selection model's verdict on Run for the held steps. */
   readonly runSelectedDisabled: boolean;
   /**
    * The Run button (§7.1): whether this person may start a Run at all, and
-   * whether the button would run something now (n ≥ 1, saved, not running).
+   * whether the button would run something now (n ≥ 1, saved).
    */
   readonly run: {
     readonly canStart: boolean;
@@ -125,7 +125,7 @@ export interface CommandContext {
   readonly selectedIsCall: boolean;
   /** The open Graph was reached through a call step: the caller's name. */
   readonly callerName: string | null;
-  /** Graphs can be switched now (no Run of yours, every edit confirmed). */
+  /** Graphs can be switched now (every edit confirmed). */
   readonly canSwitchGraph: boolean;
   /** An Operator, or a development build. */
   readonly devTools: boolean;
@@ -199,7 +199,6 @@ const SHOWN: CommandState = { visible: true, enabled: true };
 
 const REASON_KEYS = new Set<string>([
   "canvas.reason.readOnly",
-  "canvas.reason.running",
   "canvas.reason.noCards",
   "canvas.reason.notRunnable",
   "canvas.reason.inLibrary",
@@ -255,17 +254,20 @@ function canvasCommandStates(
     sel.stepCount > 1
       ? t("selection.runCount", { count: sel.stepCount })
       : t("selection.run");
-  const runReason: MessageKey = ctx.running
-    ? "canvas.reason.running"
-    : !ctx.registryReady
-      ? "canvas.reason.loading"
-      : "canvas.reason.notRunnable";
+  const saveBlocker =
+    ctx.run.reasonKey === "run.disabled.saving" ||
+    ctx.run.reasonKey === "run.disabled.draft"
+      ? ctx.run.reasonKey
+      : undefined;
+  const runReason =
+    saveBlocker ??
+    (ctx.registryReady ? "canvas.reason.notRunnable" : "canvas.reason.loading");
 
   const tidyWhole = sel.kind === "none";
-  const tidyEnabled = tidyWhole ? ctx.canCleanUpCanvas : ctx.canTidySelection;
-  const tidyReason: MessageKey | undefined = ctx.running
-    ? "canvas.reason.running"
-    : (edit ?? (ctx.cardCount < 2 ? "canvas.reason.noCards" : undefined));
+  const tidyEnabled =
+    !edit && (tidyWhole ? ctx.canCleanUpCanvas : ctx.canTidySelection);
+  const tidyReason =
+    edit ?? (ctx.cardCount < 2 ? "canvas.reason.noCards" : undefined);
 
   return {
     "canvas.addStep": shown(!addBlocker, addBlocker),
@@ -289,31 +291,28 @@ function canvasCommandStates(
     "canvas.show": held ? shown(ctx.canvasReady) : HIDDEN,
     "project.copyLink": ctx.canCopyLink ? SHOWN : HIDDEN,
     "dev.layoutSettings": ctx.devTools
-      ? shown(ctx.canCleanUpCanvas, tidyReason)
+      ? shown(!edit && ctx.canCleanUpCanvas, tidyReason)
       : HIDDEN,
     "dev.canvasLab": ctx.devTools && ctx.canvasLab ? SHOWN : HIDDEN,
 
     "run.selected":
       sel.stepCount > 0 && ctx.run.canStart
-        ? shown(!ctx.runSelectedDisabled, runReason, runLabel)
+        ? shown(!ctx.runSelectedDisabled && !saveBlocker, runReason, runLabel)
         : HIDDEN,
     "run.outOfDate": ctx.run.canStart
       ? shown(
-          ctx.run.outOfDate && !ctx.run.ownRunActive,
-          ctx.run.reasonKey ??
-            (ctx.run.ownRunActive
-              ? "canvas.reason.running"
-              : "run.button.upToDate"),
+          ctx.run.outOfDate && !saveBlocker,
+          ctx.run.reasonKey ?? "run.button.upToDate",
           ctx.run.graphLabel,
         )
       : HIDDEN,
     "run.stop": ctx.run.ownRunActive ? SHOWN : HIDDEN,
     "run.retryFailed":
       ctx.run.canStart && ctx.run.retryFailed
-        ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
+        ? shown(!saveBlocker, saveBlocker)
         : HIDDEN,
     "runs.runAgain": ctx.run.canStart
-      ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
+      ? shown(!saveBlocker, saveBlocker)
       : HIDDEN,
     "canvas.openLarge":
       held &&
@@ -370,14 +369,9 @@ function canvasCommandStates(
     "files.delete": ctx.canEditProject ? SHOWN : HIDDEN,
     "canvas.comment": held && sel.kind !== "note" ? shown(!edit, edit) : HIDDEN,
     "canvas.duplicate": held && sel.canDuplicate ? shown(!edit, edit) : HIDDEN,
-    "canvas.editConnection":
-      sel.kind === "pipe"
-        ? shown(!edit && !ctx.running, edit ?? "canvas.reason.running")
-        : HIDDEN,
+    "canvas.editConnection": sel.kind === "pipe" ? shown(!edit, edit) : HIDDEN,
     "canvas.removeConnection":
-      sel.kind === "pipe"
-        ? shown(!edit && !ctx.running, edit ?? "canvas.reason.running")
-        : HIDDEN,
+      sel.kind === "pipe" ? shown(!edit, edit) : HIDDEN,
     "canvas.delete":
       held || sel.pipeCount > 1
         ? shown(!edit && ctx.canvasReady, edit)

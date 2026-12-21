@@ -115,7 +115,7 @@ describe("useDecisionRefresh", () => {
       localDecisionsArtifactId: "art-new",
       hasPendingCommands: false,
       canRunSavedGraph: true,
-      running: false,
+      ownRunsOnOpenGraph: [],
       downstreamAllCheap: true,
       downstreamTargets: ["leaf-1"],
       runSelected: vi.fn(),
@@ -170,9 +170,60 @@ describe("useDecisionRefresh", () => {
     await hook.unmount();
   });
 
+  it("waits for its own target but ignores unrelated Runs", async () => {
+    const runSelected = vi.fn();
+    const initial = baseInput({
+      runSelected,
+      head: makeHead({
+        roomEpoch: "epoch-1",
+        sequence: 5,
+        decisionsArtifactId: "art-new",
+      }),
+      ownRunsOnOpenGraph: [{ targets: [], progressSnapshot: ["leaf-1"] }],
+    });
+    const hook = await renderHook(useDecisionRefresh, initial);
+
+    act(() =>
+      hook.result.current.onCommitConfirmed({
+        projectId: "p1",
+        graphId: "g1",
+        nodeId: "n1",
+        targets: ["leaf-1"],
+        receipt: {
+          decisions_artifact_id: "art-new",
+          room_epoch: "epoch-1",
+          collaboration_sequence: 5,
+        },
+      }),
+    );
+
+    expect(runSelected).not.toHaveBeenCalled();
+
+    await hook.rerender({
+      ...initial,
+      ownRunsOnOpenGraph: [
+        {
+          targets: [{ node_id: "other", call_path: [] }],
+          progressSnapshot: ["other"],
+        },
+      ],
+    });
+
+    expect(runSelected).toHaveBeenCalledExactlyOnceWith(["leaf-1"]);
+    await hook.unmount();
+  });
+
   it("cancels an armed refresh when the room epoch resets before firing", async () => {
     const runSelected = vi.fn();
-    const initial = baseInput({ runSelected, running: true });
+    const initial = baseInput({
+      runSelected,
+      ownRunsOnOpenGraph: [
+        {
+          targets: [{ node_id: "leaf-1", call_path: [] }],
+          progressSnapshot: [],
+        },
+      ],
+    });
     const hook = await renderHook(useDecisionRefresh, initial);
 
     act(() => {
@@ -191,7 +242,7 @@ describe("useDecisionRefresh", () => {
 
     await hook.rerender({
       ...initial,
-      running: false,
+      ownRunsOnOpenGraph: [],
       head: makeHead({
         roomEpoch: "epoch-2",
         sequence: 5,

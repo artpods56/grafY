@@ -23,7 +23,7 @@ export interface UseGraphMenuOptions {
   readonly openGraphId: string | null;
   /** Graphs can be added, renamed, duplicated and deleted now. */
   readonly canEdit: boolean;
-  /** Another Graph can be opened now: no Run of yours, every edit confirmed (R6). */
+  /** Another Graph can be opened now: every edit confirmed. */
   readonly canSwitch: boolean;
   readonly selectedCall: SelectedCall | null;
   /** The Graphs this view was reached through, outermost first. */
@@ -90,7 +90,7 @@ export function useGraphMenu({
   showAll,
   showGraphs,
   openGraphId,
-  canEdit,
+  canEdit: canEditDefinitions,
   canSwitch,
   selectedCall,
   callTrail,
@@ -102,6 +102,7 @@ export function useGraphMenu({
   openCall,
   backFromCall,
 }: UseGraphMenuOptions): GraphMenuModel {
+  const canEdit = canEditDefinitions && canSwitch;
   const [open, setOpen] = React.useState(false);
   const [dialog, setDialog] = React.useState<GraphMenuDialog | null>(null);
   const openGraph = graphs.find((graph) => graph.id === openGraphId) ?? null;

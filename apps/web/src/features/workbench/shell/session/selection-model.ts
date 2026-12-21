@@ -352,19 +352,17 @@ export function cleanupEligibility({
   registryReady,
   canvasReady,
   localAuthoringEnabled,
-  running,
   foregroundCardCount,
   selectedForegroundCount,
 }: {
   registryReady: boolean;
   canvasReady: boolean;
   localAuthoringEnabled: boolean;
-  running: boolean;
+  running?: boolean;
   foregroundCardCount: number;
   selectedForegroundCount: number;
 }): { canCleanUpCanvas: boolean; canTidySelection: boolean } {
-  const editable =
-    registryReady && canvasReady && localAuthoringEnabled && !running;
+  const editable = registryReady && canvasReady && localAuthoringEnabled;
   return {
     canCleanUpCanvas: editable && foregroundCardCount > 0,
     canTidySelection: editable && selectedForegroundCount > 1,

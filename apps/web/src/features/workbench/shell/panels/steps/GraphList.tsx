@@ -249,7 +249,7 @@ export function GraphList({
                   <IconButton
                     size="xs"
                     label={t("steps.graph.run")}
-                    disabled={!controls.canRun || graph.nodeIds.length === 0}
+                    disabled={!controls.canRun(graph)}
                     xstyle={phoneTouch.square}
                     onClick={() => controls.onRun(graph)}
                   >

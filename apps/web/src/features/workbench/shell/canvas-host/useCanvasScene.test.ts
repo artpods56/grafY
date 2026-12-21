@@ -1,14 +1,24 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+
+import { describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry } from "@/lib/api";
 
 import {
   ARTIFACT_VIEWER_EDGE_TYPE,
+  emptyGraphPresentation,
   type ArtifactViewerEdge,
 } from "../../artifacts/artifact-viewer";
-import type { WorkflowEdge } from "../../authoring/types";
-import type { WorkflowNode } from "../../execution/execution-plan";
+import { addNodeCommand } from "../../authoring/graph-document-adapter";
 import {
+  createWorkflowNodeData,
+  type WorkflowEdge,
+} from "../../authoring/types";
+import type { WorkflowNode } from "../../execution/execution-plan";
+import { renderHook } from "../../test/renderHook";
+import { nodeSpecFixture } from "../../test-fixtures";
+import {
+  useCanvasScene,
   artifactViewerCanvasEdges,
   workflowCanvasEdges,
 } from "./useCanvasScene";
@@ -212,3 +222,80 @@ describe("artifactViewerCanvasEdges", () => {
     expect(edge?.data?.sourcePortName).toBe("rows");
   });
 });
+
+vi.mock("swr", () => ({ default: () => ({ data: undefined }) }));
+
+it.each([true, false])(
+  "uses saved graph eligibility for an idle operator during a Run (%s)",
+  async (canRunSavedGraph) => {
+    const spec = nodeSpecFixture({ operator_id: "test.step" });
+    const node = {
+      id: "step",
+      position: { x: 0, y: 0 },
+      data: createWorkflowNodeData(spec),
+    };
+
+    const { result } = await renderHook(useCanvasScene, {
+      workspaceId: "workspace",
+      projectId: "project",
+      openGraphId: "graph",
+      registry: {
+        nodes: [spec],
+        areas: [],
+        tasks: [],
+        packs: [],
+        plugins: [],
+        artifact_types: [],
+        artifact_conversions: [],
+      },
+      authoredDocument: {
+        name: "Graph",
+        nodes: [addNodeCommand(node.id, node.data, node.position).node],
+        edges: [],
+        origins: [],
+        agents: [],
+      },
+      graphSemantics: null,
+      sharedPresentation: emptyGraphPresentation(),
+      artifactViewers: {
+        nodes: [],
+        edges: [],
+        bindings: [],
+        annotations: [],
+        views: [],
+      },
+      nodes: [node],
+      edges: [],
+      selectedEdgeIdSet: new Set<string>(),
+      collapsedAppendices: new Set<string>(),
+      configSections: {},
+      nodeSecretStatuses: {},
+      credentials: [],
+      refreshCredentials: vi.fn(),
+      selectCredential: vi.fn(),
+      verifyCredential: vi.fn(),
+      canManageSecrets: false,
+      canEditProject: true,
+      canStartRun: true,
+      canCancelRun: true,
+      credentialsSettingsHref: "",
+      packsSettingsHref: undefined,
+      activeGraph: null,
+      callTrail: [],
+      nodeProgress: new Map(),
+      canRunSavedGraph,
+      running: true,
+      runBlockedReason: null,
+      nodeInstanceStates: {},
+      openGraphRuns: [],
+      cancellingRunIds: new Set<string>(),
+      cancelGraphRun: vi.fn(),
+      localAuthoringEnabled: true,
+      updateConfigPatch: vi.fn(),
+    });
+
+    expect(result.current.cellScene?.surfaceById.step).toMatchObject({
+      runDisabled: !canRunSavedGraph,
+    });
+  },
+);

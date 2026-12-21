@@ -155,13 +155,15 @@ describe("GraphMenu", () => {
     expect(fns.openGraph).toHaveBeenCalledWith("clean");
   });
 
-  it("refuses to switch during a Run or with unconfirmed edits, with the sentence", () => {
+  it("waits for edits to save before switching or changing Graph definitions", () => {
     const fns = mount({ canSwitch: false });
     expect(document.body.textContent).toContain(
-      "Wait until the run finishes or your changes are saved.",
+      "Wait until your changes are saved.",
     );
     click(item("Clean pages"));
     expect(fns.openGraph).not.toHaveBeenCalled();
+    openRowActions("Clean pages");
+    expect(item("Rename graph…").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("adds, duplicates a row's Graph, and disables every Graph action without edit rights", () => {

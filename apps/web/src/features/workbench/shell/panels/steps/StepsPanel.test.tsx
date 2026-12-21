@@ -162,6 +162,33 @@ describe("StepsPanel", () => {
     expect(html).not.toContain("scalar.text@1");
   });
 
+  it("counts concurrent working steps without attributing one step's progress to all", () => {
+    const model = stepsModel({
+      nodes: ["a", "b"].map((id, x) => ({
+        id,
+        title: id,
+        operatorId: "read",
+        kind: "step",
+        position: { x, y: 0 },
+      })),
+      edges: [],
+      states: {
+        a: { state: "running", lastResultFingerprint: null },
+        b: { state: "running", lastResultFingerprint: null },
+      },
+      keys: {},
+      blocked: [],
+      itemsOf: () => ({ done: 1, total: 10 }),
+    });
+
+    const html = renderToStaticMarkup(
+      <StepsPanel {...context(stepsContext(model))} />,
+    );
+
+    expect(html).toContain("Working on 2 steps");
+    expect(html).toContain("Runs");
+  });
+
   it("draws the DAG spine between connected steps and hides filter tabs when healthy", () => {
     const model = stepsModel({
       nodes: [
@@ -248,7 +275,7 @@ describe("Graphs panel", () => {
       hiddenIds: new Set<string>(),
       collapsedIds: new Set<string>(),
       selectedIds: ["loose"],
-      canRun: true,
+      canRun: (graph) => graph.nodeIds.length > 0,
       onFocus: vi.fn(),
       onRename: vi.fn(),
       onRun: vi.fn(),
@@ -617,7 +644,7 @@ describe("Graphs panel", () => {
         ],
       ),
       activeId: "index",
-      canRun: false,
+      canRun: () => false,
     });
     actions();
     expect(menuItem("Run graph").getAttribute("aria-disabled")).toBe("true");

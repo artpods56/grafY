@@ -39,7 +39,7 @@ export interface SelectionModelInput {
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly localAuthoringEnabled: boolean;
   readonly canvasReady: boolean;
-  readonly running: boolean;
+  readonly running?: boolean;
   readonly canRunSavedGraph: boolean;
   readonly updateConfigPatch: (
     nodeId: string,
@@ -64,7 +64,6 @@ export function useSelectionModel({
   authoredDocumentRef,
   localAuthoringEnabled,
   canvasReady,
-  running,
   canRunSavedGraph,
   updateConfigPatch,
 }: SelectionModelInput) {
@@ -178,7 +177,7 @@ export function useSelectionModel({
     nodes,
   });
 
-  const runSelectionBusy = !registry || running || selectedWorkflowCount === 0;
+  const runSelectionBusy = !registry || selectedWorkflowCount === 0;
   const runSelectedDisabled =
     !canRunSavedGraph || runSelectionBusy || !selectedNodesAreRunnable;
 
@@ -192,7 +191,6 @@ export function useSelectionModel({
     registryReady: Boolean(registry),
     canvasReady,
     localAuthoringEnabled,
-    running,
     foregroundCardCount,
     selectedForegroundCount,
   });

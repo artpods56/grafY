@@ -314,13 +314,9 @@ describe("service engine prompt", () => {
     expect(openOf(picked.effects).candidates).toHaveLength(1);
   });
 
-  it("stays idle when editing is closed, a run is active, or the graph id is empty", () => {
+  it("stays idle when editing is closed or the graph id is empty", () => {
     const scene = world([mistral]);
-    for (const gates of [
-      { canEdit: false },
-      { running: true },
-      { graphId: "" },
-    ]) {
+    for (const gates of [{ canEdit: false }, { graphId: "" }]) {
       const picked = step(IDLE, pick(consumer(), scene, "engine", gates));
       expect(picked.state).toBe(IDLE);
       expect(picked.effects).toEqual([]);
@@ -378,7 +374,7 @@ describe("service engine prompt", () => {
     expect(noWorld.effects).toEqual([]);
   });
 
-  it("closes an open prompt when the graph, edit right, or run changes", () => {
+  it("keeps the prompt through a Run but closes it on graph change or loss of edit rights", () => {
     const prompting = step(IDLE, pick()).state;
     expect(
       step(prompting, {
@@ -413,8 +409,8 @@ describe("service engine prompt", () => {
         graphId: "graph-1",
         canEdit: true,
         running: true,
-      }).state.phase,
-    ).toBe("idle");
+      }),
+    ).toEqual({ state: prompting, effects: [] });
   });
 
   it("opens the picker for two visible providers and ignores a hidden third", () => {
@@ -434,7 +430,12 @@ describe("service engine prompt", () => {
     const scene = world([localEngine], {}, [leftSlot()]);
     const result = step(
       IDLE,
-      wireDrop({ spec: localEngine, scene, placedPosition: drop }),
+      wireDrop({
+        spec: localEngine,
+        scene,
+        placedPosition: drop,
+        gates: { running: true },
+      }),
     );
     const effect = connectOf(result.effects);
     expect(result.state).toEqual({ phase: "idle" });
@@ -627,9 +628,12 @@ describe("service engine prompt", () => {
     expect(connectOf(chosen.effects).toast).toBe("Connected Local OCR");
   });
 
-  it("keeps the consumer selected when the picked provider is ready to run", () => {
+  it("picks a ready provider during a Run and keeps the consumer selected", () => {
     const scene = world([mistral, reducto]);
-    const prompting = step(IDLE, pick(consumer(), scene));
+    const prompting = step(
+      IDLE,
+      pick(consumer(), scene, "engine", { running: true }),
+    );
     const candidate = openOf(prompting.effects).candidates.find(
       (entry) => entry.spec.operator_id === "mistral.ocr",
     );
@@ -642,7 +646,7 @@ describe("service engine prompt", () => {
       placedPosition: leftSlot(),
       graphId: "graph-1",
       canEdit: true,
-      running: false,
+      running: true,
       spec: candidate.spec,
       choice,
       world: scene,

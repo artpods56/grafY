@@ -30,7 +30,7 @@ export interface UseCanvasPipeInspectorInput {
   readonly projectId: string | null;
   readonly openGraphId: string | null;
   readonly localAuthoringEnabled: boolean;
-  readonly running: boolean;
+  readonly running?: boolean;
   readonly inspectedPipe: InspectedPipeState | null;
   readonly closeInspectedPipe: () => void;
   readonly authoredDocument: AuthoredGraphDocument;
@@ -65,7 +65,6 @@ export function useCanvasPipeInspector({
   projectId,
   openGraphId,
   localAuthoringEnabled,
-  running,
   inspectedPipe,
   closeInspectedPipe,
   authoredDocument,
@@ -153,7 +152,7 @@ export function useCanvasPipeInspector({
     ? {
         pipe: activeInspectedPipe.pipe,
         anchor: activeInspectedPipe.anchor,
-        editable: localAuthoringEnabled && !running,
+        editable: localAuthoringEnabled,
         servicePreview: activeInspectedServicePreview
           ? {
               summary: `${activeInspectedServicePreview.providerTitle} → ${activeInspectedServicePreview.consumerTitle}`,

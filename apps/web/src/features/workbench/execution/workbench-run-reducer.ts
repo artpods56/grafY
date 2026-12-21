@@ -25,6 +25,7 @@ export type WorkbenchRunAction =
       readonly kind: "requestRun";
       readonly scope: RunScope;
       readonly explicitNodeIds?: readonly string[];
+      readonly progressSnapshot?: readonly string[];
     }
   | {
       readonly kind: "syncExecution";
@@ -52,6 +53,7 @@ export type WorkbenchRunEffect =
       readonly kind: "startRunWorkflow";
       readonly scope: RunScope;
       readonly explicitNodeIds?: readonly string[];
+      readonly progressSnapshot?: readonly string[];
     }
   | {
       readonly kind: "cancelGraphRun";
@@ -97,11 +99,11 @@ export const workbenchRunReducer: EffectReducer<
         ? { ...state, error: null, errorNodeId: null }
         : state;
     case "requestRun":
-      if (state.running) return state;
       exec({
         kind: "startRunWorkflow",
         scope: action.scope,
         explicitNodeIds: action.explicitNodeIds,
+        progressSnapshot: action.progressSnapshot,
       });
       return state;
     case "syncExecution":

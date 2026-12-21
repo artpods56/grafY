@@ -90,7 +90,7 @@ export interface UseWorkbenchCommandHandlersInput {
     scope: "selected" | "all",
     nodeIds?: readonly string[],
   ) => void;
-  readonly cancelCurrentRun: () => void | Promise<unknown>;
+  readonly cancelCurrentRun: (runId: string) => void | Promise<unknown>;
   readonly setLabPanelOpen: (open: boolean) => void;
   readonly setLibraryOpen: (
     open: boolean,
@@ -311,7 +311,10 @@ export function useWorkbenchCommandHandlers(
     "dev.canvasLab": () => setLabPanelOpen(true),
     "run.selected": () => void runWorkflow("selected"),
     "run.outOfDate": startRunFlow,
-    "run.stop": () => void cancelCurrentRun(),
+    "run.stop": () => {
+      const { runId } = runFlow.activity;
+      if (runId) void cancelCurrentRun(runId);
+    },
     "run.retryFailed": () => {
       if (runFlow.model.retryFailed.length > 0) {
         runWorkflow("selected", runFlow.model.retryFailed);
@@ -396,7 +399,8 @@ export function useWorkbenchCommandHandlers(
         canStart: canStartRun,
         graphLabel: runFlow.model.graphLabel,
         outOfDate: runFlow.model.kind === "run" && runFlow.model.enabled,
-        ownRunActive: running,
+        ownRunActive:
+          runFlow.activity.runId !== null && runFlow.activity.enabled,
         reasonKey: runFlow.model.reasonKey,
         selectedNeedsKey: heldEngineMissingKey !== null,
         retryFailed: runFlow.model.retryFailed.length > 0,

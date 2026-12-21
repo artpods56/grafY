@@ -45,9 +45,10 @@ key on first use. Definition names are unique in the Project ignoring case.
 
 A caller can open its callee. The breadcrumb menu can also switch directly
 to any definition, including older ones that have no callers. This projects
-another part of the same head. Switching waits for confirmed edits and the
-end of the current Run. If a peer removes the open definition, the next sync
-falls back to the first one. The menu protects the main Canvas from deletion.
+another part of the same head. Switching waits for edits to be confirmed.
+Active Runs continue in the background while you edit or switch definitions
+(ADR 0020). If a peer removes the open definition, the next sync falls back
+to the first one. The menu protects the main Canvas from deletion.
 
 ## Boundary and call nodes are not registered operators
 

@@ -27,7 +27,7 @@ function env(
     headDecisionsArtifactId: "art-1",
     hasPendingCommands: false,
     canRunSavedGraph: true,
-    running: false,
+    refreshBusy: false,
     downstreamAllCheap: true,
     downstreamTargets: ["b", "c"],
     ...overrides,
@@ -126,15 +126,15 @@ describe("decisionRefreshReducer", () => {
     expect(fired.state).toEqual(INITIAL_DECISION_REFRESH_STATE);
   });
 
-  it("waits while a run is going on", () => {
+  it("waits while the refresh targets are busy", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     );
     expect(armed.state.kind).toBe("waiting");
     const fired = run(armed.state, {
       kind: "environmentChanged",
-      env: env({ running: false }),
+      env: env({ refreshBusy: false }),
     });
     expect(fired.effects).toEqual([effect(["b", "c"])]);
   });
@@ -200,11 +200,11 @@ describe("decisionRefreshReducer", () => {
   it("runs the current validated cheap targets, not the ones armed at commit", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     const fired = run(armed, {
       kind: "environmentChanged",
-      env: env({ running: false, downstreamTargets: ["x"] }),
+      env: env({ refreshBusy: false, downstreamTargets: ["x"] }),
     });
     expect(fired.effects).toEqual([effect(["x"])]);
   });
@@ -212,7 +212,7 @@ describe("decisionRefreshReducer", () => {
   it("cancels on commitRejected for the pending operation", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     const { state, effects } = run(armed, {
       kind: "commitRejected",
@@ -225,7 +225,7 @@ describe("decisionRefreshReducer", () => {
   it("leaves a different operation's request alone on commitRejected", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     const { state } = run(armed, {
       kind: "commitRejected",
@@ -237,7 +237,7 @@ describe("decisionRefreshReducer", () => {
   it("cancels on queueClosed and on scopeChanged", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     expect(run(armed, { kind: "queueClosed" }).state).toEqual(
       INITIAL_DECISION_REFRESH_STATE,
@@ -254,12 +254,12 @@ describe("decisionRefreshReducer", () => {
   it("invalidates when the environment moves the graph or the queue node", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     for (const next of [
-      env({ running: false, graphId: "g2" }),
-      env({ running: false, activeQueueNodeId: "other" }),
-      env({ running: false, activeQueueNodeId: null }),
+      env({ refreshBusy: false, graphId: "g2" }),
+      env({ refreshBusy: false, activeQueueNodeId: "other" }),
+      env({ refreshBusy: false, activeQueueNodeId: null }),
     ]) {
       const moved = run(armed, { kind: "environmentChanged", env: next });
       expect(moved.state).toEqual(INITIAL_DECISION_REFRESH_STATE);
@@ -270,16 +270,16 @@ describe("decisionRefreshReducer", () => {
   it("invalidates when downstream turns expensive or empty", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     const expensive = run(armed, {
       kind: "environmentChanged",
-      env: env({ running: false, downstreamAllCheap: false }),
+      env: env({ refreshBusy: false, downstreamAllCheap: false }),
     });
     expect(expensive.state).toEqual(INITIAL_DECISION_REFRESH_STATE);
     const empty = run(armed, {
       kind: "environmentChanged",
-      env: env({ running: false, downstreamTargets: [] }),
+      env: env({ refreshBusy: false, downstreamTargets: [] }),
     });
     expect(empty.state).toEqual(INITIAL_DECISION_REFRESH_STATE);
     expect(empty.effects).toEqual([]);
@@ -302,7 +302,7 @@ describe("decisionRefreshReducer", () => {
   it("a newer save replaces the earlier waiting request", () => {
     const first = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ operationId: "op-1", env: { running: true } }),
+      confirmed({ operationId: "op-1", env: { refreshBusy: true } }),
     ).state;
     const replaced = run(first, confirmed({ operationId: "op-2" }));
     expect(replaced.effects).toEqual([
@@ -324,7 +324,7 @@ describe("decisionRefreshReducer", () => {
     const single = runEffectReducer(
       decisionRefreshReducer,
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     );
     expect(single.state.kind).toBe("waiting");
     expect(single.effects).toEqual([]);
@@ -336,13 +336,13 @@ describe("decisionRefreshReducer", () => {
       confirmed({
         confirmedRoomEpoch: "epoch-1",
         confirmedSequence: 10,
-        env: { running: true, headRoomEpoch: "epoch-1", headSequence: 10 },
+        env: { refreshBusy: true, headRoomEpoch: "epoch-1", headSequence: 10 },
       }),
     ).state;
     const reset = run(armed, {
       kind: "environmentChanged",
       env: env({
-        running: false,
+        refreshBusy: false,
         headRoomEpoch: "epoch-2",
         headSequence: 10,
       }),
@@ -354,11 +354,11 @@ describe("decisionRefreshReducer", () => {
   it("keeps state reference identity when environmentChanged stays waiting and ignores same-scope scopeChanged", () => {
     const armed = run(
       INITIAL_DECISION_REFRESH_STATE,
-      confirmed({ env: { running: true } }),
+      confirmed({ env: { refreshBusy: true } }),
     ).state;
     const stillWaiting = run(armed, {
       kind: "environmentChanged",
-      env: env({ running: true, hasPendingCommands: true }),
+      env: env({ refreshBusy: true, hasPendingCommands: true }),
     });
     expect(stillWaiting.state).toBe(armed);
     expect(stillWaiting.effects).toEqual([]);
@@ -397,7 +397,7 @@ describe("decisionRefreshReducer", () => {
       env({ downstreamAllCheap: false }),
       env({ downstreamTargets: [] }),
       env({ hasPendingCommands: true }),
-      env({ running: true }),
+      env({ refreshBusy: true }),
       env({ canRunSavedGraph: false }),
     ]) {
       expect(resolveLiveDecisionRefreshTargets(queued, stale)).toBeNull();

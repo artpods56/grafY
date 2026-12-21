@@ -64,7 +64,7 @@ export interface StagePaneData extends Pick<
     patch: Record<string, unknown>,
   ) => void;
   readonly onRunNode: (nodeId: string) => void;
-  readonly onCancelRun: (nodeId: string) => void;
+  readonly cancelForNode: (nodeId: string) => (() => void) | undefined;
   readonly onShowOnCanvas: (nodeId: string) => void;
   /**
    * Opens the decision queue of a `table.apply_decisions` step from its own
@@ -171,7 +171,7 @@ export interface StagePaneActions {
     patch: Record<string, unknown>,
   ) => void;
   readonly onRunNode: (nodeId: string) => void;
-  readonly onCancelRun: (nodeId: string) => void;
+  readonly cancelForNode: (nodeId: string) => (() => void) | undefined;
   readonly onShowOnCanvas: (nodeId: string) => void;
   readonly onOpenDecisionQueue?: (nodeId: string) => void;
   readonly onStartTableReview?: (
@@ -279,7 +279,7 @@ const STAGE_PANE_ACTION_KEYS: readonly (keyof StagePaneActions)[] = [
   "onConfigChange",
   "onConfigPatch",
   "onRunNode",
-  "onCancelRun",
+  "cancelForNode",
   "onShowOnCanvas",
   "onOpenDecisionQueue",
   "onStartTableReview",

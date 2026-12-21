@@ -27,6 +27,8 @@ import {
 /** How this tab's last Run ended, the fields the notice reads. */
 export interface RunOutcomeSnapshot {
   readonly runId: string;
+  readonly graphId: string;
+  readonly progressSnapshot: readonly string[];
   readonly status: RunStatus;
   readonly documentMoved: boolean;
 }
@@ -119,9 +121,8 @@ export function resolveRunCanCompare(
 
 export interface BuildRunOutcomeNoticeInput {
   readonly runOutcome: RunOutcomeSnapshot | null;
-  readonly running: boolean;
+  readonly graphId: string | null;
   readonly runsInView: boolean;
-  readonly progressSnapshot: readonly string[];
   readonly runStates: Readonly<
     Record<string, { readonly state: string } | undefined>
   >;
@@ -149,15 +150,14 @@ export interface BuildRunOutcomeNoticeInput {
   readonly showStep: (nodeId: string) => void;
 }
 
-/** The outcome toast, or null while it would repeat the open panel or a live Run. */
+/** The outcome toast, or null when its Graph is closed or the panel already shows it. */
 export function buildRunOutcomeNotice(
   input: BuildRunOutcomeNoticeInput,
 ): Notice | null {
   const {
     runOutcome,
-    running,
+    graphId,
     runsInView,
-    progressSnapshot,
     runStates,
     nodes,
     nodeInstanceStates,
@@ -176,9 +176,17 @@ export function buildRunOutcomeNotice(
     runWorkflow,
     showStep,
   } = input;
-  if (!runOutcome || running || runsInView || runOutcome.documentMoved) {
+  if (
+    !runOutcome ||
+    runOutcome.graphId !== graphId ||
+    runsInView ||
+    (runOutcome.documentMoved &&
+      runOutcome.status !== "failed" &&
+      runOutcome.status !== "interrupted")
+  ) {
     return null;
   }
+  const { progressSnapshot } = runOutcome;
   const key = noticeKey("run", runOutcome.runId);
   const dismiss = {
     dismissLabel: t("notice.dismiss"),
@@ -260,9 +268,11 @@ export function buildRunOutcomeNotice(
       ...dismiss,
     };
   }
-  const failedId =
-    progressSnapshot.find((id) => runStates[id]?.state === "failed") ??
-    nodes.find((node) => nodeInstanceStates[node.id]?.state === "failed")?.id;
+  const failedId = progressSnapshot.find(
+    (id) =>
+      runStates[id]?.state === "failed" ||
+      nodeInstanceStates[id]?.state === "failed",
+  );
   const failedNode = nodes.find((node) => node.id === failedId);
   const copy = failedNode
     ? readFailureCopy(

@@ -133,7 +133,7 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly projectSheetOpen: boolean;
   readonly onOpenProjectSheet: () => void;
   readonly runModel: RunButtonModel;
-  readonly commands: WorkbenchCommands;
+  readonly onStopRun: (runId: string) => void;
   readonly onShowRuns: () => void;
 }
 
@@ -172,7 +172,7 @@ export function WorkbenchProjectBar({
   projectSheetOpen,
   onOpenProjectSheet,
   runModel,
-  commands,
+  onStopRun,
   onShowRuns,
 }: WorkbenchProjectBarProps) {
   const chrome = useStageChromeSelector(stageChrome, selectProjectBarChrome);
@@ -277,7 +277,7 @@ export function WorkbenchProjectBar({
         <ActiveRunPill
           model={runModel}
           compact={compact}
-          onStop={() => commands.run("run.stop")}
+          onStop={onStopRun}
           onShowRuns={onShowRuns}
         />
       }
@@ -352,9 +352,9 @@ export interface WorkbenchBottomBarProps {
   readonly running: boolean;
   readonly attention: number;
   readonly workingStep: string | null;
-  readonly runProgress: RunButtonModel["progress"];
-  readonly stopping: boolean;
-  readonly onStopRun: () => void;
+  readonly runModel: RunButtonModel;
+  readonly onStopRun: (runId: string) => void;
+  readonly onShowRuns: () => void;
 }
 
 /** Compact bottom bar subscribed solely to the boolean upload badge. */
@@ -373,17 +373,17 @@ export function WorkbenchBottomBar({
   running,
   attention,
   workingStep,
-  runProgress,
-  stopping,
+  runModel,
   onStopRun,
+  onShowRuns,
 }: WorkbenchBottomBarProps) {
   const uploading = useShellUiSelector(shellUiStore, selectIsUploading);
-  const runStrip = runProgress ? (
+  const runStrip = runModel.progress ? (
     <div {...stylex.props(compactStyles.runStrip)}>
       <RunStrip
         workingStep={workingStep}
-        progress={runProgress}
-        stopping={stopping}
+        model={runModel}
+        onShowRuns={onShowRuns}
         onStop={onStopRun}
       />
     </div>

@@ -1418,7 +1418,7 @@ function pinnedPaneData(): StagePaneData {
     canStartRun: true,
     onConfigChange: vi.fn(),
     onRunNode: vi.fn(),
-    onCancelRun: vi.fn(),
+    cancelForNode: vi.fn(),
     onShowOnCanvas: vi.fn(),
     onSplitBeside: vi.fn(),
   };

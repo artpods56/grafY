@@ -93,7 +93,7 @@ export interface UseCanvasDiscoveryInput {
   canEditProject: boolean;
   localAuthoringEnabled: boolean;
   localAuthoringEnabledRef: React.RefObject<boolean>;
-  running: boolean;
+  running?: boolean;
   nodes: readonly WorkflowNode[];
   nodesRef: React.RefObject<WorkflowNode[]>;
   edgesRef: React.RefObject<WorkflowEdge[]>;
@@ -231,7 +231,6 @@ export function useCanvasDiscovery({
   canEditProject,
   localAuthoringEnabled,
   localAuthoringEnabledRef,
-  running,
   nodes,
   nodesRef,
   edgesRef,
@@ -252,6 +251,7 @@ export function useCanvasDiscovery({
   setRunError,
   clearRunError,
 }: UseCanvasDiscoveryInput): CanvasDiscovery {
+  const canAuthor = canEditProject && localAuthoringEnabled;
   const cardsRef = React.useRef(cards);
   React.useLayoutEffect(() => {
     cardsRef.current = cards;
@@ -275,7 +275,7 @@ export function useCanvasDiscovery({
       slot: CellRect;
       enterFrom?: XYPosition;
     }) => {
-      if (!registry) return;
+      if (!registry || !canAuthor) return;
       const upstream = meta.direction === "input";
       const catalogNodes = catalogNodeSpecs(registry, openGraphId);
       const candidates =
@@ -327,7 +327,13 @@ export function useCanvasDiscovery({
         ...(values ? { values } : {}),
       });
     },
-    [libraryItemsByArtifactId, openGraphId, openContextualDiscovery, registry],
+    [
+      canAuthor,
+      libraryItemsByArtifactId,
+      openGraphId,
+      openContextualDiscovery,
+      registry,
+    ],
   );
 
   /**
@@ -339,7 +345,7 @@ export function useCanvasDiscovery({
   const pickDiscoveryValue = React.useCallback(
     (option: DiscoveryValueOption) => {
       const session = contextualDiscovery;
-      if (!session || !registry || !localAuthoringEnabled || running) return;
+      if (!session || !registry || !canAuthor) return;
       const endpoint = session.sourceEndpoint;
       if (endpoint.kind !== "port" || endpoint.direction !== "input") return;
       const target = {
@@ -476,11 +482,10 @@ export function useCanvasDiscovery({
       closeContextualDiscovery,
       contextualDiscovery,
       edgesRef,
-      localAuthoringEnabled,
+      canAuthor,
       localAuthoringEnabledRef,
       nodesRef,
       registry,
-      running,
       setInlineEditingCardId,
       setRunError,
       workspaceId,
@@ -497,7 +502,7 @@ export function useCanvasDiscovery({
       slot: CellRect;
       enterFrom?: XYPosition;
     }): boolean => {
-      if (!registry || !canEditProject || running) return false;
+      if (!registry || !canAuthor) return false;
       const card = activeArtifactViewers.nodes.find(
         (node) => node.id === cardId,
       );
@@ -565,12 +570,11 @@ export function useCanvasDiscovery({
     [
       activeArtifactViewers.edges,
       activeArtifactViewers.nodes,
-      canEditProject,
+      canAuthor,
       nodes,
       openGraphId,
       openContextualDiscovery,
       registry,
-      running,
     ],
   );
 
@@ -583,8 +587,7 @@ export function useCanvasDiscovery({
       if (
         !contextualDiscovery ||
         !registry ||
-        !canEditProject ||
-        running ||
+        !canAuthor ||
         contextualDiscovery.sourceEndpoint.kind === "node"
       )
         return;
@@ -736,7 +739,7 @@ export function useCanvasDiscovery({
       activeArtifactViewers.edges,
       applyAuthoringCommands,
       canvasSelection,
-      canEditProject,
+      canAuthor,
       authoredDocumentRef,
       chooseProvider,
       clearRunError,
@@ -746,13 +749,12 @@ export function useCanvasDiscovery({
       edgesRef,
       nodesRef,
       registry,
-      running,
       setRunError,
     ],
   );
 
   const activeContextualDiscovery =
-    canEditProject && !running && contextualDiscovery?.graphId === openGraphId
+    canAuthor && contextualDiscovery?.graphId === openGraphId
       ? contextualDiscovery
       : null;
 

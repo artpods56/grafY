@@ -17,7 +17,7 @@ export interface CanvasGraphsControls {
   readonly collapsedIds: ReadonlySet<string>;
   readonly isolatedId: string | null;
   readonly selectedIds: readonly string[];
-  readonly canRun: boolean;
+  readonly canRun: (group: CanvasGraphGroup) => boolean;
   readonly onFocus: (group: CanvasGraphGroup) => void;
   readonly onRename: (group: CanvasGraphGroup, name: string) => void;
   readonly onRun: (group: CanvasGraphGroup) => void;

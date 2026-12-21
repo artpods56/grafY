@@ -26,6 +26,8 @@ import {
   type CanvasGraphsControls,
 } from "../panels/steps/canvas-graphs";
 import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
+import type { OwnRunState } from "../../execution/useRunExecution";
+import { ownRunForTargets } from "../run/run-button-model";
 import type { CanvasRunTarget } from "../run/run-launch-types";
 import { GRAPH_FOCUS } from "./fit-obstacles";
 import {
@@ -60,6 +62,7 @@ interface CanvasGraphsInput {
   readonly fit: (options: CanvasFitViewOptions) => void;
   readonly canEdit: boolean;
   readonly canRun: boolean;
+  readonly ownRunsOnOpenGraph: readonly OwnRunState[];
   readonly runGraph: (target: CanvasRunTarget) => void;
 }
 
@@ -93,6 +96,7 @@ export function useCanvasGraphs({
   fit,
   canEdit,
   canRun,
+  ownRunsOnOpenGraph,
   runGraph,
 }: CanvasGraphsInput) {
   const { annotations } = presentation;
@@ -199,12 +203,26 @@ export function useCanvasGraphs({
     [focus, isolated],
   );
 
+  const canRunGroup = React.useCallback(
+    (group: CanvasGraphGroup) => {
+      if (!canRun) return false;
+      const targets = new Set(
+        group.nodeIds.filter((id) => {
+          const surface = surfaces[id];
+          return surface?.kind !== "operator" || !surface.isEngine;
+        }),
+      );
+      return targets.size > 0 && !ownRunForTargets(ownRunsOnOpenGraph, targets);
+    },
+    [canRun, ownRunsOnOpenGraph, surfaces],
+  );
+
   const onRun = React.useCallback(
     (group: CanvasGraphGroup) => {
-      if (!canRun || !group.nodeIds.length) return;
+      if (!canRunGroup(group)) return;
       runGraph({ definitionKey, groupId: group.id, nodeIds: group.nodeIds });
     },
-    [canRun, definitionKey, runGraph],
+    [canRunGroup, definitionKey, runGraph],
   );
 
   const activeId = active?.id ?? null;
@@ -218,7 +236,7 @@ export function useCanvasGraphs({
         collapsed: collapsed.has(group.id),
         active: activeId === group.id,
         isolated: isolated === group.id,
-        canRun: canRun && summary.steps > 0,
+        canRun: canRunGroup(group) && summary.steps > 0,
         canCopyLink: Boolean(copyLink),
         summary,
         onRun: () => onRun(group),
@@ -232,7 +250,7 @@ export function useCanvasGraphs({
   }, [
     activeId,
     artifactTypes,
-    canRun,
+    canRunGroup,
     collapsed,
     copyLink,
     groups,
@@ -261,7 +279,7 @@ export function useCanvasGraphs({
   const controls: CanvasGraphsControls = {
     groups,
     selectedIds: foreground,
-    canRun,
+    canRun: canRunGroup,
     activeId,
     collapsedIds: collapsed,
     hiddenIds: hidden,

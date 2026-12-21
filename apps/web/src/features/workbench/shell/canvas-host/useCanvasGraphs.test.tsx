@@ -102,6 +102,7 @@ function setup() {
     scene,
     canEdit: true,
     canRun: true,
+    ownRunsOnOpenGraph: [],
     selectedIds: ["ocr"],
     commit: vi.fn(
       (
@@ -290,6 +291,43 @@ describe("the live canvas and the Graphs outline", () => {
     );
     expect(released[1]?.data.memberIds).toEqual([note.id]);
     expect(released[0]?.data.memberIds).toEqual(["ocr"]);
+  });
+
+  it("blocks only the group's exact active targets on both the canvas and outline", async () => {
+    const { input, frame } = setup();
+    const { result } = await renderHook(useCanvasGraphs, {
+      ...input,
+      ownRunsOnOpenGraph: [
+        {
+          runId: "run-1",
+          graphId: "main",
+          scope: "selected",
+          targets: [
+            { node_id: "ocr", call_path: [] },
+            { node_id: "clean", call_path: [] },
+          ],
+          progressSnapshot: ["ocr", "clean"],
+          startedFingerprint: "v1",
+          createdAt: "now",
+          status: "running",
+          stopping: false,
+        },
+      ],
+    });
+    const { controls, namedGraphs } = result.current;
+    const [active, idle] = controls.groups;
+
+    controls.onRun(active!);
+    controls.onRun(idle!);
+
+    expect(namedGraphs.get(frame.id)?.canRun).toBe(false);
+    expect(controls.canRun(active!)).toBe(false);
+    expect(controls.canRun(idle!)).toBe(true);
+    expect(input.runGraph).toHaveBeenCalledExactlyOnceWith({
+      definitionKey: "main",
+      groupId: idle!.id,
+      nodeIds: idle!.nodeIds,
+    });
   });
 
   it("refuses authoring and runs without the corresponding capabilities", async () => {
