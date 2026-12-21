@@ -11,6 +11,21 @@ import type { ArtifactCardSurfaceData } from "../cell-contracts";
 import type { CellCardModel } from "../cell-model";
 import { CellArtifactCard } from "./CellArtifactCard";
 
+// jsdom never loads a picture: here every one is decoded at once.
+vi.mock(
+  "../../artifacts/preview-queue/load-picture",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../artifacts/preview-queue/load-picture")
+    >()),
+    loadPicture: vi.fn(async (url: string) => {
+      if (url.includes("broken"))
+        throw new Error("The picture could not load.");
+      return new Image();
+    }),
+  }),
+);
+
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -134,6 +149,27 @@ async function flush() {
 }
 
 describe("a settled recognized-text card", () => {
+  it("keeps the file descriptor out of the plate while the overlay locates the scan", async () => {
+    const result = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", () => result.promise);
+    const surface = surfaceOf({ url: CONTENT_URL, recognized: true });
+
+    await render(surface, "settled", new Map());
+
+    const plate = container.querySelector(
+      '[data-artifact-preview="tiff-text"]',
+    );
+    expect(
+      plate?.querySelector('[data-preview-skeleton-kind="image"]'),
+    ).not.toBeNull();
+    expect(plate?.textContent).not.toContain("recognized.json");
+
+    await React.act(async () => result.resolve(Response.json(PAYLOAD)));
+
+    expect(plate?.querySelector("[data-preview-skeleton]")).toBeNull();
+    expect(plate?.querySelector("img")?.src).toContain("/artifacts/scan-1/");
+  });
+
   it("keeps a selected scan draggable until activated and resets on deselection", async () => {
     const cache: Cache = new Map();
     const surface = surfaceOf({ url: CONTENT_URL, recognized: true });
@@ -194,7 +230,7 @@ describe("a settled recognized-text card", () => {
   });
 
   it.each(["scan-1", "raster-2"])(
-    "drops the old raster and outlines when the detector switches to %s on the same TIFF",
+    "never draws the old outlines over the new raster when the detector switches to %s on the same TIFF",
     async (artifactId) => {
       const cache: Cache = new Map();
       const raster = {
@@ -221,6 +257,7 @@ describe("a settled recognized-text card", () => {
       );
 
       await render(surface(artifactId), "settled", cache);
+      await flush();
 
       expect(container.querySelector("canvas")).toBeNull();
       expect(container.querySelector("img")?.getAttribute("src")).toContain(
@@ -229,7 +266,7 @@ describe("a settled recognized-text card", () => {
     },
   );
 
-  it("drops cached outlines while a replacement URL for the same scan is pending", async () => {
+  it("keeps the old picture whole under the shine while a replacement result is pending", async () => {
     const cache = new Map();
     const linkedWindow = {
       artifactId: "scan-1",
@@ -252,14 +289,17 @@ describe("a settled recognized-text card", () => {
       cache,
     );
 
-    expect(container.querySelector("canvas")).toBeNull();
+    expect(container.querySelector("canvas")).not.toBeNull();
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "/artifacts/scan-1/",
     );
+    expect(container.querySelector("[data-plate-shine]")).not.toBeNull();
 
     await React.act(async () => next.resolve(Response.json(PAYLOAD)));
+    await flush();
 
     expect(container.querySelector("canvas")).not.toBeNull();
+    expect(container.querySelector("[data-plate-shine]")).toBeNull();
   });
 
   it("draws its outlines at the display's pixel density", async () => {

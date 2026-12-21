@@ -227,9 +227,12 @@ export async function assembleHtmlPage(
   };
 }
 
-export async function readWholeText(url: string): Promise<WholeText> {
+export async function readWholeText(
+  url: string,
+  signal?: AbortSignal,
+): Promise<WholeText> {
   try {
-    const head = await readTextHead(url, HTML_PAGE_BYTE_LIMIT);
+    const head = await readTextHead(url, HTML_PAGE_BYTE_LIMIT, signal);
     if (!head) return { kind: "unreadable" };
     if (head.truncated) return { kind: "truncated" };
     return { kind: "text", text: head.text };
@@ -241,13 +244,19 @@ export async function readWholeText(url: string): Promise<WholeText> {
 export async function loadHtmlPage(
   workspaceId: string,
   artifactId: string,
+  signal?: AbortSignal,
 ): Promise<HtmlPageLoad> {
   const pageText = await readWholeText(
     artifactInlineContentUrl(workspaceId, artifactId),
+    signal,
   );
   return assembleHtmlPage(pageText, (source) =>
-    fetchSource(workspaceId, source.ref),
+    fetchSource(workspaceId, source.ref, signal),
   );
+}
+
+export function htmlPageKey(workspaceId: string, artifactId: string) {
+  return ["html-page", workspaceId, artifactId] as const;
 }
 
 /**
@@ -256,9 +265,7 @@ export async function loadHtmlPage(
  */
 export function useHtmlPage(workspaceId: string, artifactId: string | null) {
   return useSWR(
-    artifactId === null
-      ? null
-      : (["html-page", workspaceId, artifactId] as const),
+    artifactId === null ? null : htmlPageKey(workspaceId, artifactId),
     ([, workspace, id]) => loadHtmlPage(workspace, id),
     HTML_PAGE_SWR,
   );
@@ -327,18 +334,20 @@ function parsedJson(text: string): unknown {
 async function fetchSource(
   workspaceId: string,
   ref: HtmlPageSourceRef,
+  signal?: AbortSignal,
 ): Promise<SourceFetch> {
   try {
     if (ref.artifact_type.startsWith("table.")) {
       return {
         kind: "table",
-        page: await fetchTablePage(workspaceId, ref.artifact_id),
+        page: await fetchTablePage(workspaceId, ref.artifact_id, signal),
       };
     }
     return {
       kind: "text",
       text: await readWholeText(
         artifactInlineContentUrl(workspaceId, ref.artifact_id),
+        signal,
       ),
     };
   } catch {
@@ -349,8 +358,9 @@ async function fetchSource(
 async function fetchTablePage(
   workspaceId: string,
   artifactId: string,
+  signal?: AbortSignal,
 ): Promise<TablePage> {
-  const schema = await getArtifactTableSchema(workspaceId, artifactId);
+  const schema = await getArtifactTableSchema(workspaceId, artifactId, signal);
   const columnIds = schema.columns
     .slice(0, TABLE_COLUMN_LIMIT)
     .map((column) => column.id);
@@ -361,6 +371,7 @@ async function fetchTablePage(
     HTML_PAGE_TABLE_ROW_LIMIT,
     columnIds,
     cellCharacterLimit(columnIds.length),
+    signal,
   );
 }
 

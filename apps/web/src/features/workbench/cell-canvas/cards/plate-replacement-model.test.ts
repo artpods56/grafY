@@ -35,7 +35,7 @@ describe("plate replacement", () => {
       pendingId: "a2",
       motion: true,
     });
-    expect(holding.effects).toEqual([{ type: "load", id: "a2" }]);
+    expect(holding.effects).toEqual([]);
 
     const revealing = run("a1", [
       landed("a2", "old plate"),
@@ -72,7 +72,7 @@ describe("plate replacement", () => {
       { type: "loaded", id: "a2" },
     ]);
     expect(state).toEqual({ phase: "settled", shownId: "a2" });
-    expect(effects).toEqual([{ type: "load", id: "a2" }]);
+    expect(effects).toEqual([]);
   });
 
   it("keeps holding the content on the plate when a newer artifact lands mid-load", () => {

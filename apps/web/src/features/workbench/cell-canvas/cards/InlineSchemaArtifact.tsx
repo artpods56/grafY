@@ -28,6 +28,7 @@ import {
 } from "../../artifacts/editors/schema-editor-reducer";
 import { SchemaFieldEditor } from "../../artifacts/editors/LazySchemaFieldEditor";
 import { SchemaSummary } from "../../artifacts/editors/SchemaSummary";
+import { PreviewSkeleton } from "../../artifacts/preview-skeleton";
 import { stopCardDrag } from "./CellOperatorCard";
 
 const s = stylex.create({
@@ -87,6 +88,7 @@ export function InlineSchemaArtifact({
   const { data: head, error: loadError } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
+    { revalidateIfStale: false },
   );
   const [session, dispatch] = useEffectReducer(
     reduceInlineSchemaEditSession,
@@ -330,7 +332,7 @@ export function InlineSchemaArtifact({
           truncatedPreview={truncated ? head?.text.slice(0, 200) : undefined}
         />
       ) : (
-        <span {...stylex.props(s.status)}>Loading schema…</span>
+        <PreviewSkeleton kind="text" loading status="Loading schema…" />
       )}
     </div>
   );

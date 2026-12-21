@@ -31,6 +31,7 @@ import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
 import { triggerArtifactDownload } from "../artifact-download";
 
+import { PreviewSkeleton } from "../preview-skeleton";
 import { SafeMarkdown } from "../safe-markdown";
 import {
   interactionScalarFromIntegerEncoding,
@@ -64,6 +65,13 @@ import {
   type ColumnDropSide,
 } from "./table/column-placement";
 import { TableColumnPicker } from "./table/column-picker";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TABLE_CELL_PREVIEW_CHARACTERS,
+  tablePageKey,
+  tableQuerySignature,
+  tableSchemaKey,
+} from "./table/first-page";
 import { HtmlView } from "./table/html-view";
 import { TablePageNavigation } from "./table/page-navigation";
 import type { TableEditTarget } from "./inline-table-edit-session";
@@ -80,8 +88,6 @@ export type {
   TableReviewRowStatus,
 } from "./table/review-types";
 
-const DEFAULT_TABLE_PAGE_SIZE = 50;
-
 /**
  * The formats the table download route serves for `table.data@1`: the type's
  * declared CSV export plus JSON for the stored document. CSV comes first
@@ -89,7 +95,8 @@ const DEFAULT_TABLE_PAGE_SIZE = 50;
  */
 const TABLE_DOWNLOAD_FORMATS = ["csv", "json"] as const;
 
-const TABLE_CELL_PREVIEW_CHARACTERS = 256;
+/** A table artifact never changes, so what is already read is not read again. */
+const TABLE_CACHE = { revalidateIfStale: false } as const;
 
 const TABLE_SELECTION_ACTIVITY_DELAY_MS = 200;
 const TABLE_EDIT_DOUBLE_CLICK_DELAY_MS = 400;
@@ -332,9 +339,10 @@ function TableArtifactRendererState({
     error: tableSchemaError,
     mutate: retryTableSchema,
   } = useSWR(
-    ["table-artifact-schema", workspace.id, artifact.artifact_id] as const,
+    tableSchemaKey(workspace.id, artifact.artifact_id),
     ([, workspaceId, artifactId]) =>
       getArtifactTableSchema(workspaceId, artifactId),
+    TABLE_CACHE,
   );
   const isReview = review !== undefined;
   const reviewColumnContext = review?.columnContext;
@@ -363,7 +371,6 @@ function TableArtifactRendererState({
   }, [activeSavedVisible, defaultPlacement, localColumnOrder, tableSchema]);
   const columnOrder = columnPlacement.order;
   const selectedColumnIds = columnPlacement.visibleIds;
-  const selectedColumnSignature = selectedColumnIds.join("\u0000");
 
   const commitVisibleColumns = React.useCallback(
     (next: readonly string[] | null) => {
@@ -566,7 +573,7 @@ function TableArtifactRendererState({
           max_cell_characters: TABLE_CELL_PREVIEW_CHARACTERS,
         }
       : null;
-  const interactionQuerySignature = JSON.stringify({
+  const interactionQuerySignature = tableQuerySignature({
     ...(sessionFilters.length ? { value_filters: sessionFilters } : {}),
     ...(interactionQuery?.focus_row_index !== undefined
       ? { focus_row_index: interactionQuery.focus_row_index }
@@ -577,15 +584,15 @@ function TableArtifactRendererState({
       ? { filter_row_indices: effectiveFilterSignature }
       : {}),
   });
-  const pageKey = [
-    interactionQuery ? "table-artifact-query" : "table-artifact-page",
-    workspace.id,
-    artifact.artifact_id,
-    requestOffset,
+  const pageKey = tablePageKey({
+    workspaceId: workspace.id,
+    artifactId: artifact.artifact_id,
+    offset: requestOffset,
     pageSize,
-    selectedColumnSignature,
-    interactionQuerySignature,
-  ] as const;
+    columnIds: selectedColumnIds,
+    queried: interactionQuery !== null,
+    signature: interactionQuerySignature,
+  });
   const {
     data: fetchedPage,
     error: pageError,
@@ -604,7 +611,7 @@ function TableArtifactRendererState({
             selectedColumnIds,
             TABLE_CELL_PREVIEW_CHARACTERS,
           ),
-    { keepPreviousData: !session },
+    { ...TABLE_CACHE, keepPreviousData: !session },
   );
   const offset =
     interactionQuery?.focus_row_index != null
@@ -969,6 +976,11 @@ function TableArtifactRendererState({
 
   if (!page) {
     const loadFailed = Boolean(tableSchemaError || pageError);
+    if (canvas && !loadFailed) {
+      return (
+        <PreviewSkeleton kind="table" loading status="Loading table page…" />
+      );
+    }
     return (
       <div
         {...stylex.props(

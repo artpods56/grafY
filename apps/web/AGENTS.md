@@ -26,6 +26,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `artifacts/geo-map/map-snapshot-store.ts`, drawn one at a time on a hidden
   map. Never mount MapLibre per visible card: a browser keeps about 16 WebGL
   contexts and drops the oldest.
+- Settled previews share the `artifacts/preview-queue/` budget across `light`,
+  `heavy` and `map` lanes. Maps draw one at a time while the camera rests.
+  Selection gets priority. A renderer that fetches on mount skips the queue,
+  so register a new kind's load in `cards/plate-preview-load.ts`. Until its
+  first picture arrives, show the matching `PreviewSkeleton`. Waiting marks
+  stay still and active loads shine. Keep motifs, checkerboards and `FileTile`
+  descriptors off loading plates.
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.
 - A gesture that places a node, card, or annotation hands the new thing the whole

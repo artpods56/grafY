@@ -82,7 +82,11 @@ import {
 } from "./cell-canvas-interaction-reducer";
 import { isAnnotationCard, isSectionCard } from "./section-containment";
 import { frameAroundMembers } from "./section-frames";
-import { cardPreviewMode } from "./cell-card-geometry";
+import {
+  cardNearViewport,
+  cardPictureEdge,
+  cardPreviewMode,
+} from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
 import { curveConnection } from "./connection-curves";
@@ -2881,6 +2885,15 @@ export function CellCanvas({
             {...baseProps}
             surface={surface}
             previewMode={previewMode}
+            previewInView={
+              previewMode !== "offscreen" &&
+              cardNearViewport(card, viewport, viewSize, 0)
+            }
+            previewEdge={cardPictureEdge(
+              card,
+              viewport.zoom,
+              window.devicePixelRatio || 1,
+            )}
             stackStyle={look.stackStyle}
             mergeHover={!focused && mergeTarget?.cardId === card.id}
             merging={

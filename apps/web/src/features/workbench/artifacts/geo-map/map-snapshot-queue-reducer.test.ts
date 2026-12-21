@@ -34,13 +34,23 @@ function run(
       effects.push(effect),
     );
   }
-  return { state: next, rendered: effects.map((e) => e.request.artifactId) };
+  return {
+    state: next,
+    effects,
+    rendered: effects
+      .filter((e) => e.type === "render")
+      .map((e) => e.request.artifactId),
+  };
 }
 
 const wanted = (id: string, overrides?: Partial<MapFrameRequest>) =>
   ({ type: "wanted", request: request(id, overrides) }) as const;
 const finished = (id: string, ok = true) =>
-  ({ type: "render_finished", artifactId: id, ok }) as const;
+  ({
+    type: "render_finished",
+    artifactId: id,
+    outcome: ok ? "ok" : "failed",
+  }) as const;
 
 describe("reduceMapSnapshotQueue", () => {
   it("draws one frame at a time, in the order cards asked", () => {
@@ -106,6 +116,28 @@ describe("reduceMapSnapshotQueue", () => {
     );
     expect(gone.rendered).toEqual([]);
     expect(gone.state.wanted.size).toBe(0);
+  });
+
+  it("aborts only after the last holder leaves and waits for teardown before reusing the map", () => {
+    const shared = run([
+      wanted("a"),
+      wanted("a"),
+      wanted("b"),
+      { type: "unwanted", artifactId: "a" },
+    ]);
+    expect(shared.effects).toEqual([{ type: "render", request: request("a") }]);
+
+    const gone = run([{ type: "unwanted", artifactId: "a" }], shared.state);
+    expect(gone.effects).toEqual([{ type: "abort" }]);
+
+    const next = run(
+      [{ type: "render_finished", artifactId: "a", outcome: "aborted" }],
+      gone.state,
+    );
+
+    expect(next.rendered).toEqual(["b"]);
+    expect(next.state.failed.size).toBe(0);
+    expect(next.state.framed.size).toBe(0);
   });
 
   it("survives a card re-registering on every canvas re-render", () => {
@@ -175,6 +207,10 @@ describe("reduceMapSnapshotQueue", () => {
         effects.push(effect),
       );
     }
-    expect(effects.map((effect) => effect.request.width)).toEqual([480]);
+    expect(
+      effects
+        .filter((effect) => effect.type === "render")
+        .map((effect) => effect.request.width),
+    ).toEqual([480]);
   });
 });

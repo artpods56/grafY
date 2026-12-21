@@ -10,6 +10,7 @@ import {
   annotationColorVars,
   cardPreviewMode,
   cardNearViewport,
+  cardPictureEdge,
   computeOperatorCardLayout,
   countConfigShelfCells,
 } from "./cell-card-geometry";
@@ -400,5 +401,19 @@ describe("cardPreviewMode", () => {
         { width: 0, height: 0 },
       ),
     ).toBe("selected");
+  });
+});
+
+describe("cardPictureEdge", () => {
+  // 20 cells are 500px at 100%.
+  const card = { widthCells: 20, heightCells: 10 };
+
+  it.each([
+    [0.15, 2, 256],
+    [1, 1, 512],
+    [1, 2, 1024],
+    [4, 2, 1024],
+  ])("at zoom %s on a %sx display is %s", (zoom, pixelRatio, edge) => {
+    expect(cardPictureEdge(card, zoom, pixelRatio)).toBe(edge);
   });
 });

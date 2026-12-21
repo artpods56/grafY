@@ -274,24 +274,39 @@ export function cardNearViewport(
   card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
   viewport: { x: number; y: number; zoom: number },
   viewSize: { width: number; height: number },
+  marginRatio: number = CARD_CULL_MARGIN_RATIO,
 ): boolean {
   if (viewSize.width <= 0 || viewSize.height <= 0) return true;
   const rect = cardWorldRect(card);
   const zoom = viewport.zoom;
   const viewWorldWidth = viewSize.width / zoom;
   const viewWorldHeight = viewSize.height / zoom;
-  const viewLeft = -viewport.x / zoom - viewWorldWidth * CARD_CULL_MARGIN_RATIO;
-  const viewTop = -viewport.y / zoom - viewWorldHeight * CARD_CULL_MARGIN_RATIO;
-  const viewRight =
-    viewLeft + viewWorldWidth * (1 + 2 * CARD_CULL_MARGIN_RATIO);
-  const viewBottom =
-    viewTop + viewWorldHeight * (1 + 2 * CARD_CULL_MARGIN_RATIO);
+  const viewLeft = -viewport.x / zoom - viewWorldWidth * marginRatio;
+  const viewTop = -viewport.y / zoom - viewWorldHeight * marginRatio;
+  const viewRight = viewLeft + viewWorldWidth * (1 + 2 * marginRatio);
+  const viewBottom = viewTop + viewWorldHeight * (1 + 2 * marginRatio);
   return (
     rect.x + rect.width >= viewLeft &&
     rect.y + rect.height >= viewTop &&
     rect.x <= viewRight &&
     rect.y <= viewBottom
   );
+}
+
+/**
+ * The long side of the picture a card needs at this zoom: the smallest size
+ * the thumbnail route renders that still covers the card on this screen. A
+ * whole Graph in the frame then loads pictures a fraction of the full size.
+ */
+export function cardPictureEdge(
+  card: Pick<CellCardModel, "widthCells" | "heightCells">,
+  zoom: number,
+  pixelRatio: number,
+): 256 | 512 | 1024 {
+  const cells = Math.max(card.widthCells, card.heightCells);
+  const pixels = cells * CELL_SIZE * zoom * pixelRatio;
+  if (pixels <= 256) return 256;
+  return pixels <= 512 ? 512 : 1024;
 }
 
 /**

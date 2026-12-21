@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MapFrameRequest } from "./map-snapshot-queue-reducer";
 
 const renderMapFrame =
-  vi.fn<(request: MapFrameRequest) => Promise<Blob | null>>();
+  vi.fn<
+    (request: MapFrameRequest, signal: AbortSignal) => Promise<Blob | null>
+  >();
 vi.mock("./map-snapshot-render", () => ({ renderMapFrame }));
 
 let store: typeof import("./map-snapshot-store");
@@ -98,6 +100,75 @@ describe("map snapshot store", () => {
 
     await React.act(async () => second.resolve(new Blob(["b"])));
     expect(frameOf("b")).toBe("blob:frame-2");
+  });
+
+  it("aborts a withdrawn frame and discards a late result without poisoning the cache", async () => {
+    const hidden = deferred();
+    renderMapFrame
+      .mockReturnValueOnce(hidden.promise)
+      .mockResolvedValueOnce(new Blob(["b"]));
+    await React.act(async () => root.render(<Card id="a" />));
+    const signal = renderMapFrame.mock.calls[0]![1];
+
+    await React.act(async () => root.render(<Card id="b" />));
+    expect(signal.aborted).toBe(true);
+
+    await React.act(async () => hidden.resolve(new Blob(["late"])));
+
+    expect(store.readMapFrame("a")).toBeUndefined();
+    expect(frameOf("b")).toBe("blob:frame-1");
+  });
+
+  it("releases a stalled map so the next map draws before the retry", async () => {
+    vi.useFakeTimers();
+    renderMapFrame
+      .mockImplementationOnce(
+        (_, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener("abort", () => resolve(null), {
+              once: true,
+            });
+          }),
+      )
+      .mockResolvedValue(new Blob(["frame"]));
+    await React.act(async () =>
+      root.render(
+        <>
+          <Card id="a" />
+          <Card id="b" />
+        </>,
+      ),
+    );
+
+    await React.act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+
+    expect(
+      renderMapFrame.mock.calls.map(([request]) => request.artifactId),
+    ).toEqual(["a", "b", "a"]);
+    expect(frameOf("a")).toBe("blob:frame-2");
+    expect(frameOf("b")).toBe("blob:frame-1");
+  });
+
+  it("clears failure immediately when a retry waits for camera rest", async () => {
+    vi.useFakeTimers();
+    renderMapFrame
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(new Blob(["retry"]));
+    await React.act(async () => root.render(<Card id="a" />));
+    expect(frameOf("a")).toBe("null");
+    store.noteCanvasCameraMotion();
+
+    await React.act(async () => hooks.retryMapFrame("a"));
+
+    expect(frameOf("a")).toBe("undefined");
+    expect(renderMapFrame).toHaveBeenCalledTimes(1);
+
+    await React.act(async () => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(frameOf("a")).toBe("blob:frame-1");
   });
 
   it("starts no frame until the canvas camera has rested", async () => {

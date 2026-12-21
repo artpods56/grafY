@@ -35,7 +35,7 @@ export interface MapSnapshotQueueState {
   readonly moving: boolean;
   /** Artifacts with a frame, or with a live map's frame being encoded. */
   readonly framed: ReadonlySet<string>;
-  /** Artifacts whose frame could not be drawn; not retried this session. */
+  /** Artifacts whose frame could not be drawn; retried only when asked to. */
   readonly failed: ReadonlySet<string>;
 }
 
@@ -47,17 +47,18 @@ export type MapSnapshotQueueAction =
   | {
       readonly type: "render_finished";
       readonly artifactId: string;
-      readonly ok: boolean;
+      readonly outcome: "ok" | "failed" | "aborted";
     }
+  /** A person asked for a failed frame again. */
+  | { readonly type: "failure_forgotten"; readonly artifactId: string }
   /** A live map is handing over its last frame (see `keepLiveMapFrame`). */
   | { readonly type: "frame_kept"; readonly artifactId: string }
   /** A kept frame could not be encoded, or was evicted from the cache. */
   | { readonly type: "frame_dropped"; readonly artifactId: string };
 
-export type MapSnapshotQueueEffect = {
-  readonly type: "render";
-  readonly request: MapFrameRequest;
-};
+export type MapSnapshotQueueEffect =
+  | { readonly type: "render"; readonly request: MapFrameRequest }
+  | { readonly type: "abort" };
 
 export const initialMapSnapshotQueue: MapSnapshotQueueState = {
   wanted: new Map(),
@@ -72,12 +73,13 @@ export function reduceMapSnapshotQueue(
   action: MapSnapshotQueueAction,
   exec: (effect: MapSnapshotQueueEffect) => void,
 ): MapSnapshotQueueState {
-  return startNext(applyAction(state, action), exec);
+  return startNext(applyAction(state, action, exec), exec);
 }
 
 function applyAction(
   state: MapSnapshotQueueState,
   action: MapSnapshotQueueAction,
+  exec: (effect: MapSnapshotQueueEffect) => void,
 ): MapSnapshotQueueState {
   switch (action.type) {
     case "wanted": {
@@ -100,6 +102,8 @@ function applyAction(
         });
       } else {
         wanted.delete(action.artifactId);
+        // Keep the slot until the renderer has torn down its WebGL context.
+        if (state.rendering === action.artifactId) exec({ type: "abort" });
       }
       return { ...state, wanted };
     }
@@ -109,7 +113,8 @@ function applyAction(
       return state.moving ? { ...state, moving: false } : state;
     case "render_finished": {
       if (state.rendering !== action.artifactId) return state;
-      if (action.ok) {
+      if (action.outcome === "aborted") return { ...state, rendering: null };
+      if (action.outcome === "ok") {
         return {
           ...state,
           rendering: null,
@@ -121,6 +126,12 @@ function applyAction(
         rendering: null,
         failed: withMember(state.failed, action.artifactId),
       };
+    }
+    case "failure_forgotten": {
+      if (!state.failed.has(action.artifactId)) return state;
+      const failed = new Set(state.failed);
+      failed.delete(action.artifactId);
+      return { ...state, failed };
     }
     case "frame_kept":
       return {

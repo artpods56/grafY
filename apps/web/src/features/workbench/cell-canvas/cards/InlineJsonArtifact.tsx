@@ -77,6 +77,7 @@ export function InlineJsonArtifact({
   const { data } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
+    { revalidateIfStale: false },
   );
   const truncated = data?.truncated === true;
   const storedPayload = React.useMemo(

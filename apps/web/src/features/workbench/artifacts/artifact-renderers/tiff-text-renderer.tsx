@@ -5,6 +5,7 @@ import useSWR, { useSWRConfig } from "swr";
 
 import { type ArtifactRef } from "@/lib/api";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import { ApiError } from "@/lib/api/client";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import {
@@ -118,12 +119,17 @@ function overlayPayload(payload: unknown) {
   };
 }
 
-async function fetchTiffTextOverlay(url: string) {
+export async function fetchTiffTextOverlay(
+  url: string,
+  { signal }: { readonly signal?: AbortSignal } = {},
+) {
   const response = await fetch(url, {
+    signal,
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
-  if (!response.ok) throw new Error("Could not load text regions.");
+  if (!response.ok)
+    throw new ApiError(response.status, "Could not load text regions.");
   const rawPayload = record(await response.json());
   const overlay = overlayPayload(rawPayload);
   if (!rawPayload || !overlay) throw new Error("Invalid text regions.");
@@ -142,6 +148,8 @@ export function useTiffTextOverlay(url: string | null, fetch = true) {
   const { cache } = useSWRConfig();
   const { data, error } = useSWR(fetch ? url : null, fetchTiffTextOverlay, {
     keepPreviousData: true,
+    // An artifact's regions never change, and the preview queue reads them ahead.
+    revalidateIfStale: false,
   });
   if (data !== undefined || fetch || url === null) return { data, error };
   const cached: TiffTextOverlayRead | undefined = cache.get(url)?.data;

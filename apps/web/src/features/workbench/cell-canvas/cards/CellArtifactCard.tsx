@@ -12,7 +12,6 @@ import {
   Layers,
   Link,
   Link2,
-  Map as MapIcon,
   Pencil,
   Plus,
   RotateCw,
@@ -29,6 +28,7 @@ import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import { type ArtifactRef } from "@/lib/api";
+import type { ThumbnailEdge } from "@/lib/api/contract";
 import { isComposingKeyEvent } from "@/lib/keyboard";
 import {
   artifactInlineContentUrl,
@@ -45,11 +45,21 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
 import {
+  retryMapFrame,
   useMapFrame,
   useMapFrameRequest,
 } from "../../artifacts/geo-map/use-map-frame";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
 import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
+import {
+  loadPicture,
+  pictureKey,
+} from "../../artifacts/preview-queue/load-picture";
+import { usePreviewLoad } from "../../artifacts/preview-queue/use-preview-load";
+import {
+  PreviewFailure,
+  PreviewSkeleton,
+} from "../../artifacts/preview-skeleton";
 import { TiffWindowContext } from "../../authoring/tiff-window-context";
 import { VirtualRasterCard } from "../../artifacts/VirtualRasterCard";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
@@ -84,11 +94,15 @@ import {
 import {
   TiffTextArtifact,
   useTiffTextOverlay,
-  currentTiffOverlay,
 } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import {
+  platePreviewLoad,
+  tiffPageInfoKey,
+  tiffTextPicture,
+} from "./plate-preview-load";
+import { previewPriority, QueuedPlatePreview } from "./QueuedPlatePreview";
+import {
   type PageRect,
-  tiffTextCardImageUrl,
   tiffTextCardPictureRect,
 } from "./tiff-text-card-preview";
 import { TiffWindowPreview } from "./TiffWindowPreview";
@@ -202,12 +216,6 @@ const STACK_REBOUND_MS = 260;
 function plateRevealMs(widthCells: number) {
   return Math.min(640, Math.max(450, widthCells * 32));
 }
-
-/**
- * The longest a plate keeps its old content waiting for the new content to
- * load; past it the new artifact is revealed and finishes loading itself.
- */
-const PLATE_HOLD_LIMIT_MS = 4000;
 
 /** The plate shine's own curve, so the reveal reads as its last pass. */
 const SHINE_EASE = "cubic-bezier(0.45, 0, 0.25, 1)";
@@ -547,10 +555,6 @@ const s = stylex.create({
     backgroundImage: `repeating-conic-gradient(${tokens.colorSurfaceRaised} 0% 25%, transparent 0% 50%)`,
     backgroundSize: "14px 14px",
   },
-  placeholderMeta: {
-    fontFamily: MONO_FONT,
-    fontSize: "9px",
-  },
   table: {
     width: "100%",
     borderCollapse: "collapse",
@@ -691,8 +695,9 @@ const s = stylex.create({
     height: "100%",
     display: "flex",
     alignItems: "center",
-    gap: "10px",
-    paddingInline: "12px",
+    justifyContent: "center",
+    gap: "12px",
+    paddingInline: "16px",
   },
   fileIcon: {
     flexShrink: 0,
@@ -737,8 +742,6 @@ const s = stylex.create({
     color: tokens.colorText,
     fontSize: tokens.fontSizeXs,
   },
-  // `preview` already positions the plate absolutely, which is what holds the
-  // frame and the motif; a `position` here would collapse it to no height.
   map: {
     backgroundColor: tokens.colorSurfaceSunken,
   },
@@ -751,26 +754,6 @@ const s = stylex.create({
   mapFrame: {
     objectFit: "cover",
   },
-  mapLegend: {
-    position: "absolute",
-    left: "8px",
-    right: "8px",
-    bottom: "6px",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    color: tokens.colorMuted,
-    fontSize: "9.5px",
-  },
-  mapCaption: {
-    position: "absolute",
-    top: "6px",
-    left: "8px",
-    right: "8px",
-    color: tokens.colorSubtle,
-    fontSize: "9.5px",
-  },
-
   memberRow: {
     display: "flex",
     alignItems: "center",
@@ -882,6 +865,10 @@ export interface CellArtifactCardProps
    * settled or offscreen one draws its static picture. Selected cards can activate their viewer explicitly.
    */
   previewMode?: CardPreviewMode;
+  /** The card itself is in the frame, not only near it. Defaults to true. */
+  previewInView?: boolean;
+  /** Long side of the picture this card needs at the current zoom. */
+  previewEdge?: ThumbnailEdge;
 }
 
 const BOXED_IN_HINT = "Move card into open space to spread";
@@ -937,7 +924,13 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const rebounding = useStackRebound(itemCount);
   // The producer this card follows is working, or its new artifact is still
   // loading: the plate shines over what it shows until the new one is revealed.
-  const plate = usePlateReplacement(surface, card.widthCells);
+  const previewMode = props.previewMode ?? "live";
+  const inView = props.previewInView ?? true;
+  const plate = usePlateReplacement(surface, card, {
+    mode: previewMode,
+    inView,
+    edge: props.previewEdge,
+  });
   // The title names the type; the header's right side names the file, or
   // failing that its one measure. A sequence (or multi-page document) says its
   // count there instead, so the picture itself stays clean.
@@ -1100,6 +1093,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
             corners={props.corners ?? "rounded"}
             punched={props.well === "punched"}
             peeks={surface.stackImageUrls ?? []}
+            peekMode={previewMode}
             backs={stacked ? Math.min(STACK_BACKS.length, spreadCount - 1) : 0}
             stackStyle={stackStyle}
           />
@@ -1117,7 +1111,9 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         surface={plate.surface}
         selected={state.selected}
         focused={props.focused}
-        previewMode={props.previewMode ?? "live"}
+        previewMode={previewMode}
+        inView={inView}
+        previewEdge={props.previewEdge}
         punched={props.well === "punched"}
         shineRef={plate.shineRef}
         shining={plate.shining}
@@ -1217,51 +1213,72 @@ interface PlateReveal {
 /**
  * Moves a producer-linked card from the artifact it shows to the one its
  * producer lands (`plate-replacement-model.ts`): holds the old content under
- * the shine while the new content loads, then wipes the new one in.
+ * the shine while the new content loads through the preview queue, however
+ * long that takes, then wipes the new one in.
  */
 function usePlateReplacement(
   surface: ArtifactCardSurfaceData,
-  widthCells: number,
+  card: Pick<CellArtifactCardProps["card"], "id" | "widthCells">,
+  {
+    mode,
+    inView,
+    edge = 1024,
+  }: { mode: CardPreviewMode; inView: boolean; edge?: ThumbnailEdge },
 ): PlateReplacement {
   const id =
     surface.producerLinked === true
       ? (surface.artifact?.artifact_id ?? null)
       : null;
-  const { mutate } = useSWRConfig();
-  const latest = React.useRef(surface);
+  const swr = useSWRConfig();
   const painted = React.useRef(surface);
   const shineRef = React.useRef<HTMLSpanElement>(null);
   const [state, dispatch] = useEffectReducer(
     reducePlateReplacement<ArtifactCardSurfaceData>,
     () => initialPlateReplacement<ArtifactCardSurfaceData>(id),
     (effect, send) => {
-      if (effect.type === "reveal") {
-        window.setTimeout(
-          () => send({ type: "revealed", id: effect.id }),
-          plateRevealMs(widthCells),
-        );
-        return;
-      }
-      const loaded = () => send({ type: "loaded", id: effect.id });
-      const pending = latest.current;
-      if (pending.artifact?.artifact_id !== effect.id) return;
-      const limit = window.setTimeout(loaded, PLATE_HOLD_LIMIT_MS);
-      void loadPlateContent(pending, mutate)
-        .catch(() => undefined)
-        .then(() => {
-          const finish = () => {
-            window.clearTimeout(limit);
-            loaded();
-          };
-          const delay = remainingShineMs(shineRef.current);
-          if (delay) window.setTimeout(finish, delay);
-          else finish();
-        });
+      window.setTimeout(
+        () => send({ type: "revealed", id: effect.id }),
+        plateRevealMs(card.widthCells),
+      );
     },
   );
+  const pendingId =
+    state.phase === "loading" && state.pendingId === id ? id : null;
+  // A map or a file has nothing to load here: it is revealed as it is.
+  const load =
+    pendingId === null
+      ? null
+      : platePreviewLoad(surface, mode === "live" ? 1024 : edge, swr);
+  const phase = usePreviewLoad(
+    load === null || mode === "offscreen"
+      ? null
+      : {
+          key: load.key,
+          run: load.run,
+          lane: load.lane,
+          ready: load.cached,
+          priority: mode === "live" || mode === "selected" ? "user" : "fresh",
+          countedCardId: inView ? card.id : null,
+        },
+  );
+  const loaded =
+    pendingId !== null &&
+    (load === null || phase === "ready" || phase === "failed");
+  React.useEffect(() => {
+    if (!loaded || pendingId === null) return;
+    const delay = remainingShineMs(shineRef.current);
+    if (!delay) {
+      dispatch({ type: "loaded", id: pendingId });
+      return;
+    }
+    const timer = window.setTimeout(
+      () => dispatch({ type: "loaded", id: pendingId }),
+      delay,
+    );
+    return () => window.clearTimeout(timer);
+  }, [dispatch, loaded, pendingId]);
   const target = plateTargetId(state);
   React.useLayoutEffect(() => {
-    latest.current = surface;
     if (id !== target) {
       dispatch({
         type: "landed",
@@ -1300,37 +1317,6 @@ function usePlateReplacement(
 const CHEAP_REDRAW_PREVIEWS: ReadonlySet<
   ArtifactCardSurfaceData["previewKind"]
 > = new Set(["text", "markdown", "table", "image"]);
-
-/**
- * Loads what the plate will need to draw a producer's new artifact: the text
- * a text or data card reads, or the picture of an image card. Other kinds
- * load themselves once revealed.
- */
-function loadPlateContent(
-  surface: ArtifactCardSurfaceData,
-  mutate: ReturnType<typeof useSWRConfig>["mutate"],
-): Promise<unknown> {
-  const { workspaceId, artifact, previewKind } = surface;
-  if (
-    (previewKind === "text" || previewKind === "markdown") &&
-    workspaceId &&
-    artifact &&
-    surface.previewText == null
-  ) {
-    const key = cardTextKey(
-      workspaceId,
-      artifact.artifact_id,
-      cardTextLimit(artifact),
-    );
-    return mutate(key, fetchCardText(key), { revalidate: false });
-  }
-  if (previewKind === "image" && surface.imageUrl) {
-    const picture = new Image();
-    picture.src = surface.imageUrl;
-    return picture.decode();
-  }
-  return Promise.resolve();
-}
 
 /**
  * A sequence's count in the header: the button that lays it open, disabled
@@ -1559,6 +1545,7 @@ export function ArtifactStackBacks({
   corners,
   punched,
   peeks,
+  peekMode = "live",
   backs,
   stackStyle = "fan",
   depthOffset = 0,
@@ -1569,6 +1556,8 @@ export function ArtifactStackBacks({
   /** Each port's hole goes through every back, in that back's own box. */
   punched: boolean;
   peeks: readonly string[];
+  /** How much of the card's preview runs: the peeks load behind its own. */
+  peekMode?: CardPreviewMode;
   backs: number;
   stackStyle?: CellStackStyle;
   /** Continuous depth shift during a synced step glide (e.g. `p` or `1 - p`). */
@@ -1640,17 +1629,34 @@ export function ArtifactStackBacks({
         )}
       >
         {peeks[index] ? (
-          // eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer
-          <img
-            src={peeks[index]}
-            alt=""
-            draggable={false}
-            {...stylex.props(s.stackPeek)}
-          />
+          <StackPeek key={peeks[index]} url={peeks[index]} mode={peekMode} />
         ) : null}
       </span>
     );
   });
+}
+
+/** The sliver of a sequence's next picture, after the cards' own previews. */
+function StackPeek({ url, mode }: { url: string; mode: CardPreviewMode }) {
+  const [drawn, setDrawn] = React.useState(mode === "live");
+  const phase = usePreviewLoad(
+    mode === "live" || mode === "offscreen"
+      ? null
+      : {
+          key: pictureKey(url),
+          run: (signal) => loadPicture(url, signal),
+          lane: "light",
+          ready: drawn,
+          priority: "detail",
+          countedCardId: null,
+        },
+  );
+  if (!drawn && (mode === "live" || phase === "ready")) setDrawn(true);
+  if (!drawn) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer
+    <img src={url} alt="" draggable={false} {...stylex.props(s.stackPeek)} />
+  );
 }
 
 /**
@@ -1754,12 +1760,14 @@ function StaticTiffTextPreview({
   surface,
   alt,
   offscreen,
+  edge,
   onImageLoad,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
   alt: string;
   offscreen: boolean;
+  edge: ThumbnailEdge;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -1768,39 +1776,28 @@ function StaticTiffTextPreview({
   const { workspaceId, tiffText } = surface;
   const url = tiffText?.url ?? tiffText?.inputRegionsUrl ?? null;
   const working = tiffText?.producerState === "working";
-  const { data } = useTiffTextOverlay(url, !offscreen);
-  const linked = tiffText?.linkedWindow;
-  const overlay = currentTiffOverlay(data, url, linked?.artifactId);
-  const scanId =
-    overlay?.rasterRef?.artifact_id ??
-    overlay?.sourceRef.artifact_id ??
-    linked?.artifactId ??
-    null;
-  const window = overlay?.bounds ?? linked?.selection.window ?? null;
-  const imageUrl =
-    workspaceId && scanId
-      ? tiffTextCardImageUrl({ workspaceId, scanId, window })
-      : null;
+  const { data, error } = useTiffTextOverlay(url, !offscreen);
+  const { overlay, scanId, window, imageUrl } = tiffTextPicture(
+    surface,
+    data,
+    edge,
+  );
   const { data: info, error: infoError } = useSWR(
     workspaceId && scanId && window && !imageUrl && !offscreen
-      ? ([
-          "tiff-text-page-size",
-          imagePath(workspaceId, scanId),
-          window.page,
-        ] as const)
+      ? tiffPageInfoKey(imagePath(workspaceId, scanId), window.page)
       : null,
     ([, path, page]) => getImageInfo(path, page),
+    { revalidateIfStale: false },
   );
   const picture = tiffTextCardPictureRect(window);
-  const shine = working ? <PlateShine /> : null;
-  if (!workspaceId || !scanId) {
-    return (
-      <>
-        <FileTile card={card} surface={surface} />
-        {shine}
-      </>
-    );
+  const readingOverlay = url && data === undefined && !error;
+  if (!scanId && (readingOverlay || working)) {
+    return <PreviewSkeleton kind="image" loading={!offscreen} />;
   }
+  if (!workspaceId || !scanId) {
+    return <FileTile card={card} surface={surface} />;
+  }
+  const shine = working && !offscreen ? <PlateShine /> : null;
   const drawOutlines = (picture: PageRect) =>
     overlay && overlay.polygons.length > 0 ? (
       <TiffTextRegionOutlines
@@ -1816,7 +1813,7 @@ function StaticTiffTextPreview({
     if (offscreen) return null;
     if (infoError) return <span>Preview unavailable</span>;
     const path = imagePath(workspaceId, scanId);
-    if (!info) return shine;
+    if (!info) return <PreviewSkeleton kind="image" loading />;
     return (
       <>
         <TiffWindowPreview
@@ -1848,31 +1845,36 @@ function StaticTiffTextPreview({
 
 /**
  * The settled map plate: a picture of the map from the page's frame cache,
- * either the live map's last frame or one drawn on a hidden map. The motif
- * stands in until the first frame exists. When the card's artifact changes, as
- * a Run's new result, the old picture holds under the loading shine until the
- * new one is drawn, ahead of the frames other cards wait for. An offscreen
- * card asks for nothing.
+ * either the live map's last frame or one drawn on a hidden map.
+ * A Run's new result keeps the old picture until the new one is drawn.
+ * An offscreen card asks for nothing. Only a map being drawn shines.
  */
 function StaticMapPreview({
   surface,
   alt,
   width,
   height,
-  offscreen,
+  cardId,
+  mode,
+  inView,
+  interactive,
 }: {
   surface: ArtifactCardSurfaceData;
   alt: string;
   width: number;
   height: number;
-  offscreen: boolean;
+  cardId: string;
+  mode: CardPreviewMode;
+  inView: boolean;
+  interactive: boolean;
 }) {
   const { workspaceId } = surface;
   const artifactId = surface.artifact?.artifact_id ?? null;
   const frame = useMapFrame(artifactId);
   const [firstArtifactId] = React.useState(artifactId);
-  useMapFrameRequest(
-    !offscreen && workspaceId && artifactId && frame === undefined
+  const offscreen = mode === "offscreen";
+  const phase = useMapFrameRequest(
+    !offscreen && workspaceId && artifactId
       ? {
           artifactId,
           workspaceId,
@@ -1881,30 +1883,28 @@ function StaticMapPreview({
           fresh: artifactId !== firstArtifactId,
         }
       : null,
+    {
+      priority: previewPriority(mode, inView),
+      countedCardId: inView ? cardId : null,
+    },
   );
+  const loading = !offscreen && phase === "loading";
   const [heldFrame, setHeldFrame] = React.useState(frame ?? undefined);
   if (frame && frame !== heldFrame) setHeldFrame(frame);
-  const shown = frame === undefined ? heldFrame : frame;
+  const shown = frame ?? heldFrame;
+  const failure =
+    frame === null ? (
+      <PreviewFailure
+        over={Boolean(shown)}
+        onRetry={
+          interactive && artifactId
+            ? () => retryMapFrame(artifactId)
+            : undefined
+        }
+      />
+    ) : null;
   if (!shown) {
-    return (
-      <>
-        <MapMotif />
-        {surface.previewText ? (
-          <span {...stylex.props(s.mapCaption, m.ellipsis)}>
-            {surface.previewText}
-          </span>
-        ) : null}
-        <span {...stylex.props(s.mapLegend)}>
-          <MapIcon size={11} aria-hidden="true" />
-          <span {...stylex.props(m.ellipsis, m.grow)}>{surface.typeLabel}</span>
-          {surface.dimensionsLabel ? (
-            <span {...stylex.props(s.placeholderMeta)}>
-              {surface.dimensionsLabel}
-            </span>
-          ) : null}
-        </span>
-      </>
-    );
+    return failure ?? <PreviewSkeleton kind="map" loading={loading} />;
   }
   return (
     <>
@@ -1915,7 +1915,8 @@ function StaticMapPreview({
         data-map-frame=""
         {...stylex.props(s.mapArt, s.mapFrame)}
       />
-      {frame === undefined ? <PlateShine /> : null}
+      {loading && frame === undefined ? <PlateShine /> : null}
+      {failure}
     </>
   );
 }
@@ -1932,6 +1933,10 @@ function LiveHtmlPage({
   selected: boolean;
 }) {
   const { data, mutate } = useHtmlPage(workspaceId, artifactId);
+  if (!data)
+    return (
+      <PreviewSkeleton kind="document" loading status="Reading this page" />
+    );
   return (
     <div
       onPointerDown={selected ? stopCardDrag : undefined}
@@ -1980,7 +1985,7 @@ function LiveCardText({
   } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
-    { keepPreviousData: false },
+    { keepPreviousData: false, revalidateIfStale: false },
   );
   const loadedText = React.useMemo(() => {
     if (!data) return null;
@@ -2055,15 +2060,18 @@ function LiveCardText({
   const showEditor =
     canEditInline && (editing || draft !== null || (!rendered && selected));
 
+  if (baseText === null && data === undefined && !loadError) {
+    return <PreviewSkeleton kind="text" loading status="Loading text…" />;
+  }
+
   if (canEditInline && baseText === null) {
-    const failed = loadError || data === null;
     return (
-      <div {...stylex.props(s.inlineTextShell)} aria-busy={!failed && !data}>
+      <div {...stylex.props(s.inlineTextShell)}>
         {data?.truncated ? (
           <span role="status" {...stylex.props(s.inlineTextError)}>
             Text too long to edit on the card.
           </span>
-        ) : failed ? (
+        ) : (
           <span
             {...stylex.props(s.inlineTextActions)}
             onPointerDown={stopCardDrag}
@@ -2080,10 +2088,6 @@ function LiveCardText({
             >
               Retry
             </Button>
-          </span>
-        ) : (
-          <span role="status" {...stylex.props(s.inlineTextStatus)}>
-            Loading text…
           </span>
         )}
       </div>
@@ -2309,6 +2313,8 @@ export function ArtifactPlatePreview({
   shining = false,
   reveal = null,
   previewMode = "live",
+  inView = true,
+  previewEdge = 1024,
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -2345,6 +2351,10 @@ export function ArtifactPlatePreview({
   reveal?: PlateReveal | null;
   /** How much of the preview runs; defaults to live. */
   previewMode?: CardPreviewMode;
+  /** In the frame, not only near it: loads first and counts as progress. */
+  inView?: boolean;
+  /** Long side of the picture the plate needs at this zoom. */
+  previewEdge?: ThumbnailEdge;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -2369,9 +2379,11 @@ export function ArtifactPlatePreview({
   const image = surface.previewKind === "image";
   const plateHeight =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
-  const sideInsets: React.CSSProperties = reveal
+  const revealTiming: React.CSSProperties = reveal
     ? { animationDuration: plateRevealMs(card.widthCells) + "ms" }
     : {};
+  // Room for the port labels. The skeleton and the shine fill the whole plate.
+  const sideInsets: React.CSSProperties = {};
   if (punched && !isFullBleedArtifactPreview(surface.previewKind)) {
     if (card.ports.some((port) => port.direction === "input")) {
       sideInsets.left = PUNCHED_LABEL_INSET;
@@ -2388,9 +2400,8 @@ export function ArtifactPlatePreview({
           data-artifact-outgoing="true"
           inert
           {...styled(
-            sideInsets,
+            { ...revealTiming, ...sideInsets },
             s.preview,
-            reveal.outgoing.previewKind === "image" && s.checker,
             s.previewStatic,
             s.stale,
             s.revealOutgoing,
@@ -2413,9 +2424,8 @@ export function ArtifactPlatePreview({
         data-artifact-reveal={reveal ? "true" : undefined}
         inert={!interactive}
         {...styled(
-          sideInsets,
+          revealTiming,
           s.preview,
-          image && s.checker,
           surface.previewKind === "map" && s.map,
           !interactive && s.previewStatic,
           shining && !reveal && s.stale,
@@ -2443,25 +2453,48 @@ export function ArtifactPlatePreview({
             </div>
           )}
         >
-          <ArtifactPreview
-            card={card}
+          <QueuedPlatePreview
+            cardId={card.id}
             surface={surface}
-            height={plateHeight}
-            selected={interactive && selected}
-            focused={interactive && focused}
-            punched={punched}
+            mode={mode}
+            inView={inView}
+            edge={previewEdge}
             interactive={interactive}
-            previewMode={mode}
-            interaction={interaction}
-            onImageLoad={onImageLoad}
-            inlineEditingCardId={inlineEditingCardId}
-            onSetInlineEditingCardId={onSetInlineEditingCardId}
-            onInlineArtifactSaved={onInlineArtifactSaved}
-            onRequestDialogEdit={onRequestDialogEdit}
-            onConvertToSchemaBuilder={onConvertToSchemaBuilder}
-            onRequestOpenInStage={onRequestOpenInStage}
-            textEditHeader={textEditHeader}
-          />
+            contentInsets={sideInsets}
+          >
+            {(drawn) => (
+              <ArtifactPreview
+                card={card}
+                surface={drawn.surface}
+                height={plateHeight}
+                selected={interactive && selected}
+                focused={interactive && focused}
+                punched={punched}
+                interactive={interactive}
+                previewMode={mode}
+                inView={inView}
+                previewEdge={drawn.edge}
+                interaction={interaction}
+                onImageLoad={
+                  onImageLoad &&
+                  ((url, size) =>
+                    onImageLoad(
+                      drawn.imageUrl && url === drawn.surface.imageUrl
+                        ? drawn.imageUrl
+                        : url,
+                      size,
+                    ))
+                }
+                inlineEditingCardId={inlineEditingCardId}
+                onSetInlineEditingCardId={onSetInlineEditingCardId}
+                onInlineArtifactSaved={onInlineArtifactSaved}
+                onRequestDialogEdit={onRequestDialogEdit}
+                onConvertToSchemaBuilder={onConvertToSchemaBuilder}
+                onRequestOpenInStage={onRequestOpenInStage}
+                textEditHeader={textEditHeader}
+              />
+            )}
+          </QueuedPlatePreview>
         </ErrorBoundary>
         {canActivate ? (
           <span
@@ -2485,12 +2518,14 @@ export function ArtifactPlatePreview({
           </span>
         ) : null}
       </div>
-      {shining && !reveal ? <PlateShine ref={shineRef} /> : null}
+      {shining && !reveal && previewMode !== "offscreen" ? (
+        <PlateShine ref={shineRef} />
+      ) : null}
       {reveal ? (
         <span
           aria-hidden="true"
           data-plate-reveal-band="true"
-          style={{ animationDuration: sideInsets.animationDuration }}
+          style={revealTiming}
           {...stylex.props(s.revealBand)}
         />
       ) : null}
@@ -2514,6 +2549,8 @@ function ArtifactPreview({
   punched = false,
   interactive = true,
   previewMode = "live",
+  inView = true,
+  previewEdge = 1024,
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -2533,6 +2570,8 @@ function ArtifactPreview({
   punched?: boolean;
   interactive?: boolean;
   previewMode?: CardPreviewMode;
+  inView?: boolean;
+  previewEdge?: ThumbnailEdge;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -2570,16 +2609,20 @@ function ArtifactPreview({
   switch (surface.previewKind) {
     case "image":
       return (
-        <ImageCardPreview
-          imageUrl={plateImageUrl(surface, focused)}
-          alt={alt}
-          dimensionsLabel={surface.dimensionsLabel}
-          showDimensions={(surface.itemCount ?? 1) <= 1}
-          focused={focused}
-          pages={focusedPages}
-          unit="item"
-          onImageLoad={onImageLoad}
-        />
+        <div
+          {...stylex.props(s.preview, Boolean(surface.imageUrl) && s.checker)}
+        >
+          <ImageCardPreview
+            imageUrl={plateImageUrl(surface, focused)}
+            alt={alt}
+            dimensionsLabel={surface.dimensionsLabel}
+            showDimensions={(surface.itemCount ?? 1) <= 1}
+            focused={focused}
+            pages={focusedPages}
+            unit="item"
+            onImageLoad={onImageLoad}
+          />
+        </div>
       );
     case "tiff": {
       const { workspaceId, artifact } = surface;
@@ -2775,6 +2818,7 @@ function ArtifactPreview({
           surface={surface}
           alt={alt}
           offscreen={previewMode === "offscreen"}
+          edge={previewEdge}
           onImageLoad={onImageLoad}
         />
       );
@@ -2875,7 +2919,10 @@ function ArtifactPreview({
           alt={alt}
           width={card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2}
           height={height}
-          offscreen={previewMode === "offscreen"}
+          cardId={card.id}
+          mode={previewMode}
+          inView={inView}
+          interactive={interactive}
         />
       );
     }
@@ -3036,42 +3083,6 @@ function ReadingPreview({ text }: { text: string }) {
         );
       })}
     </div>
-  );
-}
-
-/** A coordinate grid with contour lines: a map layer's mark, not its data. */
-function MapMotif() {
-  const grid = [20, 40, 60, 80];
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-      {...stylex.props(s.mapArt)}
-    >
-      <g
-        style={{ stroke: tokens.colorDivider }}
-        strokeWidth={0.4}
-        vectorEffect="non-scaling-stroke"
-      >
-        {grid.map((at) => (
-          <React.Fragment key={at}>
-            <line x1={at} y1={0} x2={at} y2={100} />
-            <line x1={0} y1={at} x2={100} y2={at} />
-          </React.Fragment>
-        ))}
-      </g>
-      <g
-        fill="none"
-        style={{ stroke: tokens.colorBorderStrong }}
-        strokeOpacity={0.45}
-        strokeWidth={0.8}
-      >
-        <path d="M8 70 C 22 52, 40 60, 52 44 S 82 30, 94 38" />
-        <path d="M14 82 C 30 66, 46 74, 60 58 S 84 50, 96 54" />
-        <path d="M30 30 C 40 22, 54 24, 58 32 S 46 46, 36 42 S 24 36, 30 30 Z" />
-      </g>
-    </svg>
   );
 }
 

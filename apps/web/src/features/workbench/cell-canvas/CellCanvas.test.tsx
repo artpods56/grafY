@@ -49,6 +49,17 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useSearchParams: () => focusQuery.current,
 }));
 
+// jsdom never loads a picture: here every one is decoded at once.
+vi.mock("../artifacts/preview-queue/load-picture", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../artifacts/preview-queue/load-picture")
+  >()),
+  loadPicture: vi.fn(async (url: string) => {
+    if (url.includes("broken")) throw new Error("The picture could not load.");
+    return new Image();
+  }),
+}));
+
 /**
  * A memoized stand-in in front of the real operator card: it rerenders only
  * when CellCanvas hands the memo a changed prop, which is what the read-only

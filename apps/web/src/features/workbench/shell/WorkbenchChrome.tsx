@@ -14,6 +14,7 @@ import type {
   ProjectRoomStatus,
 } from "../collaboration";
 import { ActivityBar } from "./activity-bar/ActivityBar";
+import type { GraphLoadState } from "./canvas-host/graph-load-model";
 import { CanvasActionSheet } from "./canvas-menu/CanvasActionSheet";
 import { CanvasContextMenu } from "./canvas-menu/CanvasContextMenu";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
@@ -113,6 +114,7 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly openGraphId: string | null;
   readonly homeHref: string;
   readonly crumb: ProjectBarProps["crumb"];
+  readonly graphLoad?: GraphLoadState;
   readonly projectName: string;
   readonly canRename: boolean;
   readonly onRename: (name: string) => void;
@@ -152,6 +154,7 @@ export function WorkbenchProjectBar({
   openGraphId,
   homeHref,
   crumb,
+  graphLoad = "ready",
   projectName,
   canRename,
   onRename,
@@ -205,7 +208,13 @@ export function WorkbenchProjectBar({
       projectActions={projectActions}
       graphMenu={graphMenu}
       activeViewTitle={activeViewTitle}
-      sync={projectSyncStatus}
+      sync={
+        projectId !== null &&
+        graphLoad !== "ready" &&
+        projectSyncStatus.kind === "saved"
+          ? { ...projectSyncStatus, label: "" }
+          : projectSyncStatus
+      }
       // On the canvas its own corner shows who is here; Review covers that.
       presenceStore={
         projectId !== null && chrome.stageOpen ? presenceStore : null

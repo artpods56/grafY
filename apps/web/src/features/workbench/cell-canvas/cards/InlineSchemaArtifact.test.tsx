@@ -125,7 +125,7 @@ describe("InlineSchemaArtifact", () => {
 
   function preview(): HTMLElement {
     const element = host.querySelector<HTMLElement>(
-      '[data-artifact-preview="text"] > div',
+      '[data-artifact-preview="text"] > [data-preview-content] > div',
     );
     if (!element) throw new Error("Missing schema preview");
     return element;

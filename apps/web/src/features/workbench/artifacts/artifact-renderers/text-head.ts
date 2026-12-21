@@ -1,3 +1,5 @@
+import { ApiError } from "@/lib/api/client";
+
 /** How much of the bytes the viewer reads before it stops. */
 export const TEXT_HEAD_BYTE_LIMIT = 64 * 1_024;
 
@@ -14,10 +16,11 @@ export interface TextHead {
 export async function readTextHead(
   url: string,
   limit = TEXT_HEAD_BYTE_LIMIT,
+  signal?: AbortSignal,
 ): Promise<TextHead | null> {
-  const response = await fetch(url, { credentials: "same-origin" });
+  const response = await fetch(url, { credentials: "same-origin", signal });
   if (!response.ok) {
-    throw new Error(`Could not load artifact content: ${response.status}`);
+    throw new ApiError(response.status, "Could not load artifact content.");
   }
   const reader = response.body?.getReader();
   if (!reader)

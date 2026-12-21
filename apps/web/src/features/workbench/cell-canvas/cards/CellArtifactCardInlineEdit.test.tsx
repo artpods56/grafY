@@ -156,7 +156,12 @@ describe("CellArtifactCard inline text editing and renaming", () => {
       await renderText();
 
       expect(host.querySelector("textarea")).toBeNull();
-      expect(host.textContent).toContain("Loading text");
+      expect(
+        host.querySelector('[data-preview-skeleton-kind="text"]'),
+      ).not.toBeNull();
+      expect(host.querySelector('[role="status"]')?.textContent).toContain(
+        "Loading text",
+      );
 
       await React.act(async () =>
         request.resolve({ text: JSON.stringify({ value }), truncated: false }),

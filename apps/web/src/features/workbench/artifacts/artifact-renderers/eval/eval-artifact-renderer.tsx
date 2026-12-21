@@ -6,8 +6,10 @@ import useSWR from "swr";
 
 import { type ArtifactPreviewKind } from "@/lib/api";
 import { artifactInlineContentUrl } from "@/lib/api/artifacts";
+import { ApiError } from "@/lib/api/client";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { PreviewSkeleton } from "../../preview-skeleton";
 import {
   deltaSentiment,
   formatMetricDelta,
@@ -971,10 +973,13 @@ export function EvalComparisonView({ data }: { data: EvalComparison }) {
 
 // --- Live card ---------------------------------------------------------------
 
-async function fetchEvalPayload(url: string): Promise<unknown> {
-  const response = await fetch(url, { credentials: "same-origin" });
+export async function fetchEvalPayload(
+  url: string,
+  { signal }: { readonly signal?: AbortSignal } = {},
+): Promise<unknown> {
+  const response = await fetch(url, { credentials: "same-origin", signal });
   if (!response.ok) {
-    throw new Error(`Could not load evaluation: ${response.status}`);
+    throw new ApiError(response.status, "Could not load evaluation.");
   }
   return response.json();
 }
@@ -1021,7 +1026,7 @@ export function EvalArtifactRenderer({
   const { data, error, isLoading } = useSWR(
     artifactInlineContentUrl(workspaceId, artifactId),
     fetchEvalPayload,
-    { keepPreviousData: true },
+    { keepPreviousData: true, revalidateIfStale: false },
   );
   const view = React.useMemo(
     () => (data === undefined ? null : evalPayloadView(previewKind, data)),
@@ -1029,13 +1034,14 @@ export function EvalArtifactRenderer({
   );
 
   if (!view) {
-    const message =
-      data === undefined && (isLoading || !error)
-        ? "Loading evaluation…"
-        : "Evaluation unavailable";
+    if (data === undefined && (isLoading || !error)) {
+      return (
+        <PreviewSkeleton kind="document" loading status="Loading evaluation…" />
+      );
+    }
     return (
       <div role="status" {...stylex.props(s.status)}>
-        {message}
+        Evaluation unavailable
       </div>
     );
   }

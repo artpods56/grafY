@@ -47,6 +47,7 @@ import {
 } from "./WorkbenchChrome";
 import type { PanelView } from "./panels/panel-views";
 import { CanvasWorkspace } from "./canvas-host/CanvasWorkspace";
+import { graphLoadState } from "./canvas-host/graph-load-model";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasGraphs } from "./canvas-host/useCanvasGraphs";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
@@ -1511,11 +1512,19 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     />
   );
 
-  const showStarter =
-    canEditProject &&
-    localAuthoringEnabled &&
+  const graphLoad = graphLoadState({
+    documentLoaded,
+    catalogFailed: Boolean(registryError) && !registry,
+    opening: openingGraphId !== null,
+    openFailed: persistenceError !== null,
+    roomStatus: projectId ? projectRoom.status : null,
+  });
+  const emptyGraph =
+    documentLoaded &&
+    !projectHasNoGraph &&
     cellScene !== null &&
     cellScene.graph.cards.length === 0;
+  const showStarter = emptyGraph && canEditProject && localAuthoringEnabled;
 
   const canvasRegion = (
     <CanvasWorkspace
@@ -1532,7 +1541,10 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       selectionLinks={selectionLinks.context}
       discovery={canvas.discovery}
       pipeInspector={canvas.pipeInspector}
+      graphLoad={graphLoad}
+      onReload={() => window.location.reload()}
       showStarter={showStarter}
+      showReadOnlyEmpty={emptyGraph && !canEditProject}
       shellUiStore={shellUiStore}
       stageChrome={stageChrome}
       openGraphId={openGraphId}
@@ -1608,7 +1620,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       />
     ) : null;
 
-  const bannerShown = roomBannerShown(projectReadiness.state);
+  // The graph overlay owns the initial wait and failure. Keep the room's
+  // recovery actions for a stale session or an incompatible client.
+  const showRoomStatus =
+    projectId !== null &&
+    (graphLoad === "ready" ||
+      projectReadiness.state !== "unavailable" ||
+      projectRoom.terminalReason === "protocol_incompatible");
+  const bannerShown = showRoomStatus && roomBannerShown(projectReadiness.state);
   const { notices } = useWorkbenchNotices({
     panel,
     runOutcome,
@@ -1866,7 +1885,12 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       openGraphId={openGraphId}
       homeHref={workspaceProjectsPath(workspaceSlug)}
       crumb={projectCrumb}
-      projectName={projectName}
+      graphLoad={graphLoad}
+      projectName={
+        projectId !== null && graphLoad !== "ready" && !savedProjectName
+          ? t("project.bar")
+          : projectName
+      }
       canRename={canRenameProject}
       onRename={renameProject}
       onCopyLink={copyViewLink}
@@ -1897,7 +1921,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     <WorkbenchLayout
       bar={projectBar}
       banner={
-        projectId ? (
+        showRoomStatus ? (
           <RoomBanner
             readiness={projectReadiness.state}
             status={projectRoom.status}
@@ -1949,7 +1973,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       <NoticeHost
         toastManager={toastManager}
         notices={notices}
-        bannerShown={projectId !== null && bannerShown}
+        bannerShown={bannerShown}
       />
 
       <WorkbenchCanvasMenus

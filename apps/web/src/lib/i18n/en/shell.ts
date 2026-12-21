@@ -265,6 +265,18 @@ export const shell = {
   "canvas.menu.notes": "Note",
   "canvas.zoom.controls": "Canvas zoom controls",
   "canvas.zoom.level": "Zoom {percent}%",
+  "canvas.load.loading": "Loading the graph…",
+  "canvas.load.failed": "The graph couldn't be loaded.",
+  "canvas.preview.loading": "Loading previews",
+  "canvas.preview.loaded": "Previews loaded",
+  "canvas.preview.progress": "Previews {settled} of {total}",
+  "canvas.preview.failed": "Preview didn't load.",
+  "canvas.preview.failedCount": {
+    one: "{count} preview didn't load",
+    other: "{count} previews didn't load",
+  },
+  "canvas.preview.retry": "Try again",
+  "canvas.preview.retryAll": "Try loading the previews again",
   "canvas.add.title": "Add",
 
   "canvas.reason.readOnly": "You can't edit this graph right now.",

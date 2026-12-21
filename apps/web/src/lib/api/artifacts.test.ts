@@ -5,6 +5,7 @@ import {
   createArtifact,
   createdArtifactToRef,
   fetchArtifactJsonPayload,
+  thumbnailUrlAtEdge,
 } from "./artifacts";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -134,5 +135,19 @@ describe("fetchArtifactJsonPayload", () => {
     await expect(
       fetchArtifactJsonPayload(WORKSPACE_ID, "artifact/1"),
     ).rejects.toThrow("Artifact content is not a JSON object");
+  });
+});
+
+describe("thumbnailUrlAtEdge", () => {
+  it("only ever makes a thumbnail smaller and leaves other pictures alone", () => {
+    const full = "/v1/artifacts/a/thumbnail?edge=1024&page=2";
+
+    expect(thumbnailUrlAtEdge(full, 256)).toBe(
+      "/v1/artifacts/a/thumbnail?edge=256&page=2",
+    );
+    expect(thumbnailUrlAtEdge("/a/thumbnail?edge=256&page=0", 1024)).toBe(
+      "/a/thumbnail?edge=256&page=0",
+    );
+    expect(thumbnailUrlAtEdge("blob:local", 256)).toBe("blob:local");
   });
 });
