@@ -404,3 +404,51 @@ describe("ViewBar with saved views", () => {
     );
   });
 });
+
+it("keeps search open with the reason when all matches are blocked", () => {
+  const fns = mount({
+    openGraphId: "main",
+    switchBlocked: "Saving",
+    projectViews: Array.from({ length: 4 }, (_, i) => ({
+      graphId: "other",
+      graphName: "Other",
+      viewId: String(i),
+      title: String(i),
+    })),
+  });
+  click(get("[data-view-overflow]"));
+  const input = get("[data-view-search]");
+
+  React.act(() => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+
+  expect(get("[data-view-search]")).toBe(input);
+  expect(get('[role="status"]').textContent).toBe("Saving");
+  expect(fns.onOpenProjectView).not.toHaveBeenCalled();
+});
+
+it("selects the first enabled View on Enter", () => {
+  const fns = mount({
+    openGraphId: "main",
+    switchBlocked: "Saving",
+    projectViews: [
+      PROJECT_VIEWS[1]!,
+      PROJECT_VIEWS[0]!,
+      PROJECT_VIEWS[2]!,
+      { graphId: "main", graphName: "Main", viewId: "extra", title: "Extra" },
+    ],
+  });
+  click(get("[data-view-overflow]"));
+
+  React.act(() => {
+    get("[data-view-search]").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+
+  expect(fns.onSelectSavedView).toHaveBeenCalledWith("view-a");
+  expect(fns.onOpenProjectView).not.toHaveBeenCalled();
+});

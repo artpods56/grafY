@@ -34,7 +34,7 @@ export interface Shortcut {
   readonly mod?: boolean;
   readonly shift?: boolean;
   readonly alt?: boolean;
-  /** Other keys that do the same, e.g. "=" for "+". Not shown. */
+  /** Other keys that do the same, e.g. "=" for "+". Listed in shortcut help. */
   readonly alsoKeys?: readonly string[];
 }
 

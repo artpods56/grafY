@@ -27,6 +27,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Notice } from "@/components/ui/notice";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { MEDIUM_QUERY } from "@/lib/breakpoints";
@@ -254,6 +255,7 @@ export function ViewBar(props: ViewBarProps) {
   const emptyCalm = views.length === 0 && !stageOpen && !inCallable;
 
   const matches = filterProjectViews(views, query);
+  const firstEnabled = matches.find((view) => !crossGraphBlocked(view));
 
   React.useLayoutEffect(() => {
     if (popoverOpen && !query) {
@@ -270,11 +272,12 @@ export function ViewBar(props: ViewBarProps) {
         !event.shiftKey &&
         event.key.toLowerCase() === "k" &&
         !event.defaultPrevented &&
+        !event.isComposing &&
         !document.querySelector('[role="dialog"][aria-modal="true"]') &&
         (popoverOpen || isShortcutTarget(event.target))
       ) {
         event.preventDefault();
-        setPopoverOpen((value) => !value);
+        if (!event.repeat) setPopoverOpen((value) => !value);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -318,18 +321,19 @@ export function ViewBar(props: ViewBarProps) {
   const findShortcut = formatShortcut({ key: "k", mod: true }, mac);
 
   const addTrigger = canAdd ? (
-    <button
-      ref={overflow > 0 ? undefined : anchorRef}
-      type="button"
-      data-add-view-trigger=""
-      aria-label={t("mode.views.newBlank")}
-      title={t("mode.views.newBlank")}
-      onClick={() => request({ kind: "blank" })}
-      {...stylex.props(s.tab, s.iconTab)}
-    >
-      <Plus size={13} aria-hidden="true" />
-      {emptyCalm ? t("mode.view") : null}
-    </button>
+    <Tooltip label={t("mode.views.newBlank")} side="bottom">
+      <button
+        ref={overflow > 0 ? undefined : anchorRef}
+        type="button"
+        data-add-view-trigger=""
+        aria-label={t("mode.views.newBlank")}
+        onClick={() => request({ kind: "blank" })}
+        {...stylex.props(s.tab, s.iconTab)}
+      >
+        <Plus size={13} aria-hidden="true" />
+        {emptyCalm ? t("mode.view") : null}
+      </button>
+    </Tooltip>
   ) : emptyCalm ? (
     <button
       type="button"
@@ -366,7 +370,7 @@ export function ViewBar(props: ViewBarProps) {
     </div>
   );
 
-  return (
+  const bar = (
     <div data-view-bar="" {...stylex.props(s.row)}>
       <Popover.Root
         open={popoverOpen}
@@ -556,6 +560,7 @@ export function ViewBar(props: ViewBarProps) {
                       data-view-graph={view.graphId ?? undefined}
                       aria-pressed="false"
                       disabled={reason !== null}
+                      aria-description={reason ?? undefined}
                       title={reason ?? label}
                       onClick={() => request({ kind: "select", view })}
                       {...stylex.props(s.tab, s.savedTab)}
@@ -580,32 +585,44 @@ export function ViewBar(props: ViewBarProps) {
                   <span {...stylex.props(s.title)}>{draftTitle}</span>
                 </span>
                 {canAdd ? (
+                  <Tooltip
+                    label={t("mode.views.save")}
+                    side="bottom"
+                    disabled={!canSaveCurrent}
+                  >
+                    <button
+                      type="button"
+                      data-save-view-trigger=""
+                      aria-label={t("mode.views.save")}
+                      title={
+                        canSaveCurrent
+                          ? undefined
+                          : t("mode.views.saveDisabled")
+                      }
+                      aria-description={
+                        !canSaveCurrent
+                          ? t("mode.views.saveDisabled")
+                          : undefined
+                      }
+                      disabled={!canSaveCurrent}
+                      onClick={openSave}
+                      {...stylex.props(s.segmentAction)}
+                    >
+                      <Save size={12} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                ) : null}
+                <Tooltip label={t("mode.views.dismiss")} side="bottom">
                   <button
                     type="button"
-                    data-save-view-trigger=""
-                    aria-label={t("mode.views.save")}
-                    title={
-                      canSaveCurrent
-                        ? t("mode.views.save")
-                        : t("mode.views.saveDisabled")
-                    }
-                    disabled={!canSaveCurrent}
-                    onClick={openSave}
+                    data-dismiss-view=""
+                    aria-label={t("mode.views.dismiss")}
+                    onClick={() => request({ kind: "canvas" })}
                     {...stylex.props(s.segmentAction)}
                   >
-                    <Save size={12} aria-hidden="true" />
+                    <X size={12} aria-hidden="true" />
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  data-dismiss-view=""
-                  aria-label={t("mode.views.dismiss")}
-                  title={t("mode.views.dismiss")}
-                  onClick={() => request({ kind: "canvas" })}
-                  {...stylex.props(s.segmentAction)}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
+                </Tooltip>
               </span>
             ) : null}
 
@@ -615,6 +632,7 @@ export function ViewBar(props: ViewBarProps) {
                 <Popover.Trigger
                   ref={anchorRef}
                   data-view-overflow={overflow}
+                  aria-keyshortcuts="Meta+K Control+K"
                   aria-label={t("mode.views.findPlaceholder", {
                     count: views.length,
                   })}
@@ -667,9 +685,15 @@ export function ViewBar(props: ViewBarProps) {
                     return;
                   }
                   event.stopPropagation();
-                  if (event.key === "Enter" && matches[0]) {
+                  if (
+                    event.key === "Enter" &&
+                    !event.nativeEvent.isComposing &&
+                    firstEnabled
+                  ) {
+                    event.preventDefault();
                     setPopoverOpen(false);
-                    request({ kind: "select", view: matches[0] });
+                    setQuery("");
+                    request({ kind: "select", view: firstEnabled });
                   }
                 }}
               />
@@ -688,6 +712,7 @@ export function ViewBar(props: ViewBarProps) {
                       data-view-graph={view.graphId ?? undefined}
                       aria-current={active ? "page" : undefined}
                       disabled={reason !== null}
+                      aria-description={reason ?? undefined}
                       title={reason ?? label}
                       xstyle={s.rowButton}
                       onClick={() => {
@@ -701,6 +726,9 @@ export function ViewBar(props: ViewBarProps) {
                     </Button>
                   );
                 })}
+                {matches.length > 0 && !firstEnabled ? (
+                  <span role="status">{props.switchBlocked}</span>
+                ) : null}
                 {matches.length === 0 ? (
                   <div role="status" {...stylex.props(s.empty)}>
                     {views.length > 0
@@ -776,4 +804,5 @@ export function ViewBar(props: ViewBarProps) {
       />
     </div>
   );
+  return <TooltipProvider>{bar}</TooltipProvider>;
 }
