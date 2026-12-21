@@ -71,7 +71,6 @@ test("a named graph stays on the project canvas and carries only its members", a
   await button("Name selection…").click();
   await screen.getByRole("textbox", { name: "Graph name" }).fill("Gazetteer");
   await button("Name graph").click();
-  await expect(button("Graph: Gazetteer")).toBeVisible();
   await expect
     .poll(async () => (await canvas()).presentation.annotations[0]?.member_ids)
     .toEqual([originalId]);
@@ -79,15 +78,54 @@ test("a named graph stays on the project canvas and carries only its members", a
   const id = (await canvas()).presentation.annotations[0]!.id;
   const frame = browser.locator('[data-annotation-variant="section"]');
   await expect(frame).toHaveCount(1);
+  for (const [label, layout] of [
+    ["Graph navigator", "navigator"],
+    ["Visual outline", "visual"],
+    ["Minimal outline", "minimal"],
+  ] as const) {
+    await screen.getByRole("radio", { name: label, exact: true }).click();
+    await expect(browser.locator("[data-graph-layout]")).toHaveAttribute(
+      "data-graph-layout",
+      layout,
+    );
+    await expect(
+      screen.getByRole("button", { name: /^Focus Gazetteer\b/ }),
+    ).toBeVisible();
+  }
 
-  await button("Clear selection").click();
+  await button("More").click();
+  await screen.getByRole("menuitem", { name: "Clear selection" }).click();
   const integer = await addStep(handles, "Integer");
   await expect.poll(async () => (await canvas()).nodes.length).toBe(2);
   await expect(button("Focus Gazetteer")).toBeVisible();
   await action("Isolate graph");
-  await expect(integer).toHaveCount(0);
+  await expect(integer).toBeVisible();
+  await expect(browser.locator("[data-graph-muted]")).toHaveAttribute(
+    "inert",
+    "",
+  );
   await expect(text).toBeVisible();
   await action("Exit isolation");
+  await expect(browser.locator("[data-graph-muted]")).toHaveCount(0);
+  await action("Collapse graph");
+  await expect(frame).toHaveAttribute("data-graph-collapsed", "true");
+  await expect(text).toHaveCount(0);
+  const frameRun = frame.getByRole("button", {
+    name: "Run Gazetteer",
+    exact: true,
+  });
+  await expect(frameRun).toBeEnabled();
+  await frameRun.click();
+  await expect(frame).toContainText("1 of 1 step complete");
+  const { runs } = await getJson<{
+    runs: { targets: { node_id: string }[] }[];
+  }>(browser, `/v1/workspaces/${workspaceId}/projects/${projectId}/runs`);
+  expect(runs[0]?.targets.map((target) => target.node_id)).toEqual([
+    originalId,
+  ]);
+  await expect(browser.locator("[data-run-stale]")).toBeEnabled();
+  await button("Expand Gazetteer").click();
+  await expect(text).toBeVisible();
   await expect(integer).toBeVisible();
   await action("Hide graph");
   await expect(frame).toHaveCount(0);
@@ -145,22 +183,19 @@ test("a named graph stays on the project canvas and carries only its members", a
   await expect(browser.locator('[data-files-scope="project"]')).toBeVisible();
 
   // A callable definition is created only on explicit request, under its own name.
-  await button("Graph: Canvas").click();
-  await screen
-    .getByRole("menuitem", { name: "New callable subgraph…" })
-    .click();
+  await button("Graphs").click();
+  await button("New callable subgraph…").click();
   await screen
     .getByRole("textbox", { name: "Graph name" })
     .fill("Normalise spelling");
   await button("Create subgraph").click();
-  await expect(button("Graph: Normalise spelling")).toBeVisible();
+  await expect(
+    browser.locator('[data-view-canvas="Normalise spelling"]'),
+  ).toBeVisible();
   expect((await read()).map((def) => def.name)).toEqual([
     "Main",
     "Normalise spelling",
   ]);
-  await button("Graph: Normalise spelling").click();
-  await screen
-    .getByRole("menuitemradio", { name: "Canvas", exact: true })
-    .click();
+  await browser.locator('[data-view-canvas="Normalise spelling"]').click();
   await expect(frame).toContainText("Place names");
 });

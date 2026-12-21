@@ -106,11 +106,12 @@ export const projectBarStyles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  /* Run lands here in slice 08: 44 tall, at least 88 wide. */
   runSlot: {
-    flexShrink: 0,
     display: "flex",
     alignItems: "center",
+    // Reserve the entire split button, including the menu next to a long
+    // graph name. The breadcrumb can shorten as space runs out.
+    flexShrink: 0,
   },
   /* The Y's box: 2px less on its end, so the first chevron sits as far from
    * it as every crumb's chevron sits from its own name (see `trigger`). */
@@ -138,9 +139,10 @@ export const projectBarStyles = stylex.create({
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeSm,
   },
-  /** The Workspace crumb shows from 1280px (§3.4). */
+  /** The Workspace stays visible while there is room for docked panels. */
   crumb: {
-    display: { default: "none", [breakpoints.roomy]: "inline-flex" },
+    display: { default: "none", [breakpoints.wide]: "inline-flex" },
+    minWidth: 0,
     alignItems: "center",
     gap: tokens.space1,
   },
@@ -214,55 +216,46 @@ export const projectBarStyles = stylex.create({
     flexShrink: 0,
     color: tokens.colorMuted,
   },
-  /*
-   * The breadcrumbs reach at least to the side panel's edge, and the
-   * Canvas | Review switch ends there (4px short of it, inside the panel's
-   * column). The bar's 8px start padding plus this width lands on that edge;
-   * longer crumbs push the switch right instead of overlapping it.
-   */
   crumbs: {
     display: "flex",
     alignItems: "center",
     gap: tokens.space1,
-    minWidth:
-      "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px) - 12px)",
-    transitionProperty: "min-width",
-    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
-    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
+    minWidth: 0,
+  },
+  context: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minWidth: 0,
+    color: tokens.colorTextEmphasis,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 500,
+    whiteSpace: "nowrap",
   },
   modeSlot: {
     display: "flex",
-    marginInlineStart: "auto",
-    paddingInlineStart: tokens.space2,
+    alignItems: "center",
+    minWidth: 0,
+    flexShrink: 1,
+    marginInlineStart: tokens.space1,
   },
   spacer: {
     flex: 1,
     minWidth: tokens.space2,
   },
   sync: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "6px",
     flexShrink: 0,
+    maxWidth: { default: "min(17vw, 256px)", [breakpoints.compact]: "45%" },
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
     whiteSpace: "nowrap",
   },
-  dot: {
-    width: "7px",
-    height: "7px",
-    borderRadius: "50%",
-    flexShrink: 0,
+  syncWarning: {
+    color: tokens.colorWarning,
+    fontWeight: 500,
   },
-  dotSaved: { backgroundColor: tokens.colorSuccess },
-  dotPending: {
-    backgroundColor: "transparent",
-    borderWidth: 1.5,
-    borderStyle: "solid",
-    borderColor: tokens.colorMuted,
-  },
-  dotWarning: { backgroundColor: tokens.colorWarning },
-  dotQuiet: { backgroundColor: tokens.colorSubtle },
   avatars: {
     display: "inline-flex",
     alignItems: "center",
@@ -282,11 +275,14 @@ export const projectBarStyles = stylex.create({
   },
 });
 
-/** The views in the project bar (`ViewBar`): Canvas and saved views as tabs. */
+/** Production segmented pill for Canvas and Project Views, plus anchored View search popover. */
 export const viewBarStyles = stylex.create({
-  row: { display: "flex", alignItems: "center", gap: tokens.space1 },
-  /* The same recessed well the segmented switch draws, so the bar does not
-   * jump when the first view is saved. */
+  row: {
+    display: "flex",
+    alignItems: "center",
+    minWidth: 0,
+    gap: tokens.space1,
+  },
   well: {
     display: "flex",
     alignItems: "center",
@@ -298,90 +294,208 @@ export const viewBarStyles = stylex.create({
     backgroundColor: tokens.colorSurfaceSunken,
     boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
   },
-  segment: {
-    display: "inline-flex",
-    alignItems: "center",
-    minWidth: 0,
-    borderRadius: tokens.radiusMd,
+  /* Hairline divider between adjacent inactive segments inside the pill. */
+  divider: {
+    flexShrink: 0,
+    width: "1px",
+    height: "12px",
+    backgroundColor: tokens.colorDivider,
+    marginInline: "1px",
   },
   tab: {
     display: "inline-flex",
     alignItems: "center",
-    gap: "4px",
+    justifyContent: "center",
+    gap: tokens.space1,
     height: "24px",
+    paddingInline: "10px",
     minWidth: 0,
     boxSizing: "border-box",
-    paddingInline: "10px",
     borderWidth: 0,
     borderRadius: tokens.radiusMd,
     backgroundColor: {
       default: "transparent",
-      ":hover": tokens.colorHover,
+      ":hover:not(:disabled)": tokens.colorHover,
     },
     color: {
       default: tokens.colorMuted,
-      ":hover": tokens.colorText,
+      ":hover:not(:disabled)": tokens.colorText,
+      ":disabled": tokens.colorTextDisabled,
     },
     fontFamily: "inherit",
     fontSize: tokens.fontSizeXs,
     fontWeight: 600,
     whiteSpace: "nowrap",
-    cursor: "pointer",
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+    },
+    minHeight: { default: "unset", [breakpoints.coarse]: "36px" },
     outline: {
       default: "none",
       ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
     },
     outlineOffset: "-2px",
   },
-  /* Inside a lifted segment the tab keeps the segment's background. */
-  tabInSegment: {
-    backgroundColor: "transparent",
-    color: "inherit",
+  savedTab: {
+    minWidth: "58px",
   },
-  on: {
+  fixed: {
+    flexShrink: 0,
+  },
+  iconTab: {
+    flexShrink: 0,
+    paddingInline: "6px",
+  },
+  activeTab: {
     backgroundColor: {
       default: tokens.colorSurfaceElevated,
-      ":hover": tokens.colorSurfaceElevated,
+      ":hover:not(:disabled)": tokens.colorSurfaceElevated,
     },
     boxShadow: tokens.shadowNode,
     color: {
       default: tokens.colorTextEmphasis,
-      ":hover": tokens.colorTextEmphasis,
+      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+    },
+    flexShrink: 0.6,
+  },
+  /* Lifted composite segment holding the active View label + inline controls. */
+  activeSegment: {
+    display: "inline-flex",
+    alignItems: "center",
+    height: "24px",
+    minHeight: { default: "unset", [breakpoints.coarse]: "36px" },
+    minWidth: 0,
+    flexShrink: 0.6,
+    boxSizing: "border-box",
+    paddingInlineEnd: "2px",
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.colorSurfaceElevated,
+    boxShadow: tokens.shadowNode,
+    color: tokens.colorTextEmphasis,
+  },
+  activeSegmentDraft: {
+    flexShrink: 0,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: tokens.colorBorderStrong,
+  },
+  tabInSegment: {
+    paddingInlineEnd: "4px",
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": "transparent",
+    },
+    color: {
+      default: "inherit",
+      ":hover:not(:disabled)": "inherit",
     },
   },
-  caret: {
+  draftText: {
+    fontStyle: "italic",
+  },
+  segmentAction: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
     width: "20px",
-    height: "24px",
+    height: "20px",
     padding: 0,
-    marginInlineStart: "-6px",
     borderWidth: 0,
-    borderRadius: tokens.radiusMd,
+    borderRadius: tokens.radiusSm,
     backgroundColor: {
       default: "transparent",
-      ":hover": tokens.colorHover,
+      ":hover:not(:disabled)": tokens.colorHover,
     },
-    color: "inherit",
-    cursor: "pointer",
+    color: {
+      default: tokens.colorMuted,
+      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+      ":disabled": tokens.colorTextDisabled,
+    },
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+    },
     outline: {
       default: "none",
       ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
     },
-    outlineOffset: "-2px",
+    outlineOffset: "-1px",
   },
-  icon: { paddingInline: "6px" },
-  truncate: {
+  title: {
     maxWidth: "160px",
     overflow: "hidden",
+    whiteSpace: "nowrap",
     textOverflow: "ellipsis",
+    minWidth: 0,
   },
-  dirty: {
+  dot: {
+    flexShrink: 0,
     width: "6px",
     height: "6px",
-    flexShrink: 0,
     borderRadius: "50%",
     backgroundColor: tokens.colorAccent,
+  },
+  positioner: {
+    zIndex: layers.popups,
+  },
+  panel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    padding: tokens.space2,
+    boxSizing: "border-box",
+    width: "300px",
+    maxWidth: "var(--available-width)",
+    maxHeight: "min(400px, var(--available-height))",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    borderRadius: tokens.radiusLg,
+    boxShadow: tokens.shadowNodeRaised,
+    backgroundColor: tokens.colorSurfaceElevated,
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeSm,
+    outline: "none",
+  },
+  list: {
+    overflowY: "auto",
+    minHeight: 0,
+    overscrollBehavior: "contain",
+    scrollbarWidth: "thin",
+  },
+  rowButton: {
+    width: "100%",
+    justifyContent: "flex-start",
+    textAlign: "start",
+    minHeight: "34px",
+    gap: tokens.space2,
+  },
+  rowLabel: {
+    flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  empty: {
+    padding: tokens.space3,
+    color: tokens.colorMuted,
+  },
+  dirtyBannerWrap: {
+    position: "absolute",
+    top: "100%",
+    insetInline: 0,
+    zIndex: layers.frame,
+  },
+  dirtyBanner: {
+    alignItems: "center",
+  },
+  dirtyActions: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: tokens.space1,
   },
 });

@@ -16,7 +16,9 @@ import {
   artifactTypeFor,
   cardArtifactRefs,
   declaredArtifactContentType,
+  isGeoMapArtifact,
   isImageArtifact,
+  isTableArtifact,
   type ArtifactCardValue,
 } from "../artifacts/artifact-card";
 import type { PdfPageInfoState } from "../artifacts/use-pdf-page-infos";
@@ -679,6 +681,7 @@ export function buildAppendixSpec({
   status,
   instance,
   registry,
+  workspaceId,
   nowMs,
   failureContext,
   corrected,
@@ -687,6 +690,7 @@ export function buildAppendixSpec({
   status?: CellNodeRunState["status"];
   instance?: RoomInstanceState;
   registry?: NodeRegistry | null;
+  workspaceId?: string | null;
   nowMs?: number;
   /** Names the ids a failure message carries (engines, other steps). */
   failureContext?: Omit<FailureContext, "step" | "nodeId">;
@@ -811,6 +815,34 @@ export function buildAppendixSpec({
     const toneColor = colorTypeId
       ? artifactTypeColor(colorTypeId, "") || null
       : null;
+    const { source_column: source, output_column: target } = node.data.config;
+    const preview: CellExecutionAppendixOutput["preview"] =
+      firstArtifact && workspaceId && registry
+        ? {
+            workspaceId,
+            refs: output.artifacts,
+            kind:
+              artifactTypeFor(firstArtifact, registry.artifact_types)
+                ?.preview_kind ??
+              (isGeoMapArtifact(firstArtifact)
+                ? "map"
+                : isTableArtifact(firstArtifact)
+                  ? "table"
+                  : null),
+            columnPair:
+              typeof source === "string" &&
+              typeof target === "string" &&
+              source &&
+              target &&
+              source !== target
+                ? [source, target]
+                : undefined,
+            thumbnails: output.artifacts.slice(0, 3).flatMap((ref) => {
+              const url = thumbnailUrlFor(ref, workspaceId, registry, 256);
+              return url ? [url] : [];
+            }),
+          }
+        : undefined;
     return {
       port: output.port,
       label,
@@ -820,6 +852,7 @@ export function buildAppendixSpec({
       typeKey,
       toneColor,
       artifactIds: output.artifacts.map((artifact) => artifact.artifact_id),
+      ...(preview ? { preview } : {}),
     };
   });
 
@@ -958,6 +991,7 @@ export function buildWorkbenchCellScene({
         status: status.status,
         instance,
         registry,
+        workspaceId,
         failureContext: { titleOf, inputTitleOf, engines },
         corrected: correctedOf(node.id),
       }),
@@ -1749,6 +1783,7 @@ export function planWorkbenchCanvasCleanup({
         status: status.status,
         instance,
         registry,
+        workspaceId,
       }),
     };
   }

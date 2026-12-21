@@ -37,6 +37,10 @@ import {
   nodeFixtureRegistry,
   readNodeIds,
 } from "../../fixtures/graphs/canvas-nodes";
+import {
+  BRANCHES_FIXTURE,
+  branchesDocument,
+} from "../../fixtures/graphs/branches";
 import { inspectCards } from "./canvas-inspection";
 import { cardPortAddress, NodeLabControls } from "./NodeLabControls";
 
@@ -45,7 +49,8 @@ const PANEL_ID = "canvas-lab-panel";
 
 /*
  * The canvas is the page: it fills the viewport and the scene fits its whole
- * box, so the lab panel floats over it instead of taking a column. On a narrow
+ * box, so the lab panel floats over it instead of taking a column. The
+ * branching stage reserves the panel's inset on larger screens. On a narrow
  * screen the panel starts closed behind a labelled button and opens over the
  * canvas, never in a row of its own.
  */
@@ -58,6 +63,10 @@ const s = stylex.create({
     color: tokens.colorText,
   },
   stage: { position: "absolute", inset: 0 },
+  stageBranching: {
+    // 12px gutter + 252px panel + 12px gutter; narrow uses the base inset.
+    inset: "0 0 0 276px",
+  },
   panel: {
     position: "absolute",
     zIndex: 10,
@@ -108,6 +117,12 @@ const s = stylex.create({
     pointerEvents: "none",
   },
   noticeLink: { pointerEvents: "auto" },
+  fixedFixtureNote: {
+    margin: 0,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: 1.5,
+  },
 });
 
 function setOption(key: string, value: string | null) {
@@ -117,20 +132,27 @@ function setOption(key: string, value: string | null) {
   });
 }
 
+function setFixture(value: string) {
+  replaceLabQuery((query) => {
+    if (value === EXTRACT_STRUCTURED_FIXTURE) query.delete("fixture");
+    else query.set("fixture", value);
+  });
+}
+
 function CardLab() {
   const params = useSearchParams();
   const { settings, routing } = useCanvasLab();
   const fixture = params.get("fixture") ?? EXTRACT_STRUCTURED_FIXTURE;
-  const available = fixture === EXTRACT_STRUCTURED_FIXTURE;
+  const branching = fixture === BRANCHES_FIXTURE;
+  const available =
+    fixture === EXTRACT_STRUCTURED_FIXTURE || fixture === BRANCHES_FIXTURE;
   const nodeQuery = params.get("nodes");
-  const scene = React.useMemo(
-    () =>
-      cellGraphFromAuthoredDocument(
-        canvasNodesDocument(readNodeIds(nodeQuery)),
-        nodeFixtureRegistry,
-      ),
-    [nodeQuery],
-  );
+  const scene = React.useMemo(() => {
+    const document = branching
+      ? branchesDocument
+      : canvasNodesDocument(readNodeIds(nodeQuery));
+    return cellGraphFromAuthoredDocument(document, nodeFixtureRegistry);
+  }, [branching, nodeQuery]);
   const bounds = React.useMemo(
     () => cellGraphBounds(scene.graph.cards),
     [scene],
@@ -202,7 +224,7 @@ function CardLab() {
     const observer = new ResizeObserver(fit);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [bounds, canvas, scene.graph.cards.length, zoom]);
+  }, [bounds, branching, canvas, narrow, scene.graph.cards.length, zoom]);
 
   React.useEffect(() => {
     const element = stage.current;
@@ -284,9 +306,9 @@ function CardLab() {
         help={
           <p>
             <code>
-              fixture={EXTRACT_STRUCTURED_FIXTURE} ·
-              nodes=extract-structured,schema-builder,text-input · tab=nodes ·
-              sel=
+              fixture={EXTRACT_STRUCTURED_FIXTURE} | {BRANCHES_FIXTURE} ·
+              nodes=extract-structured,schema-builder,text-input (standard) ·
+              tab=nodes · sel=
               {EXTRACT_STRUCTURED_CARD_ID} ·
               hot=port:extract-structured/input:text · zoom=0.15–2 · freeze=1 ·
               inspect=1 · theme=light|dark
@@ -297,7 +319,14 @@ function CardLab() {
           value: tab,
           onChange: (value) =>
             setOption("tab", value === "nodes" ? value : null),
-          nodes: (
+          nodes: branching ? (
+            <CanvasLabRow label="Fixture graph">
+              <p {...stylex.props(s.fixedFixtureNote)}>
+                Fixed branching graph. Select cards on the canvas and switch to
+                Standard to choose visible nodes.
+              </p>
+            </CanvasLabRow>
+          ) : (
             <NodeLabControls
               cards={scene.graph.cards}
               selectedId={selectedId}
@@ -307,6 +336,20 @@ function CardLab() {
         }}
         canvasControls={
           <>
+            <CanvasLabRow label="Fixture">
+              <SegmentedControl
+                aria-label="Fixture"
+                size="sm"
+                value={
+                  branching ? BRANCHES_FIXTURE : EXTRACT_STRUCTURED_FIXTURE
+                }
+                options={[
+                  { value: EXTRACT_STRUCTURED_FIXTURE, label: "Standard" },
+                  { value: BRANCHES_FIXTURE, label: "Branching" },
+                ]}
+                onValueChange={setFixture}
+              />
+            </CanvasLabRow>
             <CanvasLabRow label="Theme">
               <SegmentedControl
                 aria-label="Theme"
@@ -364,7 +407,7 @@ function CardLab() {
       />
       <div
         ref={stage}
-        {...stylex.props(s.stage)}
+        {...stylex.props(s.stage, branching && !narrow && s.stageBranching)}
         data-canvas-lab-frozen={freeze ? "true" : undefined}
       >
         {available ? (

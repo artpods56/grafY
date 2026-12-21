@@ -5,6 +5,7 @@ import {
   graphOutline,
   graphPanelReducer,
   graphSelection,
+  initialGraphPanel,
 } from "./graph-outline";
 import { stepsModel, type StepsModelNode } from "./steps-model";
 
@@ -176,6 +177,11 @@ describe("Graphs outline", () => {
     expect(frame?.rows[1]?.spine.above).toBe(true);
     expect(frame?.rows[1]?.spine.below).toBe(false);
     expect(frame?.engines).toEqual([]);
+    expect(frame?.edges).toEqual([
+      wire("OCR", "Clean"),
+      wire("Mistral", "OCR"),
+    ]);
+    expect(loose?.edges).toEqual([]);
     expect(empty?.graph.title).toBe("Empty frame");
     expect(loose?.engines.map((engine) => engine.id)).toEqual(["Idle engine"]);
     expect(
@@ -196,10 +202,10 @@ describe("Graphs outline", () => {
   });
 
   it("keeps the query while closing a naming or dissolve dialog", () => {
-    const search = graphPanelReducer(
-      { query: "", dialog: null },
-      { kind: "search", query: "maps" },
-    );
+    const search = graphPanelReducer(initialGraphPanel, {
+      kind: "search",
+      query: "maps",
+    });
     const name = graphPanelReducer(search, {
       kind: "name",
       graphId: "official",

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import { createAnnotationNode } from "../../authoring/annotations";
 import type { AuthoredGraphNode } from "../../authoring/graph-document";
+import type { CellGraph } from "../../cell-canvas/cell-model";
 import { renderHook } from "../../test/renderHook";
 import { changeGraphMembers } from "./canvas-graph-members";
 import { useCanvasGraphs } from "./useCanvasGraphs";
@@ -55,7 +56,7 @@ function setup() {
     sourcePort: "out",
     targetPort: "in",
   }));
-  const scene = {
+  const scene: CellGraph = {
     cards: [...nodes, note, frame].map(({ id }, col) => ({
       id,
       title: id,
@@ -64,7 +65,25 @@ function setup() {
       row: 0,
       widthCells: 14,
       heightCells: 8,
-      ports: [],
+      ports: [
+        {
+          id: "in",
+          name: "Original",
+          direction: "input" as const,
+          rowOffset: 1,
+          artifactTypeId: "text",
+          shape: "one" as const,
+        },
+        {
+          id: "out",
+          name: "Recognised text",
+          direction: "output" as const,
+          rowOffset: 1,
+          artifactTypeId: "text",
+          artifactSchemaVersion: 2,
+          shape: "many" as const,
+        },
+      ],
     })),
     pipes: edges.map(({ id, source, target }) => ({
       id,
@@ -76,7 +95,7 @@ function setup() {
   };
   let saved = presentation;
   const input = {
-    definitionId: "main",
+    definitionKey: "main",
     document: { name: "Main", nodes, edges: [], origins: [], agents: [] },
     presentation,
     edges,
@@ -94,7 +113,7 @@ function setup() {
     ),
     selection: { selectOnly: vi.fn(), clearWorkflowSelection: vi.fn() },
     fit: vi.fn(),
-    runSteps: vi.fn(),
+    runGraph: vi.fn(),
   };
   return { input, title, frame, note, saved: () => saved };
 }
@@ -104,18 +123,14 @@ afterEach(() => vi.unstubAllGlobals());
 describe("the live canvas and the Graphs outline", () => {
   it("isolates, reveals and hides locally including notes and cross-boundary pipes", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
-    const { input, frame, note, title } = setup();
+    const { input, frame, title } = setup();
     const { result, rerender } = await renderHook(useCanvasGraphs, input);
     const [named, other] = result.current.controls.groups;
     expect(result.current.title).toBe(title);
     act(() => result.current.controls.onToggleIsolate(named!));
-    expect(result.current.visibleGraph?.cards.map((c) => c.id)).toEqual([
-      "ocr",
-      "clean",
-      note.id,
-      frame.id,
-    ]);
-    expect(result.current.visibleGraph?.pipes.map((p) => p.id)).toEqual(["0"]);
+    expect(result.current.visibleGraph).toBe(input.scene);
+    expect(result.current.mutedCardIds).toEqual(new Set(["match", "verify"]));
+    expect(result.current.controls.isolatedId).toBe(frame.id);
     expect(input.selection.selectOnly).toHaveBeenCalledWith({
       annotationIds: [frame.id],
     });
@@ -123,15 +138,82 @@ describe("the live canvas and the Graphs outline", () => {
       expect.objectContaining({ nodes: [{ id: frame.id }] }),
     );
     act(() => result.current.reveal("verify"));
+    expect(result.current.mutedCardIds.size).toBe(0);
+    expect(result.current.controls.isolatedId).toBeNull();
     expect(result.current.visibleGraph).toBe(input.scene);
     act(() => result.current.controls.onToggleHidden(named!));
     expect(result.current.visibleGraph?.cards.map((c) => c.id)).toEqual(
       other?.nodeIds,
     );
     expect(result.current.visibleGraph?.pipes.map((p) => p.id)).toEqual(["2"]);
-    await rerender({ ...input, definitionId: "legacy-copy", selectedIds: [] });
+    await rerender({ ...input, definitionKey: "legacy-copy", selectedIds: [] });
     expect(result.current.visibleGraph).toBe(input.scene);
     expect(input.commit).not.toHaveBeenCalled();
+  });
+
+  it("folds a read-only graph without losing its execution scope, type or original layout", async () => {
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
+    const { input, frame } = setup();
+    const copyLink = vi.fn();
+    const readOnly = {
+      ...input,
+      canEdit: false,
+      selectedIds: [frame.id],
+      copyLink,
+      artifactTypes: [
+        { key: { id: "text", schema_version: 2 }, title: "Text" },
+      ],
+    };
+    const { result, rerender } = await renderHook(useCanvasGraphs, readOnly);
+    const capsule = () => result.current.namedGraphs.get(frame.id)!;
+    act(() => capsule().onToggleCollapsed());
+    expect(capsule().collapsed).toBe(true);
+    expect(result.current.activeGraph?.nodeIds).toEqual(["ocr", "clean"]);
+    expect(result.current.visibleGraph?.cards.map((card) => card.id)).toEqual([
+      "match",
+      "verify",
+      frame.id,
+    ]);
+    const [port] = result.current.visibleGraph!.cards.at(-1)!.ports;
+    expect(port?.name).toBe("Recognised text");
+    expect(capsule().portTypeLabel(port!)).toBe("List of Text · v2");
+    expect(result.current.visibleGraph?.pipes[0]?.sourceCardId).toBe(frame.id);
+    capsule().onRun();
+    capsule().onCopyLink();
+    expect(input.runGraph).toHaveBeenCalledWith({
+      definitionKey: "main",
+      groupId: frame.id,
+      nodeIds: ["ocr", "clean"],
+    });
+    expect(copyLink).toHaveBeenCalledWith(frame.id);
+    act(() => capsule().onToggleIsolate());
+    expect(result.current.mutedCardIds).toEqual(new Set(["match", "verify"]));
+    act(() => result.current.showAll?.());
+    expect(capsule().collapsed).toBe(true);
+    act(() => result.current.reveal("clean"));
+    expect(capsule().collapsed).toBe(false);
+    expect(result.current.visibleGraph).toBe(input.scene);
+    act(() => capsule().onToggleCollapsed());
+    await rerender({ ...readOnly, definitionKey: "other" });
+    expect(capsule().collapsed).toBe(false);
+    expect(input.commit).not.toHaveBeenCalled();
+  });
+
+  it("follows a shared boundary once after the scene has loaded", async () => {
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
+    const { input, frame } = setup();
+    const onMissingGraph = vi.fn();
+    const initial: Parameters<typeof useCanvasGraphs>[0] = input;
+    const { rerender } = await renderHook(useCanvasGraphs, initial);
+    const withLink = { ...input, linkTarget: frame.id, onMissingGraph };
+    await rerender(withLink);
+    await rerender({ ...withLink, selectedIds: [] });
+    expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith({
+      annotationIds: [frame.id],
+    });
+    await rerender({ ...withLink, linkTarget: "gone" });
+    expect(onMissingGraph).toHaveBeenCalledOnce();
+    expect(input.fit).toHaveBeenCalledOnce();
   });
 
   it("runs just the steps, names a connected component, and releases cards without rewiring them", async () => {
@@ -139,7 +221,11 @@ describe("the live canvas and the Graphs outline", () => {
     const { result, rerender } = await renderHook(useCanvasGraphs, input);
     const [named, anonymous] = result.current.controls.groups;
     result.current.controls.onRun(named!);
-    expect(input.runSteps).toHaveBeenCalledWith(["ocr", "clean"]);
+    expect(input.runGraph).toHaveBeenCalledWith({
+      definitionKey: "main",
+      groupId: frame.id,
+      nodeIds: ["ocr", "clean"],
+    });
     result.current.controls.onRename(named!, "Index");
     expect(saved().annotations[0]?.id).toBe(frame.id);
     expect(saved().annotations[0]?.data.title).toBe("Index");
@@ -158,6 +244,27 @@ describe("the live canvas and the Graphs outline", () => {
     expect(saved().annotations.some((a) => a.id === frame.id)).toBe(false);
     expect(input.scene.pipes).toHaveLength(3);
     expect(input.document.nodes).toHaveLength(4);
+  });
+
+  it("runs an inactive zone or outline row without changing selection or camera", async () => {
+    const { input, frame } = setup();
+    const { result } = await renderHook(useCanvasGraphs, {
+      ...input,
+      selectedIds: ["match"],
+    });
+    const [named, active] = result.current.controls.groups;
+    expect(result.current.activeGraph?.id).toBe(active?.id);
+    result.current.namedGraphs.get(frame.id)?.onRun();
+    result.current.controls.onRun(named!);
+    const target = {
+      definitionKey: "main",
+      groupId: frame.id,
+      nodeIds: ["ocr", "clean"],
+    };
+    expect(input.runGraph.mock.calls).toEqual([[target], [target]]);
+    expect(input.selection.selectOnly).not.toHaveBeenCalled();
+    expect(input.fit).not.toHaveBeenCalled();
+    expect(result.current.activeGraph?.id).toBe(active?.id);
   });
 
   it("moves only the selected members and never nests frames", () => {
@@ -200,6 +307,6 @@ describe("the live canvas and the Graphs outline", () => {
     controls.onRename(named, "Rename");
     controls.onRun(named);
     expect(input.commit).not.toHaveBeenCalled();
-    expect(input.runSteps).not.toHaveBeenCalled();
+    expect(input.runGraph).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import {
   type CommandContext,
 } from "./command-state";
 import { cardFacts, testContext } from "./command-test-context";
+import { selectedCardFacts } from "./useWorkbenchCommands";
 
 function layoutOf(ctx: CommandContext) {
   return selectionLayout(ctx, commandStates(ctx));
@@ -34,6 +35,22 @@ describe("classifySelection", () => {
 });
 
 describe("selectionLayout (§6.3)", () => {
+  it.each(["graph.input", "graph.output"])(
+    "hides Duplicate for %s alone or in a mixed selection",
+    (operatorId) => {
+      const boundary = selectedCardFacts(
+        undefined,
+        { kind: "operator", operatorId },
+        false,
+      );
+      for (const selected of [[boundary], [cardFacts(), boundary]]) {
+        const states = commandStates(testContext(selected));
+        expect(states["canvas.duplicate"].visible).toBe(false);
+        expect(states["canvas.delete"].enabled).toBe(true);
+      }
+    },
+  );
+
   it("one step: Run · Open large · Connect, the rest under ⋯", () => {
     const ctx = testContext([cardFacts()], {
       settings: {
@@ -53,6 +70,7 @@ describe("selectionLayout (§6.3)", () => {
       "step.copySettings",
       "step.pasteSettings",
       "canvas.duplicate",
+      "canvas.comment",
       "canvas.delete",
     ]);
     const states = commandStates(ctx);
@@ -89,7 +107,7 @@ describe("selectionLayout (§6.3)", () => {
       "canvas.openLarge",
       "canvas.delete",
     ]);
-    expect(more).toEqual(["canvas.duplicate"]);
+    expect(more).toEqual(["canvas.duplicate", "canvas.comment"]);
   });
 
   it("one file card: Use in a step · Add next step · Open large; Download, Save to Library, Duplicate, Delete", () => {
@@ -105,6 +123,7 @@ describe("selectionLayout (§6.3)", () => {
       "output.download",
       "output.saveToLibrary",
       "canvas.duplicate",
+      "canvas.comment",
       "canvas.delete",
     ]);
   });
@@ -119,7 +138,11 @@ describe("selectionLayout (§6.3)", () => {
       "canvas.openLarge",
       "canvas.ungroup",
     ]);
-    expect(more).toEqual(["canvas.duplicate", "canvas.delete"]);
+    expect(more).toEqual([
+      "canvas.duplicate",
+      "canvas.comment",
+      "canvas.delete",
+    ]);
   });
 
   it("one output card: Open large · Download; Save to Library and Delete under ⋯", () => {
@@ -128,7 +151,11 @@ describe("selectionLayout (§6.3)", () => {
     ]);
     const { primary, more } = layoutOf(ctx);
     expect(primary).toEqual(["canvas.openLarge", "output.download"]);
-    expect(more).toEqual(["output.saveToLibrary", "canvas.delete"]);
+    expect(more).toEqual([
+      "output.saveToLibrary",
+      "canvas.comment",
+      "canvas.delete",
+    ]);
     expect(commandReason(commandStates(ctx)["output.saveToLibrary"])).toBe(
       "Already in the Library.",
     );
@@ -163,7 +190,7 @@ describe("selectionLayout (§6.3)", () => {
       "canvas.tidyUp",
       "canvas.delete",
     ]);
-    expect(more).toEqual(["canvas.duplicate", "canvas.show"]);
+    expect(more).toEqual(["canvas.duplicate", "canvas.comment", "canvas.show"]);
     expect(commandStates(ctx)["run.selected"].label).toBe("Run 2 steps");
   });
 
@@ -188,9 +215,19 @@ describe("commandStates", () => {
     expect(states["canvas.delete"].enabled).toBe(false);
     expect(states["canvas.duplicate"].enabled).toBe(false);
     expect(states["canvas.connect"].enabled).toBe(false);
+    expect(states["canvas.comment"].enabled).toBe(false);
     // Looking around still works.
     expect(states["canvas.openLarge"].enabled).toBe(true);
     expect(states["canvas.fit"].enabled).toBe(true);
+  });
+
+  it("uses the same graph name for Run on every command surface", () => {
+    const { run } = testContext();
+    const scoped = commandStates(
+      testContext([], { run: { ...run, graphLabel: "Run Register" } }),
+    );
+    expect(scoped["run.outOfDate"].label).toBe("Run Register");
+    expect(commandStates(testContext())["run.outOfDate"].label).toBeUndefined();
   });
 
   it("Add step waits for the catalog", () => {

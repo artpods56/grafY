@@ -10,7 +10,7 @@ import type { LargeRun } from "./run-launch-types";
 export type { LargeRun };
 
 /**
- * The large-run confirm (§7.1): "Read {count} pages with {engine}?" before a
+ * The large-run confirm (§7.1): "Process {count} items with {engine}?" before a
  * big batch goes to a paid engine.
  */
 export function LargeRunDialog({

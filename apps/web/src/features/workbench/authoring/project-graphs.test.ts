@@ -1,4 +1,5 @@
 import { packFixture, taskFixture } from "../test-fixtures";
+import { hydrateAuthoredGraphDocument } from "./saved-graph";
 import {
   buildSourceFilters,
   catalogNodeSpecs,
@@ -17,7 +18,6 @@ import {
   graphCallers,
   graphDeleteRefusal,
   graphInterface,
-  nextBoundaryName,
   nextDuplicateGraphName,
   registryWithProjectGraphs,
   wouldCreateCycle,
@@ -310,31 +310,9 @@ describe("project-graphs calls", () => {
   });
 });
 
-describe("project-graphs boundary names", () => {
-  it("picks a name that direction does not use yet", () => {
-    expect(nextBoundaryName(graph("g", "Main"), "input")).toBe("input");
-    expect(nextBoundaryName(graph("g", "Main"), "output")).toBe("output");
-
-    const taken = graph("g", "Main", [
-      boundary("in-1", GRAPH_INPUT_OPERATOR_ID, { public_name: "input" }),
-    ]);
-    expect(nextBoundaryName(taken, "input")).toBe("input_2");
-    // The other direction is unaffected by what inputs are called.
-    expect(nextBoundaryName(taken, "output")).toBe("output");
-
-    const moreTaken = graph("g", "Main", [
-      boundary("in-1", GRAPH_INPUT_OPERATOR_ID, { public_name: "input" }),
-      boundary("in-2", GRAPH_INPUT_OPERATOR_ID, { public_name: "input_2" }),
-      boundary("out-1", GRAPH_OUTPUT_OPERATOR_ID, { public_name: "output" }),
-    ]);
-    expect(nextBoundaryName(moreTaken, "input")).toBe("input_3");
-    expect(nextBoundaryName(moreTaken, "output")).toBe("output_2");
-  });
-});
-
 describe("project-graphs specs", () => {
-  it("describes the two boundary operators", () => {
-    const specs = boundaryNodeSpecs(true);
+  it("keeps runnable specs for both legacy boundary operators out of the picker", () => {
+    const specs = boundaryNodeSpecs();
     const [input, output] = specs;
 
     expect(specs.map((spec) => spec.operator_id)).toEqual([
@@ -345,7 +323,7 @@ describe("project-graphs specs", () => {
       expect(spec.plugin_slug).toBe(PROJECT_GRAPHS_PLUGIN_SLUG);
       expect(spec.origin).toBe("builtin");
       expect(spec.operator_version).toBe(1);
-      expect(spec.catalog_visible).toBe(true);
+      expect(spec.catalog_visible).toBe(false);
       expect(spec.runnable).toBe(true);
       expect(spec.input_schema).toEqual({});
       expect(spec.output_schema).toEqual({});
@@ -454,6 +432,72 @@ describe("project-graphs specs", () => {
     expect(callNodeSpec(callee, false).catalog_visible).toBe(false);
   });
 
+  it("hydrates a saved typed interface and its connection without compatibility errors", () => {
+    const type = { id: "scalar.text", schema_version: 1 };
+    const saved = graph("legacy", "Legacy", [
+      boundary("in", GRAPH_INPUT_OPERATOR_ID, { public_name: "query" }, type),
+      boundary(
+        "out",
+        GRAPH_OUTPUT_OPERATOR_ID,
+        { public_name: "answer" },
+        type,
+      ),
+    ]);
+    const registry = registryWithProjectGraphs(
+      {
+        ...registryWith([]),
+        artifact_types: [
+          {
+            key: type,
+            title: "Text",
+            preview_kind: "text",
+            payload_schema: {},
+            field_projections: [],
+            bundle: { format: "inline-json", version: 1 },
+          },
+        ],
+      },
+      [saved],
+      saved.id,
+    );
+    const hydrated = hydrateAuthoredGraphDocument(
+      {
+        name: saved.name,
+        nodes: saved.document.nodes,
+        origins: [],
+        agents: [],
+        edges: [
+          {
+            id: "wire",
+            enabled: true,
+            from_node: "in",
+            from_port: "value",
+            to_node: "out",
+            to_port: "value",
+            to_plug: null,
+            collection_mode: "direct",
+            projection: null,
+            route_offset: null,
+            conversion_path: [],
+          },
+        ],
+      },
+      registry,
+    );
+    expect(catalogNodeSpecs(registry)).toEqual([]);
+    expect(hydrated.edges).toHaveLength(1);
+    expect(hydrated.edges[0]?.data?.compatibilityIssues ?? []).toEqual([]);
+    expect(hydrated.nodes.map(({ data }) => data.config.public_name)).toEqual([
+      "query",
+      "answer",
+    ]);
+    for (const { data } of hydrated.nodes) {
+      expect(data.compatibility.status).toBe("supported");
+      expect(data.artifactTypeBindings.T).toEqual(type);
+      expect(data.spec.runnable).toBe(true);
+    }
+  });
+
   it("adds the Project's Graphs to the registry without touching the input", () => {
     const graphs = [
       graph("open", "Open"),
@@ -519,19 +563,25 @@ describe("project-graphs specs", () => {
     expect(
       buildSourceFilters(subscribed).map((filter) => filter.title),
     ).toEqual(["All", "Graph building"]);
-    for (const name of [
-      GRAPH_INPUT_OPERATOR_ID,
-      GRAPH_OUTPUT_OPERATOR_ID,
-      "visible",
-    ]) {
+    expect(
+      catalogNodeSpecs(subscribed).map((spec) => spec.operator_id),
+    ).toEqual(["demo.op", "visible"]);
+    for (const name of [GRAPH_INPUT_OPERATOR_ID, GRAPH_OUTPUT_OPERATOR_ID]) {
       expect(
         subscribed.nodes.find((spec) => spec.operator_id === name),
       ).toMatchObject({
-        catalog_visible: true,
-        pack_slugs: ["subgraphs"],
-        task_slugs: ["reuse_graphs"],
+        catalog_visible: false,
+        task_slugs: [],
+        runnable: true,
       });
     }
+    expect(
+      subscribed.nodes.find((spec) => spec.operator_id === "visible"),
+    ).toMatchObject({
+      catalog_visible: true,
+      pack_slugs: ["subgraphs"],
+      task_slugs: ["reuse_graphs"],
+    });
     // Blocked reaches the open Graph, so calling it back would be a cycle.
     expect(visibility.get("blocked")).toBe(false);
 

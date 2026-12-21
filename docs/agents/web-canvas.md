@@ -13,6 +13,7 @@ http://127.0.0.1:3301/sandbox/cell-canvas?nodes=ask-model,schema-builder&tab=nod
 | --- | --- |
 | `lab=1:<key>:<value>,…` | Overrides canvas appearance and routing. `help=1` lists keys, allowed values, and ranges. |
 | `fixture=ask-a-model@1` | Uses the versioned fixture catalog. Omit it to use the same catalog by default. |
+| `fixture=branches@1` | Shows a fixed graph with one shared Text input, two Schema Builders and two Extract structured data operators. Switch back to **Standard** to use `nodes` again. |
 | `nodes=ask-model,schema-builder,text-input` | Shows the named nodes in the canvas. Omit `nodes` for Ask a model. Use `nodes=` for an empty canvas. |
 | `tab=nodes` | Opens the Nodes tab. Omit the parameter to open Canvas. |
 | `sel=ask-model` | Selects the card and uses its selected chrome. |
@@ -27,6 +28,31 @@ Use **Nodes** to choose visible nodes, select a node, or highlight one of its po
 The controls update the query without reloading. **Copy link** copies the current
 URL. **Reset** clears the render options. Use a fixed viewport and zoom for
 geometry comparisons.
+
+## Comparing connections
+
+Open **Canvas → Connections**. Glass is the default. Lines follows the router
+with crisp strokes. Curves bends between facing ports wherever a smooth path
+is clear and keeps the router's detour around obstacles. Fibre remains available.
+Selecting Lines or Curves also selects **Under cards → Avoid**. The next row
+lets you change that to **Prefer gaps** or **Free** for any style. **Pipe
+routing** still controls exits and depth. **Blur** applies to Glass and Fibre.
+**Reset** restores Glass and Free. In the sandbox it resets the fixture too.
+
+Compare all three styles with the same graph and routing policy.
+
+```text
+/sandbox/cell-canvas?fixture=branches@1&lab=1:pipe:glass,under:avoid
+/sandbox/cell-canvas?fixture=branches@1&lab=1:pipe:lines,under:avoid
+/sandbox/cell-canvas?fixture=branches@1&lab=1:pipe:curves,under:avoid
+```
+
+In a URL, `pipe` and `under` are independent. Omitting `under` means Free.
+Hover or select a connection to trace its route. Unrelated paths fade but
+remain selectable. Isolate dims paths outside the active graph further and
+removes their pointer targets until you leave isolation.
+
+## Inspection and Workbench access
 
 `window.__grafy` contains `look`, `routing`, and a live `cards` snapshot.
 Each card has an `id`, `rect`, `ports`, and `tabs`. Port entries include a

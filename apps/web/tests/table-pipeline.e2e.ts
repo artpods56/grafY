@@ -4,7 +4,7 @@ import {
   expectDraftSaved,
   expectRoomCurrent,
   openNewProject,
-  projectRunButton,
+  runStaleSteps,
   syncStatus,
 } from "./support/workbench";
 
@@ -40,7 +40,8 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
 
   // Selecting the card offers "Use in a step…"; its default step reads CSV.
   await file.getByText("CSV file", { exact: true }).first().click();
-  await screen.getByRole("button", { name: "Use in a step…" }).click();
+  await screen.getByRole("button", { name: "More", exact: true }).click();
+  await screen.getByRole("menuitem", { name: "Use in a step…" }).click();
   const useFile = screen.getByRole("dialog", { name: "Use 1 file in a step" });
   await expect(
     useFile.getByRole("combobox", { name: "Which step" }),
@@ -52,10 +53,9 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
   await expect(sheet).toHaveCount(1);
 
   // Running before the edit is saved would be refused ("Waiting for recent
-  // edits to finish saving"), so wait for Saved and an enabled Run.
+  // edits to finish saving"), so wait for Saved before running stale steps.
   await expect(syncStatus(screen)).toHaveText(/Saved/);
-  await expect(projectRunButton(screen)).toBeEnabled();
-  await projectRunButton(screen).click();
+  await runStaleSteps(handles);
   await expect(
     sheet.getByRole("status", { name: "Read a spreadsheet done" }),
   ).toBeVisible();
@@ -67,6 +67,7 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
     )
     .first();
   await expect(output).toBeVisible();
+  await expect(sheet).toContainText("Gdansk");
   await output.click();
   await expect(browser).toHaveURL(/[?&]review=/);
   const review = screen.getByRole("region", { name: "Review" });
@@ -100,4 +101,20 @@ test("upload a CSV, read it as a table, run, and download the result", async ({
   const csv = await readFile(download.absolutePath, "utf8");
   expect(csv).toContain("Gdansk");
   expect(csv.trim().split("\n")).toHaveLength(7);
+
+  // Preview leaves the canvas alone. Only explicit placement adds a card,
+  // and a second placement brings that same card back into view.
+  await browser.locator("[data-view-canvas]").click();
+  const cards = browser.locator('[data-cell-card="true"]');
+  await expect(cards).toHaveCount(2);
+  const place = sheet.getByRole("button", { name: "Place Table on canvas" });
+  await place.click();
+  await expect(cards).toHaveCount(3);
+  const tableCard = browser.locator(
+    '[data-cell-card="true"][data-selected="true"]',
+  );
+  await expect(tableCard).toContainText("Gdansk");
+  await place.click();
+  await expect(cards).toHaveCount(3);
+  await expect(tableCard).toContainText("Gdansk");
 });

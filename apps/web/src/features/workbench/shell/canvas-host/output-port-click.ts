@@ -2,44 +2,33 @@
 
 import * as React from "react";
 
-import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../../artifacts/artifact-card";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import type { XYPosition } from "../../authoring/types";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
-import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
-import {
-  CELL_SIZE,
-  cellToWorldOrigin,
-  type CellRect,
-} from "../../cell-canvas/cell-model";
-import { nearestFreeRect } from "../../cell-canvas/discovery-slot";
+import type {
+  ArtifactPreviewKind,
+  CellExecutionAppendixOutput,
+} from "../../cell-canvas/cell-contracts";
+import { cellToWorldOrigin, type CellRect } from "../../cell-canvas/cell-model";
+import { artifactFootprint, freeArtifactSlot } from "./placement";
 
 /** Cells between a step and the output card placed beside it. */
 export const OUTPUT_CARD_GAP_CELLS = 3;
 
-/**
- * The room an output card is given when it is placed: a text card's default
- * box. A table or a picture card grows past it once it has read its output;
- * the free-space search only needs a footprint to start from.
- */
-export const OUTPUT_CARD_FOOTPRINT_CELLS = {
-  widthCells: DEFAULT_ARTIFACT_CARD_WIDTH / CELL_SIZE,
-  heightCells: 6,
-} as const;
-
-/** What a click on a step's output row does. */
-export type OutputPortClickPlan =
+/** What the explicit “Place on canvas” action does. */
+export type OutputPlacementPlan =
   /** An output card already shows that output: hold it and bring it into view. */
   | { readonly kind: "reveal"; readonly cardId: string }
   /** None does: place one beside the step, with its corner at `origin`. */
   | { readonly kind: "place"; readonly origin: XYPosition };
 
-export type OutputPortClickInput = {
-  /** The step whose output row was clicked. */
+export type OutputPlacementInput = {
+  /** The step whose output is being placed. */
   readonly stepId: string;
   /** The output port the row stands for. */
   readonly port: string;
+  readonly previewKind?: ArtifactPreviewKind | null;
   /** The output cards on the canvas and the links that feed them. */
   readonly viewers: Pick<ArtifactViewerCanvasState, "nodes" | "edges">;
   /** Every card on the canvas, in cells: where a placed card must not land. */
@@ -47,7 +36,7 @@ export type OutputPortClickInput = {
 };
 
 /**
- * Which output card a click on `port` of `stepId` reveals, or where it places
+ * Which output card the placement action reveals, or where it places
  * a new one. Pure.
  *
  * A card fed the whole output is preferred over one that shows a projection
@@ -55,12 +44,13 @@ export type OutputPortClickInput = {
  * the step, its top level with the step's, moved to the nearest free cells.
  * Null when the step is not on the canvas.
  */
-export function planOutputPortClick({
+export function planOutputPlacement({
   stepId,
   port,
+  previewKind,
   viewers,
   cards,
-}: OutputPortClickInput): OutputPortClickPlan | null {
+}: OutputPlacementInput): OutputPlacementPlan | null {
   const viewerIds = new Set(viewers.nodes.map((node) => node.id));
   const bound = viewers.edges.filter(
     (edge) =>
@@ -73,18 +63,19 @@ export function planOutputPortClick({
 
   const step = cards.find((card) => card.id === stepId);
   if (!step) return null;
-  const slot = nearestFreeRect(
+  const slot = freeArtifactSlot(
     {
       col: step.col + step.widthCells + OUTPUT_CARD_GAP_CELLS,
       row: step.row,
-      ...OUTPUT_CARD_FOOTPRINT_CELLS,
+      ...artifactFootprint(previewKind),
     },
     cards,
+    OUTPUT_CARD_GAP_CELLS,
   );
   return { kind: "place", origin: cellToWorldOrigin(slot.col, slot.row) };
 }
 
-export type OutputPortClickDeps = {
+export type OutputPlacementDeps = {
   readonly artifactViewers: ArtifactViewerCanvasState;
   /** The canvas's cards; null before there is a scene. */
   readonly cards: readonly (CellRect & { readonly id: string })[] | null;
@@ -99,45 +90,24 @@ export type OutputPortClickDeps = {
     portName: string,
     origin: XYPosition,
   ) => string | null;
-  /**
-   * Runs before the reveal when the focus view is open. A row clicked while
-   * focus is open is the focused copy's (the canvas copy is not drawn then),
-   * and the card it reveals is on the canvas behind it.
-   */
-  readonly beforeReveal?: () => void;
-  /**
-   * Opens Review of a reviewable output (text, tables, scans: §8.1) and says
-   * whether it did. Review replaces an open focus view's history entry
-   * itself, so focus closes in the same write; other outputs keep reveal or
-   * place.
-   */
-  readonly openReview?: (
-    stepId: string,
-    output: CellExecutionAppendixOutput,
-  ) => boolean;
+  /** A bound card may be in a hidden or collapsed graph. */
+  readonly reveal: (id: string) => void;
+  readonly visibleCards?: readonly { readonly id: string }[];
 };
 
 /** Padding around a revealed card, as a share of the canvas. */
 const REVEAL_PADDING = 0.3;
 
-/**
- * The handler for a click on a step's output row (`onOutputPortClick`):
- * open Review when the output is one Review reads; otherwise reveal the
- * output card that shows that output, selected and centred, or place one
- * beside the step, selected, and bring it into view.
- *
- * Centring keeps the zoom unless the card does not fit, so a second click on
- * the same row re-selects and re-centres the same card without a jump.
- */
-export function useOutputPortClick({
+/** Explicit placement is idempotent and always works on the full graph. */
+export function usePlaceOutputPort({
   artifactViewers,
   cards,
   canvasSelection,
   cellCanvasHandle,
   placeOutputCard,
-  beforeReveal,
-  openReview,
-}: OutputPortClickDeps): (
+  reveal,
+  visibleCards = cards ?? undefined,
+}: OutputPlacementDeps): (
   stepId: string,
   output: CellExecutionAppendixOutput,
 ) => void {
@@ -155,40 +125,42 @@ export function useOutputPortClick({
 
   React.useEffect(() => {
     const pending = pendingRevealRef.current;
-    if (!pending || !cards) return;
-    if (!cards.some((card) => card.id === pending)) return;
+    if (!pending || !visibleCards?.some((card) => card.id === pending)) return;
     pendingRevealRef.current = null;
     centre(pending);
-  }, [cards, centre]);
+  }, [visibleCards, centre]);
 
   return React.useCallback(
     (stepId: string, output: CellExecutionAppendixOutput) => {
-      if (openReview?.(stepId, output)) return;
       if (!cards) return;
-      const plan = planOutputPortClick({
+      const plan = planOutputPlacement({
         stepId,
         port: output.port,
+        previewKind: output.preview?.kind,
         viewers: artifactViewers,
         cards,
       });
       if (!plan) return;
-      beforeReveal?.();
-      if (plan.kind === "reveal") {
-        canvasSelection.selectOnly({ viewerIds: [plan.cardId] });
-        centre(plan.cardId);
-        return;
-      }
-      const placedId = placeOutputCard(stepId, output.port, plan.origin);
-      pendingRevealRef.current = placedId;
+      const id =
+        plan.kind === "reveal"
+          ? plan.cardId
+          : placeOutputCard(stepId, output.port, plan.origin);
+      if (!id) return;
+      reveal(id);
+      if (plan.kind === "reveal")
+        canvasSelection.selectOnly({ viewerIds: [id] });
+      pendingRevealRef.current = null;
+      if (visibleCards?.some((card) => card.id === id)) centre(id);
+      else pendingRevealRef.current = id;
     },
     [
       artifactViewers,
-      beforeReveal,
       canvasSelection,
       cards,
       centre,
-      openReview,
       placeOutputCard,
+      reveal,
+      visibleCards,
     ],
   );
 }

@@ -98,14 +98,7 @@ export function BeforeYouRun({
           {t("preflight.cancel")}
         </Button>
         {readyCount > 0 ? (
-          <Button
-            variant="primary"
-            xstyle={phoneTouch.on}
-            onClick={() => {
-              onOpenChange(false);
-              onRunReady();
-            }}
-          >
+          <Button variant="primary" xstyle={phoneTouch.on} onClick={onRunReady}>
             {t("preflight.runReady", { count: readyCount })}
           </Button>
         ) : (

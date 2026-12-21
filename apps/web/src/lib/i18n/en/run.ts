@@ -3,6 +3,7 @@ import type { Catalog } from "../catalog";
 /** Running: the Run button, Before you run, run notices, failures, engines, keys, the Runs panel. */
 export const run = {
   "run.button.label": { one: "Run {count} step", other: "Run {count} steps" },
+  "run.button.graph": "Run {name}",
   "run.button.short": "Run {count}",
   "run.button.upToDate": "Up to date",
   "run.button.plain": "Run",
@@ -15,6 +16,8 @@ export const run = {
   "run.button.menu": "More run options",
   "run.button.progressSteps": "Stop · {done} of {count} steps",
   "run.button.progressItems": "Stop · {step} {done} of {count}",
+  "run.active.steps": "{done} of {count} steps",
+  "run.active.items": "{step} · {done} of {count}",
   "run.stop": "Stop",
   "run.stopping": "Stopping…",
   "run.stopped": "Stopped. Steps another run still needs keep going.",
@@ -50,14 +53,15 @@ export const run = {
   "run.disabled.draft":
     "Add something first. Your project saves automatically.",
   "run.disabled.saving": "Waiting to save…",
+  "run.disabled.noGraphSteps": "This graph has no steps to run.",
   "run.disabled.viewer": "You can view this project but not run it.",
   "run.others": {
     one: "{name} is running {count} step",
     other: "{name} is running {count} steps",
   },
-  "run.large.title": "Read {count} pages with {engine}?",
+  "run.large.title": "Process {count} items with {engine}?",
   "run.large.body":
-    "{engine} reads each page separately. You can stop at any time; finished pages are kept.",
+    "{engine} processes each item separately. If you stop the run, you keep the outputs from completed items.",
 
   "preflight.title": "Before you run",
   "preflight.blocked": {
@@ -147,7 +151,7 @@ export const run = {
   "run.large.run": "Run",
   "run.large.cancel": "Cancel",
   "run.large.unknown":
-    "Read an unknown number of pages with {engine}? The step before it runs first.",
+    "Process an unknown number of items with {engine}? The previous step runs first.",
 
   "runs.now": "Running now",
   "runs.earlier": "Earlier",

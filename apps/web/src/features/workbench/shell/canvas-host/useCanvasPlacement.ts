@@ -36,7 +36,7 @@ import type {
   AuthoredGraphDocument,
   GraphCommand,
 } from "../../authoring/graph-document";
-import { catalogNodeSpecs } from "../../authoring/node-catalog";
+import { catalogNodeSpecs, isCatalogNode } from "../../authoring/node-catalog";
 import {
   isAssemblyDrag,
   isNodeDrag,
@@ -283,7 +283,7 @@ export function useCanvasPlacement({
         );
         bindings = node.data.artifactTypeBindings;
         stepPosition = node.position;
-      } else if (target.spec) {
+      } else if (target.spec && isCatalogNode(target.spec)) {
         nodeId = `node-${createUuid()}`;
         newStepData = newCatalogNodeData(target.spec);
         port = newStepData.spec.inputs.find(
@@ -415,6 +415,7 @@ export function useCanvasPlacement({
   /** Adds a node with its corner at `at`, else by `newStepPosition`. */
   const addCatalogNode = React.useCallback(
     (spec: NodeSpec, at?: XYPosition) => {
+      if (!isCatalogNode(spec)) return;
       const id = `node-${createUuid()}`;
       const place = at ?? libraryInsertAt;
       const position = place ?? newStepPosition();
@@ -442,6 +443,8 @@ export function useCanvasPlacement({
    */
   const addTaskAssembly = React.useCallback(
     (assembly: TaskAssembly, at?: XYPosition) => {
+      if (assembly.parts.some(({ spec }) => spec && !isCatalogNode(spec)))
+        return;
       const origin = at ?? libraryInsertAt ?? newStepPosition();
       const ids = new Map<string, string>();
       const commands: GraphCommand[] = [];
@@ -627,6 +630,7 @@ export function useCanvasPlacement({
       }
       setShapesMenuOpen(false);
       setLibraryOpen(false);
+      return committed ? annotation.id : null;
     },
     [
       canvasCenter,

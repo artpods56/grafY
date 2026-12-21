@@ -4,9 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectRoomPresenceStore } from "../../collaboration";
 import type { PresenceParticipant } from "../../collaboration";
+import { renderHook } from "../../test/renderHook";
 import { cleanup, click, render } from "../dialogs/test-render";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
+import { useGraphMenu } from "./use-graph-menu";
+import { ViewBar } from "./ViewBar";
 
 afterEach(cleanup);
 
@@ -58,7 +61,94 @@ function nameButton(name: string): HTMLButtonElement {
   return found;
 }
 
+async function graphMenu(activeName: string | null) {
+  const hook = await renderHook(useGraphMenu, {
+    graphs: [],
+    activeName,
+    openGraphId: null,
+    canEdit: true,
+    canSwitch: true,
+    selectedCall: null,
+    callTrail: [],
+    addGraph: vi.fn(),
+    renameGraph: vi.fn(),
+    duplicateGraph: vi.fn(),
+    removeGraph: vi.fn(),
+    openGraph: vi.fn(),
+    openCall: vi.fn(),
+    backFromCall: vi.fn(),
+  });
+  return hook.result.current;
+}
+
 describe("ProjectBar", () => {
+  it("stops the desktop breadcrumb at Project and lets the ViewBar pill own Canvas and Views", async () => {
+    const menu = await graphMenu("Invoices");
+    mount({
+      graphMenu: menu,
+      modeSwitch: (
+        <ViewBar
+          graphMenu={menu}
+          projectViews={[
+            {
+              graphId: "main",
+              graphName: "Main",
+              viewId: "v1",
+              title: "Review totals",
+            },
+          ]}
+          openGraphId="main"
+          switchBlocked={null}
+          openInUse={false}
+          savedViews={[]}
+          activeSavedViewId={null}
+          stageOpen={false}
+          activeViewDirty={false}
+          canEdit
+          canSaveCurrent
+          suggestedSaveTitle="Review totals"
+          onOpenProjectView={vi.fn()}
+          onCopyUseLink={vi.fn()}
+          onSelectCanvas={vi.fn()}
+          onSelectAdHocView={vi.fn()}
+          onSelectSavedView={vi.fn()}
+          onSaveNewView={vi.fn()}
+          onUpdateActiveView={vi.fn()}
+          onResetActiveView={vi.fn()}
+          onRenameView={vi.fn()}
+          onDuplicateView={vi.fn()}
+          onDeleteView={vi.fn()}
+          onNewBlankView={vi.fn()}
+        />
+      ),
+    });
+    expect(
+      document.querySelector("header")?.textContent?.match(/Canvas/g),
+    ).toHaveLength(1);
+    expect(document.querySelector("[data-project-context]")).toBeNull();
+    expect(document.querySelector("header")?.textContent).not.toContain(
+      "Invoices",
+    );
+    expect(document.querySelector('[data-view-tab="v1"]')?.textContent).toBe(
+      "Review totals",
+    );
+  });
+
+  it("shows the active view title on compact while leaving the desktop breadcrumb at Project", async () => {
+    const menu = await graphMenu("Invoices");
+    mount({
+      graphMenu: menu,
+      activeViewTitle: "Review totals",
+    });
+    expect(document.querySelector("[data-project-context]")).toBeNull();
+    cleanup();
+    mount({ graphMenu: menu, compact: true, activeViewTitle: "Review totals" });
+    expect(document.querySelector("[data-project-context]")?.textContent).toBe(
+      "Review totals",
+    );
+    expect(document.querySelector("[data-run-slot]")).toBeNull();
+  });
+
   it("says a draft is not saved yet, in the Sync status", () => {
     mount();
     const status = document.querySelector('[role="status"]');

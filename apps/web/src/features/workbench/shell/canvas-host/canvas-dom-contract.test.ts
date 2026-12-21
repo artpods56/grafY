@@ -48,7 +48,9 @@ describe("canvas DOM contract", () => {
       `${CELL_CANVAS_CHROME_ATTR}="true"`,
     );
     const operatorCard = source("../../cell-canvas/cards/CellOperatorCard.tsx");
-    expect(operatorCard).toContain(`${CELL_TOUCH_PAN_ATTR}="true"`);
+    expect(
+      source("../../cell-canvas/cards/CellExecutionAppendix.tsx"),
+    ).toContain(`${CELL_TOUCH_PAN_ATTR}="true"`);
     const allCanvasSource = [
       canvas,
       source("../../cell-canvas/CellGlassOverlays.tsx"),

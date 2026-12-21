@@ -133,6 +133,11 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     localViewersRef.current = artifactViewers;
     localAuthoringEnabledRef.current = localAuthoringEnabled;
     canvasKeyRef.current = canvasKey;
+    // A pane save may finish after returning to this canvas, but never
+    // after the Workbench that owns the command has closed.
+    return () => {
+      localAuthoringEnabledRef.current = false;
+    };
   }, [artifactViewers, canvasKey, localAuthoringEnabled]);
 
   const addArtifactCards = React.useCallback(

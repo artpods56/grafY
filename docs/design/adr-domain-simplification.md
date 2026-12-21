@@ -20,9 +20,16 @@ the navigation in ADR 0026. Execution and the call interface stay compatible.
 - A frame follows its members. Moving a card across the border alone cannot
   change membership. Dragging a frame moves the members. An empty frame can
   retain its last position until it is populated or removed.
-- The Graphs panel groups the existing steps. Focus and selection drive the
-  breadcrumb. Hiding and isolation affect the local display only. Running a
-  graph uses the existing selected-node run with the normal dependency rules.
+- The Graphs panel groups the existing steps. Folding, hiding and isolation
+  affect the local display only. A folded graph exposes the inner ports of
+  crossing wires. Expanding it restores the original cards and positions.
+  Isolation leaves other cards visible as context and excludes them from
+  interaction.
+- Canvas and Views are peers. The breadcrumb names the current graph or View.
+  On the canvas, Run targets the isolated graph first, then a graph containing
+  the whole selection. Without either, Run keeps the canvas scope. Engines
+  are dependencies rather than independent targets. All scopes use the same
+  dependency rules.
 - A callable subgraph still has its own stored definition and public ports.
   Creating one is an explicit action. Creating a named graph on the canvas
   never allocates a sibling definition. All existing definitions, call sites,
@@ -50,7 +57,9 @@ Project data includes source references and connected output cards deliberately
 given a name. Naming the card promotes the live result. Clearing the name
 removes that promotion without deleting a result. Its stable card id can
 anchor a View when the producer changes. Intermediate outputs stay with the
-steps in Graphs. Saving a version to the Workspace Library remains a distinct,
+steps in Graphs. Previewing a result opens the Stage and leaves the document
+unchanged. Placing it explicitly creates a linked card or reveals the one
+already there. Saving a version to the Workspace Library remains a distinct,
 explicit operation.
 
 ## Views

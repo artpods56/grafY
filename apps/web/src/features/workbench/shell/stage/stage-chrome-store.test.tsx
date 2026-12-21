@@ -118,7 +118,7 @@ function makeHandlers(
     openStageDefault: vi.fn(),
     openReviewAt: vi.fn(),
     openDecisionQueue: vi.fn(),
-    openOutputInReview: () => true,
+    openOutputInStage: vi.fn(),
     openOutputToEditInReview: () => true,
     openInStage: vi.fn(),
     leaveReview: vi.fn(),
@@ -227,15 +227,17 @@ describe("createStageChromeStore (pure)", () => {
     const store = createStageChromeStore(false);
     const actionsRef = store.actions;
 
-    expect(store.actions.openOutputInReview("n1", { port: "out" })).toBe(false);
+    store.actions.openOutputInStage("n1", { port: "out" });
     expect(store.actions.openOutputToEditInReview("n1", "out", 0)).toBe(false);
 
+    const preview = vi.fn();
     const firstLeave = vi.fn();
     const firstFollow = vi.fn();
     const firstClear = vi.fn();
     const disposeFirst = store.registerActions(
       makeHandlers({
         leaveReview: firstLeave,
+        openOutputInStage: preview,
         clearInspection: firstClear,
         followPresence: firstFollow,
       }),
@@ -249,7 +251,8 @@ describe("createStageChromeStore (pure)", () => {
     expect(firstLeave).toHaveBeenCalledTimes(1);
     expect(firstClear).toHaveBeenCalledTimes(1);
     expect(firstFollow).toHaveBeenCalledWith(alice);
-    expect(store.actions.openOutputInReview("n1", { port: "out" })).toBe(true);
+    store.actions.openOutputInStage("n1", { port: "out" });
+    expect(preview).toHaveBeenCalledExactlyOnceWith("n1", { port: "out" });
 
     // Superseding registration: disposing the stale one must NOT clear the active one
     const secondLeave = vi.fn();
@@ -264,7 +267,8 @@ describe("createStageChromeStore (pure)", () => {
     disposeSecond();
     store.actions.leaveReview();
     expect(secondLeave).toHaveBeenCalledTimes(1);
-    expect(store.actions.openOutputInReview("n1", { port: "out" })).toBe(false);
+    store.actions.openOutputInStage("n1", { port: "out" });
+    expect(preview).toHaveBeenCalledTimes(1);
   });
 });
 

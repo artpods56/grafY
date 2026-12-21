@@ -3,9 +3,9 @@ import {
   CELL_SIZE,
   cardWorldRect,
   type CellCardModel,
+  type CellPipePaths,
   type CellPipeModel,
   type CellPort,
-  type RoutedCellPipe,
   type WorldPoint,
   findPipeEndPort,
 } from "./cell-model";
@@ -186,7 +186,7 @@ export function solvePipeAttachmentAnchors({
 }: {
   cards: readonly CellCardModel[];
   pipes: readonly CellPipeModel[];
-  routedPipes: ReadonlyMap<string, RoutedCellPipe>;
+  routedPipes: CellPipePaths;
   dockedJoins: readonly CellDockedJoin[];
   resolveColor: (artifactTypeId: string, port?: CellPort) => string;
   includeAll?: boolean;

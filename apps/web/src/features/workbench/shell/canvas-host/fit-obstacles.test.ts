@@ -6,6 +6,7 @@ import {
   COMPACT_CANVAS_QUERY,
   fitObstacleBoxes,
   fitObstacles,
+  graphNeedsRefit,
   revealShift,
   visibleBand,
 } from "./fit-obstacles";
@@ -41,6 +42,18 @@ afterEach(() => {
 });
 
 describe("fitObstacleBoxes", () => {
+  it("fits above the target half of a moving panel sheet", () => {
+    const frame = document.createElement("div");
+    const sheet = document.createElement("div");
+    frame.append(sheet);
+    sheet.setAttribute("data-canvas-fit-snap", "0.5");
+    box(frame, { left: 0, top: 52, width: 390, height: 736 });
+    box(sheet, { left: 0, top: 80, width: 390, height: 736 });
+    expect(fitObstacleBoxes([sheet])).toEqual([
+      { left: 0, top: 420, right: 390, bottom: 788 },
+    ]);
+  });
+
   it("returns each drawn element's screen box", () => {
     const dock = document.createElement("aside");
     box(dock, { left: 12, top: 780, width: 200, height: 52 });
@@ -107,6 +120,31 @@ describe("fitObstacles", () => {
       { left: 0, top: 0, right: 390, bottom: 56 },
       { left: 12, top: 780, right: 212, bottom: 832 },
     ]);
+  });
+});
+
+describe("graphNeedsRefit", () => {
+  const previous = { width: 390, height: 736 };
+  const landscape = { left: 0, top: 44, right: 844, bottom: 342 };
+  const sheet = { left: 0, top: 193, right: 844, bottom: 342 };
+
+  it("brings a graph back above the sheet after rotation", () => {
+    const graph = { left: 33, top: 210, right: 356, bottom: 330 };
+    expect(graphNeedsRefit(graph, previous, landscape, [sheet])).toBe(true);
+    expect(graphNeedsRefit(graph, previous, landscape, null)).toBe(false);
+  });
+
+  it("keeps a selected capsule visible when the window narrows", () => {
+    const wide = { width: 1200, height: 768 };
+    const capsule = { left: 700, top: 120, right: 960, bottom: 310 };
+    expect(graphNeedsRefit(capsule, wide, landscape, null)).toBe(true);
+  });
+
+  it("respects a camera that was already panned or zoomed away", () => {
+    const moved = { left: 900, top: 210, right: 1200, bottom: 330 };
+    const enlarged = { left: -40, top: 120, right: 500, bottom: 420 };
+    expect(graphNeedsRefit(moved, previous, landscape, [sheet])).toBe(false);
+    expect(graphNeedsRefit(enlarged, previous, landscape, [sheet])).toBe(false);
   });
 });
 

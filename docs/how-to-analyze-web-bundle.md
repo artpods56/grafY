@@ -33,6 +33,17 @@ makes, but a hard gate on bundle size is a decision for the team, not a default.
 
 ## What is deliberately lazy
 
+The Workspace rail uses the Workbench panel registry for icons and titles.
+Keep panel bodies behind their own imports so opening Projects never pulls in
+the Library tree, node catalog, graph outline and run history. The settings
+dialog also loads its sections on first use.
+
+The Stage session stays mounted to handle navigation, view links, presence
+and unsaved edits. Its pane renderers load when a view opens. Import pane
+state from `stage-pane-context` and labels from `stage-pane-title` or
+`stage-lineage-labels` so the canvas does not load a review editor to name
+a pane. A collapsed collection likewise needs only the card until it opens.
+
 MapLibre (`GeoMapPreview`, loaded by `geo-map-artifact-renderer.tsx` through
 `next/dynamic` with `ssr: false`), OpenSeadragon (`import("openseadragon")` in
 `TiffArtifactView`) and `modern-screenshot` (`import()` in feedback capture). A

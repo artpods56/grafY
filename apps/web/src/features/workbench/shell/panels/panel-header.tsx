@@ -7,9 +7,8 @@ import * as stylex from "@stylexjs/stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
- * The host's top row, for a view to fill. Docked and overlaid, the host draws
- * one 40px row with Hide at its end and the view's row is portalled in before
- * it. The compact sheet has no such row, so the view's row stays in place.
+ * The host's top row, for a view to fill. Desktop panels and compact sheets
+ * share the row with the Hide button. Without a host, the row stays inline.
  */
 export const PanelHeaderSlotContext = React.createContext<HTMLElement | null>(
   null,

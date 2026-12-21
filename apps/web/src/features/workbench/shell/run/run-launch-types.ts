@@ -1,6 +1,13 @@
 import type { NodeSpec } from "@/lib/api";
 
-/** Pages known from the document or the upstream output; null = unknown. */
+/** A zone or outline row may be run without changing the canvas selection. */
+export interface CanvasRunTarget {
+  readonly definitionKey: string | null;
+  readonly groupId: string;
+  readonly nodeIds: readonly string[];
+}
+
+/** Items known from the document or the upstream output. Null means unknown. */
 export interface LargeRun {
   readonly count: number | null;
   readonly engine: string;

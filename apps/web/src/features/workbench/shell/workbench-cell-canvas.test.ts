@@ -565,6 +565,24 @@ describe("buildWorkbenchCellScene", () => {
       ],
     });
 
+    const withContent = buildAppendixSpec({
+      node: ocrNode,
+      status: "done",
+      registry: ocrRegistry,
+      workspaceId: "ws",
+    });
+    expect(withContent?.heightCells).toBe(8);
+    expect(withContent?.outputs?.[0]?.preview).toMatchObject({
+      workspaceId: "ws",
+      kind: "markdown",
+      thumbnails: [],
+      refs: [{ artifact_id: "m1" }],
+    });
+    expect(
+      withContent?.outputs?.[1]?.preview?.refs.map((ref) => ref.artifact_id),
+    ).toEqual(["b1", "b2", "b3"]);
+    expect(withContent?.outputs?.[2]?.preview?.kind).toBe("tiff-text");
+
     // Without a registry catalog, typeLabel falls back to full id@version.
     const noCatalog = buildAppendixSpec({
       node: ocrNode,

@@ -2,8 +2,13 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { Focus, Play } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
+import { layers } from "@/lib/stylex/layers.stylex";
+import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { SelectionLinksContextValue } from "../../artifacts/selection-links/SelectionLinksContext";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
@@ -136,6 +141,40 @@ const CanvasDockSlot = React.memo(function CanvasDockSlot({
   );
 });
 
+const scopeBannerStyles = stylex.create({
+  banner: {
+    position: "absolute",
+    top: "10px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    zIndex: layers.canvasChrome,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    maxWidth: "calc(100% - 24px)",
+    paddingBlock: "4px",
+    paddingInline: "10px 6px",
+    whiteSpace: "nowrap",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    borderRadius: tokens.radiusLg,
+    backgroundColor: tokens.colorSurfaceElevated,
+    boxShadow: tokens.shadowNode,
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeXs,
+  },
+  label: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    minWidth: 0,
+    fontWeight: 500,
+  },
+  sep: {
+    color: tokens.colorSubtle,
+  },
+});
+
 export interface CanvasWorkspaceProps {
   readonly canvasSectionRef: React.RefObject<HTMLElement | null>;
   readonly stageOpen: boolean;
@@ -157,6 +196,11 @@ export interface CanvasWorkspaceProps {
   readonly stageChrome: StageChromeStore;
   readonly openGraphId: string | null;
   readonly graphMenu: GraphMenuModel;
+  readonly isolatedTitle?: string | null;
+  readonly hiddenCount?: number;
+  readonly onShowAll?: () => void;
+  readonly canRunCallable?: boolean;
+  readonly onRunCallable?: () => void;
   readonly presenceCards: readonly CellCardModel[];
   readonly savedViews: readonly SavedPresentationView[];
   readonly commands: WorkbenchCommands;
@@ -206,6 +250,11 @@ export function CanvasWorkspace({
   stageChrome,
   openGraphId,
   graphMenu,
+  isolatedTitle = null,
+  hiddenCount = 0,
+  onShowAll,
+  canRunCallable = false,
+  onRunCallable,
   presenceCards,
   savedViews,
   commands,
@@ -242,6 +291,13 @@ export function CanvasWorkspace({
     [canvasProps, compact, handTool, stageOpen],
   );
 
+  const mainGraph = graphMenu.graphs[0] ?? null;
+  const openGraph = graphMenu.openGraph;
+  const inCallable = Boolean(
+    openGraph !== null && mainGraph !== null && openGraph.id !== mainGraph.id,
+  );
+  const callerName = graphMenu.backLabel ?? t("graph.canvas");
+
   return (
     <section
       ref={canvasSectionRef}
@@ -277,6 +333,78 @@ export function CanvasWorkspace({
           onChooseFromLibrary={onChooseFromLibrary}
           onAddStep={onAddStep}
         />
+        {inCallable && openGraph ? (
+          <div
+            data-canvas-scope-banner="callable"
+            {...stylex.props(scopeBannerStyles.banner)}
+          >
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={!graphMenu.canSwitch}
+              xstyle={compact ? phoneTouch.on : undefined}
+              onClick={() => {
+                if (graphMenu.backLabel !== null) graphMenu.back();
+                else if (mainGraph) graphMenu.switchTo(mainGraph.id);
+              }}
+            >
+              {callerName}
+            </Button>
+            <span aria-hidden="true" {...stylex.props(scopeBannerStyles.sep)}>
+              ›
+            </span>
+            <span {...stylex.props(scopeBannerStyles.label)}>
+              {openGraph.name}
+            </span>
+            {onRunCallable ? (
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={!canRunCallable}
+                xstyle={compact ? phoneTouch.on : undefined}
+                onClick={onRunCallable}
+              >
+                <Play size={11} aria-hidden="true" />
+                {t("run.button.plain")}
+              </Button>
+            ) : null}
+          </div>
+        ) : isolatedTitle && onShowAll ? (
+          <div
+            data-canvas-scope-banner="isolated"
+            {...stylex.props(scopeBannerStyles.banner)}
+          >
+            <Focus size={13} aria-hidden="true" />
+            <span {...stylex.props(scopeBannerStyles.label)}>
+              {t("steps.graph.isolatedBanner", { name: isolatedTitle })}
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              xstyle={compact ? phoneTouch.on : undefined}
+              onClick={onShowAll}
+            >
+              {t("steps.graph.showAll")}
+            </Button>
+          </div>
+        ) : hiddenCount > 0 && onShowAll ? (
+          <div
+            data-canvas-scope-banner="hidden"
+            {...stylex.props(scopeBannerStyles.banner)}
+          >
+            <span {...stylex.props(scopeBannerStyles.label)}>
+              {t("steps.graph.hiddenBanner", { count: hiddenCount })}
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              xstyle={compact ? phoneTouch.on : undefined}
+              onClick={onShowAll}
+            >
+              {t("steps.graph.showAll")}
+            </Button>
+          </div>
+        ) : null}
         {compact ? null : (
           <CanvasDockSlot
             shellUiStore={shellUiStore}

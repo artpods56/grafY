@@ -19,9 +19,9 @@ import type {
  * same functions answer for a head replayed from the room and for a draft.
  */
 
-/** The operator a boundary input node runs: it contributes one Graph input. */
+/** @deprecated Legacy callable definition input. Never offer as a new step. */
 export const GRAPH_INPUT_OPERATOR_ID = "graph.input";
-/** The operator a boundary output node runs: it carries one Graph output. */
+/** @deprecated Legacy callable definition output. Never offer as a new step. */
 export const GRAPH_OUTPUT_OPERATOR_ID = "graph.output";
 /** The only boundary operator version a document may name. */
 export const GRAPH_BOUNDARY_OPERATOR_VERSION = 1;
@@ -65,11 +65,11 @@ function configText(
   return typeof value === "string" ? value : null;
 }
 
-/** A node that declares one input or one output of its own Graph. */
-function isBoundaryNode(node: SavedGraphNode): boolean {
+/** Saved callable interfaces use these ids. Named graph ports come from edges. */
+export function isLegacyGraphBoundary(operatorId: string | undefined): boolean {
   return (
-    node.operator_id === GRAPH_INPUT_OPERATOR_ID ||
-    node.operator_id === GRAPH_OUTPUT_OPERATOR_ID
+    operatorId === GRAPH_INPUT_OPERATOR_ID ||
+    operatorId === GRAPH_OUTPUT_OPERATOR_ID
   );
 }
 
@@ -85,8 +85,7 @@ function isCallNode(node: SavedGraphNode): boolean {
 export function isProjectGraphCallSpec(spec: NodeSpec): boolean {
   return (
     spec.plugin_slug === PROJECT_GRAPHS_PLUGIN_SLUG &&
-    spec.operator_id !== GRAPH_INPUT_OPERATOR_ID &&
-    spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID
+    !isLegacyGraphBoundary(spec.operator_id)
   );
 }
 
@@ -99,7 +98,7 @@ export function graphInterface(graph: GraphDefinition): GraphInterface {
   const inputs: InterfacePort[] = [];
   const outputs: InterfacePort[] = [];
   for (const node of graph.document.nodes) {
-    if (!isBoundaryNode(node)) continue;
+    if (!isLegacyGraphBoundary(node.operator_id)) continue;
     let artifactType: ArtifactTypeKey | null = null;
     for (const binding of node.artifact_type_bindings) {
       if (binding.variable === GRAPH_ARTIFACT_TYPE_VARIABLE) {
@@ -259,28 +258,6 @@ export function nextDuplicateGraphName(
   return `${plain} ${suffix}`.slice(0, 160);
 }
 
-/**
- * A boundary name this Graph does not use yet for that direction:
- * `input` / `output`, then `input_2`, `input_3`, …
- */
-export function nextBoundaryName(
-  graph: GraphDefinition,
-  direction: "input" | "output",
-): string {
-  const operatorId =
-    direction === "input" ? GRAPH_INPUT_OPERATOR_ID : GRAPH_OUTPUT_OPERATOR_ID;
-  const taken = new Set<string>();
-  for (const node of graph.document.nodes) {
-    if (!isBoundaryNode(node) || node.operator_id !== operatorId) continue;
-    taken.add(configText(node, "public_name") ?? "");
-  }
-  if (!taken.has(direction)) return direction;
-  for (let suffix = 2; ; suffix += 1) {
-    const candidate = `${direction}_${suffix}`;
-    if (!taken.has(candidate)) return candidate;
-  }
-}
-
 /** The single `value` port of a boundary node, typed by the config's binding. */
 function boundaryPort(direction: Port["direction"]): Port {
   return {
@@ -318,15 +295,15 @@ function boundaryConfigSchema(
   return { type: "object", required: ["public_name"], properties };
 }
 
-/** Catalog specs for the two boundary operators. */
-export function boundaryNodeSpecs(catalogVisible: boolean): NodeSpec[] {
+/** @deprecated Hydration only. Keep the saved forms, bindings and ports runnable. */
+export function boundaryNodeSpecs(): NodeSpec[] {
   return [
     {
       role: "operator",
       operator_id: GRAPH_INPUT_OPERATOR_ID,
       operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
       plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
-      pack_slugs: ["subgraphs"],
+      pack_slugs: [],
       task_slugs: [],
       origin: "builtin",
       title: "Graph input",
@@ -337,14 +314,14 @@ export function boundaryNodeSpecs(catalogVisible: boolean): NodeSpec[] {
       input_schema: {},
       output_schema: {},
       runnable: true,
-      catalog_visible: catalogVisible,
+      catalog_visible: false,
     },
     {
       role: "operator",
       operator_id: GRAPH_OUTPUT_OPERATOR_ID,
       operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
       plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
-      pack_slugs: ["subgraphs"],
+      pack_slugs: [],
       task_slugs: [],
       origin: "builtin",
       title: "Graph output",
@@ -355,7 +332,7 @@ export function boundaryNodeSpecs(catalogVisible: boolean): NodeSpec[] {
       input_schema: {},
       output_schema: {},
       runnable: true,
-      catalog_visible: catalogVisible,
+      catalog_visible: false,
     },
   ];
 }
@@ -421,28 +398,30 @@ export function callNodeSpec(
 /**
  * `registry` extended with the Graphs of this Project as catalog entries.
  *
- * Subscribing to Sub-graphs & Constants exposes boundary nodes. Sibling calls
- * are also offered in multi-Graph Projects, subject to the cycle check.
- * Hidden specs still describe the ports of nodes already in the Project.
+ * Only sibling calls can be placed, subject to the cycle check. The hidden
+ * boundary specs still describe the ports of nodes already in the Project.
  */
 export function registryWithProjectGraphs(
   registry: NodeRegistry,
   graphs: readonly GraphDefinition[],
   openGraphId: string | null,
 ): NodeRegistry {
-  const showBoundaries = registry.packs.some(
-    (pack) => pack.subscribed && pack.includes_project_graphs,
-  );
   const callable = new Set<string>();
-  if (openGraphId !== null && (showBoundaries || graphs.length > 1)) {
+  if (openGraphId !== null && graphs.length > 1) {
     for (const graph of callableGraphs(graphs, openGraphId)) {
       callable.add(graph.id);
     }
   }
-  const specs = boundaryNodeSpecs(showBoundaries);
+  const graphTasks = registry.tasks
+    .filter((task) => task.includes_project_graphs)
+    .map((task) => task.slug);
+  const specs = boundaryNodeSpecs();
   for (const graph of graphs) {
     if (graph.id === openGraphId) continue;
-    specs.push(callNodeSpec(graph, callable.has(graph.id)));
+    specs.push({
+      ...callNodeSpec(graph, callable.has(graph.id)),
+      task_slugs: graphTasks,
+    });
   }
   const hasPlugin = registry.plugins.some(
     (plugin: PluginSpec) => plugin.slug === PROJECT_GRAPHS_PLUGIN_SLUG,
@@ -461,11 +440,5 @@ export function registryWithProjectGraphs(
   const installedNodes = registry.nodes.filter(
     (spec) => spec.plugin_slug !== PROJECT_GRAPHS_PLUGIN_SLUG,
   );
-  // Boundary and call entries are the Project's own; they belong to whichever
-  // Task offers reusing Graphs, as the Pack that gates them does.
-  const graphTasks = registry.tasks
-    .filter((task) => task.includes_project_graphs)
-    .map((task) => task.slug);
-  const filed = specs.map((spec) => ({ ...spec, task_slugs: graphTasks }));
-  return { ...registry, plugins, nodes: [...installedNodes, ...filed] };
+  return { ...registry, plugins, nodes: [...installedNodes, ...specs] };
 }

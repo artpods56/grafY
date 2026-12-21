@@ -1,9 +1,4 @@
-import type {
-  ArtifactRef,
-  ArtifactTypeKey,
-  NodeSpec,
-  SavedGraphOrigin,
-} from "@/lib/api";
+import type { ArtifactTypeKey, NodeSpec, SavedGraphOrigin } from "@/lib/api";
 import {
   artifactCardValue,
   cardArtifactRefs,

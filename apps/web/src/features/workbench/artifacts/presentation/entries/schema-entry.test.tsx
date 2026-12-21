@@ -186,6 +186,61 @@ describe("an Answer format in a pane", () => {
     expect(api.fetchCardText).toHaveBeenCalledTimes(1);
   });
 
+  async function saveAndReturnToCanvas() {
+    stored.original = format("city");
+    const request = Promise.withResolvers<ArtifactRef>();
+    api.createArtifact.mockReturnValue(request.promise);
+    const replace = vi.fn((): ReplaceArtifactResult => ({ ok: true }));
+    await render("original", { onReplaceArtifact: replace });
+    await rename("town");
+    await React.act(async () => button("Save").click());
+    expect(host.textContent).toContain("Saving…");
+    await close();
+    open();
+    return {
+      replace,
+      finish: () => React.act(async () => request.resolve(formatRef("saved"))),
+      fail: () => React.act(async () => request.reject(new Error("Offline"))),
+    };
+  }
+
+  it("commits a requested save to the card after returning to the canvas", async () => {
+    const { replace, finish } = await saveAndReturnToCanvas();
+    await finish();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ artifact_id: "saved" }),
+      "original",
+    );
+    expect(defaultSchemaDraftStore.get(scope(), "original")).toBeNull();
+  });
+
+  it("leaves a newer draft in a reopened pane alone when an earlier save returns", async () => {
+    const { replace, finish } = await saveAndReturnToCanvas();
+    await render("original", { onReplaceArtifact: replace });
+    expect(nameField().value).toBe("town");
+    await rename("county");
+    await finish();
+    expect(replace).not.toHaveBeenCalled();
+    expect(nameField().value).toBe("county");
+    expect(button("Save").disabled).toBe(false);
+  });
+
+  it("drops the pending save when the project closes", async () => {
+    const { replace, finish } = await saveAndReturnToCanvas();
+    defaultSchemaDraftStore.clearProject("ws", "proj-1");
+    await finish();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed save available for retry after returning to the canvas", async () => {
+    const { replace, fail } = await saveAndReturnToCanvas();
+    await fail();
+    await render("original", { onReplaceArtifact: replace });
+    expect(replace).not.toHaveBeenCalled();
+    expect(nameField().value).toBe("town");
+    expect(button("Save").disabled).toBe(false);
+  });
+
   it("keeps unsaved edits while the pane is closed", async () => {
     stored.kept = format("entry");
     const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
@@ -222,7 +277,7 @@ describe("an Answer format in a pane", () => {
     expect(host.textContent).not.toContain("Unsaved changes");
   });
 
-  it("synchronizes edits and discard across two mounted panes on the same card", async () => {
+  async function renderSharedPanes() {
     stored.shared = format("entry");
     const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
       ok: true,
@@ -263,9 +318,15 @@ describe("an Answer format in a pane", () => {
         </SWRConfig>,
       );
     });
-    const paneA = host.querySelector<HTMLElement>('[data-pane-a="true"]')!;
-    const paneB = host.querySelector<HTMLElement>('[data-pane-b="true"]')!;
+    return {
+      paneA: host.querySelector<HTMLElement>('[data-pane-a="true"]')!,
+      paneB: host.querySelector<HTMLElement>('[data-pane-b="true"]')!,
+      onReplaceArtifact,
+    };
+  }
 
+  it("synchronizes edits and discard across two mounted panes on the same card", async () => {
+    const { paneA, paneB } = await renderSharedPanes();
     await rename("event", paneA);
     expect(nameField(paneB).value).toBe("event");
     expect(paneB.textContent).toContain("Unsaved changes");
@@ -274,6 +335,27 @@ describe("an Answer format in a pane", () => {
     expect(nameField(paneA).value).toBe("entry");
     expect(nameField(paneB).value).toBe("entry");
   });
+
+  it.each(["edit", "discard"])(
+    "respects a later %s in another pane while saving",
+    async (action) => {
+      const { paneA, paneB, onReplaceArtifact } = await renderSharedPanes();
+      const request = Promise.withResolvers<ArtifactRef>();
+      api.createArtifact.mockReturnValue(request.promise);
+      await rename("town", paneA);
+      await React.act(async () => button("Save", paneA).click());
+      if (action === "edit") await rename("county", paneB);
+      else
+        await React.act(async () => button("Discard changes", paneB).click());
+      await React.act(async () => request.resolve(formatRef("saved")));
+      expect(onReplaceArtifact).not.toHaveBeenCalled();
+      expect(nameField(paneA).value).toBe(
+        action === "edit" ? "county" : "entry",
+      );
+      expect(nameField(paneB).value).toBe(nameField(paneA).value);
+      expect(button("Save", paneA).disabled).toBe(action === "discard");
+    },
+  );
 
   it("evicts unsaved drafts when switching to another project", async () => {
     stored.projArt = format("entry");

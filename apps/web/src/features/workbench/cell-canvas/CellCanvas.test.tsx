@@ -1100,10 +1100,13 @@ describe("CellCanvas", () => {
     expect(handleCalls).toHaveLength(1);
     const handle = handleCalls[0]?.[0];
     expect(handle).toBeTruthy();
+    expect(handle?.viewportHandle.isMoving()).toBe(false);
 
     React.act(() => {
       handle?.viewAt(100, 100, 0.75);
+      expect(handle?.viewportHandle.isMoving()).toBe(true);
     });
+    expect(handle?.viewportHandle.isMoving()).toBe(false);
 
     // Pan/zoom updates viewport state without replacing CellCanvasHandle.
     expect(
@@ -1844,7 +1847,15 @@ describe("CellCanvas artifact sequences", () => {
   };
   const openSurfaces = { stack: image(3), other: image() };
 
-  it("spreads a stack in place from its header count and closes it on Escape", () => {
+  async function expandStack(container: HTMLElement) {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-artifact-stack-count="3"]',
+    );
+    React.act(() => trigger?.click());
+    await React.act(async () => vi.dynamicImportSettled());
+  }
+
+  it("spreads a stack in place from its header count and closes it on Escape", async () => {
     const { container } = mountCanvas({
       graph: openGraph,
       surfaceById: openSurfaces,
@@ -1854,7 +1865,7 @@ describe("CellCanvas artifact sequences", () => {
     );
     expect(count?.tagName).toBe("BUTTON");
     expect(count?.hasAttribute("disabled")).toBe(false);
-    React.act(() => count?.click());
+    await expandStack(container);
     const spread = container.querySelector<HTMLElement>(
       '[data-artifact-sequence-spread="stack"]',
     );
@@ -1871,7 +1882,7 @@ describe("CellCanvas artifact sequences", () => {
     expect(container.querySelector('[data-card-id="stack"]')).not.toBeNull();
   });
 
-  it("cancels an active resize when Escape closes an open sequence spread", () => {
+  it("cancels an active resize when Escape closes an open sequence spread", async () => {
     const onResizeCard = vi.fn();
     const spreadWithResizable: CellGraph = {
       cards: [
@@ -1901,11 +1912,7 @@ describe("CellCanvas artifact sequences", () => {
       autoFitOnMount: false,
       onResizeCard,
     });
-    React.act(() =>
-      container
-        .querySelector<HTMLElement>('[data-artifact-stack-count="3"]')
-        ?.click(),
-    );
+    await expandStack(container);
     const grip = container.querySelector<HTMLElement>(
       '[data-resize-grip="se"][data-resize-card-id="other"]',
     )!;
@@ -1943,16 +1950,12 @@ describe("CellCanvas artifact sequences", () => {
     expect(onResizeCard).not.toHaveBeenCalled();
   });
 
-  it("stays open when the canvas background is clicked and closes via the Stack button", () => {
+  it("stays open when the canvas background is clicked and closes via the Stack button", async () => {
     const { container } = mountCanvas({
       graph: openGraph,
       surfaceById: openSurfaces,
     });
-    React.act(() =>
-      container
-        .querySelector<HTMLElement>('[data-artifact-stack-count="3"]')
-        ?.click(),
-    );
+    await expandStack(container);
     expect(
       container.querySelector("[data-artifact-sequence-spread]"),
     ).not.toBeNull();
@@ -1984,7 +1987,7 @@ describe("CellCanvas artifact sequences", () => {
     ).toBeNull();
   });
 
-  it("inserts a compatible canvas card dropped onto an open spread at the hovered slot", () => {
+  it("inserts a compatible canvas card dropped onto an open spread at the hovered slot", async () => {
     const onInsertArtifactCardIntoSequence = vi.fn();
     const onMoveCards = vi.fn();
     const dragInGraph: CellGraph = {
@@ -2003,11 +2006,7 @@ describe("CellCanvas artifact sequences", () => {
       '[data-cell-canvas="true"]',
     )!;
     canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
-    React.act(() =>
-      container
-        .querySelector<HTMLElement>('[data-artifact-stack-count="3"]')
-        ?.click(),
-    );
+    await expandStack(container);
     const toClient = worldToClient(container);
     const looseHeader = container.querySelector<HTMLElement>(
       '[data-card-id="loose"] [data-card-header="true"]',
@@ -2058,7 +2057,7 @@ describe("CellCanvas artifact sequences", () => {
     expect(onMoveCards).not.toHaveBeenCalled();
   });
 
-  it("moves an expanded spread via its top drag handle through onMoveCards", () => {
+  it("moves an expanded spread via its top drag handle through onMoveCards", async () => {
     const onMoveCards = vi.fn();
     const { container } = mountCanvas({
       graph: openGraph,
@@ -2069,11 +2068,7 @@ describe("CellCanvas artifact sequences", () => {
       '[data-cell-canvas="true"]',
     );
     canvas!.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
-    React.act(() =>
-      container
-        .querySelector<HTMLElement>('[data-artifact-stack-count="3"]')
-        ?.click(),
-    );
+    await expandStack(container);
     const handle = container.querySelector<HTMLElement>(
       '[data-sequence-move="true"]',
     );
@@ -2128,16 +2123,12 @@ describe("CellCanvas artifact sequences", () => {
     ).toBeNull();
   });
 
-  it("closes the spread when its card is left holding one item", () => {
+  it("closes the spread when its card is left holding one item", async () => {
     const { container, render } = mountCanvas({
       graph: openGraph,
       surfaceById: openSurfaces,
     });
-    React.act(() =>
-      container
-        .querySelector<HTMLElement>('[data-artifact-stack-count="3"]')
-        ?.click(),
-    );
+    await expandStack(container);
     render({
       graph: openGraph,
       surfaceById: { ...openSurfaces, stack: image() },
@@ -2780,7 +2771,7 @@ describe("CellCanvas stack transitions", () => {
     expect(container.querySelector("[data-artifact-stack-back]")).toBeNull();
   });
 
-  it("expands a multi-page PDF card into a read-only page spread and collapses back", () => {
+  it("expands a multi-page PDF card into a read-only page spread and collapses back", async () => {
     const pdfCard = artifactCard("pdf-doc", 2, 2);
     const pdfSurface: CellCardSurfaceData = {
       kind: "artifact",
@@ -2831,6 +2822,7 @@ describe("CellCanvas stack transitions", () => {
     React.act(() => {
       expandButton?.click();
     });
+    await React.act(async () => vi.dynamicImportSettled());
 
     const spread = container.querySelector<HTMLElement>(
       '[data-artifact-sequence-spread="pdf-doc"]',
@@ -2913,6 +2905,35 @@ describe("CellCanvas output rows", () => {
     const { container } = mountCanvas({ surfaceById: surfaces });
     expect(canvasRows(container)).toHaveLength(1);
     expect(canvasButtons(container)).toHaveLength(0);
+  });
+
+  it("places through a separate control and keeps only preview in read-only mode", () => {
+    const onOutputPortClick = vi.fn();
+    const onPlaceOutputPort = vi.fn();
+    const props = {
+      surfaceById: surfaces,
+      onOutputPortClick,
+      onPlaceOutputPort,
+    };
+    const { container, render } = mountCanvas({ ...props, editable: true });
+    const place = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-appendix-output-place="out"]',
+      );
+    expect(place()).toBeTruthy();
+    React.act(() => place()!.click());
+    expect(onPlaceOutputPort).toHaveBeenCalledExactlyOnceWith(
+      "source",
+      TEXT_OUTPUT,
+    );
+    expect(onOutputPortClick).not.toHaveBeenCalled();
+    render({ ...props, editable: false });
+    expect(place()).toBeNull();
+    React.act(() => canvasButtons(container)[0]!.click());
+    expect(onOutputPortClick).toHaveBeenCalledExactlyOnceWith(
+      "source",
+      TEXT_OUTPUT,
+    );
   });
 
   it("draws the row as a button that reports the card and output", () => {

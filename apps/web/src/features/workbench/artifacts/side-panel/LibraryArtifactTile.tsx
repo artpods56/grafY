@@ -2,22 +2,10 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Boxes,
-  Crosshair,
-  Download,
-  File as FileIcon,
-  FileCode,
-  FileText,
-  Image as ImageIcon,
-  LoaderCircle,
-  Map as MapIcon,
-  Table2,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { Crosshair, ExternalLink, LoaderCircle, X } from "lucide-react";
 
 import { Button, ButtonLink, IconButton } from "@/components/ui/button";
+import { phoneTouch } from "@/components/ui/touch-target";
 import { type LibraryFolder, type PlacedLibraryItem } from "@/lib/api";
 import { artifactContentUrl, artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { t } from "@/lib/i18n";
@@ -32,22 +20,11 @@ import {
   isBrowserRenderableImage,
   isThumbnailableImage,
   isItemText,
-  libraryFileBadge,
   libraryFolderPath,
   libraryProvenanceLine,
-  type LibraryFileBadgeKind,
 } from "./library-tree";
+import { FileTypeIcon } from "./FileThumbnail";
 import { panelStyles } from "./panel-styles";
-
-const BADGE_ICONS: Record<LibraryFileBadgeKind, LucideIcon> = {
-  image: ImageIcon,
-  map: MapIcon,
-  table: Table2,
-  code: FileCode,
-  text: FileText,
-  model: Boxes,
-  other: FileIcon,
-};
 
 /** How much of a text artifact the preview reads before it stops. */
 const PREVIEW_TEXT_LIMIT = 20_000;
@@ -90,26 +67,21 @@ export function LibraryArtifactTile({
     id: item.artifact.artifact_type,
     schema_version: item.artifact.schema_version,
   };
-  const badge = libraryFileBadge(item);
-  const TypeIcon = BADGE_ICONS[badge.kind];
   const preview = useTextHead(isItemText(item) ? contentUrl : null);
 
   return (
     <aside aria-label="Selected artifact" {...stylex.props(s.dock)}>
       <div {...stylex.props(s.header)}>
-        <TypeIcon
-          size={15}
-          strokeWidth={1.75}
-          aria-hidden="true"
-          {...stylex.props(s.typeIcon)}
-        />
+        <span {...stylex.props(s.typeIcon)}>
+          <FileTypeIcon item={item} size={15} />
+        </span>
         <span {...stylex.props(s.title)} title={name}>
           {name}
         </span>
         <IconButton
           label="Close preview"
           size="sm"
-          xstyle={panelStyles.iconButton}
+          xstyle={[panelStyles.iconButton, phoneTouch.square]}
           onClick={onClose}
         >
           <X size={14} />
@@ -169,9 +141,9 @@ export function LibraryArtifactTile({
           {onShowUses ? (
             <Button
               type="button"
-              variant="secondary"
-              size="sm"
-              xstyle={s.action}
+              variant="ghost"
+              size="xs"
+              xstyle={[s.action, phoneTouch.on]}
               onClick={() => onShowUses(item.artifact.artifact_id)}
             >
               <Crosshair size={13} aria-hidden="true" />
@@ -183,11 +155,11 @@ export function LibraryArtifactTile({
               href={contentUrl}
               target="_blank"
               rel="noreferrer"
-              variant="secondary"
-              size="sm"
-              xstyle={s.action}
+              variant="ghost"
+              size="xs"
+              xstyle={[s.action, phoneTouch.on]}
             >
-              <Download size={13} aria-hidden="true" />
+              <ExternalLink size={13} aria-hidden="true" />
               {t("files.action.openOriginal")}
             </ButtonLink>
           ) : null}
@@ -263,11 +235,12 @@ function clip(text: string): string {
 
 const s = stylex.create({
   /* A full-width dock under the list, the panel's own surface: no card in a
-   * card. It takes at most a little over half the panel, and only its middle
+   * card. It takes at most half the panel, and only its middle
    * scrolls, so the name and the actions stay put. */
   dock: {
     flexShrink: 0,
-    maxHeight: "56%",
+    maxHeight: "50%",
+    minHeight: 0,
     display: "flex",
     flexDirection: "column",
     gap: tokens.space2,
@@ -284,13 +257,13 @@ const s = stylex.create({
     alignItems: "center",
     gap: tokens.space2,
   },
-  typeIcon: { flexShrink: 0, color: tokens.colorMuted },
+  typeIcon: { display: "inline-flex", flexShrink: 0, color: tokens.colorMuted },
   title: {
     minWidth: 0,
     flex: 1,
     overflow: "hidden",
     color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeMd,
+    fontSize: tokens.fontSizeSm,
     fontWeight: 600,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -323,7 +296,7 @@ const s = stylex.create({
     borderRadius: tokens.radiusSm,
     backgroundColor: tokens.colorSurfaceSunken,
     color: tokens.colorText,
-    fontFamily: "var(--font-mono, ui-monospace, monospace)",
+    fontFamily: tokens.fontMono,
     fontSize: tokens.fontSizeXs,
     lineHeight: 1.5,
     whiteSpace: "pre-wrap",
@@ -342,7 +315,7 @@ const s = stylex.create({
     columnGap: tokens.space2,
     rowGap: "4px",
     margin: 0,
-    fontSize: tokens.fontSizeSm,
+    fontSize: tokens.fontSizeXs,
     lineHeight: 1.4,
   },
   factLabel: { color: tokens.colorMuted },
@@ -351,6 +324,11 @@ const s = stylex.create({
     color: tokens.colorText,
     overflowWrap: "anywhere",
   },
-  actions: { display: "flex", gap: tokens.space2 },
-  action: { flex: 1, minWidth: 0 },
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: tokens.space1,
+  },
+  action: { paddingInline: tokens.space1 },
 });

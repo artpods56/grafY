@@ -781,6 +781,23 @@ describe("addArtifactCards", () => {
 });
 
 describe("replaceArtifactCardRef", () => {
+  it("rejects completion of a pane save when its canvas has gone away", async () => {
+    const view = await mount({
+      nodes: [placedCard("card-1", ["art-old"])],
+      origins: [origin("wired", ["card-1"], single("art-old"))],
+    });
+    const replace = view.read().replaceArtifactCardRef;
+    view.unmount();
+    expect(
+      replace("card-1", single("art-next"), { expectedArtifactId: "art-old" }),
+    ).toEqual({
+      ok: false,
+      reason: "forbidden",
+    });
+    expect(view.committed).toEqual([]);
+    expect(view.commands).toEqual([]);
+  });
+
   it("updates the standalone card and rewrites bound origins", async () => {
     const nextRef = {
       artifact_id: "art-next",

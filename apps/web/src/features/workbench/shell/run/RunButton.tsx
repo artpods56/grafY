@@ -2,11 +2,10 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Check, ChevronDown, Play, Square } from "lucide-react";
+import { Check, ChevronDown, Play, Square, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Menu, MenuTrigger } from "@/components/ui/menu";
-import { Progress } from "@/components/ui/progress";
 import { t } from "@/lib/i18n";
 
 import type { RunButtonModel } from "./run-button-model";
@@ -16,7 +15,7 @@ import { runStyles as s } from "./run.styles";
 
 export interface RunButtonProps extends Omit<
   RunMenuProps,
-  "blocked" | "outOfDate"
+  "blocked" | "outOfDate" | "graphLabel"
 > {
   readonly model: RunButtonModel;
   readonly compact?: boolean;
@@ -31,10 +30,8 @@ export interface RunButtonProps extends Omit<
 }
 
 /**
- * ▶ Run {n} steps ▾ (§7.1). The accessible name is always the full
- * `run.button.label` ("Run 3 steps") at every tier; the compact text
- * ("Run 3") is visual only. In a View it is a freshness status instead:
- * `● Map and 1 other result out of date  Update ▾`.
+ * Runs the active graph, or every out-of-date step on an unscoped canvas.
+ * The full name remains available on compact screens. Views show freshness.
  */
 export function RunButton({
   model,
@@ -42,19 +39,28 @@ export function RunButton({
   freshness = null,
   onRun,
   onStop,
+  onRunAll,
+  allRunModel,
   commands,
   onShowStep,
   onShowRuns,
 }: RunButtonProps) {
   const [menuOpen, setMenuOpen] = React.useState(false);
   if (model.kind === "hidden") return null;
-  const blockedDot =
+  const warning =
     model.kind === "run" && model.blocked.length > 0 ? (
-      <span aria-hidden="true" data-run-blocked="" {...stylex.props(s.dot)} />
+      <TriangleAlert
+        size={13}
+        aria-label={t("run.button.blocked")}
+        data-run-blocked=""
+      />
     ) : null;
   const menu = (
     <RunMenuContent
       commands={commands}
+      allRunModel={allRunModel}
+      onRunAll={onRunAll}
+      graphLabel={model.graphLabel}
       blocked={model.blocked}
       outOfDate={freshness?.steps}
       onShowStep={onShowStep}
@@ -107,7 +113,7 @@ export function RunButton({
           <span aria-hidden="true" {...stylex.props(s.staleMark)} />
         ) : null}
         {freshness.actionLabel}
-        {blockedDot}
+        {warning}
       </Button>
     );
     return (
@@ -171,20 +177,12 @@ export function RunButton({
           variant="secondary"
           size="sm"
           aria-label={model.ariaLabel}
+          disabled={!model.enabled}
           xstyle={s.compactButton}
-          onClick={onShowRuns}
+          onClick={onStop}
         >
-          <Progress
-            variant="ring"
-            tone="info"
-            value={model.progress?.items?.done ?? model.progress?.done ?? 0}
-            max={Math.max(
-              1,
-              model.progress?.items?.total ?? model.progress?.total ?? 1,
-            )}
-            label={t("run.strip.label")}
-          />
-          <span aria-hidden="true">{model.shortLabel}</span>
+          <Square size={12} aria-hidden="true" />
+          {model.enabled ? t("run.stop") : t("run.stopping")}
         </Button>
       );
     }
@@ -212,14 +210,14 @@ export function RunButton({
         variant={model.kind === "run" ? "primary" : "secondary"}
         size="sm"
         aria-label={model.ariaLabel}
-        title={reason}
+        title={reason ?? model.graphLabel}
         disabled={!model.enabled}
         xstyle={[s.compactButton, s.mainAlone]}
         onClick={onRun}
       >
         <Play size={14} aria-hidden="true" />
         <span aria-hidden="true">{model.shortLabel}</span>
-        {blockedDot}
+        {warning}
       </Button>
     );
   }
@@ -233,9 +231,10 @@ export function RunButton({
         disabled={!model.enabled}
         xstyle={s.main}
         onClick={onStop}
+        title={model.label}
       >
         <Square size={12} aria-hidden="true" />
-        {model.label}
+        <span {...stylex.props(s.actionLabel)}>{model.label}</span>
       </Button>
     ) : model.kind === "upToDate" ? (
       <Button
@@ -253,13 +252,14 @@ export function RunButton({
         variant={model.kind === "run" ? "primary" : "secondary"}
         size="sm"
         aria-label={model.ariaLabel}
+        title={model.graphLabel}
         disabled={!model.enabled}
         xstyle={s.main}
         onClick={onRun}
       >
         <Play size={12} aria-hidden="true" />
-        {model.label}
-        {blockedDot}
+        <span {...stylex.props(s.actionLabel)}>{model.label}</span>
+        {warning}
       </Button>
     );
 

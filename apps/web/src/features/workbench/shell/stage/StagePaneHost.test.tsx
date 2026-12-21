@@ -35,16 +35,15 @@ import { liveToolSourceKey } from "./stage-types";
 import { StageModeContext } from "./stage-mode";
 import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
 import type { PaneSourceOption } from "./PaneSourcePicker";
+import { StagePaneHost, stageOutputKey } from "./StagePaneHost";
 import {
-  StagePaneHost,
   StagePaneProvider,
-  stageOutputKey,
   useStagePaneActions,
   useStagePaneState,
   type StagePaneActions,
   type StagePaneData,
   type StagePaneState,
-} from "./StagePaneHost";
+} from "./stage-pane-context";
 import type { StageFlowPaneContext } from "./StageFlowPane";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import type {

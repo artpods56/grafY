@@ -3,21 +3,26 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
-  AlertCircle,
-  ArrowUpRight,
+  Braces,
   Cable,
-  Check,
   ChevronDown,
-  Copy,
-  LoaderCircle,
+  Cpu,
+  FileText,
+  Image as ImageIcon,
+  Info,
+  Map as MapIcon,
   Maximize2,
   MoreHorizontal,
   Play,
   Plus,
+  ScanText,
+  Sparkles,
   Square,
+  Table2,
   Trash2,
   Undo2,
   Unlink,
+  Workflow,
   X,
 } from "lucide-react";
 
@@ -46,10 +51,8 @@ import {
 } from "../cell-card-geometry";
 import type {
   CellExecutionAppendixOutput,
-  CellExecutionAppendixSpec,
   CellFieldOptionsLister,
   CellFieldOptionsSource,
-  CellNodeLiveProgress,
   CellResizeEdge,
   OperatorCardSurfaceData,
   ServicePortPrompt,
@@ -82,22 +85,19 @@ import { ConnectorFitting, type PipeFamily } from "../pipe-visuals";
 import { PUNCHED_LABEL_INSET, PunchedPortSocket } from "../punched-port";
 
 import { CellConfigBand } from "./CellConfigFields";
+import { CellExecutionAppendix } from "./CellExecutionAppendix";
+import { CellOperatorRunHeader } from "./CellOperatorRunHeader";
 import { fieldOptionCacheScope } from "./dynamic-field-options";
-import { useOverflowsY } from "./use-overflows-y";
 import { CellCredentialsDialog } from "./CellCredentialsDialog";
 
 /**
  * The operator card, and the card shell every real card on the cell canvas is
  * built from.
  *
- * The shell is `CellCard`'s anatomy: the outer box covers the card's cells
- * exactly, the floating title (12..36) sits over the plate, which begins at
- * 38 on every card kind; an artifact, collection, agent or note opens its
- * plate with a 23px strip, an operator goes straight to its first port row —
- * and each port's stem and open ring sit on `(rowOffset + 0.5) *
- * CELL_SIZE`, where the router and the glass stage put its well. A card's body
- * places its rows from the same lattice, so nothing in it is measured and no
- * content can push a port off its row.
+ * The outer box covers the card's cells exactly. Row zero holds the floating
+ * title above the plate. Each stem and ring sits at (rowOffset + 0.5) *
+ * CELL_SIZE, where the router and the glass stage place its well. Body rows
+ * use the same lattice, so content never pushes a port off its row.
  */
 
 export type CellResizeHandler = (
@@ -205,22 +205,6 @@ export const LIQUID_BORDER =
 const NO_CONNECTED_PORTS: ReadonlySet<string> = new Set();
 const NO_MENU_ITEMS: readonly CellCardMenuItem[] = [];
 
-const spin = stylex.keyframes({
-  from: { transform: "rotate(0deg)" },
-  to: { transform: "rotate(360deg)" },
-});
-
-const pulse = stylex.keyframes({
-  "0%": { opacity: 0.35 },
-  "50%": { opacity: 1 },
-  "100%": { opacity: 0.35 },
-});
-
-const eventIn = stylex.keyframes({
-  from: { opacity: 0, transform: "translateX(6px)" },
-  to: { opacity: 1, transform: "translateX(0)" },
-});
-
 const s = stylex.create({
   root: {
     position: "absolute",
@@ -240,10 +224,8 @@ const s = stylex.create({
     userSelect: "none",
     touchAction: "none",
   },
-  // The name is a tab that hugs its text. At rest it is bare and recedes;
-  // selected, it fills with ink. Its padding is the same in both states, so
-  // the name never shifts. The plate answers it with a very light accent edge
-  // and a soft gutter (`plateActive`, `*ShadowActive`).
+  // Other card kinds keep the title tab. Operators use an icon and bare
+  // text with the same hit target and spacing in both selection states.
   title: {
     flexShrink: 1,
     minWidth: 0,
@@ -266,6 +248,21 @@ const s = stylex.create({
       "@media (prefers-reduced-motion: reduce)": "0ms",
     },
   },
+  operatorTitle: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "5px",
+    paddingInline: "3px",
+    opacity: 1,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 540,
+    lineHeight: "18px",
+  },
+  operatorTitleActive: {
+    color: tokens.colorTextEmphasis,
+  },
+  operatorIcon: { flexShrink: 0 },
   // An artifact's title names its type and is short: it keeps its whole
   // width, and the file name beside it gives way instead.
   titleFixed: {
@@ -368,8 +365,7 @@ const s = stylex.create({
     borderColor: LIQUID_BORDER,
   },
   // Selected or held, the plate takes a very light accent edge and a soft 3px
-  // gutter that answers the ink-filled title tab. A held card keeps its
-  // resting shadow: the drop ghost shows the move.
+  // gutter. A held card keeps its resting shadow as the drop ghost moves.
   plateActive: {
     borderColor: `color-mix(in srgb, ${tokens.colorAccent} 20%, transparent)`,
   },
@@ -510,13 +506,6 @@ const s = stylex.create({
     fontSize: tokens.fontSizeXs,
     whiteSpace: "nowrap",
   },
-  // A running title keeps a readable stub. The live event takes the rest of
-  // the row and fades instead of pushing the card wider.
-  titleShare: {
-    minWidth: "52px",
-    maxWidth: "46%",
-    marginRight: 0,
-  },
   headerRaised: {
     position: "relative",
     zIndex: 4,
@@ -529,87 +518,6 @@ const s = stylex.create({
     justifyContent: "flex-end",
     gap: "4px",
   },
-  headerLiveShare: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: "0%",
-  },
-  liveRow: {
-    position: "relative",
-    minWidth: 0,
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: "0%",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: "4px",
-  },
-  liveEvent: {
-    minWidth: 0,
-    maxWidth: "100%",
-    height: "20px",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: "6px",
-    paddingInline: "7px",
-    borderWidth: 0,
-    borderRadius: "9999px",
-    backgroundColor: {
-      default: tokens.colorSurfaceSunken,
-      ":hover:not(:disabled)": tokens.colorHoverStrong,
-      ":focus-visible": tokens.colorHoverStrong,
-    },
-    color: tokens.colorMuted,
-    fontFamily: MONO_FONT,
-    fontSize: "10px",
-    lineHeight: "20px",
-    cursor: "pointer",
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
-    },
-    outlineOffset: "1px",
-  },
-  liveMessage: {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    animationName: eventIn,
-    animationDuration: {
-      default: "180ms",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-    animationTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  liveCount: {
-    flexShrink: 0,
-    color: tokens.colorSubtle,
-    fontVariantNumeric: "tabular-nums",
-  },
-  spinner: {
-    animationName: spin,
-    animationDuration: {
-      default: "900ms",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-  },
-  queuedDot: {
-    width: "6px",
-    height: "6px",
-    borderRadius: "9999px",
-    backgroundColor: tokens.colorInfo,
-    animationName: pulse,
-    animationDuration: {
-      default: "1.4s",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-    animationIterationCount: "infinite",
-  },
   errorMark: {
     flexShrink: 0,
     width: "8px",
@@ -618,57 +526,6 @@ const s = stylex.create({
     backgroundColor: tokens.colorDanger,
     boxShadow: `0 0 0 3px ${tokens.colorDangerHover}`,
   },
-  trail: {
-    position: "absolute",
-    top: "calc(100% + 4px)",
-    right: 0,
-    zIndex: 5,
-    width: "220px",
-    maxWidth: "70vw",
-    display: "grid",
-    gap: "4px",
-    padding: "8px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
-    borderRadius: "10px",
-    backgroundColor: tokens.colorSurface,
-    boxShadow: tokens.shadowNode,
-    color: tokens.colorText,
-    textAlign: "left",
-    cursor: "default",
-  },
-  trailTitle: {
-    margin: 0,
-    color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeXs,
-    fontWeight: 650,
-    lineHeight: 1.3,
-  },
-  trailList: {
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-    display: "grid",
-    gap: "3px",
-    maxHeight: "140px",
-    overflowY: "auto",
-    color: tokens.colorMuted,
-    fontFamily: MONO_FONT,
-    fontSize: "10px",
-    lineHeight: 1.35,
-  },
-  trailRow: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: "8px",
-  },
-  trailMessage: {
-    minWidth: 0,
-    overflowWrap: "anywhere",
-  },
-
   // Operator body.
   band: {
     position: "absolute",
@@ -683,6 +540,8 @@ const s = stylex.create({
     pointerEvents: "none",
   },
   portSlot: { minWidth: 0, display: "flex" },
+  sharedSlot: { maxWidth: "calc(60% - 4px)" },
+  portInfo: { flexShrink: 0, alignSelf: "center" },
   portSlotInput: {
     alignItems: "center",
     gap: "4px",
@@ -706,67 +565,72 @@ const s = stylex.create({
     gap: "4px",
     pointerEvents: "auto",
   },
-  // A port's name sits in a tab flush with the plate's edge, square on the
-  // side its stem leaves from, so tab, stem and ring read as one line. With
-  // punched wells there is no stem: the tab is a pill beside the hole.
+  // Share each row by the labels' natural widths. Two lines fit inside a
+  // single cell, so a long name never changes the socket's centre.
   portTab: {
     boxSizing: "border-box",
     minWidth: 0,
     maxWidth: "100%",
-    height: "22px",
+    maxHeight: "24px",
     display: "inline-flex",
     alignItems: "center",
-    gap: "4px",
-    paddingInline: "10px 8px",
-    borderRadius: "0 4px 4px 0",
-    backgroundColor: tokens.colorHover,
+    gap: "3px",
+    paddingInlineStart: "10px",
     color: tokens.colorText,
     fontSize: tokens.fontSizeXs,
     fontWeight: 500,
-    whiteSpace: "nowrap",
+    pointerEvents: "auto",
   },
   portTabOutput: {
-    paddingInline: "8px 10px",
-    borderRadius: "4px 0 0 4px",
+    paddingInlineStart: 0,
+    paddingInlineEnd: "10px",
+    textAlign: "right",
   },
   portTabPunched: {
-    height: "18px",
-    paddingInline: "7px",
-    borderRadius: "9999px",
+    paddingInline: "2px",
+  },
+  portLabel: {
+    display: "block",
+    maxHeight: "24px",
+    minWidth: 0,
+    overflow: "hidden",
   },
   portName: {
     minWidth: 0,
+    maxWidth: "100%",
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
     overflow: "hidden",
-    textOverflow: "ellipsis",
+    overflowWrap: "anywhere",
+    whiteSpace: "normal",
+    lineHeight: "12px",
   },
-  portTabMuted: {
-    color: tokens.colorSubtle,
-    backgroundColor: tokens.colorSurfaceSunken,
-  },
+  portTabMuted: { color: tokens.colorSubtle },
   portCaption: {
+    display: "block",
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
     color: tokens.colorSubtle,
+    fontSize: "10px",
+    lineHeight: "11px",
     fontWeight: 400,
   },
   pickEngine: {
-    paddingInline: "7px",
-    gap: "4px",
-    borderRadius: "9999px",
+    paddingInline: "2px",
+    gap: "3px",
     maxWidth: "100%",
     minWidth: 0,
     flexShrink: 1,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    textAlign: "left",
     pointerEvents: "auto",
   },
+  engineInset: { marginInlineStart: "7px" },
+  engineChevron: { flexShrink: 0, color: tokens.colorMuted },
   emptyEngine: {
     minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
     pointerEvents: "auto",
@@ -783,6 +647,14 @@ const s = stylex.create({
     paddingRight: "6px",
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
+  },
+  plugMeta: {
+    minWidth: 0,
+    color: tokens.colorSubtle,
+    fontSize: "10px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   plugIndex: {
     flexShrink: 0,
@@ -810,268 +682,6 @@ const s = stylex.create({
     display: "flex",
     alignItems: "center",
     paddingInline: "10px",
-  },
-  appendix: {
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden",
-    paddingTop: "4px",
-    paddingBottom: "5px",
-    gap: "2px",
-    backgroundColor: tokens.colorSurfaceMuted,
-    borderTopWidth: "1px",
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
-    fontFamily: "var(--font-geist-sans)",
-  },
-  appendixExpanded: {
-    paddingBottom: "6px",
-    gap: "4px",
-  },
-  appendixCollapsedCentered: {
-    justifyContent: "center",
-  },
-  appendixError: {
-    backgroundColor: tokens.colorDangerHover,
-    borderTopColor: `color-mix(in srgb, ${tokens.colorDanger} 26%, transparent)`,
-    boxShadow: `inset 3px 0 0 ${tokens.colorDanger}`,
-  },
-  appendixHeader: {
-    flexShrink: 0,
-    boxSizing: "border-box",
-    height: "20px",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    paddingInline: "10px 6px",
-  },
-  appendixDotCluster: {
-    flexShrink: 0,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "3px",
-  },
-  appendixDot: {
-    flexShrink: 0,
-    width: "6px",
-    height: "6px",
-    borderRadius: "9999px",
-    backgroundColor: tokens.colorMuted,
-  },
-  appendixTitle: {
-    flexShrink: 0,
-    color: tokens.colorText,
-    fontSize: "10px",
-    fontWeight: 600,
-    lineHeight: 1,
-    letterSpacing: "0.01em",
-  },
-  appendixErrorTitle: {
-    color: tokens.colorTextEmphasis,
-  },
-  appendixErrorIcon: {
-    flexShrink: 0,
-    color: tokens.colorDanger,
-  },
-  appendixCountPill: {
-    flexShrink: 0,
-    boxSizing: "border-box",
-    minWidth: "16px",
-    height: "15px",
-    paddingInline: "5px",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: "9999px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-    fontSize: "9px",
-    fontWeight: 600,
-    lineHeight: 1,
-    fontVariantNumeric: "tabular-nums",
-  },
-  appendixTimestamp: {
-    flexShrink: 0,
-    color: tokens.colorSubtle,
-    fontSize: "9px",
-    fontWeight: 400,
-    lineHeight: 1,
-    fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap",
-  },
-  appendixActions: {
-    flexShrink: 0,
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "2px",
-  },
-  appendixCopyDone: {
-    color: tokens.colorSuccess,
-  },
-  appendixChevron: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    transform: "rotate(0deg)",
-    transitionProperty: "transform",
-    transitionDuration: {
-      default: "150ms",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  appendixChevronOpen: {
-    transform: "rotate(180deg)",
-  },
-  appendixSummaryLine: {
-    flexShrink: 0,
-    margin: 0,
-    height: "13px",
-    paddingInline: "10px",
-    color: tokens.colorSubtle,
-    fontSize: "9.5px",
-    fontWeight: 400,
-    lineHeight: "13px",
-  },
-  appendixErrorSummaryLine: {
-    color: tokens.colorMuted,
-  },
-  appendixOutputs: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    touchAction: "none",
-    margin: 0,
-    paddingInline: "6px",
-    paddingTop: 0,
-    paddingBottom: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: "3px",
-    listStyle: "none",
-  },
-  appendixOutputItem: {
-    flexShrink: 0,
-    minWidth: 0,
-  },
-  appendixOutputRow: {
-    boxSizing: "border-box",
-    width: "100%",
-    height: "22px",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    paddingInline: "6px",
-    borderRadius: tokens.radiusSm,
-    backgroundColor: {
-      default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
-    },
-    transitionProperty: "background-color",
-    transitionDuration: {
-      default: "100ms",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-  },
-  appendixOutputButton: {
-    margin: 0,
-    paddingBlock: 0,
-    borderWidth: 0,
-    fontFamily: "inherit",
-    textAlign: "left",
-    cursor: "pointer",
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
-    },
-    outlineOffset: "-1px",
-  },
-  appendixOutputLabel: {
-    flexGrow: 0,
-    flexShrink: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: tokens.colorText,
-    fontSize: "10px",
-    fontWeight: 500,
-    lineHeight: 1.2,
-  },
-  appendixOutputType: {
-    flexGrow: 1,
-    flexShrink: 2,
-    flexBasis: 0,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: tokens.colorSubtle,
-    fontSize: "9px",
-    fontWeight: 400,
-    lineHeight: 1.2,
-  },
-  appendixOutputCount: {
-    flexShrink: 0,
-    boxSizing: "border-box",
-    minWidth: "18px",
-    height: "15px",
-    paddingInline: "5px",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: "9999px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-    fontSize: "9px",
-    fontWeight: 600,
-    lineHeight: 1,
-    fontVariantNumeric: "tabular-nums",
-  },
-  appendixOutputArrow: {
-    flexShrink: 0,
-    color: tokens.colorSubtle,
-  },
-  appendixErrorBody: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    touchAction: "none",
-    margin: 0,
-    paddingInline: "10px",
-    paddingBottom: "2px",
-    color: tokens.colorText,
-    fontSize: "10.5px",
-    lineHeight: 1.45,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
-    userSelect: "text",
-    cursor: "text",
-  },
-  /** See `useOverflowsY`: a body a finger can scroll, once it overflows. */
-  touchScrollY: {
-    touchAction: "pan-y",
-    overscrollBehavior: "contain",
-  },
-  appendixPreview: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    touchAction: "none",
-    margin: 0,
-    paddingInline: "10px",
-    paddingBottom: "2px",
-    color: tokens.colorMuted,
-    fontSize: "10px",
-    lineHeight: 1.45,
-    listStyle: "none",
   },
 });
 
@@ -1210,8 +820,8 @@ export interface CellCardShellProps extends CellCardBaseProps {
    * or failed, including while the card is not selected.
    */
   headerLive?: React.ReactNode;
-  /** The title keeps a minimum and the live readout takes the remaining row. */
-  shareTitle?: boolean;
+  /** A small type mark for an operator, inside its title hit target. */
+  titleIcon?: React.ReactElement;
   /** Painted under the plate inside the card box, e.g. a sequence's card backs. */
   behindPlate?: React.ReactNode;
   /** The plate's 23px top strip, under the plate's top edge. */
@@ -1263,7 +873,7 @@ export function CellCardShell({
   headerExtra,
   headerMeta,
   headerLive,
-  shareTitle = false,
+  titleIcon,
   behindPlate,
   strip,
   resizable,
@@ -1456,20 +1066,27 @@ export function CellCardShell({
             {...stylex.props(
               s.title,
               keepTitleFixed && s.titleFixed,
-              active && s.titleSelected,
-              shareTitle && s.titleShare,
+              titleIcon && s.operatorTitle,
+              active && (titleIcon ? s.operatorTitleActive : s.titleSelected),
               onTitleClick && !focused && selected && s.titleSwappable,
               titleHidden && s.titleHidden,
             )}
           >
-            {card.title}
+            {titleIcon ? (
+              <>
+                {titleIcon}
+                <span {...stylex.props(s.ellipsis)}>{card.title}</span>
+              </>
+            ) : (
+              card.title
+            )}
           </span>
         )}
         {headerMeta}
         {headerLive ? (
           <span
             data-card-header-live="true"
-            {...stylex.props(s.headerLiveSlot, shareTitle && s.headerLiveShare)}
+            {...stylex.props(s.headerLiveSlot)}
           >
             {headerLive}
           </span>
@@ -1821,7 +1438,7 @@ function CellCardPort({
           isService
             ? `service ${port.serviceContractLabel ?? port.artifactTypeId}`
             : `${sequence ? "list" : "single"} ${port.artifactTypeId}`
-        })`}
+        })${port.mutedCaption ? ` · ${port.mutedCaption}` : ""}`}
         onPointerDown={(event) => {
           event.stopPropagation();
           onPortPointerDown?.(card.id, port, event);
@@ -1888,8 +1505,13 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
     open: boolean,
   ) => void;
   onToggleAppendix?: (cardId: string) => void;
-  /** Inspects or materializes one output port from the execution tray. */
+  /** Opens a preview of one output port in the Stage. */
   onOutputPortClick?: (
+    cardId: string,
+    output: CellExecutionAppendixOutput,
+  ) => void;
+  /** Places the result on the canvas without opening a preview. */
+  onPlaceOutputPort?: (
     cardId: string,
     output: CellExecutionAppendixOutput,
   ) => void;
@@ -1913,6 +1535,39 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   onListFieldOptions?: CellFieldOptionsLister;
 }
 
+// Read the family from the authored operator id. Renaming a card does not
+// change its icon, and unknown plug-ins keep the generic operator mark.
+const iconProps = {
+  size: 13,
+  "aria-hidden": true,
+  "data-card-operator-icon": "true",
+  ...stylex.props(s.operatorIcon),
+};
+
+function operatorIcon(surface: OperatorCardSurfaceData) {
+  if (surface.isEngine) return <Cpu {...iconProps} />;
+  switch (surface.operatorId?.split(".", 1)[0]) {
+    case "ocr":
+      return <ScanText {...iconProps} />;
+    case "table":
+      return <Table2 {...iconProps} />;
+    case "image":
+      return <ImageIcon {...iconProps} />;
+    case "gis":
+    case "map_toponyms":
+      return <MapIcon {...iconProps} />;
+    case "text":
+      return <FileText {...iconProps} />;
+    case "schema":
+    case "extract":
+      return <Braces {...iconProps} />;
+    case "llm":
+      return <Sparkles {...iconProps} />;
+    default:
+      return <Workflow {...iconProps} />;
+  }
+}
+
 const STATUS_TEXT = {
   idle: undefined,
   done: "Done",
@@ -1922,23 +1577,19 @@ const STATUS_TEXT = {
 
 function CellPortTab({ port, punched }: { port: CellPort; punched: boolean }) {
   const output = port.direction === "output";
-  const isService = port.kind === "service";
   const muted = Boolean(port.mutedCaption);
+  const detail =
+    port.mutedCaption ??
+    port.helperTitle ??
+    port.serviceContractLabel ??
+    (port.shape === "many" ? "List" : undefined);
   return (
     <span
       data-port-tab={port.id}
       data-port-kind={port.kind ?? "artifact"}
       data-port-muted={muted ? "true" : undefined}
       title={
-        port.mutedCaption
-          ? port.mutedCaption
-          : port.helperTitle
-            ? port.helperTitle
-            : isService
-              ? port.serviceContractLabel
-              : punched
-                ? port.name
-                : undefined
+        detail && detail !== port.name ? `${port.name} · ${detail}` : port.name
       }
       {...stylex.props(
         s.portTab,
@@ -1947,29 +1598,31 @@ function CellPortTab({ port, punched }: { port: CellPort; punched: boolean }) {
         muted && s.portTabMuted,
       )}
     >
-      <span {...stylex.props(s.portName)}>{port.name}</span>
+      <span {...stylex.props(s.portLabel)}>
+        <span data-port-name={port.id} {...stylex.props(s.portName)}>
+          {port.name}
+        </span>
+        {port.helperCaption ? (
+          <span
+            data-port-helper={port.helperCaption}
+            {...stylex.props(s.portCaption)}
+          >
+            {port.helperCaption}
+          </span>
+        ) : null}
+      </span>
       {port.mutedCaption ? (
-        <span
+        <Info
+          aria-hidden="true"
           data-port-caption={port.mutedCaption}
-          {...stylex.props(s.portCaption)}
-        >
-          {port.mutedCaption}
-        </span>
-      ) : port.helperCaption ? (
-        <span
-          data-port-helper={port.helperCaption}
-          {...stylex.props(s.portCaption)}
-        >
-          {port.helperCaption}
-        </span>
+          size={11}
+          {...stylex.props(s.portInfo)}
+        />
       ) : null}
       {!output && port.required ? (
-        <span {...stylex.props(s.portMeta)}>*</span>
-      ) : null}
-      {isService ? (
-        <span {...stylex.props(s.portMeta)}>· service</span>
-      ) : port.shape === "many" ? (
-        <span {...stylex.props(s.portMeta)}>· list</span>
+        <span data-port-required={port.id} {...stylex.props(s.portMeta)}>
+          *
+        </span>
       ) : null}
     </span>
   );
@@ -2005,10 +1658,13 @@ function InputPortContents({
     const props = {
       "data-service-port-empty": port.id,
       title: prompt.title,
-      ...stylex.props(s.emptyEngine),
+      ...stylex.props(s.portName, s.emptyEngine),
     };
     return (
-      <span {...stylex.props(s.portAffordanceRow)} onPointerDown={stopCardDrag}>
+      <span
+        {...stylex.props(s.portAffordanceRow, !punched && s.engineInset)}
+        onPointerDown={stopCardDrag}
+      >
         {required}
         {prompt.settingsHref ? (
           <a {...props} href={prompt.settingsHref}>
@@ -2024,19 +1680,25 @@ function InputPortContents({
   return (
     <Button
       size="xs"
-      variant={pickerOpen ? "soft" : "dashed"}
+      variant={pickerOpen ? "soft" : "ghost"}
       data-pick-engine={port.id}
       aria-label={prompt.label}
       aria-haspopup="dialog"
       aria-expanded={pickerOpen}
       title={prompt.label}
-      xstyle={s.pickEngine}
+      xstyle={[s.pickEngine, !punched && s.engineInset]}
       onPointerDown={stopCardDrag}
       onClick={() => onPick(cardId, port.id)}
     >
-      <span {...stylex.props(s.portName)}>{port.name}</span>
+      <span data-port-name={port.id} {...stylex.props(s.portName)}>
+        {port.name}
+      </span>
       {required}
-      <span aria-hidden="true">· Pick {pickerOpen ? "▴" : "▾"}</span>
+      <ChevronDown
+        size={11}
+        aria-hidden="true"
+        {...stylex.props(s.engineChevron)}
+      />
     </Button>
   );
 }
@@ -2094,541 +1756,6 @@ function ConfigPortContents({
   );
 }
 
-function progressCounter(
-  current: number | null,
-  total: number | null,
-): string | null {
-  if (current === null || total === null || total <= 0) return null;
-  return `${current}/${total}`;
-}
-
-function CellRunIndicator({
-  title,
-  queued,
-  cancelling,
-  canCancel,
-  onCancel,
-}: {
-  title: string;
-  queued: boolean;
-  cancelling: boolean;
-  canCancel: boolean;
-  onCancel?: () => void;
-}) {
-  const [armed, setArmed] = React.useState(false);
-  const mark = queued ? (
-    <span
-      aria-hidden="true"
-      data-card-run-queued="true"
-      {...stylex.props(s.queuedDot)}
-    />
-  ) : (
-    <LoaderCircle
-      aria-hidden="true"
-      size={12}
-      data-card-run-spinner="true"
-      {...stylex.props(s.spinner)}
-    />
-  );
-  if (!canCancel && !cancelling) {
-    return (
-      <span
-        aria-hidden="true"
-        data-card-run-indicator={queued ? "queued" : "running"}
-      >
-        {mark}
-      </span>
-    );
-  }
-  const showStop = armed && canCancel && !cancelling;
-  return (
-    <IconButton
-      size="2xs"
-      variant="danger"
-      label={
-        cancelling ? `Cancelling run for ${title}` : `Cancel run for ${title}`
-      }
-      title="Cancel run"
-      disabled={cancelling || !canCancel}
-      data-card-cancel-run={cancelling ? "cancelling" : "ready"}
-      onPointerDown={stopCardDrag}
-      onMouseEnter={() => setArmed(true)}
-      onMouseLeave={() => setArmed(false)}
-      onFocus={() => setArmed(true)}
-      onBlur={() => setArmed(false)}
-      onClick={() => onCancel?.()}
-    >
-      {showStop ? <Square size={9} fill="currentColor" /> : mark}
-    </IconButton>
-  );
-}
-
-function CellLiveRunHeader({
-  title,
-  queued,
-  progress,
-  cancelling,
-  canCancel,
-  onCancel,
-}: {
-  title: string;
-  queued: boolean;
-  progress: CellNodeLiveProgress | null;
-  cancelling: boolean;
-  canCancel: boolean;
-  onCancel?: () => void;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const fallback = queued ? "Queued…" : "Running…";
-  const message = progress?.latestMessage ?? fallback;
-  const counter = progress
-    ? progressCounter(progress.current, progress.total)
-    : null;
-  const rows = progress?.recentMessages ?? [];
-  return (
-    <span data-card-live="true" {...stylex.props(s.liveRow)}>
-      <button
-        type="button"
-        data-card-live-event="true"
-        aria-expanded={open}
-        aria-label={counter ? `${message}, ${counter}` : message}
-        title={`${title}: ${message}`}
-        onPointerDown={stopCardDrag}
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.stopPropagation();
-          setOpen(false);
-        }}
-        {...stylex.props(s.liveEvent)}
-      >
-        <span
-          key={rows[0]?.sequence ?? message}
-          {...stylex.props(s.liveMessage)}
-        >
-          {message}
-        </span>
-        {counter ? (
-          <span data-card-live-count="true" {...stylex.props(s.liveCount)}>
-            {counter}
-          </span>
-        ) : null}
-      </button>
-      <CellRunIndicator
-        title={title}
-        queued={queued}
-        cancelling={cancelling}
-        canCancel={canCancel}
-        onCancel={onCancel}
-      />
-      {open ? (
-        <div
-          role="dialog"
-          aria-label={`Live events for ${title}`}
-          data-card-live-trail="true"
-          onPointerDown={stopCardDrag}
-          onWheel={(event) => event.stopPropagation()}
-          {...stylex.props(s.trail)}
-        >
-          <p {...stylex.props(s.trailTitle)}>{title}</p>
-          <ol {...stylex.props(s.trailList)}>
-            {rows.length === 0 ? (
-              <li>{fallback}</li>
-            ) : (
-              rows.map((row) => {
-                const rowCount = progressCounter(row.current, row.total);
-                return (
-                  <li key={row.sequence} {...stylex.props(s.trailRow)}>
-                    <span {...stylex.props(s.trailMessage)}>{row.message}</span>
-                    {rowCount ? (
-                      <span {...stylex.props(s.liveCount)}>{rowCount}</span>
-                    ) : null}
-                  </li>
-                );
-              })
-            )}
-          </ol>
-        </div>
-      ) : null}
-    </span>
-  );
-}
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to execCommand fallback.
-    }
-  }
-  if (typeof document !== "undefined" && document.body) {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      area.remove();
-    }
-  }
-  return false;
-}
-
-function stopWheelIfScrollable(event: React.WheelEvent<HTMLElement>): void {
-  const element = event.currentTarget;
-  if (element.scrollHeight > element.clientHeight + 1) {
-    event.stopPropagation();
-  }
-}
-
-function CellExecutionAppendix({
-  cardId,
-  appendix,
-  bandLayoutStyle,
-  onToggleAppendix,
-  onOutputPortClick,
-}: {
-  cardId: string;
-  appendix: CellExecutionAppendixSpec;
-  bandLayoutStyle: React.CSSProperties;
-  onToggleAppendix?: (cardId: string) => void;
-  onOutputPortClick?: (
-    cardId: string,
-    output: CellExecutionAppendixOutput,
-  ) => void;
-}) {
-  const isError =
-    appendix.kind === "error" ||
-    (appendix.kind == null && Boolean(appendix.errorText));
-  const outputs = appendix.outputs ?? [];
-  const errorMessage = appendix.errorText ?? appendix.summaryText;
-  const totalCount =
-    appendix.itemCount ??
-    (outputs.length > 0
-      ? outputs.reduce((sum, item) => sum + item.count, 0)
-      : undefined);
-
-  const [copiedErrorText, setCopiedErrorText] = React.useState<string | null>(
-    null,
-  );
-  const [errorBodyRef, errorBodyScrolls] = useOverflowsY<HTMLDivElement>();
-  const [outputsRef, outputsScroll] = useOverflowsY<HTMLUListElement>();
-  const [previewRef, previewScrolls] = useOverflowsY<HTMLUListElement>();
-  const copied = copiedErrorText === errorMessage;
-  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  React.useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopyError = () => {
-    const target = errorMessage;
-    void copyTextToClipboard(target).then((ok) => {
-      if (!ok) return;
-      setCopiedErrorText(target);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        setCopiedErrorText((current) => (current === target ? null : current));
-        copyTimerRef.current = null;
-      }, 1600);
-    });
-  };
-
-  const collapsedSummary = isError
-    ? errorMessage
-    : outputs.length > 0
-      ? outputs.length === 1
-        ? (() => {
-            const only = outputs[0]!;
-            return only.typeLabel &&
-              only.typeLabel.toLowerCase() !== only.label.toLowerCase()
-              ? `${only.label} · ${only.typeLabel}`
-              : only.label;
-          })()
-        : outputs.map((item) => item.label).join(" · ")
-      : appendix.summaryText;
-
-  const headerTitle = isError
-    ? appendix.title || "Run failed"
-    : appendix.title || "Outputs";
-  const toggleLabel = isError
-    ? appendix.collapsed
-      ? "Expand error"
-      : "Collapse error"
-    : appendix.collapsed
-      ? "Expand outputs"
-      : "Collapse outputs";
-
-  const showCollapsedSummary = Boolean(appendix.collapsed && collapsedSummary);
-
-  return (
-    <section
-      data-appendix-band={appendix.collapsed ? "collapsed" : "expanded"}
-      data-appendix-kind={isError ? "error" : "output"}
-      {...styled(
-        bandLayoutStyle,
-        s.band,
-        s.appendix,
-        !appendix.collapsed && s.appendixExpanded,
-        appendix.collapsed &&
-          !showCollapsedSummary &&
-          s.appendixCollapsedCentered,
-        isError && s.appendixError,
-      )}
-    >
-      <div {...stylex.props(s.appendixHeader)}>
-        {isError ? (
-          <AlertCircle
-            size={12}
-            aria-hidden="true"
-            {...stylex.props(s.appendixErrorIcon)}
-          />
-        ) : outputs.length > 0 ? (
-          <span
-            aria-hidden="true"
-            data-appendix-dot-cluster="true"
-            {...stylex.props(s.appendixDotCluster)}
-          >
-            {outputs.slice(0, 4).map((output) => (
-              <span
-                key={output.port}
-                {...(output.toneColor
-                  ? styled({ backgroundColor: output.toneColor }, s.appendixDot)
-                  : stylex.props(s.appendixDot))}
-              />
-            ))}
-          </span>
-        ) : null}
-        <span
-          {...stylex.props(
-            s.ellipsis,
-            s.appendixTitle,
-            isError && s.appendixErrorTitle,
-          )}
-        >
-          {headerTitle}
-        </span>
-        {!isError && totalCount != null ? (
-          <span
-            data-appendix-count="true"
-            {...stylex.props(s.appendixCountPill)}
-          >
-            {totalCount}
-          </span>
-        ) : null}
-        <span {...stylex.props(s.grow)} />
-        {appendix.completedAtLabel ? (
-          <span
-            data-appendix-timestamp="true"
-            {...stylex.props(s.appendixTimestamp)}
-          >
-            {appendix.completedAtLabel}
-          </span>
-        ) : null}
-        <span {...stylex.props(s.appendixActions)}>
-          {isError && errorMessage ? (
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              data-appendix-copy-error="true"
-              label={copied ? "Error copied" : "Copy error"}
-              title={copied ? "Copied" : "Copy error"}
-              onPointerDown={stopCardDrag}
-              onClick={handleCopyError}
-            >
-              {copied ? (
-                <Check size={11} {...stylex.props(s.appendixCopyDone)} />
-              ) : (
-                <Copy size={11} />
-              )}
-            </IconButton>
-          ) : null}
-          <IconButton
-            size="2xs"
-            variant="ghost"
-            aria-expanded={!appendix.collapsed}
-            label={toggleLabel}
-            onPointerDown={stopCardDrag}
-            onClick={() => onToggleAppendix?.(cardId)}
-          >
-            <span
-              aria-hidden="true"
-              {...stylex.props(
-                s.appendixChevron,
-                !appendix.collapsed && s.appendixChevronOpen,
-              )}
-            >
-              <ChevronDown size={11} />
-            </span>
-          </IconButton>
-        </span>
-      </div>
-
-      {appendix.collapsed ? (
-        showCollapsedSummary ? (
-          <p
-            data-appendix-summary="true"
-            data-appendix-error-text={isError ? "true" : undefined}
-            title={
-              isError ? errorMessage : appendix.summaryText || collapsedSummary
-            }
-            {...stylex.props(
-              s.ellipsis,
-              s.appendixSummaryLine,
-              isError && s.appendixErrorSummaryLine,
-            )}
-          >
-            {collapsedSummary}
-          </p>
-        ) : null
-      ) : isError ? (
-        <div
-          ref={errorBodyRef}
-          data-appendix-error-text="true"
-          onPointerDown={stopMouseCardDrag}
-          onWheel={stopWheelIfScrollable}
-          {...stylex.props(
-            s.appendixErrorBody,
-            errorBodyScrolls && s.touchScrollY,
-          )}
-        >
-          {errorMessage}
-        </div>
-      ) : outputs.length > 0 ? (
-        <ul
-          ref={outputsRef}
-          data-appendix-outputs="true"
-          onPointerDown={stopMouseCardDrag}
-          onWheel={stopWheelIfScrollable}
-          {...stylex.props(s.appendixOutputs, outputsScroll && s.touchScrollY)}
-        >
-          {outputs.map((output) => {
-            const showTypeHint = Boolean(
-              output.typeLabel &&
-              output.typeLabel.toLowerCase() !== output.label.toLowerCase(),
-            );
-            const countText = `${output.count} ${output.count === 1 ? "item" : "items"}`;
-            const rowTooltip = output.typeLabel
-              ? `${output.label} · ${output.typeLabel}${output.typeKey ? ` (${output.typeKey})` : ""} · ${countText}`
-              : `${output.label} · ${countText}`;
-            const rowInner = (
-              <>
-                <span
-                  aria-hidden="true"
-                  data-appendix-output-dot={output.port}
-                  {...(output.toneColor
-                    ? styled(
-                        { backgroundColor: output.toneColor },
-                        s.appendixDot,
-                      )
-                    : stylex.props(s.appendixDot))}
-                />
-                <span {...stylex.props(s.appendixOutputLabel)}>
-                  {output.label}
-                </span>
-                {showTypeHint ? (
-                  <span {...stylex.props(s.appendixOutputType)}>
-                    {output.typeLabel}
-                  </span>
-                ) : (
-                  <span {...stylex.props(s.grow)} />
-                )}
-                <span
-                  data-appendix-output-count={output.port}
-                  {...stylex.props(s.appendixOutputCount)}
-                >
-                  {output.count}
-                </span>
-                {onOutputPortClick ? (
-                  <ArrowUpRight
-                    size={10}
-                    aria-hidden="true"
-                    {...stylex.props(s.appendixOutputArrow)}
-                  />
-                ) : null}
-              </>
-            );
-            return (
-              <li
-                key={output.port}
-                data-appendix-output={output.port}
-                {...stylex.props(s.appendixOutputItem)}
-              >
-                {onOutputPortClick ? (
-                  <button
-                    type="button"
-                    data-appendix-output-action={output.port}
-                    data-cell-touch-pan="true"
-                    title={rowTooltip}
-                    onPointerDown={stopMouseCardDrag}
-                    onClick={() => onOutputPortClick(cardId, output)}
-                    {...stylex.props(
-                      s.appendixOutputRow,
-                      s.appendixOutputButton,
-                    )}
-                  >
-                    {rowInner}
-                  </button>
-                ) : (
-                  <div
-                    title={rowTooltip}
-                    {...stylex.props(s.appendixOutputRow)}
-                  >
-                    {rowInner}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <>
-          {appendix.summaryText ? (
-            <p
-              data-appendix-summary="true"
-              {...stylex.props(s.ellipsis, s.appendixSummaryLine)}
-            >
-              {appendix.summaryText}
-            </p>
-          ) : null}
-          {appendix.previewLines?.length ? (
-            <ul
-              ref={previewRef}
-              data-appendix-preview="true"
-              onPointerDown={stopMouseCardDrag}
-              onWheel={stopWheelIfScrollable}
-              {...stylex.props(
-                s.appendixPreview,
-                previewScrolls && s.touchScrollY,
-              )}
-            >
-              {appendix.previewLines.map((line, index) => (
-                <li key={index} {...stylex.props(s.ellipsis)}>
-                  {line}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </>
-      )}
-    </section>
-  );
-}
-
 function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const {
     card,
@@ -2641,6 +1768,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     onToggleConfigSection,
     onToggleAppendix,
     onOutputPortClick,
+    onPlaceOutputPort,
     openServicePortId,
     onPickServiceEngine,
     onListFieldOptions,
@@ -2744,7 +1872,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     ) : null;
   const queued = surface.statusLabel === "Queued";
   const headerLive = working ? (
-    <CellLiveRunHeader
+    <CellOperatorRunHeader
       title={card.title}
       queued={queued}
       progress={surface.progress ?? null}
@@ -2792,7 +1920,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           {statusText}
         </span>
       ) : null}
-      {onRun ? (
+      {onRun && !working ? (
         <IconButton
           size="2xs"
           variant="ghost"
@@ -2830,7 +1958,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       headerExtra={headerExtra}
       headerMeta={headerMeta}
       headerLive={headerLive}
-      shareTitle={working}
+      titleIcon={operatorIcon(surface)}
       menuItems={cancelMenuItems}
       resizable={card.resizable === true}
     >
@@ -2859,6 +1987,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
               {...stylex.props(
                 s.portSlot,
                 s.portSlotInput,
+                output && s.sharedSlot,
                 input.kind !== "service" && s.portSlotInputDrop,
               )}
             >
@@ -2886,7 +2015,13 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
             </span>
           ) : null}
           {output ? (
-            <span {...stylex.props(s.portSlot, s.portSlotOutput)}>
+            <span
+              {...stylex.props(
+                s.portSlot,
+                s.portSlotOutput,
+                input && s.sharedSlot,
+              )}
+            >
               <CellPortTab port={output} punched={punched} />
             </span>
           ) : null}
@@ -2928,7 +2063,12 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 </span>
                 <span {...stylex.props(s.grow)} />
                 {plug.connectionMeta ? (
-                  <span {...stylex.props(s.chip)}>{plug.connectionMeta}</span>
+                  <span
+                    title={plug.connectionMeta}
+                    {...stylex.props(s.plugMeta)}
+                  >
+                    {plug.connectionMeta}
+                  </span>
                 ) : null}
                 {onRemovePlug && group.canAdd ? (
                   <IconButton
@@ -3018,6 +2158,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           )}
           onToggleAppendix={onToggleAppendix}
           onOutputPortClick={onOutputPortClick}
+          onPlaceOutputPort={onPlaceOutputPort}
         />
       ) : null}
     </CellCardShell>

@@ -13,11 +13,7 @@ import { uploadFile } from "@/lib/api/uploads";
 import { t } from "@/lib/i18n";
 
 import {
-  DEFAULT_ARTIFACT_CARD_WIDTH,
-  DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
-  DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
-  DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
-  DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
+  artifactTypeFor,
   artifactCardContract,
   cardArtifactRefs,
   isGeoMapArtifact,
@@ -48,7 +44,6 @@ import {
   type XYPosition,
 } from "../../authoring/types";
 import type { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
-import { DEFAULT_ARTIFACT_HEIGHT_CELLS } from "../../cell-canvas/cell-adapter-shared";
 import { CELL_SIZE, type WorldPoint } from "../../cell-canvas/cell-model";
 import type { WorkflowNode } from "../../execution/execution-plan";
 import {
@@ -71,7 +66,11 @@ import {
   type useArtifactCardCommands,
 } from "../workbench-artifact-cards";
 import { fitObstacles } from "./fit-obstacles";
-import { shiftOntoFreeCells, visibleCentre } from "./placement";
+import {
+  artifactFootprint,
+  shiftOntoFreeCells,
+  visibleCentre,
+} from "./placement";
 import type { CanvasScene } from "./useCanvasScene";
 
 type MutateCache = ReturnType<typeof useSWRConfig>["mutate"];
@@ -149,9 +148,8 @@ export function useCanvasFilePlacement({
   setPendingFolderDrop,
 }: UseCanvasFilePlacementInput) {
   /**
-   * One card per group, laid side by side from `point` in one commit. A drop
-   * lands where it was let go; `onFreeCells` (a button's placement at the
-   * visible centre) moves the row off the cards already there.
+   * A single file follows the pointer. A row is wider than its drag image,
+   * so nudge the entire row together if a neighbor would be covered.
    */
   const placeArtifactGroups = React.useCallback(
     (
@@ -159,41 +157,36 @@ export function useCanvasFilePlacement({
       point: XYPosition,
       onFreeCells = false,
     ) => {
-      const sizes = groups.map((group) =>
-        isTableArtifact(group.value)
-          ? {
-              width: DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
-              height: DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
-            }
-          : isGeoMapArtifact(group.value)
-            ? {
-                width: DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
-                height: DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
-              }
-            : {
-                width: DEFAULT_ARTIFACT_CARD_WIDTH,
-                height: DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
-              },
-      );
-      const dropped = artifactCardDropPositions(
-        point,
-        groups.map((group, index) => ({
-          artifactCount: cardArtifactRefs(group.value).length,
-          width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
-        })),
-      );
-      const positions = onFreeCells
-        ? shiftOntoFreeCells(
-            dropped.map((position, index) => ({
-              ...position,
-              width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
-              height:
-                sizes[index]?.height ??
-                DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
-            })),
-            cellScene?.graph.cards ?? [],
-          )
-        : dropped;
+      const sizes = groups.map(({ value }) => {
+        const kind = artifactTypeFor(
+          value,
+          registry?.artifact_types ?? [],
+        )?.preview_kind;
+        const footprint = artifactFootprint(
+          kind ??
+            (isTableArtifact(value)
+              ? "table"
+              : isGeoMapArtifact(value)
+                ? "map"
+                : "file"),
+        );
+        return {
+          artifactCount: cardArtifactRefs(value).length,
+          width: footprint.widthCells * CELL_SIZE,
+          height: footprint.heightCells * CELL_SIZE,
+        };
+      });
+      const dropped = artifactCardDropPositions(point, sizes);
+      const positions =
+        onFreeCells || groups.length > 1
+          ? shiftOntoFreeCells(
+              dropped.map((position, index) => ({
+                ...position,
+                ...sizes[index]!,
+              })),
+              cellScene?.graph.cards ?? [],
+            )
+          : dropped;
       addArtifactCards(
         groups.map((group, index) => ({
           value: group.value,
@@ -201,7 +194,7 @@ export function useCanvasFilePlacement({
         })),
       );
     },
-    [addArtifactCards, cellScene],
+    [addArtifactCards, cellScene, registry?.artifact_types],
   );
 
   /** The middle of the part of the canvas a person can see, in world space. */

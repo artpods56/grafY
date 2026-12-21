@@ -11,23 +11,37 @@ import {
   type RunLaunchEffect,
   type RunLaunchState,
 } from "./run-launch-reducer";
-import type { AddKeyTarget, LargeRun } from "./run-launch-types";
-import type { PreflightBlock, PreflightFix } from "./run-preflight";
+import type {
+  AddKeyTarget,
+  CanvasRunTarget,
+  LargeRun,
+} from "./run-launch-types";
+import type {
+  PreflightBlock,
+  PreflightFix,
+  RunPreflight,
+} from "./run-preflight";
 
 export interface RunLaunchKeyState {
   readonly kind: string;
   readonly secretName?: string;
 }
 
-export interface UseRunLaunchInput {
-  readonly nodes: readonly WorkflowNode[];
-  readonly keys: Readonly<Record<string, RunLaunchKeyState | undefined>>;
+interface LaunchPlan {
+  readonly targetNodeIds?: readonly string[] | null;
   readonly model: { readonly enabled: boolean; readonly kind: string };
-  readonly preflight: {
-    readonly blocked: readonly PreflightBlock[];
-    readonly ready: readonly string[];
-  };
+  readonly preflight: RunPreflight;
   readonly largeRun: LargeRun | null;
+}
+
+export interface UseRunLaunchInput extends LaunchPlan {
+  readonly definitionKey: string | null;
+  readonly nodes: readonly WorkflowNode[];
+  readonly allRun?: LaunchPlan;
+  readonly planForGraph?: (
+    target: CanvasRunTarget,
+  ) => (LaunchPlan & { readonly targetNodeIds: readonly string[] }) | null;
+  readonly keys: Readonly<Record<string, RunLaunchKeyState | undefined>>;
   readonly compact: boolean;
   readonly closeDiscovery: () => void;
   readonly runAll: () => void;
@@ -38,12 +52,25 @@ export interface UseRunLaunchInput {
 
 export interface RunLaunchController {
   readonly state: RunLaunchState;
+  readonly preflight: RunPreflight;
   readonly startRunFlow: () => void;
+  readonly startRunAll: () => void;
+  readonly startGraph: (target: CanvasRunTarget) => void;
   readonly runReady: () => void;
   readonly fixBlocker: (block: PreflightBlock, fix: PreflightFix) => void;
   readonly confirmLargeRun: () => void;
   readonly openAddKey: (engineNodeId: string, secretName?: string) => void;
   readonly dismiss: () => void;
+}
+
+function dialogPlan(
+  input: UseRunLaunchInput,
+  state: RunLaunchState,
+): LaunchPlan | null {
+  if (state.kind !== "preflight" && state.kind !== "confirmLargeRun")
+    return input;
+  if (state.graphTarget) return input.planForGraph?.(state.graphTarget) ?? null;
+  return state.targetNodeIds ? input : (input.allRun ?? input);
 }
 
 function resolveAddKeyTarget(
@@ -75,9 +102,6 @@ function resolveAddKeyTarget(
  */
 export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
   const liveRef = React.useRef(input);
-  React.useLayoutEffect(() => {
-    liveRef.current = input;
-  });
 
   const runEffect = React.useCallback((effect: RunLaunchEffect) => {
     const live = liveRef.current;
@@ -110,25 +134,58 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
     runEffect,
     { flush: "sync" },
   );
+  const visiblePlan = dialogPlan(input, state);
+  React.useLayoutEffect(() => {
+    const changed = liveRef.current.definitionKey !== input.definitionKey;
+    liveRef.current = input;
+    if (changed || !visiblePlan) dispatch({ kind: "dismiss" });
+  });
 
-  const startRunFlow = React.useCallback(() => {
+  const start = React.useCallback(
+    (plan: LaunchPlan, graphTarget?: CanvasRunTarget) => {
+      const live = liveRef.current;
+      dispatch({
+        kind: "requestRun",
+        graphTarget,
+        targetNodeIds: plan.targetNodeIds ?? undefined,
+        enabled: plan.model.enabled,
+        isRunKind: plan.model.kind === "run",
+        hasBlockers: plan.preflight.blocked.length > 0,
+        largeRun: plan.largeRun,
+        compact: live.compact,
+      });
+    },
+    [dispatch],
+  );
+  const startRunFlow = React.useCallback(() => start(liveRef.current), [start]);
+  const startGraph = React.useCallback(
+    (target: CanvasRunTarget) => {
+      const plan = liveRef.current.planForGraph?.(target);
+      if (plan) start(plan, target);
+    },
+    [start],
+  );
+  const startRunAll = React.useCallback(() => {
     const live = liveRef.current;
-    dispatch({
-      kind: "requestRunAll",
-      enabled: live.model.enabled,
-      isRunKind: live.model.kind === "run",
-      hasBlockers: live.preflight.blocked.length > 0,
-      largeRun: live.largeRun,
-      compact: live.compact,
-    });
-  }, [dispatch]);
+    if (live.allRun) start(live.allRun);
+    else if (!live.targetNodeIds) start(live);
+  }, [start]);
 
   const runReady = React.useCallback(() => {
+    if (state.kind !== "preflight") return;
+    const live = dialogPlan(liveRef.current, state);
+    if (!live) return;
     dispatch({
       kind: "requestRunReady",
-      readyNodeIds: liveRef.current.preflight.ready,
+      graphTarget: state.graphTarget,
+      targetNodeIds: live.targetNodeIds ?? undefined,
+      readyNodeIds:
+        live.model.enabled && live.model.kind === "run"
+          ? live.preflight.ready
+          : [],
+      largeRun: live.largeRun,
     });
-  }, [dispatch]);
+  }, [dispatch, state]);
 
   const fixBlocker = React.useCallback(
     (block: PreflightBlock, fix: PreflightFix) => {
@@ -154,12 +211,23 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
   );
 
   const confirmLargeRun = React.useCallback(() => {
-    const live = liveRef.current;
+    const live = dialogPlan(liveRef.current, state);
+    if (state.kind !== "confirmLargeRun" || !live) return;
+    const stillReady = state.readyNodeIds
+      ? state.readyNodeIds.every((id) => live.preflight.ready.includes(id))
+      : live.preflight.blocked.length === 0;
     dispatch({
       kind: "confirmLargeRun",
-      canRun: live.model.enabled && live.model.kind === "run",
+      graphTarget: state.graphTarget,
+      targetNodeIds: live.targetNodeIds ?? undefined,
+      canRun:
+        live.model.enabled &&
+        live.model.kind === "run" &&
+        stillReady &&
+        state.run.engine === live.largeRun?.engine &&
+        state.run.count === live.largeRun.count,
     });
-  }, [dispatch]);
+  }, [dispatch, state]);
 
   const openAddKey = React.useCallback(
     (engineNodeId: string, secretName?: string) => {
@@ -182,7 +250,10 @@ export function useRunLaunch(input: UseRunLaunchInput): RunLaunchController {
 
   return {
     state,
+    preflight: visiblePlan?.preflight ?? { blocked: [], ready: [] },
     startRunFlow,
+    startRunAll,
+    startGraph,
     runReady,
     fixBlocker,
     confirmLargeRun,

@@ -94,12 +94,18 @@ function mount(overrides: Partial<ProjectSheetProps> = {}): ProjectSheetProps {
 }
 
 describe("ProjectSheet", () => {
-  it("opens a project View in Use and copies the active View with its owner id", () => {
+  it("disambiguates colliding view titles, offers Open in Use mode, and copies the active View link", () => {
     const props = mount({
       activeSavedViewId: "view-a",
       projectViews: [
         { graphId: "g1", graphName: "Main", viewId: "view-a", title: "Map" },
         { graphId: "g2", graphName: "Report", viewId: "view-a", title: "Map" },
+        {
+          graphId: "g2",
+          graphName: "Report",
+          viewId: "view-b",
+          title: "Summary",
+        },
       ],
     });
     click(button("Copy Use link"));
@@ -107,10 +113,40 @@ describe("ProjectSheet", () => {
       graphId: "g1",
       viewId: "view-a",
     });
-    click(button("Use · Map · Report"));
+    click(button("Open in Use mode"));
+    expect(props.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "g1", viewId: "view-a" },
+      "use",
+    );
+    // Unique title has no redundant graph suffix; colliding title includes graphName.
+    click(button("Summary"));
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
     expect(props.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "g2", viewId: "view-b" },
+      "edit",
+    );
+    click(button("Map · Report"));
+    expect(props.onOpenProjectView).toHaveBeenCalledWith(
       { graphId: "g2", viewId: "view-a" },
+      "edit",
+    );
+  });
+
+  it("routes viewers to Use mode in the sheet", () => {
+    const props = mount({
+      openInUse: true,
+      projectViews: [
+        {
+          graphId: "g2",
+          graphName: "Report",
+          viewId: "view-b",
+          title: "Summary",
+        },
+      ],
+    });
+    click(button("Summary"));
+    expect(props.onOpenProjectView).toHaveBeenCalledWith(
+      { graphId: "g2", viewId: "view-b" },
       "use",
     );
   });
@@ -123,7 +159,7 @@ describe("ProjectSheet", () => {
       ],
     });
     const row = Array.from(document.querySelectorAll("button")).find((item) =>
-      item.textContent?.startsWith("Use · Map"),
+      item.textContent?.startsWith("Map"),
     );
     expect(row?.disabled).toBe(true);
     expect(row?.textContent).toContain("Update or reset");

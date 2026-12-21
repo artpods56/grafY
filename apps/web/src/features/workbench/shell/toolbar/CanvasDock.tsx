@@ -15,29 +15,21 @@ import {
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 
-import {
-  CELL_CANVAS_SELECTOR,
-  fitClearanceProps,
-} from "../canvas-host/canvas-dom-contract";
+import { fitClearanceProps } from "../canvas-host/canvas-dom-contract";
 import { formatShortcut } from "../commands/keymap";
 import { commandSpec, type CommandId } from "../commands/registry";
 import {
   useMacPlatform,
   type WorkbenchCommands,
 } from "../commands/useWorkbenchCommands";
+import { selectionBarLayout } from "./selection-actions";
 import { toolbarStyles as s } from "./toolbar.styles";
-
-/** Below this canvas width only the first two selection commands keep labels. */
-export const DOCK_LABEL_WIDTH = 760;
 
 const NOTE_MENU: readonly CommandId[] = [
   "canvas.addNote",
   "canvas.addSection",
   "canvas.writeValue",
 ];
-
-/** The commands that keep their label at every width (§F11: Delete is never icon-only). */
-const ALWAYS_LABELLED = new Set<CommandId>(["canvas.delete"]);
 
 export interface CanvasDockProps {
   commands: WorkbenchCommands;
@@ -51,12 +43,7 @@ export interface CanvasDockProps {
   cleanupPopover?: React.ReactNode;
 }
 
-/**
- * The bottom dock (`aside "Canvas actions"`, §4 F11). It leads with the Hand
- * tool. With nothing held it then adds and arranges: Add step · Add files ·
- * Note ▾ · Tidy up. With a selection it shows that selection's commands from
- * the registry (§6.3), then ⋯ for the rest and ✕ to let go.
- */
+/** Add and arrange on an empty canvas, or act on the current selection. */
 export function CanvasDock({
   commands,
   handTool,
@@ -64,65 +51,51 @@ export function CanvasDock({
   cleanupWrapRef,
   cleanupPopover,
 }: CanvasDockProps) {
-  const asideRef = React.useRef<HTMLElement | null>(null);
-  const narrow = useNarrowCanvas(asideRef);
   const mac = useMacPlatform();
-
-  const { states, layout } = commands;
-  const holding = layout.primary.length > 0 || layout.more.length > 0;
-
-  const nextStep: CommandId | null = states["canvas.addNextStep"].visible
-    ? "canvas.addNextStep"
-    : null;
-  const primary = layout.primary.filter((id) => id !== nextStep);
-  const more = layout.more.filter((id) => id !== nextStep);
-  const sectionIds = nextStep ? [nextStep, ...primary] : primary;
-
+  const { count, primary, more } = selectionBarLayout(commands);
+  const holding = commands.states["canvas.clearSelection"].visible;
   return (
     <TooltipProvider>
       <aside
-        ref={asideRef}
         aria-label={t("canvas.actions")}
         {...fitClearanceProps}
         {...stylex.props(s.toolDock)}
       >
-        <DockCommand
-          id="canvas.handTool"
-          runId={handTool ? "canvas.selectTool" : undefined}
-          hint={t("canvas.handTool.hint")}
-          commands={commands}
-          mac={mac}
-          labelled={false}
-          pressed={handTool}
-        />
-        <span aria-hidden="true" {...stylex.props(s.railDivider)} />
+        {!holding || handTool ? (
+          <>
+            <DockCommand
+              id="canvas.handTool"
+              runId={handTool ? "canvas.selectTool" : undefined}
+              hint={t("canvas.handTool.hint")}
+              commands={commands}
+              mac={mac}
+              labelled={false}
+              pressed={handTool}
+            />
+            <span aria-hidden="true" {...stylex.props(s.railDivider)} />
+          </>
+        ) : null}
         {holding ? (
           <>
-            <span {...stylex.props(s.selectionLabel)}>
-              {t("selection.count", {
-                count:
-                  commands.context.selection.cardCount ||
-                  commands.context.selection.pipeCount,
-              })}
-            </span>
-            <span aria-hidden="true" {...stylex.props(s.railDivider)} />
-            {sectionIds.map((id, index) => (
+            {count > 1 ? (
+              <span {...stylex.props(s.selectionLabel)}>
+                {t("selection.count", { count })}
+              </span>
+            ) : null}
+            {primary.map((id) => (
               <DockCommand
                 key={id}
                 id={id}
                 commands={commands}
                 mac={mac}
-                labelled={!narrow || index < 2 || ALWAYS_LABELLED.has(id)}
+                labelled={id !== "canvas.openLarge"}
               />
             ))}
-            {more.length > 0 ? (
-              <MoreMenu ids={more} commands={commands} />
-            ) : null}
-            <DockCommand
-              id="canvas.clearSelection"
+            <MoreMenu
+              ids={more}
               commands={commands}
+              handTool={handTool}
               mac={mac}
-              labelled={false}
             />
           </>
         ) : (
@@ -186,15 +159,10 @@ function DockCommand({
   const Icon = spec.icon;
   const label = commands.label(id);
   const reason = commands.reason(id);
-  const shortcut =
-    spec.shortcut && spec.surfaces.includes("kbd")
-      ? formatShortcut(spec.shortcut, mac)
-      : undefined;
-  const xstyle = [
-    s.dockTouch,
-    spec.danger ? s.dockDangerButton : s.dockButton,
-    pressed && s.dockButtonActive,
-  ];
+  const shortcut = spec.shortcut
+    ? formatShortcut(spec.shortcut, mac)
+    : undefined;
+  const xstyle = [s.dockTouch, s.dockButton, pressed && s.dockButtonActive];
   const onClick = (event: React.MouseEvent<HTMLButtonElement>) =>
     commands.run(runId, { source: event.currentTarget });
 
@@ -247,23 +215,35 @@ function DockCommand({
 function CommandMenuItem({
   id,
   commands,
+  mac,
 }: {
   id: CommandId;
   commands: WorkbenchCommands;
+  mac?: boolean;
 }) {
   const state = commands.states[id];
   if (!state.visible) return null;
   const spec = commandSpec(id);
   const Icon = spec.icon;
+  const label = commands.label(id);
+  const shortcut =
+    mac !== undefined && spec.shortcut
+      ? formatShortcut(spec.shortcut, mac)
+      : null;
   return (
     <MenuItem
       icon={<Icon size={13} />}
       danger={spec.danger}
+      hint={
+        shortcut && shortcut !== label ? (
+          <span aria-hidden="true">{shortcut}</span>
+        ) : undefined
+      }
       disabled={!state.enabled}
       title={commands.reason(id)}
       onClick={() => commands.run(id)}
     >
-      {commands.label(id)}
+      {label}
     </MenuItem>
   );
 }
@@ -308,9 +288,13 @@ function NoteMenu({ commands }: { commands: WorkbenchCommands }) {
 function MoreMenu({
   ids,
   commands,
+  handTool,
+  mac,
 }: {
   ids: readonly CommandId[];
   commands: WorkbenchCommands;
+  handTool: boolean;
+  mac: boolean;
 }) {
   return (
     <Menu>
@@ -328,32 +312,27 @@ function MoreMenu({
         <Ellipsis size={14} />
       </MenuTrigger>
       <MenuContent side="top" align="end" sideOffset={8}>
-        {ids.map((id) => (
-          <React.Fragment key={id}>
-            {id === "canvas.delete" ? <MenuSeparator /> : null}
-            <CommandMenuItem id={id} commands={commands} />
-          </React.Fragment>
-        ))}
+        {ids
+          .filter((id) => id !== "canvas.delete")
+          .map((id) => (
+            <CommandMenuItem key={id} id={id} commands={commands} mac={mac} />
+          ))}
+        {ids.some((id) => id !== "canvas.delete") ? <MenuSeparator /> : null}
+        {!handTool ? (
+          <CommandMenuItem id="canvas.handTool" commands={commands} mac={mac} />
+        ) : null}
+        <CommandMenuItem
+          id="canvas.clearSelection"
+          commands={commands}
+          mac={mac}
+        />
+        {ids.includes("canvas.delete") ? (
+          <>
+            <MenuSeparator />
+            <CommandMenuItem id="canvas.delete" commands={commands} mac={mac} />
+          </>
+        ) : null}
       </MenuContent>
     </Menu>
   );
-}
-
-/** Whether the canvas the dock sits on is narrower than `DOCK_LABEL_WIDTH`. */
-function useNarrowCanvas(ref: React.RefObject<HTMLElement | null>): boolean {
-  const [narrow, setNarrow] = React.useState(false);
-  React.useEffect(() => {
-    // The chrome wrapper has no box (`display: contents`): measure the canvas.
-    const canvas =
-      ref.current?.closest(CELL_CANVAS_SELECTOR) ??
-      ref.current?.parentElement?.parentElement;
-    if (!canvas || typeof ResizeObserver === "undefined") return;
-    const measure = () =>
-      setNarrow(canvas.getBoundingClientRect().width < DOCK_LABEL_WIDTH);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, [ref]);
-  return narrow;
 }

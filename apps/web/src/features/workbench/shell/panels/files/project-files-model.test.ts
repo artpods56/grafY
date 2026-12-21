@@ -261,6 +261,21 @@ describe("projectFilesModel", () => {
     ]);
   });
 
+  it("finds stacks by a reading step or a single page without changing the action targets", () => {
+    const byStep = model({ query: "READ DOCUMENT" }).sections[0]?.lists[0];
+    expect(byStep?.name).toBe("Parish 1843");
+    expect(byStep?.matchingPages).toBeUndefined();
+    const byPage = model({ query: "Page-14.JPG" }).sections[0]?.lists[0];
+    expect(byPage?.matchingPages?.map((page) => page.name)).toEqual([
+      "page-14.jpg",
+    ]);
+    expect(byPage?.artifactIds).toEqual(PAGES);
+    expect(byPage?.pages).toHaveLength(14);
+    expect(
+      model({ query: "page-14", filter: "results" }).sections[0]?.lists,
+    ).toEqual([]);
+  });
+
   it("filters by state and by name", () => {
     expect(model({ filter: "notUsed" }).sections[0]?.lists).toEqual([]);
     expect(model({ filter: "notProcessed" }).sections[0]?.unused).toEqual([]);

@@ -1,4 +1,12 @@
+import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
+import { DEFAULT_ANNOTATION_LAYOUT } from "../../authoring/annotations";
 import type { XYPosition } from "../../authoring/types";
+import {
+  MAX_AUTO_ARTIFACT_HEIGHT_CELLS,
+  cellOriginFromWorld,
+  snapPixelsToCell,
+} from "../../cell-canvas/cell-adapter-shared";
+import type { ArtifactPreviewKind } from "../../cell-canvas/cell-contracts";
 import type { ScreenBox } from "../../cell-canvas/cell-fit-clearance";
 import {
   CELL_SIZE,
@@ -6,7 +14,10 @@ import {
   worldToCell,
   type CellRect,
 } from "../../cell-canvas/cell-model";
-import { nearestFreeRect } from "../../cell-canvas/discovery-slot";
+import {
+  nearestFreeRect,
+  skeletonFitsOnCanvas,
+} from "../../cell-canvas/discovery-slot";
 
 /**
  * Where a new step lands when nothing says where: one cell to the right of the
@@ -93,6 +104,64 @@ export function planStepPlacement({
   return cellToWorldOrigin(slot.col, slot.row);
 }
 
+/** A canvas comment is an editable text annotation beside the held cards. */
+export function planCommentPlacement(
+  cards: StepPlacementInput["cards"],
+  selectedIds: readonly string[],
+): XYPosition | null {
+  const selected = new Set(selectedIds);
+  const held = cards.filter(({ id }) => selected.has(id));
+  if (!held.length) return null;
+  const { width, height } = DEFAULT_ANNOTATION_LAYOUT.text;
+  const slot = nearestFreeRect(
+    {
+      col:
+        Math.max(...held.map((card) => card.col + card.widthCells)) +
+        NEXT_STEP_GAP_CELLS,
+      row: Math.min(...held.map((card) => card.row)),
+      widthCells: Math.ceil(width / CELL_SIZE),
+      heightCells: Math.ceil(height / CELL_SIZE),
+    },
+    cards,
+  );
+  return cellToWorldOrigin(slot.col, slot.row);
+}
+
+// Use the card renderer's sizing policy. A picture's aspect ratio may still
+// be unknown at placement, so allow it to grow up to its auto-fit limit.
+export function artifactFootprint(kind?: ArtifactPreviewKind | null) {
+  const { cardLayout } = resolvePresentationMetadataByKind(kind ?? "file");
+  return {
+    widthCells: snapPixelsToCell(cardLayout.defaultWidth),
+    heightCells: cardLayout.isPictureSized
+      ? MAX_AUTO_ARTIFACT_HEIGHT_CELLS
+      : snapPixelsToCell(cardLayout.defaultHeight),
+  };
+}
+
+/** Find room for the entire footprint, including on a densely packed canvas. */
+export function freeArtifactSlot(
+  start: CellRect,
+  cards: readonly CellRect[],
+  fallbackGap = 1,
+): CellRect {
+  // Keep a cell clear around the new row for headers and port controls.
+  const occupied = cards.map(({ col, row, widthCells, heightCells }) => ({
+    col: col - 1,
+    row: row - 1,
+    widthCells: widthCells + 2,
+    heightCells: heightCells + 2,
+  }));
+  const slot = nearestFreeRect(start, occupied);
+  if (skeletonFitsOnCanvas(slot, occupied)) return slot;
+  // The local search is bounded. A dense graph can exhaust every candidate.
+  const right = cards.reduce(
+    (end, card) => Math.max(end, card.col + card.widthCells),
+    slot.col,
+  );
+  return { ...slot, col: right + fallbackGap };
+}
+
 /** A card about to land, in world coordinates. */
 export type PlannedBox = XYPosition & {
   readonly width: number;
@@ -100,26 +169,29 @@ export type PlannedBox = XYPosition & {
 };
 
 /**
- * Cards placed by a button rather than a drop (Add files, Place on canvas)
- * land at the visible centre; when that spot is taken, the whole row moves to
- * the nearest free cells, keeping its shape. Pure.
+ * Move a row as a unit only when its rendered footprint is occupied.
+ * Snap each corner like the adapter, including drops between two cells.
  */
 export function shiftOntoFreeCells(
   boxes: readonly PlannedBox[],
   cards: readonly CellRect[],
 ): XYPosition[] {
   if (boxes.length === 0) return [];
-  const left = Math.min(...boxes.map((box) => box.x));
-  const top = Math.min(...boxes.map((box) => box.y));
-  const right = Math.max(...boxes.map((box) => box.x + box.width));
-  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
-  const start: CellRect = {
-    col: Math.floor(left / CELL_SIZE),
-    row: Math.floor(top / CELL_SIZE),
-    widthCells: Math.max(1, Math.ceil((right - left) / CELL_SIZE)),
-    heightCells: Math.max(1, Math.ceil((bottom - top) / CELL_SIZE)),
+  const cells = boxes.map((box) => ({
+    ...cellOriginFromWorld(box),
+    widthCells: Math.max(1, snapPixelsToCell(box.width)),
+    heightCells: Math.max(1, snapPixelsToCell(box.height)),
+  }));
+  const col = Math.min(...cells.map((box) => box.col));
+  const row = Math.min(...cells.map((box) => box.row));
+  const start = {
+    col,
+    row,
+    widthCells: Math.max(...cells.map((box) => box.col + box.widthCells)) - col,
+    heightCells:
+      Math.max(...cells.map((box) => box.row + box.heightCells)) - row,
   };
-  const slot = nearestFreeRect(start, cards);
+  const slot = freeArtifactSlot(start, cards);
   const dx = (slot.col - start.col) * CELL_SIZE;
   const dy = (slot.row - start.row) * CELL_SIZE;
   return boxes.map((box) => ({ x: box.x + dx, y: box.y + dy }));

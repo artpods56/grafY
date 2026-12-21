@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { deferWhileFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -26,10 +27,11 @@ import {
   CellRemotePresenceLayer,
 } from "./CellGlassOverlays";
 import { CellAgentCard } from "./cards/CellAnnotationAndAgentCards";
+import type { NamedGraphPresentation } from "./named-graph-presentation";
+import { pipeEmphasis } from "./pipe-emphasis";
 import { CellAnnotationCard } from "./cards/CellAnnotationCard";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
 import { CellCardBoundary } from "./cards/CellCardBoundary";
-import { CellArtifactSequenceSpread } from "./cards/CellArtifactSequenceSpread";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
 import { CellStackTuckLayer, type StackTuck } from "./cards/CellStackTuckLayer";
 import { CellSelectionLinkLayer } from "./CellSelectionLinkLayer";
@@ -83,6 +85,7 @@ import { frameAroundMembers } from "./section-frames";
 import { cardPreviewMode } from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
+import { curveConnection } from "./connection-curves";
 import {
   CellConnectionPreview,
   CellGlassStage,
@@ -104,6 +107,7 @@ import {
   type CellCardModel,
   type CellCoord,
   type CellGraph,
+  type CellPipePaths,
   type CellPort,
   type CellRoutingOptions,
   type CellRoutingResult,
@@ -164,6 +168,8 @@ declare global {
 
 export interface CellCanvasViewportHandle {
   getViewport(): { x: number; y: number; zoom: number };
+  /** The requested camera position differs from the last rendered frame. */
+  isMoving(): boolean;
   fitBounds(bounds: WorldBounds, paddingRatio?: number, maxZoom?: number): void;
   screenToWorld(clientX: number, clientY: number): WorldPoint;
   worldToScreen(world: WorldPoint): WorldPoint;
@@ -206,6 +212,8 @@ export interface CellCanvasHandle {
 
 export interface CellCanvasProps extends InlineArtifactEditingProps {
   graph: CellGraph;
+  namedGraphs?: ReadonlyMap<string, NamedGraphPresentation>;
+  mutedCardIds?: ReadonlySet<string>;
   surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   /** A port to light in a render fixture, using the same key as a wiring target. */
   previewPortKey?: string | null;
@@ -265,12 +273,13 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     plugId: string,
   ) => void;
   onOperatorToggleAppendix?: (cardId: string) => void;
-  /**
-   * A click on one output row of a card's execution tray. Given, the rows
-   * draw as buttons, on the canvas copy and on the focused copy alike; left
-   * out, they stay plain rows.
-   */
+  /** Preview in the Stage, including on a read-only canvas. */
   onOutputPortClick?: (
+    cardId: string,
+    output: CellExecutionAppendixOutput,
+  ) => void;
+  /** Explicitly place or reveal a linked output card on this canvas. */
+  onPlaceOutputPort?: (
     cardId: string,
     output: CellExecutionAppendixOutput,
   ) => void;
@@ -358,6 +367,14 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
 
 export { DEFAULT_CELL_GLASS_LOOK, DEFAULT_CELL_ROUTING };
 
+const CellArtifactSequenceSpread = React.lazy(() =>
+  import("./cards/CellArtifactSequenceSpread").then(
+    ({ CellArtifactSequenceSpread }) => ({
+      default: CellArtifactSequenceSpread,
+    }),
+  ),
+);
+
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const EMPTY_PORT_IDS: ReadonlySet<string> = new Set();
 const EMPTY_PIPES: readonly StagePipe[] = [];
@@ -413,6 +430,15 @@ const s = stylex.create({
     cursor: "grab",
   },
   panCoverGrabbing: { cursor: "grabbing" },
+  cardSlot: { display: "contents" },
+  mutedSlot: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    opacity: 0.21,
+    filter: "grayscale(90%)",
+    pointerEvents: "none",
+  },
   world: {
     position: "absolute",
     top: 0,
@@ -619,6 +645,8 @@ function cancelDragFrame(frameRef: { current: number }): void {
 
 export function CellCanvas({
   graph,
+  namedGraphs,
+  mutedCardIds,
   surfaceById,
   previewPortKey = null,
   look = DEFAULT_CELL_GLASS_LOOK,
@@ -655,6 +683,7 @@ export function CellCanvas({
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
   onOutputPortClick,
+  onPlaceOutputPort,
   activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
@@ -811,6 +840,7 @@ export function CellCanvas({
     typeof detectCellDockedJoins
   > | null>(null);
   const layoutRef = React.useRef<CellRoutingResult | null>(null);
+  const pathsRef = React.useRef<CellPipePaths | null>(null);
   const routingRef = React.useRef(routing);
   const viewportRef = React.useRef(viewport);
   const rerouteRef = React.useRef(0);
@@ -929,14 +959,14 @@ export function CellCanvas({
               event.clientY,
             );
             if (effect.gesture === "marquee") {
-              const layout = layoutRef.current;
-              if (!layout) return;
+              const routedPipes = pathsRef.current;
+              if (!routedPipes) return;
               dispatchAction({
                 kind: "marqueeMove",
                 pointerId,
                 worldPoint,
                 foregroundCards: foregroundCardsRef.current,
-                routedPipes: layout.pipes,
+                routedPipes,
               });
               return;
             }
@@ -1234,7 +1264,9 @@ export function CellCanvas({
     const notes: CellCardModel[] = [];
     const foreground: CellCardModel[] = [];
     for (const card of effectiveGraph.cards) {
-      if (isSectionCard(card.id, surfaceById)) {
+      if (namedGraphs?.get(card.id)?.collapsed) {
+        foreground.push(card);
+      } else if (isSectionCard(card.id, surfaceById)) {
         frames.push(card);
       } else if (isAnnotationCard(card.id, surfaceById)) {
         notes.push(card);
@@ -1247,7 +1279,28 @@ export function CellCanvas({
       underCardsAnnotations: [...frames, ...notes],
       foregroundCards: foreground,
     };
-  }, [effectiveGraph.cards, surfaceById]);
+  }, [effectiveGraph.cards, surfaceById, namedGraphs]);
+
+  const selectableCards = React.useMemo(
+    () =>
+      mutedCardIds?.size
+        ? foregroundCards.filter(({ id }) => !mutedCardIds.has(id))
+        : foregroundCards,
+    [foregroundCards, mutedCardIds],
+  );
+
+  // A capsule's sockets represent real endpoints inside the group. Expand to
+  // rewire them, so a synthetic endpoint never enters the authored document.
+  const canWire = React.useCallback(
+    (ends: CellConnectionEnds) => {
+      for (const id of [ends.sourceCardId, ends.targetCardId]) {
+        if (mutedCardIds?.has(id) || namedGraphs?.get(id)?.collapsed)
+          return false;
+      }
+      return onCanConnect?.(ends) ?? true;
+    },
+    [mutedCardIds, namedGraphs, onCanConnect],
+  );
 
   const docking = React.useMemo(
     () =>
@@ -1293,19 +1346,80 @@ export function CellCanvas({
     ],
   );
 
-  const activePipeIds = React.useMemo(() => {
-    const ids = new Set<string>(selection.pipeIds);
-    if (hoveredPipeId) ids.add(hoveredPipeId);
-    if (inspectedPipeId) ids.add(inspectedPipeId);
-    return ids;
-  }, [hoveredPipeId, inspectedPipeId, selection.pipeIds]);
+  const obstacles = React.useMemo(
+    () =>
+      look.pipe === "curves"
+        ? foregroundCards
+            .filter((card) => !movingCardIds.has(card.id))
+            .map(cardWorldRect)
+        : null,
+    [look.pipe, foregroundCards, movingCardIds],
+  );
+  const drawRoutes = React.useCallback(
+    (pipes: readonly StagePipe[]) => {
+      if (!obstacles) return pipes;
+      return pipes.map((pipe) => ({
+        ...pipe,
+        points: curveConnection(pipe.points, obstacles, punched),
+      }));
+    },
+    [obstacles, punched],
+  );
+  const restingPipes = React.useMemo(
+    () => drawRoutes(resting.pipes),
+    [drawRoutes, resting.pipes],
+  );
+  const movingPipes = React.useMemo(
+    () => drawRoutes(dragFrame?.movingPipes ?? EMPTY_PIPES),
+    [drawRoutes, dragFrame?.movingPipes],
+  );
+  const drawnPaths = React.useMemo<CellPipePaths>(
+    () =>
+      obstacles
+        ? new Map(restingPipes.map((pipe) => [pipe.id, pipe]))
+        : restingLayout.pipes,
+    [obstacles, restingPipes, restingLayout.pipes],
+  );
+
+  const {
+    active: activePipeIds,
+    highlighted: highlightedPipeIds,
+    muted: mutedPipeIds,
+  } = React.useMemo(
+    () =>
+      pipeEmphasis(
+        effectiveGraph.pipes,
+        surfaceById,
+        selection.cardIds,
+        selection.pipeIds,
+        hoveredPipeId,
+        inspectedPipeId,
+        mutedCardIds,
+      ),
+    [
+      effectiveGraph.pipes,
+      hoveredPipeId,
+      inspectedPipeId,
+      mutedCardIds,
+      selection.cardIds,
+      selection.pipeIds,
+      surfaceById,
+    ],
+  );
+  const selectablePaths = React.useMemo(
+    () =>
+      mutedPipeIds.size
+        ? new Map([...drawnPaths].filter(([id]) => !mutedPipeIds.has(id)))
+        : drawnPaths,
+    [drawnPaths, mutedPipeIds],
+  );
 
   const pipeAttachments = React.useMemo(
     () =>
       solvePipeAttachmentAnchors({
         cards: foregroundCards,
         pipes: effectiveGraph.pipes,
-        routedPipes: restingLayout.pipes,
+        routedPipes: drawnPaths,
         dockedJoins: docking.dockedJoins,
         resolveColor: resolvePortColor,
         activePipeIds,
@@ -1314,36 +1428,40 @@ export function CellCanvas({
       activePipeIds,
       foregroundCards,
       effectiveGraph.pipes,
-      restingLayout.pipes,
+      drawnPaths,
       docking.dockedJoins,
     ],
   );
 
   const visibleDockedJoins = React.useMemo<readonly CellDockedJoin[]>(() => {
-    if (movingCardIds.size === 0) return docking.dockedJoins;
+    if (!movingCardIds.size && !mutedPipeIds.size) return docking.dockedJoins;
     return docking.dockedJoins.filter(
       (join) =>
+        !mutedPipeIds.has(join.pipeId) &&
         !movingCardIds.has(join.sourceCardId) &&
         !movingCardIds.has(join.targetCardId),
     );
-  }, [docking.dockedJoins, movingCardIds]);
+  }, [docking.dockedJoins, movingCardIds, mutedPipeIds]);
 
   const visiblePipeAttachments = React.useMemo(() => {
-    if (movingCardIds.size === 0) return pipeAttachments;
+    if (!movingCardIds.size && !mutedPipeIds.size) return pipeAttachments;
     return pipeAttachments.filter(
-      (att) => !resting.attachedPipeIds.has(att.pipeId),
+      (att) =>
+        !mutedPipeIds.has(att.pipeId) &&
+        (!movingCardIds.size || !resting.attachedPipeIds.has(att.pipeId)),
     );
-  }, [pipeAttachments, movingCardIds, resting.attachedPipeIds]);
+  }, [pipeAttachments, movingCardIds, resting.attachedPipeIds, mutedPipeIds]);
 
   // Refs synced in layout effect keep gesture handlers stable and prevent
   // 60fps parent re-renders.
   React.useLayoutEffect(() => {
     graphRef.current = effectiveGraph;
     surfaceByIdRef.current = surfaceById;
-    foregroundCardsRef.current = foregroundCards;
+    foregroundCardsRef.current = selectableCards;
     indexRef.current = index;
     dockingRef.current = docking;
     layoutRef.current = restingLayout;
+    pathsRef.current = selectablePaths;
     routingRef.current = routing;
     viewportRef.current = viewport;
     rerouteRef.current = rerouteCount;
@@ -1363,7 +1481,7 @@ export function CellCanvas({
     onMoveCardsRef.current = onMoveCards;
     onDragCardsProgressRef.current = onDragCardsProgress;
     onResizeCardRef.current = onResizeCard;
-    onCanConnectRef.current = onCanConnect;
+    onCanConnectRef.current = canWire;
     onConnectRef.current = onConnect;
     onConnectDropEmptyRef.current = onConnectDropEmpty;
     onRemoveCardsRef.current = onRemoveCards;
@@ -1660,6 +1778,15 @@ export function CellCanvas({
     () => ({
       viewportHandle: {
         getViewport: () => ({ ...viewportRef.current }),
+        isMoving: () => {
+          const current = viewportRef.current;
+          const target = getViewport();
+          return (
+            current.x !== target.x ||
+            current.y !== target.y ||
+            current.zoom !== target.zoom
+          );
+        },
         fitBounds: (bounds, paddingRatio, maxZoom) =>
           fitRect(bounds, paddingRatio, maxZoom),
         screenToWorld,
@@ -1684,6 +1811,7 @@ export function CellCanvas({
       fitCards,
       fitGraph,
       fitRect,
+      getViewport,
       resetZoom,
       screenToWorld,
       viewAt,
@@ -1896,6 +2024,10 @@ export function CellCanvas({
       const layout = layoutRef.current;
       if (!indexAtPickup || !docking || !layout) return;
       const selectedCardIds = store.getSelection().cardIds;
+      const containsCapsule =
+        namedGraphs?.get(cardId)?.collapsed ||
+        ((selectedCardIds.has(cardId) || event.shiftKey) &&
+          [...selectedCardIds].some((id) => namedGraphs?.get(id)?.collapsed));
       dispatch({
         kind: "cardPointerDown",
         cardId,
@@ -1908,7 +2040,7 @@ export function CellCanvas({
         asSecondFinger: touch ? touchDownAction(event, cardId) : undefined,
         wasSelectedBefore: selectedCardIds.has(cardId),
         selectedCardIds,
-        editable: editableRef.current,
+        editable: editableRef.current && !containsCapsule,
         graph: graphRef.current,
         surfaces: surfaceByIdRef.current,
         index: indexAtPickup,
@@ -1926,7 +2058,7 @@ export function CellCanvas({
           onInsertArtifactCardIntoSequenceRef.current !== undefined,
       });
     },
-    [dispatch, screenToWorld, store, touchDownAction],
+    [dispatch, namedGraphs, screenToWorld, store, touchDownAction],
   );
 
   const onPortPointerDown = React.useCallback(
@@ -2027,8 +2159,8 @@ export function CellCanvas({
         dispatch(touchDownAction(event, null));
         return;
       }
-      const layout = layoutRef.current;
-      if (!layout) return;
+      const routedPipes = pathsRef.current;
+      if (!routedPipes) return;
       // The middle button would start the browser's autoscroll, and a drag
       // with either side button or Shift would select page text.
       if (event.button !== 0 || event.shiftKey) event.preventDefault();
@@ -2043,7 +2175,7 @@ export function CellCanvas({
         worldPoint: screenToWorld(event.clientX, event.clientY),
         held: { cardIds: [...held.cardIds], pipeIds: [...held.pipeIds] },
         foregroundCards: foregroundCardsRef.current,
-        routedPipes: layout.pipes,
+        routedPipes,
       });
     },
     [dispatch, handTool, screenToWorld, store, touchDownAction],
@@ -2100,13 +2232,17 @@ export function CellCanvas({
       wiring.fromPort.direction === "output"
         ? wiring.fromPort
         : (wiring.target?.port ?? wiring.fromPort);
+    const side = portSide(wiring.fromPort);
+    const points = previewPoints(start, side, end, punched);
     return {
-      points: previewPoints(start, portSide(wiring.fromPort), end, punched),
+      points: obstacles
+        ? curveConnection(points, obstacles, punched, side === "left")
+        : points,
       color: portColor(sourcePort),
       sequence: sourcePort.shape === "many",
       cursor: end,
     };
-  }, [wiring, index, punched, dropSocket]);
+  }, [wiring, index, punched, dropSocket, obstacles]);
 
   // Space held turns a primary press into a pan. A field, a control Space
   // presses, or a dialog over the canvas keeps the key.
@@ -2223,12 +2359,21 @@ export function CellCanvas({
   }, [commitSelection, exposeDebugApi, fitGraph, store, viewAt]);
 
   const firstSelectedPipeId = React.useMemo(() => {
-    for (const id of selection.pipeIds) return id;
+    for (const id of selection.pipeIds) if (activePipeIds.has(id)) return id;
     return null;
-  }, [selection.pipeIds]);
+  }, [selection.pipeIds, activePipeIds]);
 
-  const wipedPipeId = firstSelectedPipeId ?? hoveredPipeId;
-  const wipedIntensity = firstSelectedPipeId ? 1 : hoveredPipeId ? 0.5 : 0;
+  const wipedPipeId =
+    hoveredPipeId && activePipeIds.has(hoveredPipeId)
+      ? hoveredPipeId
+      : firstSelectedPipeId;
+  const wipedIntensity =
+    wipedPipeId &&
+    (selection.pipeIds.has(wipedPipeId) || inspectedPipeId === wipedPipeId)
+      ? 1
+      : wipedPipeId
+        ? 0.5
+        : 0;
   const hotPortKey = wiring?.target
     ? wellKey(
         wiring.target.cardId,
@@ -2249,14 +2394,14 @@ export function CellCanvas({
     () =>
       mergeSuggestionsEnabled && canMergeArtifactCards
         ? findArtifactMergeSuggestions(
-            foregroundCards,
+            selectableCards,
             surfaceById,
             canMergeArtifactCards,
           )
         : [],
     [
       canMergeArtifactCards,
-      foregroundCards,
+      selectableCards,
       mergeSuggestionsEnabled,
       surfaceById,
     ],
@@ -2386,7 +2531,7 @@ export function CellCanvas({
           portChooserCard,
           graph.cards,
           surfaceById,
-          onCanConnect,
+          canWire,
           index.connectedPortIdsByCardId,
           graph.pipes,
         )}
@@ -2509,15 +2654,22 @@ export function CellCanvas({
 
     // One card's render failure draws a fallback card in its place; the other
     // cards, the pipes and the canvas keep working.
+    const muted = mutedCardIds?.has(card.id) ?? false;
     const guard = (content: React.ReactNode, resetKey?: string) => (
-      <CellCardBoundary
+      <div
         key={card.id}
-        base={baseProps}
-        kind={surface.kind}
-        resetKeys={[resetKey]}
+        inert={muted}
+        data-graph-muted={muted || undefined}
+        {...stylex.props(muted ? s.mutedSlot : s.cardSlot)}
       >
-        {content}
-      </CellCardBoundary>
+        <CellCardBoundary
+          base={baseProps}
+          kind={surface.kind}
+          resetKeys={[resetKey]}
+        >
+          {content}
+        </CellCardBoundary>
+      </div>
     );
 
     switch (surface.kind) {
@@ -2534,6 +2686,9 @@ export function CellCanvas({
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
             onOutputPortClick={onOutputPortClick}
+            onPlaceOutputPort={
+              editable && !focused ? onPlaceOutputPort : undefined
+            }
             openServicePortId={focused ? undefined : openServicePortId}
             onPickServiceEngine={
               editable && !focused ? onPickServiceEngine : undefined
@@ -2550,10 +2705,6 @@ export function CellCanvas({
           />,
         );
       case "artifact":
-        // While it is spread open, its items stand in for it.
-        if (!focused && spreadOpen && openSequence?.card.id === card.id) {
-          return null;
-        }
         // While it slides under the stack it joined, its tuck stands in.
         if (!focused && tuckingCardIds.has(card.id)) return null;
         return guard(
@@ -2611,7 +2762,9 @@ export function CellCanvas({
           <CellAnnotationCard
             key={card.id}
             {...baseProps}
+            namedGraph={namedGraphs?.get(card.id)}
             card={
+              !namedGraphs?.get(card.id)?.collapsed &&
               surface.memberIds?.length &&
               !visualOffset &&
               (dragFrame || resizePreview || remoteCardPositions.size > 0)
@@ -2658,10 +2811,12 @@ export function CellCanvas({
           viewport={viewport}
           viewSize={viewSize}
           look={look}
-          restingPipes={resting.pipes}
+          restingPipes={restingPipes}
           restingWells={resting.wells}
-          movingPipes={dragFrame?.movingPipes ?? EMPTY_PIPES}
+          movingPipes={movingPipes}
           movingWells={dragFrame?.movingWells ?? EMPTY_WELLS}
+          highlightedPipeIds={highlightedPipeIds}
+          mutedPipeIds={mutedPipeIds}
           wipedPipeId={wipedPipeId}
           wipedIntensity={wipedIntensity}
           cellSize={CELL_SIZE}
@@ -2714,7 +2869,11 @@ export function CellCanvas({
               tucks={stackTucks}
               onSettled={onStackTuckSettled}
             />
-            {foregroundCards.map((card) => renderCard(card))}
+            {foregroundCards.map((card) =>
+              spreadOpen && openSequence?.card.id === card.id
+                ? null
+                : renderCard(card),
+            )}
           </div>
         </div>
         <CellViewportLayer layer="over-cards" viewport={viewport}>
@@ -2782,51 +2941,60 @@ export function CellCanvas({
             />
           ) : null}
           {spreadOpen && openSequence ? (
-            <CellArtifactSequenceSpread
+            <ErrorBoundary
               key={openSequence.card.id}
-              card={openSequence.card}
-              surface={openSequence.surface}
-              layout={openSequence.layout}
-              foregroundCards={foregroundCards}
-              screenToWorld={screenToWorld}
-              material={look.material}
-              corners={look.corners}
-              stackStyle={look.stackStyle}
-              cardFill={look.cardFill}
-              well={look.well}
-              externalInsertSlot={
-                spreadInsertTarget?.spreadCardId === openSequence.card.id
-                  ? spreadInsertTarget.slot
-                  : null
-              }
-              onWindowStartChange={setSpreadWindowStart}
-              onClose={closeSequence}
-              onPreferredVisibleCountChange={setSpreadVisibleCount}
-              onMove={editable && onMoveCards ? moveSpreadSequence : undefined}
-              onInspect={
-                onArtifactInspect ??
-                (onOpenInStage ? inspectArtifact : undefined)
-              }
-              onReorder={
-                editable &&
-                openSequenceIsArtifactSequence &&
-                !openSequence.surface.producerLinked
-                  ? onReorderArtifactCardItem
-                  : undefined
-              }
-              onExtract={
-                editable && openSequenceIsArtifactSequence
-                  ? onExtractArtifactCardItem
-                  : undefined
-              }
-              onRemoveItem={
-                editable &&
-                openSequenceIsArtifactSequence &&
-                !openSequence.surface.producerLinked
-                  ? onRemoveArtifactCardItem
-                  : undefined
-              }
-            />
+              boundary="sequence spread"
+              fallback={() => renderCard(openSequence.card)}
+            >
+              <React.Suspense fallback={renderCard(openSequence.card)}>
+                <CellArtifactSequenceSpread
+                  card={openSequence.card}
+                  surface={openSequence.surface}
+                  layout={openSequence.layout}
+                  foregroundCards={foregroundCards}
+                  screenToWorld={screenToWorld}
+                  material={look.material}
+                  corners={look.corners}
+                  stackStyle={look.stackStyle}
+                  cardFill={look.cardFill}
+                  well={look.well}
+                  externalInsertSlot={
+                    spreadInsertTarget?.spreadCardId === openSequence.card.id
+                      ? spreadInsertTarget.slot
+                      : null
+                  }
+                  onWindowStartChange={setSpreadWindowStart}
+                  onClose={closeSequence}
+                  onPreferredVisibleCountChange={setSpreadVisibleCount}
+                  onMove={
+                    editable && onMoveCards ? moveSpreadSequence : undefined
+                  }
+                  onInspect={
+                    onArtifactInspect ??
+                    (onOpenInStage ? inspectArtifact : undefined)
+                  }
+                  onReorder={
+                    editable &&
+                    openSequenceIsArtifactSequence &&
+                    !openSequence.surface.producerLinked
+                      ? onReorderArtifactCardItem
+                      : undefined
+                  }
+                  onExtract={
+                    editable && openSequenceIsArtifactSequence
+                      ? onExtractArtifactCardItem
+                      : undefined
+                  }
+                  onRemoveItem={
+                    editable &&
+                    openSequenceIsArtifactSequence &&
+                    !openSequence.surface.producerLinked
+                      ? onRemoveArtifactCardItem
+                      : undefined
+                  }
+                />
+              </React.Suspense>
+            </ErrorBoundary>
           ) : null}
           <CellRemotePresenceLayer
             peers={remotePeers}

@@ -136,6 +136,7 @@ export const workspace = {
   "library.outputName": "{step} – {output} – {date}",
   "library.cardName": "{type} · {id}",
 
+  "settings.loading": "Loading settings…",
   "settings.title": "Settings · {workspace}",
   "settings.open": "Settings",
   "settings.invitations.count": {

@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 import type { XYPosition } from "../authoring/types";
 import type { CellCardModel } from "../cell-canvas/cell-model";
@@ -32,13 +33,8 @@ import { syncStatus } from "./project-bar/sync-status-model";
 import type { GraphMenuModel } from "./project-bar/use-graph-menu";
 import { ViewBar } from "./project-bar/ViewBar";
 import type { ProjectViewNavigation } from "./project-views";
-import { RunButton } from "./run/RunButton";
-import type {
-  RunButtonModel,
-  RunInstanceFacts,
-  RunStepFacts,
-} from "./run/run-button-model";
-import { runFreshness, type SavedCause } from "./run/run-freshness-model";
+import { ActiveRunPill } from "./run/ActiveRunPill";
+import type { RunButtonModel } from "./run/run-button-model";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import type { ShellUiState } from "./session/shell-ui-reducer";
@@ -137,12 +133,7 @@ export interface WorkbenchProjectBarProps extends ProjectViewNavigation {
   readonly projectSheetOpen: boolean;
   readonly onOpenProjectSheet: () => void;
   readonly runModel: RunButtonModel;
-  readonly runSteps: readonly RunStepFacts[];
-  readonly runStates: Readonly<Record<string, RunInstanceFacts>>;
-  readonly expensiveSteps: ReadonlySet<string>;
-  readonly savedStale: ReadonlyMap<string, SavedCause>;
   readonly commands: WorkbenchCommands;
-  readonly onShowStep: (nodeId: string) => void;
   readonly onShowRuns: () => void;
 }
 
@@ -181,16 +172,16 @@ export function WorkbenchProjectBar({
   projectSheetOpen,
   onOpenProjectSheet,
   runModel,
-  runSteps,
-  runStates,
-  expensiveSteps,
-  savedStale,
   commands,
-  onShowStep,
   onShowRuns,
 }: WorkbenchProjectBarProps) {
   const chrome = useStageChromeSelector(stageChrome, selectProjectBarChrome);
   const { actions } = stageChrome;
+  const activeViewTitle = chrome.stageOpen
+    ? savedViews.find((view) => view.id === chrome.activeSavedViewId)?.title ||
+      chrome.suggestedSaveTitle ||
+      t("mode.view")
+    : null;
 
   const projectSyncStatus = syncStatus({
     draft: projectId === null,
@@ -201,19 +192,6 @@ export function WorkbenchProjectBar({
     hasPending: hasPendingCommands,
     unsavedDecisions: chrome.unsavedDecisionCount,
   });
-
-  // In a View, Run reads as what is out of date (#454), naming the open panes
-  // whose result it is first.
-  const freshness = chrome.stageOpen
-    ? runFreshness({
-        run: runModel,
-        steps: runSteps,
-        states: runStates,
-        expensive: expensiveSteps,
-        panes: chrome.freshnessPanes,
-        saved: savedStale,
-      })
-    : null;
 
   return (
     <ProjectBar
@@ -226,6 +204,7 @@ export function WorkbenchProjectBar({
       onExport={onExport}
       projectActions={projectActions}
       graphMenu={graphMenu}
+      activeViewTitle={activeViewTitle}
       sync={projectSyncStatus}
       // On the canvas its own corner shows who is here; Review covers that.
       presenceStore={
@@ -263,6 +242,7 @@ export function WorkbenchProjectBar({
       modeSwitch={
         compact ? null : (
           <ViewBar
+            graphMenu={graphMenu}
             projectViews={projectViews}
             openGraphId={openGraphId}
             switchBlocked={graphMenu.blockedReason}
@@ -294,14 +274,10 @@ export function WorkbenchProjectBar({
         )
       }
       run={
-        <RunButton
+        <ActiveRunPill
           model={runModel}
-          freshness={freshness}
           compact={compact}
-          commands={commands}
-          onRun={() => commands.run("run.outOfDate")}
           onStop={() => commands.run("run.stop")}
-          onShowStep={onShowStep}
           onShowRuns={onShowRuns}
         />
       }

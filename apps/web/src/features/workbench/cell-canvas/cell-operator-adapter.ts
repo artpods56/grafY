@@ -27,6 +27,7 @@ import {
 } from "../authoring/node-layout";
 import {
   createWorkflowNodeData,
+  isServiceProviderNode,
   type WorkflowNodeData,
 } from "../authoring/types";
 import {
@@ -133,26 +134,29 @@ import {
 import { formatArtifactTypeLabel } from "../artifacts/artifact-type-label";
 import { artifactTypeKey } from "../artifacts/artifact-type-key";
 
-/** An expanded execution appendix is never shorter than four cells, except single-output cards which use three. */
+/** A single metadata-only row needs just three cells with the header. */
 const MIN_APPENDIX_CELLS = 4;
 const MIN_SINGLE_OUTPUT_APPENDIX_CELLS = 3;
 /** A collapsed execution appendix sits in two cells (45px inside the plate). */
 const COLLAPSED_APPENDIX_CELLS = 2;
-/** Up to six materialized output rows fit before the list scrolls internally. */
-const APPENDIX_MAX_VISIBLE_OUTPUTS = 6;
+/** Six metadata rows or three content previews before the list scrolls. */
+const APPENDIX_MAX_BODY_CELLS = 6;
 
 /**
- * Computes the expanded cell height for an execution appendix so structured
- * output lists never clip on cards with up to six materialized output ports.
+ * Reserve space before a preview loads, so network responses never move
+ * the card or its connected wires.
  */
 export function appendixExpandedHeightCells(
   appendix: Pick<CellExecutionAppendixSpec, "heightCells" | "outputs" | "kind">,
 ): number {
-  const outputsCount = appendix.outputs?.length ?? 0;
-  if (appendix.kind !== "error" && outputsCount > 0) {
+  if (appendix.kind !== "error" && appendix.outputs?.length) {
+    const bodyCells = appendix.outputs.reduce(
+      (cells, output) => cells + (output.preview ? 2 : 1),
+      0,
+    );
     const outputCells = Math.min(
-      Math.max(MIN_SINGLE_OUTPUT_APPENDIX_CELLS, 2 + outputsCount),
-      2 + APPENDIX_MAX_VISIBLE_OUTPUTS,
+      Math.max(MIN_SINGLE_OUTPUT_APPENDIX_CELLS, 2 + bodyCells),
+      2 + APPENDIX_MAX_BODY_CELLS,
     );
     return Math.max(outputCells, appendix.heightCells);
   }
@@ -351,6 +355,7 @@ function nodePorts(
       direction: port.direction,
       rowOffset: firstRow + index * PORT_ROW_PITCH,
       artifactTypeId: portTypeId(node, port),
+      artifactSchemaVersion: portArtifactType(node, port)?.schema_version,
       shape:
         port.direction === "output"
           ? (effectiveOutputShapes?.get(port.name) ?? port.shape)
@@ -415,6 +420,7 @@ function nodePorts(
         direction: "input",
         rowOffset: nextRow,
         artifactTypeId,
+        artifactSchemaVersion: portArtifactType(node, port)?.schema_version,
         shape: port.shape,
         required: port.required,
       });
@@ -948,6 +954,7 @@ export function buildOperatorCardsAndSurfaces(
       collection ?? {
         kind: "operator",
         operatorId: node.operator_id,
+        ...(spec && isServiceProviderNode(spec) ? { isEngine: true } : {}),
         ...(runState?.statusLabel !== undefined
           ? { statusLabel: runState.statusLabel }
           : {}),

@@ -20,6 +20,8 @@ import { annotationColorVars } from "../cell-card-geometry";
 import type { AnnotationCardSurfaceData } from "../cell-contracts";
 import { cellCornerRadius } from "../cell-glass-stage";
 import { CELL_SIZE } from "../cell-model";
+import type { NamedGraphPresentation } from "../named-graph-presentation";
+import { NamedGraphContent } from "./NamedGraphContent";
 import {
   stopCardDrag,
   styled,
@@ -30,9 +32,8 @@ import {
 /**
  * Notes and sections: the author's layer, drawn under every card.
  *
- * Neither is a card plate. A section tints the glass and is named in its
- * corner; a note is bare text with no fill and no border, like text on a
- * whiteboard. Text is written in
+ * A section tints the glass until collapsed into a graph capsule. A note
+ * is bare text with no fill and no border. Text is written in
  * place: a double press opens the editor, and the editor stops every key and
  * press, so typing never deletes, pans or drags the canvas.
  */
@@ -47,6 +48,7 @@ const s = stylex.create({
     touchAction: "none",
     userSelect: "none",
   },
+  passThrough: { pointerEvents: "none" },
   section: { borderWidth: "1px", borderStyle: "solid" },
   selected: {
     outlineWidth: "1.5px",
@@ -112,6 +114,7 @@ const s = stylex.create({
 
 export interface CellAnnotationCardProps extends CellCardBaseProps {
   surface: AnnotationCardSurfaceData;
+  namedGraph?: NamedGraphPresentation;
   /** `#rrggbb`, as the document stores it. */
   onColorChange?: (cardId: string, color: string) => void;
   onTextChange?: (cardId: string, text: string) => void;
@@ -187,6 +190,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
   const y = card.row * CELL_SIZE + (visualOffset?.y ?? 0);
   const section = surface.variant === "section";
   const note = surface.variant === "note";
+  const graph = section ? props.namedGraph : undefined;
   // Neutral notes are plain text colour; a chosen colour tints the type.
   const ink =
     note && surface.color === "slate" ? tokens.colorText : colors.text;
@@ -217,7 +221,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
         onPaste={stopEditorEvent}
         onDoubleClick={stopEditorEvent}
         onPointerDown={stopCardDrag}
-        {...stylex.props(s.title, s.editor, s.titleEditor)}
+        {...stylex.props(!graph && s.title, s.editor, !graph && s.titleEditor)}
       />
     ) : (
       <textarea
@@ -254,6 +258,9 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
       data-card-kind="annotation"
       data-annotation-variant={surface.variant}
       data-annotation-color={surface.color}
+      data-graph-collapsed={graph?.collapsed}
+      data-graph-isolated={graph?.isolated}
+      data-graph-active={graph?.active}
       data-selected={state.selected ? "true" : "false"}
       data-dragging={state.dragging ? "true" : "false"}
       data-editing={editing ? "true" : "false"}
@@ -268,9 +275,15 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
           width: card.widthCells * CELL_SIZE,
           height: card.heightCells * CELL_SIZE,
           transform: `translate(${x}px, ${y}px)`,
-          color: ink,
-          cursor: editing ? "text" : state.dragging ? "grabbing" : "grab",
-          ...(section
+          color: graph ? tokens.colorText : ink,
+          cursor: editing
+            ? "text"
+            : graph?.collapsed
+              ? "default"
+              : state.dragging
+                ? "grabbing"
+                : "grab",
+          ...(section && !graph
             ? {
                 backgroundColor: colors.fill,
                 borderColor: colors.border,
@@ -279,20 +292,37 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
             : {}),
         },
         s.root,
-        section && s.section,
-        state.selected && s.selected,
+        graph && !graph.collapsed && s.passThrough,
+        section && !graph && s.section,
+        state.selected && !graph && s.selected,
       )}
     >
-      {section
-        ? (editor ?? (
-            <p
-              data-annotation-label="true"
-              {...stylex.props(s.title, surface.title === "" && s.empty)}
-            >
-              {surface.title || (state.selected ? PLACEHOLDER.section : "")}
-            </p>
-          ))
-        : null}
+      {graph ? (
+        <NamedGraphContent
+          card={card}
+          graph={graph}
+          color={surface.color}
+          name={surface.title || PLACEHOLDER.section}
+          editor={editor}
+          selected={state.selected}
+          hovered={state.hovered}
+          corners={corners}
+          well={props.well}
+          material={props.material}
+          cardFill={props.cardFill}
+          pipe={props.pipe}
+          onColorChange={onColorChange}
+        />
+      ) : section ? (
+        (editor ?? (
+          <p
+            data-annotation-label="true"
+            {...stylex.props(s.title, surface.title === "" && s.empty)}
+          >
+            {surface.title || (state.selected ? PLACEHOLDER.section : "")}
+          </p>
+        ))
+      ) : null}
       {note
         ? (editor ?? (
             <p
@@ -303,7 +333,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
             </p>
           ))
         : null}
-      {onColorChange ? (
+      {onColorChange && !graph ? (
         <CellCardToolbar visible={showToolbar} position="top">
           {ANNOTATION_PALETTE.map(([token]) => {
             const swatch = annotationColorVars(token);
@@ -345,7 +375,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
           </span>
         </CellCardToolbar>
       ) : null}
-      {resizable ? (
+      {resizable && !graph?.collapsed ? (
         <CellResizeGrip
           cardId={card.id}
           edge="se"

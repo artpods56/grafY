@@ -150,6 +150,8 @@ export interface SequenceReviewBridgeProps {
   readonly highlightedPaneId?: string | null;
   /** A pane dragged by its header dropped on another pane or a Stage edge. */
   readonly onMovePane?: (sourcePaneId: string, target: StageDropTarget) => void;
+  /** Optional Stage-level banners (e.g. View freshness) rendered above Review banners. */
+  readonly topBanners?: React.ReactNode;
 }
 
 /**
@@ -171,6 +173,7 @@ export function SequenceReviewBridge({
   onSetSource,
   highlightedPaneId = null,
   onMovePane,
+  topBanners,
 }: SequenceReviewBridgeProps) {
   const useMode = useStageMode() === "use";
   // Keep the saved source and output while paging. Sequence corrections
@@ -550,7 +553,14 @@ export function SequenceReviewBridge({
             <ReviewHeader view={reviewView} compact={compact} onBack={onBack} />
           )
         }
-        banners={banners}
+        banners={
+          topBanners || banners ? (
+            <>
+              {topBanners}
+              {banners}
+            </>
+          ) : null
+        }
         footer={footer}
         highlightedPaneId={highlightedPaneId}
         onMovePane={onMovePane}

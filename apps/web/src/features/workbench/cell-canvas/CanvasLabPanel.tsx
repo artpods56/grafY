@@ -8,8 +8,15 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Slider } from "@/components/ui/slider";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { CANVAS_LAB_SECTIONS, canvasLabHelp } from "./canvas-lab";
+import {
+  CANVAS_LAB_CONNECTIONS,
+  CANVAS_LAB_SECTIONS,
+  canvasLabChange,
+  canvasLabHelp,
+  type CanvasLabControl,
+} from "./canvas-lab";
 import { useCanvasLab } from "./CanvasLabProvider";
+import { isLinePipe } from "./pipe-visuals";
 
 /*
  * A detached instrument panel: one rounded shell, the Canvas/Nodes switch pinned
@@ -99,10 +106,8 @@ const s = stylex.create({
   row: { display: "grid", gap: "5px" },
   label: {
     color: tokens.colorMuted,
-    fontSize: "10px",
-    fontWeight: 800,
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 500,
   },
   slider: { fontWeight: 600 },
   summary: {
@@ -194,8 +199,44 @@ export function CanvasLabPanel({
     }
   }
 
+  function renderControl(control: CanvasLabControl) {
+    if (control.kind === "choice") {
+      return (
+        <CanvasLabRow key={control.key} label={control.label}>
+          <SegmentedControl
+            aria-label={control.label}
+            value={control.encode(lab.settings)}
+            options={control.options}
+            onValueChange={(value) =>
+              lab.change(canvasLabChange(control, value))
+            }
+          />
+        </CanvasLabRow>
+      );
+    }
+    if (control.key === "blur" && isLinePipe(lab.settings.pipe)) return null;
+    return (
+      <Slider
+        key={control.key}
+        label={control.label}
+        xstyle={s.slider}
+        min={control.range.min}
+        max={control.range.max}
+        step={control.range.step}
+        format={
+          control.range.scale === 100
+            ? (value) => `${Math.round(value)}%`
+            : undefined
+        }
+        value={Number(control.encode(lab.settings))}
+        onValueChange={(value) => lab.change(control.decode(String(value)))}
+      />
+    );
+  }
+
   const canvasContent = (
     <>
+      {CANVAS_LAB_CONNECTIONS.map(renderControl)}
       {canvasControls}
       {CANVAS_LAB_SECTIONS.filter((section) => !section.dev || lab.enabled).map(
         (section) => (
@@ -205,38 +246,7 @@ export function CanvasLabPanel({
           >
             <summary {...stylex.props(s.summary)}>{section.title}</summary>
             <div {...stylex.props(s.group)}>
-              {section.controls.map((control) =>
-                control.kind === "choice" ? (
-                  <CanvasLabRow key={control.key} label={control.label}>
-                    <SegmentedControl
-                      aria-label={control.label}
-                      value={control.encode(lab.settings)}
-                      options={control.options}
-                      onValueChange={(value) =>
-                        lab.change(control.decode(value))
-                      }
-                    />
-                  </CanvasLabRow>
-                ) : (
-                  <Slider
-                    key={control.key}
-                    label={control.label}
-                    xstyle={s.slider}
-                    min={control.range.min}
-                    max={control.range.max}
-                    step={control.range.step}
-                    format={
-                      control.range.scale === 100
-                        ? (value) => `${Math.round(value)}%`
-                        : undefined
-                    }
-                    value={Number(control.encode(lab.settings))}
-                    onValueChange={(value) =>
-                      lab.change(control.decode(String(value)))
-                    }
-                  />
-                ),
-              )}
+              {section.controls.map(renderControl)}
             </div>
           </details>
         ),
@@ -263,10 +273,8 @@ export function CanvasLabPanel({
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (close && event.key === "Escape") {
-          event.stopPropagation();
-          close();
-        }
+        event.stopPropagation();
+        if (event.key === "Escape") close?.();
       }}
     >
       {tabs ? (

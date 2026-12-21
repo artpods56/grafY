@@ -4,11 +4,13 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { phoneTouch } from "@/components/ui/touch-target";
 import type { PlacedLibraryItem } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { ColumnHeader } from "../flow/ColumnHeader";
+import { ProjectDataGroup } from "./ProjectDataGroup";
 import type { FilesPanelContext } from "../panel-module";
 import { FileRow } from "./FileRow";
 import { ProjectResults } from "./ProjectResults";
@@ -26,48 +28,40 @@ const s = stylex.create({
     overflowY: "auto",
     display: "grid",
     alignContent: "start",
-    gap: 0,
+    gridTemplateColumns: "minmax(0, 1fr)",
+    overscrollBehavior: "contain",
+    paddingInline: "6px",
     paddingBottom: tokens.space4,
   },
   group: {
     margin: 0,
-    paddingTop: tokens.space3,
-    paddingBottom: tokens.space1,
-    paddingInline: tokens.space3,
-    fontSize: "10px",
-    fontWeight: 600,
-    color: tokens.colorSubtle,
-    textTransform: "uppercase",
-    letterSpacing: "0.05em",
+    paddingBlock: tokens.space1,
+    paddingInline: tokens.space2,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 500,
+    color: tokens.colorMuted,
   },
   graphHeading: {
     margin: 0,
-    paddingTop: tokens.space2,
-    paddingBottom: "2px",
-    paddingInline: tokens.space3,
+    paddingBlock: tokens.space2,
+    paddingInline: tokens.space2,
     fontSize: tokens.fontSizeSm,
     fontWeight: 600,
     color: tokens.colorTextEmphasis,
+    overflowWrap: "anywhere",
   },
   graphToggle: {
-    display: "flex",
-    alignItems: "center",
-    gap: tokens.space1,
+    justifyContent: "flex-start",
     width: "100%",
-    marginTop: tokens.space2,
-    paddingBlock: "6px",
-    paddingInline: tokens.space3,
-    borderWidth: 0,
-    backgroundColor: {
-      default: "transparent",
-      ":hover": tokens.colorHover,
-    },
+    paddingInline: tokens.space1,
     color: tokens.colorTextEmphasis,
-    font: "inherit",
-    fontSize: tokens.fontSizeSm,
     fontWeight: 600,
-    textAlign: "start",
-    cursor: "pointer",
+  },
+  graphTitle: {
+    minWidth: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
   },
   graphCount: {
     marginInlineStart: "auto",
@@ -79,13 +73,14 @@ const s = stylex.create({
   nestedGraph: {
     display: "grid",
     gap: "2px",
-    marginInlineStart: "11px",
+    minWidth: 0,
+    marginInlineStart: "10px",
     paddingInlineStart: "6px",
     borderInlineStartWidth: 1,
     borderInlineStartStyle: "solid",
     borderInlineStartColor: tokens.colorDivider,
   },
-  chevron: { transitionProperty: "transform", transitionDuration: "120ms" },
+  chevron: { flexShrink: 0, color: tokens.colorMuted },
   chevronOpen: { transform: "rotate(90deg)" },
 });
 
@@ -94,7 +89,7 @@ function moveFocus(list: HTMLElement | null, delta: number): boolean {
   if (!list) return false;
   const rows = Array.from(
     list.querySelectorAll<HTMLElement>("[data-file-row-main]"),
-  );
+  ).filter((row) => !row.closest("[hidden]"));
   const at = rows.findIndex((row) => row === document.activeElement);
   if (at < 0) return false;
   rows[Math.min(rows.length - 1, Math.max(0, at + delta))]?.focus();
@@ -102,6 +97,7 @@ function moveFocus(list: HTMLElement | null, delta: number): boolean {
 }
 
 export interface ProjectFilesListProps {
+  readonly filtering?: boolean;
   readonly sections: readonly FilesSection[];
   readonly workspaceId: string;
   readonly itemsById: ReadonlyMap<string, PlacedLibraryItem>;
@@ -116,13 +112,13 @@ export interface ProjectFilesListProps {
   readonly onNameResult?: FilesPanelContext["onNameResult"];
 }
 
-/** Count distinct sources and named results, as in the Project tab. */
-function sectionCount(section: FilesSection): number {
+/** A stack can share its source files with other rows. */
+function sourceCount(section: FilesSection): number {
   const ids = new Set<string>();
   for (const entry of [...section.lists, ...section.files, ...section.unused]) {
     for (const id of entry.artifactIds) ids.add(id);
   }
-  return ids.size + section.results.length;
+  return ids.size;
 }
 
 /** Other definitions keep their data in collapsible sections below the canvas. */
@@ -150,10 +146,10 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
       }}
     >
       {visibleSections.map((section) => {
-        if (section.open) {
+        if (section.open || props.filtering) {
           return (
             <React.Fragment key={section.graphId}>
-              {multiGraph && section.graphName ? (
+              {(multiGraph || !section.open) && section.graphName ? (
                 <div {...stylex.props(s.graphHeading)}>{section.graphName}</div>
               ) : null}
               <SectionRows section={section} {...props} />
@@ -163,8 +159,9 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
         const expanded = openGraphs.has(section.graphId);
         return (
           <React.Fragment key={section.graphId}>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               aria-expanded={expanded}
               aria-label={t("files.section.toggle", {
                 graph: section.graphName,
@@ -178,18 +175,20 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
                   return next;
                 })
               }
-              {...stylex.props(s.graphToggle)}
+              xstyle={[s.graphToggle, phoneTouch.on]}
             >
               <ChevronRight
                 size={13}
                 aria-hidden="true"
                 {...stylex.props(s.chevron, expanded ? s.chevronOpen : null)}
               />
-              <span>{section.graphName}</span>
-              <span {...stylex.props(s.graphCount)}>
-                {sectionCount(section)}
+              <span title={section.graphName} {...stylex.props(s.graphTitle)}>
+                {section.graphName}
               </span>
-            </button>
+              <span {...stylex.props(s.graphCount)}>
+                {sourceCount(section) + section.results.length}
+              </span>
+            </Button>
             {expanded ? (
               <div {...stylex.props(s.nestedGraph)}>
                 <SectionRows section={section} {...props} />
@@ -204,6 +203,7 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
 
 function SectionRows({
   section,
+  filtering = false,
   workspaceId,
   itemsById,
   canEdit,
@@ -215,7 +215,7 @@ function SectionRows({
 }: ProjectFilesListProps & { readonly section: FilesSection }) {
   const row = (entry: FileEntry) => (
     <FileRow
-      key={entry.key}
+      key={entry.matchingPages ? `matches:${entry.key}` : entry.key}
       entry={entry}
       workspaceId={workspaceId}
       itemsById={itemsById}
@@ -245,25 +245,28 @@ function SectionRows({
     <>
       <ProjectResults
         section={section}
+        filtering={filtering}
         onShowUse={onShowUse}
         onNameResult={canEdit && section.open ? onNameResult : undefined}
       />
       {hasUsed || hasUnused ? (
-        <ColumnHeader
-          left={t("files.section.sources")}
-          right={t("files.col.size")}
-        />
-      ) : null}
-      {hasUsed && hasUnused ? (
-        <h3 {...stylex.props(s.group)}>{t("files.section.used")}</h3>
-      ) : null}
-      {section.lists.map(row)}
-      {section.files.map(row)}
-      {hasUnused ? (
-        <>
-          <h3 {...stylex.props(s.group)}>{t("files.section.unused")}</h3>
-          {section.unused.map(row)}
-        </>
+        <ProjectDataGroup
+          kind="sources"
+          count={sourceCount(section)}
+          filtering={filtering}
+        >
+          {hasUsed && hasUnused ? (
+            <h3 {...stylex.props(s.group)}>{t("files.section.used")}</h3>
+          ) : null}
+          {section.lists.map(row)}
+          {section.files.map(row)}
+          {hasUnused ? (
+            <>
+              <h3 {...stylex.props(s.group)}>{t("files.section.unused")}</h3>
+              {section.unused.map(row)}
+            </>
+          ) : null}
+        </ProjectDataGroup>
       ) : null}
     </>
   );

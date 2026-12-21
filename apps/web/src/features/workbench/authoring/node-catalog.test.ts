@@ -7,6 +7,7 @@ import {
   packFixture,
   taskFixture,
 } from "../test-fixtures";
+import { boundaryNodeSpecs } from "./project-graphs";
 import { portMetaForPort } from "./types";
 import {
   artifactFilterId,
@@ -617,7 +618,12 @@ it("keeps unlisted nodes out of the library and both discovery directions", () =
     inputs: [input],
     outputs: [output],
   });
-  const nodes = [...hidden, visible];
+  // An old picker may still have the pre-deprecation visibility flag.
+  const legacy = boundaryNodeSpecs().map((spec) => ({
+    ...spec,
+    catalog_visible: true,
+  }));
+  const nodes = [...hidden, ...legacy, visible];
   const listed = catalogNodeSpecs({ ...catalog, nodes }, null);
   expect(listed.map((node) => node.operator_id)).toEqual(["text.visible"]);
   const downstream = downstreamCandidatesFromOutput({

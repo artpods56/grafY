@@ -42,7 +42,10 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     .locator('[data-cell-card="true"]')
     .filter({ hasText: "Text input" });
   await expect(node).toHaveCount(1);
-  await node.getByRole("textbox").fill("Hello from a phone");
+  // Use the new card's identity so the Run action is still available when a
+  // previous visit to this workspace already cached the same greeting.
+  const cardId = await node.getAttribute("data-card-id");
+  await node.getByRole("textbox").fill(`Hello from a phone · ${cardId}`);
   await node.getByRole("textbox").press("Tab");
   await expectDraftSaved({ screen, browser });
 
@@ -60,13 +63,24 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     screen.getByRole("navigation", { name: "Project tabs" }),
   ).toBeVisible();
 
-  // The top bar's Run: "Run 1" on screen, the full label as its name.
-  const run = screen.getByRole("button", { name: /^Run \d+ steps?$/ });
-  await expect(run).toBeEnabled();
-  await run.click();
-  await expect(
-    screen.getByRole("button", { name: "Up to date", exact: true }),
-  ).toBeVisible();
+  // Run stale steps directly from the Graphs sheet.
+  await tabs.getByRole("button", { name: "Graphs" }).click();
+  const runStale = browser.locator("[data-run-stale]");
+  await expect(runStale).toBeEnabled();
+  await runStale.click();
+  await expect(runStale).toHaveCount(0);
+  // The graph layout lives in the draggable sheet header. Tapping the
+  // control must not start a swipe or hide the tab bar underneath the sheet.
+  await screen.getByRole("radio", { name: "Graph navigator" }).click();
+  const outline = browser.locator('[data-graph-layout="navigator"]');
+  await expect(outline).toBeVisible();
+  await expect(outline).toContainText("Text input");
+  await tabs.getByRole("button", { name: "Data" }).click();
+  await screen.getByRole("tab", { name: "Library" }).click();
+  await expect(browser.locator('[data-files-scope="library"]')).toBeVisible();
+  await screen.getByRole("button", { name: "Hide panel" }).click();
+  await expect(browser.locator("#grafy-side-panel")).toHaveCount(0);
+
   // A card shows its run status in the header only while it is selected.
   await node.getByText("Text input", { exact: true }).click();
   await expect(

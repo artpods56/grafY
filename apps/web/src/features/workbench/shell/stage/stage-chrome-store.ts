@@ -83,10 +83,10 @@ export interface StageChromeActions {
     options?: OpenReviewOptions,
   ) => void;
   readonly openDecisionQueue: (nodeId: string) => void;
-  readonly openOutputInReview: (
+  readonly openOutputInStage: (
     stepId: string,
     output: { readonly port: string },
-  ) => boolean;
+  ) => void;
   readonly openOutputToEditInReview: (
     stepId: string,
     port: string,
@@ -154,7 +154,7 @@ const NOOP_ACTIONS: StageChromeActions = {
   openStageDefault: () => {},
   openReviewAt: () => {},
   openDecisionQueue: () => {},
-  openOutputInReview: () => false,
+  openOutputInStage: () => {},
   openOutputToEditInReview: () => false,
   openInStage: () => {},
   leaveReview: () => {},
@@ -185,8 +185,8 @@ export function createStageChromeStore(
     openReviewAt: (nodeId, port, options) =>
       handlers.openReviewAt(nodeId, port, options),
     openDecisionQueue: (nodeId) => handlers.openDecisionQueue(nodeId),
-    openOutputInReview: (stepId, output) =>
-      handlers.openOutputInReview(stepId, output),
+    openOutputInStage: (stepId, output) =>
+      handlers.openOutputInStage(stepId, output),
     openOutputToEditInReview: (stepId, port, index) =>
       handlers.openOutputToEditInReview(stepId, port, index),
     openInStage: (ids) => handlers.openInStage(ids),

@@ -8,6 +8,7 @@ import {
   Building2,
   Copy,
   Download,
+  Eye,
   FolderInput,
   History,
   Send,
@@ -26,10 +27,13 @@ import {
   User,
 } from "lucide-react";
 
+import { TextInput } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
+import { phoneTouch } from "@/components/ui/touch-target";
 import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import type { HelpMenuExtraItem } from "@/features/workspaces/HelpMenu";
 import { t } from "@/lib/i18n";
+import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
   presenceLabel,
@@ -39,7 +43,11 @@ import {
 import { RenameDialog } from "../dialogs/RenameDialog";
 import type { OpenProjectActions } from "../project-bar/ProjectActionItems";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
-import type { ProjectViewNavigation } from "../project-views";
+import {
+  filterProjectViews,
+  projectViewLabel,
+  type ProjectViewNavigation,
+} from "../project-views";
 import {
   workspaceCrumbLabel,
   type WorkspaceCrumbMenuProps,
@@ -52,7 +60,18 @@ import {
   SheetSeparator,
 } from "./SheetRows";
 
+const sheetStyles = stylex.create({
+  searchWrap: {
+    paddingInline: tokens.space3,
+    paddingBlock: tokens.space1,
+  },
+  searchInput: {
+    width: "100%",
+  },
+});
+
 export interface ProjectSheetProps extends ProjectViewNavigation {
+  readonly openInUse?: boolean;
   readonly activeSavedViewId: string | null;
   readonly activeViewDirty: boolean;
   readonly onUpdateActiveView: (() => void) | null;
@@ -93,6 +112,7 @@ export interface ProjectSheetProps extends ProjectViewNavigation {
  */
 export function ProjectSheet({
   projectViews,
+  openInUse = false,
   activeSavedViewId,
   activeViewDirty,
   onUpdateActiveView,
@@ -118,6 +138,7 @@ export function ProjectSheet({
   account,
 }: ProjectSheetProps) {
   const [renaming, setRenaming] = React.useState(false);
+  const [viewQuery, setViewQuery] = React.useState("");
   const feedback = useFeedback();
   const act = (action: () => void) => () => {
     onOpenChange(false);
@@ -125,12 +146,19 @@ export function ProjectSheet({
   };
   const recent = crumb.recent.slice(0, 5);
   const openGraphId = graphMenu?.openGraph?.id ?? null;
+  const filteredViews = React.useMemo(
+    () => filterProjectViews(projectViews, viewQuery),
+    [projectViews, viewQuery],
+  );
 
   return (
     <>
       <Sheet
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={(next) => {
+          if (!next) setViewQuery("");
+          onOpenChange(next);
+        }}
         title={projectName}
         closeLabel={t("app.dialog.close")}
       >
@@ -219,6 +247,24 @@ export function ProjectSheet({
             <>
               <SheetSeparator />
               <SheetGroupLabel>{t("mode.views.label")}</SheetGroupLabel>
+              {activeSavedViewId && openGraphId && !openInUse ? (
+                <SheetRow
+                  icon={<Eye size={20} />}
+                  label={t("mode.views.openUse")}
+                  disabled={activeViewDirty}
+                  reason={
+                    activeViewDirty
+                      ? t("mode.views.saveBeforeSwitch")
+                      : undefined
+                  }
+                  onSelect={act(() =>
+                    onOpenProjectView(
+                      { graphId: openGraphId, viewId: activeSavedViewId },
+                      "use",
+                    ),
+                  )}
+                />
+              ) : null}
               {activeViewDirty && onUpdateActiveView ? (
                 <SheetRow
                   icon={<Pencil size={20} />}
@@ -233,7 +279,24 @@ export function ProjectSheet({
                   onSelect={act(onResetActiveView)}
                 />
               ) : null}
-              {projectViews.map(({ graphId, graphName, viewId, title }) => {
+              {projectViews.length > 6 ? (
+                <div {...stylex.props(sheetStyles.searchWrap)}>
+                  <TextInput
+                    type="search"
+                    aria-label={t("mode.views.find")}
+                    placeholder={t("mode.views.findPlaceholder", {
+                      count: projectViews.length,
+                    })}
+                    value={viewQuery}
+                    xstyle={[sheetStyles.searchInput, phoneTouch.on]}
+                    onChange={(event) => setViewQuery(event.target.value)}
+                  />
+                </div>
+              ) : null}
+              {filteredViews.map((entry) => {
+                const { graphId, viewId } = entry;
+                const current =
+                  graphId === openGraphId && viewId === activeSavedViewId;
                 const reason = activeViewDirty
                   ? t("mode.views.saveBeforeSwitch")
                   : graphId !== openGraphId
@@ -243,15 +306,22 @@ export function ProjectSheet({
                   <SheetRow
                     key={JSON.stringify([graphId, viewId])}
                     icon={<PanelsTopLeft size={20} />}
-                    label={`${t("mode.views.use")} · ${title} · ${graphName}`}
+                    label={projectViewLabel(entry, projectViews)}
+                    checked={current}
                     disabled={Boolean(reason)}
                     reason={reason ?? undefined}
                     onSelect={act(() =>
-                      onOpenProjectView({ graphId, viewId }, "use"),
+                      onOpenProjectView(
+                        { graphId, viewId },
+                        openInUse ? "use" : "edit",
+                      ),
                     )}
                   />
                 );
               })}
+              {filteredViews.length === 0 ? (
+                <p {...stylex.props(s.note)}>{t("mode.views.noMatch")}</p>
+              ) : null}
             </>
           ) : null}
           {graphMenu ? (

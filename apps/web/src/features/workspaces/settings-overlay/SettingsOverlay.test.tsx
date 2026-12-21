@@ -92,6 +92,7 @@ async function render() {
   const root = createRoot(container);
   roots.add(root);
   await act(async () => root.render(<SettingsOverlay />));
+  await act(async () => vi.dynamicImportSettled());
 }
 
 function dialog(): HTMLElement {

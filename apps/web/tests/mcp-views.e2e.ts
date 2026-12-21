@@ -111,7 +111,7 @@ test("a historian can open an agent's research View without losing the canvas", 
     const dialog = screen.getByRole("dialog", { name: "In this project" });
     await dialog.getByRole("button", { name: /^follow your agent$/i }).click();
     await expect(
-      browser.locator('[data-view-tab][aria-pressed="true"]'),
+      browser.locator('[data-view-tab][aria-current="page"]'),
     ).toBeVisible();
     await expect(
       screen

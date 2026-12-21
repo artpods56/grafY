@@ -39,7 +39,7 @@ export interface WorkspaceCrumbMenuProps {
   readonly onOpenTeams: () => void;
   /** Leaves the Project through the leave guard. */
   readonly onNavigate: (href: string) => void;
-  /** Shows the crumb at every width, not only from 1280px (the Workspace bar). */
+  /** The Workspace bar shows this crumb even on narrow screens. */
   readonly alwaysShown?: boolean;
 }
 
@@ -53,7 +53,7 @@ export function workspaceCrumbLabel(
 }
 
 /**
- * The Workspace crumb (`› Personal`), shown from 1280px: the Workspaces as a
+ * The Workspace crumb (`› Personal`), shown on wide screens: the Workspaces as a
  * radio list, then Manage… (Settings › Teams). The chevron turns down while
  * the menu is open, like every crumb in the bar (§4 F1).
  */

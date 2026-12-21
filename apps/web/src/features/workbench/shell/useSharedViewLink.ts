@@ -14,6 +14,7 @@ import {
 } from "./project-views";
 import type { SavedPresentationView } from "./stage/stage-views-adapter";
 import {
+  namedGraphHref,
   nextSharedViewStep,
   parseSharedView,
   savedProjectViewHref,
@@ -227,6 +228,14 @@ export function useSharedViewLink({
     (target: ProjectViewTarget) => copyLink(projectViewHref(target, "use")),
     [copyLink, projectViewHref],
   );
+  const copyNamedGraphLink = React.useCallback(
+    (id: string) => {
+      if (!openGraphId || !projectId) return;
+      copyLink(namedGraphHref(window.location.href, openGraphId, id));
+    },
+    [copyLink, openGraphId, projectId],
+  );
+
   const copyViewLink = React.useCallback(() => {
     if (viewTarget && viewStatus === "ready") {
       copyUseLink(viewTarget);
@@ -256,5 +265,13 @@ export function useSharedViewLink({
     copyUseLink,
     projectViewHref,
     copyViewLink: canCopy ? copyViewLink : null,
+    copyNamedGraphLink:
+      canCopy && !hasSavedViewRoute ? copyNamedGraphLink : null,
+    namedGraphTarget:
+      !hasSavedViewRoute &&
+      arrival.projectId === projectId &&
+      arrival.view.graphId === openGraphId
+        ? arrival.view.namedGraphId
+        : null,
   };
 }

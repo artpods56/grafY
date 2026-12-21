@@ -52,6 +52,7 @@ import {
   punchedPipePoints,
   punchedPortCardCentre,
   type CellCardModel,
+  type CellPipePaths,
   type CellCoord,
   type CellDir,
   type CellGraph,
@@ -60,7 +61,6 @@ import {
   type CellRect,
   type CellRoutingOptions,
   type CellRoutingResult,
-  type RoutedCellPipe,
   type WorldPoint,
 } from "./cell-model";
 import { routeCellGraph } from "./cell-router";
@@ -405,7 +405,7 @@ export interface CellCanvasPressAction {
   /** The selection at the press, which a Shift marquee keeps. */
   readonly held: CellSelectionIds;
   readonly foregroundCards: readonly CellCardModel[];
-  readonly routedPipes: ReadonlyMap<string, RoutedCellPipe>;
+  readonly routedPipes: CellPipePaths;
 }
 
 export type CellCanvasInteractionAction =
@@ -445,7 +445,7 @@ export type CellCanvasInteractionAction =
       readonly pointerId: number;
       readonly worldPoint: WorldPoint;
       readonly foregroundCards: readonly CellCardModel[];
-      readonly routedPipes: ReadonlyMap<string, RoutedCellPipe>;
+      readonly routedPipes: CellPipePaths;
     }
   | { readonly kind: "marqueeEnd"; readonly pointerId: number }
   | {

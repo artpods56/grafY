@@ -354,6 +354,7 @@ async function renderPanel(
   onShowUses = vi.fn(),
   panelProps: {
     canEdit?: boolean;
+    embedded?: boolean;
     onPlace?: (items: readonly PlacedLibraryItem[]) => void;
     usedArtifactIds?: ReadonlySet<string>;
   } = {},
@@ -520,6 +521,29 @@ describe("LibraryPanel", () => {
     expect(
       document.querySelector('[data-tree-key="folder:september"]'),
     ).not.toBeNull();
+  });
+
+  it("exposes folder and upload controls in the embedded explorer without a context click", async () => {
+    await renderPanel({ folders: [], items: [] }, vi.fn(), { embedded: true });
+    expect(document.querySelector('[aria-label="New folder"]')).not.toBeNull();
+    expect(
+      document.querySelector('[aria-label="Upload files to the Library"]'),
+    ).not.toBeNull();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(document.body.textContent).toContain(
+      "Upload files or drop them here",
+    );
+  });
+
+  it("never promises uploads in an empty read-only Library", async () => {
+    await renderPanel({ folders: [], items: [] }, vi.fn(), {
+      embedded: true,
+      canEdit: false,
+    });
+    expect(document.body.textContent).toContain("The Library is empty");
+    expect(document.body.textContent).not.toContain("Upload files");
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(document.querySelector('[aria-label="New folder"]')).toBeNull();
   });
 
   it("makes a folder from the toolbar and names it on the spot", async () => {
@@ -961,11 +985,11 @@ describe("LibraryPanel", () => {
     ).toBeNull();
   });
 
-  it("falls back to the folder icon when a thumbnail cannot load", async () => {
+  it("falls back to the file icon when a thumbnail cannot load", async () => {
     await renderPanel({ folders: [], items: [UPLOAD_ITEM] });
 
     const image = fileRow("artifact-upload").querySelector("img");
-    expect(image).not.toBeNull();
+    expect(image?.getAttribute("src")).toContain("/thumbnail?edge=128");
     await React.act(async () => {
       image!.dispatchEvent(new Event("error", { bubbles: false }));
     });
@@ -1160,7 +1184,7 @@ describe("LibraryPanel", () => {
     );
   });
 
-  it("renders a crisp TIF badge instead of a broken img for TIFF scans", async () => {
+  it("keeps the format and size visible for TIFF scans without loading an unsupported image", async () => {
     const tiffItem: PlacedLibraryItem = {
       artifact: {
         artifact_id: "artifact-tiff",
@@ -1186,24 +1210,23 @@ describe("LibraryPanel", () => {
 
     const row = fileRow("artifact-tiff");
     expect(row.querySelector("img")).toBeNull();
-    expect(row.textContent).toContain("TIF");
     expect(row.textContent).toContain("TIFF52 MB");
   });
 
-  it("shows quick type filter chips when multiple categories exist and filters rows", async () => {
+  it("shows file type filters only for the available categories", async () => {
     await renderPanel({ folders: [], items: [RUN_ITEM, UPLOAD_ITEM] });
 
     const group = document.querySelector<HTMLElement>(
       '[role="group"][aria-label="Filter by file type"]',
     );
     expect(group).not.toBeNull();
-    const imagesChip = [...group!.querySelectorAll("button")].find(
+    const imagesFilter = [...group!.querySelectorAll("button")].find(
       (btn) => btn.textContent === "Images",
     );
-    expect(imagesChip).toBeDefined();
+    expect(imagesFilter).toBeDefined();
 
     await React.act(async () => {
-      imagesChip!.click();
+      imagesFilter!.click();
     });
 
     expect(rows().map((el) => el.dataset.treeLabel)).toEqual([
@@ -1308,6 +1331,83 @@ describe("LibraryPanel multi-selection", () => {
   function moveIds(written: Record<string, string>): string[] {
     return JSON.parse(written[LIBRARY_MOVE_DATA_TYPE] ?? "[]") as string[];
   }
+
+  async function pressAction(text: string) {
+    await React.act(async () => buttonIn(document.body, text).click());
+  }
+
+  it("can build a selection by tapping rows or checkboxes and place it in tree order", async () => {
+    const onPlace = vi.fn();
+    await renderPanel({ folders: [], items: [C, B, A] }, vi.fn(), {
+      embedded: true,
+      onPlace,
+    });
+    await pressAction("Select");
+    await click("art-c");
+    expect(selectedLabels()).toEqual(["c.png"]);
+    expect(tile()).toBeNull();
+
+    await React.act(async () => {
+      fileRow("art-a")
+        .querySelector<HTMLElement>(
+          '[role="checkbox"][aria-label="Select a.png"]',
+        )!
+        .click();
+    });
+    expect(selectedLabels()).toEqual(["a.png", "c.png"]);
+    expect(moveIds(await dragFrom("art-c"))).toEqual(["art-a", "art-c"]);
+    await pressAction("Place on canvas");
+    expect(onPlace).toHaveBeenCalledWith([A, C]);
+    await pressAction("Done");
+    expect(document.querySelector('[role="checkbox"]')).toBeNull();
+    expect(selectedLabels()).toEqual(["a.png", "c.png"]);
+    await React.act(async () =>
+      document
+        .querySelector<HTMLElement>('[aria-label="Clear selection"]')!
+        .click(),
+    );
+    expect(selectedLabels()).toEqual([]);
+  });
+
+  it("shows filtered-out selections and limits Select visible to the filtered tree", async () => {
+    await three();
+    await pressAction("Select");
+    await click("art-a");
+    const search = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Filter the Library"]',
+    )!;
+    await React.act(async () => typeInto(search, "b.png"));
+    expect(document.body.textContent).toContain("1 selected · 1 hidden");
+    await pressAction("Select visible");
+    expect(selectedLabels()).toEqual(["b.png"]);
+    await React.act(async () => press(search, "Escape"));
+    expect(search.value).toBe("");
+    expect(selectedLabels()).toEqual(["b.png"]);
+
+    await React.act(async () => {
+      fileRow("art-a").focus();
+      press(fileRow("art-a"), "Enter");
+    });
+    expect(selectedLabels()).toEqual(["a.png", "b.png"]);
+    await React.act(async () => press(fileRow("art-a"), "Escape"));
+    expect(selectedLabels()).toEqual([]);
+    expect(document.querySelector('[role="checkbox"]')).toBeNull();
+  });
+
+  it("keeps keyboard select-all inside the tree and excludes folded descendants", async () => {
+    await renderPanel({
+      folders: [FIELDWORK],
+      items: [{ ...C, folder_id: "fieldwork" }, A, B],
+    });
+    await React.act(async () => folderRow("fieldwork").click());
+    await React.act(async () => {
+      fileRow("art-b").focus();
+      press(fileRow("art-b"), "a", { metaKey: true });
+    });
+    expect(selectedLabels()).toEqual(["a.png", "b.png"]);
+    await React.act(async () => folderRow("fieldwork").click());
+    expect(selectedLabels()).toEqual(["a.png", "b.png"]);
+  });
 
   it("selects one row at a time until a second modifier says otherwise", async () => {
     await three();

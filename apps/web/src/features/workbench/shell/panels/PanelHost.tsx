@@ -12,10 +12,14 @@ import { t } from "@/lib/i18n";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { fitClearanceProps } from "../canvas-host/canvas-dom-contract";
+import {
+  CANVAS_FIT_SNAP_ATTR,
+  fitClearanceProps,
+} from "../canvas-host/canvas-dom-contract";
 import { dockedPanelWidth } from "../layout/frame-layout";
 import { KeyBoundary } from "../layout/KeyBoundary";
 import { PanelHeaderSlotContext } from "./panel-header";
+import { PanelMessage } from "./PanelMessage";
 import type { PanelContext } from "./panel-module";
 import { PanelSheetContext } from "./panel-sheet";
 import {
@@ -85,6 +89,22 @@ const s = stylex.create({
     gap: tokens.space1,
     paddingInlineStart: tokens.space3,
   },
+  sheetSlot: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    flex: 1,
+    minWidth: 0,
+    alignSelf: "stretch",
+  },
+  sheetColumn: {
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+    // At a short landscape snap, scroll the whole panel rather than
+    // squeezing its list to zero between the search and footer.
+    minHeight: "228px",
+  },
   body: {
     flex: 1,
     minWidth: 0,
@@ -149,9 +169,8 @@ const s = stylex.create({
  * the medium tier, and a non-modal bottom sheet on compact (snaps half and
  * full, swiped by its handle band and header only, a fit obstacle so Fit and
  * Show on canvas keep clear of it). The activity bar already names the view,
- * so there is no title: docked and overlaid, the top row is the view's own
- * (its `PanelHeader`, portalled in) with Hide at its end. In the sheet the
- * view's row stays where the view put it. Its body is the open view's module, inside
+ * so the top row is the view's own (`PanelHeader`, portalled in) with Hide at
+ * its end. Its body is the open view's module, inside
  * a `KeyBoundary`, so a key pressed in a panel never deletes a card.
  */
 export function PanelHost({
@@ -165,20 +184,28 @@ export function PanelHost({
   const title = t(view.titleKey);
   const Body = view.Body;
   const close = () => panel.setOpen(false);
+  // Only the open panel needs its body. The Workspace rail also uses the
+  // titles and icons on pages that never mount the Workbench.
+  const body = (
+    <div {...stylex.props(s.body)}>
+      <ErrorBoundary boundary={`${panel.view} panel`} resetKeys={[panel.view]}>
+        <React.Suspense
+          fallback={
+            <PanelMessage>
+              <span role="status">{t("panel.opening", { title })}</span>
+            </PanelMessage>
+          }
+        >
+          <Body {...context} />
+        </React.Suspense>
+      </ErrorBoundary>
+    </div>
+  );
 
   if (panel.tier === "compact") {
     return (
       <CompactPanelSheet panel={panel} title={title}>
-        <KeyBoundary onEscape={close}>
-          <div {...stylex.props(s.body)}>
-            <ErrorBoundary
-              boundary={`${panel.view} panel`}
-              resetKeys={[panel.view]}
-            >
-              <Body {...context} />
-            </ErrorBoundary>
-          </div>
-        </KeyBoundary>
+        <KeyBoundary onEscape={close}>{body}</KeyBoundary>
       </CompactPanelSheet>
     );
   }
@@ -186,14 +213,7 @@ export function PanelHost({
   const contents = (
     <PanelHeaderFrame onHide={close}>
       <KeyBoundary onEscape={panel.docked ? undefined : close}>
-        <div {...stylex.props(s.body)}>
-          <ErrorBoundary
-            boundary={`${panel.view} panel`}
-            resetKeys={[panel.view]}
-          >
-            <Body {...context} />
-          </ErrorBoundary>
-        </div>
+        {body}
       </KeyBoundary>
     </PanelHeaderFrame>
   );
@@ -285,6 +305,7 @@ function CompactPanelSheet({
   children: React.ReactNode;
 }) {
   const [snap, setSnap] = React.useState<SheetSnapPoint | null>(0.5);
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
   const [wasOpen, setWasOpen] = React.useState(panel.open);
   if (panel.open !== wasOpen) {
     setWasOpen(panel.open);
@@ -301,16 +322,29 @@ function CompactPanelSheet({
       modal={false}
       title={title}
       hideTitle
+      header={
+        <div
+          ref={setSlot}
+          data-base-ui-swipe-ignore=""
+          {...stylex.props(s.sheetSlot)}
+        />
+      }
       closeLabel={t("panel.hide")}
       id={SIDE_PANEL_ELEMENT_ID}
       snapPoints={PANEL_SHEET_SNAPS}
       snapPoint={snap}
       onSnapPointChange={setSnap}
       swipeArea="header"
-      popupAttributes={{ ...fitClearanceProps, "data-panel-view": panel.view }}
+      popupAttributes={{
+        ...fitClearanceProps,
+        [CANVAS_FIT_SNAP_ATTR]: String(snap ?? 0.5),
+        "data-panel-view": panel.view,
+      }}
     >
       <PanelSheetContext.Provider value={controls}>
-        {children}
+        <PanelHeaderSlotContext.Provider value={slot}>
+          <div {...stylex.props(s.sheetColumn)}>{children}</div>
+        </PanelHeaderSlotContext.Provider>
       </PanelSheetContext.Provider>
     </Sheet>
   );

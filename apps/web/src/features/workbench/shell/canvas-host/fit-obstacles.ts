@@ -1,9 +1,15 @@
 import type { ScreenBox } from "../../cell-canvas/cell-fit-clearance";
 import { SIDE_PANEL_ELEMENT_ID } from "../panels/panel-state";
-import { CANVAS_FIT_CLEARANCE_SELECTOR } from "./canvas-dom-contract";
+import {
+  CANVAS_FIT_CLEARANCE_SELECTOR,
+  CANVAS_FIT_SNAP_ATTR,
+} from "./canvas-dom-contract";
 
 /** The phone layouts, matching the chrome's own breakpoints. */
 export const COMPACT_CANVAS_QUERY = "(max-width: 720px), (max-height: 500px)";
+
+/** Match the framing chosen when opening a named graph from the outline. */
+export const GRAPH_FOCUS = { padding: 0.22, maxZoom: 1.15 } as const;
 
 /** Everything a fit keeps clear of: tagged chrome, and the page's header. */
 const FIT_OBSTACLE_SELECTOR = `${CANVAS_FIT_CLEARANCE_SELECTOR}, header`;
@@ -25,6 +31,21 @@ export function fitObstacleBoxes(
     }
     const rect = element.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) continue;
+    // A row can lower its sheet and focus a graph in one gesture. Fit against
+    // the destination, even while the sheet is sliding out of the way.
+    const snap = Number(element.getAttribute(CANVAS_FIT_SNAP_ATTR));
+    if (snap > 0 && snap <= 1 && element.parentElement) {
+      const frame = element.parentElement.getBoundingClientRect();
+      if (frame.height > 0) {
+        boxes.push({
+          left: rect.left,
+          top: frame.bottom - frame.height * snap,
+          right: rect.right,
+          bottom: frame.bottom,
+        });
+        continue;
+      }
+    }
     boxes.push({
       left: rect.left,
       top: rect.top,
@@ -55,6 +76,35 @@ export function fitObstacles(): ScreenBox[] | null {
   return panel.length > 0 ? panel : null;
 }
 
+function boxesOverlap(a: ScreenBox, b: ScreenBox): boolean {
+  return (
+    a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
+  );
+}
+
+/** A width change clipped a graph that was fully inside the old canvas. */
+export function graphNeedsRefit(
+  graph: ScreenBox,
+  previous: { width: number; height: number },
+  canvas: ScreenBox,
+  obstacles: readonly ScreenBox[] | null,
+): boolean {
+  // Compare relative to the canvas origin. The activity bar can move too.
+  if (
+    graph.left < canvas.left ||
+    graph.top < canvas.top ||
+    graph.right - canvas.left > previous.width ||
+    graph.bottom - canvas.top > previous.height
+  ) {
+    return false;
+  }
+  return (
+    graph.right > canvas.right ||
+    graph.bottom > canvas.bottom ||
+    Boolean(obstacles?.some((box) => boxesOverlap(box, graph)))
+  );
+}
+
 /**
  * The band of the canvas a person can see between the chrome over its top
  * and bottom edges (the open sheet, the selection action bar). If the chrome
@@ -67,12 +117,7 @@ export function visibleBand(
   let { top, bottom } = canvas;
   const middle = (canvas.top + canvas.bottom) / 2;
   for (const box of obstacles ?? []) {
-    const overlaps =
-      box.right > canvas.left &&
-      box.left < canvas.right &&
-      box.bottom > canvas.top &&
-      box.top < canvas.bottom;
-    if (!overlaps) continue;
+    if (!boxesOverlap(box, canvas)) continue;
     // Chrome that reaches an edge (a sheet, the bottom bar) trims that edge
     // however tall it is; other chrome trims the edge it is nearer.
     if (box.bottom >= canvas.bottom || box.top >= middle) {

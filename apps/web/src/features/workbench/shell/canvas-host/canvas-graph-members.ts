@@ -56,17 +56,12 @@ export function visibleCanvasGraph(
   graph: CellGraph,
   groups: readonly CanvasGraphGroup[],
   hidden: ReadonlySet<string>,
-  isolated: string | null,
 ): CellGraph {
-  if (!hidden.size && !isolated) return graph;
-  const only = groups.find((group) => group.id === isolated);
-  const keep = only ? new Set(groupCards(only)) : null;
+  if (!hidden.size) return graph;
   const omit = new Set(
     groups.filter((group) => hidden.has(group.id)).flatMap(groupCards),
   );
-  const cards = graph.cards.filter(
-    (card) => (!keep || keep.has(card.id)) && !omit.has(card.id),
-  );
+  const cards = graph.cards.filter((card) => !omit.has(card.id));
   if (cards.length === graph.cards.length) return graph;
   const ids = new Set(cards.map(({ id }) => id));
   return {

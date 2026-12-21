@@ -30,8 +30,6 @@ import {
   RUNS_PAGE_SIZE,
 } from "../../../execution/execution-history-query";
 import type { FailureAction } from "../../run/failure-copy";
-import { ColumnHeader } from "../flow/ColumnHeader";
-import { FlowMark, type FlowMarkState } from "../flow/FlowMark";
 import { PanelFooter } from "../flow/PanelFooter";
 import { PanelHeader, PanelHeaderTab, PanelHeaderTabs } from "../panel-header";
 import type { PanelContext } from "../panel-module";
@@ -43,18 +41,10 @@ import {
   timelineTicks,
   type RunRow,
   type RunsScope,
-  type RunTone,
 } from "./runs-model";
 
 /** The no-room fallback poll while a Run is still active (§7.3 Data). */
 const ACTIVE_RUN_REFRESH_MS = 4000;
-
-const TONE_MARK: Record<RunTone, FlowMarkState> = {
-  working: "working",
-  done: "upToDate",
-  failed: "failed",
-  stopped: "notRun",
-};
 
 const s = stylex.create({
   root: {
@@ -70,148 +60,180 @@ const s = stylex.create({
     overflowY: "auto",
     paddingBottom: tokens.space4,
   },
-  group: {
-    margin: 0,
-    paddingTop: tokens.space3,
-    paddingBottom: tokens.space1,
-    paddingInline: tokens.space3,
-    fontSize: "10px",
-    fontWeight: 600,
-    color: tokens.colorSubtle,
-    textTransform: "uppercase",
-    letterSpacing: "0.05em",
-  },
-  row: {
+  rowGrid: {
     display: "grid",
-    gridTemplateColumns: "16px minmax(0, 1fr) 56px 24px",
-    alignItems: "start",
-    columnGap: "8px",
-    paddingBlock: "8px",
-    paddingInline: "12px 6px",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) 24px",
+      "@media (max-width: 620px)": "minmax(0, 1fr) 44px",
+    },
+    columnGap: tokens.space2,
+    paddingInline: tokens.space2,
+  },
+  group: {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    margin: 0,
+    paddingBlock: tokens.space2,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 500,
+    color: tokens.colorMuted,
+    backgroundColor: tokens.colorSurface,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
+  },
+  groupLabels: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: tokens.space2,
+    paddingInlineStart: tokens.space1,
+  },
+  row: {
+    alignItems: "start",
+    paddingBlock: tokens.space1,
     ":hover": { backgroundColor: tokens.colorHover },
   },
-  markCell: {
-    paddingTop: "2px",
-    display: "inline-flex",
-  },
-  copy: { minWidth: 0, display: "grid", gap: "3px" },
-  top: {
-    display: "flex",
-    alignItems: "baseline",
-    gap: tokens.space1,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 600,
-    lineHeight: "18px",
-    color: tokens.colorTextEmphasis,
+  expand: {
+    display: "grid",
+    gridTemplateColumns: "14px minmax(0, 1fr) 56px",
+    columnGap: "6px",
+    rowGap: "2px",
+    alignItems: "center",
     minWidth: 0,
+    minHeight: "44px",
+    margin: 0,
+    paddingBlock: tokens.space1,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: tokens.colorText,
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeSm,
+    textAlign: "start",
+    cursor: "pointer",
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    borderRadius: tokens.radiusSm,
   },
+  chevron: {
+    color: tokens.colorMuted,
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  chevronOpen: { transform: "rotate(90deg)" },
   what: {
+    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    fontWeight: 500,
+    lineHeight: "18px",
+    color: tokens.colorTextEmphasis,
   },
+  expandedTitle: { whiteSpace: "normal", overflowWrap: "anywhere" },
   meta: {
+    gridColumn: "2 / -1",
     display: "flex",
+    alignItems: "baseline",
     flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: "8px",
+    columnGap: tokens.space2,
     rowGap: "2px",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
+    lineHeight: "16px",
     fontVariantNumeric: "tabular-nums",
   },
+  status: { whiteSpace: "nowrap" },
   metaStatusFailed: { color: tokens.colorDanger, fontWeight: 500 },
-  metaStatusStopped: { color: tokens.colorSubtle, fontWeight: 500 },
-  metaStatusWorking: { color: tokens.colorInfo, fontWeight: 500 },
+  metaStatusWorking: { color: tokens.colorTextEmphasis, fontWeight: 500 },
+  who: {
+    flex: "1 1 5em",
+    minWidth: 0,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  graphName: {
+    gridColumn: "2 / -1",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
   durationCell: {
-    paddingTop: "2px",
+    position: "relative",
     textAlign: "end",
-    fontFamily: tokens.fontMono,
-    fontSize: "11px",
+    fontSize: tokens.fontSizeXs,
     lineHeight: "16px",
     color: tokens.colorMuted,
     fontVariantNumeric: "tabular-nums",
     whiteSpace: "nowrap",
   },
-  durationActive: {
-    color: tokens.colorInfo,
-    fontWeight: 600,
-  },
+  durationActive: { color: tokens.colorTextEmphasis, fontWeight: 500 },
   barTrack: {
-    position: "relative",
+    position: "absolute",
+    insetInline: 0,
+    bottom: "-4px",
     height: "2px",
-    marginTop: "3px",
-    borderRadius: "9999px",
     backgroundColor: tokens.colorDivider,
     overflow: "hidden",
   },
   barFill: {
+    display: "block",
     height: "100%",
     minWidth: "2px",
-    borderRadius: "9999px",
     backgroundColor: tokens.colorBorderStrong,
-  },
-  barFillFailed: {
-    backgroundColor: tokens.colorDanger,
-    opacity: 0.6,
-  },
-  barFillStopped: {
-    backgroundColor: "transparent",
-    borderTopWidth: "2px",
-    borderTopStyle: "dashed",
-    borderTopColor: tokens.colorSubtle,
   },
   rowActions: {
     display: "flex",
-    justifyContent: "flex-end",
+    justifyContent: "center",
     alignItems: "center",
+    minHeight: "28px",
   },
-  expand: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "2px",
-    padding: 0,
-    marginTop: "2px",
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    color: {
-      default: tokens.colorMuted,
-      ":hover": tokens.colorText,
-    },
-    font: "inherit",
-    fontSize: tokens.fontSizeXs,
-    cursor: "pointer",
-    justifySelf: "start",
-  },
-  chevron: { transitionProperty: "transform", transitionDuration: "120ms" },
-  chevronOpen: { transform: "rotate(90deg)" },
-  details: {
-    gridColumn: "2 / span 3",
+  body: {
+    gridColumn: "1 / -1",
+    minWidth: 0,
     display: "grid",
     gap: tokens.space2,
-    paddingTop: tokens.space2,
+    paddingInline: "20px 4px",
+    paddingBlock: "2px 6px",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
+    lineHeight: "16px",
+  },
+  technical: {
+    margin: 0,
+    overflowWrap: "anywhere",
+    whiteSpace: "pre-wrap",
+    fontSize: tokens.fontSizeXs,
+    fontFamily: tokens.fontMono,
+    color: tokens.colorText,
   },
   timeline: {
     display: "grid",
-    gap: "4px",
-    paddingBlock: "6px",
-    paddingInline: "8px",
-    borderRadius: tokens.radiusSm,
-    backgroundColor: tokens.colorSurfaceMuted,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorDivider,
+    gap: tokens.space1,
+    minWidth: 0,
+    paddingBlock: tokens.space1,
   },
-  timelineAxisRow: {
+  timelineColumns: {
     display: "grid",
-    gridTemplateColumns: "minmax(72px, 1fr) minmax(70px, 1.2fr) 44px auto",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) minmax(62px, 1.2fr) 54px 20px",
+      "@media (max-width: 620px)":
+        "minmax(0, 1fr) minmax(62px, 1.2fr) 54px 44px",
+    },
     alignItems: "center",
     columnGap: "6px",
+  },
+  timelineAxisRow: {
     paddingBottom: "3px",
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
@@ -221,6 +243,7 @@ const s = stylex.create({
     fontVariantNumeric: "tabular-nums",
   },
   axisTrack: {
+    containerType: "inline-size",
     position: "relative",
     height: "12px",
     fontFamily: tokens.fontMono,
@@ -231,7 +254,11 @@ const s = stylex.create({
     whiteSpace: "nowrap",
   },
   axisTickStart: { left: 0 },
-  axisTickMid: { left: "50%", transform: "translateX(-50%)" },
+  axisTickMid: {
+    display: { default: "block", "@container (max-width: 116px)": "none" },
+    left: "50%",
+    transform: "translateX(-50%)",
+  },
   axisTickEnd: { right: 0 },
   timelineList: {
     display: "grid",
@@ -241,10 +268,6 @@ const s = stylex.create({
     listStyle: "none",
   },
   timelineRow: {
-    display: "grid",
-    gridTemplateColumns: "minmax(72px, 1fr) minmax(70px, 1.2fr) 44px auto",
-    alignItems: "center",
-    columnGap: "6px",
     minHeight: "22px",
   },
   timelineStep: {
@@ -290,16 +313,15 @@ const s = stylex.create({
     backgroundColor: tokens.colorBorderStrong,
     opacity: 0.55,
   },
-  trackDot: {
+  trackFinish: {
     position: "absolute",
     top: "8.5px",
-    width: "7px",
-    height: "7px",
-    borderRadius: "50%",
+    width: "2px",
+    height: "10px",
     transform: "translate(-50%, -50%)",
-    backgroundColor: tokens.colorSuccess,
+    backgroundColor: tokens.colorMuted,
   },
-  trackDotFailed: {
+  trackFailed: {
     position: "absolute",
     right: "-5.5px",
     top: "8.5px",
@@ -331,7 +353,8 @@ const s = stylex.create({
     fontFamily: tokens.fontMono,
     fontSize: "11px",
     color: tokens.colorSubtle,
-    wordBreak: "break-all",
+    overflowWrap: "anywhere",
+    justifyContent: "space-between",
   },
   footer: {
     display: "grid",
@@ -342,21 +365,32 @@ const s = stylex.create({
     color: tokens.colorMuted,
   },
   failure: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: tokens.space2,
-    paddingTop: "2px",
-    fontSize: tokens.fontSizeXs,
+    display: "grid",
+    justifyItems: "start",
+    gap: tokens.space1,
     color: tokens.colorText,
+    overflowWrap: "anywhere",
   },
-  failureText: { minWidth: 0, overflowWrap: "anywhere" },
+  note: { color: tokens.colorMuted },
   items: {
     display: "grid",
-    gap: "3px",
-    paddingTop: "2px",
-    fontSize: tokens.fontSizeXs,
-    color: tokens.colorMuted,
+    gap: tokens.space1,
+    fontVariantNumeric: "tabular-nums",
+    minWidth: 0,
+  },
+  itemLabel: {
+    display: "flex",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: tokens.space2,
+    minWidth: 0,
+  },
+  historyError: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.space2,
+    color: tokens.colorDanger,
   },
   empty: {
     display: "grid",
@@ -373,7 +407,7 @@ const s = stylex.create({
 
 /**
  * Step completion timeline for a finished Run (§7.3 Expand, B7 `run_id`).
- * Plots a dot at each step's `recorded_at - run.created_at` (never a bar from 0,
+ * Marks each step's `recorded_at - run.created_at` (never a bar from 0,
  * since `recorded_at` is completion time and we have no per-step start time).
  * Note: `created_at` includes queue time, history retains at most 20 entries per
  * step, and steps that were already up to date record no entry.
@@ -395,7 +429,7 @@ function ChangedStepsTimeline({
 }) {
   const steps = ctx.historySteps ?? [];
   const ids = steps.map((step) => step.nodeId).join(",");
-  const { data, error } = useSWR(
+  const { data, error, mutate, isValidating } = useSWR(
     [
       "run-changed-steps",
       workspaceId,
@@ -405,30 +439,51 @@ function ChangedStepsTimeline({
       ids,
     ] as const,
     async () => {
-      const lists = await Promise.all(
-        steps.map((step) =>
-          getInstanceHistory(workspaceId, projectId, {
+      const lists = await Promise.allSettled(
+        steps.map(async (step) => {
+          const history = await getInstanceHistory(workspaceId, projectId, {
             graphId,
             nodeId: step.nodeId,
-          })
-            .then((history) => [step.nodeId, history.entries] as const)
-            .catch(() => [step.nodeId, []] as const),
-        ),
+          });
+          return [step.nodeId, history.entries] as const;
+        }),
       );
-      return Object.fromEntries(lists);
+      return {
+        incomplete: lists.some((list) => list.status === "rejected"),
+        histories: Object.fromEntries(
+          lists.flatMap((list) =>
+            list.status === "fulfilled" ? [list.value] : [],
+          ),
+        ),
+      };
     },
   );
-  if (error) return <span role="status">{t("runs.changed.error")}</span>;
-  if (!data) return <span role="status">{t("runs.changed.loading")}</span>;
+  const warning =
+    error || data?.incomplete ? (
+      <div role="status" {...stylex.props(s.historyError)}>
+        {t("runs.changed.error")}
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={isValidating}
+          xstyle={phoneTouch.on}
+          onClick={() => void mutate()}
+        >
+          {t("runs.retry")}
+        </Button>
+      </div>
+    ) : null;
+  if (!data)
+    return warning ?? <span role="status">{t("runs.changed.loading")}</span>;
 
-  const changed = changedSteps(row.id, steps, data, nodeTitles);
+  const changed = changedSteps(row.id, steps, data.histories, nodeTitles);
   const showFailedEnd =
     row.tone === "failed" &&
     row.failedNodeId !== null &&
     !changed.some((step) => step.nodeId === row.failedNodeId);
 
   if (changed.length === 0 && !showFailedEnd) {
-    return <span role="status">{t("runs.changed.none")}</span>;
+    return warning ?? <span role="status">{t("runs.changed.none")}</span>;
   }
 
   const maxStepOffset = changed.reduce((max, step) => {
@@ -446,8 +501,12 @@ function ChangedStepsTimeline({
 
   return (
     <div {...stylex.props(s.timeline)}>
+      {warning}
       {rawSpanMs !== null ? (
-        <div aria-hidden="true" {...stylex.props(s.timelineAxisRow)}>
+        <div
+          aria-hidden="true"
+          {...stylex.props(s.timelineColumns, s.timelineAxisRow)}
+        >
           <span>{t("runs.timeline.finishedAt")}</span>
           <span {...stylex.props(s.axisTrack)}>
             {ticks.map((tick, idx) => (
@@ -497,7 +556,7 @@ function ChangedStepsTimeline({
             <li
               key={step.nodeId}
               data-run-changed-step=""
-              {...stylex.props(s.timelineRow)}
+              {...stylex.props(s.timelineColumns, s.timelineRow)}
             >
               <span
                 title={
@@ -520,7 +579,7 @@ function ChangedStepsTimeline({
                     />
                     <span
                       style={{ left: `${pct}%` }}
-                      {...stylex.props(s.trackDot)}
+                      {...stylex.props(s.trackFinish)}
                     />
                   </>
                 ) : null}
@@ -586,7 +645,10 @@ function ChangedStepsTimeline({
           );
         })}
         {showFailedEnd && row.failedNodeId ? (
-          <li data-run-failed-step="" {...stylex.props(s.timelineRow)}>
+          <li
+            data-run-failed-step=""
+            {...stylex.props(s.timelineColumns, s.timelineRow)}
+          >
             <span {...stylex.props(s.timelineStep, s.timelineStepFailed)}>
               {nodeTitles[row.failedNodeId] ?? t("runs.what.unknown")}
             </span>
@@ -594,7 +656,7 @@ function ChangedStepsTimeline({
               <span {...stylex.props(s.trackGuide)} />
               <span {...stylex.props(s.trackEndRule)} />
               <span style={{ width: "100%" }} {...stylex.props(s.trackLead)} />
-              <span {...stylex.props(s.trackDotFailed)}>
+              <span {...stylex.props(s.trackFailed)}>
                 <X size={11} strokeWidth={2.5} />
               </span>
             </span>
@@ -718,7 +780,6 @@ export function RunsPanel(context: PanelContext) {
     projectId,
     nodeTitles,
     openGraphId: graphId,
-    onRunAgain: (row: RunRow) => ctx?.onRunAgain(row.graphId, row.targetIds),
   };
 
   return (
@@ -747,7 +808,9 @@ export function RunsPanel(context: PanelContext) {
           <RefreshCw size={13} />
         </IconButton>
       </PanelHeader>
-      {ctx?.offline ? <PanelMessage>{t("runs.offline")}</PanelMessage> : null}
+      {ctx?.offline && (model.empty || isLoading) ? (
+        <PanelMessage>{t("runs.offline")}</PanelMessage>
+      ) : null}
       <div {...stylex.props(s.list)}>
         {isLoading ? (
           <PanelMessage>{t("runs.loading")}</PanelMessage>
@@ -777,13 +840,9 @@ export function RunsPanel(context: PanelContext) {
           </div>
         ) : (
           <>
-            <ColumnHeader
-              left={t("runs.col.run")}
-              right={t("runs.col.duration")}
-            />
             {model.now.length > 0 ? (
               <section aria-label={t("runs.now")}>
-                <h3 {...stylex.props(s.group)}>{t("runs.now")}</h3>
+                <RunGroupHeading title={t("runs.now")} />
                 <div role="list">
                   {model.now.map((row) => (
                     <RunRowView
@@ -798,17 +857,21 @@ export function RunsPanel(context: PanelContext) {
             ) : null}
             {model.earlier.map((group, index) => (
               <section key={group.day} aria-label={group.day}>
-                <h3 {...stylex.props(s.group)}>
-                  {index === 0
-                    ? `${t("runs.earlier")} — ${group.day}`
-                    : group.day}
-                </h3>
+                <RunGroupHeading
+                  title={
+                    index === 0 && model.now.length > 0
+                      ? `${t("runs.earlier")} — ${group.day}`
+                      : group.day
+                  }
+                />
                 <div role="list">
                   {group.rows.map((row) => (
                     <RunRowView
                       key={row.id}
                       row={row}
-                      maxDurationMs={group.maxDurationMs}
+                      maxDurationMs={
+                        group.rows.length > 1 ? group.maxDurationMs : 0
+                      }
                       {...rowProps}
                     />
                   ))}
@@ -858,6 +921,17 @@ export function RunsPanel(context: PanelContext) {
   );
 }
 
+function RunGroupHeading({ title }: { title: string }) {
+  return (
+    <h3 {...stylex.props(s.rowGrid, s.group)}>
+      <span {...stylex.props(s.groupLabels)}>
+        <span>{title}</span>
+        <span aria-hidden="true">{t("runs.col.duration")}</span>
+      </span>
+    </h3>
+  );
+}
+
 /** The failure actions a Runs row can take on the open Graph. */
 const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
   "step.addKey",
@@ -874,7 +948,6 @@ function RunRowView({
   projectId,
   nodeTitles,
   openGraphId,
-  onRunAgain,
 }: {
   row: RunRow;
   maxDurationMs: number;
@@ -883,7 +956,6 @@ function RunRowView({
   projectId: string;
   nodeTitles: Readonly<Record<string, string>>;
   openGraphId: string | null;
-  onRunAgain: (row: RunRow) => void;
 }) {
   const [expanded, setExpanded] = React.useState(false);
   const canShowChanged =
@@ -891,137 +963,130 @@ function RunRowView({
     row.graphId === openGraphId &&
     ctx !== undefined &&
     (ctx.historySteps?.length ?? 0) > 0;
+  const detailsId = React.useId();
   const canStop =
     row.active &&
     ctx !== undefined &&
-    (ctx.ownRunId === row.id || ctx.canCancel) &&
-    !ctx.cancellingRunIds.has(row.id);
-  const statusInMeta = row.tone !== "done";
-  const hasInlineRunAgain =
+    (ctx.ownRunId === row.id || ctx.canCancel);
+  const stopping = row.active && ctx?.cancellingRunIds.has(row.id);
+  const targets = row.targetIds;
+  const runAgain =
+    !row.active &&
     row.graphId === openGraphId &&
-    Boolean(ctx?.canStart) &&
-    (row.failure?.action === "run.again" ||
-      row.failure?.action === "run.tryAgain") &&
-    Boolean(row.failure?.actionLabel);
+    ctx?.canStart &&
+    !ctx.ownRunId &&
+    targets !== null &&
+    (targets.length > 0 || ctx.canRepeatAll !== false)
+      ? () => ctx.onRunAgain(row.graphId, targets)
+      : null;
+  const inlineRunAgain =
+    row.failure?.action === "run.again" ||
+    row.failure?.action === "run.tryAgain";
   const barPct =
     !row.active && row.durationMs !== null && maxDurationMs > 0
       ? Math.max(2, Math.min(100, (row.durationMs / maxDurationMs) * 100))
       : null;
+  const single = row.items.length === 1 ? row.items[0] : null;
+  const when = row.active ? row.by : `${row.when} ${row.by}`;
 
   return (
-    <div role="listitem" data-run-row="" {...stylex.props(s.row)}>
-      <span {...stylex.props(s.markCell)}>
-        <FlowMark
-          state={TONE_MARK[row.tone]}
-          label={statusInMeta ? undefined : row.statusWord}
+    <div
+      role="listitem"
+      data-run-row=""
+      data-run-tone={row.tone}
+      {...stylex.props(s.rowGrid, s.row)}
+    >
+      <button
+        type="button"
+        title={`${t("runs.action.details")} · ${row.what}`}
+        aria-expanded={expanded}
+        aria-controls={expanded ? detailsId : undefined}
+        data-run-changed={canShowChanged ? "" : undefined}
+        {...stylex.props(s.expand)}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <ChevronRight
+          size={14}
+          aria-hidden="true"
+          {...stylex.props(s.chevron, expanded && s.chevronOpen)}
         />
-      </span>
-      <span {...stylex.props(s.copy)}>
-        <span {...stylex.props(s.top)}>
-          <span {...stylex.props(s.what)}>{row.what}</span>
+        <span {...stylex.props(s.what, expanded && s.expandedTitle)}>
+          {row.what}
         </span>
-        <span {...stylex.props(s.meta)}>
-          {statusInMeta ? (
-            <span
-              {...stylex.props(
-                row.tone === "failed"
-                  ? s.metaStatusFailed
-                  : row.tone === "working"
-                    ? s.metaStatusWorking
-                    : s.metaStatusStopped,
-              )}
-            >
-              {row.statusWord}
+        <span {...stylex.props(s.durationCell, row.active && s.durationActive)}>
+          {row.elapsed ?? row.duration ?? "—"}
+          {barPct !== null ? (
+            <span aria-hidden="true" {...stylex.props(s.barTrack)}>
+              <span
+                style={{ width: `${barPct}%` }}
+                {...stylex.props(s.barFill)}
+              />
             </span>
           ) : null}
-          {row.graphName ? <span>{row.graphName}</span> : null}
-          <span>{row.when}</span>
-          <span>{row.by}</span>
         </span>
-        {barPct !== null ? (
-          <span aria-hidden="true" {...stylex.props(s.barTrack)}>
-            <span
-              style={{ width: `${barPct}%` }}
-              {...stylex.props(
-                s.barFill,
-                row.tone === "failed"
-                  ? s.barFillFailed
-                  : row.tone === "stopped"
-                    ? s.barFillStopped
-                    : null,
-              )}
-            />
+        {row.graphName ? (
+          <span {...stylex.props(s.graphName, expanded && s.expandedTitle)}>
+            {row.graphName}
           </span>
         ) : null}
-        {row.items.map((item) => (
-          <span key={item.nodeId} data-run-items="" {...stylex.props(s.items)}>
-            <span>
-              {row.items.length > 1
-                ? `${item.step} — ${item.label}`
-                : item.label}
-            </span>
-            <Progress
-              value={item.done}
-              max={Math.max(1, item.total)}
-              tone="info"
-              thickness="thin"
-              label={item.step}
-              valueText={item.label}
-            />
-          </span>
-        ))}
-        {row.failure ? (
-          <span data-run-failure="" {...stylex.props(s.failure)}>
-            <span {...stylex.props(s.failureText)}>{row.failure.sentence}</span>
-            {failureButton(row, ctx, openGraphId, onRunAgain)}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          aria-expanded={expanded}
-          data-run-changed={canShowChanged ? "" : undefined}
-          {...stylex.props(s.expand)}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <ChevronRight
-            size={12}
-            aria-hidden="true"
-            {...stylex.props(s.chevron, expanded ? s.chevronOpen : null)}
-          />
-          {t("runs.action.details")}
-        </button>
-      </span>
-      <span
-        {...stylex.props(s.durationCell, row.active ? s.durationActive : null)}
-      >
-        {row.active ? (row.elapsed ?? "—") : (row.duration ?? "—")}
-      </span>
-      <span {...stylex.props(s.rowActions)}>
-        {canStop ? (
-          <Button
-            size="xs"
-            variant="secondary"
-            xstyle={phoneTouch.on}
-            onClick={() => ctx?.onStop(row.id)}
+        <span {...stylex.props(s.meta)}>
+          <span
+            {...stylex.props(
+              s.status,
+              row.tone === "failed" && s.metaStatusFailed,
+              row.active && s.metaStatusWorking,
+            )}
           >
-            <Square size={10} aria-hidden="true" />
-            {t("run.stop")}
-          </Button>
+            {stopping ? t("run.stopping") : row.statusWord}
+            {single && single.total > 0
+              ? ` ${single.done}/${single.total}`
+              : null}
+          </span>
+          <span
+            title={when}
+            {...stylex.props(s.who, expanded && s.expandedTitle)}
+          >
+            {when}
+          </span>
+        </span>
+      </button>
+      <div {...stylex.props(s.rowActions)}>
+        {canStop ? (
+          <IconButton
+            label={stopping ? t("run.stopping") : t("run.stop")}
+            disabled={stopping}
+            size="xs"
+            tooltip="kit"
+            xstyle={phoneTouch.square}
+            onClick={() => ctx.onStop(row.id)}
+          >
+            <Square size={12} />
+          </IconButton>
         ) : null}
-        {ctx?.canStart && !row.active && !hasInlineRunAgain ? (
+        {runAgain && !inlineRunAgain ? (
           <IconButton
             label={t("runs.action.runAgain")}
             size="xs"
             tooltip="kit"
             xstyle={phoneTouch.square}
-            onClick={() => onRunAgain(row)}
+            onClick={runAgain}
           >
-            <RotateCcw size={13} aria-hidden="true" />
+            <RotateCcw size={13} />
           </IconButton>
         ) : null}
-      </span>
+      </div>
+      {row.active ? <RunProgress row={row} /> : null}
+      {row.failure ? (
+        <div data-run-failure="" {...stylex.props(s.body, s.failure)}>
+          <span>{row.failure.sentence}</span>
+          {row.failure.note ? (
+            <span {...stylex.props(s.note)}>{row.failure.note}</span>
+          ) : null}
+          {failureButton(row, ctx, openGraphId, runAgain)}
+        </div>
+      ) : null}
       {expanded ? (
-        <span {...stylex.props(s.details)}>
+        <div id={detailsId} {...stylex.props(s.body)}>
           {canShowChanged && ctx && openGraphId ? (
             <ChangedStepsTimeline
               row={row}
@@ -1032,19 +1097,62 @@ function RunRowView({
               nodeTitles={nodeTitles}
             />
           ) : null}
-          {row.error ? <span>{row.error}</span> : null}
-          <span {...stylex.props(s.id)}>
-            {`${t("runs.runId")}: ${row.id}`}
+          {row.error ? (
+            <div>
+              {t("failure.action.details")}
+              <pre {...stylex.props(s.technical)}>{row.error}</pre>
+            </div>
+          ) : null}
+          <div {...stylex.props(s.id)}>
+            <span>
+              {t("runs.runId")} {row.id}
+            </span>
             <IconButton
               label={t("runs.copyId")}
               size="2xs"
+              xstyle={phoneTouch.square}
               onClick={() => void navigator.clipboard?.writeText(row.id)}
             >
               <Copy size={11} />
             </IconButton>
-          </span>
-        </span>
+          </div>
+        </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Separate concurrent steps so pages from unrelated operations never share a total. */
+function RunProgress({ row }: { row: RunRow }) {
+  const multiple = row.items.length > 1;
+  return (
+    <div {...stylex.props(s.body)}>
+      {!row.items.length ? (
+        <Progress value={null} tone="info" label={row.what} />
+      ) : null}
+      {row.items.map((item) => (
+        <div key={item.nodeId} data-run-items="" {...stylex.props(s.items)}>
+          {multiple || item.step !== row.what ? (
+            <span {...stylex.props(s.itemLabel)}>
+              <span title={item.step} {...stylex.props(s.timelineStep)}>
+                {item.step}
+              </span>
+              {multiple && item.total > 0 ? (
+                <span>
+                  {item.done}/{item.total}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          <Progress
+            value={item.total > 0 ? item.done : null}
+            max={Math.max(1, item.total)}
+            tone="info"
+            label={item.step}
+            valueText={item.total > 0 ? item.label : undefined}
+          />
+        </div>
+      ))}
     </div>
   );
 }
@@ -1054,13 +1162,16 @@ function failureButton(
   row: RunRow,
   ctx: PanelContext["runs"],
   openGraphId: string | null,
-  onRunAgain: (row: RunRow) => void,
+  onRunAgain: (() => void) | null,
 ): React.ReactNode {
   const failure = row.failure;
-  if (!failure?.action || !failure.actionLabel || !ctx?.canStart) return null;
+  if (!failure?.action || !failure.actionLabel || !ctx) return null;
   if (row.graphId !== openGraphId) return null;
+  if (!ctx.canStart && failure.action !== "step.show") return null;
+  if (failure.action === "run.retryFailed" && ctx.ownRunId) return null;
   const run =
     failure.action === "run.again" || failure.action === "run.tryAgain";
+  if (run && !onRunAgain) return null;
   if (
     !run &&
     !(ROW_FAILURE_ACTIONS.has(failure.action) && ctx.onFailureAction)
@@ -1068,8 +1179,9 @@ function failureButton(
     return null;
   }
   if (
-    (failure.action === "step.show" || failure.action === "run.retryFailed") &&
-    row.failedNodeId === null
+    !run &&
+    row.failedNodeId === null &&
+    !(failure.action === "step.addKey" && failure.engineNodeId)
   ) {
     return null;
   }
@@ -1080,7 +1192,7 @@ function failureButton(
       xstyle={phoneTouch.on}
       onClick={() => {
         if (run) {
-          onRunAgain(row);
+          onRunAgain?.();
           return;
         }
         ctx.onFailureAction?.({

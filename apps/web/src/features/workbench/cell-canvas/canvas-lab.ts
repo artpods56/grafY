@@ -1,7 +1,7 @@
 import type { CellGlassLook } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK, DEFAULT_CELL_ROUTING } from "./cell-look";
 import type { CellRoutingOptions } from "./cell-model";
-import { PIPE_FAMILIES } from "./pipe-visuals";
+import { isLinePipe, PIPE_FAMILIES } from "./pipe-visuals";
 import { type CameraMotion, DEFAULT_CAMERA_MOTION } from "./use-cell-viewport";
 
 export type CanvasLabSettings = CellGlassLook &
@@ -22,7 +22,7 @@ type ControlCodec = {
   encode: (settings: CanvasLabSettings) => string;
   decode: (value: string) => Partial<CanvasLabSettings>;
 };
-type Control = ControlCodec &
+export type CanvasLabControl = ControlCodec &
   (
     | { kind: "choice"; options: readonly Choice[] }
     | { kind: "number"; range: NumericRange }
@@ -33,7 +33,7 @@ function choice<Key extends keyof CanvasLabSettings>(
   key: string,
   label: string,
   options: readonly Choice<CanvasLabSettings[Key] & string>[],
-): Control {
+): CanvasLabControl {
   return {
     key,
     label,
@@ -52,7 +52,7 @@ const ON_OFF = [
   { value: "0", label: "Off" },
 ];
 
-function toggle(field: "grid" | "depth", label: string): Control {
+function toggle(field: "grid" | "depth", label: string): CanvasLabControl {
   return {
     key: field,
     label,
@@ -69,7 +69,7 @@ function range(
   key: string,
   label: string,
   bounds: NumericRange,
-): Control {
+): CanvasLabControl {
   const scale = bounds.scale ?? 1;
   return {
     key,
@@ -97,7 +97,7 @@ function options<const Value extends string>(
   }));
 }
 
-export const CANVAS_LAB_SECTIONS = [
+const sections = [
   {
     id: "appearance",
     title: "Card appearance",
@@ -125,7 +125,7 @@ export const CANVAS_LAB_SECTIONS = [
     scope: "canvas",
     dev: true,
     controls: [
-      choice("pipe", "pipe", "Pipe", PIPE_FAMILIES),
+      choice("pipe", "pipe", "Connections", PIPE_FAMILIES),
       choice("exits", "exits", "Pipe exits", options("side", "free")),
       choice("underCards", "under", "Under cards", [
         { value: "free", label: "Free" },
@@ -171,10 +171,30 @@ export const CANVAS_LAB_SECTIONS = [
   title: string;
   scope: "canvas";
   dev: boolean;
-  controls: readonly Control[];
+  controls: readonly CanvasLabControl[];
 }[];
 
-const controls = CANVAS_LAB_SECTIONS.flatMap((section) => section.controls);
+// Keep the URL codec's canonical order independent of the panel layout.
+const controls = sections.flatMap((section) => section.controls);
+export const CANVAS_LAB_CONNECTIONS = controls.filter(
+  (control) => control.key === "pipe" || control.key === "under",
+);
+export const CANVAS_LAB_SECTIONS = sections.map((section) => ({
+  ...section,
+  controls: section.controls.filter(
+    (control) => !CANVAS_LAB_CONNECTIONS.includes(control),
+  ),
+}));
+
+/** Choosing a crisp style starts with clear routes. A copied URL, including
+ * an explicit return to Free, must still round-trip each control separately. */
+export function canvasLabChange(control: CanvasLabControl, value: string) {
+  const patch = control.decode(value);
+  if (patch.pipe && isLinePipe(patch.pipe)) {
+    patch.underCards = "avoid";
+  }
+  return patch;
+}
 
 export function readCanvasLab(
   value: string | null,
