@@ -1,4 +1,5 @@
 "use client";
+import { artifactThumbnailUrl } from "@/lib/api/artifacts";
 
 import * as React from "react";
 import useSWR, { preload, useSWRConfig } from "swr";
@@ -241,6 +242,8 @@ function thumbnailUrl(
   ref: ArtifactRef,
   kind: string | null,
 ): string | null {
+  if (kind === "tiff-window")
+    return artifactThumbnailUrl(workspaceId, ref.artifact_id, 512);
   if (kind === "image" || kind === "tiff") {
     return imageThumbnailUrl(imagePath(workspaceId, ref.artifact_id), 0);
   }
@@ -544,6 +547,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
             const ref = current.items[itemIndexAt(stateRef.current, at)];
             if (!ref) continue;
             const kind = previewKindOf(ref);
+            if (kind === "tiff-window") continue;
             if (kind === "image" || kind === "pdf" || kind === "table") {
               continue;
             }

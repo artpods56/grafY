@@ -39,10 +39,11 @@ import {
   type GraphPresentation,
 } from "../artifacts/artifact-viewer";
 import {
-  readTiffWindow,
-  type TiffWindow,
-  type TiffWindowSelection,
-} from "../artifacts/TiffWindowSelector";
+  legacyTiffSelectionFor,
+  legacySingleTiffConsumer,
+  legacyLinkedTiffWindow,
+} from "./legacy-tiff-selection";
+import { singleInputRef } from "./single-input-ref";
 import {
   effectivePortShape,
   isServiceProviderNode,
@@ -433,7 +434,10 @@ function thumbnailUrlFor(
   registry: NodeRegistry,
   edge: ThumbnailEdge,
 ): string | null {
-  if (ref.artifact_type === "image.virtual_raster") {
+  if (
+    ref.artifact_type === "image.tiff_window" ||
+    ref.artifact_type === "image.virtual_raster"
+  ) {
     return artifactThumbnailUrl(workspaceId, ref.artifact_id, edge);
   }
   if (isTiffRef(ref, registry)) {
@@ -450,6 +454,8 @@ function stackImageUrl(
   workspaceId: string,
   registry: NodeRegistry,
 ): string | null {
+  if (ref.artifact_type === "image.tiff_window")
+    return artifactThumbnailUrl(workspaceId, ref.artifact_id, 512);
   if (isTiffRef(ref, registry)) {
     return tiffThumbnailUrl(workspaceId, ref.artifact_id);
   }
@@ -524,75 +530,6 @@ function viewerImagesFor(
 
 type ConfigPatch = (nodeId: string, patch: WorkflowNodeConfig) => void;
 
-function tiffSelectionFor(
-  node: WorkflowNode,
-  onOperatorConfigChange: ConfigPatch,
-): TiffWindowSelection | null {
-  if (!workflowNodeIsSupported(node.data)) return null;
-  const window = readTiffWindow(node.data.config);
-  if (!window) return null;
-  const { scope, strategy } = node.data.config;
-  return {
-    window,
-    ...(scope === "Whole TIFF page" ? { wholePage: true } : {}),
-    ...(strategy === "Single crop" ? { singleCrop: true } : {}),
-    onChange: (next: TiffWindow) => {
-      onOperatorConfigChange(node.id, {
-        page: next.page,
-        col: next.col,
-        row: next.row,
-        width: next.width,
-        height: next.height,
-      });
-    },
-  };
-}
-
-/** The one node whose `tiff` input this card feeds, or null when it is not exactly one. */
-function singleTiffConsumer(
-  cardId: string,
-  edges: readonly ArtifactOriginEdge[],
-): string | null {
-  const targets = new Set<string>();
-  for (const edge of edges) {
-    if (edge.source !== cardId || edge.targetPort !== "tiff") continue;
-    targets.add(edge.target);
-  }
-  if (targets.size !== 1) return null;
-  return [...targets][0] ?? null;
-}
-
-/** A single materialized input from a card origin or a successful upstream run. */
-function singleInputRef(
-  port: string,
-  producerId: string,
-  nodesById: ReadonlyMap<string, WorkflowNode>,
-  document: AuthoredGraphDocument,
-): ArtifactRef | null {
-  const origin = document.origins.find(
-    (item) => item.to_node === producerId && item.to_port === port,
-  );
-  if (origin) {
-    const fed = cardArtifactRefs(origin.value);
-    return fed.length === 1 ? (fed[0] ?? null) : null;
-  }
-  const edge = document.edges.find(
-    (item) =>
-      item.to_node === producerId &&
-      item.to_port === port &&
-      item.enabled !== false,
-  );
-  if (!edge) return null;
-  const upstream = nodesById.get(edge.from_node);
-  const run = upstream?.data.run;
-  const output =
-    run?.status === "succeeded"
-      ? run.outputs.find((candidate) => candidate.port === edge.from_port)
-      : undefined;
-  const fed = output ? cardArtifactRefs(output.value) : [];
-  return fed.length === 1 ? (fed[0] ?? null) : null;
-}
-
 /** What a card with no result says about its producer's last run. */
 function waitingProducerState(
   execution: NodeExecution | undefined,
@@ -607,41 +544,6 @@ function waitingProducerState(
     default:
       return undefined;
   }
-}
-
-function linkedTiffWindow(
-  cardId: string,
-  edges: readonly ArtifactViewerEdge[],
-  nodesById: ReadonlyMap<string, WorkflowNode>,
-  document: AuthoredGraphDocument,
-  registry: NodeRegistry,
-  onOperatorConfigChange: ConfigPatch,
-):
-  | {
-      artifactId: string;
-      artifactType?: string;
-      schemaVersion?: number;
-      selection: TiffWindowSelection;
-    }
-  | undefined {
-  const producers = new Set(
-    edges.filter((edge) => edge.target === cardId).map((edge) => edge.source),
-  );
-  if (producers.size !== 1) return undefined;
-  const producerId = [...producers][0];
-  if (!producerId) return undefined;
-  const producer = nodesById.get(producerId);
-  if (!producer) return undefined;
-  const selection = tiffSelectionFor(producer, onOperatorConfigChange);
-  if (!selection) return undefined;
-  const lead = singleInputRef("tiff", producerId, nodesById, document);
-  if (!lead || !isTiffRef(lead, registry)) return undefined;
-  return {
-    artifactId: lead.artifact_id,
-    artifactType: lead.artifact_type,
-    schemaVersion: lead.schema_version,
-    selection,
-  };
 }
 
 const APPENDIX_MIN_CELLS = 4;
@@ -1045,12 +947,11 @@ export function buildWorkbenchCellScene({
         return;
       }
       const linkedWindow = onOperatorConfigChange
-        ? linkedTiffWindow(
+        ? legacyLinkedTiffWindow(
             cardId,
             artifactViewerEdges,
             nodesById,
             document,
-            registry,
             onOperatorConfigChange,
           )
         : undefined;
@@ -1123,10 +1024,14 @@ export function buildWorkbenchCellScene({
             onOperatorConfigChange &&
             artifactOriginEdges
           ) {
-            const consumerId = singleTiffConsumer(card.id, artifactOriginEdges);
+            const consumerId = legacySingleTiffConsumer(
+              card.id,
+              artifactOriginEdges,
+              nodesById,
+            );
             const consumer = consumerId ? nodesById.get(consumerId) : undefined;
             const selection = consumer
-              ? tiffSelectionFor(consumer, onOperatorConfigChange)
+              ? legacyTiffSelectionFor(consumer, onOperatorConfigChange)
               : null;
             if (selection) {
               viewerTiffWindows.set(card.id, {
@@ -1138,12 +1043,11 @@ export function buildWorkbenchCellScene({
           if (isTiffTextRef(lead, registry)) {
             const linkedWindow =
               onOperatorConfigChange && artifactViewerEdges
-                ? linkedTiffWindow(
+                ? legacyLinkedTiffWindow(
                     card.id,
                     artifactViewerEdges,
                     nodesById,
                     document,
-                    registry,
                     onOperatorConfigChange,
                   )
                 : undefined;

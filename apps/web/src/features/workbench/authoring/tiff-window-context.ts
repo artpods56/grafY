@@ -1,0 +1,27 @@
+import { createContext } from "react";
+import type { ArtifactRef } from "@/lib/api/contract";
+import type { TiffWindow } from "../artifacts/tiff-window";
+import type { ScanSource } from "./tiff-window-commands";
+
+export type AreaEditor = {
+  source: ScanSource;
+  input?: ArtifactRef;
+  page: number;
+  seed: TiffWindow | null;
+  apply: (window: TiffWindow, whole: boolean) => void;
+  cancel: () => void;
+};
+export type TiffWindowActions = {
+  edit: ReadonlyMap<string, () => void>;
+  select?: (
+    ref: ArtifactRef,
+    cardId?: string,
+    producer?: { nodeId: string; port: string },
+    page?: number,
+  ) => void;
+  editor: AreaEditor | null;
+};
+export const TiffWindowContext = createContext<TiffWindowActions | null>(null);
+export const CropErrorsContext = createContext<ReadonlyMap<string, string>>(
+  new Map(),
+);

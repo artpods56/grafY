@@ -49,6 +49,8 @@ import {
 } from "../../artifacts/geo-map/use-map-frame";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
 import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
+import { TiffWindowContext } from "../../authoring/tiff-window-context";
+import { TiffWindowArtifact } from "../../artifacts/artifact-renderers/tiff-window-renderer";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
 import {
   cardTextKey,
@@ -977,6 +979,20 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
     onExpandSequence,
     onUngroup,
   });
+  const areas = React.useContext(TiffWindowContext);
+  const editArea = areas?.edit.get(card.id);
+  const scan = surface.artifact;
+  const areaItems: CellCardMenuItem[] = editArea
+    ? [{ id: "edit-area", label: "Edit area…", onSelect: editArea }]
+    : areas?.select && !sequence && surface.previewKind === "tiff" && scan
+      ? [
+          {
+            id: "select-area",
+            label: "Select area…",
+            onSelect: () => areas.select?.(scan, card.id),
+          },
+        ]
+      : [];
   const linkItems: CellCardMenuItem[] = (
     selectionLinks?.menuItemsFor(card.id) ?? []
   ).map((item: SelectionLinkMenuItem): CellCardMenuItem => ({
@@ -1084,8 +1100,8 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
       }
       menuDetail={surface.typeLabel}
       menuItems={
-        linkItems.length > 0
-          ? [...(artifactItems ?? []), ...linkItems]
+        linkItems.length + areaItems.length > 0
+          ? [...areaItems, ...(artifactItems ?? []), ...linkItems]
           : artifactItems
       }
     >
@@ -2298,6 +2314,7 @@ export function ArtifactPlatePreview({
     previewMode === "selected" &&
     (surface.previewKind === "map" ||
       surface.previewKind === "tiff" ||
+      surface.previewKind === "tiff-window" ||
       surface.previewKind === "tiff-text");
   const [activated, setActivated] = React.useState(false);
   if (!canActivate && activated) setActivated(false);
@@ -2910,6 +2927,19 @@ function ArtifactPreview({
       return <FileTile card={card} surface={surface} />;
     }
     case "tiff-window":
+      if (previewMode === "offscreen") return null;
+      if (surface.workspaceId && surface.artifact)
+        return (
+          <TiffWindowArtifact
+            workspaceId={surface.workspaceId}
+            artifact={surface.artifact}
+            title={alt}
+            live={live && interactive}
+            thumbnailUrl={surface.imageUrl}
+            onRequestOpenInStage={onRequestOpenInStage}
+          />
+        );
+      return <FileTile card={card} surface={surface} />;
     case "file":
       return <FileTile card={card} surface={surface} />;
     default: {

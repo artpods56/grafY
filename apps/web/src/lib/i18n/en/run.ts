@@ -79,6 +79,13 @@ export const run = {
   },
   "preflight.none": "Nothing can run yet.",
   "preflight.upstream": "{step} waits for {upstream}.",
+  "preflight.checkingTiff": "Checking TIFF dimensions…",
+  "preflight.singleCrop":
+    "Single crop supports up to 1,000,000 pixels. This area contains {pixels}. Choose Automatic or select a smaller area.",
+  "preflight.oversizedWindows": {
+    one: "{count} oversized window, first at item {index}.",
+    other: "{count} oversized windows, first at item {index}.",
+  },
   "preflight.setting": "{step}: {issue}",
   "preflight.unavailable": "{step} isn't available: {issue}",
   "preflight.cancel": "Not now",

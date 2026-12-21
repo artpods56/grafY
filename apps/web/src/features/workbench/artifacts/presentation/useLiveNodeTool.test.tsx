@@ -1247,3 +1247,93 @@ describe("live tools on an image.virtual_raster pane", () => {
     }
   });
 });
+
+describe("window tool scope", () => {
+  const tool = operator(
+    "detect",
+    nodeSpecFixture({
+      operator_id: "ocr.detect_tiff_text",
+      operator_version: 2,
+      inputs: [artifactInput("window", "image.tiff_window")],
+      outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
+    }),
+  );
+  const selection = {
+    kind: "tiff-window" as const,
+    tiffRef: TIFF_REF,
+    window: WINDOW,
+  };
+  it.each(["rectangle", "config"])(
+    "aborts and discards a late answer after changing the %s",
+    async (change) => {
+      const pending = deferred<CallNodeToolResponse>();
+      api.callNodeTool.mockReturnValue(pending.promise);
+      const onResult = vi.fn();
+      const props = input({ nodes: [tool], selection, onResult });
+      const view = mount(props);
+
+      start(view, toolAt(view, 0));
+      await flush();
+
+      expect(api.callNodeTool.mock.calls[0]?.[4]).toMatchObject({
+        arguments: [
+          {
+            to_port: "window",
+            inline: {
+              artifact_type: "image.tiff_window",
+              schema_version: 1,
+              payload: { source: TIFF_REF, raster: null, window: WINDOW },
+            },
+          },
+        ],
+        config_overrides: {},
+      });
+      const signal = signalOf(api.callNodeTool.mock.calls[0]);
+
+      view.rerender(
+        change === "rectangle"
+          ? {
+              ...props,
+              selection: { ...selection, window: { ...WINDOW, col: 11 } },
+            }
+          : {
+              ...props,
+              nodes: [
+                {
+                  ...tool,
+                  data: { ...tool.data, config: { strategy: "Single crop" } },
+                },
+              ],
+            },
+      );
+      pending.resolve(response({ regions: ref("late") }));
+      await flush();
+
+      expect(signal.aborted).toBe(true);
+      expect(onResult).not.toHaveBeenCalled();
+      expect(view.current.result).toBeNull();
+    },
+  );
+  it("guards dispatch and retry on an oversized Single crop", async () => {
+    const node = {
+      ...tool,
+      data: { ...tool.data, config: { strategy: "Single crop" } },
+    };
+    const view = mount(
+      input({
+        nodes: [node],
+        selection: {
+          ...selection,
+          window: { ...WINDOW, width: 1001, height: 1000 },
+        },
+      }),
+    );
+    const blocked = toolAt(view, 0);
+
+    start(view, blocked);
+    await view.current.retry();
+
+    expect(blocked.disabledReason).toContain("1,001,000");
+    expect(api.callNodeTool).not.toHaveBeenCalled();
+  });
+});

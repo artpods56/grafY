@@ -675,3 +675,31 @@ describe("settings an edge or an origin fills", () => {
     ).toBeNull();
   });
 });
+
+it("checks an upstream selection outside the requested single step", () => {
+  const select = workflowNode("area", nodeSpec("image.select_tiff_window"), {
+    config: { scope: "Selected area", width: 1000001, height: 1 },
+  });
+  const detect = workflowNode(
+    "detect",
+    { ...nodeSpec("ocr.detect_tiff_text"), operator_version: 2 },
+    { config: { strategy: "Single crop" } },
+  );
+  const edge = workflowEdge("area", "detect", {
+    sourcePort: "window",
+    targetPort: "window",
+  });
+
+  const issue = executionValidationIssue(
+    "selected",
+    [detect],
+    [edge],
+    [],
+    [select, detect],
+  );
+
+  expect(issue).toMatchObject({
+    nodeId: "detect",
+    message: expect.stringContaining("1,000,001"),
+  });
+});

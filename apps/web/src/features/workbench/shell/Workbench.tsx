@@ -95,6 +95,11 @@ import type { CanvasRunTarget } from "./run/run-launch-types";
 import { isExpensiveStep } from "./run/run-freshness-model";
 import { useSavedFreshness } from "./run/useSavedFreshness";
 import { itemsProgressFor } from "./run/item-progress";
+import {
+  TiffWindowContext,
+  CropErrorsContext,
+} from "../authoring/tiff-window-context";
+import { useTiffWindowActions } from "./use-tiff-window-actions";
 import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
 import { useFilesPanel } from "./panels/files/use-files-panel";
@@ -1013,6 +1018,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   }, [itemsOf, nodeInstanceStates, nodes, openGraphRuns, runCallPath]);
 
   const runFlow = useRunFlow({
+    windowSizes: session.windowSizes,
     activeGraph: stageOpen ? null : activeCanvasGroup,
     canvas: { definitionKey, groups: graphs.groups },
     nodes,
@@ -1657,6 +1663,17 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     projectRoom.capabilities.includes("view_artifacts")
       ? { workspaceId, projectId, graphId: openGraphId, callPath: runCallPath }
       : null;
+  const tiffActions = useTiffWindowActions({
+    graph: openGraphId,
+    enabled: !useMode && localAuthoringEnabled && canEditProject,
+    registry,
+    viewers: artifactViewers,
+    nodes,
+    document: authoredDocument,
+    place: canvas.placeTiffWindow,
+    leave: stageActions.requestLeave,
+    open: stageOpen,
+  });
   const stage = (
     <StageModeContext.Provider value={useMode ? "use" : "edit"}>
       <StageSessionOwner
@@ -1743,7 +1760,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   );
   const stageHost = (
     <RecognitionHistoryScope.Provider value={historyScope}>
-      {stage}
+      <TiffWindowContext.Provider value={tiffActions}>
+        {stage}
+      </TiffWindowContext.Provider>
     </RecognitionHistoryScope.Provider>
   );
 
@@ -1832,7 +1851,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       panel={panelHost}
       canvas={
         <RecognitionHistoryScope.Provider value={historyScope}>
-          {canvasRegion}
+          <CropErrorsContext.Provider value={runFlow.cropErrors}>
+            <TiffWindowContext.Provider value={tiffActions}>
+              {canvasRegion}
+            </TiffWindowContext.Provider>
+          </CropErrorsContext.Provider>
         </RecognitionHistoryScope.Provider>
       }
       stageHost={stageHost}

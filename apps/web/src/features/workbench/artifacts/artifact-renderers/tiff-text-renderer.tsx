@@ -12,11 +12,9 @@ import {
   type PixelPolygon,
   type TiffRegionEditorSession,
 } from "../TiffArtifactView";
-import {
-  readTiffWindow,
-  type TiffWindow,
-  type TiffWindowSelection,
-} from "../TiffWindowSelector";
+import { readTiffWindow, type TiffWindow } from "../tiff-window";
+import type { TiffWindowSelection } from "../TiffWindowSelector";
+import { useVirtualRaster } from "../virtual-raster";
 import {
   TiffRegionsEditControls,
   type TiffRegionsEditControlsProps,
@@ -329,6 +327,14 @@ export function TiffTextArtifact({
   // Tool inputs always follow detection. A held picture while loading is
   // never a source of regions, tool arguments or recognition provenance.
   const scanRef = liveOverlay?.rasterRef ?? liveOverlay?.sourceRef ?? linkedRef;
+  const { data: linkedRaster } = useVirtualRaster(
+    workspaceId,
+    liveTools &&
+      !liveOverlay &&
+      scanRef?.artifact_type === "image.virtual_raster"
+      ? scanRef.artifact_id
+      : undefined,
+  );
   const held = !scanRef ? data?.overlay : undefined;
   const scan = scanRef ?? held?.rasterRef ?? held?.sourceRef;
   const artifactId = scan?.artifact_id;
@@ -433,10 +439,23 @@ export function TiffTextArtifact({
       };
     }
     if (scanRef && window) {
-      return { kind: "tiff-window", tiffRef: scanRef, window };
+      return {
+        kind: "tiff-window",
+        tiffRef: scanRef,
+        sourceRef: liveOverlay?.sourceRef ?? linkedRaster?.source,
+        window,
+      };
     }
     return artifactRef ? { kind: "artifact-value", ref: artifactRef } : null;
-  }, [artifactRef, scanRef, selectedRegions, state, window]);
+  }, [
+    artifactRef,
+    scanRef,
+    liveOverlay?.sourceRef,
+    linkedRaster,
+    selectedRegions,
+    state,
+    window,
+  ]);
 
   const liveTool = useLiveNodeTool({
     workspaceId,

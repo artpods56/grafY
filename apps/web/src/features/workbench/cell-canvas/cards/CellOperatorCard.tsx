@@ -1,6 +1,11 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
+import {
+  TiffWindowContext,
+  CropErrorsContext,
+} from "../../authoring/tiff-window-context";
 import * as stylex from "@stylexjs/stylex";
 import {
   Braces,
@@ -1779,9 +1784,15 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const punched = props.well === "punched";
   // Punched, every row's content starts past the hole in the plate.
   const punchedInset = punched ? PUNCHED_LABEL_INSET : undefined;
+  const editArea = React.useContext(TiffWindowContext)?.edit.get(card.id);
+  const cropError = React.useContext(CropErrorsContext).get(card.id);
   const layout = computeOperatorCardLayout(card, surface);
   const groups = surface.instancePlugGroups ?? [];
-  const configFields = surface.configFields ?? [];
+  const configFields = (surface.configFields ?? []).map((field) =>
+    cropError && field.id === "strategy"
+      ? { ...field, issue: cropError }
+      : field,
+  );
   const secretInputs = surface.secretInputs ?? [];
   const fieldOptionsScope = fieldOptionCacheScope(card.id, secretInputs);
   // Preferences can change without a binding change or a new Graph head.
@@ -1925,11 +1936,12 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           size="2xs"
           variant="ghost"
           label={`Run ${card.title}`}
-          disabled={surface.runDisabled}
+          disabled={surface.runDisabled || !!cropError}
           title={
-            surface.runDisabled && surface.runDisabledReason
+            cropError ??
+            (surface.runDisabled && surface.runDisabledReason
               ? surface.runDisabledReason
-              : undefined
+              : undefined)
           }
           onPointerDown={stopCardDrag}
           onClick={() => onRun(card.id)}
@@ -1957,9 +1969,26 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       connectedPortIds={connected}
       headerExtra={headerExtra}
       headerMeta={headerMeta}
-      headerLive={headerLive}
+      headerLive={
+        cropError ? (
+          <span role="alert" title={cropError} {...stylex.props(s.status)}>
+            {cropError === t("preflight.checkingTiff")
+              ? cropError
+              : "Single crop limit exceeded"}
+          </span>
+        ) : (
+          headerLive
+        )
+      }
       titleIcon={operatorIcon(surface)}
-      menuItems={cancelMenuItems}
+      menuItems={
+        editArea
+          ? [
+              { id: "edit-area", label: "Edit area…", onSelect: editArea },
+              ...cancelMenuItems,
+            ]
+          : cancelMenuItems
+      }
       resizable={card.resizable === true}
     >
       {[...portRows].map(([rowOffset, { input, output }]) => (

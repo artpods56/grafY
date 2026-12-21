@@ -236,7 +236,7 @@ describe("tiff-window", () => {
       "bare",
       detectSpec({
         title: "Window crop",
-        operator_id: "image.crop_tiff",
+        operator_id: "ocr.split_tiff_windows",
         inputs: [artifactInput("tiff", "file.tiff")],
         config_schema: { type: "object", properties: WINDOW_FIELDS },
       }),
@@ -247,7 +247,7 @@ describe("tiff-window", () => {
       [],
       registry(),
     );
-    expect(match?.operatorId).toBe("image.crop_tiff");
+    expect(match?.operatorId).toBe("ocr.split_tiff_windows");
     expect(match?.title).toBe("Window crop");
     expect(match?.engineLabel).toBeNull();
     expect(match?.binding.configOverrides).toEqual({
@@ -1072,5 +1072,86 @@ describe("artifact-value", () => {
     ]);
     expect(match?.binding.primaryOutputPort).toBe("");
     expect(match?.binding.primaryOutputTypeKey).toBeNull();
+  });
+});
+
+describe("typed TIFF windows", () => {
+  it.each(["ocr.detect_tiff_text", "ocr.split_tiff_windows"])(
+    "binds stored and inline windows to %s@2 with no geometry overrides",
+    (operator_id) => {
+      const node = operator(
+        "tool",
+        detectSpec({
+          operator_id,
+          operator_version: 2,
+          inputs: [artifactInput("window", "image.tiff_window")],
+        }),
+      );
+      const raster = {
+        artifact_id: "mask",
+        artifact_type: "image.virtual_raster",
+        schema_version: 1,
+      };
+      const windowRef = {
+        artifact_id: "stored",
+        artifact_type: "image.tiff_window",
+        schema_version: 1,
+      };
+      const selection = {
+        kind: "tiff-window" as const,
+        window: WINDOW,
+        tiffRef: raster,
+        sourceRef: TIFF_REF,
+      };
+
+      const [inline] = matchingGraphNodesForSelection(
+        selection,
+        [node],
+        [],
+        registry(),
+      );
+      const [stored] = matchingGraphNodesForSelection(
+        { ...selection, windowRef },
+        [node],
+        [],
+        registry(),
+      );
+
+      expect(inline?.binding).toMatchObject({
+        artifactArgs: [],
+        configOverrides: {},
+        ephemeralArtifacts: [
+          {
+            artifactType: "image.tiff_window",
+            schemaVersion: 1,
+            toPort: "window",
+            payload: { source: TIFF_REF, raster, window: WINDOW },
+          },
+        ],
+      });
+      expect(stored?.binding).toMatchObject({
+        artifactArgs: [{ toPort: "window", ref: windowRef }],
+        configOverrides: {},
+        ephemeralArtifacts: [],
+      });
+    },
+  );
+  it("does not infer legacy compatibility from geometry fields", () => {
+    const node = operator(
+      "other",
+      detectSpec({
+        operator_id: "image.crop_tiff",
+        inputs: [artifactInput("tiff", "file.tiff")],
+      }),
+    );
+
+    const tools = matchingGraphNodesForSelection(
+      windowSelection(),
+      [node],
+      [],
+      registry(),
+    );
+
+    expect(tools).toEqual([]);
   });
 });

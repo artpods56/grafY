@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { areaLabel, wholePage, withinPage } from "./tiff-window";
 import { thumbnailContent } from "./tiff-content-bounds";
 import type OpenSeadragon from "openseadragon";
 import * as stylex from "@stylexjs/stylex";
@@ -25,7 +26,7 @@ import {
   Plus,
   RotateCw,
 } from "lucide-react";
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   TiffLayers,
   useScanPreview,
@@ -529,7 +530,7 @@ export function TiffArtifactView({
       regionEditor={regionEditor}
       previewRegions={previewRegions}
       shortcutsActive
-      allowPageChange={Boolean(selection || !overlay)}
+      allowPageChange={!selection?.readOnly && Boolean(selection || !overlay)}
       onSize={onSize}
       onRetry={() => setAttempt(attempt + 1)}
       onRequestOpenInStage={onRequestOpenInStage}
@@ -606,7 +607,8 @@ function TiffPage({
   const [thumbnailReady, setThumbnailReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [localEdit, setEditing] = useState(false);
+  const editing = selection?.editing ?? localEdit;
   const [selectedReading, setSelectedReading] = useState<{
     overlay: TiffOverlay;
     text: string;
@@ -930,7 +932,49 @@ function TiffPage({
     setSelectedReading(null);
     hasFramedResult.current = false;
   }, [showMap]);
-  const detectionWindow = Boolean(editableSelection);
+  const detectionWindow = Boolean(
+    editableSelection?.onChange &&
+    !editableSelection.readOnly &&
+    selection?.editing === undefined,
+  );
+  const area = selection?.readOnly ? selection.window : null;
+  const fitArea = useCallback(() => {
+    const image = opened?.viewer.world.getItemAt(0);
+    if (!opened || !image || !area) return;
+    opened.viewer.viewport.fitBounds(
+      image.imageToViewportRectangle(
+        area.col,
+        area.row,
+        area.width,
+        area.height,
+      ),
+      true,
+    );
+  }, [opened, area]);
+  const fitControls = useMemo(
+    () =>
+      area ? (
+        <span {...stylex.props(s.group)} onKeyDown={(e) => e.stopPropagation()}>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!loaded}
+            onClick={fitArea}
+          >
+            Fit area
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!loaded}
+            onClick={fitImage}
+          >
+            Fit page
+          </Button>
+        </span>
+      ) : null,
+    [area, fitArea, fitImage, loaded],
+  );
   const canStartRegions = Boolean(
     regionEditor?.canEdit && !regionEditor.active,
   );
@@ -943,14 +987,18 @@ function TiffPage({
     const showImageTools = !showMap;
     const hasPagination = showImageTools && allowPageChange && pageCount > 1;
     const hasZoom = showImageTools && activeViewZoom !== null;
-    const statusText =
-      info && showImageTools ? `${info.width} × ${info.height}` : undefined;
+    const statusText = area
+      ? `Page ${area.page + 1} · ${areaLabel(area)}`
+      : info && showImageTools
+        ? `${info.width} × ${info.height}`
+        : undefined;
     const hasViewportBar =
       hasZoom ||
       hasPagination ||
       statusText !== undefined ||
       (showImageTools && layerControls !== undefined);
     const hasTools =
+      !!area ||
       canShowMap ||
       (showImageTools && detectionWindow) ||
       (showImageTools && canStartRegions) ||
@@ -979,6 +1027,7 @@ function TiffPage({
     return {
       headerTools: hasTools ? (
         <>
+          {showImageTools && fitControls}
           {canShowMap ? (
             <IconButton
               size="xs"
@@ -1029,6 +1078,8 @@ function TiffPage({
         : null,
     };
   }, [
+    area,
+    fitControls,
     activeViewZoom,
     allowPageChange,
     canShowMap,
@@ -1105,6 +1156,7 @@ function TiffPage({
         }
         if (editing && !editingRegions && event.key === "Escape") {
           event.stopPropagation();
+          selection?.onCancel?.();
           setEditing(false);
         }
       }}
@@ -1190,21 +1242,28 @@ function TiffPage({
         editableSelection &&
         (editableSelection.window.page === page || editing) &&
         info &&
-        opened &&
-        loaded && (
+        opened && (
           <TiffWindowSelector
-            key={String(editing)}
+            key={JSON.stringify([editing, editableSelection.window])}
             viewer={opened.viewer}
             PixelPoint={opened.Point}
             size={info}
-            selection={
-              editableSelection.window.page === page
-                ? editableSelection
-                : {
-                    ...editableSelection,
-                    window: { ...editableSelection.window, page },
-                  }
-            }
+            ready={loaded && !!matchingSource && !error}
+            selection={{
+              ...editableSelection,
+              window:
+                editableSelection.window.page === page
+                  ? editableSelection.window
+                  : wholePage(page, info),
+              onCancel: () => {
+                setEditing(false);
+                editableSelection.onCancel?.();
+              },
+              onChange: (next, whole) => {
+                setEditing(false);
+                editableSelection.onChange?.(next, whole);
+              },
+            }}
             editing={editing}
           />
         )}
@@ -1225,6 +1284,11 @@ function TiffPage({
             {selectedReading.text}
           </div>
         )}
+      {area && info && !withinPage(area, info) ? (
+        <div role="alert" {...stylex.props(s.status)}>
+          This area extends beyond the TIFF page.
+        </div>
+      ) : null}
       {!showMap && message ? (
         <div
           role="status"
@@ -1293,7 +1357,8 @@ function TiffPage({
                   <Pencil size={14} />
                 </IconButton>
               )}
-              {editableSelection && (
+              {fitControls}
+              {detectionWindow && (
                 <IconButton
                   size="2xs"
                   label="Edit detection window"

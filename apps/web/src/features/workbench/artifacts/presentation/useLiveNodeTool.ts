@@ -508,7 +508,18 @@ export function useLiveNodeTool(
           selection,
           tools.map((tool) => [tool.toolKey, tool.configRevision]),
         ])
-      : selectionScope;
+      : selection?.kind === "tiff-window"
+        ? JSON.stringify([
+            selectionScope,
+            selection,
+            tools.map((tool) => [
+              tool.nodeId,
+              tool.operatorId,
+              nodes.find((n) => n.id === tool.nodeId)?.data.config,
+              tool.configRevision,
+            ]),
+          ])
+        : selectionScope;
   const [session, setSession] = React.useState<LiveToolSession>(() =>
     idleSession(scopeKey),
   );
@@ -557,7 +568,17 @@ export function useLiveNodeTool(
 
   const run = React.useCallback(
     async (tool: MatchedGraphTool) => {
-      if (!canStartRun || !projectId || !graphId) return;
+      if (!canStartRun || !projectId || !graphId || tool.disabledReason) return;
+      if (
+        selection?.kind === "tiff-window" &&
+        !tools.some(
+          (current) =>
+            !current.disabledReason &&
+            current.nodeId === tool.nodeId &&
+            JSON.stringify(current.binding) === JSON.stringify(tool.binding),
+        )
+      )
+        return;
 
       const previous = activeRef.current;
       if (previous) previous.abort();
@@ -606,7 +627,16 @@ export function useLiveNodeTool(
         }));
       }
     },
-    [canStartRun, graphId, projectId, scopeKey, settle, workspaceId],
+    [
+      canStartRun,
+      graphId,
+      projectId,
+      scopeKey,
+      settle,
+      workspaceId,
+      selection?.kind,
+      tools,
+    ],
   );
 
   const lastTool = session.lastTool;

@@ -276,3 +276,53 @@ describe("runPreflight", () => {
     ]);
   });
 });
+
+it("blocks Single crop and downstream steps until Automatic is selected", () => {
+  const select = node(
+    "select",
+    spec(
+      "image.select_tiff_window",
+      "Select area",
+      [],
+      [port("window", "output")],
+    ),
+  );
+  select.data.config = { scope: "Selected area", width: 2400, height: 1800 };
+  const detect = node(
+    "detect",
+    spec(
+      "ocr.detect_tiff_text",
+      "Detect",
+      [port("window", "input")],
+      [port("regions", "output")],
+      { operator_version: 2 },
+    ),
+  );
+  detect.data.config = { strategy: "Single crop" };
+  const input = {
+    nodes: [select, detect, summary],
+    edges: [
+      { ...edge("select", "detect", "window"), sourcePort: "window" },
+      edge("detect", "summary", "text"),
+    ],
+    candidates: ["detect", "summary"],
+    keys: {},
+  };
+
+  const blocked = runPreflight(input);
+
+  expect(blocked.blocked).toMatchObject([
+    {
+      nodeId: "detect",
+      kind: "invalid_setting",
+      fix: "step.show",
+      sentence: expect.stringContaining("4,320,000"),
+    },
+    { nodeId: "summary", kind: "upstream" },
+  ]);
+
+  detect.data.config.strategy = "Automatic";
+  const ready = runPreflight(input);
+
+  expect(ready.ready).toEqual(["detect", "summary"]);
+});

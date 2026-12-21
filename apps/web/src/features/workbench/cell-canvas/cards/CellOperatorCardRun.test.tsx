@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CropErrorsContext } from "../../authoring/tiff-window-context";
 
 import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -232,4 +233,40 @@ describe("Operator run status", () => {
     }
     expect(onCardPointerDown).not.toHaveBeenCalled();
   });
+});
+
+it("shows a Single crop error and disables the detector's run action", () => {
+  const reason = "2 oversized windows, first at item 3. Choose Automatic.";
+  const surface: OperatorCardSurfaceData = {
+    kind: "operator",
+    operatorId: "ocr.detect_tiff_text",
+    configFields: [
+      {
+        id: "strategy",
+        label: "Window strategy",
+        value: "Single crop",
+        kind: "text",
+      },
+    ],
+  };
+
+  React.act(() =>
+    root.render(
+      <CropErrorsContext.Provider value={new Map([[card.id, reason]])}>
+        <CellOperatorCard
+          card={{ ...card, status: "idle" }}
+          selected
+          surface={surface}
+          onRun={vi.fn()}
+          onCardPointerDown={onCardPointerDown}
+          onPortPointerDown={onPortPointerDown}
+        />
+      </CropErrorsContext.Provider>,
+    ),
+  );
+
+  expect(document.querySelector('[role="alert"]')?.getAttribute("title")).toBe(
+    reason,
+  );
+  expect(button('[aria-label="Run Document OCR"]').disabled).toBe(true);
 });

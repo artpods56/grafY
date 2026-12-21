@@ -44,6 +44,7 @@ import { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncRed
 import type { WorkflowNode } from "../../execution/execution-plan";
 import { useNodeSecrets } from "../../execution/useNodeSecrets";
 import { savedGraphRunBlockedReason } from "../../execution/useRunExecution";
+import { useTiffWindowSizes } from "../run/use-tiff-window-sizes";
 import { useWorkbenchRunReducer } from "../../execution/useWorkbenchRunReducer";
 import type { CanvasMenuRequest } from "../canvas-menu/canvas-menu-target";
 import {
@@ -570,7 +571,14 @@ export function useWorkbenchSession({
     isDirty,
   });
 
+  const windowSizes = useTiffWindowSizes(
+    workspaceId,
+    nodes,
+    edges,
+    authoredDocument.origins,
+  );
   const run = useWorkbenchRunReducer({
+    windowSizes,
     workspaceId,
     registryAvailable: Boolean(registry),
     nodes,
@@ -630,6 +638,7 @@ export function useWorkbenchSession({
   ]);
 
   return {
+    windowSizes,
     projectId,
     registry,
     registryError,

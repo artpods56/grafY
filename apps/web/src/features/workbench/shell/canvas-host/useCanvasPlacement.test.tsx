@@ -411,3 +411,53 @@ describe("useCanvasPlacement.addAnnotation", () => {
     expect(input.setShapesMenuOpen).toHaveBeenCalledWith(false);
   });
 });
+
+it("places Select area and its edge in one batch and selects only its output card", async () => {
+  const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
+  const { input, state, applyAuthoringCommands } = harness();
+  state.viewers.nodes.push({
+    id: "old",
+    position: { x: 0, y: 0 },
+    data: { mode: "artifact", layout: null },
+    selected: true,
+  });
+  const rendered = await renderHook(useCanvasPlacement, input);
+  const window = { page: 2, col: 3, row: 4, width: 512, height: 512 };
+
+  rendered.result.current.placeTiffWindow(
+    spec,
+    { kind: "output", nodeId: "mask", port: "raster" },
+    window,
+    false,
+  );
+
+  expect(applyAuthoringCommands).toHaveBeenCalledTimes(1);
+  const [step] = commandsApplied(applyAuthoringCommands);
+  expect(applyAuthoringCommands.mock.calls[0]?.[0]).toMatchObject([
+    {
+      kind: "add_node",
+      node: {
+        operator_id: "image.select_tiff_window",
+        config: { ...window, scope: "Selected area" },
+      },
+    },
+    {
+      kind: "add_edge",
+      edge: {
+        from_node: "mask",
+        from_port: "raster",
+        to_node: step!.node.id,
+        to_port: "tiff",
+      },
+    },
+  ]);
+  const [link] = state.viewers.edges;
+  expect(link).toMatchObject({
+    source: step!.node.id,
+    data: { sourcePortName: "window" },
+  });
+  expect(
+    state.viewers.nodes.filter((node) => node.selected).map((node) => node.id),
+  ).toEqual([link!.target]);
+  expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
+});

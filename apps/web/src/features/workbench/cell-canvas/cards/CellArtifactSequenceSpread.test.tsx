@@ -1398,3 +1398,69 @@ describe("CellArtifactSequenceSpread", () => {
     });
   });
 });
+
+it("keeps each TIFF window on its own page and activates only the requested item", async () => {
+  const stackItems = [0, 1].map((index) => ({
+    artifactId: "area-" + index,
+    artifact: {
+      artifact_id: "area-" + index,
+      artifact_type: "image.tiff_window",
+      schema_version: 1,
+    },
+    label: "Window " + index,
+    imageUrl: null,
+  }));
+  const windows: ArtifactCardSurfaceData = {
+    kind: "artifact",
+    previewKind: "tiff-window",
+    artifactTypeId: "image.tiff_window",
+    workspaceId: "ws",
+    typeLabel: "TIFF window",
+    itemCount: 2,
+    stackItems,
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    Response.json(
+      String(url).includes("/content")
+        ? {
+            source: {
+              artifact_id: "00000000-0000-4000-8000-000000000003",
+              artifact_type: "file.tiff",
+              schema_version: 1,
+            },
+            window: {
+              page: String(url).includes("area-1") ? 1 : 0,
+              col: 1,
+              row: 2,
+              width: 50,
+              height: 30,
+            },
+          }
+        : {
+            width: 800,
+            height: 600,
+            page_count: 2,
+            tile_size: 256,
+            min_level: 0,
+            max_level: 10,
+            tile_format: "png",
+          },
+    ),
+  );
+  const { container } = mount(2, { surface: windows });
+  await React.act(async () => {});
+  const items = all(container, "[data-sequence-item]");
+  expect(items[0]?.textContent).toContain("Page 1 · 50 × 30 px");
+  expect(items[1]?.textContent).toContain("Page 2 · 50 × 30 px");
+  const point = slotMiddle(open(2), 1);
+  pointer("pointerdown", items[1]!, point.x, point.y);
+  pointer("pointerup", window, point.x, point.y);
+  expect(q(container, "[data-tiff-viewport]")).toBeNull();
+
+  await React.act(async () =>
+    q(items[1]!, '[aria-label="Pan and zoom"]')!.click(),
+  );
+
+  expect(all(container, "[data-tiff-viewport]")).toHaveLength(1);
+  expect(q(items[1]!, "[data-tiff-viewport]")?.dataset.page).toBe("1");
+});

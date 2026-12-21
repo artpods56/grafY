@@ -148,7 +148,7 @@ const TIFF_WINDOW_METADATA: ArtifactPresentationMetadata = {
   previewKinds: ["tiff-window"],
   cardLayout: STACKED_PICTURE_LAYOUT,
   selectionLinks: NO_SELECTION_LINKS,
-  reviewable: false,
+  reviewable: true,
 };
 
 const TIFF_TEXT_METADATA: ArtifactPresentationMetadata = {

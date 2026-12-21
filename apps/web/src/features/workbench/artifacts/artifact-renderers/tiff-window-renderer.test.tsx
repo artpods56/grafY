@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { SWRConfig } from "swr";
+import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { CellArtifactCard } from "../../cell-canvas/cards/CellArtifactCard";
+import { TIFF_WINDOW_ENTRY } from "../presentation/entries/tiff-entry";
+import { PaneShell } from "../presentation/PaneShell";
+import { nodeSpecFixture, artifactPortFixture } from "../../test-fixtures";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { callNodeTool } from "@/lib/api/runs";
+import type { NodeRegistry } from "@/lib/api/contract";
+vi.mock("@/lib/api/runs", async (original) => ({
+  ...(await original<typeof import("@/lib/api/runs")>()),
+  callNodeTool: vi.fn(),
+}));
+const artifact = {
+  artifact_id: "area",
+  artifact_type: "image.tiff_window",
+  schema_version: 1,
+};
+const source = {
+  artifact_id: "00000000-0000-4000-8000-000000000001",
+  artifact_type: "file.tiff",
+  schema_version: 1,
+};
+const raster = {
+  artifact_id: "00000000-0000-4000-8000-000000000002",
+  artifact_type: "image.virtual_raster",
+  schema_version: 1,
+};
+const windowRect = { page: 2, col: 81, row: 22, width: 1200, height: 30 };
+const descriptor = { source, raster, window: windowRect };
+const info = {
+  width: 2400,
+  height: 1800,
+  page_count: 3,
+  tile_size: 256,
+  min_level: 0,
+  max_level: 10,
+  tile_format: "png",
+};
+let root: ReturnType<typeof createRoot>;
+let host: HTMLElement;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.includes("/area/content")) return Response.json(descriptor);
+      if (url.includes("/content"))
+        return Response.json({
+          source,
+          steps: [{ transform_id: "image.median_denoise" }],
+        });
+      return Response.json(info);
+    }),
+  );
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+it("keeps a stored result static until explicit activation, then returns to the saved badge", async () => {
+  const card = {
+    id: "card",
+    kind: "artifact" as const,
+    title: "TIFF window",
+    subtitle: "Window",
+    col: 0,
+    row: 0,
+    widthCells: 10,
+    heightCells: 8,
+    ports: [],
+  };
+  const surface = {
+    kind: "artifact" as const,
+    previewKind: "tiff-window" as const,
+    artifactTypeId: artifact.artifact_type,
+    typeLabel: "TIFF window",
+    workspaceId: "ws",
+    artifact,
+  };
+  const cache = new Map();
+  const render = (mode: "settled" | "selected", producerWorking = false) =>
+    act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => cache }}>
+          <CellArtifactCard
+            card={card}
+            surface={{ ...surface, producerLinked: true, producerWorking }}
+            selected={mode === "selected"}
+            dragging={false}
+            previewMode={mode}
+            connectedPortIds={new Set()}
+          />
+        </SWRConfig>,
+      ),
+    );
+  for (const mode of ["settled", "selected"] as const) {
+    await render(mode);
+    expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
+    expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
+    expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>('[aria-label="Pan and zoom"]')!
+      .click(),
+  );
+
+  expect(
+    host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+  ).toBe("2");
+  expect(host.textContent).toContain("Fit area");
+  expect(host.querySelector('[aria-label="Edit detection window"]')).toBeNull();
+
+  await render("selected", true);
+  expect(host.querySelector("[data-plate-shine]")).not.toBeNull();
+  expect(host.textContent).toContain("Fit area");
+  expect(
+    host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+  ).toBe("2");
+
+  await render("settled");
+
+  expect(host.querySelector("[data-cell-interactive-viewport]")).toBeNull();
+  expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
+});
+it("opens a read-only Stage page and passes the stored window even when Original is visible", async () => {
+  const Pane = TIFF_WINDOW_ENTRY.PaneRenderer;
+  const data = createWorkflowNodeData(
+    nodeSpecFixture({
+      operator_id: "ocr.detect_tiff_text",
+      operator_version: 2,
+      inputs: [
+        artifactPortFixture({
+          name: "window",
+          direction: "input",
+          artifact_type: { id: "image.tiff_window", schema_version: 1 },
+        }),
+      ],
+    }),
+  );
+  const liveTools = {
+    projectId: "project",
+    graphId: "graph",
+    canStartRun: true,
+    registry: { artifact_conversions: [] } as unknown as NodeRegistry,
+    nodes: [{ id: "detect", position: { x: 0, y: 0 }, data }],
+    edges: [],
+    onOpenArtifactBeside: vi.fn(),
+  };
+  vi.mocked(callNodeTool).mockReturnValue(new Promise(() => {}));
+
+  await act(async () =>
+    root.render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <PaneShell ariaLabel="Area" headerLeading="Area">
+          <Pane
+            workspaceId="ws"
+            artifact={artifact}
+            title="Area"
+            previewKind="tiff-window"
+            canEdit={false}
+            editing={false}
+            liveTools={liveTools}
+          />
+        </PaneShell>
+      </SWRConfig>,
+    ),
+  );
+
+  expect(host.textContent).toContain("Fit page");
+  expect(host.textContent).toContain("36,000 pixels");
+  expect(host.querySelector('[aria-label="Edit detection window"]')).toBeNull();
+  expect(host.querySelector("img")?.src).toContain(raster.artifact_id);
+
+  await act(async () =>
+    host.querySelector<HTMLElement>('[role="radio"]')!.click(),
+  );
+  await act(async () =>
+    host.querySelector<HTMLElement>("[data-live-tool-node]")!.click(),
+  );
+
+  expect(host.querySelector("img")?.src).toContain(source.artifact_id);
+  expect(vi.mocked(callNodeTool).mock.calls[0]?.[4]).toEqual({
+    arguments: [{ to_port: "window", value: artifact, conversion_path: [] }],
+    config_overrides: {},
+    call_path: [],
+  });
+});

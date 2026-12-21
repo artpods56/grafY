@@ -13,6 +13,9 @@ import {
   ViewSessionPaneProvider,
   type ViewSessionPane,
 } from "./presentation/view-session-context";
+import { TiffWindowContext } from "../authoring/tiff-window-context";
+import { TIFF_ENTRY } from "./presentation/entries/tiff-entry";
+import { PaneShell } from "./presentation/PaneShell";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
 
 type OsdHandlerEvent = { tileRequest?: { status?: number } };
@@ -245,6 +248,7 @@ function sizeTo(element: HTMLElement, width: number, height: number): void {
 async function openedTiffView(
   georeferenced?: boolean,
   extra?: {
+    selection?: React.ComponentProps<typeof TiffArtifactView>["selection"];
     fitContent?: boolean;
     onRequestOpenInStage?: () => void;
     previewRegions?: readonly EditableTextRegion[];
@@ -284,6 +288,7 @@ async function openedTiffView(
       <TiffArtifactView
         workspaceId="test-space"
         artifactId="resized-tiff"
+        selection={extra?.selection}
         fitContent={extra?.fitContent}
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
@@ -641,7 +646,7 @@ describe("resizing the card", () => {
   });
 });
 
-it("draws and moves a window in source pixels on a scaled canvas and saves once per drag", async () => {
+it("draws and moves a window in source pixels on a scaled canvas and saves only on Apply", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "fetch",
@@ -715,56 +720,62 @@ it("draws and moves a window in source pixels on a scaled canvas and saves once 
       await act(async () => surface.dispatchEvent(event));
     }
 
-    await pointer("pointerdown", 130, 80);
-    await pointer("pointermove", 200, 100);
+    const control = (name: string) =>
+      Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === name,
+      )!;
     const rect = () =>
       document.querySelector('svg[aria-label="Detection window"] rect');
-    expect(rect()?.getAttribute("x")).toBe("170");
-    expect(onChange).not.toHaveBeenCalled();
-    await pointer("pointerup", 200, 100);
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({
-      page: 0,
-      col: 170,
-      row: 70,
-      width: 100,
-      height: 100,
-    });
+    await act(async () => control("Whole page").click());
+    await pointer("pointerdown", 200, 100);
+    await pointer("pointerup", 130, 80);
 
-    await act(async () => root.render(render(170, 70)));
-    expect(rect()?.getAttribute("x")).toBe("170");
-    await pointer("pointerdown", 2200, 1700);
-    await pointer("pointermove", 2500, 1900);
-    expect(rect()?.getAttribute("width")).toBe("200");
-    await pointer("pointercancel", 2500, 1900);
-    expect(rect()?.getAttribute("x")).toBe("170");
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(rect()?.getAttribute("width")).toBe("70");
+    expect(rect()?.getAttribute("x")).toBe("130");
+    expect(onChange).not.toHaveBeenCalled();
+
+    await act(async () => control("Move").click());
+    await pointer("pointerdown", 150, 90);
+    await pointer("pointerup", 2500, 1900);
+
+    expect(rect()?.getAttribute("x")).toBe("2330");
+    expect(rect()?.getAttribute("y")).toBe("1780");
+
+    await act(async () => control("Draw").click());
+    for (const event of ["pointercancel", "lostpointercapture", "Escape"]) {
+      await pointer("pointerdown", 10, 10);
+      await pointer("pointermove", 120, 110);
+      if (event === "Escape")
+        await act(async () =>
+          surface.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          ),
+        );
+      else await pointer(event, 120, 110);
+      expect(rect()?.getAttribute("x")).toBe("2330");
+    }
+    await pointer("pointerdown", 10, 10);
+    await pointer("pointerup", 10, 10);
+    expect(control("Apply").disabled).toBe(true);
     await pointer("pointerdown", 2200, 1700);
     await pointer("pointerup", 2500, 1900);
-    expect(onChange).toHaveBeenLastCalledWith({
-      page: 0,
-      col: 2200,
-      row: 1700,
-      width: 200,
-      height: 100,
-    });
-    await pointer("pointerdown", 400, 500);
-    await pointer("pointerup", 2000, 1500);
-    expect(onChange).toHaveBeenLastCalledWith({
-      page: 0,
-      col: 400,
-      row: 500,
-      width: 1600,
-      height: 1000,
-    });
-    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => control("Apply").click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      { page: 0, col: 2200, row: 1700, width: 200, height: 100 },
+      false,
+    );
 
     await act(async () => root.render(render(170, 70, true)));
-    await pointer("pointerdown", 400, 500);
-    await pointer("pointerup", 2000, 1500);
+    await act(async () => button.click());
+    await act(async () => control("Whole page").click());
+    expect(host.textContent).toContain("4,320,000 pixels");
     expect(host.textContent).toContain(
       "Single crop supports up to 1,000,000 pixels",
     );
-    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(control("Apply").disabled).toBe(true);
+    await act(async () => control("Cancel").click());
+    expect(onChange).toHaveBeenCalledTimes(1);
 
     await act(async () => root.render(render(170, 70, false, true)));
     expect(rect()).toBeNull();
@@ -1817,6 +1828,141 @@ it("browses pages without writing the linked detection window", async () => {
       host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
     ).toBe("2");
     expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps a tiny read-only window visible and fits the stored page coordinates", async () => {
+  const window = { page: 0, col: 200, row: 300, width: 1, height: 1 };
+  const { root } = await openedTiffView(false, {
+    selection: { window, readOnly: true },
+  });
+  try {
+    const locator = document.querySelector(
+      'svg[aria-label="Detection window"] path',
+    );
+    expect(locator?.getAttribute("vector-effect")).toBe("non-scaling-stroke");
+    expect(
+      host.querySelector('[aria-label="Edit detection window"]'),
+    ).toBeNull();
+
+    await act(async () =>
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent === "Fit area")!
+        .click(),
+    );
+
+    expect(open.imageRectangle).toHaveBeenLastCalledWith(200, 300, 1, 1);
+    expect(open.fitBounds).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("revalidates an open Stage draft when the input or page changes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const pending = Promise.withResolvers<Response>();
+  const info = {
+    width: 800,
+    height: 600,
+    page_count: 2,
+    tile_size: 256,
+    min_level: 8,
+    max_level: 10,
+    tile_format: "png",
+  };
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("replacement/image/info?page=0")) return pending.promise;
+    return Response.json(
+      url.endsWith("page=1") ? { ...info, width: 444 } : info,
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  document.body.append(host);
+  const root = createRoot(host);
+  const apply = vi.fn();
+  const cancel = vi.fn();
+  const source = {
+    artifact_id: "scan",
+    artifact_type: "file.tiff",
+    schema_version: 1,
+  };
+  const Pane = TIFF_ENTRY.PaneRenderer;
+  const render = (id: string) =>
+    root.render(
+      <TiffWindowContext.Provider
+        value={{
+          edit: new Map(),
+          editor: {
+            source: { kind: "artifact", ref: source },
+            input: { ...source, artifact_id: id },
+            page: 0,
+            seed: null,
+            apply,
+            cancel,
+          },
+        }}
+      >
+        <PaneShell headerLeading="Scan" ariaLabel="Scan">
+          <Pane
+            workspaceId="ws"
+            artifact={source}
+            title="Scan"
+            previewKind="tiff"
+            editing={false}
+            canEdit
+          />
+        </PaneShell>
+      </TiffWindowContext.Provider>,
+    );
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+  async function load() {
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+  }
+  try {
+    await act(async () => render("scan"));
+    await load();
+    expect(host.textContent).toContain("480,000 pixels");
+    expect(button("Apply")?.disabled).toBe(false);
+
+    await act(async () => render("replacement"));
+    expect(host.textContent).not.toContain("480,000 pixels");
+    expect(button("Apply")?.disabled ?? true).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        url.includes("replacement/image/info?page=0"),
+      ),
+    ).toBe(true);
+
+    await act(async () =>
+      pending.resolve(Response.json({ ...info, width: 200 })),
+    );
+    await load();
+    expect(host.textContent).toContain("120,000 pixels");
+
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Next page"]')!
+        .click(),
+    );
+    await load();
+    expect(host.textContent).toContain("266,400 pixels");
+    expect(apply).not.toHaveBeenCalled();
+
+    await act(async () => button("Apply")!.click());
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
+      { page: 1, col: 0, row: 0, width: 444, height: 600 },
+      true,
+    );
   } finally {
     await act(async () => root.unmount());
   }

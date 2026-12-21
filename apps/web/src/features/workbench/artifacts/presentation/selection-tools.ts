@@ -2,7 +2,7 @@
  * Which configured nodes can run on a pane selection, and the arguments a
  * live call would hand them.
  *
- * A match is a port artifact type plus the config fields that selection fills.
+ * TIFF windows bind by type. Only legacy v1 steps take geometry in config.
  * A place lookup is matched by port types alone: the name goes to the node's
  * one `scalar.text` input and the pin to its one `geo.point` input, so no
  * config field has to carry a particular name. The node's title is the menu
@@ -39,7 +39,11 @@ import {
 import { nodeSecretInputs } from "../../authoring/node-secrets";
 import type { PaneLiveToolGraph } from "./types";
 import { artifactTypeKey } from "../artifact-type-key";
-import type { TiffWindow } from "../TiffWindowSelector";
+import {
+  exceedsSingleCropLimit,
+  singleCropError,
+  type TiffWindow,
+} from "../tiff-window";
 
 /**
  * One step of a canonical conversion, in the order the call applies it.
@@ -55,6 +59,8 @@ export type PaneSelection =
       readonly kind: "tiff-window";
       readonly tiffRef: ArtifactRef;
       readonly window: TiffWindow;
+      readonly sourceRef?: ArtifactRef;
+      readonly windowRef?: ArtifactRef;
     }
   | {
       readonly kind: "tiff-regions-subset";
@@ -105,6 +111,7 @@ export type MatchedGraphTool = (
   readonly credentialStatus?: "ready" | "missing" | "unknown";
   readonly automatic?: boolean;
   readonly configRevision?: string;
+  readonly disabledReason?: string;
   readonly title: string;
   readonly operatorId: string;
   readonly engineLabel: string | null;
@@ -348,6 +355,38 @@ function planForTiffWindow(
   node: WorkflowNode,
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
+  const { operator_id, operator_version } = node.data.spec;
+  const legacy =
+    operator_version === 1 &&
+    (operator_id === "ocr.detect_tiff_text" ||
+      operator_id === "ocr.split_tiff_windows");
+  if (!legacy) {
+    const key = { id: "image.tiff_window", schema_version: 1 };
+    const match = firstAcceptingInput(node, key, []);
+    if (!match) return null;
+    const { tiffRef, windowRef, window } = selection;
+    const raster =
+      tiffRef.artifact_type === "image.virtual_raster" ? tiffRef : null;
+    const source = raster ? selection.sourceRef : tiffRef;
+    if (!windowRef && source?.artifact_type !== "file.tiff") return null;
+    return {
+      artifactArgs: windowRef
+        ? [artifactArgument(match.port.name, windowRef, [])]
+        : [],
+      ephemeralArtifacts: windowRef
+        ? []
+        : [
+            ephemeralArgument(
+              match.port.name,
+              key,
+              { source, raster, window },
+              [],
+            ),
+          ],
+      configOverrides: {},
+      ...primaryOutput(node),
+    };
+  }
   const fields = configFields(node.data.spec);
   if (!hasEveryField(fields, WINDOW_CONFIG_FIELDS)) return null;
   const match = firstAcceptingInput(
@@ -614,6 +653,12 @@ export function matchingGraphNodesForSelection(
     const binding = invocationPlan(selection, node, conversions);
     if (!binding) continue;
     matched.push({
+      ...(selection.kind === "tiff-window" &&
+      spec.operator_id === "ocr.detect_tiff_text" &&
+      node.data.config.strategy === "Single crop" &&
+      exceedsSingleCropLimit(selection.window)
+        ? { disabledReason: singleCropError(selection.window) }
+        : {}),
       nodeId: node.id,
       title: toolTitle(spec),
       operatorId: spec.operator_id,

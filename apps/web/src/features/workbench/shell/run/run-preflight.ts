@@ -1,3 +1,7 @@
+import {
+  tiffWindowIssue,
+  type WindowSizes,
+} from "../../execution/tiff-window-inputs";
 import { t } from "@/lib/i18n";
 import type { SavedGraphNode, SavedGraphOrigin } from "@/lib/api";
 
@@ -113,6 +117,7 @@ export function engineKeyStates(
 }
 
 export interface PreflightInput {
+  windowSizes?: WindowSizes;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly origins?: readonly SavedGraphOrigin[];
@@ -244,6 +249,7 @@ export function runPreflight({
   origins = [],
   candidates,
   keys,
+  windowSizes,
 }: PreflightInput): RunPreflight {
   const live = activeEdges(edges);
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -253,6 +259,14 @@ export function runPreflight({
     const node = byId.get(id);
     if (!node || isServiceProviderNode(node.data.spec)) continue;
     const own = ownBlockers(node, live, origins, byId, keys);
+    const issue = tiffWindowIssue(node, byId, live, origins, windowSizes);
+    if (issue)
+      own.push({
+        kind: "invalid_setting",
+        fix: "step.show",
+        nodeId: id,
+        sentence: t("preflight.setting", { step: node.data.spec.title, issue }),
+      });
     if (own.length === 0) continue;
     blocked.push(...own);
     blockedIds.add(id);

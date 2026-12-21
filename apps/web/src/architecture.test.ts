@@ -428,6 +428,21 @@ describe("module architecture", () => {
     expect(expected.filter((file) => !graph.has(file))).toEqual([]);
   });
 
+  it("keeps TIFF geometry, authoring commands and preflight independent of UI and I/O", () => {
+    for (const file of [
+      "artifacts/tiff-window.ts",
+      "authoring/tiff-window-commands.ts",
+      "authoring/tiff-crop.ts",
+      "execution/tiff-window-inputs.ts",
+    ]) {
+      const filename = path.join(SRC_ROOT, WORKBENCH, file);
+      expect(importsUiFramework(filename)).toEqual([]);
+      expect(readFileSync(filename, "utf8")).not.toMatch(
+        /\b(?:document\.|fetch\(|requestAnimationFrame\()/,
+      );
+    }
+  });
+
   it("keeps extracted reducers free of the UI framework", () => {
     const reducers = allSourceFiles(SRC_ROOT)
       .map((file) => relative(file))

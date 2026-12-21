@@ -1,5 +1,6 @@
 "use client";
 
+import type { WindowSizes } from "./tiff-window-inputs";
 import * as React from "react";
 
 import {
@@ -43,6 +44,7 @@ import type { ActiveSavedGraph } from "../collaboration/useSavedGraphLifecycle";
 export const RUN_SURFACE_POLL_INTERVAL_MS = 2_000;
 
 interface UseRunExecutionOptions {
+  windowSizes?: WindowSizes;
   workspaceId: string;
   /** A Run is a demand inside a Project, so nothing here is addressed by Graph alone. */
   projectId: string | null;
@@ -159,6 +161,7 @@ export function useRunExecution({
   nodes,
   edges,
   origins = [],
+  windowSizes,
   activeGraph,
   currentExecutionFingerprint,
   canRunSavedGraph,
@@ -469,6 +472,9 @@ export function useRunExecution({
         execution.nodes,
         execution.edges,
         origins,
+        nodes,
+        windowSizes,
+        edges,
       );
       if (validationIssue) {
         if (validationIssue.nodeId) {
@@ -591,6 +597,7 @@ export function useRunExecution({
       nodeSecretStatuses,
       nodes,
       origins,
+      windowSizes,
       projectId,
       publishInstances,
       registryAvailable,

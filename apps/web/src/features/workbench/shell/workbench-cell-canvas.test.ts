@@ -2125,6 +2125,7 @@ describe("artifact card pictures", () => {
       ...targetNode,
       data: {
         ...targetNode.data,
+        spec: { ...targetNode.data.spec, operator_id: "ocr.detect_tiff_text" },
         compatibility: { status: "supported" },
         config: {
           page: 1,
@@ -2172,7 +2173,7 @@ describe("artifact card pictures", () => {
         singleCrop: true,
       },
     });
-    surface.tiffWindow?.selection.onChange({
+    surface.tiffWindow?.selection.onChange?.({
       page: 2,
       col: 0,
       row: 0,
@@ -2231,6 +2232,7 @@ describe("artifact card pictures", () => {
       ...sourceNode,
       data: {
         ...sourceNode.data,
+        spec: { ...sourceNode.data.spec, operator_id: "ocr.detect_tiff_text" },
         config: { page: 0, col: 4, row: 5, width: 6, height: 7 },
         run: textRun,
       },
@@ -2283,7 +2285,7 @@ describe("artifact card pictures", () => {
     const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
     const textSpec: NodeSpec = {
       ...spec,
-      operator_id: "test.tiff-text",
+      operator_id: "ocr.detect_tiff_text",
       outputs: [{ ...output, artifact_type: textType }],
     };
     const textRegistry: NodeRegistry = { ...registry, nodes: [spec, textSpec] };
@@ -2414,7 +2416,7 @@ describe("artifact card pictures", () => {
     };
     const textSpec: NodeSpec = {
       ...spec,
-      operator_id: "test.tiff-text",
+      operator_id: "ocr.detect_tiff_text",
       inputs: [input, tiffInput],
       outputs: [{ ...output, artifact_type: textType }],
     };
@@ -2587,7 +2589,7 @@ describe("artifact card pictures", () => {
     const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };
     const textSpec: NodeSpec = {
       ...spec,
-      operator_id: "test.tiff-text",
+      operator_id: "ocr.detect_tiff_text",
       outputs: [{ ...output, artifact_type: textType }],
     };
     const textRegistry: NodeRegistry = { ...registry, nodes: [spec, textSpec] };

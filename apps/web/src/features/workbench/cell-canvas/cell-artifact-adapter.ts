@@ -537,6 +537,7 @@ export function buildViewerCardsAndSurfaces(
         : {}),
       ...((previewKind === "image" ||
         previewKind === "tiff" ||
+        previewKind === "tiff-window" ||
         previewKind === "pdf") &&
       images
         ? {
