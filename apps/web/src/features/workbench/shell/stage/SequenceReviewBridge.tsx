@@ -218,6 +218,15 @@ export function SequenceReviewBridge({
       if (key !== "s" && key !== "enter") return;
       event.preventDefault();
       event.stopPropagation();
+      const tableEditor = document.querySelector(
+        "[data-review-editor] [data-table-editor]",
+      );
+      if (tableEditor) {
+        const request = new CustomEvent("grafy:review-save-request", {
+          cancelable: true,
+        });
+        if (!tableEditor.dispatchEvent(request)) return;
+      }
       dispatch({ type: "save", next: key === "enter", hasStep });
     };
     const onKeyDown = (event: KeyboardEvent) => {

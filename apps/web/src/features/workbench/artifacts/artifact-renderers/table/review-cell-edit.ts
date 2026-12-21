@@ -1,5 +1,6 @@
 import type { TableCell } from "@/lib/api/contract";
 import {
+  hasUnsafeIntegerValue,
   isJsonContainer,
   validateCellDraft,
 } from "../../editors/table-cell-draft";
@@ -26,6 +27,8 @@ export type ReviewCellEdit =
       kind: "editing";
       target: Target;
       original: string;
+      originalValue: unknown;
+      hasOriginalValue: boolean;
       text: string;
       asJson: boolean;
       error: string | null;
@@ -47,11 +50,58 @@ export type ReviewCellEffect =
 
 export const IDLE_REVIEW_CELL: ReviewCellEdit = { kind: "idle" };
 
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== "object" ||
+    typeof b !== "object"
+  )
+    return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+      return false;
+    return a.every((item, index) => sameJsonValue(item, b[index]));
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  const aKeys = Object.keys(aObj);
+  const bKeys = Object.keys(bObj);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every(
+    (key) => Object.hasOwn(bObj, key) && sameJsonValue(aObj[key], bObj[key]),
+  );
+}
+
+function isUnchangedValue(
+  next: unknown,
+  state: Extract<ReviewCellEdit, { kind: "editing" }>,
+): boolean {
+  if (!state.hasOriginalValue) {
+    if (!state.asJson) return false;
+    try {
+      return sameJsonValue(next, JSON.parse(state.original));
+    } catch {
+      return false;
+    }
+  }
+  const original = state.originalValue;
+  if (state.target.valueType === "decimal") return next === original;
+  if (state.asJson || isJsonContainer(original) || isJsonContainer(next)) {
+    return sameJsonValue(next, original);
+  }
+  if (typeof next === "number" && typeof original === "number") {
+    return next === original;
+  }
+  return Object.is(next, original);
+}
+
 function beginEdit(
   { value, ...target }: Source,
   exec: (effect: ReviewCellEffect) => void,
 ): ReviewCellEdit {
-  if (value === undefined) {
+  if (value === undefined || hasUnsafeIntegerValue(value)) {
     exec({ type: "load", target });
     return { kind: "loading", target };
   }
@@ -62,6 +112,8 @@ function beginEdit(
     kind: "editing",
     target,
     original,
+    originalValue: value,
+    hasOriginalValue: true,
     text: original,
     asJson,
     error: null,
@@ -93,6 +145,8 @@ export function reduceReviewCellEdit(
           kind: "editing",
           target,
           original: cell.value,
+          originalValue: undefined,
+          hasOriginalValue: false,
           text: cell.value,
           asJson: true,
           error: null,
@@ -122,7 +176,9 @@ export function reduceReviewCellEdit(
                 asJson,
               );
         if ("error" in result) return { ...state, error: result.error };
-        exec({ type: "edit", target, value: result.value });
+        if (!isUnchangedValue(result.value, state)) {
+          exec({ type: "edit", target, value: result.value });
+        }
       }
       if (action.type === "save") exec({ type: "save" });
       else if (action.next) return beginEdit(action.next, exec);

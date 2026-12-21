@@ -58,4 +58,90 @@ describe("Review cell editing", () => {
     expect(late.state).toBe(reopened.state);
     expect(late.effects).toEqual([]);
   });
+
+  it("loads the full cell when an inline JSON container holds an unsafe integer", () => {
+    const source = {
+      ...target,
+      valueType: "json" as const,
+      value: { id: 9007199254740992 },
+    };
+
+    const result = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
+      type: "begin",
+      source,
+    });
+
+    expect(result.state.kind).toBe("loading");
+    expect(result.effects).toEqual([
+      { type: "load", target: sourceTarget(source) },
+    ]);
+  });
+
+  it("rejects saving an unsafe integer literal in edited JSON instead of rounding it", () => {
+    const source = { ...target, valueType: "json" as const, value: undefined };
+    const loading = runEffectReducer(reduceReviewCellEdit, IDLE_REVIEW_CELL, {
+      type: "begin",
+      source,
+    });
+    if (loading.state.kind !== "loading") throw new Error("Expected loading");
+
+    const result = runEffectSequence(reduceReviewCellEdit, loading.state, [
+      {
+        type: "loaded",
+        target: loading.state.target,
+        cell: {
+          encoding: "json",
+          value: '{"id":9007199254740993,"name":"a"}',
+          column_id: "notes",
+          row_index: 0,
+        },
+      },
+      { type: "draft", text: '{"id":9007199254740993,"name":"b"}' },
+      { type: "commit" },
+    ]);
+
+    expect(result.effects).toEqual([]);
+    expect(result.state).toMatchObject({
+      kind: "editing",
+      error: expect.stringContaining("safe range"),
+    });
+  });
+
+  it.each([
+    { valueType: "integer" as const, value: 42, text: "042" },
+    { valueType: "boolean" as const, value: true, text: "TRUE" },
+    {
+      valueType: "json" as const,
+      value: { a: 1 },
+      text: '{ "a" : 1 }',
+    },
+  ])(
+    "emits no phantom edit when $valueType text represents the same value",
+    ({ valueType, value, text }) => {
+      const source = { ...target, valueType, value };
+
+      const result = runEffectSequence(reduceReviewCellEdit, IDLE_REVIEW_CELL, [
+        { type: "begin", source },
+        { type: "draft", text },
+        { type: "commit" },
+      ]);
+
+      expect(result.effects).toEqual([]);
+      expect(result.state.kind).toBe("idle");
+    },
+  );
 });
+
+function sourceTarget({
+  value: _value,
+  ...rest
+}: {
+  artifactId: string;
+  key: string;
+  rowIndex: number;
+  columnId: string;
+  valueType: "json";
+  value: unknown;
+}) {
+  return rest;
+}
