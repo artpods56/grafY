@@ -438,6 +438,8 @@ export const shell = {
     other: "Removed {count} empty previews.",
   },
   "notice.region": "Notifications",
+  "notice.showAll": "Show all notifications ({count})",
+  "notice.showFewer": "Show fewer notifications",
   "notice.dismiss": "Dismiss",
   "notice.dismissNamed": "Dismiss {title}",
   "notice.retry": "Retry",
@@ -467,4 +469,23 @@ export const shell = {
   "canvas.convertSchema.cancel": "Cancel",
   "canvas.convertSchema.converting": "Converting…",
   "canvas.convertSchema.convert": "Convert",
+  "canvas.convertSchema.converted": "Converted to Schema Builder",
+  "canvas.convertSchema.undoFailed": "Couldn't undo the conversion",
+  "canvas.convertSchema.builderChanged":
+    "The Schema Builder or its connections changed.",
+  "canvas.convertSchema.canvasUnavailable":
+    "Return to the original canvas and make sure editing is enabled.",
+  "canvas.convertSchema.canvasChanged":
+    "The card or active canvas changed. Open Convert again.",
+  "canvas.convertSchema.connectionsChanged":
+    "The card's connections changed. Review them before converting.",
+  "canvas.convertSchema.unavailable":
+    "Schema Builder is unavailable in this Workspace.",
+  "canvas.convertSchema.rejected": "The graph rejected the conversion.",
+  "canvas.convertSchema.failed": "Couldn't convert the schema.",
+  "canvas.convertSchema.loadFailed": "Couldn't load the schema.",
+  "canvas.convertSchema.editingPaused": "Editing is currently paused.",
+  "canvas.convertSchema.sourceChanged": "The Answer format card changed.",
+  "canvas.convertSchema.sequence":
+    "This card is part of a list. Disconnect it from that input before converting.",
 } as const satisfies Catalog;

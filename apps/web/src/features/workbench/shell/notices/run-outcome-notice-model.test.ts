@@ -599,7 +599,7 @@ describe("assembleWorkbenchNotices", () => {
       cleanupToast: null,
       undoCleanup: vi.fn(),
       dismissCleanupToast: vi.fn(),
-      deleteNotice: null,
+      deleteNotices: [],
       undoDelete: vi.fn(),
       dismissDelete: vi.fn(),
     };
@@ -640,7 +640,7 @@ describe("assembleWorkbenchNotices", () => {
       cleanupToast: { key: "tidy", lead: "Tidied the canvas." },
       undoCleanup,
       dismissCleanupToast,
-      deleteNotice: { key: "del", lead: "Deleted the step." },
+      deleteNotices: [{ key: "del", lead: "Deleted the step." }],
       undoDelete,
       dismissDelete,
     });
@@ -670,8 +670,8 @@ describe("assembleWorkbenchNotices", () => {
     expect(dismissEngineConnectNotice).toHaveBeenCalledOnce();
     expect(undoCleanup).toHaveBeenCalledOnce();
     expect(dismissCleanupToast).toHaveBeenCalledOnce();
-    expect(undoDelete).toHaveBeenCalledOnce();
-    expect(dismissDelete).toHaveBeenCalledOnce();
+    expect(undoDelete).toHaveBeenCalledWith("del");
+    expect(dismissDelete).toHaveBeenCalledWith("del");
   });
 
   it("dismisses a linked view only for a warning or an error", () => {
@@ -702,7 +702,7 @@ describe("assembleWorkbenchNotices", () => {
           title: "Couldn't start.",
         },
       ],
-      deleteNotice: { key: "del", lead: "Deleted." },
+      deleteNotices: [{ key: "del", lead: "Deleted." }],
     });
     expect(notices.map((notice) => notice.title)).toEqual([
       "Couldn't start.",

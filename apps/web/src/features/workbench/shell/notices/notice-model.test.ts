@@ -265,3 +265,78 @@ describe("runOutcomeInView", () => {
     expect(runOutcomeInView({ open: false, view: "steps" })).toBe(false);
   });
 });
+
+describe("notice defaults across entry paths", () => {
+  it.each(["high", "low"] as const)(
+    "uses %s priority for errors when requested",
+    (priority) => {
+      const standing = noticeToast({
+        key: "save",
+        channel: "authoring",
+        kind: "error",
+        title: "Failed",
+        priority,
+      });
+      const once = withNoticeDefaults({
+        type: "error",
+        title: "Failed",
+        priority,
+      });
+
+      expect(standing.priority).toBe(priority);
+      expect(once.priority).toBe(priority);
+    },
+  );
+
+  it("announces one-off errors urgently by default", () => {
+    const toast = withNoticeDefaults({
+      type: "error",
+      title: "Could not undo",
+    });
+
+    expect(toast.priority).toBe("high");
+    expect(toast.timeout).toBe(0);
+  });
+
+  it("allows extra time for each available Run action", () => {
+    const notice: Notice = {
+      key: "run",
+      channel: "run",
+      kind: "success",
+      title: "Run finished.",
+    };
+    const review = { label: "Review", onClick: noop };
+    const compare = { label: "Compare", onClick: noop };
+
+    const plain = noticeToast(notice);
+    const single = noticeToast({ ...notice, actions: [review] });
+    const both = noticeToast({ ...notice, actions: [review, compare] });
+    const once = withNoticeDefaults({
+      type: "success",
+      title: notice.title,
+      actionProps: { children: "Review" },
+    });
+
+    expect(single.timeout).toBeGreaterThan(plain.timeout);
+    expect(both.timeout).toBeGreaterThan(single.timeout);
+    expect(once.timeout).toBe(single.timeout);
+  });
+
+  it("allows more time to read long copy while keeping progress persistent", () => {
+    const description = "More text to read. ".repeat(10);
+
+    const toast = withNoticeDefaults({
+      title: "Saved",
+      type: "success",
+      description,
+    });
+    const progress = withNoticeDefaults({
+      title: "Saving",
+      type: "progress",
+      description,
+    });
+
+    expect(toast.timeout).toBeGreaterThan(NOTICE_DURATION_MS.success);
+    expect(progress.timeout).toBe(0);
+  });
+});
