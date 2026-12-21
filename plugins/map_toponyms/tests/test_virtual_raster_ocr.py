@@ -22,7 +22,6 @@ from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
-from grafy_core.raster.windows import TIFF_WINDOW, TiffWindow
 from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,
@@ -620,8 +619,12 @@ async def test_explicit_window_reuses_provider_cache_and_preserves_legacy_output
 
     detector = _Detector()
     expected = _window(page=2, col=10, row=20)
-    value = TiffWindow.model_validate(
-        {"source": _tiff(), "raster": _raster(), "window": expected.model_dump()}
+    value = VirtualRaster.model_validate(
+        {
+            "source": _tiff(),
+            "steps": [{"transform_id": "image.grayscale"}],
+            "window": expected.model_dump(),
+        }
     )
     node = DetectWindowNode(
         open_page,
@@ -629,7 +632,7 @@ async def test_explicit_window_reuses_provider_cache_and_preserves_legacy_output
         cache=ProviderCache(InMemoryCacheStore()),
     )
     inputs = DetectWindowInput(
-        window=Ref[TiffWindow].from_key(artifact_id=UUID(int=7), key=TIFF_WINDOW.key),
+        window=_raster(),
         detector=detector,
     )
     config = DetectInWindowsConfig(strategy="Single crop")

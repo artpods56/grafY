@@ -248,6 +248,72 @@ describe("Named graph on the canvas", () => {
     expect(host.textContent).toContain("No results yet");
   });
 
+  it.each(["Enter", "Escape"])(
+    "keeps the graph name open on composing %s",
+    (key) => {
+      const onTitleChange = vi.fn();
+      render({}, { selected: true, onTitleChange });
+      React.act(() => {
+        host
+          .querySelector("[data-annotation-label]")!
+          .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      });
+      const input = host.querySelector<HTMLInputElement>(
+        '[aria-label="Graph name"]',
+      )!;
+      input.value = "Read a document";
+
+      React.act(() => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            isComposing: true,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(document.activeElement).toBe(input);
+      expect(onTitleChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a note in edit mode on IME Escape", () => {
+    const onTextChange = vi.fn();
+    render(
+      {},
+      {
+        surface: {
+          kind: "annotation",
+          variant: "note",
+          title: "",
+          color: "slate",
+          bodyText: "",
+          memberIds: [],
+          layer: "under-cards",
+        },
+        inlineEditingCardId: frame.id,
+        onSetInlineEditingCardId: vi.fn(),
+        onTextChange,
+      },
+    );
+    const note = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    note.value = "Draft note";
+
+    React.act(() => {
+      note.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          keyCode: 229,
+          bubbles: true,
+        }),
+      );
+    });
+
+    expect(document.activeElement).toBe(note);
+    expect(onTextChange).not.toHaveBeenCalled();
+  });
+
   it("still edits the name in place and keeps colour swatches in the menu", async () => {
     const onTitleChange = vi.fn();
     const onColorChange = vi.fn();

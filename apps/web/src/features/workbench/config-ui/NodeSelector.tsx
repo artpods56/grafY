@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { FINE_POINTER_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
@@ -294,11 +295,22 @@ function NodeBrowser({
       : orderedNodes.findIndex((spec) => catalogNodeKey(spec) === listedKey);
   }
 
-  /** Arrow keys, paging and Enter, from the search field or from a row. */
+  /** Search and result navigation, including the first Escape to clear a query. */
   function navigate(
     event: React.KeyboardEvent<HTMLElement>,
     focusRow: boolean,
-  ): boolean {
+  ) {
+    if (isComposingKeyEvent(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    if (!focusRow && event.key === "Escape" && query !== "") {
+      // The first Escape clears the search; the next closes.
+      event.preventDefault();
+      event.stopPropagation();
+      changeQuery("");
+      return;
+    }
     const index = activeIndex();
     const moves: Record<string, number> = {
       ArrowDown: index + 1,
@@ -314,14 +326,12 @@ function NodeBrowser({
     if (target !== undefined) {
       event.preventDefault();
       moveActive(target, focusRow);
-      return true;
+      return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
       if (selectedSpec) insertNode(selectedSpec);
-      return true;
     }
-    return false;
   }
 
   function insertNode(spec: NodeSpec): void {
@@ -405,16 +415,7 @@ function NodeBrowser({
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => changeQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && query !== "") {
-                // The first Escape clears the search; the next closes.
-                event.preventDefault();
-                event.stopPropagation();
-                changeQuery("");
-                return;
-              }
-              navigate(event, false);
-            }}
+            onKeyDown={(event) => navigate(event, false)}
             {...stylex.props(s.searchInput)}
           />
         </label>

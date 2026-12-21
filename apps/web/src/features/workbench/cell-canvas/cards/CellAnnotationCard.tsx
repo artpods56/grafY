@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { IconButton } from "@/components/ui/button";
 import { ColorWell } from "@/components/ui/color-field";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
@@ -209,6 +210,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
         onBlur={(event) => finish(event.currentTarget.value)}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           if (event.key === "Enter" || event.key === "Escape") {
             event.preventDefault();
             event.currentTarget.blur();
@@ -234,6 +236,7 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
         onBlur={(event) => finish(event.currentTarget.value)}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           if (event.key === "Escape") {
             event.preventDefault();
             event.currentTarget.blur();

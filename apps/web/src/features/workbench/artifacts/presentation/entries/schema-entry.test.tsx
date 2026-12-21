@@ -188,6 +188,39 @@ describe("an Answer format in a pane", () => {
     expect(api.fetchCardText).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {
+      target: '[aria-label="Name for field 1"]',
+      keys: { ctrlKey: true, isComposing: true },
+    },
+    { target: '[role="combobox"]', keys: { metaKey: true } },
+  ])(
+    "keeps a pane draft open on $keys + Enter in $target",
+    async ({ target, keys }) => {
+      stored.first = format("entry");
+      const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+        ok: true,
+      }));
+      api.createArtifact.mockResolvedValue(formatRef("saved"));
+      await render("first", { onReplaceArtifact });
+      await rename("event");
+      const field = host.querySelector<HTMLElement>(target)!;
+
+      await React.act(async () => {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            ...keys,
+            bubbles: true,
+          }),
+        );
+      });
+
+      expect(api.createArtifact).not.toHaveBeenCalled();
+      expect(button("Save").disabled).toBe(false);
+    },
+  );
+
   async function saveAndReturnToCanvas() {
     stored.original = format("city");
     const request = Promise.withResolvers<ArtifactRef>();

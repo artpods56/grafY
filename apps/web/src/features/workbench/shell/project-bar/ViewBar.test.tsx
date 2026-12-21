@@ -293,6 +293,34 @@ describe("ViewBar with saved views", () => {
     expect(fns.onDeleteView).toHaveBeenCalledWith("view-a");
   });
 
+  it.each(["Enter", "Escape"])(
+    "keeps the View picker open during IME %s",
+    (key) => {
+      const views = [
+        ...PROJECT_VIEWS,
+        { graphId: "main", graphName: "Main", viewId: "more", title: "More" },
+      ];
+      const fns = mount({ openGraphId: "main", projectViews: views });
+      click(get("[data-view-overflow]"));
+      const search = get<HTMLInputElement>("[data-view-search]");
+      typeInto(search, "Register");
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+
+      React.act(() => {
+        search.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(query("[data-view-search]")).toBe(search);
+      expect(fns.onOpenProjectView).not.toHaveBeenCalled();
+    },
+  );
+
   it("overflows beyond 3 views into a searchable Polish-accent-folding popover and promotes the active view", () => {
     const views = [
       { graphId: "g1", graphName: "Main", viewId: "v0", title: "Overview" },

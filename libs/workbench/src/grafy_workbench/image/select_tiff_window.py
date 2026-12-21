@@ -12,7 +12,7 @@ from grafy_core.nodes.ports import Ref
 from grafy_core.plugins import NodeCachePolicy
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.window_inputs import ArtifactValueResolver, open_tiff_area
-from grafy_core.raster.windows import TiffPixelWindow, TiffWindow
+from grafy_core.raster.windows import TiffPixelWindow
 
 from grafy_workbench.image.declaration import IMAGES
 
@@ -59,13 +59,11 @@ class SelectTiffWindowConfig(NodeConfig):
 
 
 class SelectTiffWindowInput(NodeInput):
-    tiff: Ref[TiffFile] | Ref[VirtualRaster] | Ref[TiffWindow] = Field(
-        title="TIFF or window"
-    )
+    tiff: Ref[TiffFile] | Ref[VirtualRaster] = Field(title="TIFF")
 
 
 class SelectTiffWindowOutput(NodeOutput):
-    window: TiffWindow = Field(title="TIFF window")
+    window: VirtualRaster = Field(title="Selected area")
 
 
 @IMAGES.node(
@@ -100,7 +98,7 @@ class SelectTiffWindowNode(
         inputs: SelectTiffWindowInput,
         /,
     ) -> SelectTiffWindowOutput:
-        page, parent = await open_tiff_area(
+        page, parent, bounds = await open_tiff_area(
             self._open_page,
             self._resolve_artifact,
             context,
@@ -108,9 +106,10 @@ class SelectTiffWindowNode(
             page_number=config.page,
         )
         if config.scope == "Whole TIFF page":
-            return SelectTiffWindowOutput(window=parent)
+            return SelectTiffWindowOutput(
+                window=parent.model_copy(update={"window": bounds})
+            )
 
-        bounds = parent.window
         area = TiffPixelWindow(
             page=bounds.page,
             col=config.col,
@@ -118,7 +117,7 @@ class SelectTiffWindowNode(
             width=config.width,
             height=config.height,
         )
-        window = TiffWindow(source=parent.source, raster=parent.raster, window=area)
+        window = parent.model_copy(update={"window": area})
         window.validate_page(
             width=page.width, height=page.height, source_ref=page.source_ref
         )

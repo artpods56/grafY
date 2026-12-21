@@ -256,6 +256,7 @@ const SelectFrame = React.forwardRef<
       <BaseSelect.Trigger
         ref={ref}
         id={id}
+        aria-invalid={invalidSet || ariaInvalid}
         disabled={disabled}
         className={joinClassNames(triggerStyled.className, className)}
         style={triggerStyled.style}

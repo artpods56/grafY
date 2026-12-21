@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { FINE_POINTER_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -713,7 +714,7 @@ export function CellContextualNodeDiscovery({
   React.useEffect(() => {
     const trigger = document.activeElement;
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || isComposingKeyEvent(event)) return;
       const dialog =
         event.target instanceof Element &&
         event.target.closest('[role="dialog"], [role="alertdialog"]');
@@ -855,6 +856,10 @@ export function CellContextualNodeDiscovery({
     if (!placing && selected && route) place(selected, route);
   };
   const navigate = (event: React.KeyboardEvent) => {
+    if (isComposingKeyEvent(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
     if (!canInsert || placing) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target?.closest("footer")) return;

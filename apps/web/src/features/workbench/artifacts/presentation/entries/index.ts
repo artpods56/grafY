@@ -6,7 +6,7 @@ import { MAP_ENTRY } from "./map-entry";
 import { SCHEMA_ENTRY } from "./schema-entry";
 import { TABLE_ENTRY } from "./table-entry";
 import { TEXT_ENTRY } from "./text-entry";
-import { TIFF_ENTRY, TIFF_WINDOW_ENTRY, TIFF_TEXT_ENTRY } from "./tiff-entry";
+import { TIFF_ENTRY, TIFF_TEXT_ENTRY } from "./tiff-entry";
 
 export { FILE_FALLBACK_ENTRY };
 
@@ -14,7 +14,6 @@ export { FILE_FALLBACK_ENTRY };
 export const DEFAULT_PRESENTATION_ENTRIES = [
   IMAGE_ENTRY,
   TIFF_ENTRY,
-  TIFF_WINDOW_ENTRY,
   TIFF_TEXT_ENTRY,
   TABLE_ENTRY,
   MAP_ENTRY,

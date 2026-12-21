@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
   useWorkspaceContext: () => ({
     workspace: {
@@ -751,6 +753,45 @@ describe("CellArtifactSequenceSpread", () => {
     expect(handlers.onRemoveItem).toHaveBeenCalledWith("pages", 1);
   });
 
+  it("keeps keys on the resize handle away from the canvas", () => {
+    const { container } = mount(20);
+    const handle = container.querySelector<HTMLElement>(
+      "[data-sequence-resize]",
+    )!;
+
+    const keys = canvasKeysReachingWindow(handle);
+
+    expect(keys).toEqual([]);
+  });
+
+  it("closes on Escape from the focused resize handle", () => {
+    const { container, handlers } = mount(20);
+    const handle = q(container, "[data-sequence-resize]")!;
+    handle.focus();
+
+    React.act(() => {
+      handle.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("pages the spread from the focused resize handle", () => {
+    const { container, handlers } = mount(20);
+    const handle = q(container, "[data-sequence-resize]")!;
+    handle.focus();
+
+    React.act(() => {
+      handle.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+
+    expect(handlers.onWindowStartChange).toHaveBeenCalledWith(1);
+  });
+
   it("widens the open row from its right edge in whole cards", () => {
     const layout = open(20);
     const { container, handlers, render } = mount(20);
@@ -1404,7 +1445,7 @@ it("keeps each TIFF window on its own page and activates only the requested item
     artifactId: "area-" + index,
     artifact: {
       artifact_id: "area-" + index,
-      artifact_type: "image.tiff_window",
+      artifact_type: "image.virtual_raster",
       schema_version: 1,
     },
     label: "Window " + index,
@@ -1412,8 +1453,8 @@ it("keeps each TIFF window on its own page and activates only the requested item
   }));
   const windows: ArtifactCardSurfaceData = {
     kind: "artifact",
-    previewKind: "tiff-window",
-    artifactTypeId: "image.tiff_window",
+    previewKind: "tiff",
+    artifactTypeId: "image.virtual_raster",
     workspaceId: "ws",
     typeLabel: "TIFF window",
     itemCount: 2,
@@ -1450,11 +1491,14 @@ it("keeps each TIFF window on its own page and activates only the requested item
   const { container } = mount(2, { surface: windows });
   await React.act(async () => {});
   const items = all(container, "[data-sequence-item]");
-  expect(items[0]?.textContent).toContain("Page 1 · 50 × 30 px");
-  expect(items[1]?.textContent).toContain("Page 2 · 50 × 30 px");
+  expect(fetch).not.toHaveBeenCalled();
   const point = slotMiddle(open(2), 1);
   pointer("pointerdown", items[1]!, point.x, point.y);
   pointer("pointerup", window, point.x, point.y);
+  await React.act(async () => {});
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(items[0]?.textContent).not.toContain("Page 1 · 50 × 30 px");
+  expect(items[1]?.textContent).toContain("Page 2 · 50 × 30 px");
   expect(q(container, "[data-tiff-viewport]")).toBeNull();
 
   await React.act(async () =>

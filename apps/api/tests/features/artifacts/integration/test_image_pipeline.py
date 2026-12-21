@@ -9,7 +9,6 @@ from grafy_core.artifacts.documents import RasterImage, raster_image_artifact
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import PluginRegistry
 from grafy_core.raster.transforms import VIRTUAL_RASTER
-from grafy_core.raster.windows import TIFF_WINDOW
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRuntime
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
@@ -194,11 +193,9 @@ def test_image_plugin_uses_builtin_raster_type() -> None:
         RASTER_IMAGE.key,
         IMAGE_REGIONS.key,
         VIRTUAL_RASTER.key,
-        TIFF_WINDOW.key,
     }
     assert {artifact.spec.key for artifact in registry.artifacts} == {
         RASTER_IMAGE.key,
         IMAGE_REGIONS.key,
         VIRTUAL_RASTER.key,
-        TIFF_WINDOW.key,
     }

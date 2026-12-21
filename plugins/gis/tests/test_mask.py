@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 import pytest
@@ -12,6 +13,8 @@ from grafy_core.contracts.ocr import PixelAffine, TiffPage
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
+from grafy_core.plugins import LegacyNodeFunction
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_MASKS,
     VIRTUAL_RASTER,
@@ -31,6 +34,12 @@ from grafy_plugin_gis.mask import (
     MaskRasterInput,
     MaskRasterNode,
     ShapelyRasterMaskCompiler,
+)
+from grafy_plugin_gis.nodes import (
+    MapLayerOutput,
+    RasterLayerConfig,
+    RasterLayerInput,
+    build_raster_layer,
 )
 from grafy_plugin_gis.persistence import feature_collection_artifact
 from grafy_storage import LocalFileObjectStore
@@ -483,6 +492,7 @@ async def test_node_resolves_stored_features_and_chains_virtual_rasters(
     stored_virtual = VirtualRaster(
         source=first.raster.source,
         steps=[upstream_step],
+        window=TiffPixelWindow(page=2, col=1, row=2, width=10, height=20),
         masks=first.raster.masks,
     )
     virtual_ref = await values.write(
@@ -497,6 +507,8 @@ async def test_node_resolves_stored_features_and_chains_virtual_rasters(
         MaskRasterConfig(),
         MaskRasterInput(raster=virtual_input, features=features_input),
     )
+    assert second.raster.window == stored_virtual.window
+    assert second.raster.masks[-1].page == 2
     assert second.raster.source.artifact_id == UUID(int=7)
     assert [step.transform_id for step in second.raster.steps] == ["existing.transform"]
     assert len(second.raster.masks) == 2
@@ -505,7 +517,7 @@ async def test_node_resolves_stored_features_and_chains_virtual_rasters(
     assert second_context.output_metadata["mask_count"] == 2
     assert opened == [
         (UUID(int=7), 0),
-        (virtual_ref.artifact_id, 0),
+        (virtual_ref.artifact_id, 2),
     ]
 
 
@@ -581,3 +593,31 @@ def test_fill_color_validation() -> None:
     with pytest.raises(ValueError):
         MaskRasterConfig(fill_color="white")
     assert MaskRasterConfig(fill_color="#FF8800").fill_color == "#FF8800"
+
+
+async def test_windowed_raster_remains_a_map_layer_source(tmp_path: Path) -> None:
+    raster = VirtualRaster(
+        source=_tiff_ref(),
+        window=TiffPixelWindow(page=0, col=5, row=6, width=20, height=40),
+    )
+    values = ArtifactValues(
+        (VIRTUAL_RASTER_ARTIFACT,),
+        uow=InMemoryUnitOfWork(),
+        storage=LocalFileObjectStore(tmp_path),
+        bucket="test",
+        storage_backend="local",
+    )
+    ref = await values.write(VIRTUAL_RASTER.key, raster, _write_context(_WS, "select"))
+
+    build = cast(
+        LegacyNodeFunction[RasterLayerConfig, RasterLayerInput, MapLayerOutput],
+        build_raster_layer,
+    )
+
+    output = await build(
+        RasterLayerConfig(title="Sheet"),
+        RasterLayerInput.model_validate({"raster": ref}),
+    )
+
+    assert output.layer.source.kind == "raster_scan"
+    assert output.layer.source.artifact == ref

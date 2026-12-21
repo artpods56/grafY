@@ -352,6 +352,20 @@ describe("workspace graph browser", () => {
     expect(viewChecked(container, "Archived")).toBe("true");
   });
 
+  it.each([true, false])(
+    "exposes the Project star state (%s)",
+    async (starred) => {
+      browserState.data = {
+        projects: [project("p", "Census", undefined, { starred })],
+      };
+
+      const container = await renderBrowser();
+
+      const star = container.querySelector("[data-project-row] button");
+      expect(star?.getAttribute("aria-pressed")).toBe(String(starred));
+    },
+  );
+
   it("stars a row from its star button and from S", async () => {
     browserState.data = { projects: [project("project-1", "Census")] };
     const container = await renderBrowser();

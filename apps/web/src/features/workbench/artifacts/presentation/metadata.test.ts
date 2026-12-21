@@ -30,7 +30,6 @@ const GENERIC_CARD_BODY_HEIGHT = 150;
 const PREVIEW_KINDS = [
   "image",
   "tiff",
-  "tiff-window",
   "tiff-text",
   "pdf",
   "table",
@@ -104,11 +103,6 @@ const EXPECTED = {
     reviewable: true,
   },
   tiff: {
-    cardLayout: STACKED_PICTURE_LAYOUT,
-    selectionLinks: NO_LINKS,
-    reviewable: true,
-  },
-  "tiff-window": {
     cardLayout: STACKED_PICTURE_LAYOUT,
     selectionLinks: NO_LINKS,
     reviewable: true,
@@ -233,7 +227,6 @@ describe("artifact presentation metadata", () => {
         "image",
         "pdf",
         "tiff",
-        "tiff-window",
         "tiff-text",
         "table",
         "text",

@@ -15,6 +15,7 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -611,6 +612,7 @@ export function ColumnPickerField({
     event: React.KeyboardEvent<HTMLInputElement>,
     fromFilter: boolean,
   ) => {
+    if (isComposingKeyEvent(event.nativeEvent)) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {

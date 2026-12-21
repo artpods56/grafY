@@ -200,6 +200,32 @@ describe("ColumnPickerField", () => {
     expect(optionRows()).toHaveLength(0);
   });
 
+  it.each([
+    { field: input, isComposing: true },
+    { field: filterInput, keyCode: 229 },
+  ])(
+    "keeps the picker open on IME Enter in $field",
+    async ({ field, ...ime }) => {
+      const onChange = mount();
+      await openPicker();
+      const target = field();
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        ...ime,
+      });
+
+      await act(async () => {
+        target.dispatchEvent(enter);
+      });
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(enter.defaultPrevented).toBe(false);
+      expect(optionIds()).toContain("name");
+    },
+  );
+
   it("walks the keyboard across both sections as one list", async () => {
     const onChange = mount({ valueTypes: ["number", "integer"] });
     await openPicker();

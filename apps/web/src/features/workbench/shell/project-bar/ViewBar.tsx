@@ -31,6 +31,7 @@ import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Notice } from "@/components/ui/notice";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { MEDIUM_QUERY } from "@/lib/breakpoints";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { t } from "@/lib/i18n";
 
 import { formatShortcut, isShortcutTarget } from "../commands/keymap";
@@ -274,7 +275,7 @@ export function ViewBar(props: ViewBarProps) {
         !event.shiftKey &&
         event.key.toLowerCase() === "k" &&
         !event.defaultPrevented &&
-        !event.isComposing &&
+        !isComposingKeyEvent(event) &&
         !document.querySelector('[role="dialog"][aria-modal="true"]') &&
         (popoverOpen || isShortcutTarget(event.target))
       ) {
@@ -685,6 +686,10 @@ export function ViewBar(props: ViewBarProps) {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isComposingKeyEvent(event.nativeEvent)) {
+                    event.stopPropagation();
+                    return;
+                  }
                   if (
                     event.key === "Escape" ||
                     ((event.metaKey || event.ctrlKey) &&
@@ -693,11 +698,7 @@ export function ViewBar(props: ViewBarProps) {
                     return;
                   }
                   event.stopPropagation();
-                  if (
-                    event.key === "Enter" &&
-                    !event.nativeEvent.isComposing &&
-                    firstEnabled
-                  ) {
+                  if (event.key === "Enter" && firstEnabled) {
                     event.preventDefault();
                     setPopoverOpen(false);
                     setQuery("");

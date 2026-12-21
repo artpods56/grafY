@@ -1,6 +1,6 @@
+import { parseVirtualRaster } from "./virtual-raster";
 import { expect, it } from "vitest";
 import {
-  decodeTiffWindow,
   reduceDraft,
   startDraft,
   withinPage,
@@ -18,13 +18,11 @@ const raster = {
   artifact_type: "image.virtual_raster",
 };
 const window = { page: 0, row: 1, col: 2, width: 1000, height: 1000 };
-it.each([null, undefined, raster])(
-  "reads native geometry and the optional raster %j",
-  (value) => {
-    const decoded = decodeTiffWindow({ source, raster: value, window });
-    expect(decoded).toEqual({ source, raster: value ?? null, window });
-  },
-);
+it("reads native geometry and accepts historical full pages", () => {
+  const decoded = parseVirtualRaster({ source, window });
+  expect(decoded).toEqual({ source, steps: [], masks: [], window });
+  expect(parseVirtualRaster({ source }).window).toBeNull();
+});
 it.each([
   null,
   {},
@@ -41,8 +39,7 @@ it.each([
   { source, window: { ...window, col: 2 ** 53 } },
   { source, window: { ...window, x: 0 } },
 ])("rejects malformed descriptor %j", (value) => {
-  const result = decodeTiffWindow(value);
-  expect(result).toBeNull();
+  expect(() => parseVirtualRaster(value)).toThrow();
 });
 it("permits touching either far edge but rejects crossing it", () => {
   const size = { width: 1002, height: 1001 };

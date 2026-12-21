@@ -37,6 +37,7 @@ from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import Ref
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_core.runtime.artifact_values import inline_model_artifact
 
 MAX_VIRTUAL_RASTER_STEPS = 32
@@ -105,6 +106,29 @@ class VirtualRaster(BaseModel):
     masks: list[RasterMask] = Field(
         default_factory=list, max_length=MAX_VIRTUAL_RASTER_MASKS
     )
+
+    window: TiffPixelWindow | None = Field(default=None)
+
+    @model_validator(mode="after")
+    def _check_source(self) -> Self:
+        if self.source.key() != TIFF_FILE.key:
+            raise ValueError("Virtual raster source must reference a TIFF file")
+        return self
+
+    def validate_page(
+        self, *, width: int, height: int, source_ref: ArtifactRef | None = None
+    ) -> None:
+        if source_ref is not None and (
+            self.source.artifact_id != source_ref.artifact_id
+            or self.source.key() != source_ref.key()
+            or self.source.content_hash not in (None, source_ref.content_hash)
+        ):
+            raise UserFacingNodeError(
+                "Virtual raster source does not match the page TIFF"
+            )
+        area = self.window
+        if area and (area.col + area.width > width or area.row + area.height > height):
+            raise UserFacingNodeError("The selection extends beyond the TIFF page")
 
 
 VIRTUAL_RASTER = ArtifactTypeSpec(

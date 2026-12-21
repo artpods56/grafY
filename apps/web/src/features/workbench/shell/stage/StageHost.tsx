@@ -8,10 +8,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
+import {
+  isComposingKeyEvent,
+  isSaveShortcutTarget,
+  isShortcutTarget,
+} from "@/lib/keyboard";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { isShortcutTarget } from "../commands/keymap";
 import { StageObservation } from "../presence/view-session-context";
 import {
   SplitTreeRenderer,
@@ -67,6 +71,8 @@ export interface StageHostProps {
    * restores a maximized pane first when `onToggleMaximize` is given.
    */
   readonly disableEscapeClose?: boolean;
+  readonly onSaveShortcut?: () => void;
+  readonly onSaveNextShortcut?: () => void;
   readonly onCloseStage: () => void;
   /** Restores a maximized pane on Escape. Without it Escape only closes. */
   readonly onToggleMaximize?: (paneId: string) => void;
@@ -191,6 +197,8 @@ export function StageHost({
   compactEditing,
   barActions,
   disableEscapeClose = false,
+  onSaveShortcut,
+  onSaveNextShortcut,
   onCloseStage,
   onToggleMaximize,
   onActivatePane,
@@ -215,7 +223,7 @@ export function StageHost({
     if (useMode) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || isComposingKeyEvent(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
         return;
       }
@@ -239,12 +247,48 @@ export function StageHost({
     useMode,
   ]);
 
+  const stageRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!onSaveShortcut && !onSaveNextShortcut) return;
+    const onSaveKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.defaultPrevented || isComposingKeyEvent(event)) return;
+      const key = event.key.toLowerCase();
+      const save =
+        key === "s"
+          ? onSaveShortcut
+          : key === "enter"
+            ? onSaveNextShortcut
+            : undefined;
+      if (!save) return;
+
+      // Approving a row can remove the focused element, leaving focus on body.
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target === document.body) {
+        if (document.activeElement !== target) return;
+      } else if (!stageRef.current?.contains(target)) return;
+
+      // Only the active correction and decision drafts own Review's save keys.
+      const draft = target.matches(
+        "[data-review-editor] :is(input, textarea), [data-review-cell-input]",
+      );
+      if (!isSaveShortcutTarget(target, draft)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) save();
+    };
+    document.addEventListener("keydown", onSaveKey, true);
+    return () => document.removeEventListener("keydown", onSaveKey, true);
+  }, [onSaveShortcut, onSaveNextShortcut]);
+
   const title = view.title ?? "View";
 
   return (
     <section
       aria-label={label ?? title}
       data-stage-host="true"
+      ref={stageRef}
       data-stage-mode={mode}
       data-compact={compact ? "" : undefined}
       data-view-session-following={followingColor !== null ? "true" : undefined}

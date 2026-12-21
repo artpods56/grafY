@@ -201,27 +201,30 @@ A connection or origin supplying scope, page or any rectangle field disables
 the draft is discarded, and Apply waits for the fresh scan’s dimensions.
 Drawing never starts a detector.
 
-The result is an `image.tiff_window@1` descriptor in native page pixels
+The result is an `image.virtual_raster@1` descriptor with a `window` in native page pixels
 ([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)). A settled or selected
-card shows a full-page thumbnail with a size badge. Activating a card or
-spread item, or opening it in Stage, draws its saved rectangle over the scan.
+card shows a full-page thumbnail. Selection loads the descriptor for the page
+and size badge. A settled card shows the badge only when the descriptor is
+already cached. Activating a card or spread item, or opening it in Stage,
+draws its saved rectangle over the scan.
 **Fit area** and **Fit page** change the camera. Stale results keep their
 own coordinates until a new result arrives.
 
 Split TIFF into windows and Detect text v2 use the entire first page
-(page zero) for a direct TIFF or virtual raster input. A window always
-supplies its own page and rectangle, including after **Pick one**.
+(page zero) for a TIFF or an unbounded virtual raster. A window always
+supplies its own page and rectangle, including after **Pick one**, **Preprocess image** or **Mask raster**.
 Stage passes a stored window directly to detection and splitting v2. A
-temporary selection travels as an inline window with the root TIFF and any
-virtual raster. Only the two legacy v1 steps receive geometry overrides.
+temporary selection travels as an inline virtual raster with the root TIFF,
+filters, masks and selected window. Only the two legacy v1 steps receive geometry overrides.
 A change of area, page, input or tool settings invalidates a live answer.
 
 **Single crop** accepts up to 1,000,000 pixels. Preflight checks selected
 dimensions, direct page-zero inputs, whole areas and known mapped items.
 It names the first oversized item. If a materialized window or page cannot
 be read, Run stays blocked until the dimension check succeeds. Retry it on
-the detector step. When the input depends on an unfinished step, the server
-checks it at execution.
+the detector step. A stored window supplies dimensions even when the page
+input is wired. Without a window, an unresolved page or unfinished input
+leaves the check to execution.
 Automatic strategy pads reads around the scan area and splits large
 areas into overlapping native windows within the read limit. It merges
 detections in page pixels and includes polygons whose centers fall in the
@@ -245,12 +248,14 @@ georeferencing stays anchored to the source TIFF.
 ### Comparing the scan and its layers
 
 Live cards and Stage panes offer **Original | Layers** on standalone virtual
-rasters, TIFF windows and detected or recognized regions. They read the descriptor through
+rasters with or without a window and detected or recognized regions. They read the descriptor through
 artifact content, cached by Workspace and artifact. Settled cards never request
 layer details. A filter applies to every page, a mask only to its own page.
 Layers is the default where either applies. Plain TIFFs, empty pipelines and
 pages with masks only elsewhere have no switch. Details list the affected pages.
-A descriptor failure leaves the image usable and details can be retried.
+An activated virtual raster card keeps its thumbnail until the descriptor
+resolves. If details cannot be loaded, the card offers **Retry** without
+opening a viewer on a guessed page.
 
 The switch changes only the preview. The viewer keeps its camera and swaps
 tiles once the target pyramid describes its encoding, including PNG to JPEG.
@@ -310,10 +315,11 @@ plugins. Pixel filters and spatial masks are separate contracts:
   thumbnails use the same alpha mask; unmasked thumbnails retain the source
   overview behavior.
 - GIS map layers and previews support the same masked virtual rasters through
-  `ArtifactGeoService` and `ArtifactGeoTileService`. Render descriptors and
-  TileJSON clip WGS84 bounds to the mask, disjoint XYZ tiles return no tile
-  without calling `tiler.geo_tile`, and boundary tiles receive the transparent
-  alpha mask.
+  `ArtifactGeoService` and `ArtifactGeoTileService`. The saved window selects
+  the TIFF page for bounds, masks and tiles. Without a window, GIS uses page
+  zero. Render descriptors and TileJSON clip WGS84 bounds to the mask.
+  Disjoint XYZ tiles return no tile without calling `tiler.geo_tile`, and
+  boundary tiles receive the transparent alpha mask.
 - Low-zoom filter guard. Spatial filters whose kernel collapses below pixel
   resolution at overview zoom levels (`normalize_background` when
   `round(radius_px * scale) < 2`, `median_denoise` when `scale < 0.5`,

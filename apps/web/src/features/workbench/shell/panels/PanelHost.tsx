@@ -22,7 +22,7 @@ import {
   PANEL_MIN_WIDTH,
   PANEL_MAX_WIDTH,
 } from "../layout/frame-layout";
-import { KeyBoundary } from "../layout/KeyBoundary";
+import { isCanvasKey, KeyBoundary } from "../layout/KeyBoundary";
 import { PanelHeaderSlotContext } from "./panel-header";
 import { PanelMessage } from "./PanelMessage";
 import type { PanelContext } from "./panel-module";
@@ -449,6 +449,23 @@ function DockedPanel({
       inert={!open}
       data-state={open ? "open" : "closed"}
       data-panel-view={view}
+      onKeyDown={(event) => {
+        // The header and resize handle also own their keys. Leave portalled
+        // menus outside the dock and modified shell shortcuts alone.
+        if (
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        )
+          return;
+        if (
+          isCanvasKey(event.key) ||
+          (!event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            event.key.length === 1)
+        )
+          event.stopPropagation();
+      }}
       {...stylex.props(s.dock, open ? s.dockOpen : null)}
     >
       {hasContents ? children : null}

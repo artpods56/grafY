@@ -131,7 +131,7 @@ const detector = {
           name: "window",
           direction: "input",
           required: true,
-          artifact_type: { id: "image.tiff_window", schema_version: 1 },
+          artifact_type: { id: "image.virtual_raster", schema_version: 1 },
         }),
       ],
       outputs: [
@@ -364,11 +364,12 @@ describe("TiffTextArtifact live tools", () => {
         {
           to_port: "window",
           inline: {
-            artifact_type: "image.tiff_window",
+            artifact_type: "image.virtual_raster",
             schema_version: 1,
             payload: {
               source: scanRef,
-              raster: null,
+              steps: [],
+              masks: [],
               window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
             },
           },
@@ -805,11 +806,12 @@ describe("Stage scan details", () => {
         {
           to_port: "window",
           inline: {
-            artifact_type: "image.tiff_window",
+            artifact_type: "image.virtual_raster",
             schema_version: 1,
             payload: {
               source: scanRef,
-              raster: null,
+              steps: [],
+              masks: [],
               window: { page: 1, col: 0, row: 0, width: 420, height: 320 },
             },
           },

@@ -6,6 +6,7 @@ import { Maximize2 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { TextArea } from "@/components/ui/field";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { WorkbenchModal } from "../../authoring/WorkbenchModal";
@@ -223,6 +224,10 @@ export function TextareaFieldModal({
           xstyle={s.editor}
           onChange={(event) => setDraft(event.currentTarget.value)}
           onKeyDown={(event) => {
+            if (isComposingKeyEvent(event.nativeEvent)) {
+              event.stopPropagation();
+              return;
+            }
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
               commit();

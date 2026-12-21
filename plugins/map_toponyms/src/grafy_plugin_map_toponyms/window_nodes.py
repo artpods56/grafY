@@ -13,7 +13,7 @@ from grafy_core.plugins import NodeCachePolicy
 from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
 from grafy_core.raster.window_inputs import ArtifactValueResolver, open_tiff_area
-from grafy_core.raster.windows import TiffPixelWindow, TiffWindow
+from grafy_core.raster.windows import TiffPixelWindow
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.text_regions import (
@@ -30,17 +30,16 @@ async def _resolve_window_input(
     open_page: TiffPageOpener | None,
     resolve_artifact: ArtifactValueResolver | None,
     context: NodeExecutionContext,
-    input_ref: Ref[TiffWindow] | Ref[TiffFile] | Ref[VirtualRaster],
-) -> tuple[TiffPage, Window, Ref[TiffFile], Ref[VirtualRaster] | None, TiffPixelWindow]:
-    page, value = await open_tiff_area(open_page, resolve_artifact, context, input_ref)
-    w = value.window
-    return page, Window(w.col, w.row, w.width, w.height), value.source, value.raster, w
+    input_ref: Ref[TiffFile] | Ref[VirtualRaster],
+) -> tuple[TiffPage, Window, VirtualRaster, TiffPixelWindow]:
+    page, value, w = await open_tiff_area(
+        open_page, resolve_artifact, context, input_ref
+    )
+    return page, Window(w.col, w.row, w.width, w.height), value, w
 
 
 class DetectWindowInput(NodeInput):
-    window: Ref[TiffWindow] | Ref[TiffFile] | Ref[VirtualRaster] = Field(
-        title="TIFF or window"
-    )
+    window: Ref[TiffFile] | Ref[VirtualRaster] = Field(title="TIFF")
     detector: TextBoxDetector = Field(title="Detector")
 
 
@@ -82,7 +81,7 @@ class DetectWindowNode(
         inputs: DetectWindowInput,
         /,
     ) -> DetectTextOutput:
-        page, area, source, raster, window = await _resolve_window_input(
+        page, area, value, window = await _resolve_window_input(
             self._open_page, self._resolve_artifact, context, inputs.window
         )
         regions = await detect_area(
@@ -96,8 +95,10 @@ class DetectWindowNode(
         )
         return DetectTextOutput(
             regions=TiffTextRegions(
-                source=source,
-                raster=raster,
+                source=value.source,
+                raster=Ref[VirtualRaster].model_validate(inputs.window.model_dump())
+                if value.steps or value.masks
+                else None,
                 window=TextPixelWindow.model_validate(window.model_dump()),
                 regions=regions,
             )
@@ -105,13 +106,11 @@ class DetectWindowNode(
 
 
 class SplitWindowInput(NodeInput):
-    window: Ref[TiffWindow] | Ref[TiffFile] | Ref[VirtualRaster] = Field(
-        title="TIFF or window"
-    )
+    window: Ref[TiffFile] | Ref[VirtualRaster] = Field(title="TIFF")
 
 
 class SplitWindowOutput(NodeOutput):
-    windows: list[TiffWindow] = Field(title="TIFF windows")
+    windows: list[VirtualRaster] = Field(title="TIFF windows")
 
 
 @MAP_TOPONYMS.node(
@@ -144,13 +143,10 @@ class SplitWindowNode(Node[WindowGridConfig, SplitWindowInput, SplitWindowOutput
         inputs: SplitWindowInput,
         /,
     ) -> SplitWindowOutput:
-        page, area, source, raster, _ = await _resolve_window_input(
+        page, area, value, _ = await _resolve_window_input(
             self._open_page, self._resolve_artifact, context, inputs.window
         )
         windows = await split_windows(context, page, area, config)
         return SplitWindowOutput(
-            windows=[
-                TiffWindow(source=source, raster=raster, window=window)
-                for window in windows
-            ]
+            windows=[value.model_copy(update={"window": window}) for window in windows]
         )

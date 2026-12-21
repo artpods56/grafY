@@ -17,10 +17,10 @@ The route selects a renderer from the artifact type and stored content type.
   scale that fits `edge`, then encoded.
 - A TIFF is handed to the tiler, which already reads it window by window. The
   viewer uses `/image/thumbnail` for the whole page, including its transparent
-  margins. For a masked virtual raster, `/thumbnail` fits the kept geometry.
+  margins. For a masked virtual raster without a window, `/thumbnail` fits the kept geometry.
   The API reads intersecting pyramid tiles, applies the normal display transforms
   and mask, then encodes one WebP.
-- A TIFF window has one logical preview page (`page=0`). Its descriptor supplies
+- A virtual raster with a window has one logical preview page (`page=0`). Its descriptor supplies
   the actual TIFF page. The API scales the native rectangle onto the bounded
   whole-page overview and highlights it in WebP. It preserves transparent
   margins because fitting the mask would shift the rectangle. Server renders
@@ -45,7 +45,7 @@ Anything else is 415. A raster image has only page 0.
 - Masked cards share the same cache budget. Their keys include the Workspace,
   derived raster digest, page, edge and renderer versions. The whole-page
   thumbnail has a separate ETag so it cannot substitute for a cropped card.
-- TIFF window keys include the Workspace, window descriptor digest, derived
+- TIFF window keys include the Workspace, virtual raster digest including the rectangle, derived
   raster digest, underlying page, edge, tiler renderer version and window
   renderer version. The route requires `VIEW_ARTIFACTS` and resolves the
   referenced artifacts in that Workspace before consulting the cache.
