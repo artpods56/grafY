@@ -651,11 +651,12 @@ describe("LibraryPanel", () => {
     const dialog = await confirmArtifactDelete("artifact-upload");
 
     // The row reads `harbour-front.jpg` because an upload is named by its file.
-    expect(dialog.textContent).toContain("Delete harbour-front.jpg?");
+    expect(dialog.textContent).toContain("Delete 1 Library artifact?");
+    expect(dialog.textContent).toContain("harbour-front.jpg");
     expect(deleteLibraryArtifact).not.toHaveBeenCalled();
 
     await React.act(async () => {
-      buttonIn(dialog, "Delete").click();
+      buttonIn(dialog, "Delete 1 artifact").click();
     });
 
     expect(deleteLibraryArtifact).toHaveBeenCalledWith(
@@ -703,7 +704,7 @@ describe("LibraryPanel", () => {
     const dialog = await confirmArtifactDelete("artifact-run");
 
     await React.act(async () => {
-      buttonIn(dialog, "Delete").click();
+      buttonIn(dialog, "Delete 1 artifact").click();
     });
 
     await React.act(async () => {
@@ -1463,6 +1464,35 @@ describe("LibraryPanel multi-selection", () => {
     expect(tile()).toBeNull();
   });
 
+  it("lists hidden selections and warns about permanent workspace deletion before confirming", async () => {
+    await three();
+    await click("art-a");
+    await click("art-b", { metaKey: true });
+    const search = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Filter the Library"]',
+    )!;
+    await React.act(async () => typeInto(search, "b.png"));
+
+    const dialog = await confirmArtifactDelete("art-b");
+
+    expect(dialog.textContent).toContain("Delete 2 Library artifacts?");
+    expect(dialog.textContent).toContain("1 selected artifact is hidden.");
+    expect(dialog.textContent).toContain(
+      "affects everyone in this workspace and cannot be undone.",
+    );
+    expect(
+      [...dialog.querySelectorAll("li")].map((li) => li.textContent),
+    ).toEqual(["b.png", "a.png (hidden)"]);
+    expect(deleteLibraryArtifact).not.toHaveBeenCalled();
+
+    await React.act(async () => buttonIn(dialog, "Delete 2 artifacts").click());
+
+    expect(deleteLibraryArtifact.mock.calls.map(([, id]) => id)).toEqual([
+      "art-b",
+      "art-a",
+    ]);
+  });
+
   it("asks for the whole selection when the row asked about is part of it", async () => {
     await three();
     await click("art-a");
@@ -1470,10 +1500,10 @@ describe("LibraryPanel multi-selection", () => {
     deleteLibraryArtifact.mockResolvedValue(undefined);
 
     const dialog = await confirmArtifactDelete("art-a");
-    expect(dialog.textContent).toContain("Delete 2 artifacts?");
+    expect(dialog.textContent).toContain("Delete 2 Library artifacts?");
 
     await React.act(async () => {
-      buttonIn(dialog, "Delete").click();
+      buttonIn(dialog, "Delete 2 artifacts").click();
     });
 
     // Tree order, one call each, whatever order the rows were clicked in.
@@ -1496,10 +1526,12 @@ describe("LibraryPanel multi-selection", () => {
     await click("art-b", { metaKey: true });
 
     const dialog = await confirmArtifactDelete("art-d");
-    expect(dialog.textContent).toContain("Delete d.csv?");
+    expect(dialog.textContent).toContain("Delete 1 Library artifact?");
+    expect(dialog.textContent).toContain("d.csv");
+    expect(dialog.textContent).not.toContain("hidden");
 
     await React.act(async () => {
-      buttonIn(dialog, "Delete").click();
+      buttonIn(dialog, "Delete 1 artifact").click();
     });
 
     await React.act(async () => {
@@ -1537,7 +1569,7 @@ describe("LibraryPanel multi-selection", () => {
     const dialog = await confirmArtifactDelete("art-b");
     listTree.mockResolvedValue({ folders: [], items: [A, C] });
 
-    await React.act(async () => buttonIn(dialog, "Delete").click());
+    await React.act(async () => buttonIn(dialog, "Delete 1 artifact").click());
 
     expect(document.activeElement).toBe(fileRow("art-c"));
   });
@@ -1561,17 +1593,20 @@ describe("LibraryPanel multi-selection", () => {
 
     const dialog = await confirmArtifactDelete("art-a");
     await React.act(async () => {
-      buttonIn(dialog, "Delete").click();
+      buttonIn(dialog, "Delete 3 artifacts").click();
     });
 
     await React.act(async () => {
       await vi.waitFor(() =>
         expect(document.body.textContent).toContain(
-          "Deleted 2. 1 still used by: Salt maps",
+          "2 artifacts deleted. 1 artifact could not be deleted.",
         ),
       );
     });
     expect(document.activeElement).toBe(fileRow("art-b"));
+    expect(
+      document.querySelector('[role="alert"] details')?.textContent,
+    ).toContain("b.png Still used by: Salt maps");
     // A refusal never stops the artifact after it.
     expect(deleteLibraryArtifact.mock.calls.map(([, id]) => id)).toEqual([
       "art-a",
@@ -1625,7 +1660,7 @@ describe("LibraryPanel multi-selection", () => {
     });
 
     const dialog = confirmDialog();
-    expect(dialog.textContent).toContain("Delete 2 artifacts?");
+    expect(dialog.textContent).toContain("Delete 2 Library artifacts?");
     expect(deleteLibraryArtifact).not.toHaveBeenCalled();
   });
 

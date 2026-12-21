@@ -1,12 +1,25 @@
 // @vitest-environment jsdom
 
+import * as React from "react";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import {
+  ARTIFACT_VIEWER_EDGE_TYPE,
+  ARTIFACT_VIEWER_INPUT_HANDLE,
+  ARTIFACT_VIEWER_NODE_TYPE,
+  type ArtifactViewerCanvasState,
+} from "../../artifacts/artifact-viewer";
 import { createAnnotationNode } from "../../authoring/annotations";
 import type { AuthoredGraphNode } from "../../authoring/graph-document";
-import type { CellGraph } from "../../cell-canvas/cell-model";
+import { CellCanvas } from "../../cell-canvas/CellCanvas";
+import { CELL_SIZE, type CellGraph } from "../../cell-canvas/cell-model";
 import { renderHook } from "../../test/renderHook";
+import {
+  headAfterDelete,
+  snapshotDelete,
+  undoBatch,
+} from "../commands/delete-undo";
 import { changeGraphMembers } from "./canvas-graph-members";
 import { useCanvasGraphs } from "./useCanvasGraphs";
 
@@ -104,6 +117,7 @@ function setup() {
     canRun: true,
     ownRunsOnOpenGraph: [],
     selectedIds: ["ocr"],
+    selectedPipeIds: new Set<string>(),
     commit: vi.fn(
       (
         update: (state: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
@@ -122,6 +136,221 @@ function setup() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the live canvas and the Graphs outline", () => {
+  it.each([
+    {
+      change: "onToggleHidden",
+      nodes: ["match", "verify"],
+      annotations: [],
+      pipes: ["2"],
+      selectAllPipes: ["2"],
+    },
+    {
+      change: "onToggleIsolate",
+      nodes: ["ocr", "clean"],
+      annotations: ["annotation-names", "annotation-note"],
+      pipes: ["0"],
+      selectAllPipes: ["0"],
+    },
+    {
+      change: "onToggleCollapsed",
+      nodes: ["match", "verify"],
+      annotations: ["annotation-names"],
+      pipes: ["1", "2"],
+      selectAllPipes: ["2"],
+    },
+  ] as const)(
+    "limits Select All, Delete and Undo after $change",
+    async ({ change, nodes, annotations, pipes, selectAllPipes }) => {
+      vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) =>
+        fn(0),
+      );
+      const { input } = setup();
+      const held = {
+        ...input,
+        selectedIds: input.scene.cards.map((card) => card.id),
+        selectedPipeIds: new Set(["0", "1", "2"]),
+      };
+      const { result } = await renderHook(useCanvasGraphs, held);
+      const group = result.current.controls.groups[0]!;
+
+      act(() => result.current.controls[change](group));
+
+      expect(new Set(result.current.selectedIds)).toEqual(
+        new Set([...nodes, ...annotations]),
+      );
+      expect(input.selection.selectOnly).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          nodeIds: nodes,
+          annotationIds: annotations,
+          edgeIds: pipes,
+        }),
+      );
+
+      input.selection.selectOnly.mockClear();
+      result.current.selectAll();
+
+      expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith({
+        nodeIds: nodes,
+        annotationIds: annotations,
+        edgeIds: selectAllPipes,
+        agentIds: [],
+        viewerIds: [],
+      });
+      const selected = input.selection.selectOnly.mock.calls[0]![0];
+      const after = headAfterDelete(
+        input,
+        [...selected.nodeIds, ...selected.annotationIds],
+        selected.edgeIds,
+      );
+
+      expect(after.document.nodes.map((node) => node.id)).toEqual(
+        input.document.nodes
+          .map((node) => node.id)
+          .filter((id) => !(nodes as readonly string[]).includes(id)),
+      );
+      expect(after.presentation.annotations.map((note) => note.id)).toEqual(
+        input.presentation.annotations
+          .map((note) => note.id)
+          .filter((id) => !(annotations as readonly string[]).includes(id)),
+      );
+
+      const snapshot = snapshotDelete(input, after);
+      expect(snapshot).not.toBeNull();
+
+      const undo = undoBatch(snapshot!, after);
+
+      expect(undo?.restored).toMatchObject({
+        nodeIds: nodes,
+        annotationIds: annotations,
+      });
+    },
+  );
+
+  async function setupPreviewFeed() {
+    const { input, frame } = setup();
+    frame.data.memberIds = ["ocr", "preview"];
+    const presentation: ArtifactViewerCanvasState = {
+      ...input.presentation,
+      nodes: [
+        {
+          id: "preview",
+          type: ARTIFACT_VIEWER_NODE_TYPE,
+          position: { x: 700, y: 0 },
+          data: { layout: null, mode: "artifact", title: "Preview" },
+        },
+      ],
+      edges: [
+        {
+          id: "feed",
+          type: ARTIFACT_VIEWER_EDGE_TYPE,
+          source: "match",
+          target: "preview",
+          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+          data: { sourcePortName: "out" },
+        },
+      ],
+    };
+    const source = input.scene.cards[2]!;
+    const scene: CellGraph = {
+      cards: [
+        source,
+        { ...source, id: "preview", col: 28 },
+        { ...source, id: frame.id, col: 28 },
+      ],
+      pipes: [
+        {
+          id: "feed",
+          sourceCardId: "match",
+          sourcePortId: "out",
+          targetCardId: "preview",
+          targetPortId: "in",
+        },
+      ],
+    };
+    const { result } = await renderHook(useCanvasGraphs, {
+      ...input,
+      scene,
+      presentation,
+    });
+    return { input, presentation, result };
+  }
+
+  it.each([
+    { held: "nothing", end: "pointerup" },
+    { held: "feed", end: "pointerup" },
+    { held: "feed", end: "pointercancel" },
+    { held: "preview", end: "pointerup" },
+    { held: "preview", end: "pointercancel" },
+  ])(
+    "keeps a folded empty preview after a marquee with $held held ($end)",
+    async ({ held, end }) => {
+      const { input, presentation, result } = await setupPreviewFeed();
+      const { controls } = result.current;
+      const foldDuringMarquee = held !== "nothing";
+      if (!foldDuringMarquee)
+        act(() => controls.onToggleCollapsed(controls.groups[0]!));
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const removedPipes: string[] = [];
+      const removedCards: string[] = [];
+      const renderCanvas = () => {
+        const { visibleGraph, scope, namedGraphs } = result.current;
+        act(() =>
+          root.render(
+            <CellCanvas
+              graph={visibleGraph!}
+              namedGraphs={namedGraphs}
+              surfaceById={{ match: { kind: "operator", configFields: [] } }}
+              autoFitOnMount={false}
+              selectedCardIds={new Set(held === "preview" ? ["preview"] : [])}
+              selectedPipeIds={new Set(held === "feed" ? ["feed"] : [])}
+              wholePipeIds={scope.wholePipeIds}
+              onRemoveCards={(ids) => removedCards.push(...ids)}
+              onRemovePipes={(ids) => removedPipes.push(...ids)}
+            />,
+          ),
+        );
+      };
+      renderCanvas();
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            shiftKey: foldDuringMarquee,
+            clientX: 19 * CELL_SIZE,
+            clientY: 0,
+          }),
+        );
+      });
+
+      if (foldDuringMarquee) {
+        act(() => controls.onToggleCollapsed(controls.groups[0]!));
+        renderCanvas();
+      }
+      act(() => {
+        window.dispatchEvent(
+          new PointerEvent(end, {
+            clientX: 22 * CELL_SIZE,
+            clientY: 9 * CELL_SIZE,
+          }),
+        );
+      });
+      act(() =>
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete" })),
+      );
+      act(() => root.unmount());
+      const after = headAfterDelete(
+        { document: input.document, presentation },
+        removedCards,
+        removedPipes,
+      );
+
+      expect(after.presentation.nodes).toEqual(presentation.nodes);
+      expect(after.presentation.edges).toEqual(presentation.edges);
+    },
+  );
+
   it("isolates, reveals and hides locally including notes and cross-boundary pipes", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
     const { input, frame, title } = setup();
