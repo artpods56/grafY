@@ -189,9 +189,15 @@ out-of-bounds coordinates supplied through configuration. **Pan** hands
 navigation back to the viewer. Escape cancels a drag first, then the edit.
 Cancel leaves the Graph alone. Only Apply writes the **Select area** step.
 A Library card supplies an origin, a live output supplies an edge from its
-producer, and a detached scan supplies its stored reference. Editing targets
-that step alone. A connection or origin supplying scope, page or any rectangle
-field disables **Edit area**. A live input must be fresh. When it goes stale
+producer, and a detached scan supplies its stored reference. Stage previews
+the first item of a sequence. Use **Pick one** before selecting an area from
+a live sequence, even when it contains only one window.
+
+On a fresh **Select area** output or a card following it, Stage offers
+**Edit area…** to revise that step and **Select area…** to add another.
+Detached windows and historical results can start a new selection only.
+A connection or origin supplying scope, page or any rectangle field disables
+**Edit area…**. A live input must be fresh. When it goes stale
 the draft is discarded, and Apply waits for the fresh scan’s dimensions.
 Drawing never starts a detector.
 

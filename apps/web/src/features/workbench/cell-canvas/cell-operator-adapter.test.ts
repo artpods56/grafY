@@ -796,24 +796,33 @@ describe("schema builder plug ports", () => {
   });
 });
 
-it("marks a hidden operator without changing its card geometry or ports", () => {
-  const document = fixtureDocument([ask]);
-  const hidden = {
-    ...richRegistry,
-    nodes: richRegistry.nodes.map((spec) => ({
-      ...spec,
-      catalog_visible: false,
-    })),
-  };
+it.each([
+  ["ocr.detect_tiff_text", 1, true],
+  ["ocr.split_tiff_windows", 1, true],
+  ["ocr.detect_tiff_text_in_windows", 1, true],
+  ["ocr.detect_tiff_text", 2, false],
+  ["ocr.split_tiff_windows", 2, false],
+  ["ocr.recognize_tiff_text", 1, false],
+  ["sequence.apply_corrections", 1, false],
+  ["value.apply_correction", 1, false],
+] as const)(
+  "uses the retired version for the Legacy badge on %s@%i regardless of catalog visibility",
+  (operator_id, operator_version, retired) => {
+    const spec = { ...askModelSpec, operator_id, operator_version };
+    const document = fixtureDocument([fixtureNode("step", spec)]);
 
-  const current = buildOperatorCardsAndSurfaces(document, richRegistry);
-  const legacy = buildOperatorCardsAndSurfaces(document, hidden);
+    const cards = [false, true].map((catalog_visible) =>
+      buildOperatorCardsAndSurfaces(document, {
+        ...richRegistry,
+        nodes: [{ ...spec, catalog_visible }],
+      }),
+    );
 
-  expect(legacy.surfaces.get("ask")).toMatchObject({
-    kind: "operator",
-    legacy: true,
-  });
-  expect(current.surfaces.get("ask")?.kind).toBe("operator");
-  expect(current.surfaces.get("ask")).not.toHaveProperty("legacy");
-  expect(legacy.cards).toEqual(current.cards);
-});
+    for (const { surfaces } of cards) {
+      const surface = surfaces.get("step");
+      assert(surface?.kind === "operator");
+      expect(!!surface.legacy).toBe(retired);
+    }
+    expect(cards[0]?.cards).toEqual(cards[1]?.cards);
+  },
+);

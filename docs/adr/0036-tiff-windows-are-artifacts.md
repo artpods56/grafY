@@ -26,7 +26,10 @@ a smaller rectangle. Detection can map over the splitter's ordered windows.
 The TIFF text regions schema stays the same, so recognition and evaluation
 need no migration.
 
-The three legacy operators remain executable by version. Cards for operators
-hidden from the catalog show a Legacy badge. Discovery offers the new contracts.
-An unpinned reference with multiple versions requires exactly one visible
-candidate.
+Only three retired OCR versions carry the Legacy badge on their cards.
+They are `ocr.detect_tiff_text@1`, `ocr.split_tiff_windows@1` and
+`ocr.detect_tiff_text_in_windows@1`. Saved Graphs can still run them.
+Catalog visibility is independent of retirement. Review creates unlisted
+correction steps, and Workspace pack settings can hide current operators.
+Discovery offers the new contracts. An unpinned reference with multiple
+versions requires exactly one visible candidate.

@@ -15,6 +15,7 @@ import type {
   ServiceContract,
 } from "@/lib/api";
 
+import { legacyTiffAreaSource } from "../authoring/legacy-tiff-operator";
 import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../artifacts/artifact-card";
 import {
   BODY_HEIGHT_MIN,
@@ -955,7 +956,7 @@ export function buildOperatorCardsAndSurfaces(
       collection ?? {
         kind: "operator",
         operatorId: node.operator_id,
-        ...(spec?.catalog_visible === false ? { legacy: true } : {}),
+        ...(legacyTiffAreaSource(node) ? { legacy: true } : {}),
         ...(spec && isServiceProviderNode(spec) ? { isEngine: true } : {}),
         ...(runState?.statusLabel !== undefined
           ? { statusLabel: runState.statusLabel }

@@ -59,10 +59,12 @@ function PlainTiffPane({
   descriptor,
   editor,
   selectArea,
+  editArea,
 }: {
   descriptor?: TiffWindowDescriptor;
   editor?: AreaEditor;
   selectArea?: (page: number) => void;
+  editArea?: () => void;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly title: string;
@@ -80,21 +82,35 @@ function PlainTiffPane({
   }>({ page: descriptor?.window.page ?? editor?.page ?? 0, window: null });
   const slots = React.useMemo(
     () =>
-      selectArea && !editor
+      (selectArea || editArea) && !editor
         ? {
             headerTools: (
-              <Button
-                size="xs"
-                variant="secondary"
-                onKeyDown={(e) => e.stopPropagation()}
-                onClick={() => selectArea(page)}
-              >
-                Select area…
-              </Button>
+              <>
+                {editArea && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onClick={editArea}
+                  >
+                    Edit area…
+                  </Button>
+                )}
+                {selectArea && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onClick={() => selectArea(page)}
+                  >
+                    Select area…
+                  </Button>
+                )}
+              </>
             ),
           }
         : null,
-    [selectArea, editor, page],
+    [selectArea, editArea, editor, page],
   );
   usePaneChrome(slots);
   const onSize = React.useCallback(
@@ -242,9 +258,20 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
   const areas = React.useContext(TiffWindowContext);
   const cardId = props.editScope?.cardId;
   const origin = props.resultOrigin;
+  const canAuthor = props.canEdit && !props.isSequence;
+  const editId =
+    cardId ?? (origin?.port === "window" ? origin.nodeId : undefined);
+  const editArea =
+    canAuthor &&
+    props.artifact.artifact_type === "image.tiff_window" &&
+    !origin?.historyId &&
+    origin?.isCurrentSingle !== false &&
+    editId
+      ? areas?.edit.get(editId)
+      : undefined;
   const selectArea = React.useMemo(
     () =>
-      props.canEdit && areas?.select
+      canAuthor && areas?.select
         ? (page: number) =>
             areas.select?.(
               props.artifact,
@@ -255,7 +282,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
               page,
             )
         : undefined,
-    [props.canEdit, areas, props.artifact, cardId, origin],
+    [canAuthor, areas, props.artifact, cardId, origin],
   );
   const source = areas?.editor?.source;
   const matches =
@@ -267,7 +294,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
         source.ref.artifact_id === props.artifact.artifact_id &&
         (!source.cardId || source.cardId === cardId);
   const editor =
-    matches && props.canEdit ? (areas?.editor ?? undefined) : undefined;
+    matches && canAuthor ? (areas?.editor ?? undefined) : undefined;
   // Keep the Stage anchor while following a replacement input. Remounting by
   // ID drops both the old page dimensions and any uncommitted pointer gesture.
   const scan = editor?.input ?? props.artifact;
@@ -317,6 +344,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
         editor={editor}
         descriptor={descriptor}
         selectArea={selectArea}
+        editArea={editArea}
         workspaceId={props.workspaceId}
         artifact={scan}
         title={props.title}
