@@ -297,6 +297,11 @@ describe("CredentialForm", () => {
 
     // Back to the tiles, and Custom opens its endpoint from the start.
     click(button(container, "Providers"));
+    expect(
+      container
+        .querySelector('[data-provider-choice][aria-pressed="true"]')
+        ?.getAttribute("data-provider-choice"),
+    ).toBe("openai_compatible:gemini");
     click(
       container.querySelector(
         '[data-provider-choice="openai_compatible:custom"]',

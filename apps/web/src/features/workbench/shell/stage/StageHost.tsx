@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -66,6 +67,8 @@ export interface StageHostProps {
    * restores a maximized pane first when `onToggleMaximize` is given.
    */
   readonly disableEscapeClose?: boolean;
+  readonly onSaveShortcut?: () => void;
+  readonly onSaveNextShortcut?: () => void;
   readonly onCloseStage: () => void;
   /** Restores a maximized pane on Escape. Without it Escape only closes. */
   readonly onToggleMaximize?: (paneId: string) => void;
@@ -190,6 +193,8 @@ export function StageHost({
   compactEditing,
   barActions,
   disableEscapeClose = false,
+  onSaveShortcut,
+  onSaveNextShortcut,
   onCloseStage,
   onToggleMaximize,
   onActivatePane,
@@ -214,7 +219,7 @@ export function StageHost({
     if (useMode) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || isComposingKeyEvent(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
         return;
       }
@@ -244,6 +249,36 @@ export function StageHost({
     <section
       aria-label={label ?? title}
       data-stage-host="true"
+      onKeyDownCapture={(event) => {
+        if (
+          !(event.metaKey || event.ctrlKey) ||
+          event.altKey ||
+          event.defaultPrevented ||
+          isComposingKeyEvent(event.nativeEvent)
+        )
+          return;
+        const key = event.key.toLowerCase();
+        const save =
+          key === "s"
+            ? onSaveShortcut
+            : key === "enter"
+              ? onSaveNextShortcut
+              : undefined;
+        if (!save) return;
+        // Capture before the editor isolates its keys. Portals still bubble
+        // through React, but a popup owns its own shortcuts.
+        if (
+          !(event.target instanceof Element) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]',
+          )
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) save();
+      }}
       data-stage-mode={mode}
       data-compact={compact ? "" : undefined}
       data-view-session-following={followingColor !== null ? "true" : undefined}

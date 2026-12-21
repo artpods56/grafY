@@ -21,7 +21,7 @@ import type { ReviewView } from "./review-view";
 // The editor reads the stored payload; a test only needs to see it open.
 vi.mock("./ReviewEditor", () => ({
   ReviewEditor: ({ artifact }: { artifact: ArtifactRef }) => (
-    <div data-editing={artifact.artifact_id} />
+    <textarea data-editing={artifact.artifact_id} aria-label="Review draft" />
   ),
   reviewEditorFor: () => null,
 }));
@@ -418,6 +418,80 @@ describe("ReviewMode corrections and checks", () => {
     ]);
   });
 
+  it.each(["x", "e"])("ignores repeats of the %s action", (key) => {
+    const { view, actions } = fixture({ canCheck: true, editing });
+    render(<ReviewMode view={view} compact={false} onBack={vi.fn()} />);
+
+    press(key);
+    React.act(() => {
+      region().dispatchEvent(
+        new KeyboardEvent("keydown", { key, repeat: true, bubbles: true }),
+      );
+    });
+
+    expect(actions).toEqual([{ type: key === "x" ? "check" : "edit" }]);
+  });
+
+  it.each(["s", "Enter"])("saves once from the editor with Ctrl+%s", (key) => {
+    const { view, actions } = fixture({
+      editing,
+      state: {
+        ...fixture().view.state,
+        phase: { kind: "editing", dirty: true, ask: null, error: null },
+      },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={vi.fn()} />);
+    const editor = document.querySelector("textarea")!;
+    editor.focus();
+
+    React.act(() => {
+      for (const repeat of [false, true]) {
+        editor.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            ctrlKey: true,
+            repeat,
+            bubbles: true,
+          }),
+        );
+      }
+    });
+
+    expect(actions).toEqual([
+      { type: "save", next: key === "Enter", hasStep: false },
+    ]);
+  });
+
+  it.each(["s", "Enter"])("leaves Ctrl+%s to a nested menu", (key) => {
+    const { view, actions } = fixture({
+      editing,
+      state: {
+        ...fixture().view.state,
+        phase: { kind: "editing", dirty: true, ask: null, error: null },
+      },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={vi.fn()} />);
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    const item = document.createElement("button");
+    menu.append(item);
+    region().append(menu);
+    item.focus();
+    const event = new KeyboardEvent("keydown", {
+      key,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      item.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(actions).toEqual([]);
+  });
+
   it("asks before leaving changes, and saves with ⌘S", () => {
     const base = fixture().view;
     const { view, actions } = fixture({
@@ -436,7 +510,7 @@ describe("ReviewMode corrections and checks", () => {
     expect(region().textContent).toContain("You have changes on this page.");
     click(button("Discard changes"));
     React.act(() => {
-      window.dispatchEvent(
+      document.querySelector("[data-editing]")!.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "s",
           metaKey: true,

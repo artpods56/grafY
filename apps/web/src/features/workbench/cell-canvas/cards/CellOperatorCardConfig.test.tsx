@@ -4,6 +4,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 import type {
   CreateCredential,
   Credential,
@@ -109,6 +111,67 @@ const askModelWithChoicesSpec: NodeSpec = {
 };
 
 describe("CellOperatorCard config interactions", () => {
+  it.each(["switch", "checkbox", "radio"])(
+    "keeps canvas shortcuts inside the config %s",
+    (role) => {
+      const spec = structuredClone(vectorLayerSpec);
+      if (role === "checkbox") {
+        const fields = spec.config_schema.properties as Record<
+          string,
+          Record<string, unknown>
+        >;
+        delete fields.visible!["x-grafy-widget"];
+      }
+      const container = mount(
+        spec,
+        { title: "Roads" },
+        { onConfigChange: vi.fn() },
+      );
+      const control = container.querySelector<HTMLElement>(
+        `[data-config-band] [role="${role}"]`,
+      )!;
+
+      const escaped = canvasKeysReachingWindow(control);
+
+      expect(escaped).toEqual([]);
+    },
+  );
+
+  it("keeps a comma-separated draft during IME confirmation", () => {
+    const spec = {
+      ...vectorLayerSpec,
+      config_schema: {
+        type: "object",
+        properties: {
+          labels: {
+            type: "array",
+            title: "Labels",
+            items: { anyOf: [{ type: "string" }, { type: "number" }] },
+          },
+        },
+      },
+    };
+    const onConfigChange = vi.fn();
+    const container = mount(spec, { labels: ["First"] }, { onConfigChange });
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Labels"]',
+    )!;
+    type(input, "First, Second");
+
+    React.act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          isComposing: true,
+        }),
+      );
+    });
+
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(input.value).toBe("First, Second");
+  });
+
   it("asks to open the advanced fold for its own card", () => {
     const onToggleConfigSection = vi.fn();
     const container = mount(

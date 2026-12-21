@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -102,6 +103,30 @@ describe("StageHost", () => {
       b: { id: "b", source: { kind: "output", nodeId: "n", port: "text" } },
     },
   };
+
+  it("leaves shortcuts in a portalled popup to that popup", () => {
+    const onSaveShortcut = vi.fn();
+    const props = hostProps({
+      onSaveShortcut,
+      header: createPortal(<input aria-label="Popup search" />, document.body),
+    });
+    mount(<StageHost {...props} />);
+    const search = document.querySelector("input")!;
+    search.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "s",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      search.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(onSaveShortcut).not.toHaveBeenCalled();
+  });
 
   it("locks split, drag, maximize and Escape in Use even for an editable View", () => {
     const renderPane = vi.fn<StageHostProps["renderPane"]>((pane) => (
