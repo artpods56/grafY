@@ -8,57 +8,94 @@ import { isSelectArea } from "../authoring/tiff-window-commands";
 import type { WorkflowNode, WorkflowEdge } from "../authoring/types";
 
 type Size = { width: number; height: number };
-export type WindowSize = Size | "loading" | "failed";
+export type WindowSize = Size | "loading" | "failed" | "deferred";
 export type WindowSizes = ReadonlyMap<string, WindowSize>;
 type Split = { width: number; height: number; index?: number };
 export type WindowRead = {
   id: string;
-  page?: number;
+  page: number | undefined;
   virtual?: boolean;
   splits?: Split[];
 };
 type Dimensions = Size & { col?: number; row?: number };
-function splitSize(input: Dimensions, split: Split) {
-  const { width, height, index } = split;
-  const col = input.col ?? 0,
-    row = input.row ?? 0;
-  const columns = Math.ceil(((col % width) + input.width) / width);
-  function span(start: number, length: number, step: number, at?: number) {
-    const offset = start % step;
-    const first = Math.min(length, step - offset);
-    if (at === undefined)
-      return { size: Math.max(first, Math.min(step, length - first)), start };
-    const begin = at === 0 ? start : start - offset + at * step;
-    return {
-      start: begin,
-      size: Math.min(at === 0 ? first : step, start + length - begin),
-    };
+
+// Successive unpicked grids cut each axis at the union of their page-aligned
+// boundaries. Scan those intervals independently instead of building every tile.
+function largestSpan(start: number, length: number, steps: number[]) {
+  const end = start + length;
+  const limit = Math.min(length, ...steps);
+  let largest = 0;
+  for (let cursor = start; cursor < end;) {
+    let size = end - cursor;
+    for (const step of steps) size = Math.min(size, step - (cursor % step));
+    largest = Math.max(largest, size);
+    if (largest === limit) break;
+    cursor += size;
   }
-  const x = span(
-    col,
-    input.width,
-    width,
-    index === undefined ? undefined : index % columns,
-  );
-  const y = span(
-    row,
-    input.height,
-    height,
-    index === undefined ? undefined : Math.floor(index / columns),
-  );
-  return { col: x.start, row: y.start, width: x.size, height: y.size };
+  return largest;
 }
-export function effectiveSize(
-  size: Dimensions,
-  splits: Split[] = [],
-): Dimensions {
-  return splits.reduce<Dimensions>(
-    (area, split) => splitSize(area, split),
-    size,
-  );
+
+function* spans(start: number, length: number, step: number, at?: number) {
+  const end = start + length;
+  let cursor =
+    at === undefined || at === 0 ? start : start - (start % step) + at * step;
+  while (cursor < end) {
+    const size = Math.min(end - cursor, step - (cursor % step));
+    yield { start: cursor, size };
+    if (at !== undefined) return;
+    cursor += size;
+  }
 }
+
+export function effectiveSize(size: Dimensions, splits: Split[] = []): Size {
+  if (!splits.length) return size;
+  const maxWidth = Math.min(size.width, ...splits.map((split) => split.width));
+  const maxHeight = Math.min(
+    size.height,
+    ...splits.map((split) => split.height),
+  );
+  const lastPick = splits.findLastIndex((split) => split.index !== undefined);
+  const remaining = splits.slice(lastPick + 1);
+  const widths = remaining.map((split) => split.width);
+  const heights = remaining.map((split) => split.height);
+  let largest: Size = { width: 0, height: 0 };
+
+  // A row-major pick couples the axes through its parent's column count.
+  // Visit possible parents lazily, preserving each cell's actual origin.
+  function visit(
+    { col = 0, row = 0, width, height }: Dimensions,
+    depth: number,
+  ) {
+    const split = splits[depth];
+    if (!split || depth > lastPick) {
+      const w = largestSpan(col, width, widths);
+      const h = largestSpan(row, height, heights);
+      if (w * h > largest.width * largest.height)
+        largest = { width: w, height: h };
+      return;
+    }
+    const columns = Math.ceil(((col % split.width) + width) / split.width);
+    const xIndex =
+      split.index === undefined ? undefined : split.index % columns;
+    const yIndex =
+      split.index === undefined ? undefined : Math.floor(split.index / columns);
+    for (const y of spans(row, height, split.height, yIndex)) {
+      for (const x of spans(col, width, split.width, xIndex)) {
+        if (x.size * y.size <= largest.width * largest.height) continue;
+        visit(
+          { col: x.start, row: y.start, width: x.size, height: y.size },
+          depth + 1,
+        );
+        if (largest.width === maxWidth && largest.height === maxHeight) return;
+      }
+    }
+  }
+  visit(size, 0);
+  return largest;
+}
+
 export function readKey(read: WindowRead) {
-  const key = read.page === undefined ? read.id : `${read.id}:${read.page}`;
+  const key = `${read.id}:${read.page ?? "wired"}`;
   return read.splits?.length ? key + JSON.stringify(read.splits) : key;
 }
 
@@ -123,7 +160,7 @@ export function tiffWindowInputs(
           {
             id: ref.artifact_id,
             virtual,
-            page: virtual && !page ? undefined : page,
+            page,
             splits,
           },
         ];
@@ -134,7 +171,7 @@ export function tiffWindowInputs(
     if (!producer) return [];
     const key = producer.id;
     const { spec, config } = producer.data;
-    if (isSelectArea(spec)) return select(producer, splits);
+    if (isSelectArea(spec)) return select(producer, splits, pick);
     if (spec.operator_id === "image.preprocess")
       return trace(key, "tiff", page, splits, pick);
     if (spec.operator_id === "gis.raster.mask")
@@ -177,6 +214,7 @@ export function tiffWindowInputs(
   function select(
     selector: WorkflowNode,
     splits: Split[],
+    pick?: number,
   ): readonly (WindowRead | Size)[] {
     const { width, height, col, row, page = 0, scope } = selector.data.config;
     if (bound(selector.id, "scope")) return [];
@@ -199,10 +237,9 @@ export function tiffWindowInputs(
         { width, height, col: Number(col ?? 0), row: Number(row ?? 0) },
         splits,
       );
-      return Array.from(
-        { length: Math.max(1, refs(selector.id, "tiff").length) },
-        () => size,
-      );
+      const count = refs(selector.id, "tiff").length;
+      if (pick !== undefined) return count > 0 && pick >= count ? [] : [size];
+      return Array.from({ length: Math.max(1, count) }, () => size);
     }
     const requested =
       typeof page === "number" &&
@@ -211,7 +248,7 @@ export function tiffWindowInputs(
       !bound(selector.id, "page")
         ? page
         : undefined;
-    return trace(selector.id, "tiff", requested, splits);
+    return trace(selector.id, "tiff", requested, splits, pick);
   }
   return spec.operator_version === 1
     ? select(node, [])

@@ -1450,11 +1450,14 @@ it("keeps each TIFF window on its own page and activates only the requested item
   const { container } = mount(2, { surface: windows });
   await React.act(async () => {});
   const items = all(container, "[data-sequence-item]");
-  expect(items[0]?.textContent).toContain("Page 1 · 50 × 30 px");
-  expect(items[1]?.textContent).toContain("Page 2 · 50 × 30 px");
+  expect(fetch).not.toHaveBeenCalled();
   const point = slotMiddle(open(2), 1);
   pointer("pointerdown", items[1]!, point.x, point.y);
   pointer("pointerup", window, point.x, point.y);
+  await React.act(async () => {});
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(items[0]?.textContent).not.toContain("Page 1 · 50 × 30 px");
+  expect(items[1]?.textContent).toContain("Page 2 · 50 × 30 px");
   expect(q(container, "[data-tiff-viewport]")).toBeNull();
 
   await React.act(async () =>

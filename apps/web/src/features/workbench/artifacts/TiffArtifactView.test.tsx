@@ -2,6 +2,7 @@
 
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ViewSessionImageViewport } from "@/lib/api/contract";
@@ -16,6 +17,7 @@ import {
 import { TiffWindowContext } from "../authoring/tiff-window-context";
 import { TIFF_ENTRY } from "./presentation/entries/tiff-entry";
 import { PaneShell } from "./presentation/PaneShell";
+import { VirtualRasterCard } from "./VirtualRasterCard";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
 
 type OsdHandlerEvent = { tileRequest?: { status?: number } };
@@ -1850,6 +1852,99 @@ it("browses pages without writing the linked detection window", async () => {
       host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
     ).toBe("2");
     expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("retains the thumbnail until retry resolves the saved page and rectangle", async () => {
+  const request = Promise.withResolvers<Response>();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  const artifact = {
+    artifact_id: "area",
+    artifact_type: "image.virtual_raster",
+    schema_version: 1,
+  };
+  const fetchPage = vi
+    .fn(async (url: string) =>
+      Response.json(
+        url.includes("/content")
+          ? {
+              source: {
+                artifact_id: "scan",
+                artifact_type: "file.tiff",
+                schema_version: 1,
+              },
+              window: { page: 2, col: 81, row: 22, width: 350, height: 30 },
+            }
+          : {
+              width: 800,
+              height: 600,
+              page_count: 3,
+              tile_size: 256,
+              min_level: 8,
+              max_level: 10,
+              tile_format: "png",
+            },
+      ),
+    )
+    .mockReturnValueOnce(request.promise);
+  vi.stubGlobal("fetch", fetchPage);
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <VirtualRasterCard
+            workspaceId="ws"
+            artifact={artifact}
+            title="Area"
+            live
+            selected
+          />
+        </SWRConfig>,
+      ),
+    );
+
+    const thumbnail = host.querySelector("img");
+    expect(thumbnail?.src).toContain("/area/thumbnail");
+    expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
+
+    await act(async () => request.resolve(new Response(null, { status: 503 })));
+
+    expect(host.querySelector("img")).toBe(thumbnail);
+    expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
+    expect(open.viewerStart).not.toHaveBeenCalled();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Layer details unavailable");
+    const retry = host.querySelector("button");
+    expect(retry?.textContent).toBe("Retry");
+
+    await act(async () => retry!.click());
+
+    expect(
+      host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+    ).toBe("2");
+    expect(host.textContent).not.toContain("Layer details unavailable");
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+
+    expect(open.viewerStart).toHaveBeenCalledOnce();
+    const rect = document.querySelector(
+      'svg[aria-label="Detection window"] rect',
+    );
+    expect(rect?.getAttribute("x")).toBe("81");
+    expect(rect?.getAttribute("y")).toBe("22");
+    expect(rect?.getAttribute("width")).toBe("350");
+    expect(rect?.getAttribute("height")).toBe("30");
   } finally {
     await act(async () => root.unmount());
   }

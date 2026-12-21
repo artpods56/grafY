@@ -455,7 +455,7 @@ describe("standalone virtual raster cards", () => {
     ).toBe("Layers");
   });
 
-  it("retries unavailable details without replacing the image viewer", async () => {
+  it("opens a windowless raster with layer controls after retrying its descriptor", async () => {
     const read = vi
       .fn(() =>
         Response.json({ source, steps: [{ transform_id: "image.grayscale" }] }),
@@ -463,17 +463,16 @@ describe("standalone virtual raster cards", () => {
       .mockReturnValueOnce(new Response(null, { status: 503 }));
     mockRaster(read);
     await render(surface, "live", new Map());
-    const viewport = container.querySelector("[data-tiff-viewport]");
 
-    const popup = await details();
+    expect(container.querySelector("[data-tiff-viewport]")).toBeNull();
+    expect(container.querySelector("img")?.src).toContain("/thumbnail");
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toContain("Layer details unavailable");
 
-    expect(popup.textContent).toContain("Layer details unavailable");
-    expect(container.querySelector('[aria-label="Scan source"]')).toBeNull();
-
-    await React.act(async () => popup.querySelector("button")!.click());
+    await React.act(async () => status!.querySelector("button")!.click());
 
     expect(read).toHaveBeenCalledTimes(2);
-    expect(container.querySelector("[data-tiff-viewport]")).toBe(viewport);
+    expect(container.querySelector("[data-tiff-viewport]")).not.toBeNull();
     expect(
       container.querySelector('[aria-label="Scan source"]'),
     ).not.toBeNull();

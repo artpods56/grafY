@@ -101,12 +101,17 @@ it("keeps a stored result static until explicit activation, then returns to the 
         </SWRConfig>,
       ),
     );
-  for (const mode of ["settled", "selected"] as const) {
-    await render(mode);
-    expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
-    expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
-    expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
-  }
+  await render("settled");
+
+  expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
+  expect(host.textContent).not.toContain("Page 3");
+  expect(fetch).not.toHaveBeenCalled();
+
+  await render("selected");
+
+  expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
+  expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
+  expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
 
   await act(async () =>

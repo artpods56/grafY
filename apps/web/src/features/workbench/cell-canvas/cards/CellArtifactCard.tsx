@@ -2604,7 +2604,8 @@ function ArtifactPreview({
             workspaceId={workspaceId}
             artifact={artifact}
             title={alt}
-            live={live && interactive}
+            live={live}
+            selected={selected}
             thumbnailUrl={surface.imageUrl}
             onImageLoad={onImageLoad}
             onSize={onSize}

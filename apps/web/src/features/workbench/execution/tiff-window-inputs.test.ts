@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { SavedGraphOrigin } from "@/lib/api/contract";
 import { nodeSpecFixture } from "../test-fixtures";
 import { createWorkflowNodeData, type WorkflowNode } from "../authoring/types";
-import { tiffWindowIssue } from "./tiff-window-inputs";
+import { effectiveSize, tiffWindowIssue } from "./tiff-window-inputs";
 const detector: WorkflowNode = {
   id: "detect",
   position: { x: 0, y: 0 },
@@ -17,9 +17,9 @@ detector.data.config = { strategy: "Single crop" };
 const small = { width: 1000, height: 1000 };
 const large = { width: 1001, height: 1000 };
 const sizes = new Map([
-  ["a", small],
-  ["b", large],
-  ["c", large],
+  ["a:0", small],
+  ["b:0", large],
+  ["c:0", large],
 ]);
 const type = { artifact_type: "image.virtual_raster", schema_version: 1 };
 const value = {
@@ -120,7 +120,7 @@ it("ignores disabled edges and checks the effective whole page rather than hidde
 });
 
 it("waits for pending descriptor reads before allowing a mapped run", () => {
-  const sizes = new Map([["a", "loading" as const]]);
+  const sizes = new Map([["a:0", "loading" as const]]);
   const issue = tiffWindowIssue(detector, new Map(), [], [origin], sizes);
   expect(issue).toBe("Checking TIFF dimensions…");
 });
@@ -138,16 +138,14 @@ it.each(["file.tiff", "image.virtual_raster"])(
       new Map(),
       [],
       [input],
-      new Map([[artifact_type === "file.tiff" ? "scan:0" : "scan", large]]),
+      new Map([["scan:0", large]]),
     );
     const failed = tiffWindowIssue(
       detector,
       new Map(),
       [],
       [input],
-      new Map([
-        [artifact_type === "file.tiff" ? "scan:0" : "scan", "failed" as const],
-      ]),
+      new Map([["scan:0", "failed" as const]]),
     );
     const unknown = tiffWindowIssue(detector, new Map(), [], []);
     expect(issue).toContain("1,001,000");
@@ -188,7 +186,13 @@ it("checks the input window itself for Whole area even with the page field wired
     value: { ...type, artifact_id: "b" },
   };
 
-  const issue = tiffWindowIssue(detector, nodes, edges, [parent], sizes);
+  const issue = tiffWindowIssue(
+    detector,
+    nodes,
+    edges,
+    [parent],
+    new Map([["b:wired", large]]),
+  );
   expect(issue).toContain("1,001,000");
 });
 
@@ -249,3 +253,120 @@ it.each([
     else expect(issue).toBeNull();
   },
 );
+
+it.each(["Whole area", "Selected area"])(
+  "checks only the second item picked after a mapped Select area (%s)",
+  (scope) => {
+    const select = createWorkflowNodeData(
+      nodeSpecFixture({ operator_id: "image.select_tiff_window" }),
+    );
+    select.config = { scope, width: 1200, height: 1200 };
+    const pick = createWorkflowNodeData(
+      nodeSpecFixture({ operator_id: "sequence.item_at" }),
+    );
+    pick.config = { index: 1 };
+    const nodes = new Map([
+      ["select", { id: "select", position: { x: 0, y: 0 }, data: select }],
+      ["pick", { id: "pick", position: { x: 0, y: 0 }, data: pick }],
+    ]);
+    const edges = [
+      {
+        id: "items",
+        source: "select",
+        sourcePort: "window",
+        target: "pick",
+        targetPort: "items",
+      },
+      {
+        id: "item",
+        source: "pick",
+        sourcePort: "item",
+        target: "detect",
+        targetPort: "window",
+      },
+    ];
+    const scans = {
+      ...origin,
+      to_node: "select",
+      to_port: "tiff",
+      value: { ...value, item_refs: value.item_refs.slice(0, 2) },
+    };
+    const pages = new Map([
+      ["a:0", { width: 4000, height: 4000 }],
+      ["b:0", { width: 250, height: 250 }],
+    ]);
+
+    const issue = tiffWindowIssue(detector, nodes, edges, [scans], pages);
+
+    if (scope === "Whole area") expect(issue).toBeNull();
+    else {
+      expect(issue).toContain("1,440,000");
+      expect(issue).not.toContain("first at item");
+    }
+  },
+);
+
+it("preserves the full aligned cell across two splits of an offset selection", () => {
+  const select = createWorkflowNodeData(
+    nodeSpecFixture({ operator_id: "image.select_tiff_window" }),
+  );
+  select.config = {
+    scope: "Selected area",
+    col: 600,
+    row: 0,
+    width: 1800,
+    height: 1200,
+  };
+  const split = createWorkflowNodeData(
+    nodeSpecFixture({
+      operator_id: "ocr.split_tiff_windows",
+      operator_version: 2,
+    }),
+  );
+  split.config = { tile_width: 1200, tile_height: 1200 };
+  const nodes = new Map([
+    ["select", { id: "select", position: { x: 0, y: 0 }, data: select }],
+    ["first", { id: "first", position: { x: 0, y: 0 }, data: split }],
+    ["second", { id: "second", position: { x: 0, y: 0 }, data: split }],
+  ]);
+  const edges = [
+    {
+      id: "input",
+      source: "select",
+      sourcePort: "window",
+      target: "first",
+      targetPort: "window",
+    },
+    {
+      id: "intermediate",
+      source: "first",
+      sourcePort: "windows",
+      target: "second",
+      targetPort: "window",
+    },
+    {
+      id: "output",
+      source: "second",
+      sourcePort: "windows",
+      target: "detect",
+      targetPort: "window",
+    },
+  ];
+
+  const issue = tiffWindowIssue(detector, nodes, edges, []);
+
+  expect(issue).toContain("1,440,000");
+});
+
+it("uses the parent cell's column count when picking from nested grids", () => {
+  // The left cell has only one column, so its second item is on the next row.
+  // The right cell has two columns and keeps the full first row.
+  const area = { col: 1200, row: 0, width: 2400, height: 1500 };
+
+  const size = effectiveSize(area, [
+    { width: 1800, height: 1800 },
+    { width: 1200, height: 1200, index: 1 },
+  ]);
+
+  expect(size).toEqual({ width: 1200, height: 1200 });
+});

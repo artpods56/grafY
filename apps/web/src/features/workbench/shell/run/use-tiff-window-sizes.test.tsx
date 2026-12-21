@@ -237,3 +237,91 @@ it("reads the requested page for a virtual raster without a window", async () =>
   expect(fetchPage).toHaveBeenCalledTimes(2);
   expect(preflight.blocked[0]?.sentence).toContain("1,048,576");
 });
+
+it.each([false, true])(
+  "a wired page uses only the virtual descriptor (has window: %s)",
+  async (windowed) => {
+    const selector = createWorkflowNodeData(
+      nodeSpecFixture({ operator_id: "image.select_tiff_window" }),
+    );
+    selector.config = { scope: "Whole area", page: 0 };
+    const nodes = [
+      detector,
+      { id: "area", position: { x: 0, y: 0 }, data: selector },
+    ];
+    const windowEdge = {
+      id: "window",
+      source: "area",
+      sourcePort: "window",
+      target: "detect",
+      targetPort: "window",
+    };
+    const edges = [
+      windowEdge,
+      {
+        id: "page",
+        source: "number",
+        sourcePort: "value",
+        target: "area",
+        targetPort: "config.page",
+      },
+    ];
+    const origins: SavedGraphOrigin[] = [
+      {
+        id: "scan",
+        to_node: "area",
+        to_port: "tiff",
+        collection_mode: "direct",
+        conversion_path: [],
+        value: windowRef,
+      },
+    ];
+    const fetchPage = vi.fn(async (url: string) =>
+      Response.json(
+        url.includes("/content")
+          ? {
+              source,
+              window: windowed
+                ? { page: 2, col: 0, row: 0, width: 1200, height: 1200 }
+                : null,
+            }
+          : { width: 4000, height: 4000 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchPage);
+
+    const { result, rerender } = await renderHook(
+      (connections) =>
+        useTiffWindowSizes("wired-" + windowed, nodes, connections, origins),
+      edges,
+    );
+    const preflight = runPreflight({
+      nodes,
+      edges,
+      origins,
+      candidates: ["detect"],
+      keys: {},
+      windowSizes: result.current.windowSizes,
+    });
+
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(fetchPage.mock.calls[0]?.[0]).toContain("/content");
+    if (windowed) expect(preflight.blocked[0]?.sentence).toContain("1,440,000");
+    else expect(preflight.ready).toEqual(["detect"]);
+
+    await rerender([windowEdge]);
+    const explicit = runPreflight({
+      nodes,
+      edges: [windowEdge],
+      origins,
+      candidates: ["detect"],
+      keys: {},
+      windowSizes: result.current.windowSizes,
+    });
+
+    expect(explicit.blocked[0]?.sentence).toContain(
+      windowed ? "1,440,000" : "16,000,000",
+    );
+    expect(fetchPage).toHaveBeenCalledTimes(windowed ? 1 : 2);
+  },
+);

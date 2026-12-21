@@ -48,6 +48,7 @@ from grafy_core.raster.transforms import (
     RasterTransformStep,
     VirtualRaster,
 )
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
@@ -209,6 +210,7 @@ class CanvasTiler:
         image: Image.Image,
         *,
         max_level: int,
+        page_count: int = 1,
         page_affine: tuple[float, float, float, float, float, float] = PAGE_AFFINE,
         page_crs: str = PAGE_CRS,
         tile_format: TileExtension = "png",
@@ -216,10 +218,13 @@ class CanvasTiler:
         self.image = image
         self.max_level = max_level
         self.tile_size = 256
+        self.page_count = page_count
         self.page_affine = page_affine
         self.page_crs = page_crs
         self.tile_format: TileExtension = tile_format
         self.tiles: list[tuple[int, int, int]] = []
+        self.info_pages: list[int] = []
+        self.geo_tile_pages: list[int] = []
         self.geo_tiles: list[tuple[int, int, int]] = []
         self.missing_tiles: set[tuple[int, int, int]] = set()
         self.corrupt_body: bytes | None = None
@@ -234,11 +239,11 @@ class CanvasTiler:
         return (a, b, a * col + b * row + c, d, e, d * col + e * row + f)
 
     async def info(self, source: TiffSource) -> ImageInfoResponse:
-        del source
+        self.info_pages.append(source.page)
         return ImageInfoResponse(
             width=self.image.width,
             height=self.image.height,
-            page_count=1,
+            page_count=self.page_count,
             has_alpha="A" in self.image.getbands(),
             tile_size=256,
             min_level=0,
@@ -294,7 +299,8 @@ class CanvasTiler:
         y: int,
         extension: TileExtension,
     ) -> TilerImage:
-        del source, extension
+        del extension
+        self.geo_tile_pages.append(source.page)
         self.geo_tiles.append((z, x, y))
         overview = self.image.resize((256, 256), Image.Resampling.NEAREST)
         return TilerImage(encode_png(overview), "image/png")
@@ -575,6 +581,7 @@ async def make_masked(
     image: Image.Image,
     *,
     steps: list[RasterTransformStep] | None = None,
+    window: TiffPixelWindow | None = None,
     pixel_bounds: tuple[float, float, float, float] = (100.0, 100.0, 200.0, 200.0),
     max_level: int = 0,
     tile_format: TileExtension = "png",
@@ -601,7 +608,14 @@ async def make_masked(
             content_hash=TIFF_SHA,
         ),
         steps=steps or [],
-        masks=[RasterMask(features=features.ref(), fill=MASK_FILL)],
+        window=window,
+        masks=[
+            RasterMask(
+                features=features.ref(),
+                fill=MASK_FILL,
+                page=window.page if window else 0,
+            )
+        ],
     )
     virtual = ArtifactObject(
         workspace_id=WS,
@@ -626,6 +640,7 @@ async def make_masked(
     tiler = CanvasTiler(
         image,
         max_level=max_level,
+        page_count=window.page + 1 if window else 1,
         page_affine=page_affine,
         page_crs=MASK_CRS,
         tile_format=tile_format,

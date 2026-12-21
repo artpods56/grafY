@@ -34,7 +34,7 @@ export function useTiffWindowSizes(
     reads.length ? ["crop-sizes", workspaceId, reads] : null,
     async () => {
       const sizes = new Map<string, WindowSize>();
-      async function read(item: WindowRead) {
+      async function read(item: WindowRead): Promise<WindowSize | undefined> {
         if (item.virtual) {
           const url = artifactInlineContentUrl(workspaceId, item.id);
           const descriptor =
@@ -44,9 +44,10 @@ export function useTiffWindowSizes(
           if (descriptor.window)
             return effectiveSize(descriptor.window, item.splits);
         }
+        if (item.page === undefined) return "deferred";
         const { width, height } = await getImageInfo(
           imagePath(workspaceId, item.id),
-          item.page ?? 0,
+          item.page,
         );
         if (
           !Number.isSafeInteger(width) ||
