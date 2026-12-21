@@ -123,6 +123,138 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     host.remove();
   });
 
+  async function renderText(
+    artifact = TEXT_ARTIFACT,
+    onInlineArtifactSaved = vi.fn(),
+  ) {
+    await React.act(async () => {
+      root.render(
+        <SWRConfig
+          value={{ provider: () => new Map(), shouldRetryOnError: false }}
+        >
+          <CellArtifactCard
+            card={textCard()}
+            surface={textSurface({ artifact })}
+            selected
+            dragging={false}
+            inlineEditingCardId={textCard().id}
+            onInlineArtifactSaved={onInlineArtifactSaved}
+          />
+        </SWRConfig>,
+      );
+    });
+  }
+
+  it.each(["", "Loaded instructions", '{"a":1}'])(
+    "waits for the confirmed document %j before editing",
+    async (value) => {
+      const request = Promise.withResolvers<unknown>();
+      apiMocks.fetchCardText.mockReturnValue(request.promise);
+
+      await renderText();
+
+      expect(host.querySelector("textarea")).toBeNull();
+      expect(host.textContent).toContain("Loading text");
+
+      await React.act(async () =>
+        request.resolve({ text: JSON.stringify({ value }), truncated: false }),
+      );
+
+      const input = host.querySelector("textarea")!;
+      expect(input.value).toBe(value);
+      expect(document.activeElement).toBe(input);
+      expect(apiMocks.createArtifact).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the saved text for an immediate second edit while the new artifact loads", async () => {
+    const next = { ...TEXT_ARTIFACT, artifact_id: "art-text-2" };
+    const request = Promise.withResolvers<unknown>();
+    const onSaved = vi.fn();
+    apiMocks.createArtifact.mockResolvedValue(next);
+    await renderText(TEXT_ARTIFACT, onSaved);
+    const input = host.querySelector("textarea")!;
+    await React.act(async () => setInputValue(input, "Version B"));
+    await React.act(async () => input.blur());
+    expect(onSaved).toHaveBeenCalledOnce();
+    apiMocks.fetchCardText.mockReturnValue(request.promise);
+
+    await renderText(next, onSaved);
+
+    const editor = host.querySelector("textarea")!;
+    expect(editor.value).toBe("Version B");
+    expect(apiMocks.fetchCardText).toHaveBeenLastCalledWith(
+      expect.arrayContaining(["art-text-2"]),
+    );
+
+    await React.act(async () => setInputValue(editor, "Version C"));
+    await React.act(async () =>
+      request.resolve({ text: '{"value":"Version B"}', truncated: false }),
+    );
+
+    expect(editor.value).toBe("Version C");
+
+    await React.act(async () => editor.blur());
+
+    expect(apiMocks.createArtifact).toHaveBeenLastCalledWith(
+      "ws-1",
+      expect.objectContaining({
+        derived_from_artifact_id: "art-text-2",
+        payload: { value: "Version C" },
+      }),
+    );
+  });
+
+  it("does not seed a new artifact from the previous key while its text is pending", async () => {
+    const next = Promise.withResolvers<unknown>();
+    await renderText();
+    expect(host.querySelector("textarea")?.value).toBe("Initial instructions");
+    apiMocks.fetchCardText.mockReturnValue(next.promise);
+
+    await renderText({ ...TEXT_ARTIFACT, artifact_id: "art-text-2" });
+
+    expect(host.querySelector("textarea")).toBeNull();
+
+    await React.act(async () =>
+      next.resolve({ text: '{"value":"New instructions"}', truncated: false }),
+    );
+
+    expect(host.querySelector("textarea")?.value).toBe("New instructions");
+  });
+
+  it("ignores an earlier artifact's response after switching to a new one", async () => {
+    const previous = Promise.withResolvers<unknown>();
+    apiMocks.fetchCardText
+      .mockReturnValueOnce(previous.promise)
+      .mockResolvedValue({ text: '{"value":"Version B"}', truncated: false });
+    await renderText();
+    await renderText({ ...TEXT_ARTIFACT, artifact_id: "art-text-2" });
+
+    await React.act(async () =>
+      previous.resolve({ text: '{"value":"Version A"}', truncated: false }),
+    );
+
+    expect(host.querySelector("textarea")?.value).toBe("Version B");
+    expect(apiMocks.createArtifact).not.toHaveBeenCalled();
+  });
+
+  it("offers a retry instead of an editable fallback after a fetch failure", async () => {
+    apiMocks.fetchCardText.mockRejectedValueOnce(new Error("offline"));
+    await renderText();
+    const retry = host.querySelector<HTMLButtonElement>(
+      'button[title="Retry loading text"]',
+    )!;
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not load text",
+    );
+
+    await React.act(async () => retry.click());
+
+    expect(apiMocks.fetchCardText).toHaveBeenCalledTimes(2);
+    expect(host.querySelector("textarea")?.value).toBe("Initial instructions");
+  });
+
   it.each([
     {
       type: "scalar.integer",

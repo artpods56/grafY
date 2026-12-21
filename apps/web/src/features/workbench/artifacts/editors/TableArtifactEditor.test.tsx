@@ -16,51 +16,159 @@ afterEach(async () => {
     await act(async () => root.unmount());
   }
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
-describe("TableArtifactEditor", () => {
-  it("saves the edited table.data@1 payload", async () => {
-    const onSave = vi.fn();
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.push(root);
-    await act(async () => {
-      root.render(
-        <TableArtifactEditor
-          workspaceId="ws"
-          artifactType="table.data"
-          schemaVersion={1}
-          initialPayload={{
-            columns: [{ id: "name", title: "Name", value_type: "text" }],
-            rows: [{ name: "Ada" }],
-          }}
-          onSave={onSave}
-          onCancel={() => {}}
-        />,
-      );
+async function mountCell(valueType: string, value: unknown) {
+  const onSave = vi.fn();
+  const onDraftChange = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  function Parent() {
+    const [payload, setPayload] = React.useState<Record<string, unknown>>({
+      columns: [{ id: "field", title: "Field", value_type: valueType }],
+      rows: [{ field: value }],
     });
-    const cell = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Name, row 1"]',
+    return (
+      <TableArtifactEditor
+        workspaceId="ws"
+        artifactType="table.data"
+        schemaVersion={1}
+        initialPayload={payload}
+        onDraftChange={(next) => {
+          onDraftChange(next);
+          setPayload(next);
+        }}
+        onSave={onSave}
+        onCancel={() => {}}
+      />
     );
-    const save = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Save",
-    );
-    if (!cell || !save) throw new Error("missing controls");
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set;
+  }
+
+  await act(async () =>
+    root.render(
+      <React.StrictMode>
+        <Parent />
+      </React.StrictMode>,
+    ),
+  );
+  const cell = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Field, row 1"]',
+  )!;
+  const buttons = [...container.querySelectorAll("button")];
+  const undo = buttons.find((button) => button.textContent === "Undo")!;
+  const save = buttons.find((button) => button.textContent === "Save")!;
+  await act(async () => cell.focus());
+  const type = async (text: string) => {
     await act(async () => {
-      setter?.call(cell, "Grace");
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(cell, text);
+      cell.setSelectionRange(1, 1);
       cell.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => {
-      save.click();
-    });
+  };
+  return { cell, undo, save, type, onSave, onDraftChange };
+}
+
+describe("TableArtifactEditor", () => {
+  it("saves the active cell in the table.data@1 payload", async () => {
+    const { type, save, onSave } = await mountCell("text", "Ada");
+    await type("Grace");
+
+    await act(async () => save.click());
+
     expect(onSave).toHaveBeenCalledWith({
-      columns: [{ id: "name", title: "Name", value_type: "text" }],
-      rows: [{ name: "Grace" }],
+      columns: [{ id: "field", title: "Field", value_type: "text" }],
+      rows: [{ field: "Grace" }],
     });
+  });
+
+  it.each([
+    { valueType: "number", initial: 2, text: "1.", expected: 1 },
+    { valueType: "number", initial: 2, text: "-0.25", expected: -0.25 },
+    { valueType: "text", initial: "old", text: "   ", expected: null },
+    {
+      valueType: "json",
+      initial: {},
+      text: '{"key":"value"}',
+      expected: { key: "value" },
+    },
+  ])(
+    "holds $text until Enter and undoes the entire edit once",
+    async ({ valueType, initial, text, expected }) => {
+      const { cell, type, undo, onDraftChange } = await mountCell(
+        valueType,
+        initial,
+      );
+      const original = cell.value;
+      const errors = vi.spyOn(console, "error");
+
+      for (let i = 1; i <= text.length; i++) await type(text.slice(0, i));
+
+      expect(cell.value).toBe(text);
+      expect(cell.selectionStart).toBe(1);
+      expect(document.activeElement).toBe(cell);
+      expect(undo.disabled).toBe(true);
+      expect(onDraftChange).not.toHaveBeenCalled();
+
+      await act(async () => {
+        cell.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      });
+
+      expect(onDraftChange).toHaveBeenCalledOnce();
+      expect(onDraftChange).toHaveBeenCalledWith(
+        expect.objectContaining({ rows: [{ field: expected }] }),
+      );
+      expect(undo.disabled).toBe(false);
+
+      await act(async () => undo.click());
+
+      expect(cell.value).toBe(original);
+      expect(undo.disabled).toBe(true);
+      expect(errors).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a JSON string literal quoted and blocks Save until the container is valid", async () => {
+    const { cell, type, save, onDraftChange, onSave } = await mountCell(
+      "json",
+      {},
+    );
+    await type('"literal"');
+    expect(cell.value).toBe('"literal"');
+
+    await act(async () => save.click());
+
+    expect(cell.value).toBe('"literal"');
+    expect(cell.getAttribute("aria-invalid")).toBe("true");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onDraftChange).not.toHaveBeenCalled();
+
+    await type('["literal"]');
+    await act(async () => save.click());
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ rows: [{ field: ["literal"] }] }),
+    );
+    expect(onDraftChange).toHaveBeenCalledOnce();
+  });
+
+  it("publishes the parsed value on blur", async () => {
+    const { cell, type, onDraftChange } = await mountCell("number", 0);
+    await type("1.");
+
+    await act(async () => cell.blur());
+
+    expect(cell.value).toBe("1");
+    expect(onDraftChange).toHaveBeenCalledWith(
+      expect.objectContaining({ rows: [{ field: 1 }] }),
+    );
   });
 });

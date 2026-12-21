@@ -85,6 +85,20 @@ export function inlineTextPayloadField(
   return artifactType === "text.markdown" ? "markdown" : "value";
 }
 
+/** An empty string is a loaded document. Null means we still need its contents. */
+export function inlineTextBase(
+  session: InlineTextEditSession,
+  artifactId: string,
+  loaded: string | null,
+): string | null {
+  if (session.kind === "idle") {
+    return session.lastSaved?.artifactId === artifactId
+      ? session.lastSaved.text
+      : loaded;
+  }
+  return session.artifactId === artifactId ? session.initialText : loaded;
+}
+
 export function isInlineTextDirty(session: InlineTextEditSession): boolean {
   return (
     session.kind === "editing" && session.draftText !== session.initialText
@@ -126,7 +140,11 @@ export function reduceInlineTextEditSession(
         error: null,
       };
     case "save": {
-      if (state.kind !== "editing") return state;
+      if (
+        state.kind !== "editing" ||
+        state.artifactId !== action.artifact.artifact_id
+      )
+        return state;
       if (state.draftText === state.initialText) {
         return INITIAL_INLINE_TEXT_EDIT_SESSION;
       }

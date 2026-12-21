@@ -15,6 +15,8 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { ArtifactRef, Credential, NodeSpec } from "@/lib/api";
+import { getArtifactTableCell } from "@/lib/api/artifacts";
+import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { SubmitReviewDecisionsResponse } from "@/lib/api";
@@ -25,6 +27,10 @@ import {
   type SgkpMatchMode,
   type SgkpScope,
 } from "../../authoring/place-lookup-graph";
+import {
+  IDLE_REVIEW_CELL,
+  reduceReviewCellEdit,
+} from "../../artifacts/artifact-renderers/table/review-cell-edit";
 import {
   TableArtifactRenderer,
   type TableReviewOverlay,
@@ -998,8 +1004,6 @@ function DecisionQueue({
     reject,
     autoAdvance,
     setAutoAdvance,
-    dirtyCount,
-    saveAll,
     selectKey,
     selectNext,
     selectPrev,
@@ -1008,12 +1012,57 @@ function DecisionQueue({
   } = session;
   const appliedDecision = activeItem?.hasNewData ? null : activeItem?.decision;
 
-  const take = React.useCallback(
-    (key: string) => {
-      if (key !== activeItem?.key) selectKey(key);
+  // The queue dispatches against its current session synchronously. Apply the
+  // validated field before saveAll snapshots the decisions, even in one key event.
+  const [cellEdit, dispatchCell] = useEffectReducer(
+    reduceReviewCellEdit,
+    IDLE_REVIEW_CELL,
+    (effect, send) => {
+      if (effect.type === "load") {
+        const { target } = effect;
+        void getArtifactTableCell(
+          workspaceId,
+          target.artifactId,
+          target.rowIndex,
+          target.columnId,
+        ).then(
+          (cell) => send({ type: "loaded", target, cell }),
+          () => send({ type: "failed", target }),
+        );
+      } else if (effect.type === "edit") {
+        selectKey(effect.target.key);
+        session.editField(effect.target.columnId, effect.value);
+      } else {
+        void session.saveAll();
+      }
     },
-    [activeItem?.key, selectKey],
+    { flush: "sync" },
   );
+  React.useLayoutEffect(() => {
+    dispatchCell({ type: "cancel" });
+  }, [
+    dispatchCell,
+    workspaceId,
+    projectId,
+    graphId,
+    nodeId,
+    itemsArtifactRef?.artifact_id,
+    canEdit,
+  ]);
+  const saveAll = React.useCallback(
+    () => dispatchCell({ type: "save" }),
+    [dispatchCell],
+  );
+  const editing = cellEdit.kind === "editing";
+  const dirtyCount =
+    session.dirtyCount +
+    (editing &&
+    cellEdit.text !== cellEdit.original &&
+    !session.items.some(
+      (item) => item.key === cellEdit.target.key && item.isDirty,
+    )
+      ? 1
+      : 0);
 
   const onUnsavedCountChangeRef = React.useRef(onUnsavedCountChange);
   React.useLayoutEffect(() => {
@@ -1037,7 +1086,7 @@ function DecisionQueue({
       if (event.isComposing) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       if (event.key.toLowerCase() !== "s") return;
-      if (!canEdit || dirtyCount === 0) return;
+      if (!canEdit || (!editing && dirtyCount === 0)) return;
       event.preventDefault();
       event.stopPropagation();
       void saveAll();
@@ -1072,6 +1121,7 @@ function DecisionQueue({
     approve,
     canEdit,
     dirtyCount,
+    editing,
     hasActiveItem,
     reject,
     saveAll,
@@ -1866,8 +1916,14 @@ function DecisionQueue({
     if (session.filter === "all" && session.searchQuery.trim() === "") {
       return null;
     }
-    return session.visibleItems.map((item) => item.sourceRowIndex);
-  }, [session.filter, session.searchQuery, session.visibleItems]);
+    const rows = session.visibleItems.map((item) => item.sourceRowIndex);
+    // Tab can move to another cell after the first edit resolves a pending row.
+    if (cellEdit.kind !== "idle" && !rows.includes(cellEdit.target.rowIndex)) {
+      rows.push(cellEdit.target.rowIndex);
+      rows.sort((a, b) => a - b);
+    }
+    return rows;
+  }, [cellEdit, session.filter, session.searchQuery, session.visibleItems]);
 
   const onSelectRow = React.useCallback(
     (sourceRowIndex: number) => {
@@ -1875,16 +1931,6 @@ function DecisionQueue({
       if (item) selectKey(item.key);
     },
     [itemByRowIndex, selectKey],
-  );
-
-  const onEditCell = React.useCallback(
-    (sourceRowIndex: number, columnId: string, value: unknown) => {
-      const item = itemByRowIndex.get(sourceRowIndex);
-      if (!item) return;
-      take(item.key);
-      session.editField(columnId, value);
-    },
-    [itemByRowIndex, session, take],
   );
 
   const extraHeaderTools = useMode ? null : (
@@ -2105,7 +2151,8 @@ function DecisionQueue({
           }
         : undefined,
     onSelectRow,
-    onEditCell,
+    cellEdit,
+    dispatchCell,
     columnContext: reviewColumnContext,
   };
 

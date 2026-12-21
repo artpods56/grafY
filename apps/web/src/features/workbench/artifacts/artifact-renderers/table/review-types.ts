@@ -3,6 +3,8 @@ import type * as React from "react";
 import type { PaneMenuItem } from "../../presentation/chrome-types";
 import type { ReviewColumnContext } from "./column-order";
 
+import type { ReviewCellAction, ReviewCellEdit } from "./review-cell-edit";
+
 export type TableReviewRowStatus =
   "pending" | "proposed" | "handback" | "verified" | "rejected" | "auto";
 
@@ -36,11 +38,8 @@ export interface TableReviewOverlay {
   readonly emptyMessage?: string;
   readonly onShowAll?: () => void;
   readonly onSelectRow: (sourceRowIndex: number) => void;
-  readonly onEditCell: (
-    sourceRowIndex: number,
-    columnId: string,
-    value: unknown,
-  ) => void;
+  readonly cellEdit: ReviewCellEdit;
+  readonly dispatchCell: (action: ReviewCellAction) => void;
   /**
    * Decision-step column roles and linked-map state, driving compare-first
    * default column ordering, hidden coordinates beside a map, and plain-text
