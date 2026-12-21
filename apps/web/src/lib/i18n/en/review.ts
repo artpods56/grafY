@@ -255,7 +255,7 @@ export const review = {
   "review.queue.readOnly": "View only",
   "review.queue.inspect": "Inspect agent view",
   "review.queue.duplicateCandidate":
-    "Candidates with the same ID in this group can’t be edited. Give each candidate a unique ID.",
+    "Candidates with the same ID can’t be edited individually. Give each candidate a unique ID.",
   "review.queue.candidateCount": "Candidates ({count})",
   "review.queue.candidates": "Candidates",
   "review.queue.candidatesFor": "Candidates for {record}",

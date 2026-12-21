@@ -75,7 +75,12 @@ import {
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
-import { cellText, cellNumber, lookupCell } from "./decision-queue-model";
+import {
+  cellText,
+  cellNumber,
+  lookupCell,
+  resolveColumnId,
+} from "./decision-queue-model";
 import type {
   DecisionQueueCandidate,
   DecisionQueueConfig,
@@ -754,6 +759,7 @@ export function buildReviewRowOverlay(
     hasNewData: item.hasNewData,
     note: decision?.note ?? null,
     effectiveValues,
+    fieldOverrides: item.hasNewData ? undefined : decision?.fieldOverrides,
     editedColumnIds,
   };
 }
@@ -1019,6 +1025,7 @@ function DecisionQueue({
       number,
       TableReviewRowOverlay & { candidate?: DecisionQueueCandidate }
     >();
+    const duplicateReason = t("review.queue.duplicateCandidate");
     for (const item of session.items) {
       const overlay = buildReviewRowOverlay(
         item,
@@ -1027,13 +1034,15 @@ function DecisionQueue({
       );
       for (const [position, index] of item.sourceRowIndices.entries()) {
         const candidate = item.candidates[position];
-        const readOnlyReason = candidate?.ambiguous
-          ? t("review.queue.duplicateCandidate")
+        const readOnlyColumns = candidate?.ambiguous
+          ? new Map(
+              Object.keys(candidate.fields).map((id) => [id, duplicateReason]),
+            )
           : undefined;
         if (!candidate || index === item.sourceRowIndex) {
           rows.set(
             index,
-            readOnlyReason ? { ...overlay, readOnlyReason } : overlay,
+            readOnlyColumns ? { ...overlay, readOnlyColumns } : overlay,
           );
           continue;
         }
@@ -1044,7 +1053,7 @@ function DecisionQueue({
         rows.set(index, {
           ...overlay,
           candidate,
-          readOnlyReason,
+          readOnlyColumns,
           effectiveValues: { ...overlay.effectiveValues, ...candidate.fields },
           editedColumnIds,
         });
@@ -1075,7 +1084,8 @@ function DecisionQueue({
       } else if (effect.type === "edit") {
         const { key, rowIndex, columnId } = effect.target;
         const row = rowBySourceIndex.get(rowIndex);
-        if (!row || row.readOnlyReason || row.key !== key) return;
+        if (!row || row.readOnlyColumns?.has(columnId) || row.key !== key)
+          return;
         selectKey(key);
         const { candidate } = row;
         const candidateId =
@@ -2164,9 +2174,15 @@ function DecisionQueue({
     [hasOpenMapPane, session.config],
   );
 
+  const coordinateColumnIds = new Set<string>();
+  for (const ref of [session.config?.lonColumn, session.config?.latColumn]) {
+    const id = ref && resolveColumnId(session.columns, ref);
+    if (id) coordinateColumnIds.add(id);
+  }
   const tableReviewOverlay: TableReviewOverlay = {
     canEdit,
     editableColumnIds,
+    coordinateColumnIds,
     activeRowIndex: activeItem?.sourceRowIndex ?? null,
     visibleRowIndices,
     rowBySourceIndex,

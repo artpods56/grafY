@@ -20,11 +20,15 @@ interface Target {
   rowIndex: number;
   columnId: string;
   valueType: TableValueType;
+  /** Changing the text creates the first explicit coordinate override (#600). */
+  createOverride?: boolean;
 }
 
 interface Source extends Target {
   /** Missing values need a full cell read. Null is already a complete value. */
   value: unknown;
+  /** The field being edited can differ from the point shown in the table. */
+  currentValue?: unknown;
 }
 
 export type ReviewCellEdit =
@@ -99,7 +103,7 @@ function isUnchangedValue(
 }
 
 function beginEdit(
-  { value, ...target }: Source,
+  { value, currentValue = value, ...target }: Source,
   exec: (effect: ReviewCellEffect) => void,
   fromLoad = false,
 ): ReviewCellEdit {
@@ -116,15 +120,17 @@ function beginEdit(
         : String(value);
   const originalValue =
     !asJson &&
-    typeof value === "string" &&
+    typeof currentValue === "string" &&
     (target.valueType === "integer" ||
       target.valueType === "number" ||
       target.valueType === "boolean")
       ? parseCellInput(
-          target.valueType === "boolean" ? value.toLowerCase() : value,
+          target.valueType === "boolean"
+            ? currentValue.toLowerCase()
+            : currentValue,
           target.valueType,
         )
-      : value;
+      : currentValue;
   return {
     kind: "editing",
     target,
@@ -199,7 +205,7 @@ export function reduceReviewCellEdit(
                 { original: state.originalValue },
               );
         if ("error" in result) return { ...state, error: result.error };
-        if (!isUnchangedValue(result.value, state)) {
+        if (target.createOverride || !isUnchangedValue(result.value, state)) {
           exec({ type: "edit", target, value: result.value });
         }
       }

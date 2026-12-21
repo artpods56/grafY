@@ -219,10 +219,10 @@ const OPTIONS: readonly PaneSourceOption[] = [
   },
 ];
 
-function mockArtifacts() {
+function mockArtifacts(columns: TablePage["columns"] = itemsPayload.columns) {
   api.fetchArtifactJsonPayload.mockImplementation(
     async (_workspace: string, id: string) => {
-      if (id === "items-1") return itemsPayload;
+      if (id === "items-1") return { ...itemsPayload, columns };
       return {
         columns: [
           { id: "record_key", title: "Record", value_type: "text" },
@@ -233,13 +233,15 @@ function mockArtifacts() {
     },
   );
   api.getArtifactTableSchema.mockResolvedValue({
-    columns: itemsPayload.columns,
+    columns,
     total_rows: itemsPayload.rows.length,
   });
-  api.getArtifactTablePage.mockResolvedValue(makeTablePage());
+  api.getArtifactTablePage.mockResolvedValue({ ...makeTablePage(), columns });
   api.queryArtifactTablePage.mockImplementation(
-    async (_workspace: string, _id: string, query: TableQueryInput) =>
-      makeTablePage(query.filter_row_indices ?? undefined),
+    async (_workspace: string, _id: string, query: TableQueryInput) => ({
+      ...makeTablePage(query.filter_row_indices ?? undefined),
+      columns,
+    }),
   );
   api.submitReviewDecisions.mockImplementation(
     async (_w, _p, _g, _n, body) => ({
@@ -673,7 +675,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
   }
 
   it.each([0, 1])(
-    "explains why duplicate candidate row %i is read-only",
+    "explains why the name on duplicate candidate row %i is read-only",
     async (row) => {
       const container = await openCandidateGroup(["duplicate", "duplicate"]);
 
@@ -685,40 +687,113 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     },
   );
 
-  it("matches main when editing a grouped longitude without a picked point (#600)", async () => {
-    const container = await openCandidateGroup();
-    const longitude = tableRows(container)[1]!.querySelector(
-      'td[data-column-id="longitude"]',
-    )!;
+  it.each([
+    { row: 0, first: "longitude", next: "latitude", shiftKey: false },
+    { row: 1, first: "latitude", next: "longitude", shiftKey: true },
+  ])(
+    "matches main when tabbing from $first on duplicate candidate row $row (#600)",
+    async ({ row, first, next, shiftKey }) => {
+      const container = await openCandidateGroup(["duplicate", "duplicate"]);
 
-    expect(longitude.textContent).toBe("3");
+      const input = await startCell(container, first, row);
 
-    const input = await startCell(container, "longitude", 1);
+      expect(input).not.toBeNull();
+      expect(input.closest("td")?.title).not.toContain("same ID");
 
-    // Main opens the group's shared value even on the second row (#600).
-    expect(input.value).toBe("1");
+      await typeCell(input, "25");
+      await press(input, { key: "Tab", shiftKey });
 
-    await typeCell(input, "25");
+      const second = tableRows(container)[row]!.querySelector<HTMLInputElement>(
+        `td[data-column-id="${next}"] input`,
+      )!;
+      expect(document.activeElement).toBe(second);
+
+      await typeCell(second, "35");
+      await press(second, { key: "Enter" });
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          record_key: "a",
+          picked_candidate: null,
+          picked_candidate_source: null,
+          decision_lon: null,
+          decision_lat: null,
+          field_overrides: { [first]: 25, [next]: 35 },
+        }),
+      ]);
+    },
+  );
+
+  it("matches main when correcting the item's own longitude to 1.0 (#600)", async () => {
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+    const input = await startCell(container, "longitude");
+    await typeCell(input, "250");
     await press(input, { key: "Enter" });
-    await React.act(async () =>
-      container
-        .querySelector<HTMLButtonElement>("[data-decision-save]")!
-        .click(),
-    );
+
+    const reopened = await startCell(container, "longitude");
+    await typeCell(reopened, "1.0");
+    await press(reopened, { key: "s", ctrlKey: true });
 
     const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
     expect(changes).toEqual([
       expect.objectContaining({
-        record_key: "a",
-        decision_status: "edited",
         picked_candidate: null,
-        picked_candidate_source: null,
         decision_lon: null,
         decision_lat: null,
-        field_overrides: { longitude: 25 },
+        field_overrides: { longitude: 1 },
       }),
     ]);
   });
+
+  it.each([
+    { text: "25", expected: 25 },
+    { text: "1.0", expected: 1 },
+    { text: "3.0", expected: 3 },
+  ])(
+    "matches main when setting the second grouped longitude to $text (#600)",
+    async ({ text, expected }) => {
+      const container = await openCandidateGroup();
+      const longitude = tableRows(container)[1]!.querySelector(
+        'td[data-column-id="longitude"]',
+      )!;
+
+      expect(longitude.textContent).toBe("3");
+
+      const input = await startCell(container, "longitude", 1);
+
+      // Main opens the group's shared value even on the second row (#600).
+      expect(input.value).toBe("1");
+
+      await typeCell(input, text);
+      await press(input, { key: "Enter" });
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-decision-save]")!
+          .click(),
+      );
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          record_key: "a",
+          decision_status: "edited",
+          picked_candidate: null,
+          picked_candidate_source: null,
+          decision_lon: null,
+          decision_lat: null,
+          field_overrides: { longitude: expected },
+        }),
+      ]);
+    },
+  );
 
   it("edits and submits the second candidate on its own row", async () => {
     const container = await openCandidateGroup();
@@ -3098,8 +3173,11 @@ describe("DecisionQueueBridge related candidates", () => {
     ],
   };
 
-  function mockWithCandidates(payload: unknown = candidatesPayload) {
-    mockArtifacts();
+  function mockWithCandidates(
+    payload: unknown = candidatesPayload,
+    columns: TablePage["columns"] = itemsPayload.columns,
+  ) {
+    mockArtifacts(columns);
     const items = api.fetchArtifactJsonPayload.getMockImplementation();
     api.fetchArtifactJsonPayload.mockImplementation(
       async (workspace: string, id: string) =>
@@ -3149,6 +3227,50 @@ describe("DecisionQueueBridge related candidates", () => {
     expect(text(section(container))).toContain("Beta Prime");
     expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
   });
+
+  it.each([
+    { column: "longitude", type: "number", correction: "5.0", expected: 5 },
+    { column: "latitude", type: "number", correction: "6.0", expected: 6 },
+    { column: "longitude", type: "integer", correction: "05", expected: 5 },
+    { column: "latitude", type: "integer", correction: "06", expected: 6 },
+    {
+      column: "longitude",
+      type: "decimal",
+      correction: "5.00",
+      expected: "5.00",
+    },
+  ] as const)(
+    "matches main when correcting a related candidate’s $type $column back to $correction (#600)",
+    async ({ column, type, correction, expected }) => {
+      const columns = itemsPayload.columns.map((entry) =>
+        entry.id === column ? { ...entry, value_type: type } : entry,
+      );
+      mockWithCandidates(candidatesPayload, columns);
+      const { container } = mount({
+        candidatesArtifactRef: artifact("cands-1"),
+      });
+      await settle(() => candidateRows(container).length === 3);
+      await click(section(container), "Choose Alpha Prime");
+      const input = await startCell(container, column);
+      await typeCell(input, "250");
+      await press(input, { key: "Enter" });
+
+      const reopened = await startCell(container, column);
+      await typeCell(reopened, correction);
+      await press(reopened, { key: "s", ctrlKey: true });
+
+      const changes = api.submitReviewDecisions.mock.calls[0]?.[4].changes;
+      expect(changes).toEqual([
+        expect.objectContaining({
+          picked_candidate: "c1",
+          picked_candidate_source: "related",
+          decision_lon: 5,
+          decision_lat: 6,
+          field_overrides: { [column]: expected },
+        }),
+      ]);
+    },
+  );
 
   it("matches main when the API rejects a related candidate with only longitude (#600)", async () => {
     mockWithCandidates({

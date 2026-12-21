@@ -1652,11 +1652,17 @@ function TableArtifactRendererState({
                   const sourceFor = (column: TablePage["columns"][number]) => {
                     if (
                       !reviewRow ||
-                      reviewRow.readOnlyReason ||
+                      reviewRow.readOnlyColumns?.has(column.id) ||
                       !review?.canEdit ||
                       !review.editableColumnIds.has(column.id)
                     )
                       return;
+                    const coordinate = review.coordinateColumnIds.has(
+                      column.id,
+                    );
+                    const overrides = reviewRow.fieldOverrides;
+                    const hasOverride =
+                      overrides && Object.hasOwn(overrides, column.id);
                     return {
                       artifactId: artifact.artifact_id,
                       key: reviewRow.key,
@@ -1666,12 +1672,19 @@ function TableArtifactRendererState({
                       value: Object.hasOwn(reviewRow.effectiveValues, column.id)
                         ? reviewRow.effectiveValues[column.id]
                         : undefined,
+                      currentValue:
+                        coordinate && hasOverride
+                          ? overrides[column.id]
+                          : undefined,
+                      createOverride: coordinate && !hasOverride,
                     };
                   };
                   const commitCellEdit = (delta: -1 | 0 | 1) => {
                     if (!editingCell || !review) return;
-                    const columns = page.columns.filter((col) =>
-                      review.editableColumnIds.has(col.id),
+                    const columns = page.columns.filter(
+                      (col) =>
+                        review.editableColumnIds.has(col.id) &&
+                        !reviewRow?.readOnlyColumns?.has(col.id),
                     );
                     const index = columns.findIndex(
                       (col) => col.id === editingCell.target.columnId,
@@ -1816,12 +1829,7 @@ function TableArtifactRendererState({
                         const isEditing =
                           editingCell?.target.rowIndex === rowIndex &&
                           editingCell.target.columnId === column.id;
-                        const reviewEditable = Boolean(
-                          reviewRow &&
-                          !reviewRow.readOnlyReason &&
-                          review?.canEdit &&
-                          review.editableColumnIds.has(column.id),
-                        );
+                        const source = sourceFor(column);
                         const numeric =
                           column.value_type === "integer" ||
                           column.value_type === "number" ||
@@ -1842,11 +1850,10 @@ function TableArtifactRendererState({
                             }
                             data-review-edited={isOverridden ? "" : undefined}
                             onDoubleClick={(event) => {
-                              if (reviewEditable) {
+                              if (source && review) {
                                 event.stopPropagation();
                                 cancelPreviewClick();
-                                const source = sourceFor(column);
-                                if (source && review && !editingCell) {
+                                if (!editingCell) {
                                   review.onSelectRow(rowIndex);
                                   review.dispatchCell({
                                     type: "begin",
@@ -1862,12 +1869,12 @@ function TableArtifactRendererState({
                               })?.(event);
                             }}
                             title={
-                              reviewRow?.readOnlyReason ??
+                              reviewRow?.readOnlyColumns?.get(column.id) ??
                               (isOverridden
                                 ? `Edited · Original: ${tableCellText(cell.display)}`
                                 : cell.truncated
                                   ? "Preview truncated; click to inspect"
-                                  : reviewEditable
+                                  : source
                                     ? "Double-click to edit"
                                     : undefined)
                             }
@@ -1879,7 +1886,7 @@ function TableArtifactRendererState({
                               effectiveDisplay === null
                                 ? s.tableCellNull
                                 : null,
-                              reviewEditable ? s.tableCellEditable : null,
+                              source ? s.tableCellEditable : null,
                               isOverridden ? s.tableCellEdited : null,
                               isEditing ? s.tableCellEditing : null,
                             )}
