@@ -38,7 +38,6 @@ export const area = {
   "area.infoFailed": "Could not read the scan size",
   "area.pageNumber": "Page {page}",
   "area.alt": "{title}, page {page}",
-  "area.locator": "Page {page}, left {col}, top {row}",
   "area.nothing": "Nothing visible in this area",
   "area.savedWithoutRun": "Area saved. The output updates after the next run.",
   "area.rejected": "The area was not saved. {reason}",

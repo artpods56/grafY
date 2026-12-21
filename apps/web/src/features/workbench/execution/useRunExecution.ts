@@ -410,6 +410,7 @@ export function useRunExecution({
         return;
       }
       if (documentMoved) {
+        if (pending.quiet && run.status === "succeeded") return;
         // The Run finished, but not into the canvas this person is looking at.
         // Saying "fresh" here would be the lie: the document moved under it, so
         // what the cards hold is whatever that move left standing.

@@ -890,6 +890,27 @@ export interface CellArtifactCardProps
 
 const BOXED_IN_HINT = "Move card into open space to spread";
 
+export function useWindowSizeLabel(
+  workspaceId: string | undefined,
+  artifact: ArtifactRef | undefined,
+) {
+  const { data } = useVirtualRaster(
+    workspaceId ?? "",
+    workspaceId && artifact?.artifact_type === "image.virtual_raster"
+      ? artifact.artifact_id
+      : undefined,
+  );
+  const area = data?.window;
+  if (!area) return null;
+  const size = t("area.size", {
+    width: numberLabel(area.width),
+    height: numberLabel(area.height),
+  });
+  return area.page > 0
+    ? t("area.pagedSize", { size, page: area.page + 1 })
+    : size;
+}
+
 function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const {
     card,
@@ -946,28 +967,13 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   // failing that its one measure. A sequence (or multi-page document) says its
   // count there instead, so the picture itself stays clean.
   const measure = surface.dimensionsLabel ?? surface.byteSizeLabel;
-  const { data: raster } = useVirtualRaster(
-    surface.workspaceId ?? "",
-    props.previewMode !== "offscreen" &&
-      !sequence &&
-      surface.workspaceId &&
-      surface.artifact?.artifact_type === "image.virtual_raster"
-      ? surface.artifact.artifact_id
+  const windowSize = useWindowSizeLabel(
+    surface.workspaceId,
+    props.previewMode !== "offscreen" && !sequence
+      ? surface.artifact
       : undefined,
   );
-  const windowArea = raster?.window;
-  const size = windowArea
-    ? t("area.size", {
-        width: numberLabel(windowArea.width),
-        height: numberLabel(windowArea.height),
-      })
-    : null;
-  const headerLabel =
-    windowArea && size
-      ? windowArea.page
-        ? t("area.pagedSize", { size, page: windowArea.page + 1 })
-        : size
-      : (surface.filename ?? measure ?? null);
+  const headerLabel = windowSize ?? surface.filename ?? measure ?? null;
   // A card that holds its own artifact, follows no output, and is not in the
   // Library is a Project snapshot: it stays on this canvas until someone
   // saves it. Authorable cards are the author's own values, not snapshots.

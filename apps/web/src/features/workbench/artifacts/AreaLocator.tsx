@@ -1,10 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { t } from "@/lib/i18n";
 import type { ImageInfo } from "@/lib/api/contract";
 import { imageThumbnailUrl, imagePath } from "@/lib/api/images";
 import { sameArea, visibleExtent, visibleFrame } from "./image-frame";
-import { numberLabel, type TiffWindow } from "./tiff-window";
+import type { TiffWindow } from "./tiff-window";
 
 const s = stylex.create({
   locator: {
@@ -94,16 +93,7 @@ export function AreaLocator({
   if (sameArea(f, e)) return null;
   const scale = Math.min(56 / e.width, 67 / e.height);
   return (
-    <div
-      {...stylex.props(s.locator)}
-      title={t("area.locator", {
-        page: page + 1,
-        col: numberLabel(f.col),
-        row: numberLabel(f.row),
-      })}
-      data-area-locator=""
-      aria-hidden="true"
-    >
+    <div {...stylex.props(s.locator)} data-area-locator="" aria-hidden="true">
       <svg
         style={{ display: "block" }}
         width={e.width * scale}

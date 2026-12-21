@@ -21,6 +21,11 @@ import type { AreaStepSurface } from "../cell-contracts";
 import { AREA_FOOT_CELLS } from "../cell-card-geometry";
 import { CELL_SIZE } from "../cell-model";
 
+const shimmer = stylex.keyframes({
+  from: { backgroundPosition: "200% 0" },
+  to: { backgroundPosition: "-200% 0" },
+});
+
 const s = stylex.create({
   body: { height: "100%", display: "flex", flexDirection: "column" },
   picture: {
@@ -65,10 +70,10 @@ const s = stylex.create({
   loading: {
     backgroundImage: `linear-gradient(110deg, transparent, ${tokens.colorSurfaceRaised}, transparent)`,
     backgroundSize: "200% 100%",
-    animationName: stylex.keyframes({
-      from: { backgroundPosition: "200% 0" },
-      to: { backgroundPosition: "-200% 0" },
-    }),
+    animationName: {
+      default: shimmer,
+      "@media (prefers-reduced-motion: reduce)": "none",
+    },
     animationDuration: "1.6s",
     animationIterationCount: "infinite",
   },

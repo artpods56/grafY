@@ -292,6 +292,39 @@ describe("buildWorkbenchCellScene", () => {
     },
   );
 
+  it.each([
+    ["previous", "working", "Updating area"],
+    ["result", "done", "Up to date"],
+  ] as const)(
+    "checks the retained area fingerprint (%s) before showing a fresh result",
+    (fingerprint, status, statusLabel) => {
+      const node = {
+        ...sourceNode,
+        data: {
+          ...sourceNode.data,
+          spec: { ...spec, operator_id: "image.select_tiff_window" },
+          run: null,
+        },
+      };
+
+      const result = buildWorkbenchCellScene({
+        collapsedAppendices: new Set(),
+        document: graph,
+        registry,
+        presentation,
+        nodes: [node],
+        nodeInstanceStates: { source: instance },
+        resultByNodeId: { source: { ...run, result_fingerprint: fingerprint } },
+        canRun: true,
+      });
+
+      expect(result.graph.cards.find(({ id }) => id === node.id)?.status).toBe(
+        status,
+      );
+      expect(result.surfaceById.source).toMatchObject({ statusLabel });
+    },
+  );
+
   it("uses a retained area picture only on its output and downstream step preview", () => {
     const raster = {
       artifact_id: "crop",

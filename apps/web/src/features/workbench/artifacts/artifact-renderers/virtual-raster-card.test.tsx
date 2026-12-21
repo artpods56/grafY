@@ -107,9 +107,9 @@ it("keeps a stored result static until explicit activation, then returns to the 
   await render("settled");
 
   expect(host.querySelector("img")?.src).toContain("/area/thumbnail");
-  expect(host.querySelector("[data-area-locator]")?.getAttribute("title")).toBe(
-    "Page 3, left 81, top 22",
-  );
+  const locator = host.querySelector("[data-area-locator]");
+  expect(locator?.getAttribute("aria-hidden")).toBe("true");
+  expect(locator?.hasAttribute("title")).toBe(false);
   expect(host.querySelector("[data-tiff-viewport]")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
 

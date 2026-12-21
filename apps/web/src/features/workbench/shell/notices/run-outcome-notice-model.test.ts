@@ -723,10 +723,15 @@ describe("run outcome notice model", () => {
   });
 });
 
-it.each(["succeeded", "failed"] as const)(
-  "handles a quiet area run that %s",
-  (status) => {
-    const runOutcome = { ...outcome(status), quiet: true };
+it.each([
+  ["succeeded", false],
+  ["succeeded", true],
+  ["failed", false],
+  ["failed", true],
+] as const)(
+  "handles a quiet area run that %s (documentMoved=%s)",
+  (status, documentMoved) => {
+    const runOutcome = { ...outcome(status, documentMoved), quiet: true };
 
     const notice = buildRunOutcomeNotice(input({ runOutcome }));
 

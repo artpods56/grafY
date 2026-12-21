@@ -1386,6 +1386,38 @@ describe("settling this tab's own Run", () => {
     await hook.unmount();
   });
 
+  it("keeps a successful quiet Run silent when the graph changes", async () => {
+    api.getRun.mockResolvedValue(run("running"));
+    const setRunError = vi.fn();
+    const canvas = canvasState([workflowNode("a")]);
+    const options = hookOptions(canvas, { setRunError });
+    const hook = await renderHook(useRunExecution, options);
+    await settle();
+    await React.act(async () => {
+      await hook.result.current.runWorkflow("selected", ["a"], ["a"], true);
+    });
+    setRunError.mockClear();
+
+    api.getRun.mockResolvedValue(run("succeeded"));
+    await hook.rerender({
+      ...options,
+      currentExecutionFingerprint: "fingerprint-2",
+    });
+    await React.act(async () => {
+      await hook.result.current.refresh();
+    });
+    await settle();
+
+    expect(hook.result.current.outcome).toMatchObject({
+      status: "succeeded",
+      quiet: true,
+      documentMoved: true,
+    });
+    expect(setRunError).not.toHaveBeenCalled();
+    expect(hook.result.current.announcement).toBe("");
+    await hook.unmount();
+  });
+
   it("says a Run ended into a moved canvas, rather than calling it fresh", async () => {
     // The document changed while the Run was going, so the fresh badge would be
     // about a document nobody is looking at.

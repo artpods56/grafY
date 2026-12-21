@@ -127,8 +127,7 @@ export function cellNodeStatus(
       state === "cancelling" ||
       (instance?.state === "fresh" &&
         instance.last_result_fingerprint !== null &&
-        node.data.run != null &&
-        node.data.run.result_fingerprint !== instance.last_result_fingerprint))
+        node.data.run?.result_fingerprint !== instance.last_result_fingerprint))
   )
     return { status: "working", statusLabel: t("status.updatingArea") };
   const isProvider = isServiceProviderNode(node.data.spec);
@@ -888,7 +887,12 @@ export function buildWorkbenchCellScene({
   for (const node of nodes) {
     const instance = nodeInstanceStates[node.id];
     const isProvider = isServiceProviderNode(node.data.spec);
-    const status = cellNodeStatus(node, instance, node.id === updatingNodeId);
+    const areaStep = isSelectArea(node.data.spec);
+    const status = cellNodeStatus(
+      areaStep ? (pictures.get(node.id) ?? node) : node,
+      instance,
+      node.id === updatingNodeId,
+    );
     const engines =
       status.status === "error"
         ? (canvasEdges ?? []).flatMap((edge) => {
@@ -900,7 +904,7 @@ export function buildWorkbenchCellScene({
               : [];
           })
         : [];
-    const input = isSelectArea(node.data.spec)
+    const input = areaStep
       ? areaStepInput(node.id, nodeById, document, nodeInstanceStates, pictures)
       : null;
     const item =
