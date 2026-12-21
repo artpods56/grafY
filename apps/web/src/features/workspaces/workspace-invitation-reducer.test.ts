@@ -58,6 +58,28 @@ describe("Workspace invitation", () => {
     },
   );
 
+  it("reports a 403 lookup failure even after the draft changed", () => {
+    const edited = runEffectSequence(invitationReducer, initialInvitation, [
+      { kind: "editEmail", email: "alex@example.com" },
+      { kind: "lookup" },
+      { kind: "editEmail", email: "jamie@example.com" },
+    ]);
+
+    const result = runEffectReducer(invitationReducer, edited.state, {
+      kind: "lookupFailed",
+      requestId: 1,
+      notFound: false,
+      forbidden: true,
+      error: "denied",
+    });
+
+    expect(result.effects).toEqual([{ kind: "reportError", error: "denied" }]);
+    expect(result.state).toMatchObject({
+      phase: "editing",
+      draft: { email: "jamie@example.com", role: "viewer" },
+    });
+  });
+
   it.each([
     { kind: "editEmail", email: "jamie@example.com" },
     { kind: "editRole", role: "owner" },

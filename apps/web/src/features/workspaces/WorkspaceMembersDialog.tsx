@@ -365,6 +365,7 @@ export function WorkspaceMembersSection() {
                 requestId,
                 error,
                 notFound: error instanceof ApiError && error.status === 404,
+                forbidden: error instanceof ApiError && error.status === 403,
               }),
           );
           break;

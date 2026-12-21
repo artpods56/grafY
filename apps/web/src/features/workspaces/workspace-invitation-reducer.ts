@@ -35,6 +35,7 @@ type Action =
       requestId: number;
       error: unknown;
       notFound: boolean;
+      forbidden?: boolean;
     }
   | { kind: "back" }
   | { kind: "send" }
@@ -84,6 +85,12 @@ export const invitationReducer: EffectReducer<
     }
     case "found":
     case "lookupFailed":
+      if (action.kind === "lookupFailed" && action.forbidden) {
+        exec({ kind: "reportError", error: action.error });
+        return state.phase === "lookingUp" && action.requestId === requestId
+          ? { phase: "editing", requestId, draft: values }
+          : state;
+      }
       if (state.phase !== "lookingUp" || action.requestId !== requestId)
         return state;
       if (action.kind === "found") {

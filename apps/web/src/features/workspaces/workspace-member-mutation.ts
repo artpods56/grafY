@@ -91,6 +91,13 @@ export async function executeMemberMutation(
       revalidate: false,
     });
   } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      try {
+        await refreshWorkspaceCapabilities();
+      } catch {
+        // Keep the refresh warning as the primary outcome while authority is uncertain.
+      }
+    }
     throw new MemberListRefreshError(error);
   }
 }

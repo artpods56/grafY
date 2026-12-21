@@ -620,6 +620,14 @@ describe("Workspace member changes", () => {
     await act(async () => button("Confirm change").click());
 
     await act(async () => refreshA.resolve([owner, viewer]));
+
+    expect(
+      selectTriggerByLabel(document.body, "Role for Second User").textContent,
+    ).toBe("editor");
+    expect(
+      document.querySelector('button[aria-label*="review access"]'),
+    ).toBeNull();
+
     await act(async () => refreshB.resolve([promoted]));
 
     expect(
@@ -682,6 +690,42 @@ describe("Workspace member changes", () => {
     expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
     expect(document.querySelector("form")).toBeNull();
     expect(document.body.textContent).not.toContain("Send invitation");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Member management is unavailable",
+    );
+  });
+
+  it("refreshes capabilities when a roster refresh after self-demotion returns 403", async () => {
+    mocks.listMembers
+      .mockResolvedValueOnce([owner])
+      .mockRejectedValueOnce(new ApiError(403, "denied"));
+    await renderMembers();
+
+    await pickSelectOption(
+      selectTriggerByLabel(document.body, "Role for Owner"),
+      "viewer",
+    );
+    await act(async () => button("Confirm change").click());
+
+    expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
+    expect(document.querySelector("form")).toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Change saved, but member list refresh failed.",
+    );
+  });
+
+  it("hides controls and refreshes capabilities when a stale lookup returns 403 after editing", async () => {
+    const first = Promise.withResolvers<typeof candidate>();
+    mocks.resolveCandidate.mockReturnValueOnce(first.promise);
+    await renderMembers();
+    await fillEmail("invitee@example.com");
+    await submitForm();
+
+    await fillEmail("jamie@example.com");
+    await act(async () => first.reject(new ApiError(403, "denied")));
+
+    expect(mocks.refreshWorkspaces).toHaveBeenCalledOnce();
+    expect(document.querySelector("form")).toBeNull();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       "Member management is unavailable",
     );
