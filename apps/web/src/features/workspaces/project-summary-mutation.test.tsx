@@ -17,6 +17,7 @@ import { useProjectActions } from "./project-action-dialogs";
 
 const remote = vi.hoisted(() => ({
   setProjectStarred: vi.fn(),
+  copyProjectRemote: vi.fn(),
   setProjectArchived: vi.fn(),
   renameProjectRemote: vi.fn(),
   deleteProjectRemote: vi.fn(),
@@ -55,14 +56,14 @@ const onChanged = vi.fn();
 const notify = vi.fn();
 let root: Root;
 
-function Harness() {
+function Harness({ refreshOnChange }: { refreshOnChange: boolean }) {
   const refresh = useProjectSummaryRefresh();
   const { data } = useMyProjects();
   const { data: summaries } = useWorkspaceProjects(workspace.id);
   const { act: perform, dialogs } = useProjectActions({
     workspace,
     workspaces: [workspace],
-    onChanged,
+    onChanged: refreshOnChange ? () => refresh(workspace.id) : onChanged,
     notify,
     onOpen: vi.fn(),
   });
@@ -78,6 +79,7 @@ function Harness() {
           <button onClick={() => perform("archive", row)}>
             {row.archived ? "Restore" : "Archive"}
           </button>
+          <button onClick={() => perform("duplicate", row)}>Duplicate</button>
           <button onClick={() => perform("rename", row)}>Rename…</button>
           <button onClick={() => perform("delete", row)}>Delete…</button>
         </div>
@@ -88,7 +90,7 @@ function Harness() {
   );
 }
 
-function mount() {
+function mount({ refreshOnChange = false } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -99,20 +101,23 @@ function mount() {
       { data: { projects: [project, other] } },
     ],
   ]);
-  act(() =>
-    root.render(
-      <SWRConfig
-        value={{
-          provider: () => cache,
-          revalidateOnMount: false,
-          fetcher,
-          shouldRetryOnError: false,
-        }}
-      >
-        <Harness />
-      </SWRConfig>,
-    ),
-  );
+  const render = (key: string) =>
+    act(() =>
+      root.render(
+        <SWRConfig
+          value={{
+            provider: () => cache,
+            revalidateOnMount: false,
+            fetcher,
+            shouldRetryOnError: false,
+          }}
+        >
+          <Harness key={key} refreshOnChange={refreshOnChange} />
+        </SWRConfig>,
+      ),
+    );
+  render("list");
+  return render;
 }
 
 afterEach(() => {
@@ -196,6 +201,58 @@ it("alternates three Star clicks while the first write is still pending", async 
   ]);
   expect(button("Unstar")).toBeTruthy();
   expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("keeps the last Star after remounting during an Unstar", async () => {
+  const unstar = Promise.withResolvers<void>();
+  let starred = false;
+  remote.setProjectStarred.mockImplementation(async (_workspace, _id, next) => {
+    if (!next) await unstar.promise;
+    starred = next;
+  });
+  fetcher.mockImplementation(async () => ({
+    projects: [{ ...project, starred }, other],
+  }));
+  const remount = mount({ refreshOnChange: true });
+  await act(async () => button("Star").click());
+  await act(async () => button("Unstar").click());
+
+  remount("workbench");
+  await act(async () => button("Star").click());
+  await act(async () => unstar.resolve());
+
+  expect(starred).toBe(true);
+  expect(button("Unstar")).toBeTruthy();
+});
+
+it("shows a duplicate while an unrelated Star is still pending", async () => {
+  const star = Promise.withResolvers<void>();
+  const copy = { ...other, id: "copy", name: "Notes copy" };
+  remote.setProjectStarred.mockReturnValueOnce(star.promise);
+  remote.copyProjectRemote.mockResolvedValueOnce(copy);
+  fetcher.mockResolvedValue({ projects: [project, other, copy] });
+  mount({ refreshOnChange: true });
+  await act(async () => button("Star").click());
+
+  await act(async () => button("Duplicate", '[data-row="q"]').click());
+
+  expect(notify).toHaveBeenCalledWith(
+    expect.objectContaining({ tone: "success" }),
+  );
+  expect(document.querySelector('[data-row="copy"] span')?.textContent).toBe(
+    copy.name,
+  );
+  expect(document.querySelector("output")?.textContent).toContain(copy.name);
+
+  fetcher.mockResolvedValue({
+    projects: [{ ...project, starred: true }, other, copy],
+  });
+  await act(async () => star.resolve());
+
+  expect(button("Unstar")).toBeTruthy();
+  expect(document.querySelector('[data-row="copy"] span')?.textContent).toBe(
+    copy.name,
+  );
 });
 
 it("reverts archive on refusal", async () => {

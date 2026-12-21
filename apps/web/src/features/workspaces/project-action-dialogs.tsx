@@ -123,6 +123,12 @@ const s = stylex.create({
   grow: { flex: 1, minWidth: 0 },
 });
 
+// The Projects page and the open Project can hand off a pending write on navigation.
+const pendingWrites = new Map<
+  string,
+  { workspaceId: string; operation: Promise<void>; starred?: boolean }
+>();
+
 /**
  * The Project actions of the row menu (W4) and the Project menu (F2), with
  * their kit dialogs: Rename, Move to folder, Copy to another workspace and
@@ -146,15 +152,9 @@ export function useProjectActions({
   const workspaceName = workspaceSelectorLabel(workspace);
 
   const { mutate } = useSWRConfig();
-  const pending = React.useRef(
-    new Map<string, { operation: Promise<void>; starred?: boolean }>(),
-  );
   const attempt = React.useCallback(
     async (work: () => Promise<void>, change?: ProjectSummaryChange) => {
-      const writes = pending.current;
-      // Preserve the order of repeated actions on one Project. Other rows
-      // can settle independently. Refresh the shared lists once they drain.
-      const previous = change ? writes.get(change.id) : undefined;
+      const previous = change ? pendingWrites.get(change.id) : undefined;
       const operation = change
         ? (previous?.operation ?? Promise.resolve())
             .catch(() => undefined)
@@ -163,7 +163,8 @@ export function useProjectActions({
             )
         : work();
       if (change) {
-        writes.set(change.id, {
+        pendingWrites.set(change.id, {
+          workspaceId: workspace.id,
           operation,
           starred: "starred" in change ? change.starred : previous?.starred,
         });
@@ -179,10 +180,19 @@ export function useProjectActions({
               : t("projects.actionFailed"),
         });
       } finally {
-        if (change && writes.get(change.id)?.operation === operation) {
-          writes.delete(change.id);
+        if (change && pendingWrites.get(change.id)?.operation === operation) {
+          pendingWrites.delete(change.id);
         }
-        if (!writes.size) await onChanged();
+        // Batch optimistic writes in this Workspace. Actions like Duplicate
+        // have no optimistic row and need their own refresh immediately.
+        if (
+          !change ||
+          ![...pendingWrites.values()].some(
+            (write) => write.workspaceId === workspace.id,
+          )
+        ) {
+          await onChanged();
+        }
       }
     },
     [mutate, notify, onChanged, workspace.id],
@@ -206,7 +216,7 @@ export function useProjectActions({
           return;
         case "star": {
           const starred = !(
-            pending.current.get(project.id)?.starred ?? project.starred
+            pendingWrites.get(project.id)?.starred ?? project.starred
           );
           void attempt(
             () => setProjectStarred(workspace.id, project.id, starred),

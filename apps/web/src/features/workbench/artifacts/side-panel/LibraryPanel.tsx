@@ -4,7 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { ScrollArea } from "@base-ui/react/scroll-area";
-import useSWR from "swr";
+import useSWR, { type MutatorCallback } from "swr";
 import {
   ArrowDownAZ,
   Clock,
@@ -26,6 +26,7 @@ import {
   renameLibraryArtifact,
   saveUploadedArtifactToLibrary,
   type LibraryFolder,
+  type LibraryTreeData,
   type PlacedLibraryItem,
 } from "@/lib/api";
 import { uploadFile } from "@/lib/api/uploads";
@@ -330,7 +331,10 @@ export function LibraryPanel({
   }
 
   /** Runs one change, says why if it was refused, and rereads the tree. */
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
+  async function run(
+    action: () => Promise<unknown>,
+    update?: MutatorCallback<LibraryTreeData>,
+  ): Promise<boolean> {
     try {
       await action();
     } catch (refusal) {
@@ -340,7 +344,8 @@ export function LibraryPanel({
       return false;
     }
     setMessage(null);
-    await mutate();
+    if (update) void mutate(update);
+    else await mutate();
     return true;
   }
 
@@ -527,18 +532,37 @@ export function LibraryPanel({
       }
       const pending = { ...rename, phase: "pending" as const };
       setRename(pending);
-      const saved = await run(() =>
-        row.kind === "folder"
-          ? libraryFoldersApi.renameFolder({
-              workspaceId,
-              folderId: row.id,
-              name,
-            })
-          : renameLibraryArtifact(
-              workspaceId,
-              row.item.artifact.artifact_id,
-              name,
+      const saved = await run(
+        () =>
+          row.kind === "folder"
+            ? libraryFoldersApi.renameFolder({
+                workspaceId,
+                folderId: row.id,
+                name,
+              })
+            : renameLibraryArtifact(
+                workspaceId,
+                row.item.artifact.artifact_id,
+                name,
+              ),
+        (tree) => {
+          if (!tree) return tree;
+          if (row.kind === "folder") {
+            return {
+              ...tree,
+              folders: tree.folders.map((folder) =>
+                folder.folder_id === row.id ? { ...folder, name } : folder,
+              ),
+            };
+          }
+          const id = row.item.artifact.artifact_id;
+          return {
+            ...tree,
+            items: tree.items.map((item) =>
+              item.artifact.artifact_id === id ? { ...item, name } : item,
             ),
+          };
+        },
       );
       setRename((current) => {
         if (current !== pending) return current;

@@ -701,6 +701,59 @@ describe("LibraryPanel", () => {
     expect(renameLibraryArtifact).toHaveBeenCalledOnce();
   });
 
+  it.each(["folder", "file"])(
+    "closes a saved %s rename and allows F2 elsewhere before the tree refreshes",
+    async (kind) => {
+      const refresh = Promise.withResolvers<unknown>();
+      const folder = { ...EMPTY_FOLDER, name: "Cold store" };
+      const item = { ...RUN_ITEM, folder_id: null };
+      const file = { ...item, name: "Invoices" };
+      const renamingFolder = kind === "folder";
+      const name = renamingFolder ? folder.name : file.name;
+      renameFolder.mockResolvedValue(folder);
+      renameLibraryArtifact.mockResolvedValue(file);
+      await renderPanel({ folders: [EMPTY_FOLDER], items: [item] });
+      listTree.mockReturnValueOnce(refresh.promise);
+      const row = renamingFolder
+        ? folderRow("archive")
+        : fileRow("artifact-run");
+      const next = renamingFolder
+        ? fileRow("artifact-run")
+        : folderRow("archive");
+      await React.act(async () => {
+        row.focus();
+        press(row, "F2");
+      });
+      const editor = row.querySelector<HTMLInputElement>("input")!;
+      await React.act(async () => typeInto(editor, name));
+
+      await React.act(async () => press(editor, "Enter"));
+
+      expect(listTree).toHaveBeenCalledTimes(2);
+      expect(row.querySelector("input")).toBeNull();
+      expect(row.dataset.treeLabel).toBe(name);
+
+      await React.act(async () => {
+        next.focus();
+        press(next, "F2");
+      });
+
+      const nextEditor = next.querySelector("input");
+      expect(nextEditor).not.toBeNull();
+      expect(document.activeElement).toBe(nextEditor);
+
+      await React.act(async () =>
+        refresh.resolve({
+          folders: [renamingFolder ? folder : EMPTY_FOLDER],
+          items: [renamingFolder ? item : file],
+        }),
+      );
+
+      expect(next.querySelector("input")).toBe(nextEditor);
+      expect(document.activeElement).toBe(nextEditor);
+    },
+  );
+
   it("renames a folder with F2 and sends the new name", async () => {
     renameFolder.mockResolvedValue({ ...EMPTY_FOLDER, name: "Cold store" });
 

@@ -148,8 +148,11 @@ export function VersionHistoryDialog({
 }: VersionHistoryDialogProps) {
   const [selected, setSelected] = React.useState<number | null>(null);
   const [confirming, setConfirming] = React.useState(false);
-  const [restoring, setRestoring] = React.useState(false);
-  const [action, setAction] = React.useState<{
+  const [restoreStatus, setRestoreStatus] = React.useState<
+    "pending" | "history.conflict" | "history.failed" | null
+  >(null);
+  const restoring = restoreStatus === "pending";
+  const [download, setDownload] = React.useState<{
     revision: number;
     error?: string;
   } | null>(null);
@@ -181,16 +184,15 @@ export function VersionHistoryDialog({
   const changeOpen = (next: boolean) => {
     if (!next) {
       setSelected(null);
-      setAction(null);
+      setDownload(null);
+      if (!restoring) setRestoreStatus(null);
     }
     onOpenChange(next);
   };
 
   const restore = async () => {
     if (selected === null) return;
-    setRestoring(true);
-    const request = { revision: selected };
-    setAction(request);
+    setRestoreStatus("pending");
     const when = version.data
       ? formatRelative(version.data.created_at)
       : String(selected);
@@ -198,18 +200,15 @@ export function VersionHistoryDialog({
       await restoreVersion(workspaceId, projectId, selected);
       // The list's key carries the head's revision, so the next open reads
       // the new list; waiting for it here would hold the dialog open.
+      setRestoreStatus(null);
       changeOpen(false);
       onRestored(t("history.restored", { when }));
     } catch (caught: unknown) {
-      const error =
+      setRestoreStatus(
         caught instanceof ApiError && caught.status === 409
-          ? t("history.conflict")
-          : t("history.failed");
-      setAction((current) =>
-        current === request ? { ...request, error } : current,
+          ? "history.conflict"
+          : "history.failed",
       );
-    } finally {
-      setRestoring(false);
     }
   };
 
@@ -228,6 +227,11 @@ export function VersionHistoryDialog({
             <DialogTitle>{t("history.title")}</DialogTitle>
           </DialogHeader>
           <DialogBody>
+            {restoreStatus && !restoring ? (
+              <Notice tone="danger" variant="inline">
+                {t(restoreStatus)}
+              </Notice>
+            ) : null}
             {list.error && !list.data ? (
               <Notice
                 tone="danger"
@@ -268,7 +272,7 @@ export function VersionHistoryDialog({
                           xstyle={[s.entry, phoneTouch.on]}
                           onClick={() => {
                             setSelected(entry.revision);
-                            setAction(null);
+                            setDownload(null);
                           }}
                         >
                           <span>
@@ -336,9 +340,9 @@ export function VersionHistoryDialog({
                           )}
                         </p>
                       ) : null}
-                      {action?.revision === selected && action.error ? (
+                      {download?.revision === selected && download.error ? (
                         <Notice tone="danger" variant="inline">
-                          {action.error}
+                          {download.error}
                         </Notice>
                       ) : null}
                       {!canRestore ? (
@@ -373,14 +377,14 @@ export function VersionHistoryDialog({
                           xstyle={phoneTouch.on}
                           onClick={() => {
                             const request = { revision: selected };
-                            setAction(request);
+                            setDownload(request);
                             void downloadProjectFile(
                               workspaceId,
                               projectId,
                               projectName,
                               selected,
                             ).catch(() =>
-                              setAction((current) =>
+                              setDownload((current) =>
                                 current === request
                                   ? {
                                       ...request,

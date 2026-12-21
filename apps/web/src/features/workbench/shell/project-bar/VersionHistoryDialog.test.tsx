@@ -160,6 +160,57 @@ it("ignores a download failure after a different revision is selected", async ()
   );
 });
 
+it.each(["download", "reselect", "switch"])(
+  "reports a restore refusal after a %s during the restore",
+  async (action) => {
+    const restore = Promise.withResolvers<never>();
+    const download = Promise.withResolvers<never>();
+    const onRestored = await openHistory();
+    api.restoreProjectCheckpoint.mockReturnValueOnce(restore.promise);
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[data-version="2"]')!.click(),
+    );
+    await act(async () => button("Restore this version").click());
+    const confirm = [...document.querySelectorAll("button")].filter((element) =>
+      element.textContent?.includes("Restore this version"),
+    );
+    await act(async () => confirm.at(-1)!.click());
+    expect(api.restoreProjectCheckpoint).toHaveBeenCalledOnce();
+
+    if (action === "download") {
+      api.exportProject.mockReturnValueOnce(download.promise);
+      await act(async () => button("Download this version").click());
+      expect(api.exportProject).toHaveBeenCalledWith("ws", "p", {
+        revision: 2,
+      });
+    } else {
+      const revision = action === "reselect" ? 2 : 3;
+      await act(async () =>
+        document
+          .querySelector<HTMLButtonElement>(`[data-version="${revision}"]`)!
+          .click(),
+      );
+    }
+    await act(async () => restore.reject(new Error("refused")));
+
+    expect(document.body.textContent).toContain(
+      "The version couldn't be restored.",
+    );
+    expect(onRestored).not.toHaveBeenCalled();
+
+    if (action === "download") {
+      await act(async () => download.reject(new Error("offline")));
+
+      expect(document.body.textContent).toContain(
+        "Couldn’t download this version.",
+      );
+      expect(document.body.textContent).toContain(
+        "The version couldn't be restored.",
+      );
+    }
+  },
+);
+
 it("lists versions with Current, shows the diff, and restores after confirming", async () => {
   const onRestored = await openHistory();
   expect(document.body.textContent).toContain("Today");
