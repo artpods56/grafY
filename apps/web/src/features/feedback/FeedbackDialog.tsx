@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Crosshair } from "lucide-react";
 
+import { StableLabel } from "@/components/ui/pending";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -241,9 +242,13 @@ export function FeedbackDialog({
                   type="submit"
                   variant="primary"
                   size="md"
+                  aria-busy={sending}
                   disabled={sending || shown.draft.message.trim() === ""}
                 >
-                  {sending ? "Sending…" : "Send"}
+                  <StableLabel
+                    label={sending ? "Sending…" : "Send"}
+                    alternate={sending ? "Send" : "Sending…"}
+                  />
                 </Button>
               </div>
             </form>

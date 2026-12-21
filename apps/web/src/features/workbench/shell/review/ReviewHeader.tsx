@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { t } from "@/lib/i18n";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -189,6 +190,7 @@ function Pager({ view }: { view: ReviewView }) {
           {...stylex.props(s.pageInput)}
           onBlur={() => setTyping(false)}
           onKeyDown={(event) => {
+            if (isComposingKeyEvent(event.nativeEvent)) return;
             if (event.key === "Escape") {
               event.stopPropagation();
               setTyping(false);

@@ -203,6 +203,28 @@ describe("TextareaFieldModal", () => {
     expect(popup()).toBeNull();
   });
 
+  it("leaves Cmd+Enter to the IME without applying the prompt", async () => {
+    const { container, onChange } = promptBand();
+    await click(expandControl(container, SYSTEM_PROMPT));
+    const editor = openPrompt();
+    await type(editor, "編集中");
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      metaKey: true,
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await React.act(async () => {
+      editor.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(openPrompt()).toBe(editor);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("applies and closes on Cmd+Enter", async () => {
     const { container, onChange } = promptBand();
     await click(expandControl(container, SYSTEM_PROMPT));

@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { isShortcutTarget } from "../commands/keymap";
@@ -269,44 +270,25 @@ export function SequenceReviewBridge({
 
   React.useEffect(() => {
     if (useMode && !reading) return;
-    const onSaveKey = (event: KeyboardEvent) => {
-      if (!editingNow || event.isComposing) return;
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key !== "s" && key !== "enter") return;
-      event.preventDefault();
-      event.stopPropagation();
-      requestTableSave(key === "enter");
-    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || isComposingKeyEvent(event)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (!isShortcutTarget(event.target)) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (key === "j" || key === "ArrowRight") dispatch({ type: "next" });
       else if (key === "k" || key === "ArrowLeft") dispatch({ type: "prev" });
+      else if (event.repeat) return;
       else if (key === "Escape" && !useMode) dispatch({ type: "close" });
       else if (key === "x" && canCheck) dispatch({ type: "check" });
       else if (key === "e" && canEdit) dispatch({ type: "edit" });
       else return;
       event.preventDefault();
     };
-    window.addEventListener("keydown", onSaveKey, true);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("keydown", onSaveKey, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [
-    canCheck,
-    canEdit,
-    dispatch,
-    editingNow,
-    hasStep,
-    requestTableSave,
-    useMode,
-    reading,
-  ]);
+  }, [canCheck, canEdit, dispatch, useMode, reading]);
 
   if (reviewView.empty) {
     return (
@@ -599,6 +581,10 @@ export function SequenceReviewBridge({
         view={stageView}
         compact={compact}
         label={t("review.region")}
+        onSaveShortcut={editingNow ? () => requestTableSave(false) : undefined}
+        onSaveNextShortcut={
+          editingNow ? () => requestTableSave(true) : undefined
+        }
         header={
           useMode ? (
             compact ? null : (

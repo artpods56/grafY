@@ -35,6 +35,11 @@ export function CopyLinkDialog({
   workspaceName,
   onClose,
 }: CopyLinkDialogProps) {
+  const [result, setResult] = React.useState<{
+    href: string | null;
+    copied: boolean;
+  } | null>(null);
+  if (result && result.href !== href) setResult(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   return (
     <Dialog
@@ -72,13 +77,29 @@ export function CopyLinkDialog({
                     input.focus();
                     input.select();
                     // The legacy copy works where the async clipboard does not.
-                    document.execCommand?.("copy");
+                    try {
+                      setResult({
+                        href,
+                        copied: document.execCommand?.("copy") === true,
+                      });
+                    } catch {
+                      setResult({ href, copied: false });
+                    }
                   }}
                 >
                   {t("app.dialog.copy")}
                 </Button>
               </div>
             </Field>
+            <span role="status">
+              {result
+                ? t(
+                    result.copied
+                      ? "app.dialog.copied"
+                      : "app.dialog.copyFailed",
+                  )
+                : null}
+            </span>
             <div {...stylex.props(s.actions)}>
               <Button
                 type="button"

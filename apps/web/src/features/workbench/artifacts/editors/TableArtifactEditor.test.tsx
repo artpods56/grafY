@@ -177,6 +177,28 @@ describe("TableArtifactEditor", () => {
     expect(onDraftChange).toHaveBeenCalledOnce();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps the active cell draft on IME Enter %o",
+    async (ime) => {
+      const { cell, type, onDraftChange } = await mountCell("text", "Ada");
+      await type("東京");
+      const enter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        ...ime,
+      });
+
+      await act(async () => {
+        cell.dispatchEvent(enter);
+      });
+
+      expect(onDraftChange).not.toHaveBeenCalled();
+      expect(enter.defaultPrevented).toBe(false);
+      expect(cell.value).toBe("東京");
+    },
+  );
+
   it("publishes the parsed value on blur", async () => {
     const { cell, type, onDraftChange } = await mountCell("number", 0);
     await type("1.");

@@ -20,10 +20,4 @@ export const panelStyles = stylex.create({
       ":disabled": tokens.colorTextDisabled,
     },
   },
-  spinner: {
-    animationName: "grafy-spin",
-    animationDuration: "900ms",
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-  },
 });

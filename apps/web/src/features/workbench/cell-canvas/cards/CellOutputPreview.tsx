@@ -285,7 +285,6 @@ function VisiblePreview({
     source.kind === "file" ||
     source.kind === "html-page" ||
     source.kind === "image" ||
-    source.kind === "tiff-window" ||
     source.kind === "tiff" ||
     source.kind === "pdf"
   ) {

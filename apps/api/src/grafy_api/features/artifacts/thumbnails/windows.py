@@ -7,7 +7,8 @@ from io import BytesIO
 from math import ceil
 
 from grafy_core.artifacts import ArtifactObject
-from grafy_core.raster.windows import TiffPixelWindow, TiffWindow
+from grafy_core.raster.windows import TiffPixelWindow
+from grafy_core.raster.transforms import VirtualRaster
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
@@ -18,12 +19,12 @@ from grafy_api.features.artifacts.images.service import (
 )
 from grafy_api.ports.tiler import ImageInfoResponse, ImageProxyError
 
-WINDOW_RENDERER_VERSION = "1"
+WINDOW_RENDERER_VERSION = "2"
 
 
-def window_value(artifact: ArtifactObject) -> TiffWindow:
+def window_value(artifact: ArtifactObject) -> VirtualRaster:
     try:
-        return TiffWindow.model_validate(artifact.inline_payload)
+        return VirtualRaster.model_validate(artifact.inline_payload)
     except ValidationError as exc:
         raise ImageProxyError(422, "Invalid TIFF window descriptor") from exc
 
@@ -69,9 +70,13 @@ async def window_thumbnail(
     if page != 0:
         raise ImageProxyError(404, "TIFF window has no such page")
     value = window_value(artifact)
-    digest = artifact.sha256 or sha256(value.model_dump_json().encode()).hexdigest()
+    area = value.window
+    if area is None:
+        raise ImageProxyError(422, "Missing TIFF window")
+    digest = sha256(value.model_dump_json().encode()).hexdigest()
     etag, read = await images.window_overview(
         artifact.workspace_id,
+        artifact,
         value,
         edge=edge,
         operation=f"tiff-window:{WINDOW_RENDERER_VERSION}:{artifact.workspace_id}:{digest}",
@@ -81,6 +86,6 @@ async def window_thumbnail(
 
     async def render() -> bytes:
         info, body = await read()
-        return await asyncio.to_thread(_highlight, body, info, value.window, edge)
+        return await asyncio.to_thread(_highlight, body, info, area, edge)
 
     return ImageRead(await cached(etag, render), "image/webp", etag)

@@ -26,6 +26,7 @@ import {
   type CreateCredential,
   type Credential,
 } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
@@ -330,8 +331,9 @@ export function VaultKeyDraft({
         // When dismissible, Escape puts the draft row away without closing the
         // dialog around it. An open provider menu takes its own Escape first.
         if (event.key !== "Escape" || !onCancel) return;
-        event.preventDefault();
         event.stopPropagation();
+        if (isComposingKeyEvent(event.nativeEvent)) return;
+        event.preventDefault();
         if (!saving && !menuOpen) onCancel();
       }}
     >

@@ -93,6 +93,7 @@ async function render() {
   roots.add(root);
   await act(async () => root.render(<SettingsOverlay />));
   await act(async () => vi.dynamicImportSettled());
+  return root;
 }
 
 function dialog(): HTMLElement {
@@ -189,6 +190,9 @@ describe("SettingsOverlay", () => {
         ?.click(),
     );
     expect(window.location.search).toBe("?settings=keys");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Back to Settings",
+    );
     expect(dialog().textContent).toContain("Settings · API keys");
 
     await act(async () =>
@@ -197,6 +201,9 @@ describe("SettingsOverlay", () => {
           "button[aria-label='Back to Settings']",
         )
         ?.click(),
+    );
+    expect(document.activeElement?.getAttribute("data-settings-section")).toBe(
+      "keys",
     );
     expect(
       dialog().querySelector("nav[aria-label='Settings sections']"),
@@ -210,4 +217,41 @@ describe("SettingsOverlay", () => {
     expect(dialog().textContent).toContain("Settings · API keys");
     expect(dialog().querySelector("[data-body='keys']")).not.toBeNull();
   });
+});
+
+it("reports an offline change in the Settings header without replacing the section", async () => {
+  await render();
+  const section = dialog().querySelector('[data-body="keys"]');
+  const online = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const status = dialog().querySelector('[role="status"]');
+    expect(status?.textContent).toBe("No connection");
+    expect(status?.parentElement?.contains(dialog().querySelector("h2"))).toBe(
+      true,
+    );
+    expect(dialog().querySelector('[data-body="keys"]')).toBe(section);
+  } finally {
+    online.mockRestore();
+  }
+});
+
+it("keeps the current section mounted while Settings exits", async () => {
+  const root = await render();
+  const popup = dialog();
+  const keys = popup.querySelector('[data-body="keys"]')!;
+  const exit = Promise.withResolvers<void>();
+  Object.assign(popup, { getAnimations: () => [{ finished: exit.promise }] });
+
+  window.history.replaceState(null, "", "/workspaces/operations/projects");
+  await act(async () => root.render(<SettingsOverlay />));
+
+  expect(keys.isConnected).toBe(true);
+  expect(popup.querySelector('[data-body="general"]')).toBeNull();
+  exit.resolve();
 });

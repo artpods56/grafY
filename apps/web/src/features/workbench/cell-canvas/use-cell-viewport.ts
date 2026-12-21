@@ -94,6 +94,10 @@ export interface UseCellViewportResult {
   scheduleViewport: (next: StageViewport) => void;
   /** The latest viewport, including a pan or pinch not yet rendered. */
   getViewport: () => StageViewport;
+  /** The viewport currently on screen while an ease or glide is in flight. */
+  getDisplayedViewport: () => StageViewport;
+  /** Freezes any running ease at the frame currently on screen. */
+  takeOver: () => StageViewport;
   flushPan: (commit?: boolean) => void;
   zoomAtCenter: (nextZoom: number, motion?: ViewportMotion) => void;
   zoomBy: (factor: number) => void;
@@ -280,6 +284,7 @@ function flyPath(
   b: StageViewport,
   width: number,
   height: number,
+  clampZoom: (zoom: number) => number,
 ): FlyPath {
   const rho = Math.SQRT2;
   const rho2 = 2;
@@ -318,7 +323,8 @@ function flyPath(
     view(t) {
       if (t >= 1) return b;
       const [cx, cy, w] = at(t);
-      const zoom = width / w;
+      // A long flight can dip below the minimum. Keep its world centre.
+      const zoom = clampZoom(width / w);
       return { x: width / 2 - cx * zoom, y: height / 2 - cy * zoom, zoom };
     },
   };
@@ -403,16 +409,18 @@ export function useCellViewport(
     }
   }, []);
 
-  /**
-   * Stops a glide at the frame on screen, which becomes the viewport: a
-   * person who takes the camera mid-glide holds what they see.
-   */
-  const holdGlide = React.useCallback(() => {
-    const ease = easeRef.current;
-    if (ease?.kind !== "glide") return;
+  const displayedViewport = React.useCallback(
+    () => easeRef.current?.display ?? viewportRef.current,
+    [],
+  );
+  // A direct manipulation starts from the frame under the pointer. Only
+  // consecutive wheel steps continue accumulating against the destination.
+  const takeOver = React.useCallback(() => {
+    const current = displayedViewport();
     stopEase();
-    viewportRef.current = ease.display;
-  }, [stopEase]);
+    viewportRef.current = current;
+    return current;
+  }, [displayedViewport, stopEase]);
 
   const apply = React.useCallback(
     (next: StageViewport) => {
@@ -470,7 +478,9 @@ export function useCellViewport(
           const far =
             glide === "fly" ||
             screensAway(ease.from, target, width, height) > flyBeyond;
-          const path = far ? flyPath(ease.from, target, width, height) : null;
+          const path = far
+            ? flyPath(ease.from, target, width, height, clampZoom)
+            : null;
           ease.fly = path && {
             path,
             // A longer flight takes longer, up to 1.6 times a glide.
@@ -509,7 +519,7 @@ export function useCellViewport(
       easeFrameRef.current = window.requestAnimationFrame(step);
     };
     easeFrameRef.current = window.requestAnimationFrame(step);
-  }, [containerRef]);
+  }, [containerRef, clampZoom]);
 
   /**
    * Sets the viewport to `next` at once and eases the rendered one toward
@@ -550,10 +560,10 @@ export function useCellViewport(
   const panBy = React.useCallback(
     (dx: number, dy: number) => {
       if (dx === 0 && dy === 0) return;
-      const current = viewportRef.current;
+      const current = takeOver();
       schedule({ ...current, x: current.x + dx, y: current.y + dy });
     },
-    [schedule],
+    [schedule, takeOver],
   );
 
   const scheduleViewport = React.useCallback(
@@ -620,7 +630,8 @@ export function useCellViewport(
         return;
       }
       event.preventDefault();
-      holdGlide();
+      if (easeRef.current?.kind === "glide" || event.ctrlKey || event.metaKey)
+        takeOver();
       const rect = element.getBoundingClientRect();
       const deltaY = wheelPixels(event, rect.height || FALLBACK_HEIGHT);
       const current = viewportRef.current;
@@ -643,17 +654,20 @@ export function useCellViewport(
       // A pinch follows the fingers 1:1; a mouse notch eases.
       moveTo(next, event.ctrlKey || event.metaKey ? "jump" : "step");
     };
-    // Any press on the canvas, a card's included, holds a glide where it is.
-    const onPointerDown = () => holdGlide();
+    // React captures middle and right presses above the canvas and stops
+    // propagation there. Hold this canvas before that handler starts a pan.
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.composedPath().includes(element)) takeOver();
+    };
     element.addEventListener("wheel", onWheel, { passive: false });
-    element.addEventListener("pointerdown", onPointerDown, { capture: true });
+    window.addEventListener("pointerdown", onPointerDown, { capture: true });
     return () => {
       element.removeEventListener("wheel", onWheel);
-      element.removeEventListener("pointerdown", onPointerDown, {
+      window.removeEventListener("pointerdown", onPointerDown, {
         capture: true,
       });
     };
-  }, [containerRef, moveTo, holdGlide, clampZoom]);
+  }, [containerRef, moveTo, takeOver, clampZoom]);
 
   React.useEffect(
     () => () => {
@@ -670,41 +684,18 @@ export function useCellViewport(
       // The middle button would otherwise start the browser's autoscroll.
       if (event.button === 1) event.preventDefault();
       stopPanRef.current?.();
+      takeOver();
 
       const pointerId = event.pointerId;
       let lastX = event.clientX;
       let lastY = event.clientY;
-      let frame: number | null = null;
       function onMove(move: PointerEvent) {
         if (move.pointerId !== pointerId) return;
         const dx = move.clientX - lastX;
         const dy = move.clientY - lastY;
         lastX = move.clientX;
         lastY = move.clientY;
-        if (dx === 0 && dy === 0) return;
-        holdGlide();
-        const current = viewportRef.current;
-        viewportRef.current = {
-          ...current,
-          x: current.x + dx,
-          y: current.y + dy,
-        };
-        // A drag during a step ease moves the eased frame too: the drag
-        // stays 1:1 and the zoom keeps easing, rendered by the ease.
-        const ease = easeRef.current;
-        if (ease) {
-          ease.display = {
-            ...ease.display,
-            x: ease.display.x + dx,
-            y: ease.display.y + dy,
-          };
-          return;
-        }
-        if (frame !== null) return;
-        frame = window.requestAnimationFrame(() => {
-          frame = null;
-          if (!easeRef.current) setViewportState(viewportRef.current);
-        });
+        panBy(dx, dy);
       }
       function onEnd(end: PointerEvent) {
         if (end.pointerId === pointerId) stop();
@@ -714,13 +705,7 @@ export function useCellViewport(
         window.removeEventListener("pointerup", onEnd);
         window.removeEventListener("pointercancel", onEnd);
         if (stopPanRef.current === stop) stopPanRef.current = null;
-        if (frame !== null) {
-          window.cancelAnimationFrame(frame);
-          frame = null;
-          if (commit && !easeRef.current) {
-            setViewportState(viewportRef.current);
-          }
-        }
+        flushPan(commit);
         if (commit) setPanning(false);
       }
       window.addEventListener("pointermove", onMove);
@@ -729,7 +714,7 @@ export function useCellViewport(
       stopPanRef.current = stop;
       setPanning(true);
     },
-    [holdGlide],
+    [takeOver, panBy, flushPan],
   );
 
   const viewAt = React.useCallback(
@@ -866,13 +851,13 @@ export function useCellViewport(
   const screenToWorld = React.useCallback(
     (clientX: number, clientY: number): WorldPoint => {
       const rect = containerRef.current?.getBoundingClientRect();
-      const { x, y, zoom } = viewportRef.current;
+      const { x, y, zoom } = displayedViewport();
       return {
         x: (clientX - (rect?.left ?? 0) - x) / zoom,
         y: (clientY - (rect?.top ?? 0) - y) / zoom,
       };
     },
-    [containerRef],
+    [containerRef, displayedViewport],
   );
 
   const worldToScreen = React.useCallback(
@@ -880,13 +865,13 @@ export function useCellViewport(
       const box = containerBox(containerRef.current);
       const left = box?.left ?? 0;
       const top = box?.top ?? 0;
-      const view = viewportRef.current;
+      const view = displayedViewport();
       return {
         x: left + view.x + world.x * view.zoom,
         y: top + view.y + world.y * view.zoom,
       };
     },
-    [containerRef],
+    [containerRef, displayedViewport],
   );
 
   return {
@@ -898,6 +883,8 @@ export function useCellViewport(
     getViewport,
     flushPan,
     zoomAtCenter,
+    getDisplayedViewport: displayedViewport,
+    takeOver,
     zoomBy,
     zoomIn,
     zoomOut,

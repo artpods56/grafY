@@ -1,12 +1,5 @@
-import type { ArtifactRef } from "@/lib/api/contract";
-
 export type Size = { width: number; height: number };
 export type TiffWindow = Size & { page: number; col: number; row: number };
-export type TiffWindowDescriptor = {
-  source: ArtifactRef;
-  raster: ArtifactRef | null;
-  window: TiffWindow;
-};
 export {
   SINGLE_CROP_MAX_PIXELS,
   exceedsSingleCropLimit,
@@ -48,43 +41,6 @@ export function withinPage(w: TiffWindow, size: Size) {
 export function wholePage(page: number, size: Size): TiffWindow {
   return { page, col: 0, row: 0, width: size.width, height: size.height };
 }
-function reference(v: unknown, type: string): v is ArtifactRef {
-  return (
-    record(v) &&
-    typeof v.artifact_id === "string" &&
-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v.artifact_id) &&
-    v.artifact_type === type &&
-    v.schema_version === 1 &&
-    (v.content_hash == null || typeof v.content_hash === "string") &&
-    Object.keys(v).every((k) =>
-      [
-        "artifact_id",
-        "artifact_type",
-        "schema_version",
-        "content_hash",
-      ].includes(k),
-    )
-  );
-}
-export function decodeTiffWindow(value: unknown): TiffWindowDescriptor | null {
-  if (
-    !record(value) ||
-    Object.keys(value).some((k) => !["source", "raster", "window"].includes(k))
-  )
-    return null;
-  const { source, raster = null } = value;
-  const window = readTiffWindow(value.window);
-  if (
-    !window ||
-    !record(value.window) ||
-    Object.keys(value.window).length !== 5 ||
-    !reference(source, "file.tiff") ||
-    (raster !== null && !reference(raster, "image.virtual_raster"))
-  )
-    return null;
-  return { source, raster, window };
-}
-
 export type Point = { x: number; y: number };
 type Mode = "Draw" | "Move" | "Pan";
 type Drag = {

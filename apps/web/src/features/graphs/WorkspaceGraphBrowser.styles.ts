@@ -215,7 +215,10 @@ export const browserStyles = stylex.create({
     borderRadius: tokens.radiusSm,
     backgroundColor: tokens.colorSurfaceSunken,
   },
-  skeletonRow: { gridTemplateColumns: "minmax(0, 1fr)", paddingInline: "16px" },
+  placeholderAction: {
+    width: { default: "28px", "@media (max-width: 620px)": "44px" },
+    height: "28px",
+  },
   state: {
     display: "grid",
     justifyItems: "start",

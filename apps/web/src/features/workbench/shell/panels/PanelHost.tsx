@@ -3,11 +3,12 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Drawer } from "@base-ui/react/drawer";
-import { ChevronsLeft } from "lucide-react";
+import { ChevronsDown, ChevronsUp, ChevronsLeft } from "lucide-react";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { Sheet, type SheetSnapPoint } from "@/components/ui/sheet";
+import { useResizeGesture } from "@/hooks/use-resize-gesture";
 import { t } from "@/lib/i18n";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -16,8 +17,12 @@ import {
   CANVAS_FIT_SNAP_ATTR,
   fitClearanceProps,
 } from "../canvas-host/canvas-dom-contract";
-import { dockedPanelWidth } from "../layout/frame-layout";
-import { KeyBoundary } from "../layout/KeyBoundary";
+import {
+  dockedPanelWidth,
+  PANEL_MIN_WIDTH,
+  PANEL_MAX_WIDTH,
+} from "../layout/frame-layout";
+import { isCanvasKey, KeyBoundary } from "../layout/KeyBoundary";
 import { PanelHeaderSlotContext } from "./panel-header";
 import { PanelMessage } from "./PanelMessage";
 import type { PanelContext } from "./panel-module";
@@ -47,7 +52,7 @@ const s = stylex.create({
     width: "var(--grafy-side-panel-expanded-width, 360px)",
     display: "flex",
     flexDirection: "column",
-    overflow: "hidden",
+    overflow: "visible",
     backgroundColor: tokens.colorSurface,
     borderInlineEndWidth: 1,
     borderInlineEndStyle: "solid",
@@ -89,6 +94,7 @@ const s = stylex.create({
     gap: tokens.space1,
     paddingInlineStart: tokens.space3,
   },
+  snapButton: { minWidth: "44px", minHeight: "44px" },
   sheetSlot: {
     display: "flex",
     alignItems: "center",
@@ -116,15 +122,28 @@ const s = stylex.create({
   resizer: {
     position: "absolute",
     insetBlock: 0,
-    insetInlineEnd: "-3px",
-    width: "7px",
+    // Keep the entire hit area outside the panel's scrollbar gutter.
+    insetInlineStart: "100%",
+    width: { default: "12px", "@media (pointer: coarse)": "24px" },
     borderStyle: "none",
     backgroundColor: "transparent",
     cursor: "col-resize",
     outlineWidth: 0,
     touchAction: "none",
-    ":hover": { backgroundColor: tokens.colorAccentSoft },
-    ":focus-visible": { backgroundColor: tokens.colorAccentSoft },
+    backgroundImage: `linear-gradient(${tokens.colorAccent}, ${tokens.colorAccent})`,
+    backgroundPosition: "left",
+    backgroundRepeat: "no-repeat",
+    backgroundSize: {
+      default: "0px 100%",
+      ":focus-visible": "3px 100%",
+      ":active": "3px 100%",
+    },
+    "@media (hover: hover) and (pointer: fine)": {
+      ":hover:not(:active)": {
+        backgroundSize: "3px 100%",
+        transition: "background-size 120ms ease 120ms",
+      },
+    },
   },
   /* Overlay (medium): the same panel over the canvas edge, no scrim, the
    * canvas stays usable around it. */
@@ -248,6 +267,12 @@ export function PanelHost({
     <DockedPanel open={panel.open} title={title} view={panel.view}>
       {contents}
       <PanelResizer
+        onCollapse={() => {
+          document
+            .querySelector<HTMLElement>(`[data-activity-item="${panel.view}"]`)
+            ?.focus();
+          close();
+        }}
         width={panel.width}
         onPreview={previewSidePanelWidth}
         onCommit={panel.setWidth}
@@ -323,11 +348,24 @@ function CompactPanelSheet({
       title={title}
       hideTitle
       header={
-        <div
-          ref={setSlot}
-          data-base-ui-swipe-ignore=""
-          {...stylex.props(s.sheetSlot)}
-        />
+        <div data-base-ui-swipe-ignore="" {...stylex.props(s.sheetSlot)}>
+          <div ref={setSlot} {...stylex.props(s.sheetSlot)} />
+          <IconButton
+            label={snap === 1 ? t("panel.reduce") : t("panel.expand")}
+            aria-expanded={snap === 1}
+            size="lg"
+            xstyle={s.snapButton}
+            onClick={() => setSnap(snap === 1 ? 0.5 : 1)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              event.stopPropagation();
+              setSnap(event.key === "ArrowUp" ? 1 : 0.5);
+            }}
+          >
+            {snap === 1 ? <ChevronsDown size={16} /> : <ChevronsUp size={16} />}
+          </IconButton>
+        </div>
       }
       closeLabel={t("panel.hide")}
       id={SIDE_PANEL_ELEMENT_ID}
@@ -411,6 +449,23 @@ function DockedPanel({
       inert={!open}
       data-state={open ? "open" : "closed"}
       data-panel-view={view}
+      onKeyDown={(event) => {
+        // The header and resize handle also own their keys. Leave portalled
+        // menus outside the dock and modified shell shortcuts alone.
+        if (
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        )
+          return;
+        if (
+          isCanvasKey(event.key) ||
+          (!event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            event.key.length === 1)
+        )
+          event.stopPropagation();
+      }}
       {...stylex.props(s.dock, open ? s.dockOpen : null)}
     >
       {hasContents ? children : null}
@@ -422,80 +477,84 @@ function clampToViewport(width: number): number {
   return dockedPanelWidth(width, window.innerWidth);
 }
 
+function subscribeViewport(notify: () => void) {
+  window.addEventListener("resize", notify);
+  return () => window.removeEventListener("resize", notify);
+}
+
 function PanelResizer({
   width,
   onPreview,
   onCommit,
+  onCollapse,
 }: {
   width: number;
   onPreview: (width: number) => void;
   onCommit: (width: number) => void;
+  onCollapse: () => void;
 }) {
-  const dragRef = React.useRef<{
-    pointerId: number;
-    startX: number;
-    startWidth: number;
-  } | null>(null);
-
-  React.useEffect(() => endSidePanelResize, []);
-
+  const start = useResizeGesture();
+  const maximum = React.useSyncExternalStore(
+    subscribeViewport,
+    () => clampToViewport(PANEL_MAX_WIDTH),
+    () => PANEL_MAX_WIDTH,
+  );
   return (
     <div
       role="separator"
       aria-orientation="vertical"
       aria-label={t("panel.resize")}
+      aria-controls={SIDE_PANEL_ELEMENT_ID}
+      aria-valuemin={PANEL_MIN_WIDTH}
+      aria-valuemax={maximum}
       aria-valuenow={width}
+      aria-valuetext={t("panel.pixels", { width })}
       tabIndex={0}
       {...stylex.props(s.resizer)}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        dragRef.current = {
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startWidth: width,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
-        beginSidePanelResize();
-      }}
-      onPointerMove={(event) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        onPreview(
-          clampToViewport(drag.startWidth + (event.clientX - drag.startX)),
-        );
-      }}
-      onPointerUp={(event) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-        dragRef.current = null;
-        endSidePanelResize();
-        onCommit(
-          clampToViewport(drag.startWidth + (event.clientX - drag.startX)),
-        );
-      }}
-      onPointerCancel={(event) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        dragRef.current = null;
-        endSidePanelResize();
-        // The drag never finished: put the edge back where it was.
-        onPreview(drag.startWidth);
-      }}
+      onPointerDown={(event) =>
+        start(event, () => {
+          beginSidePanelResize();
+          const widthAt = (x: number) =>
+            clampToViewport(
+              Math.max(PANEL_MIN_WIDTH, width + x - event.clientX),
+            );
+          return {
+            preview: (e) => onPreview(widthAt(e.clientX)),
+            finish(release) {
+              endSidePanelResize();
+              const next = release
+                ? widthAt(release.clientX)
+                : clampToViewport(width);
+              onPreview(next);
+              if (release) onCommit(next);
+            },
+          };
+        })
+      }
+      onDoubleClick={() => onCommit(dockedPanelWidth(null, window.innerWidth))}
       onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") {
-          event.preventDefault();
-          onCommit(clampToViewport(width - RESIZE_STEP));
-        } else if (event.key === "ArrowRight") {
-          event.preventDefault();
-          onCommit(clampToViewport(width + RESIZE_STEP));
-        } else if (event.key === "Home") {
-          event.preventDefault();
-          onCommit(dockedPanelWidth(null, window.innerWidth));
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        switch (event.key) {
+          case "ArrowLeft":
+            onCommit(clampToViewport(width - RESIZE_STEP));
+            break;
+          case "ArrowRight":
+            onCommit(clampToViewport(width + RESIZE_STEP));
+            break;
+          case "Home":
+            onCommit(PANEL_MIN_WIDTH);
+            break;
+          case "End":
+            onCommit(maximum);
+            break;
+          case "Enter":
+            onCollapse();
+            break;
+          default:
+            return;
         }
+        event.preventDefault();
+        event.stopPropagation();
       }}
     />
   );

@@ -6,6 +6,7 @@ import useSWR from "swr";
 
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
@@ -261,6 +262,7 @@ export function InlineJsonArtifact({
           else commit();
         }}
         onKeyDown={(event) => {
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           const shortcut = event.metaKey || event.ctrlKey;
           if (event.key === "Escape") {
             event.preventDefault();

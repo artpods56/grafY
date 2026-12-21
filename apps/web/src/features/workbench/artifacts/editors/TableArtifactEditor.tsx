@@ -8,6 +8,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -256,7 +257,7 @@ export function TableArtifactEditor({
                         }}
                         onKeyDown={(event) => {
                           event.stopPropagation();
-                          if (event.nativeEvent.isComposing) return;
+                          if (isComposingKeyEvent(event.nativeEvent)) return;
                           if (event.key === "Escape" && active) {
                             event.preventDefault();
                             dispatch({ type: "cancel" });

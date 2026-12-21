@@ -358,9 +358,9 @@ export interface AssembleWorkbenchNoticesInput {
   readonly cleanupToast: UndoLead | null;
   readonly undoCleanup: () => void;
   readonly dismissCleanupToast: () => void;
-  readonly deleteNotice: UndoLead | null;
-  readonly undoDelete: () => void;
-  readonly dismissDelete: () => void;
+  readonly deleteNotices: readonly UndoLead[];
+  readonly undoDelete: (key: string) => void;
+  readonly dismissDelete: (key: string) => void;
 }
 
 /**
@@ -381,7 +381,7 @@ export function assembleWorkbenchNotices(
     cleanupToast,
     undoCleanup,
     dismissCleanupToast,
-    deleteNotice,
+    deleteNotices,
     undoDelete,
     dismissDelete,
   } = input;
@@ -421,14 +421,14 @@ export function assembleWorkbenchNotices(
       }),
     );
   }
-  if (deleteNotice) {
+  for (const deleteNotice of deleteNotices) {
     notices.push(
       undoNotice({
         undo: "delete",
         key: deleteNotice.key,
         title: deleteNotice.lead,
-        onUndo: undoDelete,
-        onDismiss: dismissDelete,
+        onUndo: () => undoDelete(deleteNotice.key),
+        onDismiss: () => dismissDelete(deleteNotice.key),
       }),
     );
   }

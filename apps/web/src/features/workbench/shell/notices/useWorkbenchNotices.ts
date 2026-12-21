@@ -91,7 +91,7 @@ export function useWorkbenchNotices(
     cleanupToast,
     undoCleanup,
     dismissCleanupToast,
-    deleteNotice,
+    deleteNotices,
     undoDelete,
     dismissDelete,
   } = input;
@@ -183,7 +183,7 @@ export function useWorkbenchNotices(
     cleanupToast,
     undoCleanup,
     dismissCleanupToast,
-    deleteNotice,
+    deleteNotices,
     undoDelete,
     dismissDelete,
   });

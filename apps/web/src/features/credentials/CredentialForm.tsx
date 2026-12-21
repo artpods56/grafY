@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ArrowLeft, LoaderCircle, Plus } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
@@ -37,15 +37,11 @@ import {
   type CredentialProvider,
   type ProviderChoice,
 } from "./provider-presets";
+import { PendingLabel } from "@/components/ui/pending";
 import { ProviderIcon } from "./ProviderIcon";
 
 export { credentialStatusLabel } from "./credential-display";
 export type { CredentialProvider } from "./provider-presets";
-
-const spin = stylex.keyframes({
-  from: { transform: "rotate(0deg)" },
-  to: { transform: "rotate(360deg)" },
-});
 
 const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
@@ -176,15 +172,6 @@ const styles = stylex.create({
     gap: "6px",
   },
   push: { marginInlineStart: "auto" },
-  spinner: {
-    animationName: spin,
-    animationDuration: {
-      default: "900ms",
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-  },
 });
 
 const ICON_SIZE = 13;
@@ -217,16 +204,6 @@ function readCandidate(data: FormData, choice: ProviderChoice) {
     value,
     config,
   };
-}
-
-function Spinner() {
-  return (
-    <LoaderCircle
-      size={ICON_SIZE}
-      aria-hidden="true"
-      {...stylex.props(styles.spinner)}
-    />
-  );
 }
 
 function BackButton({
@@ -471,13 +448,6 @@ export function CredentialForm({
   const configFields = choiceFields(choice).filter(
     (field) => field !== BASE_URL_FIELD || showUrlInput,
   );
-  const submitLabel = canVerify
-    ? saving
-      ? "Verifying…"
-      : "Verify & save"
-    : saving
-      ? "Saving…"
-      : "Save";
   // One way back: to the tiles when there were tiles, else out to the host.
   const back = canChoose
     ? {
@@ -643,9 +613,18 @@ export function CredentialForm({
         </CredentialCallout>
       )}
       <div {...stylex.props(styles.actions)}>
-        <Button type="submit" size="sm" variant="primary" disabled={saving}>
-          {saving ? <Spinner /> : null}
-          {submitLabel}
+        <Button
+          type="submit"
+          size="sm"
+          variant="primary"
+          disabled={saving}
+          aria-busy={saving}
+        >
+          <PendingLabel
+            pending={saving}
+            busy={canVerify ? "Verifying…" : "Saving…"}
+            label={canVerify ? "Verify & save" : "Save"}
+          />
         </Button>
         {canSaveAnyway && (
           <Button

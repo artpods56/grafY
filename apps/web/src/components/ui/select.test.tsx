@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Field } from "./field";
 import type { SelectOption } from "./select";
 import { Select } from "./select";
 
@@ -66,6 +67,42 @@ function options(): HTMLElement[] {
 }
 
 describe("Select", () => {
+  it("announces a server error on the field's trigger", async () => {
+    const field = (
+      <Field label="Value type" error="Type unavailable">
+        <Select value="text" options={OPTIONS} onValueChange={vi.fn()} />
+      </Field>
+    );
+
+    await act(async () => root.render(field));
+
+    const button = container.querySelector("button")!;
+    const error = container.querySelector('[role="alert"]')!;
+    expect(button.getAttribute("aria-invalid")).toBe("true");
+    expect(error.id).not.toBe("");
+    expect(button.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id,
+    );
+  });
+
+  it("keeps an explicit description on a standalone invalid trigger", () => {
+    const select = (
+      <Select
+        aria-label="Value type"
+        aria-describedby="hint"
+        invalid
+        value="text"
+        options={OPTIONS}
+        onValueChange={vi.fn()}
+      />
+    );
+
+    act(() => root.render(select));
+
+    expect(trigger().getAttribute("aria-invalid")).toBe("true");
+    expect(trigger().getAttribute("aria-describedby")).toBe("hint");
+  });
+
   it("draws the chosen option's label, and a placeholder when nothing is chosen", () => {
     mount({ value: "number" });
     expect(trigger().textContent).toContain("Number");

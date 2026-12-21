@@ -17,7 +17,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { formatShortcut } from "./keymap";
 import { COMMANDS, type CommandId } from "./registry";
-import type { CommandGroup } from "./types";
+import type { CommandGroup, Shortcut } from "./types";
 import { commandLabel, useMacPlatform } from "./useWorkbenchCommands";
 
 const GROUPS: readonly { group: CommandGroup; titleKey: MessageKey }[] = [
@@ -30,26 +30,44 @@ const GROUPS: readonly { group: CommandGroup; titleKey: MessageKey }[] = [
   { group: "help", titleKey: "help.group.help" },
 ];
 
+function shortcutKeys(shortcut: Shortcut, mac: boolean) {
+  const keys = new Set([formatShortcut(shortcut, mac)]);
+  for (const key of shortcut.alsoKeys ?? [])
+    keys.add(formatShortcut({ ...shortcut, key }, mac));
+  return Array.from(keys).join(" / ");
+}
+
 /** The rows the dialog lists, by group: every registry command with a shortcut. */
 export function shortcutRows(mac: boolean): readonly {
   group: CommandGroup;
   titleKey: MessageKey;
-  rows: readonly { id: CommandId; label: string; keys: string }[];
+  rows: readonly { id: CommandId | "findViews"; label: string; keys: string }[];
 }[] {
   return GROUPS.map(({ group, titleKey }) => ({
     group,
     titleKey,
-    rows: COMMANDS.flatMap((spec) =>
-      spec.group === group && spec.shortcut
+    rows: [
+      ...(group === "review"
         ? [
             {
-              id: spec.id,
-              label: commandLabel(spec.id),
-              keys: formatShortcut(spec.shortcut, mac),
+              id: "findViews" as const,
+              label: t("mode.views.find"),
+              keys: formatShortcut({ key: "k", mod: true }, mac),
             },
           ]
-        : [],
-    ),
+        : []),
+      ...COMMANDS.flatMap((spec) =>
+        spec.group === group && spec.shortcut
+          ? [
+              {
+                id: spec.id,
+                label: commandLabel(spec.id),
+                keys: shortcutKeys(spec.shortcut, mac),
+              },
+            ]
+          : [],
+      ),
+    ],
   })).filter((section) => section.rows.length > 0);
 }
 

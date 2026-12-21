@@ -9,7 +9,14 @@ import {
   ChevronsUp,
 } from "lucide-react";
 
+import {
+  MenuContent,
+  MenuItem,
+  MenuSubmenu,
+  MenuSubmenuTrigger,
+} from "@/components/ui/menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useResizeGesture } from "@/hooks/use-resize-gesture";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -17,6 +24,8 @@ import {
   ViewSessionPaneProvider,
   type ViewSessionPane,
 } from "../../artifacts/presentation/view-session-context";
+import { PaneMoveMenu } from "../../artifacts/presentation/pane-window-controls";
+import { stopCanvasShortcut } from "../../cell-canvas/canvas-shortcuts";
 import { StageObservation } from "../presence/view-session-context";
 import { useStageMode } from "./stage-mode";
 
@@ -82,9 +91,6 @@ export interface SplitTreeRendererProps {
 
 /** One arrow-key press moves a divider by this share. */
 export const SPLIT_KEY_STEP = 0.05;
-
-/** The width of a divider's hit area; its hairline is the 1px gap between panes. */
-const DIVIDER_HIT = 7;
 
 /** The compact switcher's value for "both panes stacked". Never a pane id. */
 const BOTH = "stage:both";
@@ -396,22 +402,22 @@ function dividerBox(
   ratio: number,
   rect: SplitRect,
 ): React.CSSProperties {
-  const lead = Math.floor(DIVIDER_HIT / 2);
   if (axis === "row") {
     const cut = rect.x + rect.w * ratio;
     return {
-      left: `calc(${pct(cut)} - ${lead}px)`,
+      left: pct(cut),
+      transform: "translateX(-50%)",
       top: pct(rect.y),
-      width: DIVIDER_HIT,
+
       height: pct(rect.h),
     };
   }
   const cut = rect.y + rect.h * ratio;
   return {
     left: pct(rect.x),
-    top: `calc(${pct(cut)} - ${lead}px)`,
+    top: pct(cut),
+    transform: "translateY(-50%)",
     width: pct(rect.w),
-    height: DIVIDER_HIT,
   };
 }
 
@@ -431,6 +437,13 @@ const s = stylex.create({
     height: "100%",
     minWidth: 0,
     minHeight: 0,
+  },
+  announcement: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+    clipPath: "inset(50%)",
   },
   rootWithBar: { gridTemplateRows: "44px minmax(0, 1fr)" },
   bar: {
@@ -550,6 +563,7 @@ const s = stylex.create({
     },
   },
   dividerRow: {
+    width: { default: "12px", "@media (pointer: coarse)": "24px" },
     cursor: "col-resize",
     backgroundSize: {
       default: "0px 100%",
@@ -558,6 +572,7 @@ const s = stylex.create({
     },
   },
   dividerCol: {
+    height: { default: "12px", "@media (pointer: coarse)": "24px" },
     cursor: "row-resize",
     backgroundSize: {
       default: "100% 0px",
@@ -644,6 +659,7 @@ export function SplitTreeRenderer({
   const areaRef = React.useRef<HTMLDivElement>(null);
   const [drag, setDrag] = React.useState<DragState | null>(null);
   const [paneDrag, setPaneDrag] = React.useState<PaneDragState>(IDLE_PANE_DRAG);
+  const [announcement, setAnnouncement] = React.useState("");
   const [compactBoth, setCompactBoth] = React.useState(true);
 
   const layout = React.useMemo(() => layoutSplitTree(view.root), [view.root]);
@@ -688,6 +704,13 @@ export function SplitTreeRenderer({
     const prev = paneDragRef.current;
     const next = reducePaneDrag(prev, action, (effect) => effects.push(effect));
     paneDragRef.current = next;
+    if (
+      next.kind === "idle" &&
+      prev.kind === "dragging" &&
+      areaRef.current?.hasPointerCapture?.(prev.pointerId)
+    ) {
+      areaRef.current.releasePointerCapture(prev.pointerId);
+    }
     if (next !== prev) setPaneDrag(next);
     for (const effect of effects) {
       lastDroppedPaneIdRef.current = effect.paneId;
@@ -745,10 +768,24 @@ export function SplitTreeRenderer({
         y: event.clientY,
         preview,
       });
+      if (
+        current.kind === "pressed" &&
+        paneDragRef.current.kind === "dragging"
+      ) {
+        areaRef.current?.setPointerCapture?.(event.pointerId);
+      }
     };
     const onUp = (event: PointerEvent) =>
       dispatchPaneDrag({ kind: "release", pointerId: event.pointerId });
     const onCancel = () => dispatchPaneDrag({ kind: "cancel" });
+    const cancelPointer = (event: PointerEvent) => {
+      const current = paneDragRef.current;
+      if (event.type === "lostpointercapture" && event.target !== area) return;
+      if (current.kind !== "idle" && current.pointerId === event.pointerId)
+        onCancel();
+    };
+    const area = areaRef.current;
+    area?.addEventListener("lostpointercapture", cancelPointer);
     // Capture, so Escape ends the drag before the Stage reads it as Close.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -758,13 +795,14 @@ export function SplitTreeRenderer({
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("pointercancel", cancelPointer);
     window.addEventListener("blur", onCancel);
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("pointercancel", cancelPointer);
+      area?.removeEventListener("lostpointercapture", cancelPointer);
       window.removeEventListener("blur", onCancel);
       window.removeEventListener("keydown", onKey, true);
     };
@@ -776,15 +814,17 @@ export function SplitTreeRenderer({
   const beginPaneDrag = React.useCallback(
     (event: React.PointerEvent<HTMLElement>, paneId: string) => {
       if (event.button !== 0 || !startsPaneDrag(event.target)) return;
-      setPaneDrag({
-        kind: "pressed",
+      if (drag) return;
+      const press: PaneDragAction = {
+        kind: "press",
         paneId,
         pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-      });
+        x: event.clientX,
+        y: event.clientY,
+      };
+      setPaneDrag((current) => reducePaneDrag(current, press, () => {}));
     },
-    [],
+    [drag],
   );
   const draggedPaneId = paneDrag.kind === "dragging" ? paneDrag.paneId : null;
   const dropPreview = paneDrag.kind === "dragging" ? paneDrag.preview : null;
@@ -850,6 +890,24 @@ export function SplitTreeRenderer({
   React.useLayoutEffect(() => {
     const elements = paneElementsRef.current;
     const animations = animationsRef.current;
+    // React has already placed the new boxes. The transform still belongs
+    // to the preceding destination, so apply it to that box before canceling.
+    if (!drag && typeof DOMMatrixReadOnly !== "undefined") {
+      for (const paneId of animations.keys()) {
+        const el = elements.get(paneId);
+        const box = prevBoxesRef.current.get(paneId);
+        if (!el || !box || !el.style.transformOrigin) continue;
+        const transform = getComputedStyle(el).transform;
+        if (!transform || transform === "none") continue;
+        const matrix = new DOMMatrixReadOnly(transform);
+        prevBoxesRef.current.set(paneId, {
+          left: box.left + matrix.e,
+          top: box.top + matrix.f,
+          width: box.width * matrix.a,
+          height: box.height * matrix.d,
+        });
+      }
+    }
     for (const [paneId, animation] of animations) {
       animation.cancel();
       animations.delete(paneId);
@@ -861,6 +919,11 @@ export function SplitTreeRenderer({
       }
     }
 
+    if (drag) {
+      hasCommittedLayoutRef.current = false;
+      lastDroppedPaneIdRef.current = null;
+      return;
+    }
     const nextBoxes = new Map<string, PanePixelBox>();
     for (const [paneId, el] of elements) {
       if (el.getAttribute("aria-hidden") === "true") continue;
@@ -878,7 +941,6 @@ export function SplitTreeRenderer({
     const shouldAnimate =
       hasCommittedLayoutRef.current &&
       prevLayoutKeyRef.current !== layoutKey &&
-      drag === null &&
       !prefersReducedMotion();
 
     if (shouldAnimate) {
@@ -940,8 +1002,6 @@ export function SplitTreeRenderer({
           animation.oncancel = cleanup;
         }
       }
-    } else if (drag !== null) {
-      lastDroppedPaneIdRef.current = null;
     }
 
     prevBoxesRef.current = nextBoxes;
@@ -990,42 +1050,113 @@ export function SplitTreeRenderer({
     if (value !== activeId) onActivatePane(value);
   };
 
+  const startResize = useResizeGesture();
   const beginDrag = (
     event: React.PointerEvent<HTMLDivElement>,
     splitId: string,
     axis: SplitAxis,
-  ) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ splitId, axis });
-  };
-
-  const moveDrag = (
-    event: React.PointerEvent<HTMLDivElement>,
-    splitId: string,
-    axis: SplitAxis,
     rect: SplitRect,
-  ) => {
-    if (drag?.splitId !== splitId) return;
-    const area = areaRef.current?.getBoundingClientRect();
-    if (!area) return;
-    const start =
-      axis === "row"
-        ? area.left + rect.x * area.width
-        : area.top + rect.y * area.height;
-    const size = axis === "row" ? rect.w * area.width : rect.h * area.height;
-    if (size <= 0) return;
-    const pointer = axis === "row" ? event.clientX : event.clientY;
-    onResizeSplit(splitId, clampRatio((pointer - start) / size));
-  };
+    ratio: number,
+  ) =>
+    startResize(event, () => {
+      const area = areaRef.current;
+      if (!area || paneDragRef.current.kind !== "idle") return null;
+      const horizontal = axis === "row";
+      function measure(element: HTMLElement) {
+        const box = element.getBoundingClientRect();
+        return horizontal
+          ? { start: box.left + rect.x * box.width, size: rect.w * box.width }
+          : { start: box.top + rect.y * box.height, size: rect.h * box.height };
+      }
+      let bounds = measure(area);
+      if (bounds.size <= 0) return null;
+      const offset =
+        (horizontal ? event.clientX : event.clientY) -
+        bounds.start -
+        ratio * bounds.size;
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(() => {
+              bounds = measure(area);
+            });
+      observer?.observe(area);
+      setDrag({ splitId, axis });
+      let last = ratio;
+      function preview(pointer: PointerEvent) {
+        if (bounds.size <= 0) return;
+        const position = horizontal ? pointer.clientX : pointer.clientY;
+        const next = clampRatio(
+          (position - bounds.start - offset) / bounds.size,
+        );
+        if (next === last) return;
+        last = next;
+        onResizeSplit(splitId, next);
+      }
+      return {
+        preview,
+        finish(release) {
+          observer?.disconnect();
+          if (release) preview(release);
+          else if (last !== ratio) onResizeSplit(splitId, ratio);
+          setDrag(null);
+        },
+      };
+    });
 
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    setDrag(null);
-  };
+  function moveMenu(source: string) {
+    if (!paneDragEnabled || !onMovePane) return null;
+    const move = (target: StageDropTarget, label: string) => {
+      onMovePane(source, target);
+      setAnnouncement(t("stage.moved", { label }));
+    };
+    return (
+      <MenuSubmenu>
+        <MenuSubmenuTrigger>{t("stage.movePane")}</MenuSubmenuTrigger>
+        <MenuContent side="inline-end">
+          {leafIds.map((id, index) => {
+            if (id === source) return null;
+            const label =
+              paneLabel?.(view.panes[id]!, index) ??
+              t("stage.paneNumber", { number: index + 1 });
+            return (
+              <MenuSubmenu key={id}>
+                <MenuSubmenuTrigger>{label}</MenuSubmenuTrigger>
+                <MenuContent side="inline-end">
+                  {(["center", "left", "right", "top", "bottom"] as const).map(
+                    (zone) => {
+                      const action = t(`stage.move.${zone}`, { label });
+                      return (
+                        <MenuItem
+                          key={zone}
+                          onClick={() =>
+                            move({ kind: "pane", paneId: id, zone }, action)
+                          }
+                        >
+                          {action}
+                        </MenuItem>
+                      );
+                    },
+                  )}
+                </MenuContent>
+              </MenuSubmenu>
+            );
+          })}
+          {(["left", "right", "top", "bottom"] as const).map((side) => {
+            const target = { kind: "root", side } as const;
+            if (!previewMovePaneRoot(view.root, source, target, "__menu__"))
+              return null;
+            const action = t(`stage.dock.${side}`);
+            return (
+              <MenuItem key={side} onClick={() => move(target, action)}>
+                {action}
+              </MenuItem>
+            );
+          })}
+        </MenuContent>
+      </MenuSubmenu>
+    );
+  }
 
   const showDividers =
     allowLayout && !compact && maximized === null && draggedPaneId === null;
@@ -1039,7 +1170,7 @@ export function SplitTreeRenderer({
       {showBar ? (
         <div data-stage-switcher="" {...stylex.props(s.bar)}>
           <SegmentedControl<string>
-            aria-label="Shown pane"
+            aria-label={t("stage.shownPane")}
             size="sm"
             value={switcherValue}
             onValueChange={onSwitch}
@@ -1050,7 +1181,7 @@ export function SplitTreeRenderer({
                 const label =
                   pane && paneLabel
                     ? paneLabel(pane, index)
-                    : `Pane ${index + 1}`;
+                    : t("stage.paneNumber", { number: index + 1 });
                 return {
                   value: paneId,
                   label: (
@@ -1076,6 +1207,9 @@ export function SplitTreeRenderer({
           drag?.axis === "col" && s.areaDraggingCol,
         )}
       >
+        <span role="status" {...stylex.props(s.announcement)}>
+          {announcement}
+        </span>
         {layout.panes.map(({ paneId, rect }) => {
           const pane = view.panes[paneId];
           if (!pane) return null;
@@ -1120,16 +1254,20 @@ export function SplitTreeRenderer({
               <ViewSessionPaneProvider
                 value={sessionPanes?.get(paneId) ?? null}
               >
-                {renderPane(pane, {
-                  isActive,
-                  isMaximized: paneId === maximized,
-                  paneCount,
-                  canSplit: allowLayout && paneCount < MAX_STAGE_PANES,
-                  canClose: allowLayout && paneCount > 1,
-                  onHeaderDragStart: paneDragEnabled
-                    ? (event) => beginPaneDrag(event, paneId)
-                    : undefined,
-                })}
+                <PaneMoveMenu.Provider
+                  value={paneDragEnabled ? () => moveMenu(paneId) : null}
+                >
+                  {renderPane(pane, {
+                    isActive,
+                    isMaximized: paneId === maximized,
+                    paneCount,
+                    canSplit: allowLayout && paneCount < MAX_STAGE_PANES,
+                    canClose: allowLayout && paneCount > 1,
+                    onHeaderDragStart: paneDragEnabled
+                      ? (event) => beginPaneDrag(event, paneId)
+                      : undefined,
+                  })}
+                </PaneMoveMenu.Provider>
               </ViewSessionPaneProvider>
             </div>
           );
@@ -1184,7 +1322,7 @@ export function SplitTreeRenderer({
                     const label =
                       pane && paneLabel
                         ? paneLabel(pane, leafIndex)
-                        : `Pane ${leafIndex + 1}`;
+                        : t("stage.paneNumber", { number: leafIndex + 1 });
                     const segment = stylex.props(
                       s.railSegment,
                       vertical && s.railSegmentColumn,
@@ -1246,29 +1384,33 @@ export function SplitTreeRenderer({
                   tabIndex={0}
                   data-stage-split-id={splitId}
                   data-dragging={drag?.splitId === splitId ? "" : undefined}
-                  aria-label="Resize split panes"
+                  aria-label={t("stage.resize")}
                   aria-orientation={axis === "row" ? "vertical" : "horizontal"}
                   aria-valuemin={Math.round(MIN_SPLIT_RATIO * 100)}
                   aria-valuemax={Math.round(MAX_SPLIT_RATIO * 100)}
                   aria-valuenow={Math.round(ratio * 100)}
-                  onPointerDown={(event) => beginDrag(event, splitId, axis)}
-                  onPointerMove={(event) =>
-                    moveDrag(event, splitId, axis, rect)
+                  onPointerDown={(event) =>
+                    beginDrag(event, splitId, axis, rect, ratio)
                   }
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
-                  onLostPointerCapture={() => setDrag(null)}
                   onDoubleClick={() =>
                     onResizeSplit(splitId, DEFAULT_SPLIT_RATIO)
                   }
                   onKeyDown={(event) => {
-                    if (event.altKey || event.metaKey || event.ctrlKey) return;
+                    const modified =
+                      event.altKey || event.metaKey || event.ctrlKey;
+                    // The decision queue binds R to reject and V to select.
+                    if (
+                      !modified &&
+                      view.coordinator?.kind === "decision-queue" &&
+                      ["r", "v"].includes(event.key.toLowerCase())
+                    )
+                      return;
+                    stopCanvasShortcut(event);
+                    if (modified) return;
                     const next = ratioForSplitKey(event.key, ratio);
                     if (next === null) return;
-                    // Arrows here move the divider, never page a review or pan
-                    // the canvas behind the Stage.
-                    event.preventDefault();
                     event.stopPropagation();
+                    event.preventDefault();
                     onResizeSplit(splitId, next);
                   }}
                   className={divider.className}

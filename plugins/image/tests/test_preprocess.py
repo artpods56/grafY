@@ -14,6 +14,7 @@ from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.plugins import Plugin, PluginRegistrationError, PluginRegistry
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_STEPS,
     VIRTUAL_RASTER,
@@ -564,7 +565,11 @@ async def test_lazy_tiff_keeps_the_source_hash_and_chains_without_nesting() -> N
 async def test_preprocess_preserves_upstream_spatial_masks() -> None:
     source = _tiff_ref()
     mask = _mask()
-    upstream = VirtualRaster(source=source, masks=[mask])
+    upstream = VirtualRaster(
+        source=source,
+        masks=[mask],
+        window=TiffPixelWindow(page=1, col=2, row=4, width=100, height=100),
+    )
     virtual = Ref[VirtualRaster](
         artifact_id=uuid4(),
         artifact_type="image.virtual_raster",
@@ -586,6 +591,10 @@ async def test_preprocess_preserves_upstream_spatial_masks() -> None:
 
     assert output.tiff is not None
     assert output.tiff.source == source
+    assert output.tiff.window == upstream.window
+    assert (
+        output.tiff.steps == PreprocessImageConfig(preset="auto_contrast").build_steps()
+    )
     assert output.tiff.masks == [mask]
     assert context.output_metadata["mask_count"] == 1
 

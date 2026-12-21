@@ -226,7 +226,6 @@ type ArtifactOutputValue = ArtifactRef | ArtifactRefSequence
 type ArtifactPreviewKind = Literal[
     "image",
     "tiff",
-    "tiff-window",
     "tiff-text",
     "pdf",
     "table",

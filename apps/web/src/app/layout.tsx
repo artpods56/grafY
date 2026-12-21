@@ -43,9 +43,12 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const themeScript = `
+const preferenceScript = `
 (function () {
   try {
+    if (localStorage.getItem("grafy-workspace-rail-collapsed") === "1") {
+      document.documentElement.dataset.railCollapsed = "true";
+    }
     var theme = localStorage.getItem("grafy-theme");
     if (theme === "light" || theme === "dark") {
       document.documentElement.style.colorScheme = theme;
@@ -62,7 +65,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: preferenceScript }} />
         <Providers>{children}</Providers>
       </body>
     </html>

@@ -29,6 +29,7 @@ import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import { type ArtifactRef } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import {
   artifactInlineContentUrl,
   createArtifact,
@@ -50,7 +51,7 @@ import {
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
 import { PlateShine, remainingShineMs } from "../../artifacts/plate-shine";
 import { TiffWindowContext } from "../../authoring/tiff-window-context";
-import { TiffWindowArtifact } from "../../artifacts/artifact-renderers/tiff-window-renderer";
+import { VirtualRasterCard } from "../../artifacts/VirtualRasterCard";
 import { TiffArtifactView } from "../../artifacts/TiffArtifactView";
 import {
   cardTextKey,
@@ -992,12 +993,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
       label: "Edit area…",
       onSelect: editArea,
     });
-  if (
-    areas?.select &&
-    !sequence &&
-    scan &&
-    (surface.previewKind === "tiff" || surface.previewKind === "tiff-window")
-  ) {
+  if (areas?.select && !sequence && scan && surface.previewKind === "tiff") {
     areaItems.push({
       id: "select-area",
       label: "Select area…",
@@ -2120,7 +2116,7 @@ function LiveCardText({
         onDoubleClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
-          if (event.nativeEvent.isComposing) return;
+          if (isComposingKeyEvent(event.nativeEvent)) return;
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
             commit();
@@ -2365,7 +2361,6 @@ export function ArtifactPlatePreview({
     previewMode === "selected" &&
     (surface.previewKind === "map" ||
       surface.previewKind === "tiff" ||
-      surface.previewKind === "tiff-window" ||
       surface.previewKind === "tiff-text");
   const [activated, setActivated] = React.useState(false);
   if (!canActivate && activated) setActivated(false);
@@ -2588,6 +2583,37 @@ function ArtifactPreview({
       );
     case "tiff": {
       const { workspaceId, artifact } = surface;
+      const onSize =
+        workspaceId && artifact
+          ? (width: number, height: number) =>
+              onImageLoad?.(
+                imageThumbnailUrl(
+                  imagePath(workspaceId, artifact.artifact_id),
+                  0,
+                ),
+                { width, height },
+              )
+          : undefined;
+      if (
+        workspaceId &&
+        artifact?.artifact_type === "image.virtual_raster" &&
+        !surface.tiffWindow
+      ) {
+        if (previewMode === "offscreen") return null;
+        return (
+          <VirtualRasterCard
+            workspaceId={workspaceId}
+            artifact={artifact}
+            title={alt}
+            live={live}
+            selected={selected}
+            thumbnailUrl={surface.imageUrl}
+            onImageLoad={onImageLoad}
+            onSize={onSize}
+            onRequestOpenInStage={onRequestOpenInStage}
+          />
+        );
+      }
       if (live && workspaceId && artifact) {
         return (
           <div
@@ -2611,15 +2637,7 @@ function ArtifactPreview({
               }
               selection={surface.tiffWindow?.selection}
               onRequestOpenInStage={onRequestOpenInStage}
-              onSize={(width, height) =>
-                onImageLoad?.(
-                  imageThumbnailUrl(
-                    imagePath(workspaceId, artifact.artifact_id),
-                    0,
-                  ),
-                  { width, height },
-                )
-              }
+              onSize={onSize}
             />
           </div>
         );
@@ -2977,20 +2995,6 @@ function ArtifactPreview({
       }
       return <FileTile card={card} surface={surface} />;
     }
-    case "tiff-window":
-      if (previewMode === "offscreen") return null;
-      if (surface.workspaceId && surface.artifact)
-        return (
-          <TiffWindowArtifact
-            workspaceId={surface.workspaceId}
-            artifact={surface.artifact}
-            title={alt}
-            live={live && interactive}
-            thumbnailUrl={surface.imageUrl}
-            onRequestOpenInStage={onRequestOpenInStage}
-          />
-        );
-      return <FileTile card={card} surface={surface} />;
     case "file":
       return <FileTile card={card} surface={surface} />;
     default: {

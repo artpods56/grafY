@@ -78,6 +78,14 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   "review.queue.theirHandback": ["agent"],
   // Operators only: the Help menu shows it to operators, never to members.
   "help.canvasLab": ["canvas lab"],
+  // Permanent Library deletion covers both uploads and saved outputs.
+  // Match the Library's artifact count throughout the confirmation and outcome.
+  "files.library.delete.title": ["artifact"],
+  "files.library.delete.hidden": ["artifact"],
+  "files.library.delete.confirm": ["artifact"],
+  "files.library.delete.done": ["artifact"],
+  "files.library.delete.none": ["artifact"],
+  "files.library.delete.refused": ["artifact"],
   // Project Data distinguishes sources from results a person named on the canvas.
   "files.section.sources": ["source"],
   "files.section.results": ["result"],

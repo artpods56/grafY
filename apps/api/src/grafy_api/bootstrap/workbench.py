@@ -258,6 +258,7 @@ def build_workbench_components(
         resolved_storage,
         artifact_types,
         values,
+        open_page=artifact_images.open_run_tiff_page,
         bucket=bucket,
         storage_backend=storage_backend,
     )

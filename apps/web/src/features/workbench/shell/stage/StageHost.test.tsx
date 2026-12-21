@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ import { StageModeContext } from "./stage-mode";
 import type { PaneSource, StageView } from "./stage-types";
 import { StageObservation } from "../presence/view-session-context";
 import type { ViewSnapshot } from "@/lib/api/contract";
+import { SchemaArtifactEditor } from "../../artifacts/editors/SchemaArtifactEditor";
 import { useViewSessionPane } from "../../artifacts/presentation/view-session-context";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -102,6 +104,198 @@ describe("StageHost", () => {
       b: { id: "b", source: { kind: "output", nodeId: "n", port: "text" } },
     },
   };
+
+  it("saves from the Stage while a sibling pane shows an inline listbox", () => {
+    const save = vi.fn();
+    const host = mount(
+      <StageHost
+        {...hostProps({
+          view: pair,
+          onSaveShortcut: save,
+          renderPane: (pane) =>
+            pane.id === "a" ? (
+              <button>Review row</button>
+            ) : (
+              <div role="listbox" aria-label="Related data" />
+            ),
+        })}
+      />,
+    );
+    const row = host.querySelector<HTMLButtonElement>(
+      '[data-stage-pane-id="a"] button',
+    )!;
+    row.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "s",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      row.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it.each(["dialog", "menu", "listbox"])(
+    "does not save from the body under an open %s",
+    (role) => {
+      const save = vi.fn();
+      mount(<StageHost {...hostProps({ onSaveShortcut: save })} />);
+      const popup = document.createElement("div");
+      popup.setAttribute("role", role);
+      popup.setAttribute("data-open", "");
+      document.body.append(popup);
+      const event = new KeyboardEvent("keydown", {
+        key: "s",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      React.act(() => {
+        document.body.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    <input key="input" />,
+    <textarea key="textarea" />,
+    <select key="select" />,
+    <div key="editable" contentEditable />,
+    <React.Fragment key="combobox">
+      <button role="combobox" aria-expanded="true" aria-controls="choices">
+        Show pages
+      </button>
+      <div id="choices" role="listbox" />
+    </React.Fragment>,
+    <div key="listbox" role="listbox" />,
+    <div key="option" role="option" aria-selected="false" />,
+    <div key="menuitem" role="menuitem" />,
+  ])("leaves save shortcuts to a nested $key", (control) => {
+    const save = vi.fn();
+    const host = mount(
+      <StageHost
+        {...hostProps({
+          header: control,
+          onSaveShortcut: save,
+          onSaveNextShortcut: save,
+        })}
+      />,
+    );
+    const target = host.querySelector(
+      "[data-stage-header]",
+    )!.firstElementChild!;
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      target.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      target: '[aria-label="Name for field 1"]',
+      keys: { ctrlKey: true, isComposing: true },
+    },
+    {
+      target: '[aria-label="Name for field 1"]',
+      keys: { metaKey: true, keyCode: 229 },
+    },
+    { target: '[role="combobox"]', keys: { ctrlKey: true } },
+    {
+      target: '[aria-label="Format name"]',
+      keys: { metaKey: true },
+      menu: true,
+    },
+  ])(
+    "keeps a schema correction open on $keys + Enter in $target",
+    async ({ target, keys, menu }) => {
+      const save = vi.fn();
+      const value = JSON.stringify({
+        type: "object",
+        properties: { city: { type: "string" } },
+      });
+      const host = mount(
+        <StageHost
+          {...hostProps({
+            onSaveNextShortcut: save,
+            header: menu
+              ? createPortal(<div role="menu" />, document.body)
+              : null,
+            renderPane: () => (
+              <div data-review-editor="">
+                <SchemaArtifactEditor
+                  workspaceId="ws"
+                  artifactType="json.schema"
+                  schemaVersion={1}
+                  surface="reading"
+                  initialPayload={{ value }}
+                  onSave={save}
+                  onCancel={vi.fn()}
+                />
+              </div>
+            ),
+          })}
+        />,
+      );
+      await React.act(async () => vi.dynamicImportSettled());
+      const control = host.querySelector<HTMLElement>(
+        `[data-review-editor] ${target}`,
+      )!;
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        ...keys,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      await React.act(async () => {
+        control.dispatchEvent(event);
+      });
+
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves shortcuts in a portalled popup to that popup", () => {
+    const onSaveShortcut = vi.fn();
+    const props = hostProps({
+      onSaveShortcut,
+      header: createPortal(<input aria-label="Popup search" />, document.body),
+    });
+    mount(<StageHost {...props} />);
+    const search = document.querySelector("input")!;
+    search.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "s",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    React.act(() => {
+      search.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(onSaveShortcut).not.toHaveBeenCalled();
+  });
 
   it("locks split, drag, maximize and Escape in Use even for an editable View", () => {
     const renderPane = vi.fn<StageHostProps["renderPane"]>((pane) => (
@@ -276,6 +470,44 @@ describe("StageHost", () => {
     expect(host.querySelector("[data-stage-footer] nav")).not.toBeNull();
     expect(host.textContent).not.toContain("Split");
   });
+
+  it("closes on Escape from the focused split separator", () => {
+    const onCloseStage = vi.fn();
+    const host = mount(
+      <StageHost {...hostProps({ view: pair, onCloseStage })} />,
+    );
+    const separator = host.querySelector<HTMLElement>('[role="separator"]')!;
+    separator.focus();
+
+    const event = pressEscape(separator);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(onCloseStage).toHaveBeenCalledOnce();
+  });
+
+  it.each(["j", "r", "v"])(
+    "leaves %s on a split separator to the decision queue",
+    (key) => {
+      const view: StageView = {
+        ...pair,
+        coordinator: { kind: "decision-queue", nodeId: "n" },
+      };
+      const host = mount(<StageHost {...hostProps({ view })} />);
+      const separator = host.querySelector<HTMLElement>('[role="separator"]')!;
+      const onKey = vi.fn();
+      window.addEventListener("keydown", onKey);
+
+      try {
+        separator.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+
+        expect(onKey).toHaveBeenCalledOnce();
+      } finally {
+        window.removeEventListener("keydown", onKey);
+      }
+    },
+  );
 
   it("closes on Escape, but not from a field", () => {
     const onCloseStage = vi.fn();

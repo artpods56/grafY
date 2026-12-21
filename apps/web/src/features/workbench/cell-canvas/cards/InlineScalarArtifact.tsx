@@ -9,6 +9,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { createArtifact, createdArtifactToRef } from "@/lib/api/artifacts";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
@@ -378,6 +379,7 @@ export function InlineScalarArtifact({
             else commit();
           }}
           onKeyDown={(event) => {
+            if (isComposingKeyEvent(event.nativeEvent)) return;
             if (event.key === "Escape") {
               event.preventDefault();
               skipNextBlur.current = true;

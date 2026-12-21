@@ -9,7 +9,6 @@ import {
   ArrowDownAZ,
   Clock,
   FolderPlus,
-  LoaderCircle,
   RotateCw,
   SquarePlus,
   Upload,
@@ -59,6 +58,8 @@ import {
   flattenLibraryRows,
   libraryArtifactCategory,
   libraryFileDisplayName,
+  libraryFileKey,
+  libraryFolderBranch,
   libraryFolderKey,
   libraryFolderPath,
   libraryTypeTitles,
@@ -79,8 +80,11 @@ import {
 import { ExplorerSearch } from "./ExplorerSearch";
 import { LibraryArtifactTile } from "./LibraryArtifactTile";
 import { LibraryTree, type LibraryTreeActions } from "./LibraryTree";
+import { DelayedSpinner } from "@/components/ui/pending";
 import { panelStyles } from "./panel-styles";
 import { useCollapsedFolderKeys } from "./library-folder-state";
+
+type DeleteRefusal = { artifactId: string; name: string; detail: string };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 
@@ -215,11 +219,62 @@ export function LibraryPanel({
   const [renamingArtifactId, setRenamingArtifactId] = React.useState<
     string | null
   >(null);
-  // The artifacts Move to folder… is choosing a folder for.
-  const [moveTarget, setMoveTarget] = React.useState<{
-    artifactIds: string[];
-    name: string | null;
-  } | null>(null);
+  const [moveTarget, setMoveTarget] = React.useState<
+    (Exclude<LibraryDrop, { kind: "upload" }> & { name: string | null }) | null
+  >(null);
+  const [moving, setMoving] = React.useState(false);
+  const [moved, setMoved] = React.useState("");
+  const excludedFolders = React.useMemo(
+    () =>
+      moveTarget?.kind === "folder"
+        ? libraryFolderBranch(folders, moveTarget.folderId)
+        : NO_KEYS,
+    [folders, moveTarget],
+  );
+  const regionRef = React.useRef<HTMLDivElement>(null);
+  const focusKeys = React.useRef<string[]>([]);
+
+  function rememberRow(key: string) {
+    const keys = Array.from(
+      regionRef.current?.querySelectorAll<HTMLElement>("[data-tree-key]") ?? [],
+      (row) => row.dataset.treeKey!,
+    );
+    const index = keys.indexOf(key);
+    focusKeys.current =
+      index < 0
+        ? keys
+        : [...keys.slice(index), ...keys.slice(0, index).reverse()];
+  }
+
+  function restoreRow() {
+    const region = regionRef.current;
+    if (!region) return false;
+    const rows = new Map(
+      Array.from(
+        region.querySelectorAll<HTMLElement>("[data-tree-key]"),
+        (row) => [row.dataset.treeKey, row] as const,
+      ),
+    );
+    for (const key of focusKeys.current) {
+      const row = rows.get(key);
+      if (row) return row;
+    }
+    return region;
+  }
+
+  // One refresh can remove both the folder and its intended neighbor.
+  // Resolve the most recent row's fallback against the committed tree.
+  const removedFolders = React.useRef(new Set<string>());
+  React.useLayoutEffect(() => {
+    for (const id of removedFolders.current) {
+      if (folders.some((folder) => folder.folder_id === id)) continue;
+      removedFolders.current.delete(id);
+      if (document.activeElement !== document.body) continue;
+      const row = restoreRow();
+      if (row) row.focus();
+    }
+  }, [folders]);
+
   const artifactTypes = useArtifactTypeCatalog();
   const displayName = React.useMemo(() => {
     const titles = libraryTypeTitles(artifactTypes);
@@ -231,14 +286,15 @@ export function LibraryPanel({
     done: number;
     total: number;
   } | null>(null);
-  const [message, setMessage] = React.useState<string | null>(null);
-  // The artifacts a delete is waiting to be confirmed. Several at once when the
-  // user asked for a selection; the name is held for the one case, where the
-  // confirmation can say what is about to go away.
+  const [message, setMessage] = React.useState<
+    string | { summary: string; refused: DeleteRefusal[] } | null
+  >(null);
+  // Keep the list and the warning tied to exactly the batch being confirmed.
   const [deleteTarget, setDeleteTarget] = React.useState<{
-    artifactIds: string[];
-    name: string | null;
+    artifacts: { artifactId: string; name: string; hidden: boolean }[];
+    hiddenCount: number;
   } | null>(null);
+  const deleteCount = deleteTarget?.artifacts.length ?? 0;
   const [deleting, setDeleting] = React.useState(false);
   const uploadingRef = React.useRef(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -399,29 +455,43 @@ export function LibraryPanel({
     }
   }
 
+  async function move(
+    target: Exclude<LibraryDrop, { kind: "upload" }>,
+    folderId: string | null,
+    destination?: string,
+  ) {
+    await run(async () => {
+      if (target.kind === "folder") {
+        await libraryFoldersApi.moveFolder({
+          workspaceId,
+          folderId: target.folderId,
+          parentId: folderId,
+        });
+      } else {
+        await libraryFoldersApi.moveItems({
+          workspaceId,
+          artifactIds: target.artifactIds,
+          folderId,
+        });
+      }
+      if (destination) {
+        setMoved(t("files.move.done", { destination }));
+        let parent = folderId;
+        const seen = new Set<string>();
+        while (parent && !seen.has(parent)) {
+          seen.add(parent);
+          actions.setFolderOpen(libraryFolderKey(parent), true);
+          parent =
+            folders.find((folder) => folder.folder_id === parent)?.parent_id ??
+            null;
+        }
+      }
+    });
+  }
+
   function drop(dropped: LibraryDrop, folderId: string | null): void {
-    switch (dropped.kind) {
-      case "upload":
-        void uploadFiles(dropped.files, folderId);
-        return;
-      case "artifact":
-        void run(() =>
-          libraryFoldersApi.moveItems({
-            workspaceId,
-            artifactIds: dropped.artifactIds,
-            folderId,
-          }),
-        );
-        return;
-      case "folder":
-        void run(() =>
-          libraryFoldersApi.moveFolder({
-            workspaceId,
-            folderId: dropped.folderId,
-            parentId: folderId,
-          }),
-        );
-    }
+    if (dropped.kind === "upload") void uploadFiles(dropped.files, folderId);
+    else void move(dropped, folderId);
   }
 
   /** The row asked about, or the whole selection when it is part of one. */
@@ -502,20 +572,29 @@ export function LibraryPanel({
       setRenamingFolderId(null);
     },
     createSubfolder: (parentId) => void createFolder(parentId),
-    deleteFolder: (folderId) =>
-      void run(() => libraryFoldersApi.deleteFolder({ workspaceId, folderId })),
+    requestMoveFolder(folderId, name) {
+      rememberRow(libraryFolderKey(folderId));
+      setMoveTarget({ kind: "folder", folderId, name });
+    },
+    deleteFolder(folderId) {
+      rememberRow(libraryFolderKey(folderId));
+      void run(async () => {
+        await libraryFoldersApi.deleteFolder({ workspaceId, folderId });
+        removedFolders.current.add(folderId);
+      });
+    },
     requestDeleteArtifact: (artifactId) => {
-      // A row inside a multi-selection means the whole selection; a row outside
-      // it means only itself, even when a dozen other rows are highlighted.
-      const artifactIds =
-        selection.ids.length >= 2 && selection.ids.includes(artifactId)
-          ? orderedLibrarySelection(selection, visibleArtifactIds)
-          : [artifactId];
-      const only = artifactIds.length === 1 ? itemsById.get(artifactId) : null;
-      if (artifactIds.length === 1 && !only) return;
+      const visible = new Set(visibleArtifactIds);
+      const artifacts = itemsFor(targetIds(artifactId)).map((item) => ({
+        artifactId: item.artifact.artifact_id,
+        name: displayName(item),
+        hidden: !visible.has(item.artifact.artifact_id),
+      }));
+      if (!artifacts.length) return;
+      rememberRow(libraryFileKey(artifactId));
       setDeleteTarget({
-        artifactIds,
-        name: only ? displayName(only) : null,
+        artifacts,
+        hiddenCount: artifacts.filter((item) => item.hidden).length,
       });
     },
     drop,
@@ -532,7 +611,9 @@ export function LibraryPanel({
     requestMoveArtifact: (artifactId) => {
       const artifactIds = targetIds(artifactId);
       const only = artifactIds.length === 1 ? itemsById.get(artifactId) : null;
+      rememberRow(libraryFileKey(artifactId));
       setMoveTarget({
+        kind: "artifact",
         artifactIds,
         name: only ? displayName(only) : null,
       });
@@ -567,23 +648,27 @@ export function LibraryPanel({
    */
   async function confirmDeleteArtifacts(): Promise<void> {
     if (!deleteTarget) return;
-    const { artifactIds } = deleteTarget;
+    const { artifacts } = deleteTarget;
     setDeleting(true);
     const deleted: string[] = [];
-    const refused: { artifactId: string; name: string; detail: string }[] = [];
-    for (const artifactId of artifactIds) {
-      const item = itemsById.get(artifactId);
+    const refused: DeleteRefusal[] = [];
+    for (const { artifactId, name } of artifacts) {
       try {
         await deleteLibraryArtifact(workspaceId, artifactId);
         deleted.push(artifactId);
       } catch (refusal) {
         refused.push({
           artifactId,
-          name: item ? displayName(item) : "That artifact",
+          name,
           detail: operationErrorMessage(refusal, folders, items),
         });
       }
     }
+    const removed = new Set(deleted.map(libraryFileKey));
+    focusKeys.current = [
+      ...refused.map((item) => libraryFileKey(item.artifactId)),
+      ...focusKeys.current.filter((key) => !removed.has(key)),
+    ];
     try {
       await mutate();
     } finally {
@@ -596,19 +681,13 @@ export function LibraryPanel({
     // selection with it, and a delete asked for outside a selection leaves that
     // selection alone.
     setPicked((current) => removeFromLibrarySelection(current, deleted));
-    if (refused.length === 0) {
-      setMessage(null);
+    const [only] = refused;
+    if (artifacts.length === 1 && only) {
+      setMessage(only.detail);
       return;
     }
-    const [only] = refused;
-    // One artifact asked for, one refusal: the server's own sentence is the whole
-    // story and needs no count in front of it. Several asked for: one sentence
-    // for the batch, naming what refused.
-    setMessage(
-      artifactIds.length === 1 && only
-        ? only.detail
-        : (libraryBulkDeleteSummary(deleted.length, refused) ?? null),
-    );
+    const summary = libraryBulkDeleteSummary(deleted.length, refused.length);
+    setMessage(summary ? { summary, refused } : null);
   }
 
   const loading = data === undefined && error === undefined;
@@ -633,13 +712,14 @@ export function LibraryPanel({
         size="sm"
         xstyle={[panelStyles.iconButton, phoneTouch.square]}
         disabled={upload !== null}
+        aria-busy={upload !== null}
         onClick={() => fileInputRef.current?.click()}
       >
-        {upload ? (
-          <LoaderCircle size={14} {...stylex.props(panelStyles.spinner)} />
-        ) : (
-          <Upload size={14} />
-        )}
+        <DelayedSpinner
+          pending={upload !== null}
+          size={14}
+          idle={<Upload size={14} />}
+        />
       </IconButton>
     </>
   ) : null;
@@ -683,6 +763,8 @@ export function LibraryPanel({
 
   const dropRegion = (
     <div
+      ref={regionRef}
+      tabIndex={-1}
       role="region"
       aria-label="Workspace Library files"
       // The background is the root of the tree: it takes uploads, artifacts
@@ -712,11 +794,7 @@ export function LibraryPanel({
           <ScrollArea.Content {...stylex.props(s.scrollContent)}>
             {loading ? (
               <span role="status" {...stylex.props(s.notice, s.loading)}>
-                <LoaderCircle
-                  size={12}
-                  aria-hidden="true"
-                  {...stylex.props(panelStyles.spinner)}
-                />
+                <DelayedSpinner pending />
                 Loading the Library…
               </span>
             ) : null}
@@ -734,8 +812,28 @@ export function LibraryPanel({
               </p>
             ) : null}
             {message ? (
-              <p role="alert" {...stylex.props(s.notice, s.error)}>
-                <span {...stylex.props(s.messageText)}>{message}</span>
+              <div role="alert" {...stylex.props(s.notice, s.error)}>
+                <div {...stylex.props(s.messageText)}>
+                  {typeof message === "string" ? (
+                    message
+                  ) : (
+                    <>
+                      {message.summary}
+                      <details>
+                        <summary>{t("files.library.delete.details")}</summary>
+                        <ul {...stylex.props(s.deleteList)}>
+                          {message.refused.map(
+                            ({ artifactId, name, detail }) => (
+                              <li key={artifactId}>
+                                <strong>{name}</strong> {detail}
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                      </details>
+                    </>
+                  )}
+                </div>
                 <IconButton
                   label="Dismiss"
                   size="xs"
@@ -744,7 +842,7 @@ export function LibraryPanel({
                 >
                   <X size={12} />
                 </IconButton>
-              </p>
+              </div>
             ) : null}
             {emptyLibrary ? (
               <p {...stylex.props(s.notice)}>
@@ -907,6 +1005,7 @@ export function LibraryPanel({
                 <MenuItem
                   icon={<Upload size={13} />}
                   disabled={upload !== null}
+                  aria-busy={upload !== null}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   Upload files to the Library
@@ -1003,17 +1102,23 @@ export function LibraryPanel({
         ) : null}
       </footer>
 
+      <span role="status" {...stylex.props(s.announcement)}>
+        {moved}
+      </span>
       <Dialog
         open={moveTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setMoveTarget(null);
+          if (!open && !moving) setMoveTarget(null);
         }}
       >
-        <DialogContent size="compact">
+        <DialogContent size="compact" finalFocus={restoreRow}>
           <DialogHeader>
             <DialogTitle>
               {t("files.move.title", {
-                count: moveTarget?.artifactIds.length ?? 0,
+                count:
+                  moveTarget?.kind === "folder"
+                    ? 1
+                    : (moveTarget?.artifactIds.length ?? 0),
                 file: moveTarget?.name ?? "",
               })}
             </DialogTitle>
@@ -1023,6 +1128,7 @@ export function LibraryPanel({
               {[
                 { id: null, label: t("files.move.root") },
                 ...folders
+                  .filter((folder) => !excludedFolders.has(folder.folder_id))
                   .map((folder) => ({
                     id: folder.folder_id,
                     label: libraryFolderPath(folders, folder.folder_id).join(
@@ -1031,33 +1137,34 @@ export function LibraryPanel({
                   }))
                   .sort((a, b) => a.label.localeCompare(b.label)),
               ].map((option) => (
-                <Button
-                  key={option.id ?? "root"}
-                  role="listitem"
-                  variant="ghost"
-                  size="sm"
-                  xstyle={s.moveOption}
-                  onClick={() => {
-                    const target = moveTarget;
-                    setMoveTarget(null);
-                    if (!target) return;
-                    void run(() =>
-                      libraryFoldersApi.moveItems({
-                        workspaceId,
-                        artifactIds: target.artifactIds,
-                        folderId: option.id,
-                      }),
-                    );
-                  }}
-                >
-                  {option.label}
-                </Button>
+                <div role="listitem" key={option.id ?? "root"}>
+                  <Button
+                    disabled={moving}
+                    variant="ghost"
+                    size="sm"
+                    xstyle={s.moveOption}
+                    onClick={() => {
+                      if (!moveTarget || moving) return;
+                      setMoving(true);
+                      setMoved("");
+                      void move(moveTarget, option.id, option.label).finally(
+                        () => {
+                          setMoving(false);
+                          setMoveTarget(null);
+                        },
+                      );
+                    }}
+                  >
+                    {option.label}
+                  </Button>
+                </div>
               ))}
             </div>
             <div {...stylex.props(s.dialogActions)}>
               <Button
                 variant="secondary"
                 size="lg"
+                disabled={moving}
                 onClick={() => setMoveTarget(null)}
               >
                 {t("files.move.cancel")}
@@ -1075,16 +1182,30 @@ export function LibraryPanel({
           if (!open && !deleting) setDeleteTarget(null);
         }}
       >
-        <DialogContent size="compact">
+        <DialogContent size="compact" finalFocus={restoreRow}>
           <DialogHeader>
             <DialogTitle>
-              {deleteTarget?.name
-                ? `Delete ${deleteTarget.name}?`
-                : `Delete ${deleteTarget?.artifactIds.length ?? 0} artifacts?`}
+              {t("files.library.delete.title", { count: deleteCount })}
             </DialogTitle>
-            <DialogDescription>This can&apos;t be undone.</DialogDescription>
+            <DialogDescription>
+              {deleteTarget?.hiddenCount
+                ? t("files.library.delete.hidden", {
+                    count: deleteTarget.hiddenCount,
+                  }) + " "
+                : null}
+              {t("files.library.delete.consequence")}
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
+            <ul {...stylex.props(s.deleteList)}>
+              {deleteTarget?.artifacts.map(({ artifactId, name, hidden }) => (
+                <li key={artifactId}>
+                  {hidden
+                    ? t("files.library.delete.hiddenName", { name })
+                    : name}
+                </li>
+              ))}
+            </ul>
             <div {...stylex.props(s.dialogActions)}>
               <Button
                 variant="secondary"
@@ -1092,15 +1213,17 @@ export function LibraryPanel({
                 disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
               >
-                Cancel
+                {t("app.dialog.cancel")}
               </Button>
               <Button
-                variant="primary"
+                variant="danger"
                 size="lg"
                 disabled={deleting}
                 onClick={() => void confirmDeleteArtifacts()}
               >
-                {deleting ? "Deleting…" : "Delete"}
+                {deleting
+                  ? t("files.library.delete.pending")
+                  : t("files.library.delete.confirm", { count: deleteCount })}
               </Button>
             </div>
           </DialogBody>
@@ -1319,6 +1442,13 @@ const s = stylex.create({
     lineHeight: 1.35,
     paddingBlock: tokens.space1,
   },
+  deleteList: {
+    maxHeight: "24vh",
+    overflowY: "auto",
+    overflowWrap: "anywhere",
+    paddingInlineStart: tokens.space4,
+    marginBlock: tokens.space2,
+  },
   dialogActions: {
     display: "flex",
     justifyContent: "flex-end",
@@ -1339,5 +1469,12 @@ const s = stylex.create({
     overflowY: "auto",
     marginBottom: "12px",
   },
-  moveOption: { justifyContent: "flex-start" },
+  announcement: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+  },
+  moveOption: { width: "100%", justifyContent: "flex-start" },
 });

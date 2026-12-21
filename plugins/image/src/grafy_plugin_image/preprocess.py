@@ -1,14 +1,11 @@
 """Polymorphic image preprocessing node for eager rasters and lazy virtual TIFFs."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
 from io import BytesIO
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self, cast, final, override
-from uuid import UUID
 
 from grafy_core.artifacts import (
-    ArtifactRef,
     JsonObject,
     NodeConfig,
     NodeInput,
@@ -26,9 +23,9 @@ from grafy_core.nodes.context import UserFacingNodeError
 from grafy_core.nodes.ports import ExclusiveGroup, Ref, RequiresInput
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.plugins import NodeCachePolicy
+from grafy_core.raster.window_inputs import ArtifactValueResolver, resolve_raster
 from grafy_core.raster.transforms import (
     MAX_VIRTUAL_RASTER_STEPS,
-    VIRTUAL_RASTER,
     RasterTransformStep,
     VirtualRaster,
     apply_raster_steps,
@@ -404,9 +401,6 @@ class PreprocessImageOutput(NodeOutput):
     ] = None
 
 
-type ArtifactValueResolver = Callable[[ArtifactRef, UUID], Awaitable[object]]
-
-
 def _preprocess_eager_image(raw: bytes, steps: list[RasterTransformStep]) -> bytes:
     try:
         with Image.open(BytesIO(raw)) as opened:
@@ -466,25 +460,8 @@ class PreprocessImageNode(
 
         new_steps = config.build_steps()
         if inputs.tiff is not None:
-            if inputs.tiff.key() == VIRTUAL_RASTER.key:
-                if self._resolve_artifact is None:
-                    raise UserFacingNodeError(
-                        "Cannot chain virtual raster without an artifact resolver"
-                    )
-                resolved = await self._resolve_artifact(
-                    inputs.tiff, context.workspace_id
-                )
-                if not isinstance(resolved, VirtualRaster):
-                    raise UserFacingNodeError("Input artifact is not a virtual raster")
-                root_source = resolved.source
-                upstream_steps = list(resolved.steps)
-                upstream_masks = list(resolved.masks)
-            else:
-                root_source = Ref[TiffFile].model_validate(inputs.tiff.model_dump())
-                upstream_steps = []
-                upstream_masks = []
-
-            combined = [*upstream_steps, *new_steps]
+            raster = await resolve_raster(self._resolve_artifact, context, inputs.tiff)
+            combined = [*raster.steps, *new_steps]
             if len(combined) > MAX_VIRTUAL_RASTER_STEPS:
                 raise UserFacingNodeError(
                     f"Virtual raster has {len(combined)} transform steps "
@@ -494,11 +471,14 @@ class PreprocessImageNode(
             context.output_metadata["step_kinds"] = [
                 step.transform_id for step in combined
             ]
-            if upstream_masks:
-                context.output_metadata["mask_count"] = len(upstream_masks)
+            if raster.masks:
+                context.output_metadata["mask_count"] = len(raster.masks)
             return PreprocessImageOutput(
                 tiff=VirtualRaster(
-                    source=root_source, steps=combined, masks=upstream_masks
+                    source=raster.source,
+                    window=raster.window,
+                    steps=combined,
+                    masks=raster.masks,
                 )
             )
 

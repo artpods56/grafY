@@ -4,6 +4,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { canvasKeysReachingWindow } from "../../test/canvas-keys";
+
 import { PanelHost } from "./PanelHost";
 import type { PanelContext } from "./panel-module";
 import { SIDE_PANEL_MOTION_MS, type WorkbenchPanelState } from "./panel-state";
@@ -100,6 +102,18 @@ beforeEach(() => {
 });
 
 describe("PanelHost", () => {
+  it.each(['[role="separator"]', "header button"])(
+    "keeps canvas shortcuts out of the dock's %s",
+    async (selector) => {
+      await renderPanel(state());
+      const control = docked()!.querySelector<HTMLElement>(selector)!;
+
+      const escaped = canvasKeysReachingWindow(control);
+
+      expect(escaped).toEqual([]);
+    },
+  );
+
   it("parks an empty, inert column while closed", async () => {
     await renderPanel(state({ open: false }));
 
@@ -256,4 +270,74 @@ describe("PanelHost", () => {
     });
     expect(panel.setOpen).toHaveBeenCalledWith(false);
   });
+});
+
+it("tracks the viewport limit for the dock's keyboard and accessible range", async () => {
+  vi.stubGlobal("innerWidth", 900);
+  const panel = state();
+  await renderPanel(panel);
+  const handle = docked()!.querySelector<HTMLElement>('[role="separator"]')!;
+
+  React.act(() => {
+    for (const key of ["Home", "End"])
+      handle.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true }),
+      );
+    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+
+  expect(handle.getAttribute("aria-controls")).toBe(docked()?.id);
+  expect(handle.getAttribute("aria-valuetext")).toBe("276 pixels");
+  expect(handle.getAttribute("aria-valuemin")).toBe("240");
+  expect(handle.getAttribute("aria-valuemax")).toBe("356");
+  expect(vi.mocked(panel.setWidth).mock.calls).toEqual([[240], [356], [320]]);
+});
+
+it("returns to the activity item on Enter", async () => {
+  const panel = state();
+  const item = document.createElement("button");
+  item.dataset.activityItem = panel.view;
+  document.body.append(item);
+  await renderPanel(panel);
+  const handle = docked()!.querySelector<HTMLElement>('[role="separator"]')!;
+  handle.focus();
+
+  React.act(() => {
+    handle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+
+  expect(panel.setOpen).toHaveBeenCalledWith(false);
+  expect(document.activeElement).toBe(item);
+});
+
+it("expands and reduces the compact sheet without a swipe", async () => {
+  await renderPanel(
+    state({
+      tier: "compact",
+      presentation: "overlay",
+      docked: false,
+      view: "steps",
+    }),
+  );
+  const sheet = document.getElementById("grafy-side-panel")!;
+  const toggle = sheet.querySelector<HTMLButtonElement>(
+    '[aria-label="Expand panel"]',
+  )!;
+
+  React.act(() => toggle.click());
+
+  expect(sheet.dataset.canvasFitSnap).toBe("1");
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.getAttribute("aria-label")).toBe("Reduce panel");
+
+  React.act(() => {
+    toggle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+  });
+
+  expect(sheet.dataset.canvasFitSnap).toBe("0.5");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
 });

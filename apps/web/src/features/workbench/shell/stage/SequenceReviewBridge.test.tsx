@@ -241,6 +241,47 @@ describe("sequence table corrections", () => {
     },
   );
 
+  it.each([
+    { shortcut: "Ctrl+S", keys: { key: "s", ctrlKey: true }, next: false },
+    { shortcut: "Cmd+S", keys: { key: "s", metaKey: true }, next: false },
+    {
+      shortcut: "Ctrl+Enter",
+      keys: { key: "Enter", ctrlKey: true },
+      next: true,
+    },
+  ])(
+    "commits an open cell with $shortcut when the body has focus",
+    async ({ shortcut, keys, next }) => {
+      const { cell, dispatch, onDraft } = await openTableEditor(
+        shortcut,
+        `{
+          "columns": [{"id":"count","title":"Count","value_type":"integer"}],
+          "rows": [{"count":1}]
+        }`,
+      );
+      const save = vi.fn();
+      dispatch.mockImplementation((action) => {
+        if (action.type === "save")
+          save(onDraft.mock.lastCall?.[0].rows, action.next ?? false);
+      });
+      typeInto(cell, "2");
+      expect(document.activeElement).toBe(document.body);
+      expect(onDraft.mock.lastCall?.[0].rows).toEqual([{ count: 1 }]);
+      const event = new KeyboardEvent("keydown", {
+        ...keys,
+        bubbles: true,
+        cancelable: true,
+      });
+
+      React.act(() => {
+        document.body.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(save).toHaveBeenCalledExactlyOnceWith([{ count: 2 }], next);
+    },
+  );
+
   it("clears Save next after each rejected Ctrl+Enter so a corrected Save stays on the record", async () => {
     const { cell, dispatch } = await openTableEditor(
       "retry",

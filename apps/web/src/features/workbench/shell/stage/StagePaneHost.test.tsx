@@ -28,8 +28,8 @@ import { artifactCardValue } from "../../artifacts/artifact-card";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
 import * as outputs from "../../artifacts/use-graph-outputs";
-import * as windows from "../../artifacts/use-tiff-window";
-import * as windowRenderer from "../../artifacts/artifact-renderers/tiff-window-renderer";
+import * as windows from "../../artifacts/virtual-raster";
+import * as windowRenderer from "../../artifacts/TiffArtifactView";
 import { TiffWindowContext } from "../../authoring/tiff-window-context";
 import { useTiffWindowActions } from "../use-tiff-window-actions";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -2631,7 +2631,7 @@ describe("Stage TIFF area actions", () => {
   const scan = { ...fileRef, artifact_type: "file.tiff" };
   const area = {
     ...fileRef,
-    artifact_type: "image.tiff_window",
+    artifact_type: "image.virtual_raster",
     artifact_id: "area",
   };
   const selector = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
@@ -2644,10 +2644,11 @@ describe("Stage TIFF area actions", () => {
 
   beforeEach(() => {
     leave.mockClear();
-    vi.spyOn(windows, "useTiffWindow").mockReturnValue({
+    vi.spyOn(windows, "useVirtualRaster").mockReturnValue({
       data: {
         source: scan,
-        raster: null,
+        steps: [],
+        masks: [],
         window: { page: 0, col: 3, row: 4, width: 20, height: 30 },
       },
       error: undefined,
@@ -2655,7 +2656,7 @@ describe("Stage TIFF area actions", () => {
       isValidating: false,
       mutate: vi.fn(),
     });
-    vi.spyOn(windowRenderer, "WindowView").mockImplementation(() => (
+    vi.spyOn(windowRenderer, "TiffArtifactView").mockImplementation(() => (
       <span>Window preview</span>
     ));
   });

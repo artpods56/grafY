@@ -7,6 +7,8 @@ import useSWR from "swr";
 
 import { stringifyLosslessJson } from "@/lib/lossless-json";
 import { type ArtifactSummary, type TablePage } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import {
   artifactContentUrl,
   artifactDownloadUrl,
@@ -217,6 +219,7 @@ function ReviewCellInput({
     <Control
       size="dense"
       autoFocus
+      data-review-cell-input=""
       aria-label={label}
       aria-invalid={edit.error ? true : undefined}
       aria-describedby={edit.error ? errorId : undefined}
@@ -229,7 +232,7 @@ function ReviewCellInput({
       }
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.nativeEvent.isComposing) return;
+        if (isComposingKeyEvent(event.nativeEvent)) return;
         if (event.key === "Escape") {
           event.preventDefault();
           dispatch({ type: "cancel" });
@@ -688,6 +691,20 @@ function TableArtifactRendererState({
     const viewport = viewportRef.current;
     if (viewport) viewport.scrollTop = 0;
   }, [shownOffset, pageSize, filterSignature]);
+
+  const [focusedColumn, setFocusedColumn] = React.useState<string | null>(null);
+  const reviewColumns =
+    page?.columns.filter((column) =>
+      review?.editableColumnIds.has(column.id),
+    ) ?? [];
+  const editOrigin = React.useRef<HTMLTableCellElement | null>(null);
+  React.useLayoutEffect(() => {
+    if (editingCell || !editOrigin.current) return;
+    // Restore keyboard focus after the input unmounts, unless the user
+    // already moved to another control.
+    if (document.activeElement === document.body) editOrigin.current.focus();
+    editOrigin.current = null;
+  }, [editingCell]);
 
   // Following another pane or active review item: jump to its page once while
   // rendering and scroll it into view once it lands on the page.
@@ -1649,10 +1666,20 @@ function TableArtifactRendererState({
                   const inHand = selected || linkedSourceIndices.has(rowIndex);
                   const highlighted = highlightedSourceIndices.has(rowIndex);
                   const rowInteractive = Boolean(interaction || review);
+                  const readOnlyColumns = reviewRow?.readOnlyColumns;
+                  const editableColumns = readOnlyColumns
+                    ? reviewColumns.filter(
+                        (column) => !readOnlyColumns.has(column.id),
+                      )
+                    : reviewColumns;
+                  const tabColumn =
+                    editableColumns.find(
+                      (column) => column.id === focusedColumn,
+                    ) ?? editableColumns[0];
                   const sourceFor = (column: TablePage["columns"][number]) => {
                     if (
                       !reviewRow ||
-                      reviewRow.readOnlyColumns?.has(column.id) ||
+                      readOnlyColumns?.has(column.id) ||
                       !review?.canEdit ||
                       !review.editableColumnIds.has(column.id)
                     )
@@ -1681,15 +1708,10 @@ function TableArtifactRendererState({
                   };
                   const commitCellEdit = (delta: -1 | 0 | 1) => {
                     if (!editingCell || !review) return;
-                    const columns = page.columns.filter(
-                      (col) =>
-                        review.editableColumnIds.has(col.id) &&
-                        !reviewRow?.readOnlyColumns?.has(col.id),
-                    );
-                    const index = columns.findIndex(
+                    const index = editableColumns.findIndex(
                       (col) => col.id === editingCell.target.columnId,
                     );
-                    const next = delta && columns[index + delta];
+                    const next = delta && editableColumns[index + delta];
                     review.dispatchCell({
                       type: "commit",
                       next: next ? sourceFor(next) : undefined,
@@ -1717,6 +1739,21 @@ function TableArtifactRendererState({
                         rowInteractive ? s.tableRowInteractive : null,
                       )}
                       onClick={(event) => {
+                        if (
+                          event.target instanceof Element &&
+                          event.target.closest(
+                            "button, a, input, textarea, select",
+                          )
+                        )
+                          return;
+                        const selection = window.getSelection();
+                        if (
+                          selection &&
+                          !selection.isCollapsed &&
+                          (event.currentTarget.contains(selection.anchorNode) ||
+                            event.currentTarget.contains(selection.focusNode))
+                        )
+                          return;
                         // A click is the person taking selection over: the
                         // session's row gives up its mark even when no local
                         // selection exists to replace it.
@@ -1734,6 +1771,7 @@ function TableArtifactRendererState({
                       onKeyDown={(event) => {
                         if (
                           rowInteractive &&
+                          event.target === event.currentTarget &&
                           (event.key === "Enter" || event.key === " ")
                         ) {
                           event.preventDefault();
@@ -1830,6 +1868,39 @@ function TableArtifactRendererState({
                           editingCell?.target.rowIndex === rowIndex &&
                           editingCell.target.columnId === column.id;
                         const source = sourceFor(column);
+                        const beginEdit = () => {
+                          if (!source || !review || editingCell) return;
+                          cancelPreviewClick();
+                          review.onSelectRow(rowIndex);
+                          review.dispatchCell({ type: "begin", source });
+                        };
+                        const onCellKeyDown = (
+                          event: React.KeyboardEvent<HTMLTableCellElement>,
+                        ) => {
+                          const { currentTarget, target, key } = event;
+                          if (
+                            target !== currentTarget ||
+                            isComposingKeyEvent(event.nativeEvent)
+                          )
+                            return;
+                          if (key === "Enter" || key === "F2") {
+                            event.preventDefault();
+                            if (!event.repeat) beginEdit();
+                            return;
+                          }
+                          if (key !== "ArrowLeft" && key !== "ArrowRight")
+                            return;
+                          event.preventDefault();
+                          const cells = currentTarget
+                            .closest("tr")
+                            ?.querySelectorAll<HTMLTableCellElement>(
+                              "td[aria-keyshortcuts]",
+                            );
+                          const delta = key === "ArrowLeft" ? -1 : 1;
+                          cells?.[
+                            editableColumns.indexOf(column) + delta
+                          ]?.focus();
+                        };
                         const numeric =
                           column.value_type === "integer" ||
                           column.value_type === "number" ||
@@ -1841,6 +1912,12 @@ function TableArtifactRendererState({
                           reviewMatchColumnId !== null &&
                           column.id === reviewMatchColumnId;
                         const displayTitle = columnDisplayTitle(column);
+                        const cellTitle = isOverridden
+                          ? `Edited · Original: ${tableCellText(cell.display)}`
+                          : cell.truncated
+                            ? "Preview truncated; click to inspect"
+                            : undefined;
+
                         return (
                           <td
                             key={column.id}
@@ -1849,17 +1926,34 @@ function TableArtifactRendererState({
                               isMatchStatus ? "true" : undefined
                             }
                             data-review-edited={isOverridden ? "" : undefined}
+                            tabIndex={
+                              source
+                                ? reviewActiveRowIndex === rowIndex &&
+                                  column === tabColumn &&
+                                  !isEditing
+                                  ? 0
+                                  : -1
+                                : undefined
+                            }
+                            aria-keyshortcuts={source ? "Enter F2" : undefined}
+                            onFocus={
+                              source
+                                ? (event) => {
+                                    if (isEditing)
+                                      editOrigin.current = event.currentTarget;
+                                    if (
+                                      isEditing ||
+                                      event.target === event.currentTarget
+                                    )
+                                      setFocusedColumn(column.id);
+                                  }
+                                : undefined
+                            }
+                            onKeyDown={source ? onCellKeyDown : undefined}
                             onDoubleClick={(event) => {
-                              if (source && review) {
+                              if (source) {
                                 event.stopPropagation();
-                                cancelPreviewClick();
-                                if (!editingCell) {
-                                  review.onSelectRow(rowIndex);
-                                  review.dispatchCell({
-                                    type: "begin",
-                                    source,
-                                  });
-                                }
+                                beginEdit();
                                 return;
                               }
                               editOnDoubleClick({
@@ -1869,14 +1963,12 @@ function TableArtifactRendererState({
                               })?.(event);
                             }}
                             title={
-                              reviewRow?.readOnlyColumns?.get(column.id) ??
-                              (isOverridden
-                                ? `Edited · Original: ${tableCellText(cell.display)}`
-                                : cell.truncated
-                                  ? "Preview truncated; click to inspect"
-                                  : source
-                                    ? "Double-click to edit"
-                                    : undefined)
+                              readOnlyColumns?.get(column.id) ??
+                              (source
+                                ? [cellTitle, t("review.queue.editCellHint")]
+                                    .filter(Boolean)
+                                    .join(" ")
+                                : cellTitle)
                             }
                             {...stylex.props(
                               s.tableCell,

@@ -3,6 +3,8 @@ import { t } from "@/lib/i18n";
 import { COMMANDS, type CommandId } from "./registry";
 import type { Shortcut } from "./types";
 
+export { isShortcutTarget } from "@/lib/keyboard";
+
 /** The parts of a key event the keymap reads. */
 export interface KeyChord {
   readonly key: string;
@@ -20,20 +22,6 @@ export function isMacPlatform(): boolean {
     (navigator as Navigator & { userAgentData?: { platform?: string } })
       .userAgentData?.platform ?? navigator.platform;
   return /mac|iphone|ipad|ipod/i.test(platform ?? "");
-}
-
-/**
- * The canvas guard (`CellCanvas.tsx`, its keydown handler): a shortcut never
- * fires in a text field, an editable region or any dialog or menu over the
- * canvas, which own their keys. ⌘A in a card's text box selects its text.
- */
-export function isShortcutTarget(target: EventTarget | null): boolean {
-  if (typeof HTMLElement === "undefined") return true;
-  if (!(target instanceof HTMLElement)) return true;
-  if (target.isContentEditable) return false;
-  return !target.closest(
-    'input, textarea, select, [role="combobox"], [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-  );
 }
 
 /**

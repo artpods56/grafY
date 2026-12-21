@@ -259,3 +259,20 @@ describe("RunButton in a View", () => {
     expect(update?.textContent).toBe("Update");
   });
 });
+
+it.each([true, false])(
+  "provides a focusable reason for a disabled run (compact %s)",
+  (compact) => {
+    renderButton({ ...base, saving: true }, compact);
+    const reason = document.querySelector<HTMLElement>(
+      '[role="group"][aria-label="Waiting to save…"]',
+    )!;
+
+    reason.focus();
+
+    expect(document.activeElement).toBe(reason);
+    expect(
+      reason.querySelector("button")?.getAttribute("aria-description"),
+    ).toBe("Waiting to save…");
+  },
+);

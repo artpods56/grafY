@@ -10,6 +10,7 @@ import { TextArea, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { type ArtifactRef } from "@/lib/api";
+import { isComposingKeyEvent } from "@/lib/keyboard";
 import {
   artifactInlineContentUrl,
   createArtifact,
@@ -406,12 +407,12 @@ function TableArtifactSession({
       onCut={stopPropagation}
       onPaste={stopPropagation}
       onKeyDown={(event) => {
+        event.stopPropagation();
         if (
           event.key === "Escape" &&
-          !event.nativeEvent.isComposing &&
+          !isComposingKeyEvent(event.nativeEvent) &&
           !event.defaultPrevented
         ) {
-          event.stopPropagation();
           event.preventDefault();
           if (session.kind === "saving") return;
           if (
@@ -423,8 +424,6 @@ function TableArtifactSession({
           } else {
             cancel();
           }
-        } else if (isGridKey(event)) {
-          event.stopPropagation();
         }
       }}
     >
@@ -511,24 +510,6 @@ function isTypePicker(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     target.closest('[role="combobox"], [role="listbox"]') !== null
-  );
-}
-
-function isGridKey(event: React.KeyboardEvent) {
-  return (
-    ARROW_MOVES.has(event.key) ||
-    [
-      "Delete",
-      "Backspace",
-      "Escape",
-      "Enter",
-      "Tab",
-      "F2",
-      "Home",
-      "End",
-      " ",
-    ].includes(event.key) ||
-    ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z")
   );
 }
 
@@ -641,14 +622,13 @@ function TableEditGrid({
 
   function handleGridKey(event: React.KeyboardEvent) {
     if (
-      event.nativeEvent.isComposing ||
+      isComposingKeyEvent(event.nativeEvent) ||
       event.defaultPrevented ||
       event.key === "Escape"
     )
       return;
     const { key, shiftKey } = event;
     const mod = event.metaKey || event.ctrlKey;
-    if (isGridKey(event)) event.stopPropagation();
     if (saving) return;
     const target = event.target;
     if (isTypePicker(target) && key !== "Tab") return;
