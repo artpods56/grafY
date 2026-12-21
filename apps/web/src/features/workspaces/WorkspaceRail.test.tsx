@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import * as React from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import { WorkspaceRail } from "./WorkspaceRail";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/workspaces",
+  useRouter: () => ({}),
+}));
+vi.mock("@/hooks/use-api", () => ({
+  useMyWorkspaceInvitations: () => ({}),
+  useOperatorStatus: () => ({}),
+}));
+vi.mock("./WorkspaceSwitcher", () => ({ WorkspaceSwitcher: () => null }));
+vi.mock("./HelpMenu", () => ({ HelpMenu: () => null }));
+vi.mock("./AccountMenu", () => ({ AccountMenu: () => null }));
+
+const key = "grafy-workspace-rail-collapsed";
+let root: ReturnType<typeof createRoot>;
+function mountRail() {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  React.act(() =>
+    root.render(
+      <WorkspaceRail
+        workspaces={[]}
+        activeSlug={null}
+        session={{
+          id: "session",
+          user_id: "user",
+          display_name: "Ada",
+          email: "a@example.com",
+          current: true,
+          created_at: "",
+          expires_at: "",
+          last_used_at: null,
+        }}
+        onLogout={async () => {}}
+      />,
+    ),
+  );
+  const handle = container.querySelector<HTMLElement>('[role="separator"]')!;
+  Object.assign(handle, {
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => false,
+  });
+  return handle;
+}
+afterEach(() => {
+  React.act(() => root.unmount());
+  document.body.replaceChildren();
+  localStorage.removeItem(key);
+  delete document.documentElement.dataset.railCollapsed;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it.each(["pointercancel", "lostpointercapture", "Escape"])(
+  "drops a rail preview without persisting it on %s",
+  (reason) => {
+    vi.useFakeTimers();
+    const handle = mountRail();
+    React.act(() => {
+      handle.dispatchEvent(
+        new PointerEvent("pointerdown", { clientX: 220, bubbles: true }),
+      );
+      handle.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 80, bubbles: true }),
+      );
+      vi.advanceTimersToNextFrame();
+    });
+    const html = document.documentElement;
+    expect(html.style.getPropertyValue("--grafy-rail-width")).toBe("80px");
+
+    React.act(() => {
+      if (reason === "Escape")
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: reason }));
+      else handle.dispatchEvent(new PointerEvent(reason));
+      handle.dispatchEvent(new PointerEvent("pointerup", { clientX: 80 }));
+    });
+
+    expect(html.style.getPropertyValue("--grafy-rail-width")).toBe("");
+    expect(html.dataset.railCollapsed).toBe("false");
+    expect(localStorage.getItem(key)).toBeNull();
+  },
+);
+
+it("does not toggle a canceled stationary press", () => {
+  const handle = mountRail();
+
+  React.act(() => {
+    handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    handle.dispatchEvent(new PointerEvent("pointercancel"));
+  });
+
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+it("snaps on release and resets on double-click", () => {
+  const handle = mountRail();
+
+  React.act(() => {
+    handle.dispatchEvent(
+      new PointerEvent("pointerdown", { clientX: 220, bubbles: true }),
+    );
+    handle.dispatchEvent(new PointerEvent("pointerup", { clientX: 100 }));
+  });
+
+  expect(localStorage.getItem(key)).toBe("1");
+
+  React.act(() => {
+    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+
+  expect(localStorage.getItem(key)).toBe("0");
+});
