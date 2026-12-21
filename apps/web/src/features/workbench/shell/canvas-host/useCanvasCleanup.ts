@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import type { NodeRegistry } from "@/lib/api";
+import { reportClientError } from "@/lib/report-client-error";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type { PendingConnectionRoute } from "../../authoring/ConnectionRouteDialog";
@@ -14,13 +15,11 @@ import type {
 import type { WorkflowNode } from "../../authoring/types";
 import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import {
-  buildCleanupUndoPlan,
   DEFAULT_CELL_CLEANUP_PARAMS,
-  mergeCleanupUndoSnapshots,
-  planWorkbenchCanvasCleanup,
+  type CellCleanupAlgorithm,
   type CellCleanupParams,
   type CellCleanupUndoSnapshot,
-} from "../workbench-cell-canvas";
+} from "../../cell-canvas/cleanup/contract";
 import type { EngineConnectNoticeState } from "../use-service-engine-prompt";
 import {
   artifactViewerLayerChanged,
@@ -28,13 +27,40 @@ import {
   cleanupUndoLead,
 } from "./canvas-controller-model";
 
+// The dock menu and the advanced panel share a tab-local preference. The
+// command can run in the same click that selected a layout, before React's
+// next render. No project data or undo history lives in this store.
+let preferredLayout: CellCleanupAlgorithm =
+  DEFAULT_CELL_CLEANUP_PARAMS.algorithm;
+const listeners = new Set<() => void>();
+function subscribeLayout(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export function chooseCleanupLayout(layout: CellCleanupAlgorithm) {
+  if (preferredLayout === layout) return;
+  preferredLayout = layout;
+  for (const listener of listeners) listener();
+}
+export function useCleanupLayout() {
+  return React.useSyncExternalStore(
+    subscribeLayout,
+    () => preferredLayout,
+    () => DEFAULT_CELL_CLEANUP_PARAMS.algorithm,
+  );
+}
+
 /** The cleanup parameters, as the plan function takes them. */
-type CleanupPlanInput = Parameters<typeof planWorkbenchCanvasCleanup>[0];
+type CleanupPlanner = typeof import("../workbench-cell-canvas-cleanup");
+type CleanupPlanInput = Parameters<
+  CleanupPlanner["planWorkbenchCanvasCleanup"]
+>[0];
 
 interface CleanupHistory {
   targetKey: string;
   stack: readonly CellCleanupUndoSnapshot[];
-  initialSnapshot: CellCleanupUndoSnapshot;
   toast: { key: string; lead: string } | null;
 }
 
@@ -77,13 +103,13 @@ export interface UseCanvasCleanupInput {
 /** The canvas tidy-up, its parameters, and its undo stack. */
 export interface CanvasCleanup {
   readonly params: CellCleanupParams;
-  readonly setParams: React.Dispatch<React.SetStateAction<CellCleanupParams>>;
+  readonly setParams: (params: CellCleanupParams) => void;
   readonly run: (
     scope: "all" | "selected",
     paramsOverride?: CellCleanupParams,
-  ) => void;
-  readonly undo: () => void;
-  readonly revertToInitial: () => void;
+  ) => Promise<void>;
+  readonly undo: () => Promise<void>;
+  readonly revertToInitial: () => Promise<void>;
   readonly undoCount: number;
   readonly toast: { readonly key: string; readonly lead: string } | null;
   readonly dismissToast: () => void;
@@ -120,10 +146,17 @@ export function useCanvasCleanup({
   setCleanupPanelOpen,
   cleanupWrapRef,
 }: UseCanvasCleanupInput): CanvasCleanup {
-  const [cleanupParams, setCleanupParams] = React.useState<CellCleanupParams>(
-    DEFAULT_CELL_CLEANUP_PARAMS,
+  const [params, setParams] = React.useState(DEFAULT_CELL_CLEANUP_PARAMS);
+  const algorithm = useCleanupLayout();
+  const cleanupParams = React.useMemo(
+    () => ({ ...params, algorithm }),
+    [params, algorithm],
   );
-  const cleanupTargetKey = `${projectId ?? "draft"}:${openGraphId ?? "none"}`;
+  const setCleanupParams = React.useCallback((next: CellCleanupParams) => {
+    chooseCleanupLayout(next.algorithm);
+    setParams(next);
+  }, []);
+  const cleanupTargetKey = `${workspaceId}:${projectId ?? "draft"}:${openGraphId ?? "none"}`;
   const [cleanupHistory, setCleanupHistory] =
     React.useState<CleanupHistory | null>(null);
   const activeCleanupHistory =
@@ -158,9 +191,38 @@ export function useCanvasCleanup({
     };
   }, [cleanupPanelOpen, cleanupWrapRef, setCleanupPanelOpen]);
 
+  // Invalidate pending clicks when the graph changes, a run starts or the
+  // canvas unmounts. An old load must not release a newer click's lock.
+  const pending = React.useRef<symbol | null>(null);
+  React.useLayoutEffect(() => {
+    return () => {
+      pending.current = null;
+    };
+  }, [cleanupTargetKey, running]);
+
+  const withPlanner = React.useCallback(
+    async (apply: (planner: CleanupPlanner) => void) => {
+      if (running || !localAuthoringEnabledRef.current || pending.current)
+        return;
+      const request = Symbol();
+      pending.current = request;
+      try {
+        const planner = await import("../workbench-cell-canvas-cleanup");
+        if (pending.current === request && localAuthoringEnabledRef.current) {
+          apply(planner);
+        }
+      } catch (error) {
+        reportClientError(error, { boundary: "canvas cleanup" });
+      } finally {
+        if (pending.current === request) pending.current = null;
+      }
+    },
+    [localAuthoringEnabledRef, running],
+  );
+
   const runCanvasCleanup = React.useCallback(
-    (scope: "all" | "selected", paramsOverride?: CellCleanupParams) => {
-      if (!registry || !localAuthoringEnabledRef.current || running) return;
+    async (scope: "all" | "selected", paramsOverride?: CellCleanupParams) => {
+      if (!registry) return;
       const selectedIds =
         scope === "selected"
           ? new Set<string>([
@@ -172,76 +234,75 @@ export function useCanvasCleanup({
             ])
           : undefined;
       if (selectedIds && selectedIds.size < 2) return;
-      const currentViewers = artifactViewersRef.current;
-      const plan = planWorkbenchCanvasCleanup({
-        workspaceId,
-        document: authoredDocumentRef.current,
-        artifactViewers: currentViewers,
-        registry,
-        nodes: nodesRef.current,
-        nodeInstanceStates,
-        collapsedAppendices,
-        configSections,
-        imageNaturalSizes: cellImageNaturalSizes,
-        selectedCardIds: selectedIds,
-        params: paramsOverride ?? cleanupParams,
-      });
-      if (!plan.changed) return;
-      if (plan.graphCommands.length > 0) {
-        applyAuthoringCommands(plan.graphCommands);
-      }
-      if (
-        artifactViewerLayerChanged(currentViewers, plan.nextArtifactViewers)
-      ) {
-        commitArtifactViewers(() => plan.nextArtifactViewers);
-      }
-      if (plan.bounds && cellCanvasHandle && canvasSectionRef.current) {
-        const rect = canvasSectionRef.current.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          const topLeft = cellCanvasHandle.viewportHandle.screenToWorld(
-            rect.left,
-            rect.top,
-          );
-          const bottomRight = cellCanvasHandle.viewportHandle.screenToWorld(
-            rect.right,
-            rect.bottom,
-          );
-          const visMinX = Math.min(topLeft.x, bottomRight.x);
-          const visMaxX = Math.max(topLeft.x, bottomRight.x);
-          const visMinY = Math.min(topLeft.y, bottomRight.y);
-          const visMaxY = Math.max(topLeft.y, bottomRight.y);
-          const planMaxX = plan.bounds.x + plan.bounds.width;
-          const planMaxY = plan.bounds.y + plan.bounds.height;
-          const intersects =
-            planMaxX > visMinX &&
-            plan.bounds.x < visMaxX &&
-            planMaxY > visMinY &&
-            plan.bounds.y < visMaxY;
-          if (!intersects) {
-            cellCanvasHandle.viewportHandle.fitBounds(plan.bounds, 0.2, 1);
+      const requestedParams = paramsOverride ?? {
+        ...params,
+        algorithm: preferredLayout,
+      };
+      return withPlanner(({ planWorkbenchCanvasCleanup }) => {
+        const currentViewers = artifactViewersRef.current;
+        const plan = planWorkbenchCanvasCleanup({
+          workspaceId,
+          document: authoredDocumentRef.current,
+          artifactViewers: currentViewers,
+          registry,
+          nodes: nodesRef.current,
+          nodeInstanceStates,
+          collapsedAppendices,
+          configSections,
+          imageNaturalSizes: cellImageNaturalSizes,
+          selectedCardIds: selectedIds,
+          params: requestedParams,
+        });
+        if (!plan.changed) return;
+        if (plan.graphCommands.length > 0) {
+          applyAuthoringCommands(plan.graphCommands);
+        }
+        if (
+          artifactViewerLayerChanged(currentViewers, plan.nextArtifactViewers)
+        ) {
+          commitArtifactViewers(() => plan.nextArtifactViewers);
+        }
+        if (plan.bounds && cellCanvasHandle && canvasSectionRef.current) {
+          const rect = canvasSectionRef.current.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const topLeft = cellCanvasHandle.viewportHandle.screenToWorld(
+              rect.left,
+              rect.top,
+            );
+            const bottomRight = cellCanvasHandle.viewportHandle.screenToWorld(
+              rect.right,
+              rect.bottom,
+            );
+            const visMinX = Math.min(topLeft.x, bottomRight.x);
+            const visMaxX = Math.max(topLeft.x, bottomRight.x);
+            const visMinY = Math.min(topLeft.y, bottomRight.y);
+            const visMaxY = Math.max(topLeft.y, bottomRight.y);
+            const planMaxX = plan.bounds.x + plan.bounds.width;
+            const planMaxY = plan.bounds.y + plan.bounds.height;
+            const intersects =
+              planMaxX > visMinX &&
+              plan.bounds.x < visMaxX &&
+              planMaxY > visMinY &&
+              plan.bounds.y < visMaxY;
+            if (!intersects) {
+              cellCanvasHandle.viewportHandle.fitBounds(plan.bounds, 0.2, 1);
+            }
           }
         }
-      }
-      setPendingConnectionRoute(null);
-      dismissEngineConnectNotice();
-      const lead = cleanupLead(scope, plan);
-      setCleanupHistory((current) => {
-        const sameTarget = current && current.targetKey === cleanupTargetKey;
-        const nextStack = sameTarget
-          ? [...current.stack, plan.undoSnapshot]
-          : [plan.undoSnapshot];
-        const nextInitial = sameTarget
-          ? mergeCleanupUndoSnapshots(
-              current.initialSnapshot,
-              plan.undoSnapshot,
-            )
-          : plan.undoSnapshot;
-        return {
-          targetKey: cleanupTargetKey,
-          stack: nextStack,
-          initialSnapshot: nextInitial,
-          toast: { key: createUuid(), lead },
-        };
+        setPendingConnectionRoute(null);
+        dismissEngineConnectNotice();
+        const lead = cleanupLead(scope, plan);
+        setCleanupHistory((current) => {
+          const sameTarget = current && current.targetKey === cleanupTargetKey;
+          const nextStack = sameTarget
+            ? [...current.stack, plan.undoSnapshot]
+            : [plan.undoSnapshot];
+          return {
+            targetKey: cleanupTargetKey,
+            stack: nextStack,
+            toast: { key: createUuid(), lead },
+          };
+        });
       });
     },
     [
@@ -251,17 +312,16 @@ export function useCanvasCleanup({
       canvasSectionRef,
       cellCanvasHandle,
       cellImageNaturalSizes,
-      cleanupParams,
+      params,
       cleanupTargetKey,
       collapsedAppendices,
       commitArtifactViewers,
       configSections,
       dismissEngineConnectNotice,
-      localAuthoringEnabledRef,
+      withPlanner,
       nodeInstanceStates,
       nodesRef,
       registry,
-      running,
       selectedAgentIds,
       selectedNodeIdSet,
       setPendingConnectionRoute,
@@ -269,95 +329,60 @@ export function useCanvasCleanup({
     ],
   );
 
-  const applyCleanupUndoSnapshot = React.useCallback(
-    (snapshot: CellCleanupUndoSnapshot) => {
-      const currentViewers = artifactViewersRef.current;
-      const undo = buildCleanupUndoPlan(
-        authoredDocumentRef.current,
-        currentViewers,
-        snapshot,
+  const restore = React.useCallback(
+    async (mode: "step" | "initial") => {
+      const stack = activeCleanupHistory?.stack;
+      if (!stack?.length) return;
+      return withPlanner(
+        ({ buildCleanupUndoPlan, mergeCleanupUndoSnapshots }) => {
+          const snapshot =
+            mode === "initial"
+              ? stack.reduce(mergeCleanupUndoSnapshots)
+              : stack[stack.length - 1]!;
+          const currentViewers = artifactViewersRef.current;
+          const undo = buildCleanupUndoPlan(
+            authoredDocumentRef.current,
+            currentViewers,
+            snapshot,
+          );
+          if (undo.graphCommands.length > 0) {
+            applyAuthoringCommands(undo.graphCommands);
+          }
+          if (
+            artifactViewerLayerChanged(currentViewers, undo.nextArtifactViewers)
+          ) {
+            commitArtifactViewers(() => undo.nextArtifactViewers);
+          }
+          if (mode === "initial" || stack.length === 1) {
+            setCleanupHistory(null);
+            return;
+          }
+          setCleanupHistory({
+            targetKey: cleanupTargetKey,
+            stack: stack.slice(0, -1),
+            toast: {
+              key: createUuid(),
+              lead: cleanupUndoLead(stack.length - 1),
+            },
+          });
+        },
       );
-      if (!undo.changed) return;
-      if (undo.graphCommands.length > 0) {
-        applyAuthoringCommands(undo.graphCommands);
-      }
-      if (
-        artifactViewerLayerChanged(currentViewers, undo.nextArtifactViewers)
-      ) {
-        commitArtifactViewers(() => undo.nextArtifactViewers);
-      }
     },
     [
+      activeCleanupHistory,
       applyAuthoringCommands,
       artifactViewersRef,
       authoredDocumentRef,
+      cleanupTargetKey,
       commitArtifactViewers,
+      withPlanner,
     ],
   );
-
-  const undoCanvasCleanup = React.useCallback(() => {
-    if (
-      !cleanupHistory ||
-      cleanupHistory.targetKey !== cleanupTargetKey ||
-      cleanupHistory.stack.length === 0 ||
-      !localAuthoringEnabledRef.current ||
-      running
-    ) {
-      setCleanupHistory(null);
-      return;
-    }
-    const latest = cleanupHistory.stack[cleanupHistory.stack.length - 1];
-    if (!latest) {
-      setCleanupHistory(null);
-      return;
-    }
-    const remaining = cleanupHistory.stack.slice(0, -1);
-    if (remaining.length === 0) {
-      setCleanupHistory(null);
-    } else {
-      const remainingInitial = remaining.reduce((acc, snap) =>
-        mergeCleanupUndoSnapshots(acc, snap),
-      );
-      setCleanupHistory({
-        targetKey: cleanupTargetKey,
-        stack: remaining,
-        initialSnapshot: remainingInitial,
-        toast: {
-          key: createUuid(),
-          lead: cleanupUndoLead(remaining.length),
-        },
-      });
-    }
-    applyCleanupUndoSnapshot(latest);
-  }, [
-    applyCleanupUndoSnapshot,
-    cleanupHistory,
-    cleanupTargetKey,
-    localAuthoringEnabledRef,
-    running,
-  ]);
-
-  const revertCanvasCleanupToInitial = React.useCallback(() => {
-    if (
-      !cleanupHistory ||
-      cleanupHistory.targetKey !== cleanupTargetKey ||
-      cleanupHistory.stack.length === 0 ||
-      !localAuthoringEnabledRef.current ||
-      running
-    ) {
-      setCleanupHistory(null);
-      return;
-    }
-    const initial = cleanupHistory.initialSnapshot;
-    setCleanupHistory(null);
-    applyCleanupUndoSnapshot(initial);
-  }, [
-    applyCleanupUndoSnapshot,
-    cleanupHistory,
-    cleanupTargetKey,
-    localAuthoringEnabledRef,
-    running,
-  ]);
+  const undoCanvasCleanup = React.useCallback(() => restore("step"), [restore]);
+  const revertCanvasCleanupToInitial = React.useCallback(
+    () => restore("initial"),
+    [restore],
+  );
 
   const dismissCleanupToast = React.useCallback(
     () =>

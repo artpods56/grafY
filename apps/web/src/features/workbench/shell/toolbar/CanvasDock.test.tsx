@@ -89,9 +89,42 @@ describe("CanvasDock", () => {
       "Add files",
       "Note and shapes",
       "Tidy up",
+      "Choose a layout",
     ]);
     React.act(() => button(dock, "Add step").click());
     expect(handlers["canvas.addStep"]).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Compact", "Vertical", "Lanes", "Flow"])(
+    "applies %s from the regular dock and keeps it selected",
+    (label) => {
+      const { dock, handlers } = renderDock(testContext());
+      const trigger = button(dock, "Choose a layout");
+      const option = () =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+        ).find((el) => el.textContent?.startsWith(label));
+      React.act(() => trigger.click());
+      expect(option()).toBeDefined();
+
+      React.act(() => option()!.click());
+
+      expect(handlers["canvas.tidyUp"]).toHaveBeenCalledTimes(1);
+      React.act(() => trigger.click());
+      expect(option()?.getAttribute("aria-checked")).toBe("true");
+      React.act(() => button(dock, "Tidy up").click());
+      expect(handlers["canvas.tidyUp"]).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("disables the layout menu for read-only canvases", () => {
+    const { dock } = renderDock(
+      testContext([], { authoring: false, canCleanUpCanvas: false }),
+    );
+
+    const trigger = button(dock, "Choose a layout");
+
+    expect(trigger.disabled).toBe(true);
   });
 
   it("turns the Hand tool on, and off again while it is pressed", () => {
@@ -122,7 +155,11 @@ describe("CanvasDock", () => {
       testContext([cardFacts(), cardFacts()], { group: { disabled: false } }),
     );
     expect(dock.textContent).toContain("2 selected");
-    expect(buttonNames(dock)).toEqual(["Run 2 steps", "More"]);
+    expect(buttonNames(dock)).toEqual([
+      "Run 2 steps",
+      "More",
+      "Choose a layout",
+    ]);
     React.act(() => button(dock, "More").click());
     expect(item("Group into a list")).toBeTruthy();
     expect(item("Tidy up")).toBeTruthy();

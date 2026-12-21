@@ -42,6 +42,129 @@ describe("parseAnswerFormatPayload", () => {
     expect(parsed!.repeatables).toEqual(["name"]);
   });
 
+  it.each(["anyOf", "oneOf"])(
+    "lists the Chwalewik records array and page metadata through nullable %s references",
+    (keyword) => {
+      const payload = payloadOf({
+        $ref: "#/$defs/ChwalewikPage",
+        $defs: {
+          ChwalewikPage: {
+            type: "object",
+            properties: {
+              page: {
+                [keyword]: [{ type: "null" }, { $ref: "#/$defs/PageMetadata" }],
+              },
+              records: { $ref: "#/$defs/RecordList", title: "Records" },
+              context: { $ref: "#/$defs/PageContext" },
+            },
+          },
+          RecordList: {
+            [keyword]: [{ $ref: "#/$defs/Records" }, { type: "null" }],
+          },
+          Records: {
+            type: "array",
+            items: { $ref: "#/$defs/ChwalewikRecord" },
+          },
+          ChwalewikRecord: {
+            type: "object",
+            properties: { record_id: { type: "string" } },
+          },
+          PageMetadata: {
+            type: "object",
+            properties: { printed_pages: { type: "array" } },
+          },
+          PageContext: { type: "object" },
+        },
+      });
+
+      const fields = parseAnswerFormatPayload(payload);
+
+      expect(fields).toEqual({
+        arrays: ["records"],
+        repeatables: ["page", "context"],
+      });
+    },
+  );
+
+  it("combines referenced properties with siblings and decodes local pointer tokens", () => {
+    const payload = payloadOf({
+      $ref: "#/$defs/answer",
+      properties: {
+        records: { title: "Records" },
+        extra: {
+          $ref: "#/$defs/field",
+          anyOf: [{ type: "array" }, { type: "null" }],
+        },
+      },
+      $defs: {
+        answer: {
+          type: "object",
+          properties: {
+            page: { type: "object" },
+            records: { $ref: "#/$defs/rows~1items~0%20list/anyOf/0" },
+          },
+        },
+        "rows/items~ list": { anyOf: [{ type: "array" }, { type: "string" }] },
+        field: { description: "Optional field" },
+      },
+    });
+
+    const fields = parseAnswerFormatPayload(payload);
+
+    expect(fields).toEqual({
+      arrays: ["records", "extra"],
+      repeatables: ["page"],
+    });
+  });
+
+  it.each([{ const: null }, { enum: [null] }])(
+    "recognizes a null-only branch declared by %j",
+    (nullBranch) => {
+      const payload = payloadOf({
+        type: "object",
+        properties: { records: { anyOf: [nullBranch, { type: "array" }] } },
+      });
+
+      const fields = parseAnswerFormatPayload(payload);
+
+      expect(fields).toEqual({ arrays: ["records"], repeatables: [] });
+    },
+  );
+
+  it("does not follow cycles or guess which of several concrete choices is a list", () => {
+    const payload = payloadOf({
+      type: "object",
+      properties: {
+        recursive: { $ref: "#/$defs/A" },
+        mixed: {
+          anyOf: [{ type: "array" }, { type: "object" }, { type: "null" }],
+        },
+        malformed: { $ref: "#/$defs/%" },
+        external: { $ref: "other.json#/$defs/Records" },
+        records: { type: "array" },
+      },
+      $defs: {
+        A: { $ref: "#/$defs/B" },
+        B: { oneOf: [{ $ref: "#/$defs/A" }, { type: "null" }] },
+      },
+    });
+
+    const fields = parseAnswerFormatPayload(payload);
+
+    expect(fields).toEqual({
+      arrays: ["records"],
+      repeatables: ["recursive", "mixed", "malformed", "external"],
+    });
+  });
+
+  it("falls back to typing for a cyclic root reference", () => {
+    const payload = payloadOf({ $ref: "#" });
+
+    const fields = parseAnswerFormatPayload(payload);
+
+    expect(fields).toBeNull();
+  });
+
   it("keeps nested records out of both listings", () => {
     const parsed = parseAnswerFormatPayload(
       payloadOf({

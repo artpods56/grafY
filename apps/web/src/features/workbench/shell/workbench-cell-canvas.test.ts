@@ -46,18 +46,20 @@ import {
 } from "../collaboration/protocol";
 import {
   buildAppendixSpec,
-  buildCleanupUndoPlan,
   buildWorkbenchCellScene,
   cellConnectionToWorkbenchConnection,
   cellRemotePeersFromParticipants,
   classifyViewerEdgeRemoval,
-  planWorkbenchCanvasCleanup,
   resolveCellPortEndpoint,
   partitionCellMoves,
   partitionCellRemovals,
   partitionCellSelection,
   viewerRemoveActionFor,
 } from "./workbench-cell-canvas";
+import {
+  buildCleanupUndoPlan,
+  planWorkbenchCanvasCleanup,
+} from "./workbench-cell-canvas-cleanup";
 
 const type = { id: "scalar.text", schema_version: 2 };
 const output: Port = {

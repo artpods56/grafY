@@ -2,19 +2,26 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, Ellipsis } from "lucide-react";
+import { ChevronDown, Ellipsis, LayoutGrid } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import {
   Menu,
   MenuContent,
   MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 
+import { CLEANUP_LAYOUTS } from "../CanvasCleanupPopover";
+import {
+  chooseCleanupLayout,
+  useCleanupLayout,
+} from "../canvas-host/useCanvasCleanup";
 import { fitClearanceProps } from "../canvas-host/canvas-dom-contract";
 import { formatShortcut } from "../commands/keymap";
 import { commandSpec, type CommandId } from "../commands/registry";
@@ -123,6 +130,9 @@ export function CanvasDock({
             />
           </>
         )}
+        {commands.states["canvas.tidyUp"].visible ? (
+          <LayoutMenu commands={commands} />
+        ) : null}
         <div ref={cleanupWrapRef} {...stylex.props(s.shapesMenuWrap)}>
           {cleanupPopover}
         </div>
@@ -245,6 +255,56 @@ function CommandMenuItem({
     >
       {label}
     </MenuItem>
+  );
+}
+
+/** Quick layout choices stay available even when developer tools are hidden. */
+function LayoutMenu({ commands }: { commands: WorkbenchCommands }) {
+  const algorithm = useCleanupLayout();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label={t("canvas.tidyUp.choose")}
+            disabled={!commands.states["canvas.tidyUp"].enabled}
+            xstyle={[s.dockTouch, s.dockButton]}
+          />
+        }
+      >
+        {commands.context.selection.cardCount > 1 ? (
+          <LayoutGrid size={14} aria-hidden="true" />
+        ) : (
+          <ChevronDown size={14} aria-hidden="true" />
+        )}
+      </MenuTrigger>
+      <MenuContent side="top" align="end" sideOffset={8}>
+        <MenuRadioGroup value={algorithm}>
+          {CLEANUP_LAYOUTS.map((layout) => (
+            <MenuRadioItem
+              closeOnClick
+              key={layout.value}
+              value={layout.value}
+              detail={layout.help}
+              onClick={() => {
+                chooseCleanupLayout(layout.value);
+                commands.run("canvas.tidyUp");
+              }}
+            >
+              {layout.label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        {commands.states["dev.layoutSettings"].visible ? (
+          <>
+            <MenuSeparator />
+            <CommandMenuItem id="dev.layoutSettings" commands={commands} />
+          </>
+        ) : null}
+      </MenuContent>
+    </Menu>
   );
 }
 

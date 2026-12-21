@@ -25,6 +25,7 @@ import {
   type GraphCommand,
 } from "../authoring/graph-document";
 
+import { boundaryNodeSpecs } from "../authoring/project-graphs";
 import { findArtifactMergeSuggestions } from "./cell-artifact-stacking";
 import { cellGraphFromAuthoredDocument } from "./cell-document-adapter";
 import {
@@ -33,9 +34,12 @@ import {
   planCellGraphCleanup,
 } from "./cell-graph-cleanup";
 import { CELL_SIZE, type CellCardModel } from "./cell-model";
+import { DEFAULT_CELL_ROUTING } from "./cell-look";
 import { routeCellGraph } from "./cell-router";
 
 // --- The catalog ------------------------------------------------------------
+
+const algorithms = ["flow", "compact", "vertical", "lanes"] as const;
 
 const PNG = { id: "image.png", schema_version: 1 };
 const MD = { id: "text.markdown", schema_version: 1 };
@@ -126,6 +130,56 @@ const registry: NodeRegistry = {
     catalogEntry(MAP, "map"),
   ],
   nodes: [
+    ...boundaryNodeSpecs(),
+    nodeSpec(
+      "text.template",
+      [
+        "filename",
+        "index",
+        "volume",
+        "context",
+        "text",
+        "next_text",
+        "prev_text",
+        "hints",
+        "retry_error",
+        "variables",
+      ].map((name) => port(name)),
+      [port("text", { direction: "output" })],
+    ),
+    nodeSpec(
+      "extract.structured",
+      [
+        port("text"),
+        port("document"),
+        port("json_schema"),
+        servicePort("extractor"),
+      ],
+      [port("data", { direction: "output" })],
+    ),
+    nodeSpec(
+      "llm.structured_extractor",
+      [],
+      [servicePort("extractor", { direction: "output" })],
+      { role: "provider" },
+    ),
+    nodeSpec(
+      "json.check_continuity",
+      [
+        port("data"),
+        port("previous_context"),
+        port("filename"),
+        port("volume"),
+      ],
+      ["data", "issues", "valid"].map((name) =>
+        port(name, { direction: "output" }),
+      ),
+    ),
+    nodeSpec(
+      "json.select",
+      [port("data")],
+      [port("data", { direction: "output" })],
+    ),
     // Reads a document picture through a service and hands back markdown.
     nodeSpec(
       "test.document_ocr",
@@ -445,8 +499,14 @@ function cardOf(canvas: Canvas, id: string): CellCardModel {
   return card;
 }
 
-function portRow(card: CellCardModel, id: string): number {
-  const port = card.ports.find((entry) => entry.id === id);
+function portRow(
+  card: CellCardModel,
+  id: string,
+  direction?: "input" | "output",
+): number {
+  const port = card.ports.find(
+    (entry) => entry.id === id && (!direction || entry.direction === direction),
+  );
   if (!port) throw new Error(`card ${card.id} has no port ${id}`);
   return port.rowOffset;
 }
@@ -705,20 +765,25 @@ describe("planCellGraphCleanup: branches and stacked experiments", () => {
     return { source, viewerState };
   }
 
-  it("keeps the experiment that was on top on top", () => {
-    const { plan, after } = plannedScenario(scenario());
-    expect(plan.experimentCount).toBe(2);
-    const first = ["top", "top-card"].map((id) => cardOf(after, id));
-    const second = ["tiff-card", "recognize", "transliterate"].map((id) =>
-      cardOf(after, id),
-    );
-    const firstBottom = Math.max(
-      ...first.map((card) => card.row + card.heightCells),
-    );
-    expect(Math.min(...second.map((card) => card.row))).toBeGreaterThanOrEqual(
-      firstBottom + 5,
-    );
-  });
+  it.each(algorithms)(
+    "keeps the upper experiment on top in %s",
+    (algorithm) => {
+      const { plan, after } = plannedScenario(scenario(), {
+        params: { algorithm },
+      });
+      expect(plan.experimentCount).toBe(2);
+      const first = ["top", "top-card"].map((id) => cardOf(after, id));
+      const second = ["tiff-card", "recognize", "transliterate"].map((id) =>
+        cardOf(after, id),
+      );
+      const firstBottom = Math.max(
+        ...first.map((card) => card.row + card.heightCells),
+      );
+      expect(
+        Math.min(...second.map((card) => card.row)),
+      ).toBeGreaterThanOrEqual(firstBottom + 5);
+    },
+  );
 
   it("runs the first branch along the lane and drops the second beneath it", () => {
     const { after } = plannedScenario(scenario());
@@ -777,16 +842,46 @@ describe("planCellGraphCleanup: paired cards and strays", () => {
     return { source, viewerState };
   }
 
-  it("keeps a paired card beside its partner", () => {
-    const { plan, after } = plannedScenario(scenario());
-    const wired = cardOf(after, "wired-md");
-    const companion = cardOf(after, "companion-md");
-    expect(plan.experimentCount).toBe(1);
-    expect(companion.row).toBe(wired.row);
-    // Two cells: clear enough that the canvas never reads them as one pile.
-    expect(companion.col - (wired.col + wired.widthCells)).toBe(2);
-    expect(mergeSuggestions(after)).toEqual([]);
-  });
+  it.each(algorithms)(
+    "keeps a paired card beside its partner in %s",
+    (algorithm) => {
+      const { plan, after } = plannedScenario(scenario(), {
+        params: { algorithm },
+      });
+      const wired = cardOf(after, "wired-md");
+      const companion = cardOf(after, "companion-md");
+      expect(plan.experimentCount).toBe(1);
+      expect(companion.row).toBe(wired.row);
+      // Two cells: clear enough that the canvas never reads them as one pile.
+      expect(companion.col - (wired.col + wired.widthCells)).toBe(2);
+      expect(mergeSuggestions(after)).toEqual([]);
+    },
+  );
+
+  it.each(algorithms)(
+    "keeps both comparisons beside the wired card on a second %s pass",
+    (algorithm) => {
+      const { source, viewerState } = scenario();
+      const cards = {
+        ...viewerState,
+        nodes: [...viewerState.nodes, viewer("second-md", 700, 60, MD)],
+      };
+      const options = { params: { algorithm } };
+      const { after } = planned(source, cards, options);
+
+      const again = planCellGraphCleanup(
+        after.document,
+        after.viewers,
+        registry,
+        options,
+      );
+
+      expect(cardOf(after, "second-md").row).toBe(
+        cardOf(after, "wired-md").row,
+      );
+      expect(again.changed).toBe(false);
+    },
+  );
 
   it("parks the cards that belong to nothing, below the wired graph", () => {
     const { after } = plannedScenario(scenario());
@@ -864,6 +959,39 @@ describe("planCellGraphCleanup: a scoped selection", () => {
     expect(farCard?.position).toEqual({ x: 900, y: 120 });
     expect(farCard?.data.layout).toEqual({ width: 800, bodyHeight: 500 });
   });
+
+  it.each(algorithms)(
+    "keeps the selection anchored after clearing an obstacle in %s",
+    (algorithm) => {
+      const source = documentOf(
+        [
+          sizedNode("a", "json.select", 100, 125),
+          sizedNode("b", "json.select", 900, 600),
+          sizedNode("c", "json.check_continuity", 400, 800),
+          sizedNode("fixed", "json.select", 100, 125),
+        ],
+        [
+          edge("a-c", "a", "data", "c", "data"),
+          edge("b-c", "b", "data", "c", "previous_context"),
+        ],
+      );
+      const options = {
+        selectedCardIds: new Set(["a", "b", "c"]),
+        params: { algorithm },
+      };
+      const { after } = planned(source, viewers([]), options);
+
+      const again = planCellGraphCleanup(
+        after.document,
+        after.viewers,
+        registry,
+        options,
+      );
+
+      expect(clashes(foreground(after), 1)).toEqual([]);
+      expect(again.changed).toBe(false);
+    },
+  );
 
   it("treats a single selected card as no selection at all", () => {
     const { source, viewerState } = scenario();
@@ -972,7 +1100,7 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
 // --- 6. Undo ----------------------------------------------------------------
 
 describe("buildCleanupUndoPlan", () => {
-  it("puts every card back exactly where it started", () => {
+  it.each(algorithms)("puts every card back exactly after %s", (algorithm) => {
     const assistant = agent("assistant", 2100, 300, {
       tools: [tool("t1", "ocr")],
       context: [
@@ -1013,12 +1141,18 @@ describe("buildCleanupUndoPlan", () => {
 
     const before = normalize(source);
     const beforeViewers = structuredClone(viewerState);
-    const plan = planCellGraphCleanup(source, viewerState, registry);
+
+    const plan = planCellGraphCleanup(source, viewerState, registry, {
+      params: { algorithm },
+    });
     expect(plan.changed).toBe(true);
     expect(foreground(canvasOf(source, viewerState))).toHaveLength(7);
 
     const cleaned = applyCommands(source, plan.graphCommands);
     const cleanedViewers = plan.nextArtifactViewers;
+    expect(clashes(foreground(canvasOf(cleaned, cleanedViewers)), 1)).toEqual(
+      [],
+    );
     // Something really did move, or the undo proves nothing.
     expect(normalize(cleaned).nodes[0]?.position).not.toEqual(
       before.nodes[0]?.position,
@@ -1057,6 +1191,74 @@ describe("buildCleanupUndoPlan", () => {
       beforeViewers.annotations,
     );
   });
+
+  it.each(["undo", "restore initial"])(
+    "preserves edits to a note and boundary wires on scoped %s",
+    (action) => {
+      const source = documentOf(
+        [
+          sizedNode("a", "json.select", 100, 125),
+          sizedNode("b", "json.select", 900, 600),
+          sizedNode("c", "json.select", 2400, 900),
+        ],
+        [
+          edge("a-b", "a", "data", "b", "data", {
+            route_offset: { x: 25, y: 0 },
+          }),
+          edge("b-c", "b", "data", "c", "data", {
+            route_offset: { x: 0, y: 50 },
+          }),
+        ],
+      );
+      const viewerState = viewers(
+        [viewer("preview", 2500, 1200, MD)],
+        [link("b-preview", "b", "data", "preview")],
+        [annotation("note", "text", 3000, 1000, 250, 125)],
+      );
+      const selectedCardIds = new Set(["a", "b"]);
+      const first = planned(source, viewerState, { selectedCardIds });
+      const second = planned(first.after.document, first.after.viewers, {
+        selectedCardIds,
+        params: { columnGapCells: 8 },
+      });
+      const edited = applyCommands(second.after.document, [
+        {
+          kind: "update_edge",
+          edge_id: "b-c",
+          update: { route_offset: { x: 75, y: 100 } },
+        },
+      ]);
+      const moved = {
+        ...second.after.viewers,
+        edges: [link("b-preview", "b", "data", "preview", { x: 25, y: 40 })],
+        annotations: [annotation("note", "text", 3250, 900, 250, 125)],
+      };
+      const snapshot =
+        action === "undo"
+          ? second.plan.undoSnapshot
+          : mergeCleanupUndoSnapshots(
+              first.plan.undoSnapshot,
+              second.plan.undoSnapshot,
+            );
+
+      const undo = buildCleanupUndoPlan(edited, moved, snapshot);
+      const restored = applyCommands(edited, undo.graphCommands);
+
+      expect(undo.changed).toBe(true);
+      expect(restored.nodes[1]?.position).toEqual(
+        (action === "undo" ? first.after.document : source).nodes[1]?.position,
+      );
+      expect(restored.edges[0]?.route_offset).toEqual(
+        action === "undo" ? null : { x: 25, y: 0 },
+      );
+      expect(restored.edges[1]?.route_offset).toEqual({ x: 75, y: 100 });
+      expect(undo.nextArtifactViewers.annotations[0]).toBe(
+        moved.annotations[0],
+      );
+      expect(undo.nextArtifactViewers.edges[0]).toBe(moved.edges[0]);
+      expect(snapshot.nodeSnapshots.has("a")).toBe(false);
+    },
+  );
 
   it("is a no-op when nothing was recorded", () => {
     const source = documentOf([sizedNode("solo", "test.read_png", 100, 100)]);
@@ -1296,6 +1498,49 @@ describe("planCellGraphCleanup: tunable parameters", () => {
     expect(after.viewers.edges[0]?.data?.routeOffset).toEqual({ x: 15, y: 10 });
   });
 
+  it.each(algorithms)(
+    "keeps a seven-node DAG with joins and skip edges stable in %s",
+    (algorithm) => {
+      const source = documentOf(
+        [
+          sizedNode("a", "json.check_continuity", 925, 75),
+          sizedNode("b", "json.check_continuity", 1175, 525),
+          sizedNode("c", "json.check_continuity", 900, 850),
+          sizedNode("d", "json.check_continuity", 275, 1025),
+          sizedNode("e", "json.check_continuity", 600, 500),
+          sizedNode("f", "json.check_continuity", 200, 950),
+          sizedNode("g", "json.check_continuity", 900, 850),
+        ],
+        [
+          edge("ab", "a", "data", "b", "volume"),
+          edge("ac", "a", "data", "c", "previous_context"),
+          edge("bd", "b", "data", "d", "filename"),
+          edge("cd", "c", "data", "d", "volume"),
+          edge("ad", "a", "data", "d", "data"),
+          edge("be", "b", "data", "e", "previous_context"),
+          edge("ae", "a", "data", "e", "volume"),
+          edge("de", "d", "data", "e", "data"),
+          edge("af", "a", "data", "f", "previous_context"),
+          edge("eg", "e", "data", "g", "filename"),
+          edge("ag", "a", "data", "g", "previous_context"),
+        ],
+      );
+      const options = { params: { algorithm } };
+      const { after } = planned(source, viewers([]), options);
+
+      const again = planCellGraphCleanup(
+        after.document,
+        after.viewers,
+        registry,
+        options,
+      );
+
+      expect(after.scene.graph.pipes).toHaveLength(source.edges.length);
+      expect(again.graphCommands).toEqual([]);
+      expect(again.changed).toBe(false);
+    },
+  );
+
   it("is idempotent on a second cleanup with the same parameters", () => {
     const source = documentOf(
       [
@@ -1353,7 +1598,7 @@ describe("planCellGraphCleanup: tunable parameters", () => {
     // Cleanup 1: scoped selection with compact sizes
     const p1 = planCellGraphCleanup(source, viewerState, registry, {
       selectedCardIds: new Set(["ocr", "image-card", "markdown-card"]),
-      params: { cardSize: "compact", columnGapCells: 3 },
+      params: { algorithm: "compact", cardSize: "compact", columnGapCells: 3 },
     });
     expect(p1.changed).toBe(true);
     const doc1 = applyCommands(source, p1.graphCommands);
@@ -1361,7 +1606,7 @@ describe("planCellGraphCleanup: tunable parameters", () => {
 
     // Cleanup 2: whole canvas with roomy sizes and wide gutters
     const p2 = planCellGraphCleanup(doc1, viewers1, registry, {
-      params: { cardSize: "roomy", columnGapCells: 8 },
+      params: { algorithm: "vertical", cardSize: "roomy", columnGapCells: 8 },
     });
     expect(p2.changed).toBe(true);
     const doc2 = applyCommands(doc1, p2.graphCommands);
@@ -1386,3 +1631,416 @@ describe("planCellGraphCleanup: tunable parameters", () => {
     expect(revert.nextArtifactViewers.edges).toEqual(beforeViewers.edges);
   });
 });
+
+// The Scan page step has eight inputs and two outputs. The extended version
+// also passes predictions to the prompt and exposes the continuity issues.
+function pageStep(extended: boolean) {
+  const variables: [string, string][] = [
+    ["image_filename", "filename"],
+    ["volume_number", "volume"],
+    ["previous_context", "context"],
+    ["current_text", "text"],
+    ["next_text", "next_text"],
+  ];
+  if (extended) variables.push(["predictions", "hints"]);
+  variables.push(["retry_error", "retry_error"]);
+  const inputs = [...variables.map(([id]) => id), "document", "json_schema"];
+  const outputs = ["page_data", "context", ...(extended ? ["issues"] : [])];
+  const source = documentOf(
+    [
+      ...inputs.map((id, i) =>
+        node(id, "graph.input", 100, 1100 - i * 100, {
+          config: { public_name: id },
+          artifact_type_bindings: [{ variable: "T", artifact_type: MD }],
+        }),
+      ),
+      node("prompt", "text.template", 500, 600),
+      node("extract", "extract.structured", 900, 450),
+      node("provider", "llm.structured_extractor", 460, 1200),
+      node("check", "json.check_continuity", 1300, 560),
+      node("select", "json.select", 1800, 720),
+      ...outputs.map((id, i) =>
+        node(id, "graph.output", 2000, 400 + i * 300, {
+          config: { public_name: id },
+          artifact_type_bindings: [{ variable: "T", artifact_type: MD }],
+        }),
+      ),
+    ],
+    [
+      ...variables.map(([id, name]) => edge(id, id, "value", "prompt", name)),
+      edge("prompt-extract", "prompt", "text", "extract", "text"),
+      edge("service", "provider", "extractor", "extract", "extractor"),
+      edge("page", "document", "value", "extract", "document"),
+      edge("schema", "json_schema", "value", "extract", "json_schema"),
+      edge("data", "extract", "data", "check", "data"),
+      edge("filename", "image_filename", "value", "check", "filename"),
+      edge("volume", "volume_number", "value", "check", "volume"),
+      edge(
+        "previous",
+        "previous_context",
+        "value",
+        "check",
+        "previous_context",
+      ),
+      edge("projection", "check", "data", "select", "data"),
+      edge("page-result", "check", "data", "page_data", "value"),
+      edge("context-result", "select", "data", "context", "value"),
+      ...(extended
+        ? [edge("issues-result", "check", "issues", "issues", "value")]
+        : []),
+    ],
+  );
+  return {
+    source,
+    viewerState: viewers([]),
+    feeds: variables.map(([id]) => id),
+  };
+}
+
+/** Count proper intersections of different paths on the default router.
+ * Shared stubs, touches at bends and collinear segments are not crossings. */
+function routedCrossings(canvas: Canvas) {
+  const paths = routeCellGraph(canvas.scene.graph, DEFAULT_CELL_ROUTING);
+  const horizontal = [],
+    vertical = [];
+  for (const { id, points } of paths.pipes.values()) {
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!,
+        b = points[i]!;
+      if (a.x === b.x)
+        vertical.push({
+          id,
+          x: a.x,
+          top: Math.min(a.y, b.y),
+          bottom: Math.max(a.y, b.y),
+        });
+      else
+        horizontal.push({
+          id,
+          y: a.y,
+          left: Math.min(a.x, b.x),
+          right: Math.max(a.x, b.x),
+        });
+    }
+  }
+  let crossings = 0;
+  for (const h of horizontal)
+    for (const v of vertical) {
+      if (
+        h.id !== v.id &&
+        h.left < v.x &&
+        v.x < h.right &&
+        v.top < h.y &&
+        h.y < v.bottom
+      )
+        crossings++;
+    }
+  return crossings;
+}
+
+describe.each(algorithms)("Scan page step in %s", (algorithm) => {
+  it.each([15, 17])(
+    "separates all %i cards and keeps the direction of every wire",
+    (count) => {
+      const scenario = pageStep(count === 17);
+
+      const { plan, after } = plannedScenario(scenario, {
+        params: { algorithm },
+      });
+
+      expect(plan.affectedCardCount).toBe(count);
+      expect(plan.experimentCount).toBe(1);
+      expect(after.scene.graph.pipes).toHaveLength(
+        scenario.source.edges.length,
+      );
+      expect(clashes(foreground(after), 1)).toEqual([]);
+      for (const pipe of after.scene.graph.pipes) {
+        const from = cardOf(after, pipe.sourceCardId);
+        const to = cardOf(after, pipe.targetCardId);
+        if (algorithm === "vertical")
+          expect(from.row + from.heightCells).toBeLessThan(to.row);
+        else expect(from.col + from.widthCells).toBeLessThan(to.col);
+      }
+    },
+  );
+
+  it.each([15, 17])(
+    "orders the %i-card fan-in by its template ports and cuts routed crossings",
+    (count) => {
+      const scenario = pageStep(count === 17);
+
+      const { after } = plannedScenario(scenario, { params: { algorithm } });
+
+      const inputs = scenario.feeds.map((id) => cardOf(after, id));
+      // The highest left-facing input is approached from the right in a waterfall.
+      const positions = inputs.map((card) =>
+        algorithm === "vertical"
+          ? -card.col
+          : card.row + portRow(card, "value"),
+      );
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+      expect(new Set(positions).size).toBe(inputs.length);
+      // Previous layout: 21 proper intersections (27 for the extended graph).
+
+      expect(routedCrossings(after)).toBeLessThanOrEqual(
+        algorithm === "vertical" ? 14 : 10,
+      );
+    },
+  );
+
+  it.each([15, 17])(
+    "keeps the %i-card graph's routes clear of unrelated cards",
+    (count) => {
+      const { after } = plannedScenario(pageStep(count === 17), {
+        params: { algorithm },
+      });
+      const cards = foreground(after);
+
+      const routed = routeCellGraph(after.scene.graph, DEFAULT_CELL_ROUTING);
+
+      for (const wire of after.scene.graph.pipes) {
+        const path = routed.pipes.get(wire.id)!.cellPath;
+        for (const card of cards) {
+          if (card.id === wire.sourceCardId || card.id === wire.targetCardId)
+            continue;
+          const blocked = path.some(
+            (cell) =>
+              cell.col >= card.col &&
+              cell.col < card.col + card.widthCells &&
+              cell.row >= card.row &&
+              cell.row < card.row + card.heightCells,
+          );
+          expect(blocked, wire.id + " under " + card.id).toBe(false);
+        }
+      }
+    },
+  );
+
+  it.each([15, 17])(
+    "leaves the %i-card graph unchanged on a second pass",
+    (count) => {
+      const scenario = pageStep(count === 17);
+      const { after } = plannedScenario(scenario, { params: { algorithm } });
+
+      const again = planCellGraphCleanup(
+        after.document,
+        after.viewers,
+        registry,
+        { params: { algorithm } },
+      );
+
+      expect(again.graphCommands).toEqual([]);
+      expect(again.changed).toBe(false);
+    },
+  );
+
+  it("leaves unselected cards and the boundary wire untouched", () => {
+    const source = documentOf(
+      [
+        sizedNode("a", "test.read_png", 200, 200),
+        sizedNode("b", "test.document_ocr", 1300, 1200),
+        sizedNode(
+          "fixed",
+          "test.document_ocr",
+          algorithm === "vertical" ? 200 : 600,
+          algorithm === "vertical" ? 400 : 200,
+        ),
+      ],
+      [
+        edge("in", "a", "png", "b", "document", {
+          route_offset: { x: 5, y: 7 },
+        }),
+        edge("outside", "a", "png", "fixed", "document", {
+          route_offset: { x: 10, y: 15 },
+        }),
+      ],
+    );
+
+    const { after, plan } = planned(source, viewers([]), {
+      selectedCardIds: new Set(["a", "b"]),
+      params: { algorithm },
+    });
+
+    expect(plan.bounds).toMatchObject({ x: 200, y: 200 });
+    expect(clashes(foreground(after), 1)).toEqual([]);
+    expect(after.document.nodes[2]?.position).toEqual(
+      source.nodes[2]?.position,
+    );
+    expect(after.document.edges[0]?.route_offset).toBeNull();
+    expect(after.document.edges[1]?.route_offset).toEqual({ x: 10, y: 15 });
+    expect([...plan.undoSnapshot.nodeSnapshots.keys()]).toEqual(["b"]);
+  });
+});
+
+it.each([15, 17])(
+  "centres Flow on the %i-card join and aligns the spine",
+  (count) => {
+    const scenario = pageStep(count === 17);
+
+    const { after, plan } = plannedScenario(scenario);
+
+    const first = cardOf(after, scenario.feeds[0]!);
+    const last = cardOf(after, scenario.feeds.at(-1)!);
+    const prompt = cardOf(after, "prompt");
+    const extract = cardOf(after, "extract");
+    const check = cardOf(after, "check");
+    const middle = (first.row + last.row + last.heightCells) / 2;
+    expect(
+      Math.abs(prompt.row + prompt.heightCells / 2 - middle),
+    ).toBeLessThanOrEqual(2);
+    expect(prompt.row + portRow(prompt, "text", "output")).toBe(
+      extract.row + portRow(extract, "text"),
+    );
+    expect(extract.row + portRow(extract, "data")).toBe(
+      check.row + portRow(check, "data"),
+    );
+    expect(plan.bounds!.height).toBeLessThanOrEqual(1750);
+  },
+);
+
+it.each([15, 17])(
+  "packs the %i-card fan-in into a desktop-sized Compact grid",
+  (count) => {
+    const scenario = pageStep(count === 17);
+
+    const { after, plan } = plannedScenario(scenario, {
+      params: { algorithm: "compact" },
+    });
+
+    const columns = scenario.feeds.map((id) => cardOf(after, id).col);
+    expect(new Set(columns).size).toBe(2);
+    const { width, height } = plan.bounds!;
+    expect(height).toBeLessThanOrEqual(1400);
+    expect(width / height).toBeGreaterThan(1.3);
+    expect(width / height).toBeLessThan(2);
+  },
+);
+
+it("packs ten uneven Library cards while leaving their port cells clear", () => {
+  const keys = [
+    "filename",
+    "index",
+    "volume",
+    "context",
+    "text",
+    "next_text",
+    "prev_text",
+    "hints",
+    "retry_error",
+    "variables",
+  ];
+  const source = documentOf(
+    [sizedNode("template", "text.template", 1500, 100)],
+    [],
+    keys.map((key) => origin("origin-" + key, [key], "template", key, MD)),
+  );
+  const cards = viewers(
+    keys.map((key, i) =>
+      viewer(key, 20, 1800 - i * 180, MD, {
+        width: i % 2 ? 375 : 425,
+        bodyHeight: i % 3 ? 225 : 325,
+      }),
+    ),
+  );
+
+  const options = {
+    selectedCardIds: new Set(["template", ...keys]),
+    params: { algorithm: "compact", resizeCards: false },
+  } as const;
+
+  const { after, plan } = planned(source, cards, options);
+  const again = planCellGraphCleanup(
+    after.document,
+    after.viewers,
+    registry,
+    options,
+  );
+
+  expect(again.changed).toBe(false);
+  const inputs = keys.map((key) => cardOf(after, key));
+  expect(clashes(foreground(after), 1)).toEqual([]);
+  expect(
+    new Set(inputs.map((card) => card.col + card.widthCells)).size,
+  ).toBeGreaterThan(1);
+  expect(
+    inputs.every(
+      (card) => card.col + card.widthCells < cardOf(after, "template").col,
+    ),
+  ).toBe(true);
+  expect(plan.bounds!.height).toBeLessThan(2000);
+});
+
+it("keeps uneven parallel branches in distinct swimlanes across a fork and join", () => {
+  const source = documentOf(
+    [
+      sizedNode("source", "json.check_continuity", 100, 500),
+      node("top", "json.select", 600, 850, {
+        layout: { width: 450, body_height: 600 },
+      }),
+      sizedNode("top-end", "json.select", 1000, 20),
+      sizedNode("bottom", "json.select", 600, 120),
+      node("bottom-end", "json.select", 1000, 500, {
+        layout: { width: 350, body_height: 500 },
+      }),
+      sizedNode("join", "text.template", 1500, 500),
+      sizedNode("other-source", "test.read_png", 80, 1300),
+      sizedNode("other-sink", "test.document_ocr", 600, 1300),
+      sizedNode("loose", "test.counter", 400, 1900),
+    ],
+    [
+      edge("upper", "source", "data", "top", "data"),
+      edge("lower", "source", "issues", "bottom", "data"),
+      edge("a", "top", "data", "top-end", "data"),
+      edge("b", "bottom", "data", "bottom-end", "data"),
+      edge("a-end", "top-end", "data", "join", "filename"),
+      edge("b-end", "bottom-end", "data", "join", "text"),
+      edge("other", "other-source", "png", "other-sink", "document"),
+    ],
+  );
+
+  const { after, plan } = planned(source, viewers([]), {
+    params: { algorithm: "lanes", resizeCards: false },
+  });
+
+  const upper = ["top", "top-end"].map((id) => cardOf(after, id));
+  const lower = ["bottom", "bottom-end"].map((id) => cardOf(after, id));
+  const upperEnd = Math.max(
+    ...upper.map((card) => card.row + card.heightCells),
+  );
+  const lowerStart = Math.min(...lower.map((card) => card.row));
+  expect(upperEnd + 2).toBeLessThanOrEqual(lowerStart);
+  expect(upper[0]!.row).toBe(upper[1]!.row);
+  expect(lower[0]!.row).toBe(lower[1]!.row);
+  expect(cardOf(after, "other-sink").col).toBe(cardOf(after, "top").col);
+  expect(plan.experimentCount).toBe(2);
+  expect(cardOf(after, "loose").row).toBeGreaterThan(
+    cardOf(after, "other-sink").row,
+  );
+  expect(clashes(foreground(after), 1)).toEqual([]);
+});
+
+it.each(algorithms)(
+  "retains feedback wires and lays each card out once in %s",
+  (algorithm) => {
+    const source = documentOf(
+      ["a", "b", "c"].map((id, i) => sizedNode(id, "json.select", 0, i * 60)),
+      [
+        edge("one", "a", "data", "b", "data"),
+        edge("two", "b", "data", "c", "data"),
+        edge("feedback", "c", "data", "a", "data"),
+      ],
+    );
+
+    const { after, plan } = planned(source, viewers([]), {
+      params: { algorithm },
+    });
+
+    expect(plan.affectedCardCount).toBe(3);
+    expect(after.document.edges.map((wire) => wire.id)).toEqual([
+      "one",
+      "two",
+      "feedback",
+    ]);
+    expect(clashes(foreground(after), 1)).toEqual([]);
+  },
+);

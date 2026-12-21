@@ -1,5 +1,5 @@
 /**
- * The canvas cleanup: straighten a graph into canonical cards, read left to right.
+ * Size the cards, arrange each wired experiment, and emit a reversible diff.
  *
  * A person drops cards where they think, then the graph rots: a markdown card
  * stretched to 1200px beside an operator nobody can scan, two lanes crossing
@@ -54,7 +54,7 @@ import type {
   ArtifactPreviewKind,
 } from "./cell-contracts";
 
-import { PLUG_SEPARATOR, targetPortId } from "./cell-adapter-shared";
+import { targetPortId } from "./cell-adapter-shared";
 import {
   cellGraphFromAuthoredDocument,
   graphCommandsFromCellMovesForDocument,
@@ -67,9 +67,20 @@ import {
   FIRST_PORT_ROW,
   cellToWorldOrigin,
   findPipeEndPort,
-  type CellCardKind,
   type CellCardModel,
 } from "./cell-model";
+import {
+  arrangeExperiments,
+  resolveCollisions,
+  type Placement,
+} from "./cleanup/placement";
+import type { LayoutCard, FlowEdge } from "./cleanup/layers";
+import {
+  DEFAULT_CELL_CLEANUP_PARAMS,
+  type CellCleanupCardSizePreset,
+  type CellCleanupParams,
+  type CellCleanupUndoSnapshot,
+} from "./cleanup/contract";
 import { FRAME_PADDING_CELLS } from "./section-frames";
 
 /** What the cleanup knows about one card's live value, keyed by its producer. */
@@ -81,31 +92,6 @@ type ViewerOutputValue = {
 
 /** A point the caller resolved for one card's picture, when it has one. */
 type NaturalSize = { width: number; height: number };
-
-export type CellCleanupCardSizePreset = "compact" | "default" | "roomy";
-
-export interface CellCleanupParams {
-  /** Resize cards to canonical type-based dimensions before positioning. */
-  readonly resizeCards: boolean;
-  /** Canonical card size scale when `resizeCards` is enabled. */
-  readonly cardSize: CellCleanupCardSizePreset;
-  /** Horizontal gutter in grid cells between pipeline columns (1 cell = 25px). */
-  readonly columnGapCells: number;
-  /** Vertical gap in grid cells between sibling branches/lanes. */
-  readonly laneGapCells: number;
-  /** Vertical gap in grid cells between cards stacked in one column slot. */
-  readonly stackGapCells: number;
-  /** Vertical gap in grid cells between separate experiments and parked cards. */
-  readonly experimentGapCells: number;
-  /** Tuck single-consumer service providers under/beside their consumer. */
-  readonly tuckProviders: boolean;
-  /** Nudge downstream operators to align straight port-to-port wires. */
-  readonly alignPorts: boolean;
-  /** Keep unpaired same-type cards placed beside a wired card as pairs. */
-  readonly keepCompanions: boolean;
-  /** Clear manual wire route offsets on in-scope edges. */
-  readonly clearRouteOffsets: boolean;
-}
 
 export interface CellCleanupOptions {
   /**
@@ -127,47 +113,6 @@ export interface CellCleanupOptions {
   >;
   readonly viewerImages?: ReadonlyMap<string, CellViewerImages>;
   readonly viewerOutputValues?: ReadonlyMap<string, ViewerOutputValue>;
-}
-
-/** Every pre-cleanup value the plan overwrites, keyed by the card that held it. */
-export interface CellCleanupUndoSnapshot {
-  readonly nodeSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly layout: SavedNodeLayout | null;
-    }
-  >;
-  readonly edgeRouteOffsets: ReadonlyMap<
-    string,
-    { readonly x: number; readonly y: number } | null
-  >;
-  readonly agentSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly width: number;
-      readonly height: number;
-    }
-  >;
-  readonly viewerSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly layout: WorkflowNodeLayout | null;
-    }
-  >;
-  readonly viewerEdgeRouteOffsets: ReadonlyMap<
-    string,
-    { readonly x: number; readonly y: number } | undefined
-  >;
-  readonly annotationSnapshots: ReadonlyMap<
-    string,
-    {
-      readonly position: { readonly x: number; readonly y: number };
-      readonly layout: AnnotationLayout;
-    }
-  >;
 }
 
 export interface CellCleanupPlan {
@@ -194,24 +139,6 @@ export interface CellCleanupPlan {
 
 // --- The gaps ---------------------------------------------------------------
 
-/**
- * 100px of column gutter: the two port cells the router needs on the way out of
- * a card plus two routing tracks, so a pipe leaves into ground no other card
- * occupies and never has to dive below layer 0.
- */
-const COL_GUTTER_CELLS = 4;
-/**
- * 50px between two cards the author already paired by eye. Flush and the
- * stacking pill offers to merge them into one sequence — a comparison is two
- * cards, not a pile — and a mile wide and they stop reading as one thing.
- */
-const COMPANION_GAP_CELLS = 2;
-/** 50px between cards stacked in one cell: a scan and the reader tucked under it. */
-const STACK_GAP_CELLS = 2;
-/** 50px between sibling lanes: clears a card's floating title and its merge seam. */
-const LANE_GAP_CELLS = 2;
-/** 125px between unrelated experiments — enough air to read as a new paragraph. */
-const EXPERIMENT_GAP_CELLS = 5;
 const PARKED_GAP_X_CELLS = 3;
 const PARKED_GAP_Y_CELLS = 3;
 /** 1800px of parked cards, then the strip wraps rather than run off the world. */
@@ -248,19 +175,6 @@ const COMPACT_SCALAR_TYPES: ReadonlySet<string> = new Set([
   "scalar.number",
   "scalar.boolean",
 ]);
-
-export const DEFAULT_CELL_CLEANUP_PARAMS: CellCleanupParams = {
-  resizeCards: true,
-  cardSize: "default",
-  columnGapCells: COL_GUTTER_CELLS,
-  laneGapCells: LANE_GAP_CELLS,
-  stackGapCells: STACK_GAP_CELLS,
-  experimentGapCells: EXPERIMENT_GAP_CELLS,
-  tuckProviders: true,
-  alignPorts: true,
-  keepCompanions: true,
-  clearRouteOffsets: true,
-};
 
 interface CardSizeProfile {
   readonly maxAppendixPx: number;
@@ -361,6 +275,7 @@ function resolveCleanupParams(options: CellCleanupOptions): CellCleanupParams {
       ? input.cardSize
       : DEFAULT_CELL_CLEANUP_PARAMS.cardSize;
   return {
+    algorithm: input.algorithm ?? DEFAULT_CELL_CLEANUP_PARAMS.algorithm,
     resizeCards,
     cardSize,
     columnGapCells: clampInt(
@@ -404,51 +319,18 @@ const COMPANION_MAX_GAP_PX = 150;
 /** A note stays glued to the card it was pinned to within this reach. */
 const NOTE_ATTACH_PX = 300;
 
-/** Past four cells a port nudge reads as a card that fell out of its row. */
-const PORT_ALIGN_TOLERANCE = 4;
-
 const POSITION_EPSILON = 0.01;
 
 // --- The cards --------------------------------------------------------------
 
 /** One foreground card: its post-resize footprint and the place it came from. */
-interface CleanupCard {
-  readonly id: string;
-  readonly kind: CellCardKind;
-  readonly widthCells: number;
-  readonly heightCells: number;
-  /** Where the card sat before the cleanup, in pixels, for human-order sorting. */
+interface CleanupCard extends LayoutCard {
   readonly origX: number;
   readonly origY: number;
   readonly origWidthPx: number;
   readonly origHeightPx: number;
   /** The artifact type an artifact card presents; `""` for every other kind. */
   readonly artifactTypeId: string;
-  readonly previewKind: ArtifactPreviewKind | null;
-  /** A provider is placed for its consumer, never for its own rank. */
-  readonly serviceProvider: boolean;
-}
-
-/** A direction on the flow graph, with the port rows its ends sit on. */
-interface FlowEdge {
-  readonly source: string;
-  readonly target: string;
-  readonly sourcePortId: string;
-  readonly targetPortId: string;
-  readonly sourceRowOffset: number;
-  readonly targetRowOffset: number;
-  readonly companion: boolean;
-}
-
-/** One column of a ranked experiment: `rank -> cards stacked in that cell`. */
-interface Lane {
-  readonly index: number;
-  readonly slots: Map<number, string[]>;
-}
-
-interface Placement {
-  col: number;
-  row: number;
 }
 
 interface Rect {
@@ -456,14 +338,6 @@ interface Rect {
   y: number;
   width: number;
   height: number;
-}
-
-/** A provider riding along with the one card it serves. */
-interface Satellite {
-  readonly providerId: string;
-  readonly consumerId: string;
-  readonly targetRowOffset: number;
-  readonly sourceRowOffset: number;
 }
 
 /** The scene root's own record of one card, before the cleanup's vocabulary. */
@@ -619,8 +493,7 @@ function canonicalViewerLayout(
  * from a node's output into a following card, the field bindings between two
  * cards, and the tools and context an agent was given.
  *
- * Parallel wires collapse to one lane, keeping the topmost exit into the topmost
- * entry, so a card that feeds another twice still reads as one step.
+ * Keep distinct parallel ports, even if they connect the same two cards.
  */
 function collectFlowEdges(
   document: AuthoredGraphDocument,
@@ -635,28 +508,16 @@ function collectFlowEdges(
   }[],
   inScope: (id: string) => boolean,
 ): FlowEdge[] {
-  const byPair = new Map<string, FlowEdge>();
-  const add = (edge: FlowEdge) => {
-    if (edge.source === edge.target) return;
-    if (!inScope(edge.source) || !inScope(edge.target)) return;
-    const key = `${edge.source}\u0000${edge.target}`;
-    const held = byPair.get(key);
-    if (
-      held &&
-      held.sourceRowOffset * 1000 + held.targetRowOffset <=
-        edge.sourceRowOffset * 1000 + edge.targetRowOffset
-    ) {
-      return;
-    }
-    byPair.set(key, edge);
-  };
-
+  const wires: FlowEdge[] = [];
+  const connected = new Set<string>();
+  const include = (source: string, target: string) =>
+    source !== target && inScope(source) && inScope(target);
   for (const pipe of pipes) {
-    add({
+    if (!include(pipe.sourceCardId, pipe.targetCardId)) continue;
+    connected.add(JSON.stringify([pipe.sourceCardId, pipe.targetCardId]));
+    wires.push({
       source: pipe.sourceCardId,
       target: pipe.targetCardId,
-      sourcePortId: pipe.sourcePortId,
-      targetPortId: pipe.targetPortId,
       sourceRowOffset: outputRowOffset(
         sceneCards.get(pipe.sourceCardId),
         pipe.sourcePortId,
@@ -668,44 +529,29 @@ function collectFlowEdges(
       companion: false,
     });
   }
-  for (const binding of viewerBindings) {
-    add({
-      source: binding.sourceViewerId,
-      target: binding.targetViewerId,
-      sourcePortId: "",
-      targetPortId: "",
+  const addBinding = (source: string, target: string) => {
+    const key = JSON.stringify([source, target]);
+    if (!include(source, target) || connected.has(key)) return;
+    connected.add(key);
+    wires.push({
+      source,
+      target,
       sourceRowOffset: FIRST_PORT_ROW,
       targetRowOffset: FIRST_PORT_ROW,
       companion: false,
     });
+  };
+  for (const binding of viewerBindings) {
+    addBinding(binding.sourceViewerId, binding.targetViewerId);
   }
   for (const agent of document.agents) {
-    for (const tool of agent.tools) {
-      add({
-        source: tool.node_id,
-        target: agent.id,
-        sourcePortId: "",
-        targetPortId: "",
-        sourceRowOffset: FIRST_PORT_ROW,
-        targetRowOffset: FIRST_PORT_ROW,
-        companion: false,
-      });
-    }
+    for (const tool of agent.tools) addBinding(tool.node_id, agent.id);
     for (const context of agent.context) {
       const source = context.node_id ?? context.card_id;
-      if (!source) continue;
-      add({
-        source,
-        target: agent.id,
-        sourcePortId: "",
-        targetPortId: "",
-        sourceRowOffset: FIRST_PORT_ROW,
-        targetRowOffset: FIRST_PORT_ROW,
-        companion: false,
-      });
+      if (source) addBinding(source, agent.id);
     }
   }
-  return [...byPair.values()];
+  return wires;
 }
 
 /**
@@ -717,17 +563,15 @@ function collectFlowEdges(
 function findCompanionOwner(
   stray: CleanupCard,
   candidates: readonly CleanupCard[],
-  degreeOf: (id: string) => { in: number; out: number },
-): CleanupCard | null {
+  ownerByCard: ReadonlyMap<string, string>,
+): string | null {
   if (!stray.artifactTypeId || stray.artifactTypeId === "artifact") return null;
   let best: CleanupCard | null = null;
   let bestGap = Number.POSITIVE_INFINITY;
   for (const other of candidates) {
     if (other.id === stray.id) continue;
-    if (other.kind !== "artifact") continue;
     if (other.artifactTypeId !== stray.artifactTypeId) continue;
-    const otherDegree = degreeOf(other.id);
-    if (otherDegree.in + otherDegree.out === 0) continue;
+    if (!ownerByCard.has(other.id)) continue;
     if (Math.abs(stray.origY - other.origY) > COMPANION_MAX_Y_DELTA_PX)
       continue;
     const gapX = stray.origX - (other.origX + other.origWidthPx);
@@ -737,7 +581,7 @@ function findCompanionOwner(
       bestGap = gapX;
     }
   }
-  return best;
+  return best ? (ownerByCard.get(best.id) ?? null) : null;
 }
 
 /** Weakly connected components of the flow graph, each a candidate experiment. */
@@ -767,527 +611,6 @@ function connectedComponents(
     components.push(component);
   }
   return components;
-}
-
-/**
- * A provider that only ever served one card is that card's satellite: it rides
- * along in the consumer's lane instead of holding a column of the DAG open for
- * the whole graph.
- *
- * A provider that is the consumer's *only* input stays in the DAG, because there
- * `P -> C` is the pipeline's own first step and rank 0 is where a reader looks
- * for it.
- */
-function detachSatellites(
-  cards: ReadonlyMap<string, CleanupCard>,
-  members: readonly string[],
-  edges: readonly FlowEdge[],
-) {
-  const providers = members.filter((id) => cards.get(id)?.serviceProvider);
-  const candidates: FlowEdge[] = [];
-  for (const id of providers) {
-    const outgoing = edges.filter((edge) => edge.source === id);
-    const incoming = edges.filter((edge) => edge.target === id);
-    if (incoming.length !== 0 || outgoing.length !== 1) continue;
-    const edge = outgoing[0];
-    if (edge) candidates.push(edge);
-  }
-  const candidateIds = new Set(candidates.map((edge) => edge.source));
-
-  const satellitesByConsumer = new Map<string, Satellite[]>();
-  const detached = new Set<string>();
-  for (const edge of candidates) {
-    // Providers serving the same card are not "another input": C still needs a
-    // producer of its own kind to be worth holding a column.
-    const otherInputs = edges.filter(
-      (candidate) =>
-        candidate.target === edge.target && !candidateIds.has(candidate.source),
-    ).length;
-    if (otherInputs === 0) continue;
-    detached.add(edge.source);
-    const list = satellitesByConsumer.get(edge.target) ?? [];
-    list.push({
-      providerId: edge.source,
-      consumerId: edge.target,
-      targetRowOffset: edge.targetRowOffset,
-      sourceRowOffset: edge.sourceRowOffset,
-    });
-    satellitesByConsumer.set(edge.target, list);
-  }
-  const kept = edges.filter(
-    (edge) => !detached.has(edge.source) && !detached.has(edge.target),
-  );
-  for (const list of satellitesByConsumer.values()) {
-    list.sort((a, b) => a.targetRowOffset - b.targetRowOffset);
-  }
-  return {
-    remaining: members.filter((id) => !detached.has(id)),
-    kept,
-    satellitesByConsumer,
-  };
-}
-
-// --- Phase 3: ranks and lanes ----------------------------------------------
-
-/**
- * Drop the wires that close a loop.
- *
- * A cycle is a person wiring a result back into its own producer. Ranking has to
- * break it somewhere, so it drops the wire that runs back into a card this pass
- * is already laying out — the one a reader follows last, which is why walking
- * from the roots first makes the dropped set the feedback, not the trunk.
- */
-function breakCycles(
-  members: readonly string[],
-  edges: readonly FlowEdge[],
-  cards: ReadonlyMap<string, CleanupCard>,
-  inDegree: ReadonlyMap<string, number>,
-): FlowEdge[] {
-  const outgoing = new Map<string, FlowEdge[]>();
-  for (const id of members) outgoing.set(id, []);
-  for (const edge of edges) outgoing.get(edge.source)?.push(edge);
-  const order = [...members].sort((a, b) => {
-    const root = (inDegree.get(a) ?? 0) === 0 ? 0 : 1;
-    const other = (inDegree.get(b) ?? 0) === 0 ? 0 : 1;
-    if (root !== other) return root - other;
-    return compareOrigPosition(
-      cards.get(a) as CleanupCard,
-      cards.get(b) as CleanupCard,
-    );
-  });
-  const state = new Map<string, "unvisited" | "visiting" | "done">();
-  const forward: FlowEdge[] = [];
-  const visit = (id: string) => {
-    state.set(id, "visiting");
-    const children = [...(outgoing.get(id) ?? [])].sort((a, b) =>
-      compareOrigPosition(
-        cards.get(a.target) as CleanupCard,
-        cards.get(b.target) as CleanupCard,
-      ),
-    );
-    for (const edge of children) {
-      const next = state.get(edge.target) ?? "unvisited";
-      if (next === "visiting") continue;
-      if (next === "unvisited") visit(edge.target);
-      forward.push(edge);
-    }
-    state.set(id, "done");
-  };
-  for (const id of order) {
-    if ((state.get(id) ?? "unvisited") === "unvisited") visit(id);
-  }
-  return forward;
-}
-
-function degrees(members: readonly string[], edges: readonly FlowEdge[]) {
-  const inDegree = new Map<string, number>();
-  const outDegree = new Map<string, number>();
-  for (const id of members) {
-    inDegree.set(id, 0);
-    outDegree.set(id, 0);
-  }
-  for (const edge of edges) {
-    outDegree.set(edge.source, (outDegree.get(edge.source) ?? 0) + 1);
-    inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
-  }
-  return { inDegree, outDegree };
-}
-
-/**
- * Longest-path column ranks, then the tightening that pulls a feed up beside
- * what it feeds.
- *
- * A secondary input that joins a card three columns in belongs next to it, not
- * at the head of the graph where nothing it feeds is in sight.
- */
-function assignRanks(
-  members: readonly string[],
-  edges: readonly FlowEdge[],
-  inDegree: ReadonlyMap<string, number>,
-  outDegree: ReadonlyMap<string, number>,
-  satelliteConsumers: ReadonlySet<string>,
-): Map<string, number> {
-  const outgoing = new Map<string, FlowEdge[]>();
-  for (const id of members) outgoing.set(id, []);
-  for (const edge of edges) outgoing.get(edge.source)?.push(edge);
-
-  const rank = new Map<string, number>();
-  const pending = new Map<string, number>();
-  for (const id of members) pending.set(id, inDegree.get(id) ?? 0);
-  const queue = members.filter((id) => (pending.get(id) ?? 0) === 0);
-  for (const id of queue) rank.set(id, 0);
-  for (let head = 0; head < queue.length; head += 1) {
-    const id = queue[head] as string;
-    for (const edge of outgoing.get(id) ?? []) {
-      rank.set(
-        edge.target,
-        Math.max(rank.get(edge.target) ?? 0, (rank.get(id) ?? 0) + 1),
-      );
-      const left = (pending.get(edge.target) ?? 0) - 1;
-      pending.set(edge.target, left);
-      if (left === 0) queue.push(edge.target);
-    }
-  }
-  for (const id of members) {
-    if (!rank.has(id)) rank.set(id, 0);
-  }
-
-  for (const id of members) {
-    const children = outgoing.get(id) ?? [];
-    if ((inDegree.get(id) ?? 0) !== 0 || (outDegree.get(id) ?? 0) === 0)
-      continue;
-    let pull = Number.POSITIVE_INFINITY;
-    for (const edge of children) {
-      pull = Math.min(pull, (rank.get(edge.target) ?? 0) - 1);
-    }
-    if (Number.isFinite(pull)) rank.set(id, Math.max(0, pull));
-  }
-
-  // Satellites live one column to the left of their consumer, so a consumer
-  // pinned at rank 0 would park its provider off the grid.
-  if ([...satelliteConsumers].some((id) => (rank.get(id) ?? 0) === 0)) {
-    for (const id of members) rank.set(id, (rank.get(id) ?? 0) + 1);
-  }
-  return rank;
-}
-
-/**
- * Children of one card, stacked in the order they should be read.
- *
- * Wires leaving different ports must not cross, so the card the top port feeds
- * stays above the card the bottom port feeds. Children of the *same* port keep
- * wherever the author had them, since those ports are interchangeable. A
- * companion stays inline with its partner as long as the two are level.
- */
-function compareChildren(
-  parent: CleanupCard,
-  a: FlowEdge,
-  b: FlowEdge,
-  cards: ReadonlyMap<string, CleanupCard>,
-): number {
-  const childA = cards.get(a.target) as CleanupCard;
-  const childB = cards.get(b.target) as CleanupCard;
-  const levelA =
-    Math.abs(childA.origY - parent.origY) <= COMPANION_MAX_Y_DELTA_PX;
-  const levelB =
-    Math.abs(childB.origY - parent.origY) <= COMPANION_MAX_Y_DELTA_PX;
-  const rankA = a.companion ? (levelA ? 0 : 2) : 1;
-  const rankB = b.companion ? (levelB ? 0 : 2) : 1;
-  if (rankA !== rankB) return rankA - rankB;
-  if (a.sourcePortId !== b.sourcePortId) {
-    return a.sourceRowOffset - b.sourceRowOffset;
-  }
-  return compareOrigPosition(childA, childB);
-}
-
-/**
- * Roots that fill the plugs of one join card — the lanes into `Collect<T>`, a
- * schema builder's fields — keep the plug order they were wired in, because that
- * order *is* the order the card lists its members.
- */
-function plugOrderBy(
-  roots: readonly string[],
-  edges: readonly FlowEdge[],
-): Map<string, number> {
-  const plugRow = new Map<string, { target: string; row: number }>();
-  for (const id of roots) {
-    const wires = edges.filter((edge) => edge.source === id);
-    if (wires.length !== 1) continue;
-    const wire = wires[0];
-    if (!wire?.targetPortId.includes(PLUG_SEPARATOR)) continue;
-    plugRow.set(id, { target: wire.target, row: wire.targetRowOffset });
-  }
-  const joins = new Map<string, string[]>();
-  for (const [id, info] of plugRow) {
-    const list = joins.get(info.target) ?? [];
-    list.push(id);
-    joins.set(info.target, list);
-  }
-  const order = new Map<string, number>();
-  for (const list of joins.values()) {
-    if (list.length < 2) continue;
-    list
-      .sort((a, b) => (plugRow.get(a)?.row ?? 0) - (plugRow.get(b)?.row ?? 0))
-      .forEach((id, index) => order.set(id, index));
-  }
-  return order;
-}
-
-/**
- * Thread an experiment through horizontal swimlanes.
- *
- * A card's first child carries on along the lane it was reached on — that is the
- * trunk a reader follows — and every further child opens a lane under it, so two
- * branches never share a row and nothing downstream can collide with a leaf.
- */
-function traceLanes(
-  cards: ReadonlyMap<string, CleanupCard>,
-  members: readonly string[],
-  edges: readonly FlowEdge[],
-  rank: ReadonlyMap<string, number>,
-  satellitesByConsumer: ReadonlyMap<string, Satellite[]>,
-  inDegree: ReadonlyMap<string, number>,
-) {
-  const lanes: Lane[] = [];
-  const laneOf = new Map<string, number>();
-  const createLane = (): Lane => {
-    const lane: Lane = { index: lanes.length, slots: new Map() };
-    lanes.push(lane);
-    return lane;
-  };
-  const put = (lane: Lane, at: number, id: string) => {
-    const slot = lane.slots.get(at) ?? [];
-    if (!slot.includes(id)) slot.push(id);
-    lane.slots.set(at, slot);
-    laneOf.set(id, lane.index);
-  };
-
-  const outgoing = new Map<string, FlowEdge[]>();
-  for (const id of members) outgoing.set(id, []);
-  for (const edge of edges) outgoing.get(edge.source)?.push(edge);
-
-  const visited = new Set<string>();
-  const trace = (id: string, laneIndex: number) => {
-    const lane = lanes[laneIndex] as Lane;
-    const ownRank = rank.get(id) ?? 0;
-    visited.add(id);
-    put(lane, ownRank, id);
-    for (const satellite of satellitesByConsumer.get(id) ?? []) {
-      if (visited.has(satellite.providerId)) continue;
-      // Tucked *after* whatever already holds that cell, so a provider that
-      // reads the card above it sits underneath it in the same column.
-      visited.add(satellite.providerId);
-      put(lane, ownRank - 1, satellite.providerId);
-    }
-    const parent = cards.get(id) as CleanupCard;
-    const children = (outgoing.get(id) ?? [])
-      .filter((edge) => (rank.get(edge.target) ?? 0) > ownRank)
-      .filter((edge) => !visited.has(edge.target))
-      .sort((a, b) => compareChildren(parent, a, b, cards));
-    children.forEach((edge, index) => {
-      if (index === 0) {
-        trace(edge.target, laneIndex);
-        return;
-      }
-      trace(edge.target, createLane().index);
-    });
-  };
-
-  const roots = members.filter((id) => (inDegree.get(id) ?? 0) === 0);
-  const plugOrder = plugOrderBy(roots, edges);
-  roots.sort((a, b) => {
-    const orderA = plugOrder.get(a);
-    const orderB = plugOrder.get(b);
-    if (orderA !== undefined && orderB !== undefined && orderA !== orderB) {
-      return orderA - orderB;
-    }
-    return compareOrigPosition(
-      cards.get(a) as CleanupCard,
-      cards.get(b) as CleanupCard,
-    );
-  });
-  for (const id of roots) {
-    if (visited.has(id)) continue;
-    trace(id, createLane().index);
-  }
-  const leftovers = members
-    .filter((id) => !visited.has(id))
-    .sort((a, b) =>
-      compareOrigPosition(
-        cards.get(a) as CleanupCard,
-        cards.get(b) as CleanupCard,
-      ),
-    );
-  for (const id of leftovers) {
-    if (visited.has(id)) continue;
-    trace(id, createLane().index);
-  }
-  return { lanes, laneOf };
-}
-
-// --- Phase 4: coordinates ---------------------------------------------------
-
-/** Column gutter, or 2 cells when the whole seam is a pair the author drew. */
-function gutterAfterColumn(
-  edges: readonly FlowEdge[],
-  rank: ReadonlyMap<string, number>,
-  column: number,
-  columnGapCells: number,
-): number {
-  let crossing = 0;
-  let companion = 0;
-  for (const edge of edges) {
-    if (rank.get(edge.source) !== column) continue;
-    if (rank.get(edge.target) !== column + 1) continue;
-    crossing += 1;
-    if (edge.companion) companion += 1;
-  }
-  return crossing > 0 && companion === crossing
-    ? COMPANION_GAP_CELLS
-    : columnGapCells;
-}
-
-/**
- * The row a card takes so its incoming port lines up with the port feeding it,
- * or the lane's top when there is nothing to line up with.
- *
- * An artifact card's output is punched into its bottom-right corner, so chasing
- * one drags the whole trunk into stairs; operators only.
- */
-function straightRowFor(
-  id: string,
-  laneIndex: number,
-  incoming: ReadonlyMap<string, FlowEdge[]>,
-  cards: ReadonlyMap<string, CleanupCard>,
-  laneOf: ReadonlyMap<string, number>,
-  rank: ReadonlyMap<string, number>,
-  laneRow: number,
-  placements: ReadonlyMap<string, Placement>,
-): number {
-  for (const edge of incoming.get(id) ?? []) {
-    const upstream = cards.get(edge.source);
-    if (!upstream || upstream.kind === "artifact") continue;
-    if (laneOf.get(edge.source) !== laneIndex) continue;
-    if ((rank.get(edge.source) ?? 0) !== (rank.get(id) ?? 0) - 1) continue;
-    const placed = placements.get(edge.source);
-    if (!placed) continue;
-    const delta =
-      placed.row + edge.sourceRowOffset - (laneRow + edge.targetRowOffset);
-    if (Math.abs(delta) <= PORT_ALIGN_TOLERANCE) {
-      return Math.max(laneRow, laneRow + delta);
-    }
-  }
-  return laneRow;
-}
-
-/**
- * Where every card of one experiment lands.
- *
- * A column is as wide as its widest card, so a narrow provider never shortens
- * the run; lanes stack downward; and a card only slides down its own column to
- * put two ports on one row.
- */
-function placeExperiment(
-  cards: ReadonlyMap<string, CleanupCard>,
-  lanes: readonly Lane[],
-  rank: ReadonlyMap<string, number>,
-  edges: readonly FlowEdge[],
-  satellitesByConsumer: ReadonlyMap<string, Satellite[]>,
-  laneOf: ReadonlyMap<string, number>,
-  startCol: number,
-  startRow: number,
-  params: CellCleanupParams,
-) {
-  const members = [...rank.keys()];
-  const satellites = new Map<string, Satellite>();
-  for (const list of satellitesByConsumer.values()) {
-    for (const satellite of list)
-      satellites.set(satellite.providerId, satellite);
-  }
-  const placements = new Map<string, Placement>();
-  let maxRank = -1;
-  for (const id of [...members, ...satellites.keys()]) {
-    const at = satellites.has(id)
-      ? (rank.get((satellites.get(id) as Satellite).consumerId) ?? 0) - 1
-      : (rank.get(id) ?? 0);
-    maxRank = Math.max(maxRank, at);
-  }
-  if (maxRank < 0) return { placements, bottomRow: startRow };
-
-  const columnWidth: number[] = [];
-  const columnStart: number[] = [];
-  for (let column = 0; column <= maxRank; column += 1) {
-    let width = 1;
-    for (const [id, card] of cards) {
-      if (!isMemberOf(id, column, rank, satellites)) continue;
-      width = Math.max(width, card.widthCells);
-    }
-    columnWidth.push(width);
-    columnStart.push(
-      column === 0
-        ? startCol
-        : (columnStart[column - 1] as number) +
-            (columnWidth[column - 1] as number) +
-            gutterAfterColumn(edges, rank, column - 1, params.columnGapCells),
-    );
-  }
-
-  const incoming = new Map<string, FlowEdge[]>();
-  for (const id of members) incoming.set(id, []);
-  for (const edge of edges) incoming.get(edge.target)?.push(edge);
-
-  const colFor = (id: string, column: number): number => {
-    const width = cards.get(id)?.widthCells ?? 1;
-    // A provider sits flush with its column's right seam: the shortest wire to
-    // the consumer, and it stops the provider's own width from moving anything.
-    if (satellites.has(id)) {
-      return (
-        (columnStart[column] as number) + (columnWidth[column] ?? width) - width
-      );
-    }
-    return columnStart[column] as number;
-  };
-
-  let laneRow = startRow;
-  for (const lane of lanes) {
-    let laneBottom = laneRow;
-    for (let column = 0; column <= maxRank; column += 1) {
-      const slot = lane.slots.get(column) ?? [];
-      let row = laneRow;
-      slot.forEach((id, index) => {
-        const card = cards.get(id);
-        if (!card) return;
-        const satellite = satellites.get(id);
-        if (index > 0) {
-          const above = cards.get(slot[index - 1] as string);
-          const abovePlacement = placements.get(slot[index - 1] as string);
-          if (above && abovePlacement) {
-            row = abovePlacement.row + above.heightCells + params.stackGapCells;
-          }
-        } else if (satellite && slot.length === 1) {
-          // A provider alone in its column exists to feed one port, so put that
-          // port on its consumer's row instead of the lane's top.
-          const aligned =
-            params.alignPorts && laneOf.get(satellite.consumerId) === lane.index
-              ? satellite.targetRowOffset - satellite.sourceRowOffset
-              : 0;
-          row = Math.max(laneRow, laneRow + aligned);
-        } else if (params.alignPorts) {
-          row = straightRowFor(
-            id,
-            lane.index,
-            incoming,
-            cards,
-            laneOf,
-            rank,
-            laneRow,
-            placements,
-          );
-        } else {
-          row = laneRow;
-        }
-        placements.set(id, { col: colFor(id, column), row });
-        laneBottom = Math.max(laneBottom, row + card.heightCells);
-        row += card.heightCells + params.stackGapCells;
-      });
-    }
-    laneRow = laneBottom + params.laneGapCells;
-  }
-  return { placements, bottomRow: laneRow - params.laneGapCells };
-}
-
-/** Which column a card holds: its own rank, or one left of the card it serves. */
-function isMemberOf(
-  id: string,
-  column: number,
-  rank: ReadonlyMap<string, number>,
-  satellites: ReadonlyMap<string, Satellite>,
-): boolean {
-  const satellite = satellites.get(id);
-  if (satellite) {
-    return (rank.get(satellite.consumerId) ?? 0) - 1 === column;
-  }
-  return rank.get(id) === column;
 }
 
 /**
@@ -1546,7 +869,6 @@ function cleanupCards(
       origWidthPx: (was?.widthCells ?? card.widthCells) * CELL_SIZE,
       origHeightPx: (was?.heightCells ?? card.heightCells) * CELL_SIZE,
       artifactTypeId: artifact?.artifactTypeId ?? "",
-      previewKind: artifact?.previewKind ?? null,
       serviceProvider: serviceProviderByNode.get(card.id) ?? false,
     });
   }
@@ -1849,42 +1171,54 @@ function boundsOf(
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** Commands describe the graph diff. Presentation updates preserve the identity
+ * and index of every untouched item, including wires across a selection. */
 function snapshotOf(
   document: AuthoredGraphDocument,
   artifactViewers: ArtifactViewerCanvasState,
-  placements: ReadonlyMap<string, Placement>,
+  commands: readonly GraphCommand[],
+  next: ArtifactViewerCanvasState,
 ): CellCleanupUndoSnapshot {
-  const touched = (id: string) => placements.has(id);
+  const nodes = new Set<string>();
+  const agents = new Set<string>();
+  const edges = new Set<string>();
+  for (const command of commands) {
+    switch (command.kind) {
+      case "move_nodes":
+        for (const move of command.positions) nodes.add(move.node_id);
+        break;
+      case "update_node_layout":
+        nodes.add(command.node_id);
+        break;
+      case "configure_agent":
+        agents.add(command.agent.id);
+        break;
+      case "update_edge":
+        edges.add(command.edge_id);
+        break;
+    }
+  }
   return {
     nodeSnapshots: new Map(
       document.nodes
-        .filter((node) => touched(node.id))
+        .filter((node) => nodes.has(node.id))
         .map((node) => [
           node.id,
-          {
-            position: { x: node.position.x, y: node.position.y },
-            layout: node.layout ?? null,
-          },
+          { position: { ...node.position }, layout: node.layout ?? null },
         ]),
     ),
     edgeRouteOffsets: new Map(
-      document.edges.map((edge) => [
-        edge.id,
-        edge.route_offset
-          ? { x: edge.route_offset.x, y: edge.route_offset.y }
-          : null,
-      ]),
+      document.edges
+        .filter((edge) => edges.has(edge.id))
+        .map((edge) => [edge.id, edge.route_offset ?? null]),
     ),
     agentSnapshots: new Map(
       document.agents
-        .filter((agent) => touched(agent.id))
+        .filter((agent) => agents.has(agent.id))
         .map((agent) => [
           agent.id,
           {
-            position: {
-              x: agent.position?.x ?? 0,
-              y: agent.position?.y ?? 0,
-            },
+            position: { x: agent.position?.x ?? 0, y: agent.position?.y ?? 0 },
             width: agent.width,
             height: agent.height,
           },
@@ -1892,34 +1226,27 @@ function snapshotOf(
     ),
     viewerSnapshots: new Map(
       artifactViewers.nodes
-        .filter((viewer) => touched(viewer.id))
+        .filter((viewer, index) => viewer !== next.nodes[index])
         .map((viewer) => [
           viewer.id,
-          {
-            position: { x: viewer.position.x, y: viewer.position.y },
-            layout: viewer.data.layout,
-          },
+          { position: { ...viewer.position }, layout: viewer.data.layout },
         ]),
     ),
     viewerEdgeRouteOffsets: new Map(
-      artifactViewers.edges.map((edge) => [
-        edge.id,
-        edge.data?.routeOffset
-          ? {
-              x: edge.data.routeOffset.x,
-              y: edge.data.routeOffset.y,
-            }
-          : undefined,
-      ]),
+      artifactViewers.edges
+        .filter((edge, index) => edge !== next.edges[index])
+        .map((edge) => [edge.id, edge.data?.routeOffset]),
     ),
     annotationSnapshots: new Map(
-      artifactViewers.annotations.map((annotation) => [
-        annotation.id,
-        {
-          position: { x: annotation.position.x, y: annotation.position.y },
-          layout: { ...annotation.data.layout },
-        },
-      ]),
+      artifactViewers.annotations
+        .filter((annotation, index) => annotation !== next.annotations[index])
+        .map((annotation) => [
+          annotation.id,
+          {
+            position: { ...annotation.position },
+            layout: { ...annotation.data.layout },
+          },
+        ]),
     ),
   };
 }
@@ -1961,10 +1288,10 @@ export function planCellGraphCleanup(
     options,
   );
   const serviceProviderByNode = new Map(
-    document.nodes.map((node) => [
-      node.id,
-      isServiceProviderNode(specsByNode.get(node.id) as NodeSpec),
-    ]),
+    document.nodes.map((node) => {
+      const spec = specsByNode.get(node.id);
+      return [node.id, spec ? isServiceProviderNode(spec) : false];
+    }),
   );
 
   // Phase 1: canonical sizing, before the sized scene exists. The adapters then
@@ -2056,36 +1383,28 @@ export function planCellGraphCleanup(
     artifactViewers.bindings,
     sceneCards,
     scene.graph.pipes,
-    inScope,
+    (id) => scopeCards.has(id),
   );
-  const scopeDegrees = new Map<string, { in: number; out: number }>();
-  for (const card of scope) scopeDegrees.set(card.id, { in: 0, out: 0 });
-  for (const edge of edges) {
-    const out = scopeDegrees.get(edge.source);
-    const inc = scopeDegrees.get(edge.target);
-    if (out) out.out += 1;
-    if (inc) inc.in += 1;
-  }
-
-  // Phase 2: a second card of the same type, set beside a wired one, is a
-  // comparison, and a comparison belongs together.
+  // Read comparison rows from left to right. In an arranged row, the
+  // second comparison sits beside the first one, beyond the wired card's
+  // reach. Give both the same owner so a repeat pass keeps the row intact.
   const companionEdges: FlowEdge[] = [];
   if (params.keepCompanions) {
-    for (const card of scope) {
-      if (card.kind !== "artifact") continue;
-      const own = scopeDegrees.get(card.id);
-      if (!own || own.in + own.out > 0) continue;
-      const owner = findCompanionOwner(
-        card,
-        scope,
-        (id) => scopeDegrees.get(id) ?? { in: 0, out: 0 },
-      );
+    const ownerByCard = new Map<string, string>();
+    for (const edge of edges) {
+      ownerByCard.set(edge.source, edge.source);
+      ownerByCard.set(edge.target, edge.target);
+    }
+    const artifacts = scope.filter((card) => card.kind === "artifact");
+    artifacts.sort((a, b) => a.origX - b.origX || compareOrigPosition(a, b));
+    for (const card of artifacts) {
+      if (ownerByCard.has(card.id)) continue;
+      const owner = findCompanionOwner(card, artifacts, ownerByCard);
       if (!owner) continue;
+      ownerByCard.set(card.id, owner);
       companionEdges.push({
-        source: owner.id,
+        source: owner,
         target: card.id,
-        sourcePortId: `companion:${owner.id}`,
-        targetPortId: `companion:${card.id}`,
         sourceRowOffset: FIRST_PORT_ROW,
         targetRowOffset: FIRST_PORT_ROW,
         companion: true,
@@ -2107,91 +1426,53 @@ export function planCellGraphCleanup(
     }
     experiments.push(component);
   }
-  const experimentAnchorCard = (component: readonly string[]): CleanupCard => {
-    const memberSet = new Set(component);
-    const roots = component.filter(
-      (id) =>
-        !allEdges.some(
-          (edge) => edge.target === id && memberSet.has(edge.source),
-        ),
+  // Fixed cards can push a whole experiment or a parked card past its
+  // neighbour. For a selection, keep the document's component order instead.
+  if (!isScoped) {
+    const targets = new Set(allEdges.map((edge) => edge.target));
+    const experimentAnchorCard = (
+      component: readonly string[],
+    ): CleanupCard => {
+      const roots = component.filter((id) => !targets.has(id));
+      const candidates = (roots.length > 0 ? roots : component)
+        .map((id) => scopeCards.get(id))
+        .filter((card): card is CleanupCard => card !== undefined)
+        .sort(compareOrigPosition);
+      return candidates[0] as CleanupCard;
+    };
+    experiments.sort((a, b) =>
+      compareOrigPosition(experimentAnchorCard(a), experimentAnchorCard(b)),
     );
-    const candidates = (roots.length > 0 ? roots : component)
-      .map((id) => scopeCards.get(id))
-      .filter((card): card is CleanupCard => card !== undefined)
-      .sort(compareOrigPosition);
-    return candidates[0] as CleanupCard;
-  };
-  experiments.sort((a, b) =>
-    compareOrigPosition(experimentAnchorCard(a), experimentAnchorCard(b)),
+
+    parked.sort(compareReadingOrder);
+  }
+
+  const { placements, nextRow } = arrangeExperiments(
+    // Give the port-order sweeps the same starting order on every pass.
+    // The positions produced by one pass must never seed the next one.
+    experiments.map((component) =>
+      component.sort().map((id) => scopeCards.get(id)!),
+    ),
+    allEdges,
+    params,
+    startCol,
+    startRow,
   );
 
-  // Phases 3 and 4, one experiment at a time, stacked top to bottom.
-  const placements = new Map<string, Placement>();
-  let cursorRow = startRow;
-  for (const component of experiments) {
-    const members = component;
-    const memberEdges = allEdges.filter(
-      (edge) =>
-        scopeCards.has(edge.source) &&
-        scopeCards.has(edge.target) &&
-        members.includes(edge.source) &&
-        members.includes(edge.target),
-    );
-    const { remaining, kept, satellitesByConsumer } = params.tuckProviders
-      ? detachSatellites(scopeCards, members, memberEdges)
-      : {
-          remaining: members,
-          kept: memberEdges,
-          satellitesByConsumer: new Map<string, Satellite[]>(),
-        };
-    const seeded = degrees(remaining, kept);
-    const forward = breakCycles(remaining, kept, scopeCards, seeded.inDegree);
-    const ranked = degrees(remaining, forward);
-    const rank = assignRanks(
-      remaining,
-      forward,
-      ranked.inDegree,
-      ranked.outDegree,
-      new Set(satellitesByConsumer.keys()),
-    );
-    const { lanes, laneOf } = traceLanes(
-      scopeCards,
-      remaining,
-      forward,
-      rank,
-      satellitesByConsumer,
-      ranked.inDegree,
-    );
-    const placed = placeExperiment(
-      scopeCards,
-      lanes,
-      rank,
-      forward,
-      satellitesByConsumer,
-      laneOf,
-      startCol,
-      cursorRow,
-      params,
-    );
-    let bottom = cursorRow;
-    for (const [id, placement] of placed.placements) {
-      placements.set(id, placement);
-      bottom = Math.max(
-        bottom,
-        placement.row + (scopeCards.get(id)?.heightCells ?? 0),
-      );
-    }
-    cursorRow = bottom + params.experimentGapCells;
-  }
-
-  parked.sort(compareReadingOrder);
-  for (const [id, placement] of placeParked(
-    parked,
-    startCol,
-    experiments.length > 0 ? cursorRow : startRow,
-  ).placements) {
+  for (const [id, placement] of placeParked(parked, startCol, nextRow)
+    .placements) {
     placements.set(id, placement);
   }
+
+  const fixed = isScoped
+    ? scene.graph.cards.filter(
+        (card) => card.kind && card.kind !== "annotation" && !inScope(card.id),
+      )
+    : [];
+  resolveCollisions(placements, scopeCards, fixed, params, {
+    col: startCol,
+    row: startRow,
+  });
 
   const annotationPlacements = isScoped
     ? new Map<
@@ -2216,11 +1497,11 @@ export function planCellGraphCleanup(
     inScopeEdge,
     params.clearRouteOffsets,
   );
-  const movedViewers = nextArtifactViewers.nodes.some(
-    (viewer, index) => viewer !== artifactViewers.nodes[index],
-  );
-  const movedLinks = nextArtifactViewers.edges.some(
-    (edge, index) => edge !== artifactViewers.edges[index],
+  const undoSnapshot = snapshotOf(
+    document,
+    artifactViewers,
+    graphCommands,
+    nextArtifactViewers,
   );
 
   return {
@@ -2229,15 +1510,12 @@ export function planCellGraphCleanup(
     affectedCardCount: placements.size,
     experimentCount: experiments.length,
     bounds: boundsOf(scopeCards, placements),
-    undoSnapshot: snapshotOf(document, artifactViewers, placements),
+    undoSnapshot,
     changed:
       graphCommands.length > 0 ||
-      movedViewers ||
-      movedLinks ||
-      nextArtifactViewers.annotations.some(
-        (annotation, index) =>
-          annotation !== artifactViewers.annotations[index],
-      ),
+      undoSnapshot.viewerSnapshots.size > 0 ||
+      undoSnapshot.viewerEdgeRouteOffsets.size > 0 ||
+      undoSnapshot.annotationSnapshots.size > 0,
   };
 }
 
@@ -2406,10 +1684,8 @@ export function mergeCleanupUndoSnapshots(
 /**
  * Put the graph back the way it was.
  *
- * The cleanup overwrote positions, sizes, hand-drawn wire offsets, and the whole
- * furniture layer; the snapshot holds each of those exactly as it found them, so
- * undo is a diff against the snapshot rather than a remembered copy of a canvas
- * that may have been edited in between.
+ * Restore only cards, annotations and routes changed by this cleanup.
+ * Other items may have been edited since the command ran.
  */
 export function buildCleanupUndoPlan(
   currentDocument: AuthoredGraphDocument,

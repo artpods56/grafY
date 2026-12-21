@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import { renderHook } from "../../test/renderHook";
 import {
+  chooseCleanupLayout,
   useCanvasCleanup,
   type UseCanvasCleanupInput,
 } from "./useCanvasCleanup";
@@ -19,7 +20,7 @@ import {
 const planner = vi.hoisted(() => ({
   planWorkbenchCanvasCleanup: vi.fn(),
 }));
-vi.mock("../workbench-cell-canvas", async (importOriginal) => ({
+vi.mock("../workbench-cell-canvas-cleanup", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   planWorkbenchCanvasCleanup: planner.planWorkbenchCanvasCleanup,
 }));
@@ -80,7 +81,14 @@ function changedPlan(input: UseCanvasCleanupInput) {
     affectedCardCount: 2,
     experimentCount: 0,
     bounds: null,
-    undoSnapshot: { tag: "cleanup-undo-snapshot" },
+    undoSnapshot: {
+      nodeSnapshots: new Map(),
+      agentSnapshots: new Map(),
+      edgeRouteOffsets: new Map(),
+      viewerSnapshots: new Map(),
+      viewerEdgeRouteOffsets: new Map(),
+      annotationSnapshots: new Map(),
+    },
   };
 }
 
@@ -138,7 +146,106 @@ describe("useCanvasCleanup panel dismissal", () => {
   });
 });
 
+describe("cleanup layout preference", () => {
+  it("uses a dock choice immediately and remembers panel changes across command runs", async () => {
+    const input = makeInput();
+    planner.planWorkbenchCanvasCleanup.mockReturnValue({ changed: false });
+    const { result } = await renderHook(useCanvasCleanup, input);
+
+    await React.act(async () => {
+      chooseCleanupLayout("compact");
+      await result.current.run("all");
+    });
+    expect(planner.planWorkbenchCanvasCleanup).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ algorithm: "compact" }),
+      }),
+    );
+    expect(result.current.params.algorithm).toBe("compact");
+
+    await React.act(async () =>
+      result.current.setParams({
+        ...result.current.params,
+        algorithm: "vertical",
+      }),
+    );
+    await React.act(async () => result.current.run("all"));
+    expect(planner.planWorkbenchCanvasCleanup).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ algorithm: "vertical" }),
+      }),
+    );
+    await React.act(async () => chooseCleanupLayout("flow"));
+  });
+});
+
 describe("useCanvasCleanup history and toast", () => {
+  it("ignores a second cleanup while the planner is loading", async () => {
+    const input = makeInput();
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    const { result } = await renderHook(useCanvasCleanup, input);
+
+    await React.act(async () => {
+      await Promise.all([result.current.run("all"), result.current.run("all")]);
+    });
+
+    expect(planner.planWorkbenchCanvasCleanup).toHaveBeenCalledTimes(1);
+    expect(result.current.undoCount).toBe(1);
+  });
+
+  it.each(["undo", "revertToInitial"] as const)(
+    "retains both steps when %s is blocked by a run or read-only access",
+    async (action) => {
+      const input = makeInput();
+      const viewers = input.artifactViewersRef.current;
+      viewers.edges = [
+        {
+          id: "wire",
+          source: "node",
+          target: "card",
+          targetHandle: "artifact-viewer-input",
+          data: { sourcePortName: "result" },
+        },
+      ];
+      const first = changedPlan(input);
+      const second = changedPlan(input);
+      first.undoSnapshot.viewerEdgeRouteOffsets.set("wire", { x: 25, y: 0 });
+      second.undoSnapshot.viewerEdgeRouteOffsets.set("wire", { x: 50, y: 0 });
+      planner.planWorkbenchCanvasCleanup
+        .mockReturnValueOnce(first)
+        .mockReturnValueOnce(second);
+      const { result, rerender } = await renderHook(useCanvasCleanup, input);
+      await React.act(() => result.current.run("all"));
+      await React.act(() => result.current.run("all"));
+      const toast = result.current.toast;
+      await rerender({ ...input, running: true });
+
+      await React.act(() => result.current[action]());
+
+      expect(result.current.undoCount).toBe(2);
+      expect(result.current.toast).toBe(toast);
+
+      input.localAuthoringEnabledRef.current = false;
+      await rerender(input);
+      await React.act(() => result.current[action]());
+
+      expect(result.current.undoCount).toBe(2);
+      expect(result.current.toast).toBe(toast);
+
+      expect(input.commitArtifactViewers).not.toHaveBeenCalled();
+      input.localAuthoringEnabledRef.current = true;
+      await React.act(() => result.current[action]());
+
+      expect(result.current.undoCount).toBe(action === "undo" ? 1 : 0);
+      expect(input.commitArtifactViewers).toHaveBeenCalledTimes(1);
+      const [restore] = vi.mocked(input.commitArtifactViewers).mock.calls[0]!;
+      expect(restore(viewers).edges[0]?.data?.routeOffset).toEqual({
+        x: action === "undo" ? 50 : 25,
+        y: 0,
+      });
+    },
+  );
+
   it("resets the history when the open graph changes", async () => {
     const input = makeInput();
     planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
@@ -146,7 +253,7 @@ describe("useCanvasCleanup history and toast", () => {
     expect(result.current.undoCount).toBe(0);
 
     await React.act(async () => {
-      result.current.run("all");
+      await result.current.run("all");
     });
     expect(result.current.undoCount).toBe(1);
     expect(result.current.toast).not.toBeNull();
@@ -166,7 +273,7 @@ describe("useCanvasCleanup history and toast", () => {
     planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
     const { result, rerender } = await renderHook(useCanvasCleanup, input);
     await React.act(async () => {
-      result.current.run("all");
+      await result.current.run("all");
     });
     const toast = result.current.toast;
     expect(toast).not.toBeNull();
@@ -190,7 +297,7 @@ describe("useCanvasCleanup history and toast", () => {
     planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
     const { result } = await renderHook(useCanvasCleanup, input);
     await React.act(async () => {
-      result.current.run("all");
+      await result.current.run("all");
     });
     expect(result.current.toast).not.toBeNull();
 
@@ -205,7 +312,7 @@ describe("useCanvasCleanup history and toast", () => {
     const withoutRegistry = makeInput({ registry: undefined });
     const idle = await renderHook(useCanvasCleanup, withoutRegistry);
     await React.act(async () => {
-      idle.result.current.run("all");
+      await idle.result.current.run("all");
     });
     expect(planner.planWorkbenchCanvasCleanup).not.toHaveBeenCalled();
     expect(idle.result.current.undoCount).toBe(0);
@@ -217,7 +324,7 @@ describe("useCanvasCleanup history and toast", () => {
     });
     const { result } = await renderHook(useCanvasCleanup, input);
     await React.act(async () => {
-      result.current.run("all");
+      await result.current.run("all");
     });
     expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
     expect(result.current.undoCount).toBe(0);

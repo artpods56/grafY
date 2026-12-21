@@ -11,13 +11,15 @@ import {
 } from "@/components/ui/segmented-control";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
   DEFAULT_CELL_CLEANUP_PARAMS,
+  type CellCleanupAlgorithm,
   type CellCleanupCardSizePreset,
   type CellCleanupParams,
-} from "../cell-canvas/cell-graph-cleanup";
+} from "../cell-canvas/cleanup/contract";
 import { CELL_SIZE } from "../cell-canvas/cell-model";
 
 export type CleanupScope = "all" | "selected";
@@ -35,6 +37,14 @@ export interface CanvasCleanupPopoverProps {
   readonly undoCount: number;
 }
 
+export const CLEANUP_LAYOUTS = (
+  ["flow", "compact", "vertical", "lanes"] as const
+).map((value) => ({
+  value,
+  label: t(`canvas.tidyUp.${value}`),
+  help: t(`canvas.tidyUp.${value}.help`),
+}));
+
 const CARD_SIZE_OPTIONS: readonly SegmentedOption<CellCleanupCardSizePreset>[] =
   [
     { value: "compact", label: "Compact" },
@@ -44,18 +54,8 @@ const CARD_SIZE_OPTIONS: readonly SegmentedOption<CellCleanupCardSizePreset>[] =
 
 function isDefaultParams(params: CellCleanupParams): boolean {
   return (
-    params.resizeCards === DEFAULT_CELL_CLEANUP_PARAMS.resizeCards &&
-    params.cardSize === DEFAULT_CELL_CLEANUP_PARAMS.cardSize &&
-    params.columnGapCells === DEFAULT_CELL_CLEANUP_PARAMS.columnGapCells &&
-    params.laneGapCells === DEFAULT_CELL_CLEANUP_PARAMS.laneGapCells &&
-    params.stackGapCells === DEFAULT_CELL_CLEANUP_PARAMS.stackGapCells &&
-    params.experimentGapCells ===
-      DEFAULT_CELL_CLEANUP_PARAMS.experimentGapCells &&
-    params.tuckProviders === DEFAULT_CELL_CLEANUP_PARAMS.tuckProviders &&
-    params.alignPorts === DEFAULT_CELL_CLEANUP_PARAMS.alignPorts &&
-    params.keepCompanions === DEFAULT_CELL_CLEANUP_PARAMS.keepCompanions &&
-    params.clearRouteOffsets === DEFAULT_CELL_CLEANUP_PARAMS.clearRouteOffsets
-  );
+    Object.keys(DEFAULT_CELL_CLEANUP_PARAMS) as (keyof CellCleanupParams)[]
+  ).every((key) => params[key] === DEFAULT_CELL_CLEANUP_PARAMS[key]);
 }
 
 const formatPx = (cells: number) => `${cells * CELL_SIZE}`;
@@ -154,6 +154,12 @@ const s = stylex.create({
   section: {
     display: "grid",
     gap: "8px",
+  },
+  layoutHelp: {
+    margin: 0,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: 1.4,
   },
   sectionHeading: {
     margin: 0,
@@ -256,6 +262,20 @@ export function CanvasCleanupPopover({
       </div>
 
       <div {...stylex.props(s.body)}>
+        <div {...stylex.props(s.section)}>
+          <p {...stylex.props(s.sectionHeading)}>{t("canvas.tidyUp.layout")}</p>
+          <SegmentedControl<CellCleanupAlgorithm>
+            aria-label={t("canvas.tidyUp.layout")}
+            size="sm"
+            value={params.algorithm}
+            onValueChange={(value) => patch("algorithm", value)}
+            options={CLEANUP_LAYOUTS}
+          />
+          <p aria-live="polite" {...stylex.props(s.layoutHelp)}>
+            {t(`canvas.tidyUp.${params.algorithm}.help`)}
+          </p>
+        </div>
+        <span aria-hidden="true" {...stylex.props(s.divider)} />
         {hasSelection ? (
           <>
             <div {...stylex.props(s.section)}>
@@ -338,7 +358,7 @@ export function CanvasCleanupPopover({
         <span aria-hidden="true" {...stylex.props(s.divider)} />
 
         <div {...stylex.props(s.section)}>
-          <p {...stylex.props(s.sectionHeading)}>Flow</p>
+          <p {...stylex.props(s.sectionHeading)}>Connections</p>
           <div {...stylex.props(s.switches)}>
             <Switch
               size="sm"
@@ -377,6 +397,7 @@ export function CanvasCleanupPopover({
               size="sm"
               title="Undo the last cleanup step"
               xstyle={s.footerSplitButton}
+              disabled={!canApply}
               onClick={onUndo}
             >
               <Undo2 size={13} />
@@ -388,6 +409,7 @@ export function CanvasCleanupPopover({
               size="sm"
               title="Restore the original layout from before cleanup"
               xstyle={s.footerSplitButton}
+              disabled={!canApply}
               onClick={onRevertInitial}
             >
               <RotateCcw size={12} />
@@ -402,6 +424,7 @@ export function CanvasCleanupPopover({
               variant="secondary"
               size="sm"
               title="Restore the layout from before cleanup"
+              disabled={!canApply}
               onClick={onUndo}
             >
               <Undo2 size={13} />
