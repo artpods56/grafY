@@ -33,6 +33,37 @@ describe("ActiveRunPill", () => {
     expect(document.body.textContent).toBe("");
   });
 
+  it("keeps the line in steps while the strip names mapped items", () => {
+    const model = runButtonModel({
+      ...base,
+      ownRun: {
+        runId: "mapped",
+        stopping: false,
+        progress: {
+          done: 3,
+          failed: 0,
+          total: 4,
+          items: { step: "Read", done: 1, total: 100 },
+        },
+      },
+    });
+
+    render(
+      <RunStrip
+        model={model}
+        workingStep={null}
+        onStop={vi.fn()}
+        onShowRuns={vi.fn()}
+      />,
+    );
+
+    const line = document.querySelector('[role="progressbar"]');
+    expect(line?.getAttribute("aria-valuenow")).toBe("3");
+    expect(line?.getAttribute("aria-valuemax")).toBe("4");
+    expect(line?.getAttribute("aria-valuetext")).toBe("3 of 4 steps");
+    expect(document.body.textContent).toContain("Read · 1 of 100");
+  });
+
   it("renders a transient progress pill with Stop only while running", () => {
     const onStop = vi.fn();
     render(

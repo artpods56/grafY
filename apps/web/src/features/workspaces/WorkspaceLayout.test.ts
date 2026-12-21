@@ -3,15 +3,18 @@
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/client";
 import type { Session, Workspace } from "@/lib/api";
 
-import {
+import WorkspaceLayout, {
   isProjectFrameRoute,
   resolveSelectedWorkspace,
   sessionDisplayName,
   sessionInitials,
+  useWorkspaceContext,
   workspaceCanManageMembers,
   workspaceDisplayName,
   workspaceFramePageLabel,
@@ -26,6 +29,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const testState = vi.hoisted(() => ({
   pathname: "/workspaces/operations/projects",
   push: vi.fn(),
+  listWorkspaces: vi.fn(),
   invitations: [] as unknown[],
 }));
 
@@ -42,6 +46,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("@/components/brand", () => ({
   BrandIcon: () => React.createElement("span"),
+  BrandLoader: () => React.createElement("span"),
   BrandWordmark: () => React.createElement("span"),
 }));
 
@@ -49,7 +54,24 @@ vi.mock("@/components/theme", () => ({
   useTheme: () => ({ setPreference: vi.fn(), preference: "system" }),
 }));
 
-vi.mock("@/hooks/use-api", () => ({
+vi.mock("@/features/auth/AuthSessionBoundary", () => ({
+  useAuthSession: () => ({ session: testSession, logout: vi.fn() }),
+}));
+vi.mock("./settings-overlay/use-settings-route", () => ({
+  useSettingsRouteActions: () => ({ toggle: vi.fn() }),
+}));
+vi.mock("./settings-overlay/SettingsOverlay", () => ({
+  SettingsOverlay: () => null,
+}));
+vi.mock("./workspace-commands", () => ({ useWorkspaceCommands: vi.fn() }));
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  listWorkspaces: testState.listWorkspaces,
+}));
+
+vi.mock("@/hooks/use-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-api")>()),
   useMyWorkspaceInvitations: () => ({ data: testState.invitations }),
   // No operator status means Help shows no "Feedback reports" entry.
   useOperatorStatus: () => ({ data: undefined }),
@@ -65,6 +87,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   testState.pathname = "/workspaces/operations/projects";
   testState.push.mockReset();
+  testState.listWorkspaces.mockReset();
   testState.invitations = [];
   window.localStorage.clear();
   delete document.documentElement.dataset.railCollapsed;
@@ -95,6 +118,107 @@ const testSession: Session = {
   last_used_at: null,
   revoked_at: null,
 };
+
+describe("Workspace refresh", () => {
+  function Project() {
+    const { refreshWorkspaces } = useWorkspaceContext();
+    return React.createElement(
+      "button",
+      { onClick: refreshWorkspaces },
+      "Draft",
+    );
+  }
+
+  async function mountProject() {
+    testState.pathname = "/workspaces/operations/projects/p";
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    mountedRoots.add(root);
+    const config = { provider: () => new Map(), shouldRetryOnError: false };
+    const layout = React.createElement(
+      WorkspaceLayout,
+      null,
+      React.createElement(Project),
+    );
+    const render = (key: string) =>
+      act(async () =>
+        root.render(
+          React.createElement(
+            SWRConfig,
+            { value: config },
+            React.cloneElement(layout, { key }),
+          ),
+        ),
+      );
+    await render("initial");
+    return { host, render };
+  }
+
+  it.each([new TypeError("offline"), new ApiError(503, "busy")])(
+    "keeps a mounted project on %s and offers retry",
+    async (error) => {
+      testState.listWorkspaces.mockResolvedValue([workspace([])]);
+      const { host } = await mountProject();
+      const draft = host.querySelector("button")!;
+      testState.listWorkspaces.mockRejectedValueOnce(error);
+
+      await act(async () => draft.click());
+
+      expect(host.querySelector("button")).toBe(draft);
+      const alert = host.querySelector('[role="alert"]')!;
+      expect(alert.textContent).toContain("Couldn’t refresh");
+
+      await act(async () => alert.querySelector("button")!.click());
+
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(host.querySelector("button")).toBe(draft);
+    },
+  );
+
+  it.each([401, 403, 404])(
+    "keeps cached content hidden after HTTP %i across an offline retry and remount until access returns",
+    async (status) => {
+      testState.listWorkspaces
+        .mockResolvedValueOnce([workspace([])])
+        .mockRejectedValueOnce(new ApiError(status, "denied"))
+        .mockRejectedValue(new TypeError("offline"));
+      const { host, render } = await mountProject();
+      expect(host.textContent).toContain("Draft");
+
+      await act(async () => host.querySelector("button")!.click());
+
+      expect(host.textContent).not.toContain("Draft");
+      expect(host.textContent).toContain(
+        status === 404 ? "Workspace not found" : "no longer have access",
+      );
+
+      await act(async () => host.querySelector("button")!.click());
+
+      expect(testState.listWorkspaces).toHaveBeenCalledTimes(3);
+      expect(host.textContent).not.toContain("Draft");
+
+      await render("remount");
+
+      expect(host.textContent).not.toContain("Draft");
+      expect(host.textContent).toContain("Try again");
+
+      testState.listWorkspaces.mockResolvedValue([workspace([])]);
+      await act(async () => host.querySelector("button")!.click());
+
+      expect(host.textContent).toContain("Draft");
+    },
+  );
+
+  it("offers a full retry when no workspace has loaded", async () => {
+    testState.listWorkspaces.mockRejectedValue(new TypeError("offline"));
+
+    const { host } = await mountProject();
+
+    expect(host.textContent).not.toContain("Draft");
+    expect(host.textContent).toContain("Try again");
+  });
+});
 
 async function renderRail(
   props: Partial<React.ComponentProps<typeof WorkspaceRail>> = {},
@@ -226,6 +350,21 @@ describe("workspace route and capability state", () => {
     );
     expect(resolveSelectedWorkspace(undefined, undefined)).toBeUndefined();
   });
+
+  it.each([
+    [null, "U"],
+    ["👩🏽‍💻 Ada", "👩🏽‍💻A"],
+    ["élodie", "ÉL"],
+  ])(
+    "uses whole graphemes and a private fallback for %s",
+    (display_name, expected) => {
+      const session = { display_name, email: null, user_id: "ac01" };
+
+      const initials = sessionInitials(session);
+
+      expect(initials).toBe(expected);
+    },
+  );
 
   it("derives account label and initials from the session profile", () => {
     expect(

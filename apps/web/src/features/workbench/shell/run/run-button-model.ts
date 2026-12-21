@@ -311,7 +311,8 @@ export function runProgress(
 /**
  * The one mapped step working in your Run, with its items (§7.1: "■ Stop ·
  * Read document 57 of 200"). Null when no working step counts items, or when
- * more than one does: then the bar counts steps.
+ * more than one does. Only the text uses items. The line always counts steps
+ * in the launch snapshot so it keeps the same denominator throughout a Run.
  */
 export function workingItems(
   steps: readonly RunStepFacts[],

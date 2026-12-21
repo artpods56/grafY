@@ -53,7 +53,7 @@ export function RunStrip({
       data-run-strip=""
       {...stylex.props(s.strip)}
     >
-      <RunProgressLine progress={progress} edge="top" />
+      <RunProgressLine key={runId} progress={progress} edge="top" />
       <Progress
         variant="ring"
         tone="info"

@@ -155,9 +155,13 @@ export function ComparePane({
   /** A press on the header that may drag this pane elsewhere in the Stage. */
   onHeaderDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
 }) {
+  const detailsId = React.useId();
   const compare = view.compare;
   if (!compare) return null;
   const entry = view.entryAt(view.state.index);
+  const details = compare.choices.find(
+    (choice) => choice.id === compare.selectedId,
+  )?.details;
   const earlier = compare.earlierAt(view.state.index);
   const now = entry.correction?.ref ?? entry.output;
   const kind = earlier ? view.previewKindOf(earlier) : null;
@@ -188,11 +192,20 @@ export function ComparePane({
   return (
     <section
       aria-label={t("review.compare.earlier")}
+      aria-describedby={details ? detailsId : undefined}
       data-review-pane="earlier"
       {...stylex.props(paneStyles.pane)}
     >
+      {details ? (
+        <span id={detailsId} hidden>
+          {details}
+        </span>
+      ) : null}
       <div onPointerDown={onHeaderDragStart} {...stylex.props(paneStyles.head)}>
-        <span {...stylex.props(s.label)} title={compare.earlierLabel}>
+        <span
+          {...stylex.props(s.label)}
+          title={details ?? compare.earlierLabel}
+        >
           {compare.earlierLabel}
         </span>
         <span {...stylex.props(s.spacer)} />

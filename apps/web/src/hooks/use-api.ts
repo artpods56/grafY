@@ -21,6 +21,7 @@ import {
   type WorkspaceInvitationForRecipient,
   type WorkspaceMember,
 } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import { projectFoldersPath } from "@/lib/api/projects";
 
 /**
@@ -75,9 +76,63 @@ export function useNodeRegistry(workspaceId?: string) {
   );
 }
 
+export type ProjectSummaryChange =
+  | { id: string; starred: boolean }
+  | { id: string; archived: boolean }
+  | { id: string; name: string }
+  | { id: string; trash: true };
+
+export interface ProjectWrite {
+  workspaceId: string;
+  change: ProjectSummaryChange;
+  operation: Promise<void>;
+}
+
+// Keep the queue across navigation, separate from both lists. A refresh can
+// then bring in new Projects without discarding changes still being saved.
+export const PROJECT_WRITES_KEY = "project-summary-writes";
+
+export function applyProjectWrites<List extends ProjectList>(
+  list: List | undefined,
+  writes: readonly ProjectWrite[] = [],
+  workspaceId?: string,
+): List | undefined {
+  if (!list || !writes.length) return list;
+  const projects = [...list.projects];
+  for (const write of writes) {
+    const { change } = write;
+    if (workspaceId) {
+      if (write.workspaceId !== workspaceId) continue;
+      if ("starred" in change || "archived" in change) continue;
+    }
+    const index = projects.findIndex((row) => row.id === change.id);
+    const row = projects[index];
+    if (!row) continue;
+    if ("trash" in change) projects.splice(index, 1);
+    else projects[index] = { ...row, ...change };
+  }
+  return { ...list, projects };
+}
+
+function useProjectList<List extends ProjectList>(
+  key: string | null,
+  workspaceId?: string,
+) {
+  const list = useSWR<List>(key);
+  const { data: writes } = useSWR<ProjectWrite[]>(PROJECT_WRITES_KEY, {
+    fetcher: undefined,
+  });
+  const data = React.useMemo(
+    () => applyProjectWrites(list.data, writes, workspaceId),
+    [list.data, writes, workspaceId],
+  );
+  return { ...list, data };
+}
+
 export function useWorkspaceProjects(workspaceId?: string) {
-  return useSWR<ProjectList>(
+  return useProjectList<ProjectList>(
     workspaceId ? workspaceProjectsKey(workspaceId) : null,
+    workspaceId,
   );
 }
 
@@ -86,7 +141,7 @@ export function useWorkspaceProjects(workspaceId?: string) {
  * opened: the Projects page filters it to one Workspace.
  */
 export function useMyProjects(enabled = true) {
-  return useSWR<ProjectBrowserList>(enabled ? ALL_PROJECTS_KEY : null);
+  return useProjectList<ProjectBrowserList>(enabled ? ALL_PROJECTS_KEY : null);
 }
 
 /** The Project folders of one Workspace. */
@@ -110,9 +165,22 @@ export function useWorkspacePacks(workspaceId?: string) {
 }
 
 export function useWorkspaces(userId: string | undefined) {
+  const { mutate } = useSWRConfig();
   return useSWR<readonly Workspace[]>(
     userId ? ["workspaces", userId] : null,
     () => listWorkspaces(),
+    {
+      onError(error, key) {
+        // An offline retry replaces SWR's error. Evict denied memberships
+        // from this user's cache so even a remounted route stays closed.
+        if (
+          error instanceof ApiError &&
+          [401, 403, 404].includes(error.status)
+        ) {
+          void mutate(key, undefined, { revalidate: false });
+        }
+      },
+    },
   );
 }
 

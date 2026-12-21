@@ -213,12 +213,10 @@ export function LibraryPanel({
   const [picked, setPicked] = React.useState<LibrarySelection>(
     emptyLibrarySelection,
   );
-  const [renamingFolderId, setRenamingFolderId] = React.useState<string | null>(
-    null,
-  );
-  const [renamingArtifactId, setRenamingArtifactId] = React.useState<
-    string | null
-  >(null);
+  const [rename, setRename] =
+    React.useState<LibraryTreeActions["rename"]>(null);
+  const [creatingFolder, setCreatingFolder] = React.useState(false);
+  const nameNewFolder = React.useRef(false);
   const [moveTarget, setMoveTarget] = React.useState<
     (Exclude<LibraryDrop, { kind: "upload" }> & { name: string | null }) | null
   >(null);
@@ -383,36 +381,60 @@ export function LibraryPanel({
   );
 
   function changeQuery(next: string): void {
+    nameNewFolder.current = false;
     setQuery(next);
     setFilterCollapsed(NO_KEYS);
   }
 
   /** Runs one change, says why if it was refused, and rereads the tree. */
-  async function run(action: () => Promise<unknown>): Promise<void> {
+  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
+    let result: T;
     try {
-      await action();
+      result = await action();
       setMessage(null);
     } catch (refusal) {
       setMessage(operationErrorMessage(refusal, folders, items));
+      void mutate();
+      return;
     }
     await mutate();
+    return result;
   }
 
   async function createFolder(parentId: string | null): Promise<void> {
-    // The new folder is named in place, so nothing may filter it out of view.
-    changeQuery("");
-    setTypeFilter("all");
-    await run(async () => {
-      const folder = await libraryFoldersApi.createFolder({
-        workspaceId,
-        name: uniqueLibraryFolderName(folders, parentId),
-        parentId,
-      });
+    if (creatingFolder) return;
+    const opener = document.activeElement;
+    setCreatingFolder(true);
+    nameNewFolder.current = rename === null;
+    try {
+      const folder = await run(() =>
+        libraryFoldersApi.createFolder({
+          workspaceId,
+          name: uniqueLibraryFolderName(folders, parentId),
+          parentId,
+        }),
+      );
+      // Search or another rename can take over during creation or the reread.
+      if (!folder || !nameNewFolder.current) return;
+      const active = document.activeElement;
+      if (
+        active !== opener &&
+        active?.matches("input, textarea, [contenteditable]")
+      )
+        return;
+      changeQuery("");
+      setTypeFilter("all");
       if (parentId !== null) {
         setSavedCollapsed(libraryFolderKey(parentId), false);
       }
-      setRenamingFolderId(folder.folder_id);
-    });
+      setRename({
+        key: libraryFolderKey(folder.folder_id),
+        draft: folder.name,
+        phase: "editing",
+      });
+    } finally {
+      setCreatingFolder(false);
+    }
   }
 
   async function uploadFiles(
@@ -562,14 +584,75 @@ export function LibraryPanel({
       });
       return dragged;
     },
-    startRename: setRenamingFolderId,
-    async renameFolder(folderId, name) {
-      if (name !== null) {
-        await run(() =>
-          libraryFoldersApi.renameFolder({ workspaceId, folderId, name }),
-        );
+    creatingFolder,
+    rename,
+    startRename(row) {
+      if (!canEdit || rename?.phase === "pending") return;
+      nameNewFolder.current = false;
+      const draft = row.kind === "folder" ? row.name : displayName(row.item);
+      setRename({ key: row.key, draft, phase: "editing" });
+    },
+    editName(draft) {
+      if (rename && rename.phase !== "pending")
+        setRename({ key: rename.key, draft, phase: "editing" });
+    },
+    async finishRename(row, name) {
+      if (!rename || rename.key !== row.key || rename.phase === "pending")
+        return false;
+      if (name === null) {
+        setRename(null);
+        return true;
       }
-      setRenamingFolderId(null);
+      const pending = {
+        key: row.key,
+        draft: rename.draft,
+        phase: "pending" as const,
+      };
+      setRename(pending);
+      try {
+        if (row.kind === "folder") {
+          await libraryFoldersApi.renameFolder({
+            workspaceId,
+            folderId: row.id,
+            name,
+          });
+        } else {
+          await renameLibraryArtifact(
+            workspaceId,
+            row.item.artifact.artifact_id,
+            name,
+          );
+        }
+      } catch (refusal) {
+        const error = operationErrorMessage(refusal, folders, items);
+        setRename((current) =>
+          current === pending
+            ? { ...pending, phase: "refused", error }
+            : current,
+        );
+        void mutate();
+        return false;
+      }
+      setRename((current) => (current === pending ? null : current));
+      void mutate((tree) => {
+        if (!tree) return tree;
+        if (row.kind === "folder") {
+          return {
+            ...tree,
+            folders: tree.folders.map((folder) =>
+              folder.folder_id === row.id ? { ...folder, name } : folder,
+            ),
+          };
+        }
+        const id = row.item.artifact.artifact_id;
+        return {
+          ...tree,
+          items: tree.items.map((item) =>
+            item.artifact.artifact_id === id ? { ...item, name } : item,
+          ),
+        };
+      });
+      return true;
     },
     createSubfolder: (parentId) => void createFolder(parentId),
     requestMoveFolder(folderId, name) {
@@ -599,15 +682,6 @@ export function LibraryPanel({
     },
     drop,
     setDropTarget,
-    startRenameArtifact: (artifactId) => {
-      if (canEdit) setRenamingArtifactId(artifactId);
-    },
-    async renameArtifact(artifactId, name) {
-      if (name !== null) {
-        await run(() => renameLibraryArtifact(workspaceId, artifactId, name));
-      }
-      setRenamingArtifactId(null);
-    },
     requestMoveArtifact: (artifactId) => {
       const artifactIds = targetIds(artifactId);
       const only = artifactIds.length === 1 ? itemsById.get(artifactId) : null;
@@ -701,6 +775,7 @@ export function LibraryPanel({
     <>
       <IconButton
         label="New folder"
+        disabled={creatingFolder}
         size="sm"
         xstyle={[panelStyles.iconButton, phoneTouch.square]}
         onClick={() => void createFolder(null)}
@@ -790,7 +865,10 @@ export function LibraryPanel({
       {...stylex.props(s.dropRegion, rootDrag ? s.dropRegionActive : null)}
     >
       <ScrollArea.Root {...stylex.props(s.scrollRoot)}>
-        <ScrollArea.Viewport {...stylex.props(s.scrollViewport)}>
+        <ScrollArea.Viewport
+          data-library-viewport=""
+          {...stylex.props(s.scrollViewport)}
+        >
           <ScrollArea.Content {...stylex.props(s.scrollContent)}>
             {loading ? (
               <span role="status" {...stylex.props(s.notice, s.loading)}>
@@ -810,39 +888,6 @@ export function LibraryPanel({
                   Try again
                 </button>
               </p>
-            ) : null}
-            {message ? (
-              <div role="alert" {...stylex.props(s.notice, s.error)}>
-                <div {...stylex.props(s.messageText)}>
-                  {typeof message === "string" ? (
-                    message
-                  ) : (
-                    <>
-                      {message.summary}
-                      <details>
-                        <summary>{t("files.library.delete.details")}</summary>
-                        <ul {...stylex.props(s.deleteList)}>
-                          {message.refused.map(
-                            ({ artifactId, name, detail }) => (
-                              <li key={artifactId}>
-                                <strong>{name}</strong> {detail}
-                              </li>
-                            ),
-                          )}
-                        </ul>
-                      </details>
-                    </>
-                  )}
-                </div>
-                <IconButton
-                  label="Dismiss"
-                  size="xs"
-                  xstyle={[panelStyles.iconButton, s.dismiss]}
-                  onClick={() => setMessage(null)}
-                >
-                  <X size={12} />
-                </IconButton>
-              </div>
             ) : null}
             {emptyLibrary ? (
               <p {...stylex.props(s.notice)}>
@@ -875,8 +920,6 @@ export function LibraryPanel({
               collapsed={collapsed}
               filtering={filtering}
               selection={selection}
-              renamingFolderId={renamingFolderId}
-              renamingArtifactId={renamingArtifactId}
               dropTarget={dropTarget}
               actions={actions}
               displayName={displayName}
@@ -888,6 +931,50 @@ export function LibraryPanel({
           <ScrollArea.Thumb {...stylex.props(s.thumb)} />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
+      {rename?.phase === "refused" && rename.error ? (
+        <p role="alert" {...stylex.props(s.notice, s.error)}>
+          <span {...stylex.props(s.messageText)}>{rename.error}</span>
+          <IconButton
+            label="Dismiss"
+            size="xs"
+            xstyle={[panelStyles.iconButton, s.dismiss]}
+            onClick={() => setRename({ ...rename, error: null })}
+          >
+            <X size={12} />
+          </IconButton>
+        </p>
+      ) : null}
+      {message ? (
+        <div role="alert" {...stylex.props(s.notice, s.error)}>
+          <div {...stylex.props(s.messageText)}>
+            {typeof message === "string" ? (
+              message
+            ) : (
+              <>
+                {message.summary}
+                <details>
+                  <summary>{t("files.library.delete.details")}</summary>
+                  <ul {...stylex.props(s.deleteList)}>
+                    {message.refused.map(({ artifactId, name, detail }) => (
+                      <li key={artifactId}>
+                        <strong>{name}</strong> {detail}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </>
+            )}
+          </div>
+          <IconButton
+            label="Dismiss"
+            size="xs"
+            xstyle={[panelStyles.iconButton, s.dismiss]}
+            onClick={() => setMessage(null)}
+          >
+            <X size={12} />
+          </IconButton>
+        </div>
+      ) : null}
       {rootDrag?.kind === "upload" ? (
         <span {...stylex.props(s.dropHint)}>
           Drop to add to the Workspace Library
@@ -998,6 +1085,7 @@ export function LibraryPanel({
               <MenuContent>
                 <MenuItem
                   icon={<FolderPlus size={13} />}
+                  disabled={creatingFolder}
                   onClick={() => void createFolder(null)}
                 >
                   New folder

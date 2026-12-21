@@ -112,14 +112,17 @@ describe("settingsChanges", () => {
       }),
       names,
     );
-    expect(changes[0]?.field).toBe("a b");
+    expect(changes?.[0]?.field).toBe("a b");
     expect(changesSummary(changes)).toBe("a b: 1 → 2, Prompt: x → y, +1 more");
   });
 
-  it("is empty when either side has no recorded settings", () => {
-    expect(
-      settingsChanges(null, settingsSnapshot(settings("x")), names),
-    ).toEqual([]);
+  it("distinguishes unavailable settings from matching snapshots", () => {
+    const earlier = settingsSnapshot(settings("x"));
+
+    const changes = settingsChanges(earlier, null, names);
+
+    expect(changes).toBeNull();
+    expect(changesSummary(changes)).toBe("Settings unavailable");
   });
 });
 
@@ -135,6 +138,43 @@ describe("formatWhen", () => {
 });
 
 describe("compareChoices", () => {
+  it.each([
+    [null, "Settings unavailable"],
+    [settings("gpt-4.1-mini"), "same settings"],
+  ] as const)("labels an earlier snapshot of %o", (snapshot, expected) => {
+    const entries = [entry("old", { settings: snapshot })];
+
+    const [choice] = compareChoices({
+      entries,
+      nowSettings: settingsSnapshot(settings("gpt-4.1-mini")),
+      names,
+      currentUserId: null,
+      port: "text",
+    });
+
+    expect(choice?.label).toContain(expected);
+  });
+
+  it("shows differences beyond the shared prefix and keeps the complete comparison available", () => {
+    const prompt =
+      "Read every name in the register for the following district ";
+    const earlier = { config: { prompt: prompt + "A" } };
+    const nowSettings = settingsSnapshot({ config: { prompt: prompt + "B" } });
+
+    const [choice] = compareChoices({
+      entries: [entry("old", { settings: earlier })],
+      nowSettings,
+      names,
+      currentUserId: null,
+      port: "text",
+    });
+
+    expect(choice?.label).toContain("district A → …");
+    expect(choice?.label).toContain("district B");
+    expect(choice?.earlierSummary).toContain("district A");
+    expect(choice?.details).toBe(`prompt: ${prompt}A → ${prompt}B`);
+  });
+
   it("puts Now first and names each earlier entry's changes", () => {
     const now = new Date(2026, 11, 4, 16, 0).getTime();
     const choices = compareChoices({

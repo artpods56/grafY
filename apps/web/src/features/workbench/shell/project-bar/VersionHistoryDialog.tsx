@@ -148,8 +148,14 @@ export function VersionHistoryDialog({
 }: VersionHistoryDialogProps) {
   const [selected, setSelected] = React.useState<number | null>(null);
   const [confirming, setConfirming] = React.useState(false);
-  const [restoring, setRestoring] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [restoreStatus, setRestoreStatus] = React.useState<
+    "pending" | "history.conflict" | "history.failed" | null
+  >(null);
+  const restoring = restoreStatus === "pending";
+  const [download, setDownload] = React.useState<{
+    revision: number;
+    error?: string;
+  } | null>(null);
 
   const list = useSWR(
     // The head's revision is in the key, so a restore or another tab's
@@ -178,15 +184,15 @@ export function VersionHistoryDialog({
   const changeOpen = (next: boolean) => {
     if (!next) {
       setSelected(null);
-      setError(null);
+      setDownload(null);
+      if (!restoring) setRestoreStatus(null);
     }
     onOpenChange(next);
   };
 
   const restore = async () => {
     if (selected === null) return;
-    setRestoring(true);
-    setError(null);
+    setRestoreStatus("pending");
     const when = version.data
       ? formatRelative(version.data.created_at)
       : String(selected);
@@ -194,16 +200,15 @@ export function VersionHistoryDialog({
       await restoreVersion(workspaceId, projectId, selected);
       // The list's key carries the head's revision, so the next open reads
       // the new list; waiting for it here would hold the dialog open.
+      setRestoreStatus(null);
       changeOpen(false);
       onRestored(t("history.restored", { when }));
     } catch (caught: unknown) {
-      setError(
+      setRestoreStatus(
         caught instanceof ApiError && caught.status === 409
-          ? t("history.conflict")
-          : t("history.failed"),
+          ? "history.conflict"
+          : "history.failed",
       );
-    } finally {
-      setRestoring(false);
     }
   };
 
@@ -222,6 +227,11 @@ export function VersionHistoryDialog({
             <DialogTitle>{t("history.title")}</DialogTitle>
           </DialogHeader>
           <DialogBody>
+            {restoreStatus && !restoring ? (
+              <Notice tone="danger" variant="inline">
+                {t(restoreStatus)}
+              </Notice>
+            ) : null}
             {list.error && !list.data ? (
               <Notice
                 tone="danger"
@@ -261,8 +271,9 @@ export function VersionHistoryDialog({
                           data-version={entry.revision}
                           xstyle={[s.entry, phoneTouch.on]}
                           onClick={() => {
+                            if (entry.revision === selected) return;
                             setSelected(entry.revision);
-                            setError(null);
+                            setDownload(null);
                           }}
                         >
                           <span>
@@ -288,6 +299,23 @@ export function VersionHistoryDialog({
                 >
                   {selected === null ? (
                     <p {...stylex.props(s.muted)}>{t("history.pick")}</p>
+                  ) : version.error ? (
+                    <Notice
+                      tone="danger"
+                      variant="inline"
+                      action={
+                        <Button
+                          size="xs"
+                          variant="secondary"
+                          disabled={version.isValidating}
+                          onClick={() => void version.mutate()}
+                        >
+                          {t("history.tryAgain")}
+                        </Button>
+                      }
+                    >
+                      {t("history.detailFailed")}
+                    </Notice>
                   ) : !version.data ? (
                     <p role="status" {...stylex.props(s.muted)}>
                       {t("history.loading")}
@@ -313,9 +341,9 @@ export function VersionHistoryDialog({
                           )}
                         </p>
                       ) : null}
-                      {error ? (
+                      {download?.revision === selected && download.error ? (
                         <Notice tone="danger" variant="inline">
-                          {error}
+                          {download.error}
                         </Notice>
                       ) : null}
                       {!canRestore ? (
@@ -348,14 +376,25 @@ export function VersionHistoryDialog({
                         <Button
                           variant="secondary"
                           xstyle={phoneTouch.on}
-                          onClick={() =>
+                          onClick={() => {
+                            const request = { revision: selected };
+                            setDownload(request);
                             void downloadProjectFile(
                               workspaceId,
                               projectId,
                               projectName,
                               selected,
-                            ).catch(() => setError(t("history.failed")))
-                          }
+                            ).catch(() =>
+                              setDownload((current) =>
+                                current === request
+                                  ? {
+                                      ...request,
+                                      error: t("history.downloadFailed"),
+                                    }
+                                  : current,
+                              ),
+                            );
+                          }}
                         >
                           <Download size={14} aria-hidden="true" />
                           {t("history.download")}

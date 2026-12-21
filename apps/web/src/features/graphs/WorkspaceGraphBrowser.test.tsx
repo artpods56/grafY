@@ -62,7 +62,8 @@ vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
     workspace.kind === "personal" ? "Personal" : workspace.name,
 }));
 
-vi.mock("@/hooks/use-api", () => ({
+vi.mock("@/hooks/use-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-api")>()),
   useMyProjects: apiMocks.useMyProjects,
   useProjectFolders: () => ({
     data: { folders: [{ id: "folder-1", name: "Registers" }] },

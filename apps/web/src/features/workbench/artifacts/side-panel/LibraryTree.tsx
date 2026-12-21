@@ -76,9 +76,17 @@ export interface LibraryTreeActions {
    * lays the cards out in.
    */
   beginArtifactDrag: (artifactId: string) => readonly PlacedLibraryItem[];
-  startRename: (folderId: string) => void;
-  /** Resolves once the server has answered, whatever it answered. */
-  renameFolder: (folderId: string, name: string | null) => Promise<void>;
+  creatingFolder: boolean;
+  rename:
+    | ({ key: string; draft: string } & (
+        | { phase: "editing" | "pending" }
+        | { phase: "refused"; error: string | null }
+      ))
+    | null;
+  startRename: (row: LibraryTreeNode) => void;
+  editName: (draft: string) => void;
+  /** Null cancels. A refusal keeps the editor and draft available for retry. */
+  finishRename: (row: LibraryTreeNode, name: string | null) => Promise<boolean>;
   createSubfolder: (parentId: string) => void;
   requestMoveFolder: (folderId: string, name: string) => void;
   deleteFolder: (folderId: string) => void;
@@ -86,10 +94,6 @@ export interface LibraryTreeActions {
   requestDeleteArtifact: (artifactId: string) => void;
   drop: (drop: LibraryDrop, folderId: string | null) => void;
   setDropTarget: (target: LibraryDropTarget | null) => void;
-  /** Opens the name box on a file row (F2, ⋯ Rename). */
-  startRenameArtifact: (artifactId: string) => void;
-  /** Resolves once the server has answered; null cancels. */
-  renameArtifact: (artifactId: string, name: string | null) => Promise<void>;
   /** Asks the panel which folder this artifact (or the selection) goes to. */
   requestMoveArtifact: (artifactId: string) => void;
   /**
@@ -111,8 +115,6 @@ interface LibraryTreeContextValue extends LibraryTreeActions {
   filtering: boolean;
   /** Every selected artifact id; a row highlights when it is one of them. */
   selectedIds: ReadonlySet<string>;
-  renamingFolderId: string | null;
-  renamingArtifactId: string | null;
   dropTarget: LibraryDropTarget | null;
   /** A file's name as rows show it (a rename beats an upload's filename). */
   displayName: (item: PlacedLibraryItem) => string;
@@ -120,7 +122,7 @@ interface LibraryTreeContextValue extends LibraryTreeActions {
   usedIds: ReadonlySet<string>;
   tabbableKey: string | null;
   registerRow: (key: string) => (element: HTMLElement | null) => void;
-  focusRow: (key: string | null) => void;
+  focusRow: (key: string | null, options?: FocusOptions) => void;
   onRowFocus: (key: string) => void;
 }
 
@@ -141,8 +143,6 @@ export function LibraryTree({
   collapsed,
   filtering,
   selection,
-  renamingFolderId,
-  renamingArtifactId = null,
   dropTarget,
   actions,
   displayName = libraryFileDisplayName,
@@ -156,8 +156,6 @@ export function LibraryTree({
   filtering: boolean;
   /** What is selected right now: any number of artifacts and a range anchor. */
   selection: LibrarySelection;
-  renamingFolderId: string | null;
-  renamingArtifactId?: string | null;
   dropTarget: LibraryDropTarget | null;
   actions: LibraryTreeActions;
   displayName?: (item: PlacedLibraryItem) => string;
@@ -165,6 +163,19 @@ export function LibraryTree({
 }) {
   const [focusKey, setFocusKey] = React.useState<string | null>(null);
   const rowElements = React.useRef(new Map<string, HTMLElement>());
+  const renameKey = actions.rename?.key;
+
+  // Only opening an editor should focus it. Filtering can remount the same draft.
+  React.useEffect(() => {
+    if (!renameKey) return;
+    const input = rowElements.current
+      .get(renameKey)
+      ?.querySelector<HTMLInputElement>("[data-library-rename]");
+    if (!input || input.readOnly) return;
+    input.focus();
+    input.select();
+  }, [renameKey]);
+
   const visibleRows = React.useMemo(
     () => flattenLibraryRows(nodes, { collapsed }),
     [nodes, collapsed],
@@ -189,11 +200,14 @@ export function LibraryTree({
     [],
   );
 
-  const focusRow = React.useCallback((key: string | null) => {
-    if (key === null) return;
-    setFocusKey(key);
-    rowElements.current.get(key)?.focus();
-  }, []);
+  const focusRow = React.useCallback(
+    (key: string | null, options?: FocusOptions) => {
+      if (key === null) return;
+      setFocusKey(key);
+      rowElements.current.get(key)?.focus(options);
+    },
+    [],
+  );
 
   /**
    * The row the keyboard is on. Read from the live element rather than the
@@ -309,8 +323,7 @@ export function LibraryTree({
       case "F2":
         if (!canEdit) return;
         event.preventDefault();
-        if (row.kind === "folder") actions.startRename(row.id);
-        else actions.startRenameArtifact(row.item.artifact.artifact_id);
+        actions.startRename(row);
         return;
     }
     focusByTyping(event, index);
@@ -344,8 +357,6 @@ export function LibraryTree({
     collapsed,
     filtering,
     selectedIds,
-    renamingFolderId,
-    renamingArtifactId,
     dropTarget,
     displayName,
     usedIds,
@@ -420,7 +431,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
   const tree = useLibraryTree();
   const open = !tree.collapsed.has(folder.key);
   const contentsId = React.useId();
-  const renaming = tree.renamingFolderId === folder.id;
+  const renaming = tree.rename?.key === folder.key;
   const dropTarget = tree.dropTarget?.folderId === folder.id;
   const canDelete = folder.total === 0;
   // A folder never lands inside itself; the server would refuse it anyway.
@@ -428,12 +439,6 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
     folder.id,
     (dropped) => dropped.kind === "folder" && dropped.folderId === folder.id,
   );
-
-  function finishRename(name: string | null, refocus: boolean): void {
-    void tree.renameFolder(folder.id, name).then(() => {
-      if (refocus) tree.focusRow(folder.key);
-    });
-  }
 
   return (
     <>
@@ -483,7 +488,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
           />
         )}
         {renaming ? (
-          <FolderNameInput initialName={folder.name} onDone={finishRename} />
+          <LibraryNameInput row={folder} initialName={folder.name} />
         ) : (
           <span {...stylex.props(s.folderName)}>{folder.name}</span>
         )}
@@ -495,12 +500,13 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
             <RowMenuItem
               icon={FolderPlus}
               label="New subfolder"
+              disabled={tree.creatingFolder}
               onSelect={() => tree.createSubfolder(folder.id)}
             />
             <RowMenuItem
               icon={Pencil}
               label="Rename"
-              onSelect={() => tree.startRename(folder.id)}
+              onSelect={() => tree.startRename(folder)}
             />
             <RowMenuItem
               icon={FolderInput}
@@ -532,40 +538,48 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
   );
 }
 
-/**
- * The rename box. It commits exactly once, whether it closes on Enter, a click
- * away, or Escape; an empty or unchanged name is a cancel. Only Enter and
- * Escape hand focus back to the row — a click away has put it somewhere else.
- */
-function FolderNameInput({
+/** The draft belongs to the panel so a refetch can even move the row. */
+function LibraryNameInput({
+  row,
   initialName,
-  onDone,
-  label = "Folder name",
 }: {
+  row: LibraryTreeNode;
   initialName: string;
-  onDone: (name: string | null, refocus: boolean) => void;
-  label?: string;
 }) {
-  const settled = React.useRef(false);
+  const tree = useLibraryTree();
+  const rename = tree.rename!;
   const inputRef = React.useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-
   function settle(value: string | null, refocus: boolean): void {
-    if (settled.current) return;
-    settled.current = true;
+    if (rename.phase === "pending") return;
+    if (!refocus && rename.phase === "refused") return;
     const name = value?.trim() ?? "";
-    onDone(name === "" || name === initialName ? null : name, refocus);
+    const editor = inputRef.current;
+    void tree
+      .finishRename(row, name === "" || name === initialName ? null : name)
+      .then((done) => {
+        if (!done || !refocus) return;
+        // A delayed response must not pull the user back from another control.
+        if (
+          document.activeElement === editor ||
+          document.activeElement === document.body
+        ) {
+          tree.focusRow(row.key, { preventScroll: true });
+        }
+      });
   }
 
   return (
     <TextInput
       ref={inputRef}
-      aria-label={label}
-      defaultValue={initialName}
+      data-library-rename=""
+      aria-label={
+        row.kind === "folder" ? "Folder name" : t("files.rename.field")
+      }
+      aria-invalid={rename.phase === "refused"}
+      readOnly={rename.phase === "pending"}
+      value={rename.draft}
+      onChange={(event) => tree.editName(event.currentTarget.value)}
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -592,7 +606,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
     item.artifact.download_formats?.map(({ format }) => format),
   );
   const displayName = tree.displayName(item);
-  const renaming = tree.renamingArtifactId === artifactId;
+  const renaming = tree.rename?.key === file.key;
   const used = tree.usedIds.has(artifactId);
   const contentUrl = artifactContentUrl(
     tree.workspaceId,
@@ -670,15 +684,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
       )}
       <span {...stylex.props(s.fileCopy)}>
         {renaming ? (
-          <FolderNameInput
-            initialName={displayName}
-            label={t("files.rename.field")}
-            onDone={(name, refocus) => {
-              void tree.renameArtifact(artifactId, name).then(() => {
-                if (refocus) tree.focusRow(file.key);
-              });
-            }}
-          />
+          <LibraryNameInput row={file} initialName={displayName} />
         ) : (
           <span
             {...stylex.props(s.fileName, selected ? s.fileNameSelected : null)}
@@ -765,7 +771,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
             <RowMenuItem
               icon={Pencil}
               label={t("files.action.rename")}
-              onSelect={() => tree.startRenameArtifact(artifactId)}
+              onSelect={() => tree.startRename(file)}
             />
             <RowMenuItem
               icon={FolderInput}
@@ -852,8 +858,12 @@ function RowMenu({
         </MenuTrigger>
         <MenuContent
           finalFocus={() => {
-            // The menu can finish exiting after Move or Delete took focus.
-            if (document.activeElement?.closest('[role="dialog"]'))
+            // The rename editor or a dialog can take focus before the menu exits.
+            if (
+              document.activeElement?.closest(
+                '[role="dialog"], [data-tree-key] input',
+              )
+            )
               return false;
             return (
               triggerRef.current?.closest<HTMLElement>("[data-tree-key]") ??

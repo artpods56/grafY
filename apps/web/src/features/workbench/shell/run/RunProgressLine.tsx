@@ -20,8 +20,7 @@ export function RunProgressLine({
   readonly edge?: "bottom" | "top";
 }) {
   if (!progress) return null;
-  const done = progress.items?.done ?? progress.done;
-  const total = progress.items?.total ?? progress.total;
+  const { done, total } = progress;
   return (
     <Progress
       value={total > 0 ? done : null}
@@ -30,13 +29,7 @@ export function RunProgressLine({
       thickness="thin"
       label={t("run.strip.label")}
       valueText={
-        progress.items
-          ? t("run.button.progressItems", {
-              step: progress.items.step,
-              done,
-              count: total,
-            })
-          : t("run.button.progressSteps", { done, count: total })
+        total > 0 ? t("run.strip.steps", { done, count: total }) : undefined
       }
       xstyle={edge === "bottom" ? s.progressLine : s.stripLine}
     />

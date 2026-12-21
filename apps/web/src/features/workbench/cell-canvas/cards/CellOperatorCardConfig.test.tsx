@@ -801,7 +801,7 @@ describe("CellOperatorCard credentials dialog", () => {
       ),
     ]);
     expect(only(dialog, '[data-connection-empty="member"]').textContent).toBe(
-      "No keys in this workspace yet. Ask a workspace owner to add one.",
+      "No keys in this workspace yet. Ask someone who manages API keys to add one.",
     );
     expect(buttonNamed(dialog, "New key")).toBeNull();
   });

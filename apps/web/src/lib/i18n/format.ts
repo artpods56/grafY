@@ -64,6 +64,28 @@ export function parseTemplate(template: string): readonly Token[] {
   return tokens;
 }
 
+const percentages = [0, 1].map(
+  (digits) =>
+    new Intl.NumberFormat(LOCALE, {
+      style: "percent",
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }),
+);
+
+/** Add precision only when rounding would imply zero or certainty. */
+export function formatPercent(ratio: number, digits: 0 | 1 = 0): string {
+  const magnitude = Math.abs(ratio) * 100;
+  const distance = Math.min(magnitude, Math.abs(100 - magnitude));
+  if (distance === 0 || distance > 0.5 * 10 ** -digits) {
+    return percentages[digits]!.format(ratio);
+  }
+  return new Intl.NumberFormat(LOCALE, {
+    style: "percent",
+    maximumFractionDigits: Math.min(20, Math.ceil(-Math.log10(distance))),
+  }).format(ratio);
+}
+
 let pluralRules: Intl.PluralRules | null = null;
 let numberFormat: Intl.NumberFormat | null = null;
 

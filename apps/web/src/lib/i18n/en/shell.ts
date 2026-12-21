@@ -199,7 +199,9 @@ export const shell = {
   "history.confirm.title": "Restore this version?",
   "history.confirm.cancel": "Cancel",
   "history.restoring": "Restoring…",
-  "history.viewOnly": "Only editors can restore a version.",
+  "history.viewOnly": "You can view and download this version.",
+  "history.detailFailed": "Couldn’t load this version.",
+  "history.downloadFailed": "Couldn’t download this version. Try again.",
   "history.failed": "The version couldn't be restored. Try again.",
 
   "panel.files": "Data",

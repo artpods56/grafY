@@ -247,7 +247,40 @@ function TokensSection() {
     token: string;
   } | null>(null);
   const [copied, setCopied] = React.useState(false);
-  const [renderedAt] = React.useState(Date.now);
+  const [renderedAt, setRenderedAt] = React.useState(Date.now);
+
+  React.useEffect(() => {
+    let timer: number | undefined;
+    function refreshClock() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      setRenderedAt(now);
+      let nearest = Infinity;
+      for (const token of tokens ?? []) {
+        if (token.revoked_at) continue;
+        const expires = Date.parse(token.expires_at);
+        if (expires > now) nearest = Math.min(nearest, expires);
+      }
+      if (nearest !== Infinity) {
+        // Long-lived tokens can exceed the browser’s signed 32-bit timer limit.
+        timer = window.setTimeout(
+          refreshClock,
+          Math.min(nearest - now, 2_147_483_647),
+        );
+      }
+    }
+    function onVisibilityChange() {
+      if (document.visibilityState !== "visible") return;
+      refreshClock();
+      void mutateTokens();
+    }
+    refreshClock();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [tokens, mutateTokens]);
 
   const createToken = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -464,7 +497,8 @@ function TokensSection() {
                 </div>
                 <div {...stylex.props(settings.tokenMeta)}>
                   <span {...stylex.props(settings.tokenMetaWhen)}>
-                    <Clock3 size={13} aria-hidden="true" /> Expires{" "}
+                    <Clock3 size={13} aria-hidden="true" />{" "}
+                    {status.state === "expired" ? "Expired" : "Expires"}{" "}
                     {formatTimestamp(token.expires_at)}
                   </span>
                 </div>

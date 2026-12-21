@@ -110,17 +110,20 @@ export function sessionDisplayName(
 export function sessionInitials(
   session: Pick<Session, "display_name" | "email" | "user_id">,
 ): string {
-  const named = session.display_name?.trim();
-  if (named) {
-    const parts = named.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
-    }
-    return named.slice(0, 2).toUpperCase();
+  const name = session.display_name?.trim() || session.email?.trim();
+  if (!name) return "U";
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const parts = name.split(/\s+/, 2);
+  if (parts.length === 2) {
+    return parts
+      .map((part) => segments.segment(part).containing(0)?.segment)
+      .join("")
+      .toUpperCase();
   }
-  const email = session.email?.trim();
-  if (email) return email.slice(0, 2).toUpperCase();
-  return session.user_id.slice(0, 2).toUpperCase();
+  return Array.from(segments.segment(name), (part) => part.segment)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 }
 
 const WorkspaceContext = React.createContext<WorkspaceContextValue | null>(

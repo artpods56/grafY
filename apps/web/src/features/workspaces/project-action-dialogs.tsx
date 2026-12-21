@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { useSWRConfig } from "swr";
 import { Check } from "lucide-react";
 
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -16,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, TextInput } from "@/components/ui/field";
 import { phoneTouch } from "@/components/ui/touch-target";
-import { useProjectFolders } from "@/hooks/use-api";
+import { useProjectFolders, type ProjectSummaryChange } from "@/hooks/use-api";
 import { type Workspace } from "@/lib/api";
 import { createProjectFolder } from "@/lib/api/projects";
 import { t } from "@/lib/i18n";
@@ -32,6 +33,7 @@ import {
   setProjectArchived,
   setProjectStarred,
 } from "./project-actions";
+import { mutateProjectSummary } from "./project-summary-mutation";
 import { workspaceSelectorLabel } from "./workspace-context";
 
 /** The longest name a Project takes (the server's cap). */
@@ -140,10 +142,21 @@ export function useProjectActions({
   const openerRef = React.useRef<(() => HTMLElement | null) | null>(null);
   const workspaceName = workspaceSelectorLabel(workspace);
 
+  const { cache, mutate } = useSWRConfig();
   const attempt = React.useCallback(
-    async (work: () => Promise<void>) => {
+    async (work: () => Promise<void>, change?: ProjectSummaryChange) => {
       try {
-        await work();
+        if (change) {
+          await mutateProjectSummary(
+            { cache, mutate },
+            workspace.id,
+            change,
+            work,
+            onChanged,
+          );
+        } else {
+          await work();
+        }
       } catch (error: unknown) {
         notify({
           tone: "error",
@@ -153,10 +166,10 @@ export function useProjectActions({
               : t("projects.actionFailed"),
         });
       } finally {
-        await onChanged();
+        if (!change) await onChanged();
       }
     },
-    [notify, onChanged],
+    [cache, mutate, notify, onChanged, workspace.id],
   );
 
   const act = React.useCallback(
@@ -180,11 +193,14 @@ export function useProjectActions({
           setDialog({ kind: action, project });
           return;
         }
-        case "star":
-          void attempt(() =>
-            setProjectStarred(workspace.id, project.id, !project.starred),
+        case "star": {
+          const starred = !project.starred;
+          void attempt(
+            () => setProjectStarred(workspace.id, project.id, starred),
+            { id: project.id, starred },
           );
           return;
+        }
         case "export":
           void attempt(() =>
             downloadProjectFile(workspace.id, project.id, project.name),
@@ -209,23 +225,28 @@ export function useProjectActions({
           return;
         case "archive": {
           const archived = !project.archived;
-          void attempt(async () => {
-            await setProjectArchived(workspace.id, project.id, archived);
-            notify({
-              tone: "success",
-              message: t(
-                archived ? "projects.archived" : "projects.unarchived",
-                { name: project.name },
-              ),
-              action: {
-                label: t("projects.undo"),
-                onSelect: () =>
-                  void attempt(() =>
-                    setProjectArchived(workspace.id, project.id, !archived),
-                  ),
-              },
-            });
-          });
+          void attempt(
+            async () => {
+              await setProjectArchived(workspace.id, project.id, archived);
+              notify({
+                tone: "success",
+                message: t(
+                  archived ? "projects.archived" : "projects.unarchived",
+                  { name: project.name },
+                ),
+                action: {
+                  label: t("projects.undo"),
+                  onSelect: () =>
+                    void attempt(
+                      () =>
+                        setProjectArchived(workspace.id, project.id, !archived),
+                      { id: project.id, archived: !archived },
+                    ),
+                },
+              });
+            },
+            { id: project.id, archived },
+          );
           return;
         }
       }
@@ -311,8 +332,9 @@ export function useProjectActions({
                     onRename(name);
                     return;
                   }
-                  void attempt(() =>
-                    renameProjectRemote(workspace.id, project, name),
+                  void attempt(
+                    () => renameProjectRemote(workspace.id, project, name),
+                    { id: project.id, name },
                   );
                 }}
               />
@@ -451,14 +473,17 @@ export function useProjectActions({
                     const target = project;
                     close();
                     if (!target) return;
-                    void attempt(async () => {
-                      await deleteProjectRemote(workspace.id, target);
-                      notify({
-                        tone: "success",
-                        message: t("projects.deleted", { name: target.name }),
-                      });
-                      if (target.id === openProjectId) onDeleted?.(target);
-                    });
+                    void attempt(
+                      async () => {
+                        await deleteProjectRemote(workspace.id, target);
+                        notify({
+                          tone: "success",
+                          message: t("projects.deleted", { name: target.name }),
+                        });
+                        if (target.id === openProjectId) onDeleted?.(target);
+                      },
+                      { id: target.id, trash: true },
+                    );
                   }}
                 >
                   {t("projects.delete.action")}

@@ -158,7 +158,9 @@ export const run = {
   "key.choose.addNew": "Add a new key",
   "key.choose.use": "Use",
   "key.saved": "Key saved and used by {engine}.",
-  "key.ownerOnly": "Ask an owner of {workspace} to add a key for {provider}.",
+  "key.noneAvailable":
+    "No keys in this workspace yet. Ask someone who manages API keys to add one.",
+  "key.ownerOnly": "Could you add a {provider} API key to {workspace}?",
   "key.ownerOnlyCopied": "Request copied.",
   "key.add.description":
     "The key is saved in your workspace and used by {engine} right away.",

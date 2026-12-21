@@ -18,6 +18,7 @@ vi.mock("@/lib/api/runs", () => api);
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
 });
 
@@ -88,6 +89,41 @@ function get(selector: string): HTMLElement {
 }
 
 describe("RunsPanel", () => {
+  it("keeps a Run expanded as it moves from active to history", async () => {
+    const active = run({ status: "running", finished_at: null });
+    await mount([active]);
+    click(get("[data-run-row] button[aria-expanded]"));
+    api.listRuns.mockResolvedValue({ runs: [run({ id: "other" }), run()] });
+
+    await act(async () => get('button[aria-label="Refresh runs"]').click());
+
+    const disclosures = [
+      ...document.querySelectorAll("[data-run-row] button[aria-expanded]"),
+    ];
+    expect(
+      disclosures.map((node) => node.getAttribute("aria-expanded")),
+    ).toEqual(["false", "true"]);
+  });
+
+  it("keeps keyboard focus on the same Run disclosure when polling moves it into history", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const active = run({ status: "running", finished_at: null });
+    await mount([active], { live: false });
+    const disclosure = get("[data-run-row] button[aria-expanded]");
+    disclosure.focus();
+    click(disclosure);
+    api.listRuns.mockResolvedValue({ runs: [run({ id: "other" }), run()] });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+
+    const moved = get(
+      '[data-run-row]:nth-child(2) button[aria-expanded="true"]',
+    );
+    expect(document.activeElement).toBe(moved);
+  });
+
   it("shows a stable page count and stops only the permitted run", async () => {
     const active = run({ status: "running", finished_at: null });
     const ctx = await mount([active, { ...active, id: "someone-else" }], {
