@@ -4,7 +4,7 @@ import * as React from "react";
 import { Toast, type ToastObject } from "@base-ui/react/toast";
 
 import type { NoticeData } from "./notice-model";
-import { reduceNoticeStack } from "./notice-stack";
+import { reduceNoticeStack, type NoticeStack } from "./notice-stack";
 
 export type TimedNoticeData = NoticeData & {
   readonly duration: number;
@@ -37,6 +37,27 @@ export function useNoticeWindow() {
   );
 }
 
+// IntersectionObserver misses overlays, and Base UI marks the notice portal
+// inert even when a non-modal drawer leaves the actions clickable.
+function pointerCanReach(root: HTMLElement, target: HTMLElement) {
+  if (typeof document.elementsFromPoint !== "function") return true;
+  const { left, top, width, height } = target.getBoundingClientRect();
+  if (!width || !height) return true;
+  const host = root.parentElement;
+  // An oversized message can fill the viewport with its centre outside it.
+  let y = top + height / 2;
+  if (host?.clientHeight && height > host.clientHeight) {
+    y = host.getBoundingClientRect().top + host.clientHeight / 2;
+  }
+  const hits = document.elementsFromPoint(left + width / 2, y);
+  for (const hit of hits) {
+    if (hit === host) continue;
+    if (root.contains(hit)) return true;
+    if (getComputedStyle(hit).pointerEvents !== "none") return false;
+  }
+  return true;
+}
+
 export function NoticeTimers({
   paused,
   toasts,
@@ -45,14 +66,14 @@ export function NoticeTimers({
   toasts: readonly ToastObject<TimedNoticeData>[];
 }) {
   const { close } = Toast.useToastManager();
-  const [stack, sync] = React.useReducer(reduceNoticeStack, new Map());
+  const stack = React.useRef<NoticeStack>(new Map());
 
   React.useLayoutEffect(() => {
     const active = toasts.filter(
       (toast) => toast.transitionStatus !== "ending" && toast.data?.duration,
     );
     const targets = new Map<HTMLElement, string>();
-    const visible = new Set<string>();
+    const inView = new Map<string, HTMLElement>();
     let host: HTMLElement | null = null;
     for (const toast of active) {
       if (paused || toast.limited || toast.transitionStatus) continue;
@@ -65,47 +86,49 @@ export function NoticeTimers({
         toast.id,
       );
     }
+    // One wake-up for the whole stack, including a final hit test at expiry.
+    let timer: number | undefined;
     const reconcile = () => {
-      // Base UI exempts live regions from aria-hidden, but still marks
-      // the portal outside a dialog as part of the inert background.
-      const blocked =
-        host?.closest('[inert], [aria-hidden="true"], [data-base-ui-inert]') ||
-        document.querySelector(
-          'dialog[open], [aria-modal="true"]:not([hidden])',
-        );
-      sync({
-        now: performance.now(),
-        slots: active.map((toast) => ({
-          id: toast.id,
-          revision: `${toast.data!.instanceId ?? ""}:${toast.updateKey ?? 0}`,
-          duration: toast.data!.duration,
-          visible: !blocked && visible.has(toast.id),
-        })),
+      window.clearTimeout(timer);
+      const now = performance.now();
+      stack.current = reduceNoticeStack(stack.current, {
+        now,
+        slots: active.map((toast) => {
+          const target = inView.get(toast.id);
+          const root = toast.ref?.current;
+          return {
+            id: toast.id,
+            revision: `${toast.data!.instanceId ?? ""}:${toast.updateKey ?? 0}`,
+            duration: toast.data!.duration,
+            visible: !!root && !!target && pointerCanReach(root, target),
+          };
+        }),
       });
+      let delay = 250;
+      for (const [id, clock] of stack.current) {
+        if (clock.state !== "running") continue;
+        if (clock.deadline <= now) {
+          inView.delete(id);
+          close(id);
+        } else {
+          delay = Math.min(delay, clock.deadline - now);
+        }
+      }
+      if (inView.size) timer = window.setTimeout(reconcile, delay);
     };
-    reconcile();
-    if (!host) return;
-    const background = new MutationObserver(reconcile);
-    for (
-      let ancestor: HTMLElement | null = host;
-      ancestor;
-      ancestor = ancestor.parentElement
-    ) {
-      background.observe(ancestor, {
-        attributeFilter: ["inert", "aria-hidden", "data-base-ui-inert"],
-        childList: ancestor === document.body,
-      });
+    if (!host) {
+      reconcile();
+      return;
     }
-    // Native dialogs make the background inert without changing its attributes.
-    document.addEventListener("toggle", reconcile, true);
 
     const observers: IntersectionObserver[] = [];
     const measure = () => {
+      if (!targets.size) return;
       for (const observer of observers.splice(0)) observer.disconnect();
       const height = host?.clientHeight;
       for (const [target, id] of targets) {
         if (typeof IntersectionObserver === "undefined") {
-          visible.add(id);
+          inView.set(id, target);
           continue;
         }
         // A message taller than the viewport can only fill the viewport.
@@ -116,8 +139,8 @@ export function NoticeTimers({
         const observer = new IntersectionObserver(
           (entries) => {
             for (const entry of entries) {
-              if (entry.intersectionRatio >= threshold) visible.add(id);
-              else visible.delete(id);
+              if (entry.intersectionRatio >= threshold) inView.set(id, target);
+              else inView.delete(id);
             }
             if (targets.size) reconcile();
           },
@@ -135,27 +158,12 @@ export function NoticeTimers({
         : new ResizeObserver(measure);
     resize?.observe(host);
     return () => {
-      background.disconnect();
-      document.removeEventListener("toggle", reconcile, true);
+      window.clearTimeout(timer);
       resize?.disconnect();
       targets.clear();
+      inView.clear();
       for (const observer of observers) observer.disconnect();
     };
-  }, [paused, toasts]);
-
-  React.useLayoutEffect(() => {
-    const timers: number[] = [];
-    for (const [id, clock] of stack) {
-      if (clock.state === "running") {
-        timers.push(
-          window.setTimeout(
-            () => close(id),
-            clock.deadline - performance.now(),
-          ),
-        );
-      }
-    }
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [close, stack]);
+  }, [close, paused, toasts]);
   return null;
 }

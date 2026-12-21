@@ -252,6 +252,24 @@ describe("NoticeHost", () => {
 });
 
 describe("visible time", () => {
+  const originalHitTest = document.elementsFromPoint;
+
+  afterEach(() => {
+    document.elementsFromPoint = originalHitTest;
+  });
+
+  // jsdom has no layout. Model the hit stack at the centre of the action row.
+  function actionHits() {
+    const row = document.querySelector<HTMLElement>("[data-notice-actions]")!;
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(100, 50, 80, 40),
+    );
+    const hits: Element[] = [row.querySelector("button")!, row];
+    document.elementsFromPoint = (x, y) =>
+      x === 140 && y === 70 ? hits : [document.body];
+    return hits;
+  }
+
   function observeVisibility() {
     let reportVisibility: (ratio: number) => void;
     vi.stubGlobal(
@@ -283,6 +301,136 @@ describe("visible time", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
   });
 
+  it.each(["insertion", "hidden", "aria-modal"])(
+    "preserves Undo time across a nested dialog transition (%s)",
+    async (change) => {
+      const container = document.body.appendChild(
+        document.createElement("div"),
+      );
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", String(change !== "aria-modal"));
+      dialog.hidden = change === "hidden";
+      if (change !== "insertion") container.append(dialog);
+      const { manager, render } = mount();
+      const onClose = vi.fn();
+      render([]);
+      React.act(() => {
+        manager.add({
+          title: "Converted",
+          type: "undo",
+          actionProps: { children: "Undo" },
+          onClose,
+        });
+      });
+      const hits = actionHits();
+      advance(3000);
+
+      await React.act(async () => {
+        if (change === "insertion") container.append(dialog);
+        if (change === "hidden") dialog.hidden = false;
+        if (change === "aria-modal") dialog.setAttribute("aria-modal", "true");
+        hits.unshift(dialog);
+      });
+      advance(20_000);
+
+      expect(onClose).not.toHaveBeenCalled();
+
+      await React.act(async () => {
+        dialog.hidden = true;
+        hits.shift();
+      });
+      advance(6999);
+
+      expect(onClose).not.toHaveBeenCalled();
+
+      advance(1);
+
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("expires reachable Undo while the non-modal Files drawer marks the portal inert", async () => {
+    const { manager, render } = mount();
+    const onClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add({
+        title: "Converted",
+        type: "undo",
+        actionProps: { children: "Undo" },
+        onClose,
+      });
+    });
+    const hits = actionHits();
+    const host = document.querySelector("[data-notice-host]")!;
+    const overlay = document.createElement("div");
+    overlay.style.pointerEvents = "none";
+
+    await React.act(async () => {
+      host.parentElement!.setAttribute("data-base-ui-inert", "");
+      hits.unshift(overlay, host);
+    });
+    advance(9999);
+
+    expect(onClose).not.toHaveBeenCalled();
+
+    advance(1);
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("checks each notice at expiry when an overlay appears just before the deadline", () => {
+    const { manager, render } = mount();
+    const onUndoClose = vi.fn();
+    const onInfoClose = vi.fn();
+    render([]);
+    React.act(() => {
+      manager.add({
+        title: "Converted",
+        type: "undo",
+        actionProps: { children: "Undo" },
+        onClose: onUndoClose,
+      });
+      manager.add({
+        title: "Saved",
+        type: "info",
+        timeout: 10_000,
+        onClose: onInfoClose,
+      });
+    });
+    const hits = actionHits();
+    advance(9999);
+
+    hits.unshift(document.createElement("div"));
+    advance(1000);
+
+    expect(onUndoClose).not.toHaveBeenCalled();
+    expect(onInfoClose).toHaveBeenCalledOnce();
+
+    hits.shift();
+    advance(1000);
+
+    expect(onUndoClose).toHaveBeenCalledOnce();
+  });
+
+  it("cleans up the shared timer when the host unmounts", () => {
+    const { manager, render } = mount();
+    render([]);
+    React.act(() => {
+      manager.add({ title: "Converted", type: "undo" });
+      manager.add({ title: "Saved", type: "info" });
+    });
+    advance(1000);
+
+    expect(vi.getTimerCount()).toBe(1);
+
+    const root = roots.pop()!;
+    React.act(() => root.unmount());
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("preserves the remainder of Delete Undo while a dialog covers the host", async () => {
     const { render } = mount();
     const onDismiss = vi.fn();
@@ -299,6 +447,7 @@ describe("visible time", () => {
       document.body.appendChild(document.createElement("div")),
     );
     roots.push(dialog);
+    const hits = actionHits();
     advance(3000);
 
     await React.act(async () => {
@@ -310,11 +459,13 @@ describe("visible time", () => {
         </Dialog>,
       );
     });
+    hits.unshift(document.querySelector(".grafy-dialog-backdrop")!);
     advance(20_000);
 
     expect(onDismiss).not.toHaveBeenCalled();
 
     await React.act(async () => dialog.render(null));
+    hits.shift();
     advance(6999);
 
     expect(onDismiss).not.toHaveBeenCalled();
@@ -406,11 +557,18 @@ describe("visible time", () => {
     const dialog = document.body.appendChild(document.createElement("dialog"));
     render([]);
     React.act(() => {
-      manager.add({ title: "Converted", type: "undo", onClose });
+      manager.add({
+        title: "Converted",
+        type: "undo",
+        actionProps: { children: "Undo" },
+        onClose,
+      });
     });
+    const hits = actionHits();
 
     React.act(() => {
       dialog.open = true;
+      hits.unshift(dialog);
       dialog.dispatchEvent(new Event("toggle"));
     });
     advance(20_000);
@@ -419,6 +577,7 @@ describe("visible time", () => {
 
     React.act(() => {
       dialog.open = false;
+      hits.shift();
       dialog.dispatchEvent(new Event("toggle"));
     });
     advance(10_000);
@@ -429,18 +588,24 @@ describe("visible time", () => {
   it("times an oversized message without actions once it fills the visible height", () => {
     const reportVisibility = observeVisibility();
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(184);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(238);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(500);
     const { manager, render } = mount();
     const onClose = vi.fn();
     render([]);
     React.act(() => {
       manager.add({ title: "Details", type: "info", onClose });
     });
-    React.act(() => reportVisibility(20 / 238));
+    const [message] = noticeRoots();
+    vi.spyOn(message!, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 360, 500),
+    );
+    document.elementsFromPoint = (_x, y) =>
+      y < 184 ? [message!] : [document.body];
+    React.act(() => reportVisibility(20 / 500));
     advance(10_000);
     expect(onClose).not.toHaveBeenCalled();
 
-    React.act(() => reportVisibility(184 / 238));
+    React.act(() => reportVisibility(184 / 500));
     advance(6000);
 
     expect(onClose).toHaveBeenCalledOnce();
