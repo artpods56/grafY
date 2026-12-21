@@ -23,7 +23,10 @@ export async function mutateProjectSummary(
   const rollback: (() => Promise<unknown>)[] = [];
 
   function patch<Row extends ProjectSummary>(key: string) {
-    type List = { readonly projects: readonly Row[] };
+    type List = {
+      readonly projects: readonly Row[];
+      readonly optimisticBase?: symbol;
+    };
     function update(current: List | undefined) {
       if (!current) return current;
       const index = current.projects.findIndex(
@@ -36,8 +39,11 @@ export async function mutateProjectSummary(
       if (next) projects[index] = next;
       else projects.splice(index, 1);
 
+      // Local edits share a marker. A server list has none, so SWR replaces
+      // the optimistic list even when the remaining rows are deeply equal.
+      const optimisticBase = current.optimisticBase ?? Symbol();
       const undo = (latest: List | undefined) => {
-        if (!latest) return latest;
+        if (latest?.optimisticBase !== optimisticBase) return latest;
         const rows = [...latest.projects];
         if (next) {
           const at = rows.indexOf(next);
@@ -47,10 +53,10 @@ export async function mutateProjectSummary(
           if (rows.some((row) => row.id === before.id)) return latest;
           rows.splice(index, 0, before);
         }
-        return { projects: rows };
+        return { ...latest, projects: rows };
       };
       rollback.push(() => mutate<List>(key, undo, { revalidate: false }));
-      return { projects };
+      return { projects, optimisticBase };
     }
     return mutate<List>(key, update, { revalidate: false });
   }

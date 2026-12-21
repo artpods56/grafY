@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   ALL_PROJECTS_KEY,
   useMyProjects,
+  useProjectSummaryRefresh,
   useWorkspaceProjects,
   workspaceProjectsKey,
 } from "@/hooks/use-api";
@@ -49,11 +50,13 @@ const project: ProjectBrowserItem = {
   revision: 1,
 };
 const other = { ...project, id: "q", name: "Notes" };
+const fetcher = vi.fn();
 const onChanged = vi.fn();
 const notify = vi.fn();
 let root: Root;
 
 function Harness() {
+  const refresh = useProjectSummaryRefresh();
   const { data } = useMyProjects();
   const { data: summaries } = useWorkspaceProjects(workspace.id);
   const { act: perform, dialogs } = useProjectActions({
@@ -65,6 +68,7 @@ function Harness() {
   });
   return (
     <>
+      <button onClick={() => refresh(workspace.id)}>Refresh</button>
       {data?.projects.map((row) => (
         <div key={row.id} data-row={row.id}>
           <span>{row.name}</span>
@@ -97,7 +101,14 @@ function mount() {
   ]);
   act(() =>
     root.render(
-      <SWRConfig value={{ provider: () => cache, revalidateOnMount: false }}>
+      <SWRConfig
+        value={{
+          provider: () => cache,
+          revalidateOnMount: false,
+          fetcher,
+          shouldRetryOnError: false,
+        }}
+      >
         <Harness />
       </SWRConfig>,
     ),
@@ -162,6 +173,31 @@ it("serializes a second star intent against the optimistic row", async () => {
   expect(onChanged).toHaveBeenCalledOnce();
 });
 
+it("alternates three Star clicks while the first write is still pending", async () => {
+  const first = Promise.withResolvers<void>();
+  remote.setProjectStarred
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue(undefined);
+  mount();
+  const star = button("Star");
+
+  await act(async () => star.click());
+  await act(async () => star.click());
+  await act(async () => star.click());
+
+  expect(remote.setProjectStarred).toHaveBeenCalledOnce();
+
+  await act(async () => first.resolve());
+
+  expect(remote.setProjectStarred.mock.calls.map((call) => call[2])).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(button("Unstar")).toBeTruthy();
+  expect(onChanged).toHaveBeenCalledOnce();
+});
+
 it("reverts archive on refusal", async () => {
   const request = Promise.withResolvers<void>();
   remote.setProjectArchived.mockReturnValue(request.promise);
@@ -203,6 +239,40 @@ it("restores both project names when a rename is denied", async () => {
     "Census",
   );
   expect(document.querySelector("output")?.textContent).toBe("Census, Notes");
+});
+
+it("respects a newer list that also omits a Project when Trash is refused", async () => {
+  const request = Promise.withResolvers<void>();
+  remote.deleteProjectRemote.mockReturnValue(request.promise);
+  fetcher.mockResolvedValue({ projects: [{ ...other }] });
+  mount();
+  await act(async () => button("Delete…").click());
+  await act(async () => button("Move to Trash", '[role="dialog"]').click());
+  await act(async () => button("Refresh", "body").click());
+  expect(fetcher).toHaveBeenCalledTimes(2);
+
+  await act(async () => request.reject(new Error("conflict")));
+  fetcher.mockRejectedValue(new Error("offline"));
+  await act(async () => button("Refresh", "body").click());
+
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(document.querySelector('[data-row="p"]')).toBeNull();
+  expect(document.querySelector("output")?.textContent).toBe("Notes");
+});
+
+it("restores a refused Trash move without undoing a different Project's Star", async () => {
+  const request = Promise.withResolvers<void>();
+  remote.deleteProjectRemote.mockReturnValue(request.promise);
+  remote.setProjectStarred.mockResolvedValue(undefined);
+  mount();
+  await act(async () => button("Delete…").click());
+  await act(async () => button("Move to Trash", '[role="dialog"]').click());
+  await act(async () => button("Star", '[data-row="q"]').click());
+
+  await act(async () => request.reject(new Error("conflict")));
+
+  expect(document.querySelector("[data-row] span")?.textContent).toBe("Census");
+  expect(button("Unstar", '[data-row="q"]')).toBeTruthy();
 });
 
 it("restores a refused Trash move in both lists at its original position", async () => {

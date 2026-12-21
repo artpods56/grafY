@@ -212,6 +212,7 @@ export function LibraryPanel({
   const [rename, setRename] =
     React.useState<LibraryTreeActions["rename"]>(null);
   const [creatingFolder, setCreatingFolder] = React.useState(false);
+  const nameNewFolder = React.useRef(false);
   // The artifacts Move to folder… is choosing a folder for.
   const [moveTarget, setMoveTarget] = React.useState<{
     artifactIds: string[];
@@ -332,19 +333,21 @@ export function LibraryPanel({
   async function run(action: () => Promise<unknown>): Promise<boolean> {
     try {
       await action();
-      setMessage(null);
-      return true;
     } catch (refusal) {
       setMessage(operationErrorMessage(refusal, folders, items));
+      // A refused edit can be corrected while the tree refreshes.
+      void mutate();
       return false;
-    } finally {
-      await mutate();
     }
+    setMessage(null);
+    await mutate();
+    return true;
   }
 
   async function createFolder(parentId: string | null): Promise<void> {
     if (creatingFolder) return;
     setCreatingFolder(true);
+    nameNewFolder.current = rename === null;
     try {
       await run(async () => {
         const folder = await libraryFoldersApi.createFolder({
@@ -352,7 +355,8 @@ export function LibraryPanel({
           name: uniqueLibraryFolderName(folders, parentId),
           parentId,
         });
-        // Only a newly created folder needs the filters cleared for naming.
+        // Starting another rename takes precedence over naming this folder.
+        if (!nameNewFolder.current) return;
         changeQuery("");
         setTypeFilter("all");
         if (parentId !== null) {
@@ -506,6 +510,7 @@ export function LibraryPanel({
     rename,
     startRename(row) {
       if (!canEdit || rename?.phase === "pending") return;
+      nameNewFolder.current = false;
       const draft = row.kind === "folder" ? row.name : displayName(row.item);
       setRename({ key: row.key, draft, phase: "editing" });
     },

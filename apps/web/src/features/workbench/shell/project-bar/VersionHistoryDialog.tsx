@@ -149,7 +149,10 @@ export function VersionHistoryDialog({
   const [selected, setSelected] = React.useState<number | null>(null);
   const [confirming, setConfirming] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [action, setAction] = React.useState<{
+    revision: number;
+    error?: string;
+  } | null>(null);
 
   const list = useSWR(
     // The head's revision is in the key, so a restore or another tab's
@@ -178,7 +181,7 @@ export function VersionHistoryDialog({
   const changeOpen = (next: boolean) => {
     if (!next) {
       setSelected(null);
-      setError(null);
+      setAction(null);
     }
     onOpenChange(next);
   };
@@ -186,7 +189,8 @@ export function VersionHistoryDialog({
   const restore = async () => {
     if (selected === null) return;
     setRestoring(true);
-    setError(null);
+    const request = { revision: selected };
+    setAction(request);
     const when = version.data
       ? formatRelative(version.data.created_at)
       : String(selected);
@@ -197,10 +201,12 @@ export function VersionHistoryDialog({
       changeOpen(false);
       onRestored(t("history.restored", { when }));
     } catch (caught: unknown) {
-      setError(
+      const error =
         caught instanceof ApiError && caught.status === 409
           ? t("history.conflict")
-          : t("history.failed"),
+          : t("history.failed");
+      setAction((current) =>
+        current === request ? { ...request, error } : current,
       );
     } finally {
       setRestoring(false);
@@ -262,7 +268,7 @@ export function VersionHistoryDialog({
                           xstyle={[s.entry, phoneTouch.on]}
                           onClick={() => {
                             setSelected(entry.revision);
-                            setError(null);
+                            setAction(null);
                           }}
                         >
                           <span>
@@ -330,9 +336,9 @@ export function VersionHistoryDialog({
                           )}
                         </p>
                       ) : null}
-                      {error ? (
+                      {action?.revision === selected && action.error ? (
                         <Notice tone="danger" variant="inline">
-                          {error}
+                          {action.error}
                         </Notice>
                       ) : null}
                       {!canRestore ? (
@@ -366,14 +372,22 @@ export function VersionHistoryDialog({
                           variant="secondary"
                           xstyle={phoneTouch.on}
                           onClick={() => {
-                            setError(null);
+                            const request = { revision: selected };
+                            setAction(request);
                             void downloadProjectFile(
                               workspaceId,
                               projectId,
                               projectName,
                               selected,
                             ).catch(() =>
-                              setError(t("history.downloadFailed")),
+                              setAction((current) =>
+                                current === request
+                                  ? {
+                                      ...request,
+                                      error: t("history.downloadFailed"),
+                                    }
+                                  : current,
+                              ),
                             );
                           }}
                         >

@@ -146,20 +146,28 @@ export function useProjectActions({
   const workspaceName = workspaceSelectorLabel(workspace);
 
   const { mutate } = useSWRConfig();
-  const pending = React.useRef(new Map<string, Promise<void>>());
+  const pending = React.useRef(
+    new Map<string, { operation: Promise<void>; starred?: boolean }>(),
+  );
   const attempt = React.useCallback(
     async (work: () => Promise<void>, change?: ProjectSummaryChange) => {
       const writes = pending.current;
       // Preserve the order of repeated actions on one Project. Other rows
       // can settle independently. Refresh the shared lists once they drain.
+      const previous = change ? writes.get(change.id) : undefined;
       const operation = change
-        ? (writes.get(change.id) ?? Promise.resolve())
+        ? (previous?.operation ?? Promise.resolve())
             .catch(() => undefined)
             .then(() =>
               mutateProjectSummary(mutate, workspace.id, change, work),
             )
         : work();
-      if (change) writes.set(change.id, operation);
+      if (change) {
+        writes.set(change.id, {
+          operation,
+          starred: "starred" in change ? change.starred : previous?.starred,
+        });
+      }
       try {
         await operation;
       } catch (error: unknown) {
@@ -171,7 +179,7 @@ export function useProjectActions({
               : t("projects.actionFailed"),
         });
       } finally {
-        if (change && writes.get(change.id) === operation) {
+        if (change && writes.get(change.id)?.operation === operation) {
           writes.delete(change.id);
         }
         if (!writes.size) await onChanged();
@@ -196,12 +204,16 @@ export function useProjectActions({
               : null;
           setDialog({ kind: action, project });
           return;
-        case "star":
+        case "star": {
+          const starred = !(
+            pending.current.get(project.id)?.starred ?? project.starred
+          );
           void attempt(
-            () => setProjectStarred(workspace.id, project.id, !project.starred),
-            { id: project.id, starred: !project.starred },
+            () => setProjectStarred(workspace.id, project.id, starred),
+            { id: project.id, starred },
           );
           return;
+        }
         case "export":
           void attempt(() =>
             downloadProjectFile(workspace.id, project.id, project.name),

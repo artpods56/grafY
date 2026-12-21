@@ -713,6 +713,13 @@ export function RunsPanel(context: PanelContext) {
   const [expandedRunIds, setExpandedRunIds] = React.useState<
     ReadonlySet<string>
   >(new Set());
+  // A Run moving between sections remounts its disclosure. Only transfer
+  // focus between rows removed and added in the same commit.
+  const focusAfterMove = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    focusAfterMove.current = null;
+  });
+
   function toggleRun(id: string) {
     setExpandedRunIds((current) => {
       const next = new Set(current);
@@ -797,6 +804,7 @@ export function RunsPanel(context: PanelContext) {
 
   const rowProps = {
     toggleRun,
+    focusAfterMove,
     ctx,
     workspaceId,
     projectId,
@@ -968,6 +976,7 @@ function RunRowView({
   row,
   expanded,
   toggleRun,
+  focusAfterMove,
   maxDurationMs,
   ctx,
   workspaceId,
@@ -978,6 +987,7 @@ function RunRowView({
   row: RunRow;
   expanded: boolean;
   toggleRun: (id: string) => void;
+  focusAfterMove: React.RefObject<string | null>;
   maxDurationMs: number;
   ctx: PanelContext["runs"];
   workspaceId: string;
@@ -991,6 +1001,21 @@ function RunRowView({
     ctx !== undefined &&
     (ctx.historySteps?.length ?? 0) > 0;
   const detailsId = React.useId();
+  const disclosureRef = React.useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      if (
+        focusAfterMove.current === row.id &&
+        document.activeElement === document.body
+      ) {
+        button.focus();
+      }
+      return () => {
+        if (document.activeElement === button) focusAfterMove.current = row.id;
+      };
+    },
+    [focusAfterMove, row.id],
+  );
   const canStop =
     row.active &&
     ctx !== undefined &&
@@ -1024,6 +1049,7 @@ function RunRowView({
     >
       <button
         type="button"
+        ref={disclosureRef}
         title={`${t("runs.action.details")} · ${row.what}`}
         aria-expanded={expanded}
         aria-controls={expanded ? detailsId : undefined}

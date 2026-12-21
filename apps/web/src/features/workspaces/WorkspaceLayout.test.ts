@@ -3,6 +3,7 @@
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/client";
@@ -13,6 +14,7 @@ import WorkspaceLayout, {
   resolveSelectedWorkspace,
   sessionDisplayName,
   sessionInitials,
+  useWorkspaceContext,
   workspaceCanManageMembers,
   workspaceDisplayName,
   workspaceFramePageLabel,
@@ -27,7 +29,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const testState = vi.hoisted(() => ({
   pathname: "/workspaces/operations/projects",
   push: vi.fn(),
-  useWorkspaces: vi.fn(),
+  listWorkspaces: vi.fn(),
   invitations: [] as unknown[],
 }));
 
@@ -44,6 +46,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("@/components/brand", () => ({
   BrandIcon: () => React.createElement("span"),
+  BrandLoader: () => React.createElement("span"),
   BrandWordmark: () => React.createElement("span"),
 }));
 
@@ -62,8 +65,13 @@ vi.mock("./settings-overlay/SettingsOverlay", () => ({
 }));
 vi.mock("./workspace-commands", () => ({ useWorkspaceCommands: vi.fn() }));
 
-vi.mock("@/hooks/use-api", () => ({
-  useWorkspaces: testState.useWorkspaces,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  listWorkspaces: testState.listWorkspaces,
+}));
+
+vi.mock("@/hooks/use-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-api")>()),
   useMyWorkspaceInvitations: () => ({ data: testState.invitations }),
   // No operator status means Help shows no "Feedback reports" entry.
   useOperatorStatus: () => ({ data: undefined }),
@@ -79,6 +87,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   testState.pathname = "/workspaces/operations/projects";
   testState.push.mockReset();
+  testState.listWorkspaces.mockReset();
   testState.invitations = [];
   window.localStorage.clear();
   delete document.documentElement.dataset.railCollapsed;
@@ -111,94 +120,102 @@ const testSession: Session = {
 };
 
 describe("Workspace refresh", () => {
-  function mountProject() {
+  function Project() {
+    const { refreshWorkspaces } = useWorkspaceContext();
+    return React.createElement(
+      "button",
+      { onClick: refreshWorkspaces },
+      "Draft",
+    );
+  }
+
+  async function mountProject() {
     testState.pathname = "/workspaces/operations/projects/p";
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     mountedRoots.add(root);
-    const render = () =>
-      act(() =>
+    const config = { provider: () => new Map(), shouldRetryOnError: false };
+    const layout = React.createElement(
+      WorkspaceLayout,
+      null,
+      React.createElement(Project),
+    );
+    const render = (key: string) =>
+      act(async () =>
         root.render(
           React.createElement(
-            WorkspaceLayout,
-            null,
-            React.createElement("input", { "aria-label": "Draft" }),
+            SWRConfig,
+            { value: config },
+            React.cloneElement(layout, { key }),
           ),
         ),
       );
-    render();
+    await render("initial");
     return { host, render };
   }
 
   it.each([new TypeError("offline"), new ApiError(503, "busy")])(
     "keeps a mounted project on %s and offers retry",
-    (error) => {
-      const data = [workspace([])];
-      const mutate = vi.fn();
-      testState.useWorkspaces.mockReturnValue({ data, mutate });
-      const { host, render } = mountProject();
-      const draft = host.querySelector("input");
-      testState.useWorkspaces.mockReturnValue({ data, error, mutate });
+    async (error) => {
+      testState.listWorkspaces.mockResolvedValue([workspace([])]);
+      const { host } = await mountProject();
+      const draft = host.querySelector("button")!;
+      testState.listWorkspaces.mockRejectedValueOnce(error);
 
-      render();
+      await act(async () => draft.click());
 
-      expect(host.querySelector("input")).toBe(draft);
-      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-        "Couldn’t refresh",
-      );
-      act(() => host.querySelector("button")!.click());
-      expect(mutate).toHaveBeenCalledOnce();
+      expect(host.querySelector("button")).toBe(draft);
+      const alert = host.querySelector('[role="alert"]')!;
+      expect(alert.textContent).toContain("Couldn’t refresh");
 
-      testState.useWorkspaces.mockReturnValue({ data, mutate });
-      render();
+      await act(async () => alert.querySelector("button")!.click());
 
       expect(host.querySelector('[role="alert"]')).toBeNull();
-      expect(host.querySelector("input")).toBe(draft);
+      expect(host.querySelector("button")).toBe(draft);
     },
   );
 
   it.each([401, 403, 404])(
-    "withdraws cached project content on HTTP %i",
-    (status) => {
-      const data = [workspace([])];
-      testState.useWorkspaces.mockReturnValue({ data });
-      const { host, render } = mountProject();
-      testState.useWorkspaces.mockReturnValue({
-        data,
-        error: new ApiError(status, "denied"),
-      });
+    "keeps cached content hidden after HTTP %i across an offline retry and remount until access returns",
+    async (status) => {
+      testState.listWorkspaces
+        .mockResolvedValueOnce([workspace([])])
+        .mockRejectedValueOnce(new ApiError(status, "denied"))
+        .mockRejectedValue(new TypeError("offline"));
+      const { host, render } = await mountProject();
+      expect(host.textContent).toContain("Draft");
 
-      render();
+      await act(async () => host.querySelector("button")!.click());
 
-      expect(host.querySelector("input")).toBeNull();
+      expect(host.textContent).not.toContain("Draft");
       expect(host.textContent).toContain(
         status === 404 ? "Workspace not found" : "no longer have access",
       );
 
-      testState.useWorkspaces.mockReturnValue({
-        data,
-        error: new TypeError("offline"),
-      });
-      render();
+      await act(async () => host.querySelector("button")!.click());
 
-      expect(host.querySelector("input")).toBeNull();
+      expect(testState.listWorkspaces).toHaveBeenCalledTimes(3);
+      expect(host.textContent).not.toContain("Draft");
 
-      testState.useWorkspaces.mockReturnValue({ data });
-      render();
+      await render("remount");
 
-      expect(host.querySelector("input")).not.toBeNull();
+      expect(host.textContent).not.toContain("Draft");
+      expect(host.textContent).toContain("Try again");
+
+      testState.listWorkspaces.mockResolvedValue([workspace([])]);
+      await act(async () => host.querySelector("button")!.click());
+
+      expect(host.textContent).toContain("Draft");
     },
   );
 
-  it("offers a full retry when no workspace has loaded", () => {
-    testState.useWorkspaces.mockReturnValue({
-      error: new TypeError("offline"),
-    });
+  it("offers a full retry when no workspace has loaded", async () => {
+    testState.listWorkspaces.mockRejectedValue(new TypeError("offline"));
 
-    const { host } = mountProject();
+    const { host } = await mountProject();
 
-    expect(host.querySelector("input")).toBeNull();
+    expect(host.textContent).not.toContain("Draft");
     expect(host.textContent).toContain("Try again");
   });
 });

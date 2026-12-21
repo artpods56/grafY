@@ -21,6 +21,7 @@ import {
   type WorkspaceInvitationForRecipient,
   type WorkspaceMember,
 } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import { projectFoldersPath } from "@/lib/api/projects";
 
 /**
@@ -110,9 +111,22 @@ export function useWorkspacePacks(workspaceId?: string) {
 }
 
 export function useWorkspaces(userId: string | undefined) {
+  const { mutate } = useSWRConfig();
   return useSWR<readonly Workspace[]>(
     userId ? ["workspaces", userId] : null,
     () => listWorkspaces(),
+    {
+      onError(error, key) {
+        // An offline retry replaces SWR's error. Evict denied memberships
+        // from this user's cache so even a remounted route stays closed.
+        if (
+          error instanceof ApiError &&
+          [401, 403, 404].includes(error.status)
+        ) {
+          void mutate(key, undefined, { revalidate: false });
+        }
+      },
+    },
   );
 }
 

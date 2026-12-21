@@ -161,14 +161,8 @@ export default function WorkspaceLayout({
     workspace,
     previouslyResolvedWorkspace,
   );
-  // SWR keeps the last data after a failure. A later network error must
-  // never revive a cached membership after an explicit denial.
   const status = error instanceof ApiError ? error.status : undefined;
-  const [denied, setDenied] = React.useState(false);
-  const accessLost =
-    Boolean(error) &&
-    (denied || status === 401 || status === 403 || status === 404);
-  if (accessLost !== denied) setDenied(accessLost);
+  const accessLost = status === 401 || status === 403 || status === 404;
   useWorkspaceCommands({
     enabled: Boolean(workspace) && !accessLost && !projectFrame,
     toggleSettings: settings.toggle,

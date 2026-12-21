@@ -562,6 +562,38 @@ describe("LibraryPanel", () => {
     expect(createFolder.mock.calls.length).toBe(1);
   });
 
+  it("keeps a file draft when a previously requested folder arrives", async () => {
+    const creation = Promise.withResolvers<LibraryFolder>();
+    createFolder.mockReturnValue(creation.promise);
+    await renderPanel({ folders: [], items: [UPLOAD_ITEM] });
+    const search = document.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!;
+    await React.act(async () => typeInto(search, "harbour"));
+    await React.act(async () => {
+      document.querySelector<HTMLElement>('[aria-label="New folder"]')!.click();
+    });
+    const row = fileRow("artifact-upload");
+    await React.act(async () => {
+      row.focus();
+      press(row, "F2");
+    });
+    const editor = row.querySelector<HTMLInputElement>("input")!;
+    await React.act(async () => typeInto(editor, "Unsaved name"));
+    listTree.mockResolvedValue({
+      folders: [EMPTY_FOLDER],
+      items: [UPLOAD_ITEM],
+    });
+
+    await React.act(async () => creation.resolve(EMPTY_FOLDER));
+
+    expect(fileRow("artifact-upload").querySelector("input")).toBe(editor);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe("Unsaved name");
+    expect(search.value).toBe("harbour");
+    expect(listTree).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves the filter and scroll position when folder creation is refused", async () => {
     const creation = Promise.withResolvers<LibraryFolder>();
     createFolder.mockReturnValue(creation.promise);
@@ -640,6 +672,34 @@ describe("LibraryPanel", () => {
       expect(document.activeElement).toBe(row);
     },
   );
+
+  it("allows editing and cancelling a refused rename while the tree refresh is pending", async () => {
+    const refresh = Promise.withResolvers<unknown>();
+    renameLibraryArtifact.mockRejectedValue(new Error("Name taken"));
+    await renderPanel({ folders: [], items: [UPLOAD_ITEM] });
+    listTree.mockReturnValueOnce(refresh.promise);
+    const row = fileRow("artifact-upload");
+    await React.act(async () => {
+      row.focus();
+      press(row, "F2");
+    });
+    const editor = row.querySelector<HTMLInputElement>("input")!;
+    await React.act(async () => typeInto(editor, "New name"));
+
+    await React.act(async () => press(editor, "Enter"));
+
+    expect(listTree).toHaveBeenCalledTimes(2);
+    expect(dropRegion().querySelector('[role="alert"]')?.textContent).toContain(
+      "Name taken",
+    );
+    expect(editor.readOnly).toBe(false);
+
+    await React.act(async () => typeInto(editor, "Another name"));
+    await React.act(async () => press(editor, "Escape"));
+
+    expect(row.querySelector("input")).toBeNull();
+    expect(renameLibraryArtifact).toHaveBeenCalledOnce();
+  });
 
   it("renames a folder with F2 and sends the new name", async () => {
     renameFolder.mockResolvedValue({ ...EMPTY_FOLDER, name: "Cold store" });

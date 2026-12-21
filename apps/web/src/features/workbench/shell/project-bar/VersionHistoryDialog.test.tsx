@@ -133,6 +133,33 @@ it("reports a download failure without suggesting a restore", async () => {
   expect(document.body.textContent).not.toContain("restored");
 });
 
+it("ignores a download failure after a different revision is selected", async () => {
+  const download = Promise.withResolvers<never>();
+  api.exportProject.mockReturnValueOnce(download.promise);
+  await openHistory(false);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[data-version="2"]')!.click(),
+  );
+  await act(async () => button("Download this version").click());
+  expect(api.exportProject).toHaveBeenCalledWith("ws", "p", { revision: 2 });
+  api.getProjectCheckpoint.mockResolvedValueOnce({
+    revision: 3,
+    name: "P",
+    created_at: new Date().toISOString(),
+    document: nowDoc,
+  });
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[data-version="3"]')!.click(),
+  );
+
+  await act(async () => download.reject(new Error("offline")));
+
+  expect(document.body.textContent).toContain("1 graph · 1 step");
+  expect(document.body.textContent).not.toContain(
+    "Couldn’t download this version.",
+  );
+});
+
 it("lists versions with Current, shows the diff, and restores after confirming", async () => {
   const onRestored = await openHistory();
   expect(document.body.textContent).toContain("Today");
