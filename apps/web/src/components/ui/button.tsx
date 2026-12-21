@@ -79,6 +79,10 @@ export type IconButtonProps = Omit<
 
 const button = stylex.create({
   base: {
+    ":active:not(:disabled):not([data-disabled]):not([aria-disabled=true])": {
+      backgroundImage:
+        "linear-gradient(light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 12%)) 0 100%)",
+    },
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -150,7 +154,10 @@ const button = stylex.create({
   primary: {
     backgroundColor: {
       default: tokens.colorAccent,
-      ":hover:not(:disabled)": tokens.colorAccentHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorAccentHover,
+      },
       ":disabled": tokens.colorAccentDisabled,
     },
     // On the disabled accent the ink has to drop with the ground: `colorOnAccent`
@@ -165,11 +172,17 @@ const button = stylex.create({
   secondary: {
     backgroundColor: {
       default: tokens.colorChrome,
-      ":hover:not(:disabled)": tokens.colorSurfaceRaised,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorSurfaceRaised,
+      },
     },
     borderColor: {
       default: tokens.colorBorder,
-      ":hover:not(:disabled)": tokens.colorBorderStrong,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorBorderStrong,
+      },
     },
     color: {
       default: tokens.colorText,
@@ -179,7 +192,10 @@ const button = stylex.create({
   soft: {
     backgroundColor: {
       default: tokens.colorSurfaceRaised,
-      ":hover:not(:disabled)": tokens.colorHoverStrong,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHoverStrong,
+      },
     },
     color: {
       default: tokens.colorText,
@@ -189,7 +205,10 @@ const button = stylex.create({
   ghost: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHover,
+      },
     },
     color: {
       default: tokens.colorText,
@@ -199,7 +218,10 @@ const button = stylex.create({
   danger: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorDangerHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorDangerHover,
+      },
     },
     color: {
       default: tokens.colorDanger,
@@ -214,7 +236,10 @@ const button = stylex.create({
   plain: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHover,
+      },
     },
     borderColor: "transparent",
     color: {
@@ -223,7 +248,10 @@ const button = stylex.create({
     },
     textDecoration: {
       default: "none",
-      ":hover:not(:disabled)": "underline",
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          "underline",
+      },
       ":focus-visible": "underline",
     },
     fontWeight: "inherit",
@@ -235,17 +263,26 @@ const button = stylex.create({
   dashed: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHover,
+      },
     },
     borderStyle: "dashed",
     borderColor: {
       default: tokens.colorBorder,
-      ":hover:not(:disabled)": tokens.colorBorderStrong,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorBorderStrong,
+      },
       ":disabled": tokens.colorDivider,
     },
     color: {
       default: tokens.colorSubtle,
-      ":hover:not(:disabled)": tokens.colorText,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorText,
+      },
       ":disabled": tokens.colorTextDisabled,
     },
     fontWeight: 500,
@@ -260,7 +297,10 @@ const button = stylex.create({
     // strongest hover step plus a ring, so the state reads without a colour.
     backgroundColor: {
       default: tokens.colorHoverStrong,
-      ":hover:not(:disabled)": tokens.colorHoverStrong,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHoverStrong,
+      },
     },
     boxShadow: `inset 0 0 0 1px ${tokens.colorAccentBorder}`,
     color: tokens.colorTextEmphasis,
@@ -279,6 +319,10 @@ const button = stylex.create({
 
 const icon = stylex.create({
   base: {
+    ":active:not(:disabled):not([data-disabled]):not([aria-disabled=true])": {
+      backgroundImage:
+        "linear-gradient(light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 12%)) 0 100%)",
+    },
     display: "inline-grid",
     placeItems: "center",
     flexShrink: 0,
@@ -334,18 +378,27 @@ const icon = stylex.create({
   ghost: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHover,
+      },
     },
     color: {
       default: tokens.colorSubtle,
-      ":hover:not(:disabled)": tokens.colorText,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorText,
+      },
       ":disabled": tokens.colorTextDisabled,
     },
   },
   soft: {
     backgroundColor: {
       default: tokens.colorSurfaceRaised,
-      ":hover:not(:disabled)": tokens.colorHoverStrong,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHoverStrong,
+      },
     },
     color: {
       default: tokens.colorText,
@@ -355,7 +408,10 @@ const icon = stylex.create({
   primary: {
     backgroundColor: {
       default: tokens.colorAccent,
-      ":hover:not(:disabled)": tokens.colorAccentHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorAccentHover,
+      },
       ":disabled": tokens.colorAccentDisabled,
     },
     color: {
@@ -366,18 +422,27 @@ const icon = stylex.create({
   danger: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": tokens.colorDangerHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorDangerHover,
+      },
     },
     color: {
       default: tokens.colorSubtle,
-      ":hover:not(:disabled)": tokens.colorDanger,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorDanger,
+      },
       ":disabled": tokens.colorTextDisabled,
     },
   },
   pressed: {
     backgroundColor: {
       default: tokens.colorHoverStrong,
-      ":hover:not(:disabled)": tokens.colorHoverStrong,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHoverStrong,
+      },
     },
     boxShadow: `inset 0 0 0 1px ${tokens.colorAccentBorder}`,
     color: tokens.colorTextEmphasis,
@@ -389,12 +454,18 @@ const icon = stylex.create({
   accent: {
     backgroundColor: {
       default: tokens.colorAccentSoft,
-      ":hover:not(:disabled)": tokens.colorAccentSoft,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorAccentSoft,
+      },
       ":disabled": "transparent",
     },
     color: {
       default: tokens.colorAccent,
-      ":hover:not(:disabled)": tokens.colorAccent,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorAccent,
+      },
       ":disabled": tokens.colorTextDisabled,
     },
   },

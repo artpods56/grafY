@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Check, ChevronDown, Play, Square, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Menu, MenuTrigger } from "@/components/ui/menu";
 import { t } from "@/lib/i18n";
 
@@ -68,6 +69,21 @@ export function RunButton({
     />
   );
   const reason = model.reasonKey ? t(model.reasonKey) : undefined;
+  const explain = (button: React.ReactElement) =>
+    !model.enabled && reason ? (
+      <Tooltip label={reason} side="bottom">
+        <span
+          role="group"
+          aria-label={reason}
+          tabIndex={0}
+          {...stylex.props(s.split)}
+        >
+          {button}
+        </span>
+      </Tooltip>
+    ) : (
+      button
+    );
 
   if (freshness && model.kind === "upToDate") {
     return (
@@ -105,6 +121,7 @@ export function RunButton({
             : freshness.actionAriaLabel
         }
         disabled={!model.enabled}
+        aria-description={!model.enabled ? reason : undefined}
         data-run-update=""
         xstyle={compact ? [s.compactButton, s.mainAlone] : s.main}
         onClick={onRun}
@@ -139,16 +156,10 @@ export function RunButton({
           </span>
         )}
         {compact ? (
-          update
+          explain(update)
         ) : (
           <span {...stylex.props(s.split)}>
-            {reason && !model.enabled ? (
-              <span title={reason} {...stylex.props(s.split)}>
-                {update}
-              </span>
-            ) : (
-              update
-            )}
+            {explain(update)}
             <Menu open={menuOpen} onOpenChange={setMenuOpen}>
               <MenuTrigger
                 render={
@@ -178,6 +189,7 @@ export function RunButton({
           size="sm"
           aria-label={model.ariaLabel}
           disabled={!model.enabled}
+          aria-description={!model.enabled ? reason : undefined}
           xstyle={s.compactButton}
           onClick={onStop}
         >
@@ -205,20 +217,21 @@ export function RunButton({
         </Menu>
       );
     }
-    return (
+    return explain(
       <Button
         variant={model.kind === "run" ? "primary" : "secondary"}
         size="sm"
         aria-label={model.ariaLabel}
         title={reason ?? model.graphLabel}
         disabled={!model.enabled}
+        aria-description={!model.enabled ? reason : undefined}
         xstyle={[s.compactButton, s.mainAlone]}
         onClick={onRun}
       >
         <Play size={14} aria-hidden="true" />
         <span aria-hidden="true">{model.shortLabel}</span>
         {warning}
-      </Button>
+      </Button>,
     );
   }
 
@@ -229,6 +242,7 @@ export function RunButton({
         size="sm"
         aria-label={model.ariaLabel}
         disabled={!model.enabled}
+        aria-description={!model.enabled ? reason : undefined}
         xstyle={s.main}
         onClick={onStop}
         title={model.label}
@@ -254,6 +268,7 @@ export function RunButton({
         aria-label={model.ariaLabel}
         title={model.graphLabel}
         disabled={!model.enabled}
+        aria-description={!model.enabled ? reason : undefined}
         xstyle={s.main}
         onClick={onRun}
       >
@@ -270,13 +285,7 @@ export function RunButton({
           {model.othersLabel}
         </button>
       ) : null}
-      {reason && !model.enabled ? (
-        <span title={reason} {...stylex.props(s.split)}>
-          {main}
-        </span>
-      ) : (
-        main
-      )}
+      {explain(main)}
       <Menu open={menuOpen} onOpenChange={setMenuOpen}>
         <MenuTrigger
           render={

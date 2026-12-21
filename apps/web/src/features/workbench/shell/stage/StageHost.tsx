@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft } from "lucide-react";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
@@ -303,7 +304,7 @@ export function StageHost({
       ) : null}
       {header != null ? (
         <div data-stage-header="" {...stylex.props(s.headerRow)}>
-          {header}
+          <TooltipProvider>{header}</TooltipProvider>
         </div>
       ) : compact && !useMode ? (
         <div data-stage-bar="" {...stylex.props(s.bar, s.barCompact)}>
@@ -360,7 +361,7 @@ export function StageHost({
       </div>
       {footer != null ? (
         <div data-stage-footer="" {...stylex.props(s.footerRow)}>
-          {footer}
+          <TooltipProvider>{footer}</TooltipProvider>
         </div>
       ) : null}
     </section>

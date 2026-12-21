@@ -14,6 +14,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { BrandIcon, BrandWordmark } from "@/components/brand";
 import { workspaceFeedbackReportsPath } from "@/features/workbench/routes";
+import { useResizeGesture } from "@/hooks/use-resize-gesture";
 import { useMyWorkspaceInvitations, useOperatorStatus } from "@/hooks/use-api";
 import type { Session, Workspace } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -37,6 +38,7 @@ const RAIL_COLLAPSED_KEY = "grafy-workspace-rail-collapsed";
 const RAIL_EXPANDED_WIDTH = 220;
 const RAIL_COLLAPSED_WIDTH = 64;
 const RAIL_COLLAPSE_THRESHOLD = 140;
+const RAIL_DOUBLE_CLICK_MS = 400;
 const RAIL_DESKTOP_QUERY = "(min-width: 861px)";
 
 const railCollapsedListeners = new Set<() => void>();
@@ -84,8 +86,8 @@ function useRailCollapsed(): [boolean, (next: boolean) => void] {
     readRailCollapsed,
     () => false,
   );
-  React.useEffect(() => {
-    document.documentElement.dataset.railCollapsed = collapsed
+  React.useLayoutEffect(() => {
+    document.documentElement.dataset.railCollapsed = readRailCollapsed()
       ? "true"
       : "false";
   }, [collapsed]);
@@ -100,70 +102,63 @@ function useRailResize(
   const [previewCollapsed, setPreviewCollapsed] = React.useState<
     boolean | null
   >(null);
-  const dragRef = React.useRef<{
-    pointerId: number;
-    startX: number;
-    startWidth: number;
-    moved: boolean;
-  } | null>(null);
-
-  React.useEffect(() => () => clearRailWidthOverride(), []);
-
-  const clamp = (width: number) =>
-    Math.min(RAIL_EXPANDED_WIDTH, Math.max(RAIL_COLLAPSED_WIDTH, width));
+  const start = useResizeGesture();
+  const pendingToggle = React.useRef<number | null>(null);
+  const cancelToggle = React.useCallback(() => {
+    if (pendingToggle.current === null) return;
+    window.clearTimeout(pendingToggle.current);
+    pendingToggle.current = null;
+  }, []);
+  React.useLayoutEffect(() => cancelToggle, [cancelToggle]);
+  function commit(next: boolean) {
+    cancelToggle();
+    setCollapsed(next);
+  }
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
     if (!window.matchMedia(RAIL_DESKTOP_QUERY).matches) return;
-    event.preventDefault();
-    const startWidth = collapsed ? RAIL_COLLAPSED_WIDTH : RAIL_EXPANDED_WIDTH;
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth,
-      moved: false,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setPreviewCollapsed(collapsed);
-    setRailWidthOverride(startWidth);
+    start(event, () => {
+      const secondClick = pendingToggle.current !== null;
+      cancelToggle();
+      const startWidth = collapsed ? RAIL_COLLAPSED_WIDTH : RAIL_EXPANDED_WIDTH;
+      const startX = event.clientX;
+      let moved = false;
+      function widthAt(x: number) {
+        const delta = x - startX;
+        if (Math.abs(delta) >= 4) moved = true;
+        return Math.min(
+          RAIL_EXPANDED_WIDTH,
+          Math.max(RAIL_COLLAPSED_WIDTH, startWidth + delta),
+        );
+      }
+      setPreviewCollapsed(collapsed);
+      setRailWidthOverride(startWidth);
+      return {
+        preview(e) {
+          const width = widthAt(e.clientX);
+          if (!moved) return;
+          setRailWidthOverride(width);
+          setPreviewCollapsed(width < RAIL_COLLAPSE_THRESHOLD);
+        },
+        finish(release) {
+          setPreviewCollapsed(null);
+          clearRailWidthOverride();
+          if (!release) return;
+          const width = widthAt(release.clientX);
+          if (moved) commit(width < RAIL_COLLAPSE_THRESHOLD);
+          else if (secondClick) commit(false);
+          else {
+            // Moving the handle on the first release sends the second press to the page.
+            pendingToggle.current = window.setTimeout(
+              () => commit(!collapsed),
+              RAIL_DOUBLE_CLICK_MS,
+            );
+          }
+        },
+      };
+    });
   };
-
-  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const deltaX = event.clientX - drag.startX;
-    if (!drag.moved && Math.abs(deltaX) >= 4) drag.moved = true;
-    if (!drag.moved) return;
-    const nextWidth = clamp(drag.startWidth + deltaX);
-    setRailWidthOverride(nextWidth);
-    setPreviewCollapsed(nextWidth < RAIL_COLLAPSE_THRESHOLD);
-  };
-
-  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    const nextWidth = clamp(drag.startWidth + (event.clientX - drag.startX));
-    const nextCollapsed = drag.moved
-      ? nextWidth < RAIL_COLLAPSE_THRESHOLD
-      : !collapsed;
-    dragRef.current = null;
-    setPreviewCollapsed(null);
-    setCollapsed(nextCollapsed);
-    clearRailWidthOverride();
-  };
-
-  return {
-    previewCollapsed,
-    handlers: {
-      onPointerDown,
-      onPointerMove,
-      onPointerUp,
-      onPointerCancel: onPointerUp,
-    },
-  };
+  return { previewCollapsed, handlers: { onPointerDown }, commit };
 }
 
 /**
@@ -194,8 +189,12 @@ export function WorkspaceRail({
 }) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
-  const [collapsed, setCollapsed] = useRailCollapsed();
-  const { previewCollapsed, handlers } = useRailResize(collapsed, setCollapsed);
+  const [collapsed, writeCollapsed] = useRailCollapsed();
+  const {
+    previewCollapsed,
+    handlers,
+    commit: setCollapsed,
+  } = useRailResize(collapsed, writeCollapsed);
   const { data: invitations } = useMyWorkspaceInvitations(session.user_id);
   const { data: operatorStatus } = useOperatorStatus(session.user_id);
   const selected = resolveSelectedWorkspace(workspaces, activeSlug);
@@ -404,9 +403,7 @@ export function WorkspaceRail({
               >
                 <span {...stylex.props(s.accountName)}>{displayName}</span>
                 {email ? (
-                  <span {...stylex.props(s.accountEmail)}>
-                    {email}
-                  </span>
+                  <span {...stylex.props(s.accountEmail)}>{email}</span>
                 ) : null}
               </span>
             </button>
@@ -422,6 +419,28 @@ export function WorkspaceRail({
         aria-valuemax={RAIL_EXPANDED_WIDTH}
         aria-valuenow={collapsed ? RAIL_COLLAPSED_WIDTH : RAIL_EXPANDED_WIDTH}
         title={t("workspace.rail.resizeHint")}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (resizing || event.altKey || event.ctrlKey || event.metaKey)
+            return;
+          switch (event.key) {
+            case "ArrowLeft":
+            case "Home":
+              setCollapsed(true);
+              break;
+            case "ArrowRight":
+            case "End":
+              setCollapsed(false);
+              break;
+            case "Enter":
+              setCollapsed(!collapsed);
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         {...handlers}
         {...stylex.props(s.resize, resizing && s.resizeActive)}
       />

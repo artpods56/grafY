@@ -373,3 +373,39 @@ describe("ColumnPickerField", () => {
     expect(document.body.querySelector("[data-column-autofill]")).toBeNull();
   });
 });
+
+it.each(["Escape", "Enter"])(
+  "returns from the portalled filter to its chooser on %s",
+  async (key) => {
+    mount();
+    const chooser = container.querySelector(
+      '[aria-label="Choose Amount column"]',
+    )!;
+    await openPicker();
+    const filter = filterInput();
+    expect(document.activeElement).toBe(filter);
+
+    await press(filter, key);
+
+    expect(document.activeElement).toBe(chooser);
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+  },
+);
+
+it("leaves focus with an outside target", async () => {
+  mount();
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  await openPicker();
+
+  await act(async () => {
+    outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    outside.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    outside.focus();
+    outside.click();
+  });
+
+  expect(document.activeElement).toBe(outside);
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  outside.remove();
+});

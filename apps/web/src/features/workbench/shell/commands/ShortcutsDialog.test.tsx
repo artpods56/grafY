@@ -79,3 +79,17 @@ describe("ShortcutsDialog", () => {
     expect(text).toContain("Mouse and trackpad");
   });
 });
+
+it("includes review aliases and View search in shortcut help", () => {
+  const sections = shortcutRows(false);
+
+  const rows = sections.find((section) => section.group === "review")!.rows;
+
+  expect(rows.find((row) => row.id === "review.next")?.keys).toBe(
+    "J / ArrowRight",
+  );
+  expect(rows.find((row) => row.id === "review.prev")?.keys).toBe(
+    "K / ArrowLeft",
+  );
+  expect(rows.find((row) => row.id === "findViews")?.keys).toBe("Ctrl+K");
+});

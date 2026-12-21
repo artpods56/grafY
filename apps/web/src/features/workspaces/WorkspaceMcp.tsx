@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Check, Clipboard, Plug } from "lucide-react";
 
+import { StableLabel } from "@/components/ui/pending";
 import { Button, IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -89,16 +90,23 @@ export function mcpConnectPrompt(endpoint: string): string {
   ].join("\n");
 }
 
-function CopyBlock({ label, text }: { label: string; text: string }) {
-  const [copied, setCopied] = React.useState(false);
+function useCopy(text: string) {
+  const [status, setStatus] = React.useState<"copied" | "failed" | null>(null);
+  const attempt = React.useRef(0);
   const copy = async () => {
+    const id = ++attempt.current;
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      if (id === attempt.current) setStatus("copied");
     } catch {
-      // Selecting the text and copying by hand still works.
+      if (id === attempt.current) setStatus("failed");
     }
   };
+  return { status, copy };
+}
+
+function CopyBlock({ label, text }: { label: string; text: string }) {
+  const { status, copy } = useCopy(text);
   return (
     <div {...stylex.props(settings.codeBlock)}>
       <pre {...stylex.props(settings.codeBlockText)} tabIndex={0}>
@@ -111,12 +119,19 @@ function CopyBlock({ label, text }: { label: string; text: string }) {
         xstyle={settings.codeBlockCopy}
         onClick={() => void copy()}
       >
-        {copied ? (
+        {status === "copied" ? (
           <Check size={15} aria-hidden="true" />
         ) : (
           <Clipboard size={15} aria-hidden="true" />
         )}
       </IconButton>
+      <span role="status" {...stylex.props(settings.muted)}>
+        {status === "copied"
+          ? t("app.dialog.copied")
+          : status === "failed"
+            ? t("app.dialog.copyFailed")
+            : null}
+      </span>
     </div>
   );
 }
@@ -132,15 +147,6 @@ export function WorkspaceMcp() {
     setOrigin(window.location.origin);
   }, []);
   const endpoint = mcpEndpoint(origin);
-  const [promptCopied, setPromptCopied] = React.useState(false);
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(mcpConnectPrompt(endpoint));
-      setPromptCopied(true);
-    } catch {
-      // The steps below hold the same snippets to copy by hand.
-    }
-  };
   return (
     <section
       id="mcp"
@@ -175,21 +181,7 @@ export function WorkspaceMcp() {
             {t("settings.mcp.prompt.text")}
           </p>
         </div>
-        <Button
-          variant="primary"
-          size="md"
-          xstyle={phoneTouch.on}
-          onClick={() => void copyPrompt()}
-        >
-          {promptCopied ? (
-            <Check size={15} aria-hidden="true" />
-          ) : (
-            <Clipboard size={15} aria-hidden="true" />
-          )}
-          {promptCopied
-            ? t("settings.mcp.prompt.copied")
-            : t("settings.mcp.prompt.copy")}
-        </Button>
+        <CopyPrompt key={endpoint} endpoint={endpoint} />
       </div>
 
       <h3 {...stylex.props(settings.stepTitle, settings.stepsLead)}>
@@ -217,7 +209,11 @@ export function WorkspaceMcp() {
           <h3 {...stylex.props(settings.stepTitle)}>
             {t("settings.mcp.step.endpoint")}
           </h3>
-          <CopyBlock label={t("settings.mcp.copyEndpoint")} text={endpoint} />
+          <CopyBlock
+            key={endpoint}
+            label={t("settings.mcp.copyEndpoint")}
+            text={endpoint}
+          />
         </li>
         <li {...stylex.props(settings.step)}>
           <h3 {...stylex.props(settings.stepTitle)}>
@@ -238,6 +234,7 @@ export function WorkspaceMcp() {
             {t(`settings.mcp.hint.${HINT_KEY[client]}`)}
           </p>
           <CopyBlock
+            key={client + endpoint}
             label={t("settings.mcp.copySnippet")}
             text={mcpClientSnippet(client, endpoint)}
           />
@@ -245,5 +242,46 @@ export function WorkspaceMcp() {
       </ol>
       <p {...stylex.props(settings.muted)}>{t("settings.mcp.footer")}</p>
     </section>
+  );
+}
+
+function CopyPrompt({ endpoint }: { endpoint: string }) {
+  const text = mcpConnectPrompt(endpoint);
+  const { status, copy } = useCopy(text);
+  const promptCopied = status === "copied";
+  const label = t("settings.mcp.prompt.copy");
+  const success = t("settings.mcp.prompt.copied");
+  return (
+    <div {...stylex.props(settings.codeBlock)}>
+      {" "}
+      <Button
+        variant="primary"
+        size="md"
+        xstyle={phoneTouch.on}
+        onClick={() => void copy()}
+      >
+        {promptCopied ? (
+          <Check size={15} aria-hidden="true" />
+        ) : (
+          <Clipboard size={15} aria-hidden="true" />
+        )}
+        <StableLabel
+          label={promptCopied ? success : label}
+          alternate={promptCopied ? label : success}
+        />
+      </Button>
+      <span role="status" {...stylex.props(settings.muted)}>
+        {promptCopied
+          ? t("app.dialog.copied")
+          : status === "failed"
+            ? t("app.dialog.copyFailed")
+            : null}
+      </span>
+      {status === "failed" ? (
+        <pre {...stylex.props(settings.codeBlockText)} tabIndex={0}>
+          {text}
+        </pre>
+      ) : null}
+    </div>
   );
 }

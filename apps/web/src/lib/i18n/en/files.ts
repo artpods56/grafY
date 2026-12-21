@@ -100,6 +100,7 @@ export const files = {
   "files.row.place": "Place {file} on canvas",
   "files.count": { one: "{count} file", other: "{count} files" },
   "files.dataCount": { one: "{count} item", other: "{count} items" },
+  "files.preview.unavailable": "Preview unavailable",
   "files.loading": "Loading data…",
   "files.offline": "No connection. Uploads are paused.",
   "files.rename.title": "Rename {file}",
@@ -113,6 +114,7 @@ export const files = {
     other: "Move {count} files to…",
   },
   "files.move.root": "Library (no folder)",
+  "files.move.done": "Moved to {destination}.",
   "files.move.cancel": "Cancel",
   "files.place.readOnly": "Only editors can place files on the canvas.",
 

@@ -35,3 +35,27 @@ describe("CopyLinkDialog", () => {
     expect(document.querySelector("input")).toBeNull();
   });
 });
+
+it.each([true, false])(
+  "reports legacy clipboard success as %s and keeps the link selected",
+  (copied) => {
+    const href = "http://localhost/workspaces/demo/projects/one";
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: () => copied,
+    });
+    render(
+      <CopyLinkDialog href={href} workspaceName="Demo" onClose={vi.fn()} />,
+    );
+    const input = document.querySelector("input")!;
+
+    click(button("Copy"));
+
+    expect(document.querySelector('[role="status"]')?.textContent).toContain(
+      copied ? "Copied" : "Couldn’t copy",
+    );
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(href.length);
+    Reflect.deleteProperty(document, "execCommand");
+  },
+);

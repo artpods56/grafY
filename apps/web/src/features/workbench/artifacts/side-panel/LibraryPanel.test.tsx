@@ -12,6 +12,7 @@ import {
   LibraryArtifactInUseError,
   LibraryFolderNotEmptyError,
   type LibraryFolder,
+  type LibraryTreeData,
   type PlacedLibraryItem,
 } from "@/lib/api";
 
@@ -590,6 +591,36 @@ describe("LibraryPanel", () => {
     });
   });
 
+  it.each([
+    ["zoo", "fieldwork"],
+    ["fieldwork", "zoo"],
+  ])(
+    "focuses the surviving row when deleting %s then %s before refresh",
+    async (first, second) => {
+      const last = { ...FIELDWORK, folder_id: "zoo", name: "Zoo" };
+      const folders = [EMPTY_FOLDER, FIELDWORK, last];
+      await renderPanel({ folders, items: [] });
+      const firstRefresh = Promise.withResolvers<LibraryTreeData>();
+      listTree
+        .mockReturnValueOnce(firstRefresh.promise)
+        .mockResolvedValueOnce({ folders: [EMPTY_FOLDER], items: [] });
+
+      await selectMenuItem(await deleteItemOfFolder(first));
+      await selectMenuItem(await deleteItemOfFolder(second));
+      await React.act(async () => {
+        firstRefresh.resolve({
+          folders: folders.filter((folder) => folder.folder_id !== first),
+          items: [],
+        });
+      });
+
+      const survivor = folderRow("archive");
+      expect(rows()).toEqual([survivor]);
+      expect(document.activeElement).toBe(survivor);
+      expect(survivor.tabIndex).toBe(0);
+    },
+  );
+
   it("refuses a folder delete and names what it still holds", async () => {
     deleteFolder.mockRejectedValue(new LibraryFolderNotEmptyError("fieldwork"));
 
@@ -1153,6 +1184,7 @@ describe("LibraryPanel", () => {
 
     const tile = document.querySelector('[aria-label="Selected artifact"]')!;
     expect(tile.querySelector("pre")).toBeNull();
+    expect(tile.textContent).toContain("Preview unavailable");
     expect(tile.textContent).not.toContain("Not found");
   });
 
@@ -1546,6 +1578,35 @@ describe("LibraryPanel multi-selection", () => {
     expect(selectedLabels()).toEqual(["a.png", "b.png"]);
   });
 
+  it("extends selection from the anchor with a Shift checkbox click", async () => {
+    await renderPanel({ folders: [], items: [A, B, C] }, vi.fn(), {
+      embedded: true,
+      onPlace: vi.fn(),
+    });
+    await pressAction("Select");
+    await click("art-a");
+    const box =
+      fileRow("art-c").querySelector<HTMLElement>('[role="checkbox"]')!;
+
+    await React.act(async () => {
+      box.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }),
+      );
+    });
+
+    expect(selectedLabels()).toEqual(["a.png", "b.png", "c.png"]);
+  });
+
+  it("returns focus to the next surviving row after confirmed deletion", async () => {
+    await renderPanel({ folders: [], items: [A, B, C] });
+    const dialog = await confirmArtifactDelete("art-b");
+    listTree.mockResolvedValue({ folders: [], items: [A, C] });
+
+    await React.act(async () => buttonIn(dialog, "Delete 1 artifact").click());
+
+    expect(document.activeElement).toBe(fileRow("art-c"));
+  });
+
   it("keeps the artifact that refused selected, and names it once", async () => {
     await renderPanel({ folders: [], items: [A, B, D] });
     deleteLibraryArtifact.mockImplementation(
@@ -1575,6 +1636,7 @@ describe("LibraryPanel multi-selection", () => {
         ),
       );
     });
+    expect(document.activeElement).toBe(fileRow("art-b"));
     expect(
       document.querySelector('[role="alert"] details')?.textContent,
     ).toContain("b.png Still used by: Salt maps");
@@ -1723,4 +1785,64 @@ describe("LibraryPanel multi-selection", () => {
       folderId: "fieldwork",
     });
   });
+});
+
+it("moves a folder via Shift+F10, omitting itself and descendants", async () => {
+  const { workspaceId } = await renderPanel({
+    folders: [FIELDWORK, SEPTEMBER, EMPTY_FOLDER],
+    items: [],
+  });
+  const source = folderRow("fieldwork");
+  const stops = rows()
+    .flatMap((row) => [row, ...row.querySelectorAll<HTMLElement>("button")])
+    .filter((el) => el.tabIndex === 0);
+  expect(stops).toHaveLength(1);
+  await React.act(async () => {
+    source.focus();
+    press(source, "F10", { shiftKey: true });
+  });
+  const item = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ).find((el) => el.textContent === "Move to folder…")!;
+
+  await selectMenuItem(item);
+
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(
+    Array.from(
+      dialog.querySelectorAll('[role="listitem"] button'),
+      (el) => el.textContent,
+    ),
+  ).toEqual(["Library (no folder)", "Archive"]);
+  listTree.mockResolvedValue({
+    folders: [{ ...FIELDWORK, parent_id: "archive" }, SEPTEMBER, EMPTY_FOLDER],
+    items: [],
+  });
+
+  await React.act(async () => buttonIn(dialog, "Archive").click());
+
+  expect(moveFolder).toHaveBeenCalledWith({
+    workspaceId,
+    folderId: "fieldwork",
+    parentId: "archive",
+  });
+  expect(document.activeElement).toBe(folderRow("fieldwork"));
+  expect(document.body.textContent).toContain("Moved to Archive.");
+});
+
+it("keeps the image frame and shows a fallback after a preview fails", async () => {
+  await renderPanel({ folders: [], items: [UPLOAD_ITEM] });
+  await React.act(async () => fileRow("artifact-upload").click());
+  const image = document.querySelector<HTMLImageElement>(
+    '[aria-label="Selected artifact"] img',
+  )!;
+  const frame = image.parentElement!;
+
+  React.act(() => {
+    image.dispatchEvent(new Event("error"));
+  });
+
+  expect(frame.isConnected).toBe(true);
+  expect(frame.textContent).toContain("Preview unavailable");
+  expect(frame.querySelector("img")).toBeNull();
 });

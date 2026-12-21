@@ -89,6 +89,7 @@ export function StageFreshnessBar({
           variant="secondary"
           data-run-update=""
           aria-label={freshness.actionAriaLabel}
+          aria-description={!runModel.enabled ? reason : undefined}
           disabled={!runModel.enabled}
           xstyle={compact ? phoneTouch.on : undefined}
           onClick={onUpdate}

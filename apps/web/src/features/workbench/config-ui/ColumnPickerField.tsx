@@ -517,6 +517,8 @@ export function ColumnPickerField({
   const anchorRef = React.useRef<HTMLDivElement>(null);
   const popupRef = React.useRef<HTMLDivElement>(null);
   const filterInputRef = React.useRef<HTMLInputElement>(null);
+  const chooserRef = React.useRef<HTMLButtonElement>(null);
+  const returnToChooser = React.useRef(false);
   const focusFilterOnOpenRef = React.useRef(false);
   const listboxId = React.useId();
   const otherGroupId = `${listboxId}-others`;
@@ -553,6 +555,7 @@ export function ColumnPickerField({
 
   const openPicker = React.useCallback(() => {
     if (open || readOnly) return;
+    returnToChooser.current = focusFilterOnOpenRef.current;
     setOpen(true);
     setFilterQuery("");
     setFilterDirty(false);
@@ -890,6 +893,7 @@ export function ColumnPickerField({
         ) : null}
         <IconButton
           size="xs"
+          ref={chooserRef}
           label={`Choose ${title}`}
           xstyle={adornment}
           aria-expanded={open}
@@ -931,6 +935,8 @@ export function ColumnPickerField({
             eventDetails.cancel();
             return;
           }
+          if (eventDetails.reason !== "escape-key")
+            returnToChooser.current = false;
           closePicker();
         }}
       >
@@ -946,7 +952,9 @@ export function ColumnPickerField({
             <BasePopover.Popup
               ref={popupRef}
               initialFocus={false}
-              finalFocus={false}
+              finalFocus={() =>
+                returnToChooser.current ? chooserRef.current : false
+              }
               className={`nodrag nopan nowheel ${popupStyled.className ?? ""}`}
               style={popupStyled.style}
               onKeyDown={(event) => {

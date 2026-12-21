@@ -661,3 +661,22 @@ export function libraryFolderPath(
   }
   return path;
 }
+
+/** A folder and its descendants cannot be destinations for that folder. */
+export function libraryFolderBranch(
+  folders: readonly LibraryFolder[],
+  root: string,
+): ReadonlySet<string> {
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (folder.parent_id === null) continue;
+    const siblings = children.get(folder.parent_id) ?? [];
+    siblings.push(folder.folder_id);
+    children.set(folder.parent_id, siblings);
+  }
+  const branch = new Set([root]);
+  for (const id of branch) {
+    for (const child of children.get(id) ?? []) branch.add(child);
+  }
+  return branch;
+}
