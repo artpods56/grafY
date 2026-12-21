@@ -1146,18 +1146,19 @@ export function findWireTarget(
 ): WireTarget | null {
   let target: WireTarget | null = null;
   let nearest = WIRE_SNAP_RADIUS;
-  for (const { card, port } of wireCandidates(
-    fromCardId,
-    fromPort,
-    cards,
-    surfaces,
-    canConnect,
-  )) {
-    const centre = portAnchorCenter(card, port, punched);
-    const distance = Math.hypot(centre.x - cursor.x, centre.y - cursor.y);
-    if (distance <= nearest) {
+  const wanted = fromPort.direction === "output" ? "input" : "output";
+  for (const other of cards) {
+    if (other.id === fromCardId) continue;
+    for (const candidate of allCardPorts(other, surfaces[other.id])) {
+      if (candidate.direction !== wanted) continue;
+      const centre = portAnchorCenter(other, candidate, punched);
+      const distance = Math.hypot(centre.x - cursor.x, centre.y - cursor.y);
+      if (distance > nearest) continue;
+
+      const ends = connectionEnds(fromCardId, fromPort, other.id, candidate);
+      if (canConnect && !canConnect(ends)) continue;
       nearest = distance;
-      target = { cardId: card.id, port, centre };
+      target = { cardId: other.id, port: candidate, centre };
     }
   }
   return target;
