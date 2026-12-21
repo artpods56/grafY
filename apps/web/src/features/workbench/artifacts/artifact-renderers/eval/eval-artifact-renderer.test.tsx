@@ -354,7 +354,7 @@ describe("eval scorecards", () => {
     expect(html).toContain("75.0% (30 passed)");
     expect(html).toContain("Micro Precision");
     expect(html).toContain("1.23 km");
-    // Confusion matrix.
+    expect(html).toContain("Gold labels in rows, predicted labels in columns");
     expect(html).toContain('data-eval-confusion="label"');
     expect(html).toContain("Accuracy 85.0%");
     expect(html).toContain("Macro F1 84.9%");
@@ -406,7 +406,7 @@ describe("eval scorecards", () => {
     // The candidate's CER fell: a negative delta that reads as good news.
     expect(html).toContain('data-eval-delta="positive"');
     expect(html).toContain("-4.2%");
-    // Win / tie / loss.
+    expect(html).toContain("Wins, ties and losses");
     expect(html).toContain('data-eval-wtl="mistral-ocr"');
     expect(html).toContain("30W");
     expect(html).toContain("4T");

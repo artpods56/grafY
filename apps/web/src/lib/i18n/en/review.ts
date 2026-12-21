@@ -326,9 +326,13 @@ export const review = {
   "review.queue.countPending": "{count} pending",
   "review.queue.countProposed": "{count} proposed",
   "review.queue.countNew": "{count} new data",
-  "review.queue.kindRegion": "region",
-  "review.queue.kindCandidate": "candidate",
-  "review.queue.kindRow": "table row",
-  "review.queue.kindArtifact": "file",
-  "review.queue.kindExternal": "external",
+  "review.queue.kindRegion": "Region",
+  "review.queue.kindCandidate": "Candidate",
+  "review.queue.kindRow": "Table row",
+  "review.queue.kindArtifact": "File",
+  "review.queue.kindExternal": "External",
+
+  "review.eval.axes": "Gold ↓ / pred →",
+  "review.eval.axesLabel": "Gold labels in rows, predicted labels in columns",
+  "review.eval.outcomes": "Wins, ties and losses",
 } as const satisfies Catalog;

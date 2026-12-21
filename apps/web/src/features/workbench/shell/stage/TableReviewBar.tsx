@@ -528,7 +528,6 @@ const s = stylex.create({
   evidenceSourceKind: {
     fontWeight: 600,
     color: tokens.colorTextEmphasis,
-    textTransform: "capitalize",
   },
   evidenceSourceMeta: {
     display: "flex",
