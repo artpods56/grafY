@@ -193,7 +193,7 @@ describe("planCandidateTableColumns", () => {
       "Bircza",
       "sanocki",
       "wieś",
-      "3.4 km",
+      "3.4\u00a0km",
       "położenie przybliżone",
       "Bircza",
       "Bircza Stara, Bircza Nowa",
@@ -267,7 +267,7 @@ describe("planCandidateTableColumns", () => {
       "1",
       "Bircza",
       "PL, Subcarpathia, populated place",
-      "1.3 km",
+      "1.3\u00a0km",
       "Name and near",
     ]);
   });
@@ -359,7 +359,7 @@ describe("planCandidateTableColumns", () => {
     expect(cells(columns, rows[0])).toEqual([
       "1",
       "Sanok",
-      "124 km",
+      "124\u00a0km",
       "Near",
       "38000",
     ]);

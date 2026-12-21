@@ -1,6 +1,6 @@
 "use client";
 
-import { t } from "@/lib/i18n";
+import { formatFixed, t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
@@ -1479,12 +1479,12 @@ export function TableReviewBar({
                             ) : null}
                             {candidate.lat !== null &&
                             candidate.lon !== null ? (
-                              <span>{`${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`}</span>
+                              <span>{`${formatFixed(candidate.lat, 5)}, ${formatFixed(candidate.lon, 5)}`}</span>
                             ) : null}
                             {candidate.distanceKm !== null ? (
                               <span>
                                 {t("review.queue.distance", {
-                                  km: candidate.distanceKm.toFixed(1),
+                                  km: formatFixed(candidate.distanceKm, 1),
                                 })}
                               </span>
                             ) : null}

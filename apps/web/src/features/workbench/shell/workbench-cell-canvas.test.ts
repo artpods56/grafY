@@ -2881,13 +2881,13 @@ describe("artifact card pictures", () => {
     const { surfaceById } = build("ws", library);
     expect(surfaceById.jpeg).toMatchObject({
       filename: "amalfi.jpg",
-      byteSizeLabel: "242 KB",
+      byteSizeLabel: "242\u00a0KiB",
       inLibrary: true,
     });
     // Without an upload's original filename, the Library's own name.
     expect(surfaceById.png).toMatchObject({
       filename: "harbour",
-      byteSizeLabel: "900 B",
+      byteSizeLabel: "900\u00a0B",
     });
     // A sequence has no one file name, so it keeps its count.
     expect(surfaceById.pages).not.toHaveProperty("filename");
@@ -2947,7 +2947,7 @@ describe("artifact card pictures", () => {
           imageUrl: url("s2"),
           thumbnailUrl: artifactThumbnailUrl("ws", "s2", 512),
           label: "page-2.png",
-          byteSizeLabel: "10 B",
+          byteSizeLabel: "10\u00a0B",
         },
         {
           artifactId: "s3",

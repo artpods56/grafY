@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatBytes,
+  formatDuration,
+  formatElapsed,
+  formatFixed,
   formatCount,
   formatDate,
   formatList,
@@ -170,4 +174,35 @@ describe("formatDate", () => {
   it("names a calendar day with its year", () => {
     expect(formatDate(new Date(2026, 11, 4, 15, 30))).toBe("Dec 4, 2026");
   });
+});
+
+describe("formatBytes", () => {
+  it.each([
+    [0, "0\u00a0B"],
+    [1023, "1,023\u00a0B"],
+    [1024, "1\u00a0KiB"],
+    [1536, "1.5\u00a0KiB"],
+    [1_048_575, "1\u00a0MiB"],
+    [2 ** 40, "1\u00a0TiB"],
+  ] as const)("formats %d bytes in binary units", (bytes, expected) => {
+    const label = formatBytes(bytes);
+
+    expect(label).toBe(expected);
+  });
+});
+
+it("retains measurement precision with a typographic minus sign", () => {
+  const label = formatFixed(-0.3, 2);
+
+  expect(label).toBe("−0.30");
+});
+
+it("rounds a finished duration but floors the live ticker", () => {
+  const elapsed = 59_999;
+
+  const live = formatElapsed(elapsed);
+  const completed = formatDuration(elapsed);
+
+  expect(live).toBe("59\u00a0s");
+  expect(completed).toBe("1\u00a0m");
 });

@@ -277,4 +277,9 @@ export const run = {
     "This field can’t be validated. Check the pattern in the step settings.",
   "preflight.config.required": "This field is required.",
   "preflight.config.key": "This key is not allowed.",
+
+  "preflight.area": {
+    one: "{width} × {height} px · {count} pixel",
+    other: "{width} × {height} px · {count} pixels",
+  },
 } as const satisfies Catalog;

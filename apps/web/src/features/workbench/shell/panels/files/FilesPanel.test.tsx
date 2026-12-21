@@ -153,13 +153,13 @@ describe("FilesPanel", () => {
     expect(html).toContain("In use");
     expect(html).toContain("Parish 1843");
     expect(html).toContain("14 pages");
-    expect(html).toContain("14 KB");
+    expect(html).toContain("14\u00a0KiB");
     expect(html).toContain("Read document");
     expect(html).toContain('aria-label="Not processed yet"');
     expect(html).toContain('aria-label="Used by Read document"');
     expect(html).toContain("Not connected");
     expect(html).toContain("baptisms-1843.csv");
-    expect(html).toContain("2.0 KB");
+    expect(html).toContain("2\u00a0KiB");
     expect(html).not.toContain("Not used in a step");
   });
 

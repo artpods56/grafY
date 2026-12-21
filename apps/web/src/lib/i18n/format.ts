@@ -65,7 +65,8 @@ export function parseTemplate(template: string): readonly Token[] {
 }
 
 let pluralRules: Intl.PluralRules | null = null;
-let numberFormat: Intl.NumberFormat | null = null;
+const numberFormat = new Intl.NumberFormat(LOCALE);
+const fixedNumbers = new Map<number, Intl.NumberFormat>();
 
 /** The form of a plural message for `count`, falling back to `other`. */
 export function selectPlural(forms: PluralForms, count: number): string {
@@ -127,8 +128,34 @@ export function tParts<K extends MessageKey>(
 
 /** A number for display: grouping and digits of the locale. */
 export function formatCount(value: number): string {
-  numberFormat ??= new Intl.NumberFormat(LOCALE);
-  return numberFormat.format(value);
+  return numberFormat.format(value).replace("-", "−");
+}
+
+/** Fixed display precision for measurements. Editable values retain their original syntax. */
+export function formatFixed(value: number, digits: number): string {
+  let formatter = fixedNumbers.get(digits);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(LOCALE, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    fixedNumbers.set(digits, formatter);
+  }
+  return formatter.format(value).replace("-", "−");
+}
+
+const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] as const;
+
+/** Keep the binary thresholds and promote a value that rounds up to 1024. */
+export function formatBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (Math.round(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+  return `${formatCount(rounded)}\u00a0${BYTE_UNITS[unit]}`;
 }
 
 const SECOND = 1000;
@@ -191,41 +218,32 @@ export function formatList(
   return new Intl.ListFormat(LOCALE, { style: "long", type }).format(items);
 }
 
-/**
- * Compact precision duration: "0ms", "765ms", "3.5s", "42s", "2m 14s", "1h 3m".
- * One decimal below 10s, integer seconds above.
- */
+/** Round completed durations, with millisecond precision under a second. */
 export function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "0ms";
+  if (!Number.isFinite(ms) || ms <= 0) return "0\u00a0ms";
   const roundedMs = Math.round(ms);
-  if (roundedMs < 1000) return `${roundedMs}ms`;
+  if (roundedMs < SECOND) return `${formatCount(roundedMs)}\u00a0ms`;
   const tenths = Math.round(ms / 100) / 10;
-  if (tenths < 10) return `${tenths.toFixed(1)}s`;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remSeconds = seconds % 60;
-  if (minutes < 60) {
-    return remSeconds > 0 ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  const remMinutes = minutes % 60;
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
+  if (tenths < 10) return `${formatFixed(tenths, 1)}\u00a0s`;
+  return formatSeconds(Math.round(ms / SECOND));
 }
 
-/** Whole-second elapsed ticker ("0s", "12s", "3m", "1h 2m") for live runs. */
+/** A live Run only shows whole seconds already elapsed. */
 export function formatElapsed(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "0s";
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
+  const seconds = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / SECOND) : 0;
+  return formatSeconds(seconds);
+}
+
+function formatSeconds(seconds: number): string {
+  if (seconds < 60) return `${formatCount(seconds)}\u00a0s`;
   const minutes = Math.floor(seconds / 60);
-  const remSeconds = seconds % 60;
-  if (minutes < 60) {
-    return remSeconds > 0 ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
-  }
-  const hours = Math.floor(minutes / 60);
-  const remMinutes = minutes % 60;
-  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
+  const primary =
+    minutes < 60
+      ? `${formatCount(minutes)}\u00a0m`
+      : `${formatCount(Math.floor(minutes / 60))}\u00a0h`;
+  const remainder = minutes < 60 ? seconds % 60 : minutes % 60;
+  if (!remainder) return primary;
+  return `${primary} ${formatCount(remainder)}\u00a0${minutes < 60 ? "s" : "m"}`;
 }
 
 /** Short relative age for dense table cells: "now", "5m", "3h", "2d". */

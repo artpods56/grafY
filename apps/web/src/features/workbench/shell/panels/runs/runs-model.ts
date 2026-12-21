@@ -66,7 +66,7 @@ export interface RunRow {
   readonly failure: FailureCopy | null;
   /** The first failed step (`error_detail.step.node_id`), when named. */
   readonly failedNodeId: string | null;
-  /** While working: each mapped step's items, "57 of 200 items · 3 min". */
+  /** While working: each mapped step's items, "57 of 200 items · 3 m". */
   readonly items: readonly RunRowItems[];
 }
 
@@ -179,7 +179,7 @@ export function runDurationMs(
   return ms;
 }
 
-/** "765ms", "3.5s", "12s", "2m 14s", "1h 3m"; null while still running. */
+/** Completed duration, or null while still running. */
 export function runDuration(
   run: Pick<Run, "created_at" | "finished_at">,
 ): string | null {
@@ -187,13 +187,13 @@ export function runDuration(
   return ms === null ? null : formatDuration(ms);
 }
 
-/** How long an active Run has been going in whole seconds: "0s", "12s", "3m". */
+/** How long an active Run has been going in whole seconds. */
 export function runElapsed(run: Pick<Run, "created_at">, now: number): string {
   const ms = now - Date.parse(run.created_at);
   return formatElapsed(Number.isFinite(ms) && ms > 0 ? ms : 0);
 }
 
-/** "57 of 200 items · 3 min" for each working mapped step of an active Run. */
+/** "57 of 200 items · 3 m" for each working mapped step of an active Run. */
 export function runItems(
   run: Run,
   input: Pick<RunsModelInput, "itemsByRun" | "now">,
@@ -340,10 +340,10 @@ export function timelineTicks(
   spanMs: number,
 ): readonly { readonly label: string; readonly pct: number }[] {
   if (!Number.isFinite(spanMs) || spanMs <= 0) {
-    return [{ label: "0s", pct: 0 }];
+    return [{ label: formatElapsed(0), pct: 0 }];
   }
   return [
-    { label: "0s", pct: 0 },
+    { label: formatElapsed(0), pct: 0 },
     { label: formatDuration(spanMs / 2), pct: 50 },
     { label: formatDuration(spanMs), pct: 100 },
   ];

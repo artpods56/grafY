@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/i18n";
 import type { LibraryFolder, PlacedLibraryItem } from "@/lib/api";
 
 /**
@@ -543,16 +544,7 @@ export function formatLibraryByteSize(
   byteSize: number | null | undefined,
 ): string | null {
   if (byteSize == null || !Number.isFinite(byteSize)) return null;
-  if (byteSize < 1024) return `${byteSize} B`;
-  const units = ["KB", "MB", "GB", "TB"] as const;
-  let value = byteSize / 1024;
-  let unit: string = units[0]!;
-  for (const next of units.slice(1)) {
-    if (value < 1024) break;
-    value /= 1024;
-    unit = next;
-  }
-  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${unit}`;
+  return formatBytes(byteSize);
 }
 
 /**
@@ -616,7 +608,7 @@ const LIBRARY_SOURCE_LABELS = {
 } satisfies Record<PlacedLibraryItem["provenance"]["source"], string>;
 
 /**
- * A file row's second line, format then size (`JPEG`, `791 KB`): the row sets
+ * A file row's second line, format then size (`JPEG`, `791 KiB`): the row sets
  * them apart with space, not a separator.
  */
 export function libraryFileRowMeta(item: PlacedLibraryItem): readonly string[] {

@@ -14,6 +14,7 @@
  * No React, no DOM.
  */
 
+import { formatFixed, t } from "@/lib/i18n";
 import type {
   PlaceCandidateRow,
   PlaceMatchKind,
@@ -43,8 +44,9 @@ export const MATCH_LABELS: Readonly<Record<PlaceMatchKind, string>> = {
 /** `3.4 km`; one decimal under 100 km, whole kilometres beyond. */
 export function formatCandidateDistance(distanceKm: number | null): string {
   if (distanceKm === null || !Number.isFinite(distanceKm)) return "";
-  if (distanceKm >= 100) return `${Math.round(distanceKm)} km`;
-  return `${(Math.round(distanceKm * 10) / 10).toFixed(1)} km`;
+  return t("review.queue.distance", {
+    km: formatFixed(distanceKm, distanceKm >= 100 ? 0 : 1),
+  });
 }
 
 const NUMBER_COLUMN: CandidateTableColumn = {

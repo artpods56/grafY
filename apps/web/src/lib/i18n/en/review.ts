@@ -257,7 +257,7 @@ export const review = {
   "review.queue.candidateCount": "Candidates ({count})",
   "review.queue.candidates": "Candidates",
   "review.queue.candidatesFor": "Candidates for {record}",
-  "review.queue.distance": "{km} km",
+  "review.queue.distance": "{km}\u00a0km",
   "review.queue.noteText": "Note (has text)",
   "review.queue.note": "Note",
   "review.queue.hasNote": "Has note",
@@ -439,4 +439,10 @@ export const review = {
   },
   "stage.text.rendered": "Rendered",
   "stage.text.raw": "Raw",
+
+  "stage.html.rows": {
+    one: "showing {shown} of {count} row of {name}",
+    other: "showing {shown} of {count} rows of {name}",
+  },
+  "stage.html.readFailed": "{name} could not be read",
 } as const satisfies Catalog;

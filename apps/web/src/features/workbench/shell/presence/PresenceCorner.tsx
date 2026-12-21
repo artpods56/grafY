@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { t } from "@/lib/i18n";
+import { formatList, t } from "@/lib/i18n";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
@@ -343,7 +343,7 @@ export function PresenceCorner({
           <Popover.Trigger
             aria-label={t("project.presence.open", {
               count: people.length,
-              names: people.map(presenceInlineLabel).join(", "),
+              names: formatList(people.map(presenceInlineLabel)),
             })}
             {...stylex.props(s.stack)}
           >

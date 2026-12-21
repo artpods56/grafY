@@ -1210,7 +1210,7 @@ describe("LibraryPanel", () => {
 
     const row = fileRow("artifact-tiff");
     expect(row.querySelector("img")).toBeNull();
-    expect(row.textContent).toContain("TIFF52 MB");
+    expect(row.textContent).toContain("TIFF52\u00a0MiB");
   });
 
   it("shows file type filters only for the available categories", async () => {

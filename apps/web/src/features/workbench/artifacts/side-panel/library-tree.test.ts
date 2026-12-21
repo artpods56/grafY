@@ -381,7 +381,7 @@ describe("the rows keep the Library's file naming", () => {
 
   it("puts the size before where it came from", () => {
     expect(libraryFileSubtitle(item("photo", { byte_size: 2048 }))).toBe(
-      "2.0 KB · uploaded",
+      "2\u00a0KiB · uploaded",
     );
     expect(
       libraryFileSubtitle(
@@ -420,9 +420,9 @@ describe("the rows keep the Library's file naming", () => {
   });
 
   it("formats byte sizes the way the folder list reads", () => {
-    expect(formatLibraryByteSize(512)).toBe("512 B");
-    expect(formatLibraryByteSize(2048)).toBe("2.0 KB");
-    expect(formatLibraryByteSize(5_400_000)).toBe("5.1 MB");
+    expect(formatLibraryByteSize(512)).toBe("512\u00a0B");
+    expect(formatLibraryByteSize(2048)).toBe("2\u00a0KiB");
+    expect(formatLibraryByteSize(5_400_000)).toBe("5.1\u00a0MiB");
     expect(formatLibraryByteSize(null)).toBeNull();
   });
 });
@@ -481,7 +481,7 @@ describe("file-type badges, renderable images, and category filtering", () => {
       ext: "TIF",
       typeLabel: "TIFF",
     });
-    expect(libraryFileRowMeta(tiff)).toEqual(["TIFF", "52 MB"]);
+    expect(libraryFileRowMeta(tiff)).toEqual(["TIFF", "52\u00a0MiB"]);
 
     const geo = item("map", {
       artifact_type: "geo.feature_collection@1",
