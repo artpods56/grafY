@@ -1147,7 +1147,24 @@ export function buildWorkbenchCellScene({
                     onOperatorConfigChange,
                   )
                 : undefined;
+            const feed = artifactViewerEdges?.find(
+              (edge) => edge.target === card.id,
+            );
+            const port = feed?.data?.sourcePortName;
             viewerTiffTexts.set(card.id, {
+              ...(feed &&
+              port &&
+              lead.artifact_type === "ocr.tiff_recognized_text"
+                ? {
+                    origin: {
+                      nodeId: feed.source,
+                      port,
+                      fingerprint:
+                        nodeInstanceStates[feed.source]
+                          ?.last_result_fingerprint,
+                    },
+                  }
+                : {}),
               url: artifactInlineContentUrl(workspaceId, lead.artifact_id),
               recognized: lead.artifact_type === "ocr.tiff_recognized_text",
               ...(linkedWindow ? { linkedWindow } : {}),

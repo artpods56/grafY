@@ -57,6 +57,11 @@ const open = vi.hoisted(() => ({
   fitBounds: vi.fn(),
   setClip: vi.fn(),
   viewerStart: vi.fn(),
+  swap: vi.fn(
+    (_options: {
+      tileSource: { getTileUrl: (z: number, x: number, y: number) => string };
+    }) => undefined,
+  ),
   viewerDestroy: vi.fn(() => open.handlers.clear()),
   options: [] as Record<string, unknown>[],
   viewers: [] as {
@@ -177,6 +182,7 @@ vi.mock("openseadragon", () => ({
         },
         addOverlay: open.overlay,
         removeOverlay: (element: Element) => element.remove(),
+        open: open.swap,
         destroy: open.viewerDestroy,
       };
       open.viewers.push(viewer);
@@ -1554,4 +1560,264 @@ describe("View Session follow", () => {
       await act(async () => root.unmount());
     }
   });
+});
+
+function stubMaskedScan() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const original = Promise.withResolvers<Response>();
+  const info = {
+    width: 800,
+    height: 600,
+    page_count: 1,
+    tile_size: 256,
+    min_level: 8,
+    max_level: 10,
+    tile_format: "png",
+  };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/card-regions")
+      return Response.json({
+        source: {
+          artifact_id: "original",
+          artifact_type: "file.tiff",
+          schema_version: 1,
+        },
+        raster: {
+          artifact_id: "masked",
+          artifact_type: "image.virtual_raster",
+          schema_version: 1,
+        },
+        window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
+        regions: [],
+      });
+    if (url.includes("/content"))
+      return Response.json({
+        source: {
+          artifact_id: "original",
+          artifact_type: "file.tiff",
+          schema_version: 1,
+        },
+        masks: [
+          {
+            page: 0,
+            features: {
+              artifact_id: "outline",
+              artifact_type: "geo.feature_collection",
+              schema_version: 1,
+            },
+          },
+        ],
+      });
+    if (url.includes("/original/image/info")) return original.promise;
+    return Response.json(info);
+  });
+  return { original, info };
+}
+
+async function mountMaskedScan() {
+  const { original, info } = stubMaskedScan();
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <TiffArtifactView
+        workspaceId="ws"
+        artifactId="masked"
+        preview={{ virtual: true }}
+        name="Masked scan"
+      />,
+    ),
+  );
+  return { root, original, info };
+}
+
+it("waits for Original metadata when the background changes before the first thumbnail loads", async () => {
+  const { root, original, info } = await mountMaskedScan();
+  try {
+    await act(async () =>
+      host.querySelector<HTMLElement>('[role="radio"]')!.click(),
+    );
+    const thumbnail = host.querySelector("img")!;
+    expect(thumbnail.src).toContain("/original/image/thumbnail");
+
+    await act(async () => {
+      thumbnail.dispatchEvent(new Event("load"));
+      await vi.dynamicImportSettled();
+    });
+
+    expect(open.viewerStart).not.toHaveBeenCalled();
+    expect(open.swap).not.toHaveBeenCalled();
+
+    await act(async () =>
+      original.resolve(Response.json({ ...info, tile_format: "jpg" })),
+    );
+
+    await vi.waitFor(() => expect(open.viewerStart).toHaveBeenCalledOnce());
+    const tiles = open.options[0]?.tileSources as {
+      getTileUrl: (z: number, x: number, y: number) => string;
+    };
+    expect(tiles.getTileUrl(8, 0, 0)).toContain(
+      "/original/image/tiles/8/0/0.jpg",
+    );
+    expect(open.swap).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each([
+  ["Edit regions", "Text region tools", "Close editor"],
+  [
+    "Edit detection window",
+    "Draw or move the detection window",
+    "Edit detection window",
+  ],
+])(
+  "hides card comparison controls during %s and restores them on close",
+  async (edit, active, close) => {
+    stubMaskedScan();
+    document.body.append(host);
+    const root = createRoot(host);
+    function Card() {
+      const [editing, setEditing] = useState(false);
+      return (
+        <TiffTextArtifact
+          url="/card-regions"
+          workspaceId="ws"
+          artifactRef={{
+            artifact_id: "regions-card",
+            artifact_type: "ocr.tiff_text_regions",
+            schema_version: 1,
+          }}
+          linkedWindow={{
+            artifactId: "masked",
+            artifactType: "image.virtual_raster",
+            selection: {
+              window: { page: 0, col: 0, row: 0, width: 800, height: 600 },
+              onChange: vi.fn(),
+            },
+          }}
+          canEdit
+          editing={editing}
+          onEditingChange={setEditing}
+          onSaveArtifact={vi.fn()}
+        />
+      );
+    }
+    const control = (label: string) =>
+      host.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+    try {
+      await act(async () => root.render(<Card />));
+      await act(async () =>
+        host.querySelector("img")?.dispatchEvent(new Event("load")),
+      );
+      await vi.waitFor(() => expect(open.viewerStart).toHaveBeenCalledOnce());
+      await act(async () => {
+        open.handlers.get("open")?.();
+        open.handlers.get("tile-loaded")?.();
+      });
+      expect(control("Scan source")).not.toBeNull();
+
+      await act(async () => control(edit)!.click());
+
+      expect(control(active)).not.toBeNull();
+      expect(control("Scan source")).toBeNull();
+      expect(control("Layer details")).toBeNull();
+
+      await act(async () => control(close)!.click());
+
+      expect(control(active)).toBeNull();
+      expect(control("Scan source")).not.toBeNull();
+      expect(control("Layer details")).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
+it("waits for the target metadata before swapping PNG and JPEG tiles on the same camera", async () => {
+  const { root, original, info } = await mountMaskedScan();
+  try {
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.viewerStart).toHaveBeenCalledOnce());
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+    const camera = open.viewers[0]!.viewport.bounds();
+    const [plain, layers] =
+      host.querySelectorAll<HTMLElement>('[role="radio"]');
+
+    await act(async () => plain!.click());
+
+    expect(open.swap).not.toHaveBeenCalled();
+
+    await act(async () =>
+      original.resolve(Response.json({ ...info, tile_format: "jpg" })),
+    );
+
+    expect(
+      open.swap.mock.calls[0]?.[0].tileSource.getTileUrl(8, 0, 0),
+    ).toContain("/original/image/tiles/8/0/0.jpg");
+
+    await act(async () => layers!.click());
+
+    expect(
+      open.swap.mock.calls[1]?.[0].tileSource.getTileUrl(8, 0, 0),
+    ).toContain("/masked/image/tiles/8/0/0.png");
+    expect(open.options[0]?.preserveViewport).toBe(true);
+    expect(open.viewers[0]!.viewport.bounds()).toEqual(camera);
+    expect(open.viewerStart).toHaveBeenCalledOnce();
+    expect(open.viewerDestroy).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("browses pages without writing the linked detection window", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      width: 800,
+      height: 600,
+      page_count: 3,
+      tile_size: 256,
+      min_level: 8,
+      max_level: 10,
+      tile_format: "jpg",
+    }),
+  );
+  const onChange = vi.fn();
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <TiffArtifactView
+          workspaceId="ws"
+          artifactId="multipage"
+          name="Scan"
+          selection={{
+            window: { page: 1, col: 0, row: 0, width: 300, height: 200 },
+            onChange,
+          }}
+        />,
+      ),
+    );
+
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Next page"]')!
+        .click(),
+    );
+
+    expect(
+      host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+    ).toBe("2");
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

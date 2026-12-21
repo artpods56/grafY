@@ -22,6 +22,7 @@ import {
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
+import type { ResultOrigin } from "../../artifacts/recognition-history";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
@@ -261,6 +262,7 @@ function PaneNotice({ children }: { readonly children: React.ReactNode }) {
 }
 
 function Presented({
+  resultOrigin,
   workspaceId,
   artifact,
   previewKind,
@@ -279,6 +281,7 @@ function Presented({
   visibleColumns,
   onVisibleColumnsChange,
 }: {
+  readonly resultOrigin?: ResultOrigin;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind | null;
@@ -312,6 +315,7 @@ function Presented({
     <>
       <Chrome>
         <Renderer
+          resultOrigin={resultOrigin}
           workspaceId={workspaceId}
           artifact={artifact}
           previewKind={previewKind ?? "file"}
@@ -583,9 +587,9 @@ function CardBody({
   const title = viewer.data.title?.trim() || "Card";
   // A card that follows a step reads that step's result: it goes out of date
   // with it, and refreshes with it.
-  const producerId = data.viewerEdges.find(
-    (edge) => edge.target === cardId,
-  )?.source;
+  const feed = data.viewerEdges.find((edge) => edge.target === cardId);
+  const producerId = feed?.source;
+  const port = feed?.data?.sourcePortName;
   const producer = producerId
     ? data.nodes.find((node) => node.id === producerId)
     : undefined;
@@ -607,6 +611,16 @@ function CardBody({
         artifact={artifact}
         previewKind={previewKind}
         title={title}
+        resultOrigin={
+          producerId && port
+            ? {
+                nodeId: producerId,
+                port,
+                fingerprint:
+                  data.instanceStates[producerId]?.last_result_fingerprint,
+              }
+            : undefined
+        }
         mode={viewer.data.mode}
         interaction={interaction}
         canEdit={data.canEdit}
@@ -952,6 +966,16 @@ function OutputBody({
           artifact={artifact}
           previewKind={previewKind}
           title={portTitle}
+          resultOrigin={
+            hasOverride
+              ? undefined
+              : {
+                  nodeId,
+                  port,
+                  historyId,
+                  fingerprint: instance?.last_result_fingerprint,
+                }
+          }
           interaction={interaction}
           active={active}
           canEdit={data.canEdit}

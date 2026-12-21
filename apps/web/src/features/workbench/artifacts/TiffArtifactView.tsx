@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { thumbnailContent } from "./tiff-content-bounds";
 import type OpenSeadragon from "openseadragon";
@@ -19,7 +26,12 @@ import {
   RotateCw,
 } from "lucide-react";
 import { IconButton } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  TiffLayers,
+  useScanPreview,
+  type ScanPreview,
+  type LayerControls,
+} from "./TiffLayers";
 import { ApiError, notifyUnauthorized } from "@/lib/api/client";
 import {
   getImageInfo,
@@ -62,12 +74,6 @@ const CONTROL_INSET = 4;
 /** Smallest zoom relative to Fit. Below this, Zoom out stays disabled. */
 const PAGE_ZOOM_FLOOR = 0.25;
 
-/** The segments of the `Preprocessed | Original` scan-source switch. */
-const SCAN_SOURCE_OPTIONS = [
-  { value: "preprocessed", label: "Preprocessed" },
-  { value: "original", label: "Original" },
-] as const;
-
 type TiffZoomChrome = {
   percent: number;
   canZoomOut: boolean;
@@ -103,6 +109,7 @@ function sameTiffZoom(
 
 const s = stylex.create({
   root: {
+    containerType: "inline-size",
     position: "relative",
     width: "100%",
     height: "100%",
@@ -130,17 +137,29 @@ const s = stylex.create({
   controls: {
     position: "absolute",
     bottom: CONTROL_INSET,
-    left: 4,
-    right: 4,
-    zIndex: 1,
+    insetInline: 38,
+    marginInline: "auto",
+    width: "fit-content",
+    maxWidth: "calc(100% - 76px)",
+    zIndex: 3,
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: 2,
     backgroundColor: tokens.colorSurface,
     borderRadius: tokens.radiusSm,
+    boxShadow: tokens.shadowNodeRaised,
     fontSize: tokens.fontSizeXs,
   },
+  topControls: { top: 8, bottom: "auto" },
+  group: {
+    display: "flex",
+    gap: 2,
+    alignItems: "center",
+    whiteSpace: "nowrap",
+  },
+  belowLayers: { top: 38 },
   reading: {
     position: "absolute",
     top: 4,
@@ -253,17 +272,6 @@ export interface TiffRegionEditorSession {
   readonly renderControls?: (ctx: {
     shortcutsActive: boolean;
   }) => React.ReactNode;
-}
-
-/**
- * Which scan's tiles are drawn when the regions were detected on a
- * preprocessed raster (`image.virtual_raster@1`) of the original scan: the
- * preprocessed image by default, the original on request. Both keep the same
- * page dimensions, so polygons and the camera transfer 1:1.
- */
-export interface ScanSourceToggle {
-  readonly value: "preprocessed" | "original";
-  readonly onChange: (value: "preprocessed" | "original") => void;
 }
 
 type TiffOverlay = {
@@ -380,16 +388,30 @@ export function createTiffOverlay(
   return layer;
 }
 
+function tileSource(path: string, page: number, info: ImageInfo) {
+  return {
+    width: info.width,
+    height: info.height,
+    tileSize: info.tile_size,
+    minLevel: info.min_level,
+    maxLevel: info.max_level,
+    tileOverlap: 0,
+    getTileUrl: (z: number, x: number, y: number) =>
+      imageTileUrl(path, page, { z, x, y, extension: info.tile_format }),
+  };
+}
+
 export function TiffArtifactView({
   workspaceId,
   artifactId,
   fitContent,
   viewerKey,
   name,
-  scanToggle,
+  preview,
   overlay,
   outdatedNotice,
   selection,
+  pagination,
   onSize,
   onRequestOpenInStage,
   regionEditor,
@@ -405,8 +427,7 @@ export function TiffArtifactView({
    */
   viewerKey?: string;
   name: string;
-  /** Shown only when the regions carry a preprocessed raster to flip to. */
-  scanToggle?: ScanSourceToggle;
+  preview?: ScanPreview;
   overlay?: TiffOverlay;
   /**
    * Set while `overlay` belongs to an older result: it still picks the page, but
@@ -414,8 +435,10 @@ export function TiffArtifactView({
    */
   outdatedNotice?: string;
   selection?: TiffWindowSelection;
+  /** A pane owns the browsed page even while its crop dimensions are pending. */
+  pagination?: { page: number; onChange: (page: number) => void };
   /** The page's pixel size, once its tile pyramid describes it. */
-  onSize?: (width: number, height: number) => void;
+  onSize?: (width: number, height: number, page: number) => void;
   /**
    * Opens this scan in the Stage. Shown on a canvas card, and omitted in a pane,
    * which already is the view.
@@ -428,15 +451,31 @@ export function TiffArtifactView({
    */
   previewRegions?: readonly EditableTextRegion[];
 }) {
-  const [pageState, setPageState] = useState(0);
-  const page = selection?.window.page ?? overlay?.page ?? pageState;
+  const initialPage = selection?.window.page ?? overlay?.page ?? 0;
+  const scope = JSON.stringify([
+    workspaceId,
+    viewerKey ?? artifactId,
+    preview?.resultId,
+    initialPage,
+  ]);
+  const [browse, setBrowse] = useState<{ scope: string; page: number } | null>(
+    null,
+  );
+  const page =
+    pagination?.page ?? (browse?.scope === scope ? browse.page : initialPage);
   const [attempt, setAttempt] = useState(0);
   const changePage = useCallback(
     (next: number) => {
-      if (selection) selection.onChange({ ...selection.window, page: next });
-      else setPageState(next);
+      if (pagination) pagination.onChange(next);
+      else setBrowse({ scope, page: next });
     },
-    [selection],
+    [pagination, scope],
+  );
+  const { controls, tileId } = useScanPreview(
+    workspaceId,
+    artifactId,
+    page,
+    preview,
   );
 
   // An external View Session aims this pane at a page and a region of it.
@@ -465,8 +504,8 @@ export function TiffArtifactView({
     if (!sessionViewport || !sessionKey) return;
     if (sessionPageKeyRef.current === sessionKey) return;
     const wanted = sessionViewport.page;
-    if (wanted == null || wanted === page) return;
     sessionPageKeyRef.current = sessionKey;
+    if (wanted == null || wanted === page) return;
     changePageRef.current(wanted);
   }, [sessionKey, sessionViewport, page]);
 
@@ -477,13 +516,13 @@ export function TiffArtifactView({
       // the camera; switching to any unrelated scan changes the key and
       // remounts with fresh info, viewer, and bounds.
       key={`${workspaceId}:${viewerKey ?? artifactId}:${page}:${attempt}`}
-      artifactId={artifactId}
+      artifactId={tileId}
       fitContent={fitContent}
-      path={imagePath(workspaceId, artifactId)}
+      path={imagePath(workspaceId, tileId)}
       page={page}
       name={name}
       onPage={changePage}
-      scanToggle={scanToggle}
+      layerControls={controls}
       overlay={overlay?.page === page ? overlay : undefined}
       outdatedNotice={outdatedNotice}
       selection={selection}
@@ -509,7 +548,7 @@ function TiffPage({
   name,
   onPage,
   onRetry,
-  scanToggle,
+  layerControls,
   overlay,
   outdatedNotice,
   selection,
@@ -530,8 +569,8 @@ function TiffPage({
   name: string;
   onPage: (page: number) => void;
   onRetry: () => void;
-  scanToggle?: ScanSourceToggle;
-  onSize?: (width: number, height: number) => void;
+  layerControls?: LayerControls;
+  onSize?: (width: number, height: number, page: number) => void;
   overlay?: TiffOverlay;
   outdatedNotice?: string;
   selection?: TiffWindowSelection;
@@ -555,7 +594,11 @@ function TiffPage({
     Rect: typeof OpenSeadragon.Rect;
   } | null>(null);
   const hasFramedResult = useRef(false);
-  const [info, setInfo] = useState<ImageInfo | null>(null);
+  const [source, setSource] = useState<{
+    path: string;
+    info: ImageInfo;
+  } | null>(null);
+  const info = source?.info ?? null;
   const [showMap, setShowMap] = useState(false);
   const [mapHeight, setMapHeight] = useState<number>();
   const canShowMap =
@@ -603,36 +646,24 @@ function TiffPage({
     reportSize.current = onSize;
   }, [onSize]);
 
-  // The viewer is built once per tile-pyramid shape; the scan id (path) is
-  // swapped in place by the effect below, so the refs below carry it to the
-  // tile URL closure without re-creating the viewer on every swap.
-  const pathRef = useRef(path);
-  const pageRef = useRef(page);
-  useEffect(() => {
-    pathRef.current = path;
-  }, [path]);
-  useEffect(() => {
-    pageRef.current = page;
-  }, [page]);
-  /** The scan the live viewer's tile source was last opened with. */
-  const openedPathRef = useRef(path);
-
-  // The info object is refetched when the scan changes; the viewer is rebuilt
-  // only when the tile pyramid's shape changes.
+  // Keep the path and its format together, including while a new request
+  // is pending. Only changes to the pyramid geometry rebuild the viewer.
   const tileKey = info
-    ? `${info.width}x${info.height}@${info.tile_size}/${info.min_level}-${info.max_level}.${info.tile_format}`
+    ? `${info.width}x${info.height}@${info.tile_size}/${info.min_level}-${info.max_level}`
     : "";
-  const infoRef = useRef<ImageInfo | null>(null);
-  useEffect(() => {
-    infoRef.current = info;
-  }, [info]);
+  const matchingSource = source?.path === path ? source : null;
+  const latestSource = useEffectEvent(() => matchingSource);
+  const openedPathRef = useRef<string | null>(null);
+  const surfaceResize = useRef<ResizeObserver | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     getImageInfo(path, page, controller.signal)
       .then((next) => {
-        setInfo(next);
-        reportSize.current?.(next.width, next.height);
+        if (controller.signal.aborted) return;
+        setSource({ path, info: next });
+        setError(null);
+        reportSize.current?.(next.width, next.height, page);
       })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted)
@@ -644,13 +675,25 @@ function TiffPage({
   }, [path, page]);
 
   useEffect(() => {
-    const current = infoRef.current;
-    if (showMap || !current || !thumbnailReady || !tileKey) return;
+    // A pending import belongs to one source, but an installed viewer lives
+    // across source changes with the same pyramid geometry.
+    return () => {
+      surfaceResize.current?.disconnect();
+      surfaceResize.current = null;
+      viewer.current?.destroy();
+      viewer.current = null;
+      setOpened(null);
+    };
+  }, [showMap, tileKey, page]);
+
+  useEffect(() => {
+    if (showMap || !thumbnailReady || !matchingSource || viewer.current) return;
     let disposed = false;
-    let surfaceResize: ResizeObserver | undefined;
     import("openseadragon")
       .then(({ default: osd }) => {
-        if (disposed || !host.current) return;
+        if (disposed || !host.current || latestSource() !== matchingSource)
+          return;
+        const current = matchingSource;
         const element = host.current;
         const instance = osd({
           element,
@@ -671,31 +714,17 @@ function TiffPage({
           // Its own resize holds the zoom, and so magnifies the page with the
           // card. This surface is watched here instead.
           autoResize: false,
-          // Re-opening a tile source (the `Preprocessed | Original` swap)
+          // Re-opening a tile source (the `Original | Layers` swap)
           // keeps the camera and the region overlays instead of fitting the
           // whole page again: a virtual raster keeps the source's page
           // dimensions, so the same viewport rectangle names the same area.
           preserveViewport: true,
           preserveOverlays: true,
           gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true },
-          tileSources: {
-            width: current.width,
-            height: current.height,
-            tileSize: current.tile_size,
-            minLevel: current.min_level,
-            maxLevel: current.max_level,
-            tileOverlap: 0,
-            getTileUrl: (z: number, x: number, y: number) =>
-              imageTileUrl(pathRef.current, pageRef.current, {
-                z,
-                x,
-                y,
-                extension: current.tile_format,
-              }),
-          },
+          tileSources: tileSource(current.path, page, current.info),
         });
         viewer.current = instance;
-        openedPathRef.current = pathRef.current;
+        openedPathRef.current = current.path;
         instance.addHandler("open", () => {
           // Re-arm the one-shot loaded flag for the newly opened tile source.
           instance.addHandler("tile-loaded", markLoaded);
@@ -712,14 +741,14 @@ function TiffPage({
           setError(imageFailure(status));
         });
         if (typeof ResizeObserver !== "undefined") {
-          surfaceResize = new ResizeObserver(() =>
+          surfaceResize.current = new ResizeObserver(() =>
             keepScaleOnSurfaceResize({
               viewer: instance,
               Point: osd.Point,
               element,
             }),
           );
-          surfaceResize.observe(element);
+          surfaceResize.current.observe(element);
         }
       })
       .catch(() => {
@@ -727,41 +756,19 @@ function TiffPage({
       });
     return () => {
       disposed = true;
-      surfaceResize?.disconnect();
-      viewer.current?.destroy();
-      viewer.current = null;
-      setOpened(null);
     };
-  }, [showMap, thumbnailReady, tileKey]);
+  }, [showMap, thumbnailReady, matchingSource, page]);
 
-  // The `Preprocessed | Original` toggle swaps the scan's tiles in place:
+  // The `Original | Layers` toggle swaps the scan's tiles in place:
   // `viewer.open` on the same instance, with `preserveViewport` holding the
   // person's zoom and pan and `preserveOverlays` holding the polygons.
   useEffect(() => {
     const instance = viewer.current;
-    const current = infoRef.current;
-    if (!instance || !current || openedPathRef.current === path) return;
+    if (!instance || !matchingSource || openedPathRef.current === path) return;
     openedPathRef.current = path;
     setLoaded(false);
-    setError(null);
-    instance.open({
-      tileSource: {
-        width: current.width,
-        height: current.height,
-        tileSize: current.tile_size,
-        minLevel: current.min_level,
-        maxLevel: current.max_level,
-        tileOverlap: 0,
-        getTileUrl: (z: number, x: number, y: number) =>
-          imageTileUrl(path, page, {
-            z,
-            x,
-            y,
-            extension: current.tile_format,
-          }),
-      },
-    });
-  }, [path, page]);
+    instance.open({ tileSource: tileSource(path, page, matchingSource.info) });
+  }, [path, page, matchingSource]);
 
   useEffect(() => {
     if (!showMap || !host.current || typeof ResizeObserver === "undefined")
@@ -942,7 +949,7 @@ function TiffPage({
       hasZoom ||
       hasPagination ||
       statusText !== undefined ||
-      (showImageTools && scanToggle !== undefined);
+      (showImageTools && layerControls !== undefined);
     const hasTools =
       canShowMap ||
       (showImageTools && detectionWindow) ||
@@ -1014,23 +1021,9 @@ function TiffPage({
             zoom,
             pagination,
             statusText,
-            // The `Preprocessed | Original` switch. Key events are stopped on
-            // its wrapper: the canvas's Delete/F guard does not cover kit
-            // controls.
             trailing:
-              showImageTools && scanToggle ? (
-                <span
-                  className="nodrag nopan"
-                  onKeyDown={(event) => event.stopPropagation()}
-                >
-                  <SegmentedControl
-                    aria-label="Scan source"
-                    size="sm"
-                    value={scanToggle.value}
-                    onValueChange={scanToggle.onChange}
-                    options={SCAN_SOURCE_OPTIONS}
-                  />
-                </span>
+              showImageTools && layerControls ? (
+                <TiffLayers controls={layerControls} pane />
               ) : undefined,
           }
         : null,
@@ -1050,7 +1043,7 @@ function TiffPage({
     page,
     pageCount,
     retryImage,
-    scanToggle,
+    layerControls,
     showMap,
     startRegionEdit,
     toggleMap,
@@ -1092,8 +1085,12 @@ function TiffPage({
 
   const root = stylex.props(s.root);
   const viewport = stylex.props(s.viewport);
-  const status = stylex.props(s.status);
+  const status = stylex.props(
+    s.status,
+    !!layerControls && !inPane && s.belowLayers,
+  );
   const controls = stylex.props(s.controls);
+  const top = stylex.props(s.controls, s.topControls);
   return (
     <section
       aria-label={`${name} scan`}
@@ -1189,16 +1186,28 @@ function TiffPage({
           polygons={previewPolygons}
         />
       ) : null}
-      {!showMap && editableSelection && info && opened && loaded && (
-        <TiffWindowSelector
-          key={String(editing)}
-          viewer={opened.viewer}
-          PixelPoint={opened.Point}
-          size={info}
-          selection={editableSelection}
-          editing={editing}
-        />
-      )}
+      {!showMap &&
+        editableSelection &&
+        (editableSelection.window.page === page || editing) &&
+        info &&
+        opened &&
+        loaded && (
+          <TiffWindowSelector
+            key={String(editing)}
+            viewer={opened.viewer}
+            PixelPoint={opened.Point}
+            size={info}
+            selection={
+              editableSelection.window.page === page
+                ? editableSelection
+                : {
+                    ...editableSelection,
+                    window: { ...editableSelection.window, page },
+                  }
+            }
+            editing={editing}
+          />
+        )}
       {!showMap &&
         loaded &&
         !error &&
@@ -1206,7 +1215,13 @@ function TiffPage({
         !outdated &&
         selectedReading &&
         selectedReading.overlay === overlay && (
-          <div role="status" {...stylex.props(s.reading)}>
+          <div
+            role="status"
+            {...stylex.props(
+              s.reading,
+              !!layerControls && !inPane && s.belowLayers,
+            )}
+          >
             {selectedReading.text}
           </div>
         )}
@@ -1219,10 +1234,21 @@ function TiffPage({
           {message}
         </div>
       ) : null}
+      {!inPane && !showMap && !editingRegions && !editing && layerControls && (
+        <div
+          className={`nodrag nopan ${top.className}`}
+          style={top.style}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <TiffLayers controls={layerControls} />
+        </div>
+      )}
       {inPane ? null : (
         <div
-          className={controls.className}
-          style={{ ...controls.style, zIndex: 2 }}
+          className={`nodrag nopan ${controls.className}`}
+          style={controls.style}
+          onKeyDown={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
         >
           {canShowMap && (
             <IconButton
@@ -1246,41 +1272,17 @@ function TiffPage({
           ) : null}
           {!showMap && (
             <>
-              {scanToggle ? (
-                <span
-                  className="nodrag nopan"
-                  onKeyDown={(event) => event.stopPropagation()}
-                >
-                  <SegmentedControl
-                    aria-label="Scan source"
-                    size="dense"
-                    value={scanToggle.value}
-                    onValueChange={scanToggle.onChange}
-                    options={SCAN_SOURCE_OPTIONS}
-                  />
-                </span>
-              ) : null}
-              <IconButton
-                size="2xs"
-                label="Zoom out"
-                onClick={() => viewer.current?.viewport.zoomBy(0.5)}
-              >
-                <Minus size={14} />
-              </IconButton>
-              <IconButton
-                size="2xs"
-                label="Zoom in"
-                onClick={() => viewer.current?.viewport.zoomBy(2)}
-              >
-                <Plus size={14} />
-              </IconButton>
-              <IconButton
-                size="2xs"
-                label="Fit image"
-                onClick={() => viewer.current?.viewport.goHome()}
-              >
-                <Maximize size={14} />
-              </IconButton>
+              <span {...stylex.props(s.group)}>
+                <IconButton size="2xs" label="Zoom out" onClick={zoomOut}>
+                  <Minus size={14} />
+                </IconButton>
+                <IconButton size="2xs" label="Fit image" onClick={fitImage}>
+                  <Maximize size={14} />
+                </IconButton>
+                <IconButton size="2xs" label="Zoom in" onClick={zoomIn}>
+                  <Plus size={14} />
+                </IconButton>
+              </span>
               {regionEditor?.canEdit && !regionEditor.active && (
                 <IconButton
                   size="2xs"
@@ -1303,7 +1305,7 @@ function TiffPage({
                 </IconButton>
               )}
               {allowPageChange && info && info.page_count > 1 && (
-                <>
+                <span {...stylex.props(s.group)}>
                   <IconButton
                     size="2xs"
                     label="Previous page"
@@ -1323,7 +1325,7 @@ function TiffPage({
                   >
                     <ChevronRight size={14} />
                   </IconButton>
-                </>
+                </span>
               )}
               {error && (
                 <IconButton size="2xs" label="Retry image" onClick={onRetry}>

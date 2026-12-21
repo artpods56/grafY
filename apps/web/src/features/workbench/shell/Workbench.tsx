@@ -33,6 +33,7 @@ import {
   useStageChromeSelector,
   useStageChromeStore,
 } from "./stage/useStageChromeStore";
+import { RecognitionHistoryScope } from "../artifacts/recognition-history";
 import { StageSessionOwner } from "./stage/StageSessionOwner";
 import { StageModeContext } from "./stage/stage-mode";
 import { UseViewFrame } from "./stage/UseViewFrame";
@@ -1649,7 +1650,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [settingsRoute],
   );
 
-  const stageHost = (
+  const historyScope =
+    projectId &&
+    openGraphId &&
+    projectRoom.capabilities.includes("view_runs") &&
+    projectRoom.capabilities.includes("view_artifacts")
+      ? { workspaceId, projectId, graphId: openGraphId, callPath: runCallPath }
+      : null;
+  const stage = (
     <StageModeContext.Provider value={useMode ? "use" : "edit"}>
       <StageSessionOwner
         store={stageChrome}
@@ -1732,6 +1740,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         openCredentialSettings={openCredentialSettings}
       />
     </StageModeContext.Provider>
+  );
+  const stageHost = (
+    <RecognitionHistoryScope.Provider value={historyScope}>
+      {stage}
+    </RecognitionHistoryScope.Provider>
   );
 
   if (useMode) {
@@ -1817,7 +1830,11 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       activityBar={activityBar}
       bottomBar={bottomBar}
       panel={panelHost}
-      canvas={canvasRegion}
+      canvas={
+        <RecognitionHistoryScope.Provider value={historyScope}>
+          {canvasRegion}
+        </RecognitionHistoryScope.Provider>
+      }
       stageHost={stageHost}
     >
       <span

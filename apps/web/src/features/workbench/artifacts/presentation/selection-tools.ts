@@ -136,9 +136,8 @@ export interface PaneToolResultPreview {
 
 /**
  * The type key a TIFF selection actually carries: `file.tiff@1` for an
- * original scan, `image.virtual_raster@1` when the pane shows a preprocessed
- * raster. Operators that take either list both, so probing this key matches
- * them on both scans.
+ * source input or `image.virtual_raster@1` for a processed input. Comparing
+ * backgrounds leaves this key unchanged.
  */
 function tiffSelectionKey(selection: {
   readonly tiffRef: ArtifactRef;

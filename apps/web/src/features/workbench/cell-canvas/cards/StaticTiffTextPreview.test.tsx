@@ -193,6 +193,75 @@ describe("a settled recognized-text card", () => {
     expect(contentReads).toEqual([CONTENT_URL]);
   });
 
+  it.each(["scan-1", "raster-2"])(
+    "drops the old raster and outlines when the detector switches to %s on the same TIFF",
+    async (artifactId) => {
+      const cache: Cache = new Map();
+      const raster = {
+        artifact_id: "raster-1",
+        artifact_type: "image.virtual_raster",
+        schema_version: 1,
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ ...PAYLOAD, raster })),
+      );
+      const surface = (id: string) =>
+        surfaceOf({
+          url: CONTENT_URL,
+          recognized: false,
+          linkedWindow: {
+            artifactId: id,
+            selection: { window: PAYLOAD.window, onChange: vi.fn() },
+          },
+        });
+      await render(surface("raster-1"), "settled", cache);
+      await vi.waitFor(() =>
+        expect(container.querySelector("canvas")).not.toBeNull(),
+      );
+
+      await render(surface(artifactId), "settled", cache);
+
+      expect(container.querySelector("canvas")).toBeNull();
+      expect(container.querySelector("img")?.getAttribute("src")).toContain(
+        "/artifacts/" + artifactId + "/source/region",
+      );
+    },
+  );
+
+  it("drops cached outlines while a replacement URL for the same scan is pending", async () => {
+    const cache = new Map();
+    const linkedWindow = {
+      artifactId: "scan-1",
+      selection: { window: PAYLOAD.window, onChange: vi.fn() },
+    };
+    await render(
+      surfaceOf({ url: CONTENT_URL, recognized: true, linkedWindow }),
+      "settled",
+      cache,
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector("canvas")).not.toBeNull(),
+    );
+    const next = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", () => next.promise);
+
+    await render(
+      surfaceOf({ url: "/new-result", recognized: true, linkedWindow }),
+      "settled",
+      cache,
+    );
+
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toContain(
+      "/artifacts/scan-1/",
+    );
+
+    await React.act(async () => next.resolve(Response.json(PAYLOAD)));
+
+    expect(container.querySelector("canvas")).not.toBeNull();
+  });
+
   it("draws its outlines at the display's pixel density", async () => {
     vi.stubGlobal("devicePixelRatio", 2);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(390);
@@ -254,5 +323,159 @@ describe("a settled recognized-text card", () => {
     expect(container.textContent).toContain("The last run failed");
     expect(container.textContent).not.toContain("Waiting");
     expect(container.querySelector("[data-plate-shine]")).toBeNull();
+  });
+});
+
+describe("standalone virtual raster cards", () => {
+  const artifact = {
+    artifact_id: "filtered",
+    artifact_type: "image.virtual_raster",
+    schema_version: 1,
+  };
+  const source = {
+    artifact_id: "original",
+    artifact_type: "file.tiff",
+    schema_version: 1,
+  };
+  const features = {
+    artifact_id: "outline",
+    artifact_type: "geo.feature_collection",
+    schema_version: 1,
+  };
+  const surface: ArtifactCardSurfaceData = {
+    kind: "artifact",
+    previewKind: "tiff",
+    artifactTypeId: artifact.artifact_type,
+    typeLabel: "Virtual raster",
+    workspaceId: "ws",
+    artifact,
+    imageUrl: "/thumbnail",
+  };
+  const descriptor = artifactInlineContentUrl("ws", artifact.artifact_id);
+  const info = {
+    width: 800,
+    height: 600,
+    page_count: 3,
+    tile_size: 256,
+    min_level: 8,
+    max_level: 10,
+    tile_format: "png",
+  };
+  function mockRaster(read: () => Response) {
+    const fetch = vi.fn(async (url: string) =>
+      url === descriptor ? read() : Response.json(info),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+  async function details() {
+    await React.act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Layer details"]')!
+        .click(),
+    );
+    return document.querySelector('[role="dialog"]')!;
+  }
+
+  it("only requests layers upon activation and isolates the controls from canvas keys", async () => {
+    const fetch = mockRaster(() =>
+      Response.json({
+        source,
+        steps: [{ transform_id: "image.unsharp_mask" }],
+      }),
+    );
+    const cache = new Map();
+    await render(surface, "settled", cache);
+    await render(surface, "selected", cache);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      container.querySelector("[data-cell-interactive-viewport]"),
+    ).toBeNull();
+
+    await React.act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Pan and zoom"]')!
+        .click(),
+    );
+
+    expect(fetch.mock.calls.filter(([url]) => url === descriptor)).toHaveLength(
+      1,
+    );
+    expect(
+      container.querySelector("[data-cell-interactive-viewport]"),
+    ).not.toBeNull();
+    const keyDown = vi.fn();
+    document.body.addEventListener("keydown", keyDown);
+    for (const label of ["Layer details", "Zoom in", "Next page"]) {
+      const control = container.querySelector('[aria-label="' + label + '"]')!;
+      for (const key of ["Delete", "Backspace", "F", "Escape"])
+        control.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+    }
+    document.body.removeEventListener("keydown", keyDown);
+    expect(keyDown).not.toHaveBeenCalled();
+
+    const popup = await details();
+
+    expect(popup.textContent).toContain("Unsharp mask");
+    expect(popup.textContent).toContain("Zoom in to see fine filters");
+    expect(popup.textContent).toContain("Preview only");
+  });
+
+  it.each([{ masks: [] }, { masks: [{ features, page: 1 }] }])(
+    "explains an unchanged page and masks elsewhere (%j)",
+    async ({ masks }) => {
+      mockRaster(() => Response.json({ source, steps: [], masks }));
+      await render(surface, "live", new Map());
+
+      const popup = await details();
+
+      expect(container.querySelector('[aria-label="Scan source"]')).toBeNull();
+      expect(popup.textContent).toContain("No changes on this page");
+      if (masks.length)
+        expect(popup.textContent).toContain("Other pages with masks · 2");
+    },
+  );
+
+  it("shows a comparison after paging to a mask", async () => {
+    mockRaster(() => Response.json({ source, masks: [{ features, page: 1 }] }));
+    await render(surface, "live", new Map());
+    expect(container.querySelector('[aria-label="Scan source"]')).toBeNull();
+
+    await React.act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Next page"]')!
+        .click(),
+    );
+
+    expect(
+      container.querySelector('[role="radio"][aria-checked="true"]')
+        ?.textContent,
+    ).toBe("Layers");
+  });
+
+  it("retries unavailable details without replacing the image viewer", async () => {
+    const read = vi
+      .fn(() =>
+        Response.json({ source, steps: [{ transform_id: "image.grayscale" }] }),
+      )
+      .mockReturnValueOnce(new Response(null, { status: 503 }));
+    mockRaster(read);
+    await render(surface, "live", new Map());
+    const viewport = container.querySelector("[data-tiff-viewport]");
+
+    const popup = await details();
+
+    expect(popup.textContent).toContain("Layer details unavailable");
+    expect(container.querySelector('[aria-label="Scan source"]')).toBeNull();
+
+    await React.act(async () => popup.querySelector("button")!.click());
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("[data-tiff-viewport]")).toBe(viewport);
+    expect(
+      container.querySelector('[aria-label="Scan source"]'),
+    ).not.toBeNull();
   });
 });

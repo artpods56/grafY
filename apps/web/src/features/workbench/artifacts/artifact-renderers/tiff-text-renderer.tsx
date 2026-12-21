@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { type ArtifactRef } from "@/lib/api";
@@ -35,6 +35,7 @@ import type {
 import type { PaneLiveToolHost } from "../presentation/types";
 import { useTiffLiveToolOutput } from "../presentation/tiff-live-tools";
 import { useLiveNodeTool } from "../presentation/useLiveNodeTool";
+import type { ResultOrigin } from "../recognition-history";
 import { record } from "./payload";
 import { reduceTiffTextEditSession } from "./tiff-text-edit-session";
 
@@ -151,19 +152,16 @@ export function useTiffTextOverlay(url: string | null, fetch = true) {
 
 type TiffTextOverlayRead = Awaited<ReturnType<typeof fetchTiffTextOverlay>>;
 
-/**
- * The scan a set of regions is shown against, as a call argument: the
- * preprocessed raster while it is the one on screen, the source scan otherwise.
- * The ref keeps the artifact type it actually names — `image.virtual_raster@1`
- * or `file.tiff@1` — so a live call is pointed at the image the detector saw.
- */
-function scanRefOf(
-  source: ArtifactRef | null,
-  raster: ArtifactRef | null,
-  showRaster: boolean,
-): ArtifactRef | null {
-  if (showRaster && raster) return raster;
-  return source ?? raster;
+/** Detection belongs to exactly one input, even when two rasters share a TIFF. */
+export function currentTiffOverlay(
+  data: TiffTextOverlayRead | undefined,
+  url: string | null,
+  linkedId?: string,
+) {
+  if (!data || data.url !== url) return undefined;
+  const { overlay } = data;
+  const input = overlay.rasterRef ?? overlay.sourceRef;
+  return !linkedId || input.artifact_id === linkedId ? overlay : undefined;
 }
 
 const NO_PENDING_ACTIONS: readonly TiffTextRegionsEditorAction[] = [];
@@ -188,6 +186,7 @@ export function TiffTextArtifact({
   height,
   linkedWindow,
   recognized = false,
+  origin,
   overview = false,
   inputNotice,
   onSize,
@@ -215,6 +214,7 @@ export function TiffTextArtifact({
     selection: TiffWindowSelection;
   };
   recognized?: boolean;
+  origin?: ResultOrigin;
   overview?: boolean;
   /**
    * Set when `url` is the producer's input regions, shown while it has no
@@ -272,12 +272,13 @@ export function TiffTextArtifact({
       );
     },
   );
+  const current = currentTiffOverlay(data, url, linkedWindow?.artifactId);
   const parsed = useMemo(() => {
-    if (editing && canEdit && data && data.url === url) {
+    if (editing && canEdit && current && data) {
       return parseTiffTextRegionsPayload(data.rawPayload);
     }
     return null;
-  }, [editing, canEdit, data, url]);
+  }, [editing, canEdit, data, current]);
 
   useEffect(() => {
     if (parsed?.ok && url) {
@@ -306,8 +307,8 @@ export function TiffTextArtifact({
   );
   const editPayload = state?.payload;
   const liveOverlay = useMemo(
-    () => (editPayload ? editingOverlay(editPayload) : data?.overlay),
-    [editPayload, data],
+    () => (editPayload ? editingOverlay(editPayload) : current),
+    [editPayload, current],
   );
   // The scan wired to this card's producer, with the type it really has — a
   // `Preprocess image` output arrives as `image.virtual_raster@1`.
@@ -319,42 +320,37 @@ export function TiffTextArtifact({
       schema_version: linkedWindow.schemaVersion ?? 1,
     };
   }, [linkedWindow]);
-  // Regions belong to the currently wired scan when they share either its
-  // canonical `source` or its preprocessed `raster`. On a linked card fed by
-  // `Preprocess image`, `linkedRef` IS the virtual raster, so flipping to
-  // "Original" must read `liveOverlay.sourceRef` rather than `linkedRef`.
-  const effectiveLinkedRef = activeSession ? null : linkedRef;
-  const overlayAttached =
-    liveOverlay !== null &&
-    liveOverlay !== undefined &&
-    (effectiveLinkedRef === null ||
-      liveOverlay.sourceRef.artifact_id === effectiveLinkedRef.artifact_id ||
-      liveOverlay.rasterRef?.artifact_id === effectiveLinkedRef.artifact_id);
   const displayOverlay = useMemo(() => {
-    if (!overlayAttached || !liveOverlay) return undefined;
+    if (!liveOverlay) return undefined;
     return overview || inputNotice !== undefined
       ? { ...liveOverlay, overview, notice: inputNotice }
       : liveOverlay;
-  }, [liveOverlay, overlayAttached, overview, inputNotice]);
-  const attachedSourceRef = overlayAttached ? liveOverlay.sourceRef : null;
-  const attachedRasterRef = overlayAttached ? liveOverlay.rasterRef : null;
-  // Scope the Preprocessed/Original choice to the displayed artifact so
-  // opening a different result in a surviving card or output pane defaults
-  // back to Preprocessed.
-  const toggleScope = artifactRef?.artifact_id ?? url ?? "";
-  const [toggleChoice, setToggleChoice] = useState<{
-    scope: string;
-    showPreprocessed: boolean;
-  } | null>(null);
-  const showPreprocessed =
-    toggleChoice !== null && toggleChoice.scope === toggleScope
-      ? toggleChoice.showPreprocessed
-      : true;
-  const scanRef = overlayAttached
-    ? scanRefOf(attachedSourceRef, attachedRasterRef, showPreprocessed)
-    : effectiveLinkedRef;
-  const artifactId = scanRef?.artifact_id ?? null;
-  const viewerKey = attachedSourceRef?.artifact_id ?? artifactId ?? undefined;
+  }, [liveOverlay, overview, inputNotice]);
+  // Tool inputs always follow detection. A held picture while loading is
+  // never a source of regions, tool arguments or recognition provenance.
+  const scanRef = liveOverlay?.rasterRef ?? liveOverlay?.sourceRef ?? linkedRef;
+  const held = !scanRef ? data?.overlay : undefined;
+  const scan = scanRef ?? held?.rasterRef ?? held?.sourceRef;
+  const artifactId = scan?.artifact_id;
+  const viewerKey =
+    liveOverlay?.sourceRef.artifact_id ??
+    held?.sourceRef.artifact_id ??
+    artifactId;
+  const scanPreview = useMemo(
+    () =>
+      held
+        ? undefined
+        : {
+            virtual:
+              scan?.artifact_type === "image.virtual_raster" &&
+              scan.schema_version === 1,
+            sourceId: liveOverlay?.sourceRef.artifact_id,
+            resultId: liveOverlay ? artifactRef?.artifact_id : undefined,
+            recognized: recognized && inputNotice === undefined,
+            origin,
+          },
+    [held, scan, liveOverlay, artifactRef, recognized, inputNotice, origin],
+  );
   // The editor's own failure line: the save in flight has nothing to say yet.
   const sessionError =
     activeSession?.kind === "editing" ? activeSession.error : null;
@@ -363,7 +359,7 @@ export function TiffTextArtifact({
       canEdit && artifactRef && onEditingChange && onSaveArtifact
         ? {
             active: state !== null,
-            canEdit: Boolean(data && data.url === url),
+            canEdit: Boolean(current),
             state,
             dispatch: dispatchEdit,
             onStartEdit: () => onEditingChange(true),
@@ -392,14 +388,13 @@ export function TiffTextArtifact({
       sessionError,
       artifactRef,
       canEdit,
-      data,
+      current,
       dispatch,
       dispatchEdit,
       EditControls,
       onEditingChange,
       onSaveArtifact,
       state,
-      url,
       workspaceId,
     ],
   );
@@ -602,19 +597,11 @@ export function TiffTextArtifact({
             ? "Recognized text"
             : "Detected text"
         }
-        scanToggle={
-          attachedRasterRef
-            ? {
-                value: showPreprocessed ? "preprocessed" : "original",
-                onChange: (value) =>
-                  setToggleChoice({
-                    scope: toggleScope,
-                    showPreprocessed: value === "preprocessed",
-                  }),
-              }
-            : undefined
+        preview={scanPreview}
+        overlay={
+          displayOverlay ??
+          (held && { page: held.page, bounds: held.bounds, polygons: [] })
         }
-        overlay={displayOverlay}
         outdatedNotice={outdatedNotice}
         selection={activeSession ? undefined : linkedWindow?.selection}
         regionEditor={regionEditor}

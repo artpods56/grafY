@@ -53,12 +53,19 @@ function PlainTiffPane({
   readonly title: string;
   readonly liveTools?: PaneLiveToolHost;
 }) {
-  const [window, setWindow] = React.useState<TiffWindow | null>(null);
-  const onSize = React.useCallback((width: number, height: number) => {
-    setWindow(
-      (current) => current ?? { page: 0, col: 0, row: 0, width, height },
-    );
-  }, []);
+  const [{ page, window }, setPage] = React.useState<{
+    page: number;
+    window: TiffWindow | null;
+  }>({ page: 0, window: null });
+  const onSize = React.useCallback(
+    (width: number, height: number, page: number) => {
+      setPage((current) => {
+        if (current.page !== page || current.window) return current;
+        return { page, window: { page, col: 0, row: 0, width, height } };
+      });
+    },
+    [],
+  );
   const selection = React.useMemo<PaneSelection | null>(
     () =>
       liveTools === undefined || window === null
@@ -70,16 +77,12 @@ function PlainTiffPane({
     workspaceId,
     projectId: liveTools?.projectId ?? null,
     graphId: liveTools?.graphId ?? null,
-    selection:
-      selection ??
-      (liveTools === undefined
-        ? null
-        : { kind: "artifact-value", ref: artifact }),
+    selection,
     nodes: liveTools?.nodes ?? [],
     edges: liveTools?.edges ?? [],
     registry: liveTools?.registry ?? null,
     canStartRun: liveTools?.canStartRun ?? false,
-    scopeKey: `${artifact.artifact_id}:${window?.page ?? 0}`,
+    scopeKey: `${artifact.artifact_id}:${page}`,
   });
   // Nothing to merge into here: the regions a call found are an artifact to
   // open, and the pane that holds them is where they join a draft.
@@ -115,8 +118,20 @@ function PlainTiffPane({
         workspaceId={workspaceId}
         artifactId={artifact.artifact_id}
         name={title}
+        preview={
+          artifact.artifact_type === "image.virtual_raster" &&
+          artifact.schema_version === 1
+            ? { virtual: true }
+            : undefined
+        }
+        pagination={{
+          page,
+          onChange: (next) => setPage({ page: next, window: null }),
+        }}
         selection={
-          window ? { window, onChange: (next) => setWindow(next) } : undefined
+          window
+            ? { window, onChange: (next) => setPage({ page, window: next }) }
+            : undefined
         }
         onSize={onSize}
       />
@@ -143,6 +158,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
           )}
           workspaceId={props.workspaceId}
           artifactRef={props.artifact}
+          origin={props.resultOrigin}
           recognized={
             props.artifact.artifact_type === "ocr.tiff_recognized_text"
           }
@@ -158,6 +174,7 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
   return (
     <div {...stylex.props(s.fill)}>
       <PlainTiffPane
+        key={props.artifact.artifact_id}
         workspaceId={props.workspaceId}
         artifact={props.artifact}
         title={props.title}

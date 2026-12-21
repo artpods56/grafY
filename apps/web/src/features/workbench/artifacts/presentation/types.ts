@@ -10,6 +10,7 @@ import type {
 import type { WorkflowNodeSecretStatuses } from "../../authoring/node-secrets";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
+import type { ResultOrigin } from "../recognition-history";
 import type { GeoMapEditOverlay } from "../geo-map/edit-overlay";
 import type { ArtifactPresentationMetadata } from "./metadata";
 
@@ -61,6 +62,7 @@ export interface ArtifactPaneEditScope {
  * in order to keep editing, drafting, and focus once it is hosted there.
  */
 export interface ArtifactPaneRendererProps {
+  readonly resultOrigin?: ResultOrigin;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind;
