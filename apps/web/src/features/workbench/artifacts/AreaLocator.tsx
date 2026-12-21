@@ -9,7 +9,7 @@ const s = stylex.create({
   locator: {
     position: "absolute",
     bottom: 6,
-    right: 6,
+    left: 6,
     pointerEvents: "none",
     border: `1px solid ${tokens.colorBorder}`,
     backgroundColor: tokens.colorSurface,

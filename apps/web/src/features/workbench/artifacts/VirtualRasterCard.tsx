@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import { t } from "@/lib/i18n";
@@ -33,16 +34,7 @@ const s = stylex.create({
   },
 });
 
-export function VirtualRasterCard({
-  workspaceId,
-  artifact,
-  title,
-  live,
-  selected,
-  thumbnailUrl,
-  onImageLoad,
-  onRequestOpenInStage,
-}: {
+type VirtualRasterCardProps = {
   workspaceId: string;
   artifact: ArtifactRef;
   title: string;
@@ -51,7 +43,22 @@ export function VirtualRasterCard({
   thumbnailUrl?: string | null;
   onImageLoad?: React.ComponentProps<typeof ImageCardPreview>["onImageLoad"];
   onRequestOpenInStage?: () => void;
-}) {
+};
+
+export function VirtualRasterCard(props: VirtualRasterCardProps) {
+  return <WorkspaceRasterCard key={props.workspaceId} {...props} />;
+}
+
+function WorkspaceRasterCard({
+  workspaceId,
+  artifact,
+  title,
+  live,
+  selected,
+  thumbnailUrl,
+  onImageLoad,
+  onRequestOpenInStage,
+}: VirtualRasterCardProps) {
   const { data, error, mutate } = useVirtualRaster(
     workspaceId,
     artifact.artifact_id,
@@ -62,7 +69,27 @@ export function VirtualRasterCard({
     area ? artifact.artifact_id : undefined,
     area?.page ?? 0,
   );
-  if (live && data && !error)
+  const imageUrl =
+    thumbnailUrl ??
+    artifactThumbnailUrl(workspaceId, artifact.artifact_id, 512);
+  const interactive = live && data && !error;
+  const [shownUrl, setShownUrl] = useState(imageUrl);
+  useEffect(() => {
+    if (interactive || imageUrl === shownUrl) return;
+    let active = true;
+    const image = new Image();
+    const swap = () => {
+      if (active) setShownUrl(imageUrl);
+    };
+    image.src = imageUrl;
+    // On failure let the visible image try the requested URL directly.
+    void image.decode().then(swap, swap);
+    return () => {
+      active = false;
+    };
+  }, [imageUrl, shownUrl, interactive]);
+
+  if (interactive)
     return (
       <div
         {...stylex.props(s.frame)}
@@ -83,11 +110,8 @@ export function VirtualRasterCard({
     <div {...stylex.props(s.frame)}>
       <ImageCardPreview
         contain
-        onImageLoad={onImageLoad}
-        imageUrl={
-          thumbnailUrl ??
-          artifactThumbnailUrl(workspaceId, artifact.artifact_id, 512)
-        }
+        onImageLoad={shownUrl === imageUrl ? onImageLoad : undefined}
+        imageUrl={shownUrl}
         alt={title}
       />
       {selected && error ? (
@@ -105,7 +129,7 @@ export function VirtualRasterCard({
             {t("area.retry")}
           </Button>
         </span>
-      ) : area && info ? (
+      ) : shownUrl === imageUrl && area && info ? (
         info.extent && info.frame === null ? (
           <span {...stylex.props(s.badge)}>{t("area.nothing")}</span>
         ) : (

@@ -241,3 +241,93 @@ it.each([
     kind === "disjoint",
   );
 });
+
+function setupThumbnailSwap() {
+  const pending = Promise.withResolvers<void>();
+  const onImageLoad = vi.fn();
+  const cache = new Map();
+  vi.stubGlobal(
+    "Image",
+    class {
+      src = "";
+      decode = () => pending.promise;
+    },
+  );
+  const render = (id: string, workspaceId = "ws") =>
+    act(async () =>
+      root.render(
+        <SWRConfig value={{ provider: () => cache }}>
+          <VirtualRasterCard
+            workspaceId={workspaceId}
+            artifact={{ ...artifact, artifact_id: id }}
+            title="Area"
+            live={false}
+            selected={false}
+            thumbnailUrl={`/${id}.png`}
+            onImageLoad={onImageLoad}
+          />
+        </SWRConfig>,
+      ),
+    );
+  return { render, pending, onImageLoad };
+}
+
+it("keeps the mounted thumbnail until the replacement decodes, then reports its size", async () => {
+  const { render, pending, onImageLoad } = setupThumbnailSwap();
+  await render("old");
+  const img = host.querySelector("img")!;
+  await act(async () => {
+    img.dispatchEvent(new Event("load"));
+  });
+
+  await render("area");
+
+  expect(host.querySelector("img")).toBe(img);
+  expect(img.getAttribute("src")).toBe("/old.png");
+  expect(host.querySelector("[data-area-locator]")).toBeNull();
+
+  await act(async () => pending.resolve());
+
+  expect(host.querySelector("img")).toBe(img);
+  expect(img.getAttribute("src")).toBe("/area.png");
+  expect(
+    host.querySelector("[data-area-locator] image")?.getAttribute("href"),
+  ).toContain("/area/");
+
+  Object.defineProperties(img, {
+    naturalWidth: { value: 512 },
+    naturalHeight: { value: 128 },
+  });
+  await act(async () => {
+    img.dispatchEvent(new Event("load"));
+  });
+
+  expect(onImageLoad).toHaveBeenCalledWith("/area.png", {
+    width: 512,
+    height: 128,
+  });
+});
+
+it("drops the previous workspace's thumbnail even with a decode in flight", async () => {
+  const { render, pending } = setupThumbnailSwap();
+  await render("old");
+  await render("pending");
+
+  await render("other", "other-workspace");
+
+  expect(host.querySelector("img")?.getAttribute("src")).toBe("/other.png");
+
+  await act(async () => pending.resolve());
+
+  expect(host.querySelector("img")?.getAttribute("src")).toBe("/other.png");
+});
+
+it("tries the requested URL directly if preloading fails", async () => {
+  const { render, pending } = setupThumbnailSwap();
+  await render("old");
+  await render("area");
+
+  await act(async () => pending.reject(new Error("decode failed")));
+
+  expect(host.querySelector("img")?.getAttribute("src")).toBe("/area.png");
+});
