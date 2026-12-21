@@ -12,8 +12,7 @@ from grafy_core.domain.graph_documents import (
 )
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.raster.transforms import is_virtual_raster_artifact
-from grafy_core.raster.windows import TiffWindow, is_tiff_window
+from grafy_core.raster.transforms import VirtualRaster, is_virtual_raster_artifact
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.features.artifacts.images.contracts import ImageRead
@@ -55,8 +54,6 @@ def content_kind_of(artifact: ArtifactObject | None) -> str:
         return "table"
     if artifact.artifact_type in _GEO_ARTIFACT_TYPES:
         return "map"
-    if is_tiff_window(artifact):
-        return "image"
     if is_virtual_raster_artifact(artifact):
         return "tiff"
     media = artifact.content_type.partition(";")[0].strip().lower()
@@ -138,8 +135,7 @@ class ContentResolution:
     ) -> bytes | None:
         media = artifact.content_type.partition(";")[0].strip().lower()
         if not (
-            is_tiff_window(artifact)
-            or is_virtual_raster_artifact(artifact)
+            is_virtual_raster_artifact(artifact)
             or media.startswith("image/")
             or media == "application/pdf"
         ):
@@ -293,8 +289,12 @@ class ContentResolution:
         )
         page = image_viewport.page if image_viewport is not None else 0
         try:
-            if is_tiff_window(artifact):
-                value = TiffWindow.model_validate(artifact.inline_payload)
+            if (
+                is_virtual_raster_artifact(artifact)
+                and (artifact.inline_payload or {}).get("window") is not None
+            ):
+                value = VirtualRaster.model_validate(artifact.inline_payload)
+                assert value.window is not None
                 image = await self._thumbnails.thumbnail(
                     access.workspace_id,
                     artifact,

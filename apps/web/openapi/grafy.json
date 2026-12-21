@@ -928,7 +928,6 @@
         "enum": [
           "image",
           "tiff",
-          "tiff-window",
           "tiff-text",
           "pdf",
           "table",

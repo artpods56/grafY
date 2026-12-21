@@ -10,9 +10,56 @@ import type { WorkflowNode, WorkflowEdge } from "../authoring/types";
 type Size = { width: number; height: number };
 export type WindowSize = Size | "loading" | "failed";
 export type WindowSizes = ReadonlyMap<string, WindowSize>;
-export type WindowRead = { id: string; page?: number };
+type Split = { width: number; height: number; index?: number };
+export type WindowRead = {
+  id: string;
+  page?: number;
+  virtual?: boolean;
+  splits?: Split[];
+};
+type Dimensions = Size & { col?: number; row?: number };
+function splitSize(input: Dimensions, split: Split) {
+  const { width, height, index } = split;
+  const col = input.col ?? 0,
+    row = input.row ?? 0;
+  const columns = Math.ceil(((col % width) + input.width) / width);
+  function span(start: number, length: number, step: number, at?: number) {
+    const offset = start % step;
+    const first = Math.min(length, step - offset);
+    if (at === undefined)
+      return { size: Math.max(first, Math.min(step, length - first)), start };
+    const begin = at === 0 ? start : start - offset + at * step;
+    return {
+      start: begin,
+      size: Math.min(at === 0 ? first : step, start + length - begin),
+    };
+  }
+  const x = span(
+    col,
+    input.width,
+    width,
+    index === undefined ? undefined : index % columns,
+  );
+  const y = span(
+    row,
+    input.height,
+    height,
+    index === undefined ? undefined : Math.floor(index / columns),
+  );
+  return { col: x.start, row: y.start, width: x.size, height: y.size };
+}
+export function effectiveSize(
+  size: Dimensions,
+  splits: Split[] = [],
+): Dimensions {
+  return splits.reduce<Dimensions>(
+    (area, split) => splitSize(area, split),
+    size,
+  );
+}
 export function readKey(read: WindowRead) {
-  return read.page === undefined ? read.id : `${read.id}:${read.page}`;
+  const key = read.page === undefined ? read.id : `${read.id}:${read.page}`;
+  return read.splits?.length ? key + JSON.stringify(read.splits) : key;
 }
 
 export function tiffWindowInputs(
@@ -56,29 +103,90 @@ export function tiffWindowInputs(
     if (!value) return [];
     return "item_refs" in value ? value.item_refs : [value];
   }
-  function read(ref: ArtifactRef, page: number): WindowRead {
-    return ref.artifact_type === "image.tiff_window"
-      ? { id: ref.artifact_id }
-      : { id: ref.artifact_id, page };
+  const seen = new Set<string>();
+  function trace(
+    id: string,
+    port: string,
+    page: number | undefined,
+    splits: Split[] = [],
+    pick?: number,
+  ): readonly (WindowRead | Size)[] {
+    if (seen.has(id)) return [];
+    seen.add(id);
+    const values = refs(id, port);
+    if (values.length) {
+      const chosen = pick === undefined ? values : values.slice(pick, pick + 1);
+      return chosen.flatMap((ref): WindowRead[] => {
+        const virtual = ref.artifact_type === "image.virtual_raster";
+        if (!virtual && page === undefined) return [];
+        return [
+          {
+            id: ref.artifact_id,
+            virtual,
+            page: virtual && !page ? undefined : page,
+            splits,
+          },
+        ];
+      });
+    }
+    const edge = incoming(id, port);
+    const producer = edge ? byId.get(edge.source) : undefined;
+    if (!producer) return [];
+    const key = producer.id;
+    const { spec, config } = producer.data;
+    if (isSelectArea(spec)) return select(producer, splits);
+    if (spec.operator_id === "image.preprocess")
+      return trace(key, "tiff", page, splits, pick);
+    if (spec.operator_id === "gis.raster.mask")
+      return trace(key, "raster", page, splits, pick);
+    if (spec.operator_id === "sequence.item_at") {
+      const index = config.index ?? 0;
+      if (
+        bound(key, "index") ||
+        typeof index !== "number" ||
+        !Number.isSafeInteger(index) ||
+        index < 0
+      )
+        return [];
+      return trace(key, "items", page, splits, index);
+    }
+    if (
+      spec.operator_id === "ocr.split_tiff_windows" &&
+      spec.operator_version === 2
+    ) {
+      if (bound(key, "tile_width") || bound(key, "tile_height")) return [];
+      const width = Number(config.tile_width ?? 12000),
+        height = Number(config.tile_height ?? 12000);
+      if (
+        !Number.isSafeInteger(width) ||
+        !Number.isSafeInteger(height) ||
+        width < 600 ||
+        height < 600
+      )
+        return [];
+      // Transparent cells can disappear. Only materialized results reveal their indices.
+      const split = {
+        width: Math.floor(width / 600) * 600,
+        height: Math.floor(height / 600) * 600,
+        index: config.skip_empty === false ? pick : undefined,
+      };
+      return trace(key, "window", 0, [split, ...splits]);
+    }
+    return [];
   }
-  const edge = incoming(node.id, "window");
-  const upstream = edge ? byId.get(edge.source) : null;
-  const selector =
-    spec.operator_version === 1
-      ? node
-      : upstream && isSelectArea(upstream.data.spec)
-        ? upstream
-        : null;
-  if (selector) {
-    const { width, height, page = 0, scope } = selector.data.config;
+  function select(
+    selector: WorkflowNode,
+    splits: Split[],
+  ): readonly (WindowRead | Size)[] {
+    const { width, height, col, row, page = 0, scope } = selector.data.config;
     if (bound(selector.id, "scope")) return [];
     if (
       scope === "Selected area" ||
-      (spec.operator_version === 1 && scope === undefined)
+      (selector === node && scope === undefined)
     ) {
-      if (bound(selector.id, "width") || bound(selector.id, "height"))
-        return [];
       if (
+        bound(selector.id, "width") ||
+        bound(selector.id, "height") ||
         typeof width !== "number" ||
         typeof height !== "number" ||
         !Number.isSafeInteger(width) ||
@@ -87,23 +195,27 @@ export function tiffWindowInputs(
         height < 1
       )
         return [];
-      const count = Math.max(1, refs(selector.id, "tiff").length);
-      return Array.from({ length: count }, () => ({ width, height }));
+      const size = effectiveSize(
+        { width, height, col: Number(col ?? 0), row: Number(row ?? 0) },
+        splits,
+      );
+      return Array.from(
+        { length: Math.max(1, refs(selector.id, "tiff").length) },
+        () => size,
+      );
     }
-    const inputs = refs(selector.id, "tiff");
-    // A window supplies its own page even if the page config has a wire.
-    if (inputs.every((ref) => ref.artifact_type === "image.tiff_window"))
-      return inputs.map((ref) => ({ id: ref.artifact_id }));
-    if (
-      typeof page !== "number" ||
-      !Number.isSafeInteger(page) ||
-      page < 0 ||
-      bound(selector.id, "page")
-    )
-      return [];
-    return inputs.map((ref) => read(ref, page));
+    const requested =
+      typeof page === "number" &&
+      Number.isSafeInteger(page) &&
+      page >= 0 &&
+      !bound(selector.id, "page")
+        ? page
+        : undefined;
+    return trace(selector.id, "tiff", requested, splits);
   }
-  return refs(node.id, "window").map((ref) => read(ref, 0));
+  return spec.operator_version === 1
+    ? select(node, [])
+    : trace(node.id, "window", 0);
 }
 
 export function tiffWindowIssue(

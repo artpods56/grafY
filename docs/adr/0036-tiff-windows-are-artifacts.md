@@ -7,24 +7,25 @@ Storing it in detector configuration made each detector repeat the selection.
 Passing a text result with an empty region list made an unscanned area
 indistinguishable from a scan that found no text.
 
-The builtin image family owns `image.tiff_window@1`. Its inline descriptor
-references the root TIFF and, when applicable, the virtual raster that supplies
-the pixels. Both share the root page's coordinate system. Selection and
-splitting preserve these references and never copy the pixels. Consumers
-reject a mismatched root or an out-of-bounds rectangle. Read limits belong
-to the operation that reads the pixels.
+The builtin image family owns one lazy raster contract, `image.virtual_raster@1`.
+It stores a root TIFF reference, ordered pixel filters, spatial mask references
+and an optional native pixel window. An absent or null window leaves the page
+open to the consumer. Older full-page descriptors remain valid. A window
+does not crop the stored image or change the page coordinate system.
 
-Select area accepts a TIFF, a virtual raster or a window. A window fixes the
-page and bounds of the next selection. Whole area preserves that rectangle.
-A smaller selection uses absolute page coordinates and must fit inside it.
-This lets a Graph pick a split window and refine it without losing the root
-TIFF or changing the coordinate system.
+Preprocess image and Mask raster append their operation while retaining the
+window. Select area fixes a page and rectangle. A second selection uses the
+parent page and must fit inside the parent rectangle. Whole area preserves
+the parent. Split TIFF into windows returns an ordered sequence of virtual
+rasters with the same root, filters and masks. Pick one can feed any of these
+steps. Map layers retain the raster reference and georeferencing.
 
-Split TIFF into windows and Detect text v2 accept a window or use the entire
-first page of a TIFF or virtual raster. Select area chooses another page or
-a smaller rectangle. Detection can map over the splitter's ordered windows.
-The TIFF text regions schema stays the same, so recognition and evaluation
-need no migration.
+Split and Detect text v2 default to page zero for an unbounded input. Read
+limits belong to the consumer. Detection records the native rectangle in
+the existing text regions schema. Only filters or masks warrant a separate
+raster reference there, so selecting pixels alone never offers a redundant
+preprocessed recognition source. Stored results with unregistered artifact
+types retain their original JSON for inspection.
 
 Only three retired OCR versions carry the Legacy badge on their cards.
 They are `ocr.detect_tiff_text@1`, `ocr.split_tiff_windows@1` and

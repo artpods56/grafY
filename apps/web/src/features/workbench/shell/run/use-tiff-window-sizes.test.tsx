@@ -16,7 +16,7 @@ const data = createWorkflowNodeData(
 );
 data.config = { strategy: "Single crop" };
 const detector = { id: "detect", position: { x: 0, y: 0 }, data };
-const type = { artifact_type: "image.tiff_window", schema_version: 1 };
+const type = { artifact_type: "image.virtual_raster", schema_version: 1 };
 const windowRef = { ...type, artifact_id: "large" };
 const source = {
   artifact_type: "file.tiff",
@@ -199,4 +199,41 @@ it("leaves an unrun Split to execution without requesting dimensions", async () 
 
   expect(preflight.ready).toEqual(["detect"]);
   expect(fetchWindow).not.toHaveBeenCalled();
+});
+
+it("reads the requested page for a virtual raster without a window", async () => {
+  const origins: SavedGraphOrigin[] = [
+    {
+      id: "scan",
+      to_node: "detect",
+      to_port: "window",
+      collection_mode: "direct",
+      conversion_path: [],
+      value: windowRef,
+    },
+  ];
+  const fetchPage = vi.fn(async (url: string) =>
+    Response.json(
+      url.includes("/content")
+        ? { source, steps: [] }
+        : { width: 1024, height: 1024 },
+    ),
+  );
+  vi.stubGlobal("fetch", fetchPage);
+
+  const { result } = await renderHook(
+    () => useTiffWindowSizes("full", [detector], [], origins),
+    undefined,
+  );
+  const preflight = runPreflight({
+    nodes: [detector],
+    edges: [],
+    origins,
+    candidates: ["detect"],
+    keys: {},
+    windowSizes: result.current.windowSizes,
+  });
+
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(preflight.blocked[0]?.sentence).toContain("1,048,576");
 });

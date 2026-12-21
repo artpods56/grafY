@@ -1404,7 +1404,7 @@ it("keeps each TIFF window on its own page and activates only the requested item
     artifactId: "area-" + index,
     artifact: {
       artifact_id: "area-" + index,
-      artifact_type: "image.tiff_window",
+      artifact_type: "image.virtual_raster",
       schema_version: 1,
     },
     label: "Window " + index,
@@ -1412,8 +1412,8 @@ it("keeps each TIFF window on its own page and activates only the requested item
   }));
   const windows: ArtifactCardSurfaceData = {
     kind: "artifact",
-    previewKind: "tiff-window",
-    artifactTypeId: "image.tiff_window",
+    previewKind: "tiff",
+    artifactTypeId: "image.virtual_raster",
     workspaceId: "ws",
     typeLabel: "TIFF window",
     itemCount: 2,

@@ -1085,11 +1085,8 @@ describe("typed TIFF windows", () => {
           operator_id,
           operator_version: 2,
           inputs: [
-            artifactInput("window", "image.tiff_window", 1, {
-              also_accepts: [
-                typeKey("file.tiff"),
-                typeKey("image.virtual_raster"),
-              ],
+            artifactInput("window", "file.tiff", 1, {
+              also_accepts: [typeKey("image.virtual_raster")],
             }),
           ],
         }),
@@ -1101,14 +1098,19 @@ describe("typed TIFF windows", () => {
       };
       const windowRef = {
         artifact_id: "stored",
-        artifact_type: "image.tiff_window",
+        artifact_type: "image.virtual_raster",
         schema_version: 1,
       };
       const selection = {
         kind: "tiff-window" as const,
         window: WINDOW,
         tiffRef: raster,
-        sourceRef: TIFF_REF,
+        raster: {
+          source: TIFF_REF,
+          steps: [{ transform_id: "image.grayscale", version: 1, config: {} }],
+          masks: [],
+          window: null,
+        },
       };
 
       const [inline] = matchingGraphNodesForSelection(
@@ -1129,10 +1131,10 @@ describe("typed TIFF windows", () => {
         configOverrides: {},
         ephemeralArtifacts: [
           {
-            artifactType: "image.tiff_window",
+            artifactType: "image.virtual_raster",
             schemaVersion: 1,
             toPort: "window",
-            payload: { source: TIFF_REF, raster, window: WINDOW },
+            payload: { ...selection.raster, window: WINDOW },
           },
         ],
       });

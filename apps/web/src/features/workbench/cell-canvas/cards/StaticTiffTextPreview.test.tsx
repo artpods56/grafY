@@ -377,7 +377,7 @@ describe("standalone virtual raster cards", () => {
     return document.querySelector('[role="dialog"]')!;
   }
 
-  it("only requests layers upon activation and isolates the controls from canvas keys", async () => {
+  it("shares the descriptor between the static badge and live viewer and isolates the controls from canvas keys", async () => {
     const fetch = mockRaster(() =>
       Response.json({
         source,
@@ -387,7 +387,7 @@ describe("standalone virtual raster cards", () => {
     const cache = new Map();
     await render(surface, "settled", cache);
     await render(surface, "selected", cache);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(
       container.querySelector("[data-cell-interactive-viewport]"),
     ).toBeNull();

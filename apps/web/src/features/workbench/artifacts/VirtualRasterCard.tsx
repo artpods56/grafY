@@ -1,20 +1,16 @@
 "use client";
 import * as stylex from "@stylexjs/stylex";
-import type { AreaEditor } from "../../authoring/tiff-window-context";
+
 import type { ArtifactRef } from "@/lib/api/contract";
 import { artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { TiffArtifactView } from "../TiffArtifactView";
-import {
-  areaLabel,
-  numberLabel,
-  type TiffWindowDescriptor,
-} from "../tiff-window";
-import { useTiffWindow } from "../use-tiff-window";
+import { ImageCardPreview } from "./artifact-renderers/image-card-preview";
+import { TiffArtifactView } from "./TiffArtifactView";
+import { areaLabel, numberLabel } from "./tiff-window";
+import { useVirtualRaster } from "./virtual-raster";
 
 const s = stylex.create({
   frame: { position: "relative", width: "100%", height: "100%" },
-  image: { width: "100%", height: "100%", objectFit: "contain" },
   badge: {
     position: "absolute",
     bottom: 4,
@@ -28,54 +24,14 @@ const s = stylex.create({
   },
 });
 
-export function WindowView({
-  workspaceId,
-  descriptor,
-  editor,
-  title,
-  onRequestOpenInStage,
-}: {
-  workspaceId: string;
-  descriptor: TiffWindowDescriptor;
-  editor?: AreaEditor;
-  title: string;
-  onRequestOpenInStage?: () => void;
-}) {
-  const { source, raster, window } = descriptor;
-  return (
-    <TiffArtifactView
-      workspaceId={workspaceId}
-      artifactId={(raster ?? source).artifact_id}
-      name={title}
-      preview={{
-        virtual: !!raster,
-        sourceId: source.artifact_id,
-        area: window,
-      }}
-      selection={
-        editor
-          ? {
-              window: editor.seed
-                ? { ...editor.seed, page: window.page }
-                : window,
-              bounds: window,
-              editing: true,
-              onCancel: editor.cancel,
-              onChange: (next, whole) => editor.apply(next, !!whole),
-            }
-          : { window, readOnly: true }
-      }
-      onRequestOpenInStage={onRequestOpenInStage}
-    />
-  );
-}
-
-export function TiffWindowArtifact({
+export function VirtualRasterCard({
   workspaceId,
   artifact,
   title,
   live,
   thumbnailUrl,
+  onImageLoad,
+  onSize,
   onRequestOpenInStage,
 }: {
   workspaceId: string;
@@ -83,35 +39,41 @@ export function TiffWindowArtifact({
   title: string;
   live: boolean;
   thumbnailUrl?: string | null;
+  onImageLoad?: React.ComponentProps<typeof ImageCardPreview>["onImageLoad"];
+  onSize?: React.ComponentProps<typeof TiffArtifactView>["onSize"];
   onRequestOpenInStage?: () => void;
 }) {
-  const { data, error } = useTiffWindow(workspaceId, artifact.artifact_id);
+  const { data, error } = useVirtualRaster(workspaceId, artifact.artifact_id);
   const area = data?.window;
-  if (live && data)
+  if (live && (data || error))
     return (
       <div
         {...stylex.props(s.frame)}
         data-cell-interactive-viewport="true"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <WindowView
+        <TiffArtifactView
           workspaceId={workspaceId}
-          descriptor={data}
-          title={title}
+          artifactId={artifact.artifact_id}
+          name={title}
+          preview={{ virtual: true, area: area ?? undefined }}
+          fitContent={!area}
+          onSize={area ? undefined : onSize}
+          selection={area ? { window: area, readOnly: true } : undefined}
           onRequestOpenInStage={onRequestOpenInStage}
         />
       </div>
     );
   return (
     <div {...stylex.props(s.frame)}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- authenticated thumbnail */}
-      <img
-        src={
+      <ImageCardPreview
+        contain
+        onImageLoad={onImageLoad}
+        imageUrl={
           thumbnailUrl ??
           artifactThumbnailUrl(workspaceId, artifact.artifact_id, 512)
         }
         alt={title}
-        {...stylex.props(s.image)}
       />
       {area ? (
         <span

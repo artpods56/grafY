@@ -38,6 +38,7 @@ import {
   type WorkflowNode,
 } from "../../authoring/types";
 import { nodeSecretInputs } from "../../authoring/node-secrets";
+import type { VirtualRaster } from "../virtual-raster";
 import type { PaneLiveToolGraph } from "./types";
 import { artifactTypeKey } from "../artifact-type-key";
 import {
@@ -60,7 +61,7 @@ export type PaneSelection =
       readonly kind: "tiff-window";
       readonly tiffRef: ArtifactRef;
       readonly window: TiffWindow;
-      readonly sourceRef?: ArtifactRef;
+      readonly raster?: VirtualRaster;
       readonly windowRef?: ArtifactRef;
     }
   | {
@@ -357,28 +358,29 @@ function planForTiffWindow(
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
   if (legacyTiffAreaSource(node.data.spec) !== "config") {
-    const key = { id: "image.tiff_window", schema_version: 1 };
+    if (
+      node.data.spec.operator_version !== 2 ||
+      !["ocr.detect_tiff_text", "ocr.split_tiff_windows"].includes(
+        node.data.spec.operator_id,
+      )
+    )
+      return null;
+    const key = { id: "image.virtual_raster", schema_version: 1 };
     const match = firstAcceptingInput(node, key, []);
     if (!match) return null;
     const { tiffRef, windowRef, window } = selection;
     const raster =
-      tiffRef.artifact_type === "image.virtual_raster" ? tiffRef : null;
-    const source = raster ? selection.sourceRef : tiffRef;
-    if (!windowRef && source?.artifact_type !== "file.tiff") return null;
+      tiffRef.artifact_type === "file.tiff"
+        ? { source: tiffRef, steps: [], masks: [] }
+        : selection.raster;
+    if (!windowRef && !raster) return null;
     return {
       artifactArgs: windowRef
         ? [artifactArgument(match.port.name, windowRef, [])]
         : [],
       ephemeralArtifacts: windowRef
         ? []
-        : [
-            ephemeralArgument(
-              match.port.name,
-              key,
-              { source, raster, window },
-              [],
-            ),
-          ],
+        : [ephemeralArgument(match.port.name, key, { ...raster, window }, [])],
       configOverrides: {},
       ...primaryOutput(node),
     };

@@ -9,14 +9,13 @@ from grafy_core.contracts.ocr import TiffPage
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
-from grafy_core.raster.windows import TIFF_WINDOW, TiffPixelWindow, TiffWindow
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_workbench.image.select_tiff_window import (
     SelectTiffWindowConfig,
     SelectTiffWindowInput,
     SelectTiffWindowNode,
 )
 
-WINDOW_REF = Ref[TiffWindow].from_key(artifact_id=UUID(int=7), key=TIFF_WINDOW.key)
 SOURCE = Ref[TiffFile].from_key(artifact_id=UUID(int=1), key=TIFF_FILE.key)
 RASTER = Ref[VirtualRaster].from_key(artifact_id=UUID(int=2), key=VIRTUAL_RASTER.key)
 
@@ -41,12 +40,12 @@ async def test_whole_page_ignores_hidden_coordinates() -> None:
     context = NodeExecutionContext(workspace_id=UUID(int=3), node_id="select")
     config = SelectTiffWindowConfig(page=2, col=9, width=1)
 
-    output = await SelectTiffWindowNode(_open).run(
-        context, config, SelectTiffWindowInput(tiff=SOURCE)
-    )
+    output = await SelectTiffWindowNode(
+        _open, AsyncMock(return_value=VirtualRaster(source=SOURCE))
+    ).run(context, config, SelectTiffWindowInput(tiff=SOURCE))
 
     assert output.window.source == SOURCE
-    assert output.window.raster is None
+    assert not output.window.steps
     assert output.window.window == TiffPixelWindow(
         page=2, col=0, row=0, width=24000, height=12000
     )
@@ -58,25 +57,15 @@ async def test_selected_area_keeps_virtual_and_physical_refs() -> None:
         scope="Selected area", page=1, col=23990, row=11990, width=10, height=10
     )
 
-    output = await SelectTiffWindowNode(_open).run(
-        context, config, SelectTiffWindowInput(tiff=RASTER)
-    )
+    output = await SelectTiffWindowNode(
+        _open, AsyncMock(return_value=VirtualRaster(source=SOURCE))
+    ).run(context, config, SelectTiffWindowInput(tiff=RASTER))
 
     assert output.window.source == SOURCE
-    assert output.window.raster == RASTER
+    assert not output.window.masks
     assert output.window.window == TiffPixelWindow(
         page=1, col=23990, row=11990, width=10, height=10
     )
-
-
-async def test_missing_raster_root_is_reported() -> None:
-    context = NodeExecutionContext(workspace_id=UUID(int=3), node_id="select")
-    unknown = RASTER.model_copy(update={"artifact_id": UUID(int=9)})
-
-    with pytest.raises(UserFacingNodeError, match="source TIFF"):
-        await SelectTiffWindowNode(_open).run(
-            context, SelectTiffWindowConfig(), SelectTiffWindowInput(tiff=unknown)
-        )
 
 
 async def test_selected_area_cannot_extend_past_the_page() -> None:
@@ -84,23 +73,19 @@ async def test_selected_area_cannot_extend_past_the_page() -> None:
     config = SelectTiffWindowConfig(scope="Selected area", row=11999, height=2)
 
     with pytest.raises(UserFacingNodeError, match="beyond"):
-        await SelectTiffWindowNode(_open).run(
-            context, config, SelectTiffWindowInput(tiff=SOURCE)
-        )
+        await SelectTiffWindowNode(
+            _open, AsyncMock(return_value=VirtualRaster(source=SOURCE))
+        ).run(context, config, SelectTiffWindowInput(tiff=SOURCE))
 
 
-PARENT = TiffWindow(
+PARENT = VirtualRaster(
     source=SOURCE,
-    raster=RASTER,
     window=TiffPixelWindow(page=4, col=100, row=200, width=300, height=400),
 )
 
 
-@pytest.mark.parametrize("raster", [None, RASTER])
-async def test_subselection_keeps_parent_page_and_full_page_coordinates(
-    raster: Ref[VirtualRaster] | None,
-) -> None:
-    parent = PARENT.model_copy(update={"raster": raster})
+async def test_subselection_keeps_parent_page_and_full_page_coordinates() -> None:
+    parent = PARENT
     context = NodeExecutionContext(workspace_id=UUID(int=3))
     resolve = AsyncMock(return_value=parent)
     open_page = AsyncMock(wraps=_open)
@@ -109,16 +94,13 @@ async def test_subselection_keeps_parent_page_and_full_page_coordinates(
     )
 
     result = await SelectTiffWindowNode(open_page, resolve).run(
-        context, config, SelectTiffWindowInput(tiff=WINDOW_REF)
+        context, config, SelectTiffWindowInput(tiff=RASTER)
     )
 
-    resolve.assert_awaited_once_with(WINDOW_REF, context.workspace_id)
-    open_page.assert_awaited_once_with(
-        context.workspace_id, (raster or SOURCE).artifact_id, page=4
-    )
-    assert result.window == TiffWindow(
+    resolve.assert_awaited_once_with(RASTER, context.workspace_id)
+    open_page.assert_awaited_once_with(context.workspace_id, RASTER.artifact_id, page=4)
+    assert result.window == VirtualRaster(
         source=SOURCE,
-        raster=raster,
         window=TiffPixelWindow(page=4, col=150, row=230, width=250, height=370),
     )
 
@@ -128,7 +110,7 @@ async def test_whole_input_preserves_parent_rectangle() -> None:
     node = SelectTiffWindowNode(_open, AsyncMock(return_value=PARENT))
 
     result = await node.run(
-        context, SelectTiffWindowConfig(page=7), SelectTiffWindowInput(tiff=WINDOW_REF)
+        context, SelectTiffWindowConfig(page=7), SelectTiffWindowInput(tiff=RASTER)
     )
 
     assert result.window == PARENT
@@ -145,13 +127,13 @@ async def test_subselection_cannot_cross_parent_boundary(col: int, row: int) -> 
     )
 
     with pytest.raises(UserFacingNodeError, match="input TIFF window"):
-        await node.run(context, config, SelectTiffWindowInput(tiff=WINDOW_REF))
+        await node.run(context, config, SelectTiffWindowInput(tiff=RASTER))
 
 
 @pytest.mark.parametrize(
     ("value", "reason"),
     [
-        (SOURCE, "not a TIFF window"),
+        (SOURCE, "not a virtual raster"),
         (
             PARENT.model_copy(
                 update={
@@ -168,5 +150,5 @@ async def test_invalid_parent_is_rejected(value: object, reason: str) -> None:
 
     with pytest.raises(UserFacingNodeError, match=reason):
         await node.run(
-            context, SelectTiffWindowConfig(), SelectTiffWindowInput(tiff=WINDOW_REF)
+            context, SelectTiffWindowConfig(), SelectTiffWindowInput(tiff=RASTER)
         )

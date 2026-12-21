@@ -201,7 +201,7 @@ A connection or origin supplying scope, page or any rectangle field disables
 the draft is discarded, and Apply waits for the fresh scan’s dimensions.
 Drawing never starts a detector.
 
-The result is an `image.tiff_window@1` descriptor in native page pixels
+The result is an `image.virtual_raster@1` descriptor with a `window` in native page pixels
 ([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)). A settled or selected
 card shows a full-page thumbnail with a size badge. Activating a card or
 spread item, or opening it in Stage, draws its saved rectangle over the scan.
@@ -209,11 +209,11 @@ spread item, or opening it in Stage, draws its saved rectangle over the scan.
 own coordinates until a new result arrives.
 
 Split TIFF into windows and Detect text v2 use the entire first page
-(page zero) for a direct TIFF or virtual raster input. A window always
-supplies its own page and rectangle, including after **Pick one**.
+(page zero) for a TIFF or an unbounded virtual raster. A window always
+supplies its own page and rectangle, including after **Pick one**, **Preprocess image** or **Mask raster**.
 Stage passes a stored window directly to detection and splitting v2. A
-temporary selection travels as an inline window with the root TIFF and any
-virtual raster. Only the two legacy v1 steps receive geometry overrides.
+temporary selection travels as an inline virtual raster with the root TIFF,
+filters, masks and selected window. Only the two legacy v1 steps receive geometry overrides.
 A change of area, page, input or tool settings invalidates a live answer.
 
 **Single crop** accepts up to 1,000,000 pixels. Preflight checks selected
@@ -245,7 +245,7 @@ georeferencing stays anchored to the source TIFF.
 ### Comparing the scan and its layers
 
 Live cards and Stage panes offer **Original | Layers** on standalone virtual
-rasters, TIFF windows and detected or recognized regions. They read the descriptor through
+rasters with or without a window and detected or recognized regions. They read the descriptor through
 artifact content, cached by Workspace and artifact. Settled cards never request
 layer details. A filter applies to every page, a mask only to its own page.
 Layers is the default where either applies. Plain TIFFs, empty pipelines and

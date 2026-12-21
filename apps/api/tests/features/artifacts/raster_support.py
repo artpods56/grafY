@@ -711,14 +711,12 @@ async def store_window(
 ) -> ArtifactObject:
     artifact = ArtifactObject(
         workspace_id=WS,
-        artifact_type="image.tiff_window",
+        artifact_type="image.virtual_raster",
         schema_version=1,
         content_type="application/json",
         inline_payload={
             "source": harness.tiff.ref().model_dump(mode="json"),
-            "raster": harness.virtual.ref().model_dump(mode="json")
-            if virtual
-            else None,
+            **((harness.virtual.inline_payload or {}) if virtual else {}),
             "window": {"page": 0, "col": col, "row": 128, "width": 128, "height": 128},
         },
     )

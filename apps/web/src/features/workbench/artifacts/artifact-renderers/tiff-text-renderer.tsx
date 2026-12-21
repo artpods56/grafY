@@ -329,9 +329,7 @@ export function TiffTextArtifact({
   const scanRef = liveOverlay?.rasterRef ?? liveOverlay?.sourceRef ?? linkedRef;
   const { data: linkedRaster } = useVirtualRaster(
     workspaceId,
-    liveTools &&
-      !liveOverlay &&
-      scanRef?.artifact_type === "image.virtual_raster"
+    liveTools && scanRef?.artifact_type === "image.virtual_raster"
       ? scanRef.artifact_id
       : undefined,
   );
@@ -442,20 +440,12 @@ export function TiffTextArtifact({
       return {
         kind: "tiff-window",
         tiffRef: scanRef,
-        sourceRef: liveOverlay?.sourceRef ?? linkedRaster?.source,
+        raster: linkedRaster,
         window,
       };
     }
     return artifactRef ? { kind: "artifact-value", ref: artifactRef } : null;
-  }, [
-    artifactRef,
-    scanRef,
-    liveOverlay?.sourceRef,
-    linkedRaster,
-    selectedRegions,
-    state,
-    window,
-  ]);
+  }, [artifactRef, scanRef, linkedRaster, selectedRegions, state, window]);
 
   const liveTool = useLiveNodeTool({
     workspaceId,

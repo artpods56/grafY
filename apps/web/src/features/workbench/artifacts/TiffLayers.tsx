@@ -173,8 +173,8 @@ function LayerDetails({ controls }: { controls: LayerControls }) {
           <>
             <dt>Area</dt>
             <dd {...stylex.props(s.value)}>
-              Column {preview.area.col}, row {preview.area.row} ·{" "}
-              {areaLabel(preview.area)}
+              Page {preview.area.page + 1} · {areaLabel(preview.area)} · Column{" "}
+              {preview.area.col}, row {preview.area.row}
             </dd>
           </>
         )}

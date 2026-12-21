@@ -4,9 +4,10 @@ import type { SavedGraphOrigin } from "@/lib/api/contract";
 import { artifactInlineContentUrl } from "@/lib/api/artifacts";
 import { imagePath, getImageInfo } from "@/lib/api/images";
 import type { WorkflowNode, WorkflowEdge } from "../../authoring/types";
-import { fetchTiffWindow } from "../../artifacts/use-tiff-window";
+import { fetchVirtualRaster } from "../../artifacts/virtual-raster";
 import {
   readKey,
+  effectiveSize,
   tiffWindowInputs,
   type WindowRead,
   type WindowSize,
@@ -34,25 +35,27 @@ export function useTiffWindowSizes(
     async () => {
       const sizes = new Map<string, WindowSize>();
       async function read(item: WindowRead) {
-        if (item.page !== undefined) {
-          const { width, height } = await getImageInfo(
-            imagePath(workspaceId, item.id),
-            item.page,
-          );
-          if (
-            !Number.isSafeInteger(width) ||
-            !Number.isSafeInteger(height) ||
-            width < 1 ||
-            height < 1
-          )
-            return undefined;
-          return { width, height };
+        if (item.virtual) {
+          const url = artifactInlineContentUrl(workspaceId, item.id);
+          const descriptor =
+            cache.get(url)?.data ??
+            (await mutate(url, fetchVirtualRaster(url), { revalidate: false }));
+          if (!descriptor) return undefined;
+          if (descriptor.window)
+            return effectiveSize(descriptor.window, item.splits);
         }
-        const url = artifactInlineContentUrl(workspaceId, item.id);
-        const descriptor =
-          cache.get(url)?.data ??
-          (await mutate(url, fetchTiffWindow(url), { revalidate: false }));
-        return descriptor?.window;
+        const { width, height } = await getImageInfo(
+          imagePath(workspaceId, item.id),
+          item.page ?? 0,
+        );
+        if (
+          !Number.isSafeInteger(width) ||
+          !Number.isSafeInteger(height) ||
+          width < 1 ||
+          height < 1
+        )
+          return undefined;
+        return effectiveSize({ width, height }, item.splits);
       }
       // Keep a mapped sequence from occupying every browser connection.
       for (let i = 0; i < reads.length; i += 6) {

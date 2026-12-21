@@ -29,7 +29,6 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster.transforms import is_virtual_raster_artifact
-from grafy_core.raster.windows import is_tiff_window
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from grafy_api.features.artifacts.images.contracts import ImageRead
@@ -202,7 +201,10 @@ class ArtifactThumbnailService:
                 raise ImageProxyError(404, "Artifact not found")
 
         media_type = artifact.content_type.partition(";")[0].strip().lower()
-        if is_tiff_window(artifact):
+        if (
+            is_virtual_raster_artifact(artifact)
+            and (artifact.inline_payload or {}).get("window") is not None
+        ):
             return await window_thumbnail(
                 self._images,
                 artifact,

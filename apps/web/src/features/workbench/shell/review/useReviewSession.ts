@@ -242,7 +242,7 @@ function thumbnailUrl(
   ref: ArtifactRef,
   kind: string | null,
 ): string | null {
-  if (kind === "tiff-window")
+  if (ref.artifact_type === "image.virtual_raster")
     return artifactThumbnailUrl(workspaceId, ref.artifact_id, 512);
   if (kind === "image" || kind === "tiff") {
     return imageThumbnailUrl(imagePath(workspaceId, ref.artifact_id), 0);
@@ -547,7 +547,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
             const ref = current.items[itemIndexAt(stateRef.current, at)];
             if (!ref) continue;
             const kind = previewKindOf(ref);
-            if (kind === "tiff-window") continue;
+            if (ref.artifact_type === "image.virtual_raster") continue;
             if (kind === "image" || kind === "pdf" || kind === "table") {
               continue;
             }

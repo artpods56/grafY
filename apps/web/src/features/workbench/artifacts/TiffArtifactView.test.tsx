@@ -14,10 +14,7 @@ import {
   type ViewSessionPane,
 } from "./presentation/view-session-context";
 import { TiffWindowContext } from "../authoring/tiff-window-context";
-import {
-  TIFF_ENTRY,
-  TIFF_WINDOW_ENTRY,
-} from "./presentation/entries/tiff-entry";
+import { TIFF_ENTRY } from "./presentation/entries/tiff-entry";
 import { PaneShell } from "./presentation/PaneShell";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
 
@@ -2009,20 +2006,19 @@ it("locks a nested Stage draft to its parent page, frames the area and resets on
     artifact_type: "file.tiff",
     schema_version: 1,
   };
-  const raster = {
-    ...source,
-    artifact_id: "00000000-0000-4000-8000-000000000002",
-    artifact_type: "image.virtual_raster",
-  };
   const ref = {
     ...source,
     artifact_id: "parent",
-    artifact_type: "image.tiff_window",
+    artifact_type: "image.virtual_raster",
   };
   const parent = { page: 2, col: 100, row: 200, width: 600, height: 350 };
   vi.stubGlobal("fetch", async (url: string) => {
     if (url.includes("/parent/content"))
-      return Response.json({ source, raster, window: parent });
+      return Response.json({
+        source,
+        steps: [{ transform_id: "image.median_denoise" }],
+        window: parent,
+      });
     if (url.includes("/content"))
       return Response.json({
         source,
@@ -2042,7 +2038,7 @@ it("locks a nested Stage draft to its parent page, frames the area and resets on
   const root = createRoot(host);
   const apply = vi.fn();
   const select = vi.fn();
-  const Pane = TIFF_WINDOW_ENTRY.PaneRenderer;
+  const Pane = TIFF_ENTRY.PaneRenderer;
   const editor = {
     source: { kind: "artifact" as const, ref },
     input: ref,
@@ -2061,7 +2057,7 @@ it("locks a nested Stage draft to its parent page, frames the area and resets on
             workspaceId="ws"
             artifact={ref}
             title="Area"
-            previewKind="tiff-window"
+            previewKind="tiff"
             editing={false}
             canEdit
           />

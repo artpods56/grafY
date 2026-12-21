@@ -21,7 +21,7 @@ const sizes = new Map([
   ["b", large],
   ["c", large],
 ]);
-const type = { artifact_type: "image.tiff_window", schema_version: 1 };
+const type = { artifact_type: "image.virtual_raster", schema_version: 1 };
 const value = {
   ...type,
   item_refs: ["a", "b", "c"].map((artifact_id) => ({ ...type, artifact_id })),
@@ -138,14 +138,16 @@ it.each(["file.tiff", "image.virtual_raster"])(
       new Map(),
       [],
       [input],
-      new Map([["scan:0", large]]),
+      new Map([[artifact_type === "file.tiff" ? "scan:0" : "scan", large]]),
     );
     const failed = tiffWindowIssue(
       detector,
       new Map(),
       [],
       [input],
-      new Map([["scan:0", "failed" as const]]),
+      new Map([
+        [artifact_type === "file.tiff" ? "scan:0" : "scan", "failed" as const],
+      ]),
     );
     const unknown = tiffWindowIssue(detector, new Map(), [], []);
     expect(issue).toContain("1,001,000");
@@ -189,3 +191,61 @@ it("checks the input window itself for Whole area even with the page field wired
   const issue = tiffWindowIssue(detector, nodes, edges, [parent], sizes);
   expect(issue).toContain("1,001,000");
 });
+
+it.each([
+  [0, true],
+  [1, false],
+] as const)(
+  "checks picked cell %i through a mask and preprocessing before execution",
+  (index, oversized) => {
+    const steps = [
+      [
+        "select",
+        "image.select_tiff_window",
+        { scope: "Selected area", col: 0, row: 0, width: 1400, height: 1200 },
+      ],
+      ["mask", "gis.raster.mask", {}],
+      [
+        "split",
+        "ocr.split_tiff_windows",
+        { tile_width: 1300, tile_height: 1200, skip_empty: false },
+      ],
+      ["pick", "sequence.item_at", { index }],
+      ["filter", "image.preprocess", {}],
+    ] as const;
+    const nodes = new Map<string, WorkflowNode>();
+    for (const [id, operator_id, config] of steps) {
+      const data = createWorkflowNodeData(
+        nodeSpecFixture({
+          operator_id,
+          operator_version: id === "split" ? 2 : 1,
+        }),
+      );
+      data.config = config;
+      nodes.set(id, { id, data, position: { x: 0, y: 0 } });
+    }
+    const edges = [
+      ["select", "window", "mask", "raster"],
+      ["mask", "raster", "split", "window"],
+      ["split", "windows", "pick", "items"],
+      ["pick", "item", "filter", "tiff"],
+      ["filter", "tiff", "detect", "window"],
+    ] as const;
+
+    const issue = tiffWindowIssue(
+      detector,
+      nodes,
+      edges.map(([source, sourcePort, target, targetPort]) => ({
+        id: source,
+        source,
+        sourcePort,
+        target,
+        targetPort,
+      })),
+      [],
+    );
+
+    if (oversized) expect(issue).toContain("1,440,000");
+    else expect(issue).toBeNull();
+  },
+);

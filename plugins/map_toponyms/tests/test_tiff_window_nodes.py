@@ -15,7 +15,7 @@ from grafy_core.contracts.ocr import (
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
-from grafy_core.raster.windows import TIFF_WINDOW, TiffPixelWindow, TiffWindow
+from grafy_core.raster.windows import TiffPixelWindow
 from grafy_plugin_map_toponyms.text_regions import DetectInWindowsConfig
 from grafy_plugin_map_toponyms.window_grid import WindowGridConfig
 from grafy_plugin_map_toponyms.window_nodes import (
@@ -25,12 +25,10 @@ from grafy_plugin_map_toponyms.window_nodes import (
     SplitWindowNode,
 )
 
-WINDOW_REF = Ref[TiffWindow].from_key(artifact_id=UUID(int=7), key=TIFF_WINDOW.key)
 SOURCE = Ref[TiffFile].from_key(artifact_id=UUID(int=1), key=TIFF_FILE.key)
 RASTER = Ref[VirtualRaster].from_key(artifact_id=UUID(int=2), key=VIRTUAL_RASTER.key)
-VALUE = TiffWindow(
+VALUE = VirtualRaster(
     source=SOURCE,
-    raster=RASTER,
     window=TiffPixelWindow(page=3, col=500, row=100, width=800, height=1000),
 )
 
@@ -63,12 +61,13 @@ async def test_split_retains_page_coordinates_and_filters_the_spatial_mask() -> 
     config = WindowGridConfig(tile_width=650, tile_height=600)
 
     output = await SplitWindowNode(open_page, AsyncMock(return_value=VALUE)).run(
-        context, config, SplitWindowInput(window=WINDOW_REF)
+        context, config, SplitWindowInput(window=RASTER)
     )
 
     assert [
         (v.window.col, v.window.row, v.window.width, v.window.height)
         for v in output.windows
+        if v.window is not None
     ] == [
         (500, 100, 100, 500),
         (1200, 100, 100, 500),
@@ -76,8 +75,10 @@ async def test_split_retains_page_coordinates_and_filters_the_spatial_mask() -> 
         (1200, 600, 100, 500),
     ]
     for item in output.windows:
-        assert item.source == SOURCE and item.raster == RASTER and item.window.page == 3
-        assert set(item.model_dump()) == {"window", "source", "raster"}
+        assert (
+            item.source == SOURCE and item.window is not None and item.window.page == 3
+        )
+        assert set(item.model_dump()) == {"window", "source", "steps", "masks"}
     assert context.output_metadata == {
         "total_windows": 6,
         "kept_windows": 4,
@@ -90,7 +91,6 @@ async def test_split_retains_page_coordinates_and_filters_the_spatial_mask() -> 
     ("width", "root", "error"),
     [
         (1299, SOURCE, "beyond"),
-        (2000, None, "source"),
         (2000, SOURCE.model_copy(update={"artifact_id": UUID(int=8)}), "source"),
     ],
 )
@@ -109,11 +109,11 @@ async def test_invalid_page_is_rejected_before_reads(
             await DetectWindowNode(open_page, AsyncMock(return_value=VALUE)).run(
                 context,
                 DetectInWindowsConfig(),
-                DetectWindowInput(window=WINDOW_REF, detector=UnusedDetector()),
+                DetectWindowInput(window=RASTER, detector=UnusedDetector()),
             )
         else:
             await SplitWindowNode(open_page, AsyncMock(return_value=VALUE)).run(
-                context, WindowGridConfig(), SplitWindowInput(window=WINDOW_REF)
+                context, WindowGridConfig(), SplitWindowInput(window=RASTER)
             )
 
 
@@ -123,11 +123,11 @@ async def test_single_crop_limit_applies_only_at_detection() -> None:
     ) -> TiffPage:
         return TiffPage(2000, 2000, unused, "a" * 64, page)
 
-    value = TiffWindow(
+    value = VirtualRaster(
         source=SOURCE,
         window=TiffPixelWindow(page=0, col=0, row=0, width=1000, height=1001),
     )
-    inputs = DetectWindowInput(window=WINDOW_REF, detector=UnusedDetector())
+    inputs = DetectWindowInput(window=RASTER, detector=UnusedDetector())
     context = NodeExecutionContext(workspace_id=UUID(int=3))
 
     with pytest.raises(UserFacingNodeError, match="1,000,000"):
@@ -162,9 +162,9 @@ async def test_raw_scan_is_split_on_page_zero(
     context = NodeExecutionContext(workspace_id=UUID(int=3))
     config = WindowGridConfig(tile_width=600, tile_height=600)
 
-    output = await SplitWindowNode(open_page).run(
-        context, config, SplitWindowInput(window=ref)
-    )
+    output = await SplitWindowNode(
+        open_page, AsyncMock(return_value=VirtualRaster(source=SOURCE))
+    ).run(context, config, SplitWindowInput(window=ref))
 
     assert [item.window for item in output.windows] == [
         TiffPixelWindow(page=0, col=0, row=0, width=600, height=600),
@@ -172,7 +172,7 @@ async def test_raw_scan_is_split_on_page_zero(
     ]
     for item in output.windows:
         assert item.source == SOURCE
-        assert item.raster == (RASTER if ref == RASTER else None)
+        assert not item.steps and not item.masks
 
 
 @pytest.mark.parametrize("ref", [SOURCE, RASTER])
@@ -198,13 +198,13 @@ async def test_direct_detection_reads_page_zero(
     context = NodeExecutionContext(workspace_id=UUID(int=3))
     inputs = DetectWindowInput(window=ref, detector=Detector())
 
-    result = await DetectWindowNode(open_page).run(
-        context, DetectInWindowsConfig(strategy="Single crop"), inputs
-    )
+    result = await DetectWindowNode(
+        open_page, AsyncMock(return_value=VirtualRaster(source=SOURCE))
+    ).run(context, DetectInWindowsConfig(strategy="Single crop"), inputs)
 
     read.assert_awaited_once_with(col=0, row=0, width=900, height=600)
     assert result.regions.source == SOURCE
-    assert result.regions.raster == (RASTER if ref == RASTER else None)
+    assert result.regions.raster is None
     assert result.regions.window.model_dump() == dict(
         page=0, col=0, row=0, width=900, height=600
     )

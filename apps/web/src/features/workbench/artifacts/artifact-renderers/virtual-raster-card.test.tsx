@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { CellArtifactCard } from "../../cell-canvas/cards/CellArtifactCard";
-import { TIFF_WINDOW_ENTRY } from "../presentation/entries/tiff-entry";
+import { TIFF_ENTRY } from "../presentation/entries/tiff-entry";
 import { PaneShell } from "../presentation/PaneShell";
 import { nodeSpecFixture, artifactPortFixture } from "../../test-fixtures";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -16,7 +16,7 @@ vi.mock("@/lib/api/runs", async (original) => ({
 }));
 const artifact = {
   artifact_id: "area",
-  artifact_type: "image.tiff_window",
+  artifact_type: "image.virtual_raster",
   schema_version: 1,
 };
 const source = {
@@ -24,13 +24,13 @@ const source = {
   artifact_type: "file.tiff",
   schema_version: 1,
 };
-const raster = {
-  artifact_id: "00000000-0000-4000-8000-000000000002",
-  artifact_type: "image.virtual_raster",
-  schema_version: 1,
-};
+
 const windowRect = { page: 2, col: 81, row: 22, width: 1200, height: 30 };
-const descriptor = { source, raster, window: windowRect };
+const descriptor = {
+  source,
+  steps: [{ transform_id: "image.median_denoise" }],
+  window: windowRect,
+};
 const info = {
   width: 2400,
   height: 1800,
@@ -79,7 +79,7 @@ it("keeps a stored result static until explicit activation, then returns to the 
   };
   const surface = {
     kind: "artifact" as const,
-    previewKind: "tiff-window" as const,
+    previewKind: "tiff" as const,
     artifactTypeId: artifact.artifact_type,
     typeLabel: "TIFF window",
     workspaceId: "ws",
@@ -134,7 +134,7 @@ it("keeps a stored result static until explicit activation, then returns to the 
   expect(host.textContent).toContain("Page 3 · 1,200 × 30 px");
 });
 it("opens a read-only Stage page and passes the stored window even when Original is visible", async () => {
-  const Pane = TIFF_WINDOW_ENTRY.PaneRenderer;
+  const Pane = TIFF_ENTRY.PaneRenderer;
   const data = createWorkflowNodeData(
     nodeSpecFixture({
       operator_id: "ocr.detect_tiff_text",
@@ -143,7 +143,7 @@ it("opens a read-only Stage page and passes the stored window even when Original
         artifactPortFixture({
           name: "window",
           direction: "input",
-          artifact_type: { id: "image.tiff_window", schema_version: 1 },
+          artifact_type: { id: "image.virtual_raster", schema_version: 1 },
         }),
       ],
     }),
@@ -167,7 +167,7 @@ it("opens a read-only Stage page and passes the stored window even when Original
             workspaceId="ws"
             artifact={artifact}
             title="Area"
-            previewKind="tiff-window"
+            previewKind="tiff"
             canEdit={false}
             editing={false}
             liveTools={liveTools}
@@ -180,7 +180,7 @@ it("opens a read-only Stage page and passes the stored window even when Original
   expect(host.textContent).toContain("Fit page");
   expect(host.textContent).toContain("36,000 pixels");
   expect(host.querySelector('[aria-label="Edit detection window"]')).toBeNull();
-  expect(host.querySelector("img")?.src).toContain(raster.artifact_id);
+  expect(host.querySelector("img")?.src).toContain(artifact.artifact_id);
 
   await act(async () =>
     host.querySelector<HTMLElement>('[role="radio"]')!.click(),
