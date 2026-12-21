@@ -1152,6 +1152,7 @@ describe("LibraryPanel", () => {
 
     const tile = document.querySelector('[aria-label="Selected artifact"]')!;
     expect(tile.querySelector("pre")).toBeNull();
+    expect(tile.textContent).toContain("Preview unavailable");
     expect(tile.textContent).not.toContain("Not found");
   });
 
@@ -1759,4 +1760,21 @@ it("moves a folder via Shift+F10, omitting itself and descendants", async () => 
   });
   expect(document.activeElement).toBe(folderRow("fieldwork"));
   expect(document.body.textContent).toContain("Moved to Archive.");
+});
+
+it("keeps the image frame and shows a fallback after a preview fails", async () => {
+  await renderPanel({ folders: [], items: [UPLOAD_ITEM] });
+  await React.act(async () => fileRow("artifact-upload").click());
+  const image = document.querySelector<HTMLImageElement>(
+    '[aria-label="Selected artifact"] img',
+  )!;
+  const frame = image.parentElement!;
+
+  React.act(() => {
+    image.dispatchEvent(new Event("error"));
+  });
+
+  expect(frame.isConnected).toBe(true);
+  expect(frame.textContent).toContain("Preview unavailable");
+  expect(frame.querySelector("img")).toBeNull();
 });

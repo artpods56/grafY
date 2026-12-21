@@ -74,6 +74,7 @@ export const files = {
   "files.row.place": "Place {file} on canvas",
   "files.count": { one: "{count} file", other: "{count} files" },
   "files.dataCount": { one: "{count} item", other: "{count} items" },
+  "files.preview.unavailable": "Preview unavailable",
   "files.loading": "Loading data…",
   "files.offline": "No connection. Uploads are paused.",
   "files.rename.title": "Rename {file}",

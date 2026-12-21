@@ -2,14 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import {
-  KeyRound,
-  LoaderCircle,
-  Pencil,
-  RefreshCw,
-  Trash2,
-  Vault,
-} from "lucide-react";
+import { KeyRound, Pencil, RefreshCw, Trash2, Vault } from "lucide-react";
 import useSWR from "swr";
 
 import { Button, IconButton } from "@/components/ui/button";
@@ -52,13 +45,9 @@ import {
 } from "@/lib/api";
 import { credentialVerificationFailure } from "@/lib/api/credentials";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
+import { PendingLabel, DelayedSpinner } from "@/components/ui/pending";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { workspaceSettingsStyles as settings } from "./workspace-settings.styles";
-
-const spin = stylex.keyframes({
-  from: { transform: "rotate(0deg)" },
-  to: { transform: "rotate(360deg)" },
-});
 
 const MONO = "var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace";
 
@@ -191,26 +180,7 @@ const styles = stylex.create({
     lineHeight: 1.5,
   },
   muted: { margin: 0, color: tokens.colorSubtle, fontSize: tokens.fontSizeSm },
-  spinner: {
-    animationName: spin,
-    animationDuration: {
-      default: "900ms",
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-  },
 });
-
-function Spinner({ size }: { size: number }) {
-  return (
-    <LoaderCircle
-      size={size}
-      aria-hidden="true"
-      {...stylex.props(styles.spinner)}
-    />
-  );
-}
 
 function EditCredentialForm({
   workspaceId,
@@ -310,9 +280,14 @@ function EditCredentialForm({
         </CredentialCallout>
       )}
       <div {...stylex.props(styles.editActions)}>
-        <Button type="submit" size="xs" variant="primary" disabled={saving}>
-          {saving ? <Spinner size={12} /> : null}
-          {saving ? "Saving…" : "Save changes"}
+        <Button
+          type="submit"
+          size="xs"
+          variant="primary"
+          disabled={saving}
+          aria-busy={saving}
+        >
+          <PendingLabel pending={saving} label="Save changes" busy="Saving…" />
         </Button>
         {failure?.canSave && (
           <Button
@@ -418,11 +393,15 @@ function CredentialRow({
                 type="button"
                 size="xs"
                 variant="danger"
+                aria-busy={deleting}
                 disabled={deleting}
                 onClick={() => dispatch({ kind: "confirm-delete", id: row.id })}
               >
-                {deleting ? <Spinner size={12} /> : null}
-                {deleting ? "Deleting…" : "Confirm delete"}
+                <PendingLabel
+                  pending={deleting}
+                  label="Confirm delete"
+                  busy="Deleting…"
+                />
               </Button>
               <Button
                 type="button"
@@ -438,6 +417,7 @@ function CredentialRow({
             <div {...stylex.props(styles.actions)}>
               <IconButton
                 label={`Re-verify ${row.label}`}
+                aria-busy={verifying}
                 title={
                   row.supports_verification
                     ? "Re-verify with the provider"
@@ -448,11 +428,11 @@ function CredentialRow({
                 disabled={busy || !row.usable || !row.supports_verification}
                 onClick={() => dispatch({ kind: "verify", id: row.id })}
               >
-                {verifying ? (
-                  <Spinner size={14} />
-                ) : (
-                  <RefreshCw size={14} aria-hidden="true" />
-                )}
+                <DelayedSpinner
+                  pending={verifying}
+                  size={14}
+                  idle={<RefreshCw size={14} aria-hidden="true" />}
+                />
               </IconButton>
               <IconButton
                 label={`Edit ${row.label}`}

@@ -9,7 +9,6 @@ import {
   ArrowDownAZ,
   Clock,
   FolderPlus,
-  LoaderCircle,
   RotateCw,
   SquarePlus,
   Upload,
@@ -81,6 +80,7 @@ import {
 import { ExplorerSearch } from "./ExplorerSearch";
 import { LibraryArtifactTile } from "./LibraryArtifactTile";
 import { LibraryTree, type LibraryTreeActions } from "./LibraryTree";
+import { DelayedSpinner } from "@/components/ui/pending";
 import { panelStyles } from "./panel-styles";
 import { useCollapsedFolderKeys } from "./library-folder-state";
 
@@ -708,13 +708,14 @@ export function LibraryPanel({
         size="sm"
         xstyle={[panelStyles.iconButton, phoneTouch.square]}
         disabled={upload !== null}
+        aria-busy={upload !== null}
         onClick={() => fileInputRef.current?.click()}
       >
-        {upload ? (
-          <LoaderCircle size={14} {...stylex.props(panelStyles.spinner)} />
-        ) : (
-          <Upload size={14} />
-        )}
+        <DelayedSpinner
+          pending={upload !== null}
+          size={14}
+          idle={<Upload size={14} />}
+        />
       </IconButton>
     </>
   ) : null;
@@ -789,11 +790,7 @@ export function LibraryPanel({
           <ScrollArea.Content {...stylex.props(s.scrollContent)}>
             {loading ? (
               <span role="status" {...stylex.props(s.notice, s.loading)}>
-                <LoaderCircle
-                  size={12}
-                  aria-hidden="true"
-                  {...stylex.props(panelStyles.spinner)}
-                />
+                <DelayedSpinner pending />
                 Loading the Library…
               </span>
             ) : null}
@@ -984,6 +981,7 @@ export function LibraryPanel({
                 <MenuItem
                   icon={<Upload size={13} />}
                   disabled={upload !== null}
+                  aria-busy={upload !== null}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   Upload files to the Library
