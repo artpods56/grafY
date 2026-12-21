@@ -29,7 +29,7 @@ export const workspace = {
   "account.light": "Light",
   "account.dark": "Dark",
   "account.system": "System",
-  "account.logout": "Log out",
+  "account.logout": "Sign out",
   "account.menu": "Account menu",
 
   "help.title": "Help",
@@ -248,4 +248,22 @@ export const workspace = {
   "settings.invitations.decline": "Decline",
   "settings.invitations.role":
     "{inviter} invited you to {workspace}. You'll be able to {roleSentence}.",
+
+  "account.session.checking": "Checking session",
+  "account.session.signIn": "Sign in",
+  "account.session.signInDetail":
+    "Sign in to open your projects and workspaces.",
+  "account.session.continue": "Continue with SSO",
+  "account.session.expired": "Your session has expired",
+  "account.session.expiredDetail":
+    "Sign in again to pick up where you left off.",
+  "account.session.again": "Sign in again",
+  "account.session.unavailable": "Session service unavailable",
+  "account.session.unavailableDetail":
+    "Could not confirm your session. Check the connection and try again.",
+  "account.session.signingOut": "Signing out",
+  "account.session.revoking": "Revoking this session…",
+  "account.session.logoutFailed": "Sign out could not be completed",
+  "account.session.logoutDetail":
+    "The server could not revoke this session. Try again before leaving.",
 } as const satisfies Catalog;

@@ -188,7 +188,7 @@ describe("ProjectSheet", () => {
       "All projects",
       "Settings",
       "Keyboard shortcuts",
-      "Log out",
+      "Sign out",
     ]) {
       expect(text, row).toContain(row);
     }

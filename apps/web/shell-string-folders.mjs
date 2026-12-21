@@ -40,4 +40,7 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workspaces/project-action-dialogs.tsx",
   "src/features/graphs/WorkspaceGraphBrowser.tsx",
   "src/features/graphs/GraphViewToggle.tsx",
+  "src/features/auth/AuthSessionBoundary.tsx",
+  "src/features/workbench/config-ui/NodeSelector.tsx",
+  "src/features/workbench/config-ui/node-selector/NodeSourceBar.tsx",
 ];

@@ -92,9 +92,23 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // file exists to name.
   "canvas.empty.title": ["source"],
   "projects.empty.body": ["source"],
-  // The Nodes tab is the name the owner chose for the catalog (Grafy draws
-  // graphs of nodes). The rest of the app still says "step" until that rename
-  // lands on its own; these keys are the tab's, and only the tab's.
+  // The link target is a Library artifact, distinct from a card or step output.
+  "library.artifact": ["artifact"],
+  // The Nodes tab and Add node picker name catalog definitions.
+  "nodes.picker.description": ["node"],
+  "nodes.picker.noMatch": ["node"],
+  "nodes.picker.information": ["node"],
+  "nodes.picker.loading": ["node"],
+  "nodes.picker.unavailable": ["node"],
+  "nodes.picker.all": ["node"],
+  "nodes.picker.loadingList": ["node"],
+  "nodes.picker.loadFailed": ["node"],
+  "nodes.picker.group": ["node"],
+  "nodes.picker.count": ["node"],
+  "nodes.details.missing": ["node"],
+  "nodes.details.starts": ["node"],
+  // Return to the list of matching nodes in the picker.
+  "nodes.picker.back": ["result"],
   "panel.nodes": ["node"],
   "nodes.summary": ["node"],
   "nodes.search.placeholder": ["node"],

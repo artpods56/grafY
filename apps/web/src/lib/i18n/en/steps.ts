@@ -118,4 +118,38 @@ export const steps = {
   "steps.footer.working": "Working on {step}",
   "steps.footer.workingCount": "Working on {count} steps",
   "steps.key.noKey": "No key",
+
+  "nodes.picker.group": "{name} nodes",
+  "nodes.picker.count": { one: "{count} node.", other: "{count} nodes." },
+  "nodes.picker.description": "Choose a node to add to the Canvas.",
+  "nodes.picker.noMatch":
+    "No nodes match this port and the current search or filter.",
+  "nodes.picker.noSteps": "No steps match this search.",
+  "nodes.picker.reset": "Reset search and filter",
+  "nodes.picker.information": "Node information",
+  "nodes.picker.back": "Back to results",
+  "nodes.picker.loading": "Loading node details…",
+  "nodes.picker.unavailable":
+    "Node details are unavailable until the list loads.",
+  "nodes.picker.select":
+    "Select a step to see what it needs and what it produces.",
+  "nodes.picker.noPermission": "You do not have permission to edit this graph.",
+  "nodes.picker.all": "All nodes",
+  "nodes.picker.loadingList": "Loading nodes…",
+  "nodes.picker.loadFailed": "Nodes could not be loaded.",
+  "nodes.picker.none": "No steps found.",
+
+  "nodes.filter.active": "Filters, {count} on",
+  "nodes.filter.areas": "Areas",
+  "nodes.filter.label": "Filters",
+  "nodes.filter.starts": "Starts a graph",
+  "nodes.filter.ports": "Takes or makes",
+  "nodes.filter.any": "Any type",
+
+  "nodes.details.missing":
+    "This saved node is unavailable. Choose another node.",
+  "nodes.details.starts": "No inputs. This node can start a graph.",
+
+  "steps.output.ready": "Output ready",
+  "steps.output.none": "No output yet",
 } as const satisfies Catalog;

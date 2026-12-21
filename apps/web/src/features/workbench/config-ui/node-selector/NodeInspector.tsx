@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -103,8 +104,7 @@ export function NodeInspector({
   // arrives not runnable is a canvas reconstruction of a saved operator that is
   // no longer in the live registry.
   const insertable = canInsert && spec.runnable !== false;
-  const unavailableReason =
-    "This saved operator is not in the live registry, so it cannot be inserted.";
+  const unavailableReason = t("nodes.details.missing");
   const disabledReason = canInsert ? unavailableReason : insertDisabledReason;
   const description =
     spec.description || "No description is available for this node.";
@@ -376,7 +376,7 @@ function PortList({
       ) : (
         <p {...stylex.props(s.empty)}>
           {input
-            ? "No inputs. This node can start a workflow."
+            ? t("nodes.details.starts")
             : "No outputs. This node finishes a branch."}
         </p>
       )}

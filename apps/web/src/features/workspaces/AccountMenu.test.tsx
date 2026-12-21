@@ -71,7 +71,7 @@ describe("AccountMenu", () => {
     const onLogout = await openAccount();
     const logout = [
       ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((row) => row.textContent === "Log out");
+    ].find((row) => row.textContent === "Sign out");
 
     await act(async () => logout!.click());
     expect(onLogout).toHaveBeenCalledOnce();

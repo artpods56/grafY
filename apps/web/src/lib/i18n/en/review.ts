@@ -307,7 +307,7 @@ export const review = {
     "1 decision names a record that is no longer in the input ({key}).",
   "review.queue.manyOrphans":
     "{count} decisions name records that are no longer in the input.",
-  "review.queue.removeOrphans": "Remove orphans",
+  "review.queue.removeOrphans": "Remove unmatched decisions",
   "review.queue.stale":
     "The data or decisions have changed. Your edits are still here. Check them before saving again.",
   "review.queue.permission": "You no longer have permission to save decisions.",

@@ -57,7 +57,7 @@ const THEMES: readonly {
 
 /**
  * The account menu (§6.2 App): who is signed in, Theme (Light · Dark · System)
- * and Log out. The trigger is the caller's avatar.
+ * and Sign out. The trigger is the caller's avatar.
  */
 export function AccountMenu({
   trigger,

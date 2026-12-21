@@ -146,4 +146,6 @@ export const files = {
     "These files are of different kinds. Pick files of one kind to use them in a step.",
   "useIn.noInput": "No step reads files of this kind.",
   "useIn.failed": "That input can't take these files.",
+
+  "library.artifact": "Library artifact",
 } as const satisfies Catalog;

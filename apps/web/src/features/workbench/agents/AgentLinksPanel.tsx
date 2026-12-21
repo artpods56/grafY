@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Trash2 } from "lucide-react";
@@ -455,7 +456,7 @@ export function AgentLinksPanel({
                 : stepTitle
               : link.kind === "card"
                 ? "Card"
-                : "Library item";
+                : t("library.artifact");
           return (
             <div
               key={link.id}

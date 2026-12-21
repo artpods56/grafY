@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { LocateFixed } from "lucide-react";
@@ -1343,8 +1344,8 @@ function OutputRow({
           />
           <span {...stylex.props(available && s.connectionName)}>
             {available
-              ? state?.summary?.trim() || "Result ready"
-              : "No result yet"}
+              ? state?.summary?.trim() || t("steps.output.ready")
+              : t("steps.output.none")}
           </span>
         </span>
       </div>
