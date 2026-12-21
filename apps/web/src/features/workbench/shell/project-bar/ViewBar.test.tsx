@@ -289,7 +289,8 @@ describe("ViewBar with saved views", () => {
     click(get('[data-view-actions="view-a"]'));
     click(item("Delete view"));
     expect(fns.onDeleteView).not.toHaveBeenCalled();
-    click(button("Delete"));
+    expect(document.body.textContent).toContain("Delete “Places”?");
+    click(button("Delete view"));
     expect(fns.onDeleteView).toHaveBeenCalledWith("view-a");
   });
 
@@ -316,6 +317,12 @@ describe("ViewBar with saved views", () => {
     expect(more.textContent).toBe("+2");
     click(more);
     const search = get<HTMLInputElement>("[data-view-search]");
+    typeInto(search, "unlisted");
+    expect(document.body.textContent).toContain("No views match “unlisted”.");
+    click(button("Clear search"));
+    expect(search.value).toBe("");
+    expect(document.activeElement).toBe(search);
+
     typeInto(search, "lodz");
     const rows = Array.from(document.querySelectorAll("[data-view-row]"));
     expect(rows.map((row) => row.textContent)).toEqual(["Łódź catalog"]);

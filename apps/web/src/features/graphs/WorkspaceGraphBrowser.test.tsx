@@ -408,6 +408,21 @@ describe("workspace graph browser", () => {
     ).toBeNull();
   });
 
+  it("does not suggest creating a project to a viewer", async () => {
+    browserState.workspace = {
+      ...browserState.workspace,
+      capabilities: ["view_project"],
+    };
+    browserState.data = { projects: [] };
+
+    const container = await renderBrowser();
+
+    expect(container.textContent).toContain(
+      "Projects will appear here when someone creates one.",
+    );
+    expect(container.textContent).not.toContain("Create a project");
+  });
+
   it("shows skeleton rows, failure with retry, and the empty state", async () => {
     browserState.data = undefined;
     browserState.isLoading = true;
@@ -576,32 +591,44 @@ describe("workspace graph browser address filters", () => {
     expect(browserState.replace).not.toHaveBeenCalled();
   });
 
-  it("shows an error notice when importing invalid JSON", async () => {
-    const container = await renderBrowser();
-    const fileInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Project file to import"]',
-    );
-    expect(fileInput).not.toBeNull();
-    const badFile = new File(["{not-valid-json"], "broken.json", {
-      type: "application/json",
-    });
-    Object.defineProperty(badFile, "text", {
-      value: () => Promise.resolve("{not-valid-json"),
-    });
-    Object.defineProperty(fileInput!, "files", {
-      value: [badFile],
-      configurable: true,
-    });
+  it.each([
+    {
+      name: "unreadable.json",
+      read: () => Promise.reject(new Error("disk error")),
+      expected: "Couldn’t read “unreadable.json”.",
+    },
+    {
+      name: "broken.json",
+      read: () => Promise.resolve("{not-valid-json"),
+      expected: "The selected file is not valid JSON.",
+    },
+  ])(
+    "explains the import failure for $name",
+    async ({ name, read, expected }) => {
+      const container = await renderBrowser();
+      const fileInput = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Project file to import"]',
+      );
+      expect(fileInput).not.toBeNull();
+      const badFile = new File([], name, {
+        type: "application/json",
+      });
+      Object.defineProperty(badFile, "text", {
+        value: read,
+      });
+      Object.defineProperty(fileInput!, "files", {
+        value: [badFile],
+        configurable: true,
+      });
 
-    await act(async () => {
-      fileInput!.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+      await act(async () => {
+        fileInput!.dispatchEvent(new Event("change", { bubbles: true }));
+      });
 
-    expect(apiMocks.importProject).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      "The selected file is not valid JSON.",
-    );
-  });
+      expect(apiMocks.importProject).not.toHaveBeenCalled();
+      expect(container.textContent).toContain(expected);
+    },
+  );
 
   it("imports a valid portable project JSON and navigates on clean success", async () => {
     apiMocks.importProject.mockResolvedValue({

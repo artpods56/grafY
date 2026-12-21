@@ -141,17 +141,11 @@ export function useProjectActions({
   const workspaceName = workspaceSelectorLabel(workspace);
 
   const attempt = React.useCallback(
-    async (work: () => Promise<void>) => {
+    async (failure: string, work: () => Promise<void>) => {
       try {
         await work();
-      } catch (error: unknown) {
-        notify({
-          tone: "error",
-          message:
-            error instanceof Error && error.message
-              ? error.message
-              : t("projects.actionFailed"),
-        });
+      } catch {
+        notify({ tone: "error", message: failure });
       } finally {
         await onChanged();
       }
@@ -176,51 +170,70 @@ export function useProjectActions({
           setDialog({ kind: action, project });
           return;
         case "star":
-          void attempt(() =>
+          void attempt(t("projects.failure.star", { name: project.name }), () =>
             setProjectStarred(workspace.id, project.id, !project.starred),
           );
           return;
         case "export":
-          void attempt(() =>
-            downloadProjectFile(workspace.id, project.id, project.name),
+          void attempt(
+            t("projects.failure.export", { name: project.name }),
+            () => downloadProjectFile(workspace.id, project.id, project.name),
           );
           return;
         case "duplicate":
-          void attempt(async () => {
-            const copy = await copyProjectRemote(
-              workspace.id,
-              project,
-              workspace.id,
-            );
-            notify({
-              tone: "success",
-              message: t("projects.duplicated", { name: copy.name }),
-              action: {
-                label: t("projects.open"),
-                onSelect: () => onOpen(workspace.slug, copy.id),
-              },
-            });
-          });
+          void attempt(
+            t("projects.failure.duplicate", { name: project.name }),
+            async () => {
+              const copy = await copyProjectRemote(
+                workspace.id,
+                project,
+                workspace.id,
+              );
+              notify({
+                tone: "success",
+                message: t("projects.duplicated", { name: copy.name }),
+                action: {
+                  label: t("projects.open"),
+                  onSelect: () => onOpen(workspace.slug, copy.id),
+                },
+              });
+            },
+          );
           return;
         case "archive": {
           const archived = !project.archived;
-          void attempt(async () => {
-            await setProjectArchived(workspace.id, project.id, archived);
-            notify({
-              tone: "success",
-              message: t(
-                archived ? "projects.archived" : "projects.unarchived",
-                { name: project.name },
-              ),
-              action: {
-                label: t("projects.undo"),
-                onSelect: () =>
-                  void attempt(() =>
-                    setProjectArchived(workspace.id, project.id, !archived),
-                  ),
-              },
-            });
-          });
+          void attempt(
+            t(
+              archived
+                ? "projects.failure.archive"
+                : "projects.failure.restore",
+              { name: project.name },
+            ),
+            async () => {
+              await setProjectArchived(workspace.id, project.id, archived);
+              notify({
+                tone: "success",
+                message: t(
+                  archived ? "projects.archived" : "projects.unarchived",
+                  { name: project.name },
+                ),
+                action: {
+                  label: t("projects.undo"),
+                  onSelect: () =>
+                    void attempt(
+                      t(
+                        archived
+                          ? "projects.failure.restore"
+                          : "projects.failure.archive",
+                        { name: project.name },
+                      ),
+                      () =>
+                        setProjectArchived(workspace.id, project.id, !archived),
+                    ),
+                },
+              });
+            },
+          );
           return;
         }
       }
@@ -297,8 +310,9 @@ export function useProjectActions({
                     onRename(name);
                     return;
                   }
-                  void attempt(() =>
-                    renameProjectRemote(workspace.id, project, name),
+                  void attempt(
+                    t("projects.failure.rename", { name: project.name }),
+                    () => renameProjectRemote(workspace.id, project, name),
                   );
                 }}
               />
@@ -329,20 +343,23 @@ export function useProjectActions({
                 onCancel={close}
                 onMove={(folderId, folderName) => {
                   close();
-                  void attempt(async () => {
-                    await moveProjectToFolder(
-                      workspace.id,
-                      project.id,
-                      folderId,
-                    );
-                    notify({
-                      tone: "success",
-                      message: t("projects.moved", {
-                        name: project.name,
-                        folder: folderName,
-                      }),
-                    });
-                  });
+                  void attempt(
+                    t("projects.failure.move", { name: project.name }),
+                    async () => {
+                      await moveProjectToFolder(
+                        workspace.id,
+                        project.id,
+                        folderId,
+                      );
+                      notify({
+                        tone: "success",
+                        message: t("projects.moved", {
+                          name: project.name,
+                          folder: folderName,
+                        }),
+                      });
+                    },
+                  );
                 }}
               />
             ) : null}
@@ -374,24 +391,27 @@ export function useProjectActions({
                 onCancel={close}
                 onCopy={(target) => {
                   close();
-                  void attempt(async () => {
-                    const copy = await copyProjectRemote(
-                      workspace.id,
-                      project,
-                      target.id,
-                    );
-                    notify({
-                      tone: "success",
-                      message: t("projects.copied", {
-                        name: copy.name,
-                        workspace: workspaceSelectorLabel(target),
-                      }),
-                      action: {
-                        label: t("projects.open"),
-                        onSelect: () => onOpen(target.slug, copy.id),
-                      },
-                    });
-                  });
+                  void attempt(
+                    t("projects.failure.copy", { name: project.name }),
+                    async () => {
+                      const copy = await copyProjectRemote(
+                        workspace.id,
+                        project,
+                        target.id,
+                      );
+                      notify({
+                        tone: "success",
+                        message: t("projects.copied", {
+                          name: copy.name,
+                          workspace: workspaceSelectorLabel(target),
+                        }),
+                        action: {
+                          label: t("projects.open"),
+                          onSelect: () => onOpen(target.slug, copy.id),
+                        },
+                      });
+                    },
+                  );
                 }}
               />
             ) : null}
@@ -434,14 +454,17 @@ export function useProjectActions({
                     const target = project;
                     close();
                     if (!target) return;
-                    void attempt(async () => {
-                      await deleteProjectRemote(workspace.id, target);
-                      notify({
-                        tone: "success",
-                        message: t("projects.deleted", { name: target.name }),
-                      });
-                      if (target.id === openProjectId) onDeleted?.(target);
-                    });
+                    void attempt(
+                      t("projects.failure.delete", { name: target.name }),
+                      async () => {
+                        await deleteProjectRemote(workspace.id, target);
+                        notify({
+                          tone: "success",
+                          message: t("projects.deleted", { name: target.name }),
+                        });
+                        if (target.id === openProjectId) onDeleted?.(target);
+                      },
+                    );
                   }}
                 >
                   {t("projects.delete.action")}
@@ -560,13 +583,7 @@ function MoveForm({
               await mutate();
               onMove(folder.id, folder.name);
             })
-            .catch((caught: unknown) => {
-              setError(
-                caught instanceof Error && caught.message
-                  ? caught.message
-                  : t("projects.actionFailed"),
-              );
-            })
+            .catch(() => setError(t("projects.failure.folder", { name })))
             .finally(() => setCreating(false));
         }}
       >

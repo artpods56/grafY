@@ -57,7 +57,7 @@ it("offers the W4 items in order and reports the one chosen", async () => {
     "Copy to another workspace…",
     "Export project file",
     "Archive",
-    "Delete…",
+    "Move to Trash…",
   ]);
   await act(async () => item("Duplicate").click());
   expect(onAction).toHaveBeenCalledWith("duplicate");
@@ -70,7 +70,7 @@ it("disables editing items for a viewer and says why", async () => {
     "Move to folder…",
     "Duplicate",
     "Archive",
-    "Delete…",
+    "Move to Trash…",
   ]) {
     expect(item(label).getAttribute("aria-disabled")).toBe("true");
     expect(item(label).getAttribute("title")).toBe("Only editors can do this.");

@@ -71,7 +71,7 @@ export const workspace = {
   "projects.menu.export": "Export project file",
   "projects.menu.archive": "Archive",
   "projects.menu.restore": "Restore from archive",
-  "projects.menu.delete": "Delete…",
+  "projects.menu.delete": "Move to Trash…",
   "projects.duplicated": "Duplicated as “{name}”.",
   "projects.copy.note": "Files, corrections and keys stay in {workspace}.",
   "projects.delete.confirm":
@@ -92,8 +92,7 @@ export const workspace = {
   "projects.importing": "Importing…",
   "projects.import.field": "Project file to import",
   "projects.import.invalidJson": "The selected file is not valid JSON.",
-  "projects.import.invalidFile":
-    "The selected file is not a valid Grafy project export.",
+  "projects.import.invalidFile": "Choose a JSON file exported from grafY.",
   "projects.import.failed": "The project could not be imported.",
   "projects.import.warnings": {
     one: "Imported “{name}” with {count} warning:",
@@ -425,4 +424,21 @@ export const workspace = {
   "settings.members.revoke": "Revoke review access",
   "settings.members.grant": "Grant review access",
   "settings.members.removeAction": "Remove",
+
+  "projects.empty.viewer":
+    "Projects will appear here when someone creates one.",
+  "projects.import.readFailed":
+    "Couldn’t read “{name}”. Check that you can open it and try again.",
+  "projects.trash.restoreFailed": "Couldn’t restore “{name}”. Try again.",
+  "projects.failure.star": "Couldn’t update the star for “{name}”. Try again.",
+  "projects.failure.export": "Couldn’t export “{name}”. Try again.",
+  "projects.failure.duplicate": "Couldn’t duplicate “{name}”. Try again.",
+  "projects.failure.archive": "Couldn’t archive “{name}”. Try again.",
+  "projects.failure.restore":
+    "Couldn’t restore “{name}” from the archive. Try again.",
+  "projects.failure.rename": "Couldn’t rename “{name}”. Try again.",
+  "projects.failure.move": "Couldn’t move “{name}”. Try again.",
+  "projects.failure.copy": "Couldn’t copy “{name}”. Try again.",
+  "projects.failure.delete": "Couldn’t move “{name}” to Trash. Try again.",
+  "projects.failure.folder": "Couldn’t create the folder “{name}”. Try again.",
 } as const satisfies Catalog;

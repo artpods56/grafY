@@ -51,4 +51,5 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/credentials/CredentialForm.tsx",
   "src/features/workspaces/WorkspaceCredentials.tsx",
   "src/features/workspaces/WorkspaceMembersDialog.tsx",
+  "src/features/workbench/shell/stage/SplitChooserPane.tsx",
 ];

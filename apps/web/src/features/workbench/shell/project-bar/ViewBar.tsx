@@ -146,6 +146,7 @@ export function ViewBar(props: ViewBarProps) {
   const [popoverOpen, setPopoverOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [pending, setPending] = React.useState<PendingAction | null>(null);
+  const searchRef = React.useRef<HTMLInputElement>(null);
   const anchorRef = React.useRef<HTMLButtonElement>(null);
   const selectedRowRef = React.useRef<HTMLButtonElement>(null);
   const medium = useMediaQuery(MEDIUM_QUERY);
@@ -615,9 +616,7 @@ export function ViewBar(props: ViewBarProps) {
                 <Popover.Trigger
                   ref={anchorRef}
                   data-view-overflow={overflow}
-                  aria-label={t("mode.views.findPlaceholder", {
-                    count: views.length,
-                  })}
+                  aria-label={t("mode.views.findPlaceholder")}
                   title={t("mode.views.findHint", { shortcut: findShortcut })}
                   {...stylex.props(s.tab, s.iconTab)}
                 >
@@ -651,11 +650,10 @@ export function ViewBar(props: ViewBarProps) {
             >
               <TextInput
                 type="search"
+                ref={searchRef}
                 data-view-search=""
                 aria-label={t("mode.views.find")}
-                placeholder={t("mode.views.findPlaceholder", {
-                  count: views.length,
-                })}
+                placeholder={t("mode.views.findPlaceholder")}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -703,9 +701,23 @@ export function ViewBar(props: ViewBarProps) {
                 })}
                 {matches.length === 0 ? (
                   <div role="status" {...stylex.props(s.empty)}>
-                    {views.length > 0
-                      ? t("mode.views.noMatch")
-                      : t("mode.views.empty")}
+                    {views.length > 0 ? (
+                      <>
+                        {t("mode.views.noMatch", { query: query.trim() })}{" "}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setQuery("");
+                            searchRef.current?.focus();
+                          }}
+                        >
+                          {t("projects.clearSearch")}
+                        </Button>
+                      </>
+                    ) : (
+                      t("mode.views.empty")
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -757,13 +769,13 @@ export function ViewBar(props: ViewBarProps) {
       />
       <ConfirmDialog
         open={dialog?.kind === "delete"}
-        title={t("mode.views.deleteTitle")}
-        message={
+        title={
           dialog?.kind === "delete"
-            ? t("mode.views.deleteConfirm", { title: dialog.title })
+            ? t("mode.views.deleteTitle", { title: dialog.title })
             : ""
         }
-        confirmLabel={t("app.dialog.delete")}
+        message={t("mode.views.deleteConfirm")}
+        confirmLabel={t("mode.views.delete")}
         danger
         onConfirm={() => {
           if (dialog?.kind === "delete") {

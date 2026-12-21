@@ -225,4 +225,6 @@ export const run = {
   "runs.timeline.stepMenu": "Actions for {step}",
   "runs.footer.count": { one: "{count} run", other: "{count} runs" },
   "runs.footer.running": { one: "{count} running", other: "{count} running" },
+
+  "runs.emptyViewer": "Runs will appear here when someone runs a step.",
 } as const satisfies Catalog;

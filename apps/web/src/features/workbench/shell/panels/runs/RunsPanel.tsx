@@ -841,7 +841,9 @@ export function RunsPanel(context: PanelContext) {
           </Notice>
         ) : model.empty ? (
           <div {...stylex.props(s.empty)}>
-            <p {...stylex.props(s.emptyText)}>{t("runs.empty")}</p>
+            <p {...stylex.props(s.emptyText)}>
+              {ctx?.canStart ? t("runs.empty") : t("runs.emptyViewer")}
+            </p>
             {ctx?.canStart ? (
               <Button size="sm" variant="primary" onClick={ctx.onRun}>
                 {t("runs.panelRun")}

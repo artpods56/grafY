@@ -88,6 +88,15 @@ function get(selector: string): HTMLElement {
 }
 
 describe("RunsPanel", () => {
+  it("only suggests Run when the viewer can start one", async () => {
+    await mount([], { canStart: false });
+
+    expect(document.body.textContent).toContain(
+      "Runs will appear here when someone runs a step.",
+    );
+    expect(document.body.textContent).not.toContain("Press Run");
+  });
+
   it("shows a stable page count and stops only the permitted run", async () => {
     const active = run({ status: "running", finished_at: null });
     const ctx = await mount([active, { ...active, id: "someone-else" }], {

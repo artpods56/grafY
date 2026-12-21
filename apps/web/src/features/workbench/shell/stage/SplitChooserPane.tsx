@@ -1,5 +1,6 @@
 "use client";
 
+import { t } from "@/lib/i18n";
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ChevronRight, GitBranch, Play, Search } from "lucide-react";
@@ -549,8 +550,8 @@ export function SplitChooserPane({
     graphAvailable || options.some((option) => option.source.kind === "flow");
   const flowAlreadyOpen = openSources.some((source) => source.kind === "flow");
   const relatedHeading = originTitle
-    ? `Related to ${originTitle}`
-    : "Related data";
+    ? t("stage.chooser.relatedTo", { title: originTitle })
+    : t("stage.chooser.related");
 
   return (
     <div
@@ -562,13 +563,13 @@ export function SplitChooserPane({
         <div {...stylex.props(s.intro)}>
           <h2 {...stylex.props(s.heading)}>
             {originTitle
-              ? `Open beside ${originTitle}`
-              : "What would you like to open?"}
+              ? t("stage.chooser.beside", { title: originTitle })
+              : t("stage.chooser.heading")}
           </h2>
           <p {...stylex.props(s.subtitle)}>
             {originArtifactId !== null
-              ? "Related items link automatically with your selection."
-              : "Pick any output, card, or step from this graph. Run a step to see lineage-linked suggestions."}
+              ? t("stage.chooser.link")
+              : t("stage.chooser.hint")}
           </p>
         </div>
 
@@ -581,12 +582,12 @@ export function SplitChooserPane({
               ref={inputRef}
               type="search"
               role="combobox"
-              aria-label="Search outputs, cards, steps and tools"
+              aria-label={t("stage.chooser.search")}
               aria-expanded="true"
               aria-autocomplete="list"
               aria-controls={controlledLists || undefined}
               aria-activedescendant={activeDomId}
-              placeholder="Search outputs, cards, steps…"
+              placeholder={t("stage.chooser.placeholder")}
               autoComplete="off"
               spellCheck={false}
               value={query}
@@ -605,18 +606,18 @@ export function SplitChooserPane({
               data-chooser-open-flow=""
               title={
                 flowAlreadyOpen
-                  ? "Data flow tile (already open)"
-                  : "Open interactive Data flow tile"
+                  ? t("stage.chooser.alreadyOpen")
+                  : t("stage.chooser.openFlow")
               }
               onClick={() => onSelectSource({ kind: "flow" })}
             >
               <GitBranch size={13} aria-hidden="true" />
-              Data flow
+              {t("stage.chooser.flow")}
             </Button>
           ) : null}
           {graphAvailable ? (
             <SegmentedControl<ChooserView>
-              aria-label="Show as"
+              aria-label={t("stage.chooser.showAs")}
               size="sm"
               value={view}
               onValueChange={(next) => {
@@ -625,8 +626,8 @@ export function SplitChooserPane({
                 inputRef.current?.focus({ preventScroll: true });
               }}
               options={[
-                { value: "graph", label: "Graph" },
-                { value: "list", label: "List" },
+                { value: "graph", label: t("stage.chooser.graph") },
+                { value: "list", label: t("stage.chooser.list") },
               ]}
             />
           ) : null}
@@ -642,7 +643,9 @@ export function SplitChooserPane({
               onToggleShowAllSteps={() => setShowAllSteps((shown) => !shown)}
               highlightedNodeId={highlightedNodeId}
               ariaLabel={
-                originTitle ? `Data flow around ${originTitle}` : "Data flow"
+                originTitle
+                  ? t("stage.chooser.around", { title: originTitle })
+                  : t("stage.chooser.flow")
               }
               onSelectSource={(next) => onSelectSource(next)}
             />
@@ -663,7 +666,7 @@ export function SplitChooserPane({
             </h3>
             {relatedLoading && sections.related.length === 0 ? (
               <p role="status" {...stylex.props(s.quiet)}>
-                Finding related data…
+                {t("stage.chooser.finding")}
               </p>
             ) : (
               <div
@@ -689,7 +692,9 @@ export function SplitChooserPane({
                     </span>
                     <span {...stylex.props(s.trailing)}>
                       {item.alreadyOpen ? (
-                        <span {...stylex.props(s.openTag)}>Open</span>
+                        <span {...stylex.props(s.openTag)}>
+                          {t("stage.chooser.open")}
+                        </span>
                       ) : null}
                       <span
                         data-relation-linked={
@@ -720,7 +725,9 @@ export function SplitChooserPane({
               id={`${toolsListId}-heading`}
               {...stylex.props(s.sectionHeading)}
             >
-              {originTitle ? `Run on ${originTitle}` : "Tools for this pane"}
+              {originTitle
+                ? t("stage.chooser.run", { title: originTitle })
+                : t("stage.chooser.tools")}
             </h3>
             {runningTool ? (
               <div
@@ -729,10 +736,10 @@ export function SplitChooserPane({
                 {...stylex.props(s.status)}
               >
                 <span {...stylex.props(s.statusText)}>
-                  {`Running ${runningTool.title}…`}
+                  {t("stage.chooser.running", { title: runningTool.title })}
                 </span>
                 <Button size="xs" variant="ghost" onClick={onCancelTool}>
-                  Stop
+                  {t("run.stop")}
                 </Button>
               </div>
             ) : null}
@@ -751,11 +758,7 @@ export function SplitChooserPane({
                 {sections.tools.map((item) => (
                   <div
                     key={item.id}
-                    title={
-                      canStartRun
-                        ? undefined
-                        : "You can't run steps in this project"
-                    }
+                    title={canStartRun ? undefined : t("stage.chooser.blocked")}
                     {...rowProps({ kind: "tool", item }, toolsBlocked)}
                   >
                     <span aria-hidden="true" {...stylex.props(s.rowMark)}>
@@ -786,7 +789,7 @@ export function SplitChooserPane({
                   id={`${browseListId}-heading`}
                   {...stylex.props(s.sectionHeading)}
                 >
-                  All outputs, cards &amp; steps
+                  {t("stage.chooser.all")}
                 </h3>
                 <div
                   id={browseListId}
@@ -828,7 +831,7 @@ export function SplitChooserPane({
                           </span>
                           {item.alreadyOpen ? (
                             <span {...stylex.props(s.trailing, s.openTag)}>
-                              Open
+                              {t("stage.chooser.open")}
                             </span>
                           ) : null}
                         </div>
@@ -855,7 +858,7 @@ export function SplitChooserPane({
                 }
               >
                 <span id={`${browseListId}-heading`}>
-                  {`Browse all outputs, cards & steps (${browseCount})`}
+                  {t("stage.chooser.browse", { count: browseCount })}
                 </span>
                 <ChevronRight size={13} aria-hidden="true" />
               </Button>
@@ -865,7 +868,7 @@ export function SplitChooserPane({
 
         {nothingFound ? (
           <p data-chooser-empty="" {...stylex.props(s.empty)}>
-            No matching outputs, tools, or steps.
+            {t("stage.chooser.empty")}
           </p>
         ) : null}
       </div>
