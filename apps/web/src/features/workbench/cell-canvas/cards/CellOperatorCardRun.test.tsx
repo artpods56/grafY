@@ -300,3 +300,14 @@ it("offers retry instead of a size warning when a dimension read fails", () => {
   expect(retry).toHaveBeenCalledExactlyOnceWith();
   expect(button('[aria-label="Run Document OCR"]').disabled).toBe(true);
 });
+
+it("identifies legacy operators even at rest and removes the badge on replacement", () => {
+  render({ legacy: true });
+  const badge = document.querySelector(
+    '[title="Older version kept for existing graphs"]',
+  );
+  expect(badge?.textContent).toBe("Legacy");
+
+  render({ legacy: false });
+  expect(document.body.textContent).not.toContain("Legacy");
+});

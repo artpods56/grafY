@@ -116,5 +116,6 @@ export const steps = {
   "steps.outputsToggle": "Show or hide outputs for {step}",
   "steps.footer.runs": "Runs",
   "steps.footer.working": "Working on {step}",
+  "steps.footer.workingCount": "Working on {count} steps",
   "steps.key.noKey": "No key",
 } as const satisfies Catalog;

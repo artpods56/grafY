@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 import type {
+  ArtifactOutputValue,
   ArtifactPreviewKind,
   ArtifactRef,
   RelatedLineageArtifact,
@@ -23,7 +24,6 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
 import type { ResultOrigin } from "../../artifacts/recognition-history";
-import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
@@ -54,18 +54,16 @@ import {
 } from "./LiveToolCandidatesPane";
 import { sharedLiveToolModel } from "./shared-candidates-model";
 import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
-import {
-  useInstanceOutputs,
-  type StoredOutput,
-} from "../../artifacts/use-graph-outputs";
+import { useInstanceOutputs } from "../../artifacts/use-graph-outputs";
 import {
   portsReferencedBySchema,
   resolvePortTableSources,
   type TableColumnFetchScope,
 } from "../../config-ui/table-columns";
 import type { RoomInstanceState } from "../../collaboration/protocol";
+import { singleOutputRef } from "../single-input-ref";
 import { readFailureCopy } from "../run/read-failure";
-import { outputItems } from "../review/review-pairing";
+import { isRefSequence } from "../review/review-pairing";
 import { previewKindOfType } from "../review/reviewable";
 import { useOutputHistory } from "../review/use-output-history";
 import {
@@ -207,6 +205,23 @@ export function paneRunState(
   }
 }
 
+function usePaneCancel(
+  data: StagePaneData,
+  nodeId: string,
+  state: PaneRunState,
+) {
+  const { cancelForNode } = data;
+  const surface = data.surfaces[nodeId];
+  return React.useMemo(() => {
+    if (state !== "running" && state !== "queued") return;
+    if (surface?.kind === "operator") {
+      if (surface.canCancel === false) return;
+      if (surface.onCancelRun) return surface.onCancelRun;
+    }
+    return cancelForNode(nodeId);
+  }, [cancelForNode, nodeId, state, surface]);
+}
+
 function failureSentence(
   instance: RoomInstanceState | undefined,
   step: string,
@@ -263,6 +278,7 @@ function PaneNotice({ children }: { readonly children: React.ReactNode }) {
 
 function Presented({
   resultOrigin,
+  sequenceRefs,
   workspaceId,
   artifact,
   previewKind,
@@ -282,6 +298,7 @@ function Presented({
   onVisibleColumnsChange,
 }: {
   readonly resultOrigin?: ResultOrigin;
+  readonly sequenceRefs?: readonly ArtifactRef[];
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind | null;
@@ -316,6 +333,8 @@ function Presented({
       <Chrome>
         <Renderer
           resultOrigin={resultOrigin}
+          isSequence={sequenceRefs !== undefined}
+          sequenceRefs={sequenceRefs}
           workspaceId={workspaceId}
           artifact={artifact}
           previewKind={previewKind ?? "file"}
@@ -566,8 +585,7 @@ function CardBody({
     data.viewerEdges,
     data.nodes,
   );
-  const refs = cardArtifactRefs(value);
-  const artifact = refs[0] ?? null;
+  const artifact = isRefSequence(value) ? value.item_refs[0] : value;
   if (!artifact)
     return useMode ? (
       <StageUnavailable />
@@ -613,6 +631,7 @@ function CardBody({
       <Presented
         workspaceId={data.workspaceId}
         artifact={artifact}
+        sequenceRefs={isRefSequence(value) ? value.item_refs : undefined}
         previewKind={previewKind}
         title={title}
         resultOrigin={
@@ -620,6 +639,9 @@ function CardBody({
             ? {
                 nodeId: producerId,
                 port,
+                isCurrentSingle:
+                  singleOutputRef(producer, port, data.instanceStates)
+                    ?.artifact_id === artifact.artifact_id,
                 fingerprint:
                   data.instanceStates[producerId]?.last_result_fingerprint,
               }
@@ -823,20 +845,11 @@ function NodeRunChrome({
   const node = data.nodes.find((item) => item.id === nodeId);
   const runState = paneRunState(instance, node?.data.execution.status);
   const failure = failureSentence(instance, node?.data.spec.title ?? "Step");
-  const surface = data.surfaces[nodeId];
-  const operator = surface?.kind === "operator" ? surface : null;
-  const canCancel = operator
-    ? Boolean(operator.canCancel)
-    : runState === "running" || runState === "queued";
-  const { canStartRun, onRunNode, onCancelRun } = data;
+  const onCancel = usePaneCancel(data, nodeId, runState);
+  const { canStartRun, onRunNode } = data;
   const onRun = React.useMemo(
     () => (canStartRun ? () => onRunNode(nodeId) : undefined),
     [canStartRun, nodeId, onRunNode],
-  );
-  const operatorCancel = operator?.onCancelRun;
-  const onCancel = React.useMemo(
-    () => operatorCancel ?? (() => onCancelRun(nodeId)),
-    [nodeId, onCancelRun, operatorCancel],
   );
   return (
     <OutputChrome
@@ -844,7 +857,7 @@ function NodeRunChrome({
       runState={runState}
       progress={runProgress(data, nodeId)}
       canStartRun={canStartRun}
-      canCancelRun={canCancel}
+      canCancelRun={Boolean(onCancel)}
       onRun={onRun}
       onCancel={onCancel}
       failure={failure}
@@ -853,12 +866,6 @@ function NodeRunChrome({
       }
     />
   );
-}
-
-function storedArtifact(stored: StoredOutput | undefined): ArtifactRef | null {
-  if (!stored) return null;
-  if (stored.single) return stored.single;
-  return outputItems(stored.value)[0] ?? null;
 }
 
 function OutputBody({
@@ -916,21 +923,19 @@ function OutputBody({
   const node = data.nodes.find((item) => item.id === nodeId);
   const failure = failureSentence(instance, node?.data.spec.title ?? "Step");
 
-  let artifact: ArtifactRef | null = null;
+  let value: ArtifactOutputValue | null | undefined;
   let loading = false;
   if (hasOverride) {
-    artifact = data.outputOverride?.[key] ?? null;
+    value = data.outputOverride?.[key];
   } else if (historyId) {
     loading = Boolean(history.isLoading);
     const entry = history.data?.entries.find((item) => item.id === historyId);
-    const value = entry?.outputs?.[port];
-    artifact = value ? (outputItems(value)[0] ?? null) : null;
+    value = entry?.outputs?.[port];
   } else {
     loading = fetched.loading;
-    artifact = storedArtifact(
-      fetched.outputs.find((item) => item.port === port),
-    );
+    value = fetched.outputs.find((item) => item.port === port)?.value;
   }
+  const artifact = (isRefSequence(value) ? value.item_refs[0] : value) ?? null;
   const portTitle =
     node?.data.spec.outputs.find((item) => item.name === port)?.title?.trim() ||
     port;
@@ -970,6 +975,7 @@ function OutputBody({
           artifact={artifact}
           previewKind={previewKind}
           title={portTitle}
+          sequenceRefs={isRefSequence(value) ? value.item_refs : undefined}
           resultOrigin={
             hasOverride
               ? undefined
@@ -977,6 +983,10 @@ function OutputBody({
                   nodeId,
                   port,
                   historyId,
+                  isCurrentSingle:
+                    !historyId &&
+                    singleOutputRef(node, port, data.instanceStates)
+                      ?.artifact_id === artifact.artifact_id,
                   fingerprint: instance?.last_result_fingerprint,
                 }
           }
@@ -1124,12 +1134,13 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       getArtifactTableSchema(workspaceId, artifactId),
     { revalidateOnFocus: false },
   );
+  const runState = paneRunState(instance, node?.data.execution.status);
+  const onCancel = usePaneCancel(data, nodeId, runState);
   if (!node) {
     return <PaneNotice>This step is no longer on the canvas.</PaneNotice>;
   }
   const surface = data.surfaces[nodeId];
   const operator = surface?.kind === "operator" ? surface : null;
-  const runState = paneRunState(instance, node.data.execution.status);
   const outputStates: Record<string, NodeConfigOutputState> = {};
   for (const port of node.data.spec.outputs) {
     const found = stored.outputs.find((item) => item.port === port.name);
@@ -1142,9 +1153,6 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
         : null,
     };
   }
-  const canCancel = operator
-    ? Boolean(operator.canCancel)
-    : runState === "running" || runState === "queued";
   return (
     <NodeConfigPane
       spec={node.data.spec}
@@ -1221,9 +1229,9 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       runState={runState}
       progress={runProgress(data, nodeId)}
       canStartRun={data.canStartRun}
-      canCancelRun={canCancel}
+      canCancelRun={Boolean(onCancel)}
       onRunNode={data.canStartRun ? () => data.onRunNode(nodeId) : undefined}
-      onCancelRun={operator?.onCancelRun ?? (() => data.onCancelRun(nodeId))}
+      onCancelRun={onCancel}
       failureMessage={failureSentence(instance, node.data.spec.title)}
       onShowOnCanvas={() => data.onShowOnCanvas(nodeId)}
     />

@@ -11,14 +11,22 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, final, override
+from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
 from PIL import Image
 
 from grafy_api.bootstrap.families import APPLICATION_FAMILIES
 from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.artifacts.dependencies import artifact_lineage_service
+from grafy_api.features.artifacts.lineage.service import ArtifactLineageService
+from grafy_api.features.artifacts.router import router as artifacts_router
 from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.service import RunService
+from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
+from grafy_client import GrafyClient, wire
+from grafy_core.application.identity import IdentityService
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -61,7 +69,9 @@ from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
+from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_storage import LocalFileObjectStore
+from grafy_testkit.api.app import create_db_url, db, seed_shared_workspace
 from grafy_testkit.api.pixel_tiler import png_bytes
 from grafy_testkit.api.run_harness import (
     PROJECT_ID,
@@ -72,6 +82,8 @@ from grafy_testkit.api.run_harness import (
     FakeRunEvents,
     FakeUnitOfWorkFactory,
 )
+from grafy_testkit.api.sdk import asgi_client
+from grafy_testkit.identity import ActorSwitcher
 from grafy_testkit.kernel.builders import FakeFacts, make_edge, make_node
 from grafy_plugin_llm.structured_extractor_sdk import normalize_strict_schema
 from grafy_workbench.catalog import build_builtin_registry
@@ -433,6 +445,7 @@ class Pipeline:
     events: FakeRunEvents
     values: ArtifactValues
     extractor: PageExtractor
+    lineage: ArtifactLineageService
 
     async def run(self, document: ProjectDocument) -> Run:
         self.documents.edit(document)
@@ -503,7 +516,9 @@ async def pipeline(tmp_path: Path) -> AsyncIterator[Pipeline]:
         runners=components.runner_factory,
     )
     try:
-        yield Pipeline(service, documents, events, values, extractor)
+        yield Pipeline(
+            service, documents, events, values, extractor, components.artifact_lineage
+        )
     finally:
         await service.close()
 
@@ -540,11 +555,9 @@ def _prompt(page: int, *, updated: bool = False, retry: str | None = None) -> st
     )
 
 
-@pytest.mark.parametrize("schema_operator", ["schema.import", "schema.builder"])
-async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
+async def _seed_inputs(
     pipeline: Pipeline,
-    schema_operator: str,
-) -> None:
+) -> tuple[ArtifactWriteContext, list[ArtifactRef], list[ArtifactRef]]:
     seed = ArtifactWriteContext(
         NodeExecutionContext(
             workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, node_id="seed"
@@ -564,6 +577,15 @@ async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
         for page in (1, 2, 3)
     ]
     texts = [await pipeline.values.write(TEXT_VALUE.key, text, seed) for text in OCR]
+    return seed, images, texts
+
+
+@pytest.mark.parametrize("schema_operator", ["schema.import", "schema.builder"])
+async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
+    pipeline: Pipeline,
+    schema_operator: str,
+) -> None:
+    seed, images, texts = await _seed_inputs(pipeline)
     document = _project(images, texts, schema_operator)
 
     run = await pipeline.run(document)
@@ -698,6 +720,94 @@ async def test_chwalewik_sequence_retry_assembly_and_partial_rerun(
     expected = resolved.rows.copy()
     expected[1] = {**library, "source_text": RAW_NAME + " w Lesznie"}
     assert reviewed_again.rows == expected
+
+
+@pytest.fixture
+async def lineage_client(
+    pipeline: Pipeline, tmp_path: Path
+) -> AsyncIterator[GrafyClient]:
+    async with db(create_db_url(tmp_path, "identity.sqlite3")) as database:
+        _ = await seed_shared_workspace(
+            database, user_id=USER_ID, workspace_id=WORKSPACE_ID
+        )
+        identity = IdentityService(lambda: SqlAlchemyUnitOfWork(database.sessions))
+        app = FastAPI()
+        app.include_router(artifacts_router, prefix="/v1")
+        app.dependency_overrides[workspace_actor] = ActorSwitcher(USER_ID).actor
+        app.dependency_overrides[identity_service] = lambda: identity
+        app.dependency_overrides[artifact_lineage_service] = lambda: pipeline.lineage
+        async with asgi_client(app) as client:
+            yield client
+
+
+@pytest.fixture(params=["schema.import", "schema.builder"])
+async def resolved_sequence(
+    pipeline: Pipeline, request: pytest.FixtureRequest
+) -> tuple[UUID, list[UUID]]:
+    _, images, texts = await _seed_inputs(pipeline)
+    run = await pipeline.run(_project(images, texts, request.param))
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    resolved = await pipeline.output("review", "resolved")
+    assert isinstance(resolved, ArtifactRef)
+    return resolved.artifact_id, [image.artifact_id for image in images]
+
+
+@pytest.mark.parametrize(
+    ("row", "contributing_scans"),
+    [pytest.param(1, (1,), id="single"), pytest.param(0, (0, 1), id="merged")],
+)
+async def test_resolved_row_matches_only_contributing_scans(
+    lineage_client: GrafyClient,
+    resolved_sequence: tuple[UUID, list[UUID]],
+    row: int,
+    contributing_scans: tuple[int, ...],
+) -> None:
+    resolved_id, scan_ids = resolved_sequence
+    request = wire.ResolveLineageRequest(
+        source_artifact_id=resolved_id,
+        items=[wire.LineageItemLocatorModel(kind="row", index=row)],
+        target_artifact_ids=scan_ids,
+    )
+
+    result = await lineage_client.endpoints.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID, body=request
+    )
+
+    for index, scan_id in enumerate(scan_ids):
+        target = result.data.targets[str(scan_id)]
+        assert target.hops == 5
+        assert target.status == "resolved"
+        if index in contributing_scans:
+            (match,) = target.matches
+            assert match.artifact_id == scan_id
+            assert (match.kind, match.index) == ("page", 0)
+        else:
+            assert target.matches == []
+
+
+async def test_scan_matches_all_split_rows_in_resolved_table(
+    lineage_client: GrafyClient,
+    resolved_sequence: tuple[UUID, list[UUID]],
+) -> None:
+    resolved_id, scan_ids = resolved_sequence
+    request = wire.ResolveLineageRequest(
+        source_artifact_id=scan_ids[2],
+        items=[wire.LineageItemLocatorModel(kind="page", index=0)],
+        target_artifact_ids=[resolved_id],
+    )
+
+    result = await lineage_client.endpoints.artifacts.resolve_artifact_lineage(
+        workspace_id=WORKSPACE_ID, body=request
+    )
+
+    target = result.data.targets[str(resolved_id)]
+    assert target.hops == 5
+    assert target.status == "resolved"
+    assert [(match.kind, match.index) for match in target.matches] == [
+        ("row", 2),
+        ("row", 3),
+        ("row", 4),
+    ]
 
 
 # Frozen v0.4.0 inputs, including the original prompt without a retry placeholder.

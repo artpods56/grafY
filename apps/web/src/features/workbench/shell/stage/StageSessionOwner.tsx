@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { OwnRunState } from "../../execution/useRunExecution";
 import * as stylex from "@stylexjs/stylex";
 
 import { ConfirmDialog } from "../dialogs/ConfirmDialog";
@@ -106,6 +107,7 @@ import {
   findCompanionMapSourceForDecisionNode,
   isMapPaneSource,
   resolveStagePaneArtifactId,
+  resolveStagePaneLineage,
   stageGraphArtifactIds,
   stageSourceOptions,
 } from "./stage-sources";
@@ -217,7 +219,7 @@ export interface StageSessionOwnerProps {
   readonly localAuthoringEnabled: boolean;
   readonly canStartRun: boolean;
   readonly canRunSavedGraph: boolean;
-  readonly running: boolean;
+  readonly ownRunsOnOpenGraph: readonly OwnRunState[];
   readonly currentUserId: string | null;
   readonly credentials: readonly Credential[];
   readonly nodeSecretStatuses: Readonly<
@@ -241,7 +243,7 @@ export interface StageSessionOwnerProps {
     nodeIds?: readonly string[],
   ) => void | Promise<unknown>;
   readonly runOutOfDate: () => void;
-  readonly cancelCurrentRun: () => void | Promise<unknown>;
+  readonly cancelForNode: StagePaneActions["cancelForNode"];
   readonly setRunError: (error: string | null) => void;
   readonly showStep: (nodeId: string) => void;
   readonly showToast: (toast: {
@@ -328,7 +330,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     localAuthoringEnabled,
     canStartRun,
     canRunSavedGraph,
-    running,
+    ownRunsOnOpenGraph,
     currentUserId,
     credentials,
     nodeSecretStatuses,
@@ -338,7 +340,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     pickEngineFor,
     runWorkflow,
     runOutOfDate,
-    cancelCurrentRun,
+    cancelForNode,
     setRunError,
     showStep,
     showToast,
@@ -768,13 +770,12 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     registry: registry ?? null,
     refreshToken: projectRoom.instancesRevision,
     initialFilter: reviewFilter,
-    runStep:
-      canStartRun && !running
-        ? (nodeId) => {
-            void runWorkflow("selected", [nodeId]);
-          }
-        : undefined,
-    runAll: canStartRun && !running ? runOutOfDate : undefined,
+    runStep: canStartRun
+      ? (nodeId) => {
+          void runWorkflow("selected", [nodeId]);
+        }
+      : undefined,
+    runAll: canStartRun ? runOutOfDate : undefined,
     showStep: (nodeId) => {
       closeReview();
       showStep(nodeId);
@@ -803,7 +804,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
             kind: "success",
             tone: noticeTone("success"),
             actions:
-              canStartRun && !running && !stageOpen && outOfDate.length > 0
+              canStartRun && !stageOpen && outOfDate.length > 0
                 ? [
                     {
                       label: t("review.run"),
@@ -882,28 +883,34 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     }),
     [artifactViewers.edges, artifactViewers.nodes, nodes],
   );
-  const stagePaneArtifactIdFor = React.useCallback(
-    (pane: { readonly source: PaneSource }): string | null =>
-      pane.source.kind === "decision-queue" &&
-      pane.source.nodeId === decisionQueueNodeId
-        ? (decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null)
-        : resolveStagePaneArtifactId(pane.source, stagePaneGraph),
-    [
-      decisionQueueInputs.itemsArtifactRef?.artifact_id,
-      decisionQueueNodeId,
-      stagePaneGraph,
-    ],
-  );
-  const stageLineagePanes = React.useMemo(
-    () =>
-      stageView
-        ? Object.values(stageView.panes).map((pane) => ({
-            paneId: pane.id,
-            artifactId: stagePaneArtifactIdFor(pane),
-          }))
-        : [],
-    [stagePaneArtifactIdFor, stageView],
-  );
+  const stageLineagePanes = React.useMemo(() => {
+    if (!stageView) return [];
+    return Object.values(stageView.panes).map(({ id, source }) => {
+      if (
+        source.kind === "decision-queue" &&
+        source.nodeId === decisionQueueNodeId
+      ) {
+        return {
+          paneId: id,
+          artifactId: decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null,
+        };
+      }
+      return {
+        paneId: id,
+        ...resolveStagePaneLineage(
+          source,
+          stagePaneGraph,
+          registry?.artifact_types,
+        ),
+      };
+    });
+  }, [
+    decisionQueueInputs.itemsArtifactRef?.artifact_id,
+    decisionQueueNodeId,
+    registry?.artifact_types,
+    stagePaneGraph,
+    stageView,
+  ]);
   const stageGraphIds = React.useMemo(() => {
     const ids = stageGraphArtifactIds(stagePaneGraph);
     const itemsId = decisionQueueInputs.itemsArtifactRef?.artifact_id;
@@ -1021,6 +1028,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
           );
         }
         provenanceSummary = `${verb} ${stagePaneTitleById(incoming.sourcePaneId)}: ${details.join(", ")}`;
+      } else if (incoming?.status === "no_match") {
+        provenanceSummary = `No matches from ${stagePaneTitleById(incoming.sourcePaneId)}`;
       } else if (incoming?.status === "artifact_only") {
         provenanceSummary = `No record lineage from ${stagePaneTitleById(incoming.sourcePaneId)}`;
       }
@@ -1044,7 +1053,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
             activeSelection: stageLineage.activeSelection,
             resolvedByArtifactId: stageLineage.resolvedByArtifactId,
             paneTitle: stagePaneTitleById,
-            paneArtifactId: stagePaneArtifactIdFor,
+            lineagePanes: stageLineagePanes,
             onActivatePane: stageSession.activatePane,
             onClearSelection: stageLineage.clearSelection,
             onOpenCanvas: () => leaveReview(),
@@ -1057,7 +1066,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       stageLineage.activeSourcePaneId,
       stageLineage.clearSelection,
       stageLineage.resolvedByArtifactId,
-      stagePaneArtifactIdFor,
+      stageLineagePanes,
       stagePaneTitleById,
       stageSession.activatePane,
       stageView,
@@ -1192,7 +1201,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   const artifactTypes = registry?.artifact_types ?? NO_ARTIFACT_TYPES;
   const resolvedSurfaces = surfaces ?? NO_SURFACES;
   const canEditStage = canEditProject && localAuthoringEnabled;
-  const canStartStageRun = canStartRun && !running;
 
   const onRunStageNode = React.useCallback(
     (nodeId: string) => {
@@ -1200,9 +1208,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     },
     [runWorkflow],
   );
-  const onCancelStageRun = React.useCallback(() => {
-    void cancelCurrentRun();
-  }, [cancelCurrentRun]);
   const onShowStageNodeOnCanvas = React.useCallback(
     (nodeId: string) => {
       decisionLeave.request({ kind: "showStep", nodeId });
@@ -1228,7 +1233,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       onConfigChange: updateConfig,
       onConfigPatch: updateConfigPatch,
       onRunNode: onRunStageNode,
-      onCancelRun: onCancelStageRun,
+      cancelForNode,
       onShowOnCanvas: onShowStageNodeOnCanvas,
       onOpenDecisionQueue: openDecisionQueue,
       onStartTableReview: requestStartTableReview,
@@ -1240,7 +1245,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     }),
     [
       adoptPaneArtifact,
-      onCancelStageRun,
+      cancelForNode,
       onRunStageNode,
       onShowStageNodeOnCanvas,
       openDecisionQueue,
@@ -1274,7 +1279,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       instanceStates: nodeInstanceStates,
       surfaces: resolvedSurfaces,
       canEdit: canEditStage,
-      canStartRun: canStartStageRun,
+      canStartRun,
       selectionInteractionFor,
       paneSyncFor,
       progressFor,
@@ -1287,7 +1292,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       artifactViewers.nodes,
       authoredDocument.origins,
       canEditStage,
-      canStartStageRun,
+      canStartRun,
       edges,
       nodeInstanceStates,
       nodes,
@@ -1318,7 +1323,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       nodes,
       edges,
       registry: registry ?? null,
-      canStartRun: canStartRun && !running,
+      canStartRun,
     }),
     [
       canStartRun,
@@ -1328,7 +1333,6 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       projectGraphs,
       projectId,
       registry,
-      running,
       secretStatusesByGraph,
       secretStatusesRevision,
     ],
@@ -1392,8 +1396,8 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     localDecisionsArtifactId:
       decisionQueueInputs.decisionsOrigin?.artifactRef?.artifact_id ?? null,
     hasPendingCommands: projectRoom.hasPendingCommands,
-    canRunSavedGraph,
-    running,
+    canRunSavedGraph: canStartRun && canRunSavedGraph,
+    ownRunsOnOpenGraph,
     downstreamAllCheap: Boolean(decisionDownstream?.allCheap),
     downstreamTargets: decisionDownstreamTargets,
     runSelected: (nodeIds) => runWorkflow("selected", [...nodeIds]),
@@ -1686,7 +1690,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
             updateConfigPatch(decisionQueueNodeId, { key_column: columnId })
           }
           canAutoUpdateDownstream={Boolean(
-            canStartRun && !running && decisionDownstream?.allCheap,
+            canStartRun && decisionDownstream?.allCheap,
           )}
           onSaved={(receipt) => {
             if (useMode || !openGraphId || !projectId) return;

@@ -1,5 +1,6 @@
 """Project records and append-only checkpoints on the caller’s SQL session."""
 
+from datetime import UTC, datetime
 from typing import cast, override
 from uuid import UUID
 
@@ -71,6 +72,7 @@ class SqlProjectRepository(ProjectRepositoryPort):
                     ).where(
                         table.c.workspace_id == workspace_id,
                         table.c.id == project_id,
+                        table.c.trashed_at.is_(None),
                     )
                 )
             )
@@ -89,6 +91,25 @@ class SqlProjectRepository(ProjectRepositoryPort):
             )
             .values(name=project.name, updated_at=project.updated_at)
         )
+
+    @override
+    async def set_trashed(
+        self, workspace_id: UUID, project_id: UUID, *, trashed: bool
+    ) -> bool:
+        table = schema.projects
+        changed = await self._session.scalar(
+            update(table)
+            .where(
+                table.c.workspace_id == workspace_id,
+                table.c.id == project_id,
+                table.c.trashed_at.is_(None)
+                if trashed
+                else table.c.trashed_at.is_not(None),
+            )
+            .values(trashed_at=datetime.now(UTC) if trashed else None)
+            .returning(table.c.id)
+        )
+        return changed is not None
 
     @override
     async def remove(self, workspace_id: UUID, project: Project) -> None:
@@ -113,7 +134,10 @@ class SqlProjectRepository(ProjectRepositoryPort):
                         table.c.created_at,
                         table.c.updated_at,
                     )
-                    .where(table.c.workspace_id == workspace_id)
+                    .where(
+                        table.c.workspace_id == workspace_id,
+                        table.c.trashed_at.is_(None),
+                    )
                     .order_by(table.c.updated_at.desc(), table.c.id.asc())
                 )
             )
@@ -128,11 +152,13 @@ class SqlProjectRepository(ProjectRepositoryPort):
         user_id: UUID,
         *,
         workspace_id: UUID | None = None,
+        trashed: bool = False,
     ) -> list[ProjectBrowserItem]:
         return await project_browser.list_accessible(
             self._session,
             user_id,
             workspace_id=workspace_id,
+            trashed=trashed,
         )
 
     # --- Append-only checkpoints -------------------------------------------------

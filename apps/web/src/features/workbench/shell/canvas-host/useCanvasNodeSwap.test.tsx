@@ -200,8 +200,8 @@ function swapSession(): ContextualDiscoverySession {
 }
 
 describe("useCanvasNodeSwap", () => {
-  it("openNodeSwap opens contextual discovery with the node endpoint and the catalog candidates", async () => {
-    const h = makeProps();
+  it("openNodeSwap offers compatible replacements during a Run", async () => {
+    const h = makeProps({ running: true });
     const hook = await renderHook(useCanvasNodeSwap, h.props);
     await React.act(async () => {
       hook.result.current.openNodeSwap("join");
@@ -227,14 +227,7 @@ describe("useCanvasNodeSwap", () => {
     ).toEqual([{ key: catalogNodeKey(twoSpec), choices: [] }]);
   });
 
-  it("openNodeSwap no-ops while running or without edit permission", async () => {
-    const running = makeProps({ running: true });
-    const runningHook = await renderHook(useCanvasNodeSwap, running.props);
-    await React.act(async () => {
-      runningHook.result.current.openNodeSwap("join");
-    });
-    expect(running.openContextualDiscovery).not.toHaveBeenCalled();
-
+  it("openNodeSwap no-ops without edit permission", async () => {
     const readOnly = makeProps({ canEditProject: false });
     const readOnlyHook = await renderHook(useCanvasNodeSwap, readOnly.props);
     await React.act(async () => {
@@ -255,8 +248,8 @@ describe("useCanvasNodeSwap", () => {
     expect(noRegistryHook.result.current.nodeSwapCandidates("join")).toBeNull();
   });
 
-  it("swapNode submits one atomic batch, selects the new node, and closes discovery", async () => {
-    const h = makeProps({ contextualDiscovery: swapSession() });
+  it("swapNode replaces the node atomically during a Run", async () => {
+    const h = makeProps({ running: true, contextualDiscovery: swapSession() });
     const hook = await renderHook(useCanvasNodeSwap, h.props);
 
     const found = hook.result.current.nodeSwapCandidates("join");
@@ -313,10 +306,10 @@ describe("useCanvasNodeSwap", () => {
     expect(h.clearRunError).toHaveBeenCalledTimes(1);
   });
 
-  it("swapNode no-ops while running", async () => {
+  it("swapNode no-ops without edit permission", async () => {
     const h = makeProps({
       contextualDiscovery: swapSession(),
-      running: true,
+      canEditProject: false,
     });
     const hook = await renderHook(useCanvasNodeSwap, h.props);
     await React.act(async () => {

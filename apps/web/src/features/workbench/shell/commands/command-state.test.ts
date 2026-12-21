@@ -237,14 +237,109 @@ describe("commandStates", () => {
     );
   });
 
-  it("Run says why while a Run is going", () => {
-    const states = commandStates(
-      testContext([cardFacts()], { running: true, runSelectedDisabled: true }),
-    );
-    expect(commandReason(states["run.selected"])).toBe(
-      "Wait until the run finishes.",
-    );
+  const startCommands = [
+    "run.selected",
+    "run.outOfDate",
+    "run.retryFailed",
+    "runs.runAgain",
+  ] as const;
+
+  it("offers independent Runs alongside Stop for the current user’s Run", () => {
+    const ctx = testContext([cardFacts()], { running: true });
+
+    const states = commandStates({
+      ...ctx,
+      run: { ...ctx.run, ownRunActive: true, retryFailed: true },
+    });
+
+    for (const id of [...startCommands, "run.stop"] as const) {
+      expect(states[id]).toMatchObject({ visible: true, enabled: true });
+    }
   });
+
+  it("requires permission to start another Run and ownership to stop one", () => {
+    const ctx = testContext([cardFacts()], { running: true });
+
+    const states = commandStates({
+      ...ctx,
+      run: { ...ctx.run, canStart: false, retryFailed: true },
+    });
+
+    for (const id of [...startCommands, "run.stop"] as const) {
+      expect(states[id].visible).toBe(false);
+    }
+  });
+
+  it.each(["run.disabled.saving", "run.disabled.draft"] as const)(
+    "keeps the save guard during a Run (%s)",
+    (reasonKey) => {
+      const ctx = testContext([cardFacts()], {
+        running: true,
+        runSelectedDisabled: true,
+      });
+
+      const states = commandStates({
+        ...ctx,
+        run: {
+          ...ctx.run,
+          ownRunActive: true,
+          retryFailed: true,
+          outOfDate: false,
+          reasonKey,
+        },
+      });
+
+      for (const id of startCommands) {
+        expect(states[id]).toMatchObject({ enabled: false, reasonKey });
+      }
+      expect(states["run.stop"].enabled).toBe(true);
+    },
+  );
+
+  it("still requires runnable, out-of-date or failed steps for each scope", () => {
+    const ctx = testContext([cardFacts()], {
+      running: true,
+      runSelectedDisabled: true,
+    });
+
+    const states = commandStates({
+      ...ctx,
+      run: { ...ctx.run, ownRunActive: true, outOfDate: false },
+    });
+
+    expect(states["run.selected"].reasonKey).toBe("canvas.reason.notRunnable");
+    expect(states["run.outOfDate"].reasonKey).toBe("run.button.upToDate");
+    expect(states["run.retryFailed"].visible).toBe(false);
+  });
+
+  it.each([true, false])(
+    "uses authoring rights for connection commands during a Run (%s)",
+    (authoring) => {
+      const ctx = testContext([], { running: true, pipeCount: 1, authoring });
+
+      const states = commandStates(ctx);
+
+      expect(states["canvas.editConnection"].enabled).toBe(authoring);
+      expect(states["canvas.removeConnection"].enabled).toBe(authoring);
+    },
+  );
+
+  it.each([true, false])(
+    "uses authoring rights for edits and Tidy up during a Run (%s)",
+    (authoring) => {
+      const ctx = testContext([cardFacts(), cardFacts()], {
+        running: true,
+        authoring,
+      });
+
+      const states = commandStates(ctx);
+
+      expect(states["canvas.tidyUp"].enabled).toBe(authoring);
+      expect(states["canvas.addStep"].enabled).toBe(authoring);
+      expect(states["canvas.delete"].enabled).toBe(authoring);
+      expect(states["canvas.duplicate"].enabled).toBe(authoring);
+    },
+  );
 
   it("Tidy up on an empty canvas says to add cards", () => {
     const states = commandStates(

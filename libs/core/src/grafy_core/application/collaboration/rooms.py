@@ -44,7 +44,11 @@ from grafy_core.domain.errors import (
 )
 from grafy_core.domain.graph_documents import GraphDocument
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
-from grafy_core.domain.projects import Project, validated_project_name
+from grafy_core.domain.projects import (
+    ProjectBrowserItem,
+    Project,
+    validated_project_name,
+)
 from grafy_core.kernel.project import ProjectDocument
 
 
@@ -383,6 +387,49 @@ class ProjectRooms:
             await uow.commit()
         return ProjectImport(project=staged.project, head=staged.head, receipt=receipt)
 
+    async def list_project_trash(
+        self, *, actor: ActorContext, workspace_id: UUID
+    ) -> list[ProjectBrowserItem]:
+        async with self._guard.transaction() as uow:
+            await authorize(
+                uow,
+                actor=actor,
+                workspace_id=workspace_id,
+                capability=WorkspaceCapability.DELETE_PROJECT,
+                operation="collaboration.project.trash.list",
+                resource_id=str(workspace_id),
+            )
+            return await uow.projects.list_accessible(
+                actor.user_id, workspace_id=workspace_id, trashed=True
+            )
+
+    async def restore_from_trash(
+        self, *, actor: ActorContext, workspace_id: UUID, project_id: UUID
+    ) -> None:
+        async with self._guard.transaction() as uow:
+            operation = "collaboration.project.restore"
+            await authorize(
+                uow,
+                actor=actor,
+                workspace_id=workspace_id,
+                capability=WorkspaceCapability.DELETE_PROJECT,
+                operation=operation,
+                resource_id=str(project_id),
+            )
+            changed = await uow.projects.set_trashed(
+                workspace_id, project_id, trashed=False
+            )
+            if not changed:
+                raise NotFoundError("Trashed Project", str(project_id))
+            await record_success(
+                uow,
+                actor=actor,
+                workspace_id=workspace_id,
+                operation=operation,
+                resource_id=str(project_id),
+            )
+            await uow.commit()
+
     async def delete(
         self,
         *,
@@ -428,8 +475,11 @@ class ProjectRooms:
                     project_id=project_id,
                     head=head,
                 )
-            await uow.collaboration.remove_head(workspace_id, project_id)
-            await uow.projects.remove(workspace_id, project)
+            changed = await uow.projects.set_trashed(
+                workspace_id, project_id, trashed=True
+            )
+            if not changed:
+                raise NotFoundError("Project", str(project_id))
             await record_success(
                 uow,
                 actor=actor,

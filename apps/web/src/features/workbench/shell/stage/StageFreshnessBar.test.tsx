@@ -55,7 +55,40 @@ describe("StageFreshnessBar", () => {
     expect(onUpdate).toHaveBeenCalledOnce();
   });
 
-  it("stays silent when everything is up to date or a run is already active", () => {
+  it("keeps Update available for stale steps beside a working step", () => {
+    const onUpdate = vi.fn();
+    const states = {
+      ...staleInput.states,
+      a: { state: "running" as const, lastResultFingerprint: null },
+    };
+    const runModel = runButtonModel({
+      ...staleInput,
+      states,
+      others: { count: 1 },
+    });
+    const freshness = runFreshness({
+      run: runModel,
+      steps: staleInput.steps,
+      states,
+      expensive: new Set(),
+      panes: [],
+      saved: new Map(),
+    });
+    render(
+      <StageFreshnessBar
+        runModel={runModel}
+        freshness={freshness}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    click(document.querySelector<HTMLButtonElement>("[data-run-update]")!);
+
+    expect(freshness.steps.map((step) => step.id)).toEqual(["b"]);
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("stays silent when everything is up to date", () => {
     const freshModel = runButtonModel({
       ...staleInput,
       states: {

@@ -1343,7 +1343,7 @@ async def test_copy_replays_the_same_command_id(harness: Harness) -> None:
     )
 
 
-async def test_delete_project_removes_the_head_and_the_project_rows(
+async def test_trash_retains_the_head_and_all_revisions(
     harness: Harness,
 ) -> None:
     workspace, owner = harness.workspace(name="Owner", slug="owner")
@@ -1355,9 +1355,9 @@ async def test_delete_project_removes_the_head_and_the_project_rows(
         actor=owner, workspace_id=workspace.id, project_id=project.id
     )
 
-    assert harness.store.projects == {}
-    assert harness.store.heads == {}
-    assert harness.revisions(project.id) == []
+    assert harness.store.projects[project.id].trashed_at is not None
+    assert harness.store.head_for(workspace.id, project.id).collaboration_sequence == 1
+    assert harness.revisions(project.id) == [1, 2]
     assert [event.operation for event in harness.audits][-1] == (
         "collaboration.project.delete"
     )
@@ -1394,7 +1394,7 @@ async def test_delete_refuses_uncheckpointed_drafts_and_a_moved_head(
         expected_room_epoch=head.room_epoch,
         expected_sequence=1,
     )
-    assert harness.store.projects == {}
+    assert harness.store.projects[project.id].trashed_at is not None
 
 
 async def test_delete_requires_the_delete_capability_and_the_right_workspace(

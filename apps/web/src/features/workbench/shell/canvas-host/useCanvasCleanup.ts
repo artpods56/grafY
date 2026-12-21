@@ -70,7 +70,7 @@ export interface UseCanvasCleanupInput {
   readonly projectId: string | null;
   readonly openGraphId: string | null;
   readonly registry: NodeRegistry | undefined;
-  readonly running: boolean;
+  readonly running?: boolean;
   readonly localAuthoringEnabledRef: React.RefObject<boolean>;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly artifactViewersRef: React.RefObject<ArtifactViewerCanvasState>;
@@ -124,7 +124,6 @@ export function useCanvasCleanup({
   projectId,
   openGraphId,
   registry,
-  running,
   localAuthoringEnabledRef,
   authoredDocumentRef,
   artifactViewersRef,
@@ -191,19 +190,18 @@ export function useCanvasCleanup({
     };
   }, [cleanupPanelOpen, cleanupWrapRef, setCleanupPanelOpen]);
 
-  // Invalidate pending clicks when the graph changes, a run starts or the
+  // Invalidate pending clicks when the graph changes or the
   // canvas unmounts. An old load must not release a newer click's lock.
   const pending = React.useRef<symbol | null>(null);
   React.useLayoutEffect(() => {
     return () => {
       pending.current = null;
     };
-  }, [cleanupTargetKey, running]);
+  }, [cleanupTargetKey]);
 
   const withPlanner = React.useCallback(
     async (apply: (planner: CleanupPlanner) => void) => {
-      if (running || !localAuthoringEnabledRef.current || pending.current)
-        return;
+      if (!localAuthoringEnabledRef.current || pending.current) return;
       const request = Symbol();
       pending.current = request;
       try {
@@ -217,7 +215,7 @@ export function useCanvasCleanup({
         if (pending.current === request) pending.current = null;
       }
     },
-    [localAuthoringEnabledRef, running],
+    [localAuthoringEnabledRef],
   );
 
   const runCanvasCleanup = React.useCallback(

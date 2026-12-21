@@ -10,22 +10,31 @@ from collections.abc import AsyncIterator, Collection
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from grafy_api.bootstrap.errors import register_http_error_handlers
+from grafy_api.bootstrap.families import build_application_registry
+from grafy_api.bootstrap.workbench import build_workbench_components
+from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.runs.dependencies import (
+    ArgumentArtifacts,
     artifact_authoring_service,
     artifact_content_service,
     run_service,
 )
+from grafy_api.features.runs.facts import ApplicationFactsFactory
 from grafy_api.features.runs.router import router
+from grafy_api.features.runs.service import RunService
 from grafy_api.shared.auth_dependencies import identity_service, workspace_actor
 from grafy_api.shared.project_scope import project_in_workspace
 from grafy_client import GrafyClient, wire
 from grafy_client.errors import error_body
+from grafy_core.artifacts import ArtifactObject
+from grafy_core.contracts.ocr import TiffPage
 from grafy_core.domain.identity import (
     ActorContext,
     WorkspaceAccess,
@@ -36,12 +45,21 @@ from grafy_core.domain.identity import (
 )
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import ProjectDocument
+from grafy_core.plugins import PluginRegistry
+from grafy_core.ports.node_secrets import ResolvedNodeSecret
+from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_plugin_litellm_ocr.craft import CraftDetector
 from grafy_testkit.api.run_harness import (
     ARTIFACT_ID,
     LIVE_OPERATOR,
     OTHER_WORKSPACE_ID,
     PROJECT_ID,
     WORKSPACE_ID,
+    FakeProjectDocumentSource,
+    FakeResultStoreFactory,
+    FakeRunEvents,
+    FakeSecretRevisionResolver,
+    FakeUnitOfWorkFactory,
     RunServiceHarness,
     caller_graph,
     child_graph,
@@ -50,6 +68,9 @@ from grafy_testkit.api.run_harness import (
     live_node,
 )
 from grafy_testkit.api.sdk import asgi_client
+from grafy_testkit.kernel.builders import make_edge, make_node, make_origin
+from grafy_workbench.implementation_identity import RegistryImplementationDigests
+from pydantic import JsonValue, SecretStr
 
 VIEWER = UUID(int=0xA3)
 TOKEN = UUID(int=0xB1)
@@ -132,10 +153,12 @@ def _argument(
     return {"to_port": port, "value": _ref(artifact_id, content_hash=content_hash)}
 
 
-def _app(service: RunServiceHarness, artifacts: WorkspaceArtifacts) -> FastAPI:
+def _app(
+    service: RunService, artifacts: WorkspaceArtifacts | ArgumentArtifacts
+) -> FastAPI:
     app = FastAPI()
     app.include_router(router, prefix="/v1")
-    app.dependency_overrides[run_service] = lambda: service.service
+    app.dependency_overrides[run_service] = lambda: service
     app.dependency_overrides[project_in_workspace] = lambda: SimpleNamespace(
         workspace_id=WORKSPACE_ID, id=PROJECT_ID
     )
@@ -148,7 +171,7 @@ def _app(service: RunServiceHarness, artifacts: WorkspaceArtifacts) -> FastAPI:
 
 
 async def _client_for(service: RunServiceHarness) -> AsyncIterator[RouteSetup]:
-    app = _app(service, WorkspaceArtifacts())
+    app = _app(service.service, WorkspaceArtifacts())
     async with asgi_client(app) as client:
         yield client, service, app
     await service.close()
@@ -528,3 +551,287 @@ async def test_a_call_node_runs_on_arguments_without_moving_inner_pointers(
 
     assert updated_pointers == pointers
     assert stored_result is not None
+
+
+type TiffRoute = tuple[GrafyClient, InMemoryUnitOfWork, ArtifactObject, ArtifactObject]
+
+
+@pytest.fixture(scope="module")
+def tiff_registry() -> tuple[PluginRegistry, RegistryImplementationDigests]:
+    registry = build_application_registry()
+    return registry, RegistryImplementationDigests.from_registry(
+        registry, uv_lock=Path(__file__).resolve().parents[6] / "uv.lock"
+    )
+
+
+@pytest.fixture
+async def tiff_route(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tiff_registry: tuple[PluginRegistry, RegistryImplementationDigests],
+) -> AsyncIterator[TiffRoute]:
+    """Real planner, runtime and argument storage with local pixel and detector doubles."""
+    source = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="file.tiff",
+        schema_version=1,
+        content_type="image/tiff",
+        sha256="a" * 64,
+    )
+    raster = ArtifactObject(
+        workspace_id=WORKSPACE_ID,
+        artifact_type="image.virtual_raster",
+        schema_version=1,
+        content_type="application/json",
+        inline_payload={"source": source.ref().model_dump(mode="json")},
+        sha256="b" * 64,
+    )
+    uow = InMemoryUnitOfWork()
+    async with uow:
+        await uow.artifacts.add(source)
+        await uow.artifacts.add(raster)
+        await uow.commit()
+
+    async def open_page(
+        self: ArtifactImageService, workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        assert workspace_id == WORKSPACE_ID
+        assert artifact_id in (raster.id, source.id)
+        return TiffPage(
+            900,
+            600,
+            AsyncMock(return_value=b"pixels"),
+            "a" * 64,
+            page,
+            source_ref=source.ref() if artifact_id == raster.id else None,
+        )
+
+    monkeypatch.setattr(ArtifactImageService, "open_run_tiff_page", open_page)
+    monkeypatch.setattr(CraftDetector, "detect", AsyncMock(return_value=[]))
+    secrets = AsyncMock()
+    secrets.resolve_secret.return_value = SecretStr("test")
+    secrets.resolve_secret_with_config.return_value = ResolvedNodeSecret(
+        SecretStr("test")
+    )
+    registry, digests = tiff_registry
+    components = build_workbench_components(
+        plugin_registry=registry,
+        workspace=tmp_path,
+        unit_of_work=uow,
+        node_secrets=secrets,
+    )
+    definition = graph(
+        "main",
+        [
+            make_node(
+                "split",
+                operator_id="ocr.split_tiff_windows",
+                operator_version=2,
+                config={"tile_width": 600},
+            ),
+            make_node(
+                "pick",
+                operator_id="sequence.item_at",
+                bindings=[("T", "image.tiff_window", 1)],
+                config={"index": 1},
+            ),
+            make_node(
+                "select",
+                operator_id="image.select_tiff_window",
+                config={
+                    "scope": "Selected area",
+                    "col": 620,
+                    "row": 20,
+                    "width": 200,
+                    "height": 120,
+                },
+            ),
+            make_node(
+                "resplit", operator_id="ocr.split_tiff_windows", operator_version=2
+            ),
+            make_node("craft", operator_id="ocr.craft_provider"),
+            make_node(
+                "detect",
+                operator_id="ocr.detect_tiff_text",
+                operator_version=2,
+                config={"strategy": "Single crop"},
+            ),
+            make_node(
+                "mapped",
+                operator_id="ocr.detect_tiff_text",
+                operator_version=2,
+                config={"strategy": "Single crop"},
+            ),
+        ],
+        edges=[
+            make_edge("items", "split", "pick", from_port="windows", to_port="items"),
+            make_edge("one", "pick", "select", from_port="item", to_port="tiff"),
+            make_edge(
+                "again", "select", "resplit", from_port="window", to_port="window"
+            ),
+            make_edge("area", "select", "detect", from_port="window", to_port="window"),
+            make_edge(
+                "all",
+                "split",
+                "mapped",
+                from_port="windows",
+                to_port="window",
+                collection_mode="map",
+            ),
+            make_edge(
+                "engine", "craft", "detect", from_port="detector", to_port="detector"
+            ),
+            make_edge(
+                "other", "craft", "mapped", from_port="detector", to_port="detector"
+            ),
+        ],
+        origins=[make_origin("input", "split", to_port="window", value=raster.ref())],
+    )
+    service = RunService(
+        documents=FakeProjectDocumentSource(ProjectDocument(graphs=(definition,))),
+        uow_factory=FakeUnitOfWorkFactory(),
+        result_store_factory=FakeResultStoreFactory(),
+        facts=ApplicationFactsFactory(
+            registry=registry,
+            digests=digests,
+            secrets=FakeSecretRevisionResolver(),
+        ),
+        runners=components.runner_factory,
+        events=FakeRunEvents(),
+        concurrency=2,
+        service_operators=registry.service_operators,
+        registry=registry,
+    )
+    app = _app(service, components.artifact_content)
+    app.dependency_overrides[artifact_authoring_service] = (
+        lambda: components.artifact_authoring
+    )
+    try:
+        async with asgi_client(app) as client:
+            yield client, uow, source, raster
+    finally:
+        await service.close()
+
+
+@pytest.mark.parametrize("target", ["detect", "resplit", "mapped"])
+async def test_window_edges_through_the_runner(
+    tiff_route: TiffRoute, target: str
+) -> None:
+    client, uow, source, raster = tiff_route
+
+    response = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id=target,
+        body=wire.CallNodeToolRequest(),
+    )
+
+    output = response.data.outputs["windows" if target == "resplit" else "regions"]
+    refs = (
+        output.item_refs if isinstance(output, wire.ArtifactRefSequence) else [output]
+    )
+    areas: list[object] = []
+    async with uow:
+        for ref in refs:
+            item = await uow.artifacts.get(WORKSPACE_ID, ref.artifact_id)
+            assert item is not None and item.inline_payload is not None
+            assert item.inline_payload["source"] == source.ref().model_dump(mode="json")
+            assert item.inline_payload["raster"] == raster.ref().model_dump(mode="json")
+            areas.append(item.inline_payload["window"])
+    if target == "mapped":
+        assert areas == [
+            dict(page=0, col=0, row=0, width=600, height=600),
+            dict(page=0, col=600, row=0, width=300, height=600),
+        ]
+    else:
+        assert areas == [dict(page=0, col=620, row=20, width=200, height=120)]
+
+
+async def test_live_inline_then_stored_window(tiff_route: TiffRoute) -> None:
+    client, uow, source, raster = tiff_route
+    area: dict[str, JsonValue] = dict(page=3, col=40, row=20, width=200, height=120)
+    inline = wire.InlineToolArgument(
+        artifact_type="image.tiff_window",
+        payload={
+            "source": source.ref().model_dump(mode="json"),
+            "raster": raster.ref().model_dump(mode="json"),
+            "window": area,
+        },
+    )
+
+    split = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id="split",
+        body=wire.CallNodeToolRequest(
+            arguments=[wire.CallNodeToolArgument(to_port="window", inline=inline)]
+        ),
+    )
+
+    windows = split.data.outputs["windows"]
+    assert isinstance(windows, wire.ArtifactRefSequence)
+    assert len(windows.item_refs) == 1
+
+    for argument in (
+        wire.CallNodeToolArgument(to_port="window", value=windows.item_refs[0]),
+        wire.CallNodeToolArgument(to_port="window", inline=inline),
+    ):
+        detected = await client.endpoints.runs.call_node_tool(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            graph_id="main",
+            node_id="detect",
+            body=wire.CallNodeToolRequest(arguments=[argument]),
+        )
+
+        result = detected.data.outputs["regions"]
+        assert isinstance(result, wire.ArtifactRef)
+        async with uow:
+            item = await uow.artifacts.get(WORKSPACE_ID, result.artifact_id)
+        assert item is not None and item.inline_payload is not None
+        assert item.inline_payload["window"] == area
+        assert item.inline_payload["raster"] == inline.payload["raster"]
+
+
+@pytest.mark.parametrize("target", ["split", "detect"])
+@pytest.mark.parametrize("virtual", [False, True])
+async def test_live_scan_defaults_to_full_first_page(
+    tiff_route: TiffRoute, target: str, virtual: bool
+) -> None:
+    client, uow, source, raster = tiff_route
+    scan = raster if virtual else source
+    argument = wire.CallNodeToolArgument(
+        to_port="window", value=wire.ArtifactRef.model_validate(scan.ref().model_dump())
+    )
+
+    response = await client.endpoints.runs.call_node_tool(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        graph_id="main",
+        node_id=target,
+        body=wire.CallNodeToolRequest(arguments=[argument]),
+    )
+
+    output = response.data.outputs["windows" if target == "split" else "regions"]
+    refs = (
+        output.item_refs if isinstance(output, wire.ArtifactRefSequence) else [output]
+    )
+    areas: list[object] = []
+    async with uow:
+        for ref in refs:
+            item = await uow.artifacts.get(WORKSPACE_ID, ref.artifact_id)
+            assert item is not None and item.inline_payload is not None
+            assert item.inline_payload["source"] == source.ref().model_dump(mode="json")
+            assert item.inline_payload.get("raster") == (
+                raster.ref().model_dump(mode="json") if virtual else None
+            )
+            areas.append(item.inline_payload["window"])
+    if target == "split":
+        assert areas == [
+            dict(page=0, col=0, row=0, width=600, height=600),
+            dict(page=0, col=600, row=0, width=300, height=600),
+        ]
+    else:
+        assert areas == [dict(page=0, col=0, row=0, width=900, height=600)]

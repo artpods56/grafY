@@ -16,6 +16,8 @@ import {
   checkpointProject,
   createProject,
   deleteProject,
+  listProjectTrash,
+  restoreProjectFromTrash,
   getCollaborativeHead,
   getProjectNodeSecrets,
   graphFromProjectHead,
@@ -142,6 +144,24 @@ describe("project HTTP API", () => {
       name: "Intake",
       graph_name: "Main",
     });
+  });
+
+  it("lists and restores projects in the selected workspace trash", async () => {
+    const path = "/api/v1/workspaces/workspace%2F1/projects";
+    json({ projects: [] });
+
+    await listProjectTrash(WORKSPACE_ID);
+    const [url, init] = lastCall();
+
+    expect(url).toBe(path + "/trash");
+    expect(init.method).toBe("GET");
+
+    json({});
+    await restoreProjectFromTrash(WORKSPACE_ID, PROJECT_ID);
+    const [restoreUrl, restoreInit] = lastCall();
+
+    expect(restoreUrl).toBe(path + "/" + PROJECT_ID + "/restore");
+    expect(restoreInit.method).toBe("POST");
   });
 
   it("deletes only with the exact head it was shown, when it was shown one", async () => {

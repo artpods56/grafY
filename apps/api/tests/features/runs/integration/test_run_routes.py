@@ -383,6 +383,53 @@ def test_graph_instances_are_derived_and_move_with_the_computation(
     assert output.content_hash == body.result_fingerprint
 
 
+def test_restoring_a_project_keeps_its_run_result(project_room: RoomHarness) -> None:
+    api = project_room.api
+    workspace_id = project_room.workspace_id
+    project_id = project_room.project_id
+    with project_room.open_room(project_id) as websocket:
+        websocket.expect("room.ready")
+        started = api.runs.start_run(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            body=wire.StartRunRequest(
+                graph_id=FLOW_GRAPH_ID, targets=[wire.RunTargetRequest(node_id=FIRST)]
+            ),
+        ).data
+        project_room.runner.release(FIRST)
+        outcome = wait_for_finished(websocket, started.id)
+        assert outcome == "succeeded"
+    before = api.runs.get_instance_result(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=FIRST,
+        call_path=[],
+    ).data
+    head = api.projects.get_project_head(
+        workspace_id=workspace_id, project_id=project_id
+    ).data
+
+    api.projects.delete_project(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        expected_room_epoch=head.room_epoch,
+        expected_sequence=head.collaboration_sequence,
+    )
+    api.projects.restore_project_from_trash(
+        workspace_id=workspace_id, project_id=project_id
+    )
+    after = api.runs.get_instance_result(
+        workspace_id=workspace_id,
+        project_id=project_id,
+        graph_id=FLOW_GRAPH_ID,
+        node_id=FIRST,
+        call_path=[],
+    ).data
+
+    assert after == before
+
+
 def test_instance_result_reads_the_last_result_after_the_document_moved(
     project_room: RoomHarness,
 ) -> None:

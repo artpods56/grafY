@@ -38,7 +38,10 @@ export const runStyles = stylex.create({
     paddingInline: tokens.space2,
     borderRadius: tokens.radiusSm,
     borderWidth: 0,
-    backgroundColor: { default: "transparent", ":hover": tokens.colorHover },
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorHover,
+    },
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
     whiteSpace: "nowrap",

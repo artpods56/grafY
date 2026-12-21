@@ -267,7 +267,6 @@ function lifecycleOptions(
       initialGraphId,
       registry,
       document,
-      isExecutionRunning: () => false,
       replaceDocument: callbacks.replaceDocument,
       replacePresentation: callbacks.replacePresentation,
       updateDocumentName,

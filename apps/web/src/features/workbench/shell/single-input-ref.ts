@@ -58,6 +58,6 @@ export function singleOutputRef(
       return null;
   }
   const output = run.outputs.find((candidate) => candidate.port === port);
-  const fed = output ? cardArtifactRefs(output.value) : [];
-  return fed.length === 1 ? (fed[0] ?? null) : null;
+  if (!output || "item_refs" in output.value) return null;
+  return output.value;
 }

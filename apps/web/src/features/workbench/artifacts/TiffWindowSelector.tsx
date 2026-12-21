@@ -20,6 +20,8 @@ import {
   exceedsSingleCropLimit,
   singleCropError,
   withinPage,
+  withinArea,
+  wholePage,
   reduceDraft,
   startDraft,
   type TiffWindow,
@@ -59,6 +61,7 @@ const s = stylex.create({
 
 export type TiffWindowSelection = {
   window: TiffWindow;
+  bounds?: TiffWindow;
   wholePage?: boolean;
   singleCrop?: boolean;
   readOnly?: boolean;
@@ -87,14 +90,15 @@ export function TiffWindowSelector({
     element.style.pointerEvents = "none";
     return element;
   });
+  const bounds = selection.bounds ?? wholePage(selection.window.page, size);
   const [state, dispatch] = useReducer(
-    (state: Draft, action: Action) => reduceDraft(state, action, size),
+    (state: Draft, action: Action) => reduceDraft(state, action, bounds),
     selection.window,
     startDraft,
   );
   const { drag, mode } = state;
   const shown = editing ? state.window : selection.window;
-  const valid = withinPage(shown, size);
+  const valid = withinPage(bounds, size) && withinArea(shown, bounds);
   const large = exceedsSingleCropLimit(shown);
   const target = useRef<HTMLDivElement>(null);
   function cancel() {
@@ -196,7 +200,7 @@ export function TiffWindowSelector({
         disabled={!!drag}
         onClick={() => dispatch({ type: "whole" })}
       >
-        Whole page
+        {selection.bounds ? "Whole area" : "Whole page"}
       </Button>
       <span role="status">
         {areaLabel(shown)}
@@ -213,7 +217,7 @@ export function TiffWindowSelector({
         onClick={() =>
           selection.onChange?.(
             shown,
-            shown.width === size.width && shown.height === size.height,
+            shown.width === bounds.width && shown.height === bounds.height,
           )
         }
       >
@@ -251,6 +255,20 @@ export function TiffWindowSelector({
             strokeWidth={2}
             vectorEffect="non-scaling-stroke"
           />
+          {selection.bounds && (
+            <rect
+              aria-label="Input window boundary"
+              x={bounds.col}
+              y={bounds.row}
+              width={bounds.width}
+              height={bounds.height}
+              fill="none"
+              stroke="orange"
+              strokeDasharray="6 4"
+              strokeWidth={2}
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
         </svg>,
         layer,
       )}

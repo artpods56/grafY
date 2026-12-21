@@ -124,3 +124,68 @@ it("waits for pending descriptor reads before allowing a mapped run", () => {
   const issue = tiffWindowIssue(detector, new Map(), [], [origin], sizes);
   expect(issue).toBe("Checking TIFF dimensions…");
 });
+
+it.each(["file.tiff", "image.virtual_raster"])(
+  "checks direct %s dimensions on page zero and reports failed reads",
+  (artifact_type) => {
+    const input = {
+      ...origin,
+      collection_mode: "direct" as const,
+      value: { artifact_id: "scan", artifact_type, schema_version: 1 },
+    };
+    const issue = tiffWindowIssue(
+      detector,
+      new Map(),
+      [],
+      [input],
+      new Map([["scan:0", large]]),
+    );
+    const failed = tiffWindowIssue(
+      detector,
+      new Map(),
+      [],
+      [input],
+      new Map([["scan:0", "failed" as const]]),
+    );
+    const unknown = tiffWindowIssue(detector, new Map(), [], []);
+    expect(issue).toContain("1,001,000");
+    expect(failed).toMatch(/retry/i);
+    expect(unknown).toBeNull();
+  },
+);
+
+it("checks the input window itself for Whole area even with the page field wired", () => {
+  const data = createWorkflowNodeData(
+    nodeSpecFixture({ operator_id: "image.select_tiff_window" }),
+  );
+  data.config = { scope: "Whole TIFF page", page: 5 };
+  const nodes = new Map([
+    ["select", { id: "select", position: { x: 0, y: 0 }, data }],
+  ]);
+  const edges = [
+    {
+      id: "window",
+      source: "select",
+      sourcePort: "window",
+      target: "detect",
+      targetPort: "window",
+    },
+    {
+      id: "page",
+      source: "number",
+      sourcePort: "value",
+      target: "select",
+      targetPort: "config.page",
+    },
+  ];
+  const parent = {
+    ...origin,
+    to_node: "select",
+    to_port: "tiff",
+    collection_mode: "direct" as const,
+    value: { ...type, artifact_id: "b" },
+  };
+
+  const issue = tiffWindowIssue(detector, nodes, edges, [parent], sizes);
+  expect(issue).toContain("1,001,000");
+});

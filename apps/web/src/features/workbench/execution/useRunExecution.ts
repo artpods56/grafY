@@ -76,6 +76,8 @@ interface UseRunExecutionOptions {
 
 /** How this tab's last Run ended, for the outcome notice (§7.1 Finished). */
 export interface OwnRunOutcome {
+  readonly graphId: string;
+  readonly progressSnapshot: readonly string[];
   readonly runId: string;
   readonly status: RunStatus;
   /** The server's message, kept for Technical details only. */
@@ -87,10 +89,29 @@ export interface OwnRunOutcome {
 
 /** What this tab asked for, while it asked for it. */
 export interface OwnRunState {
-  runId: string;
-  scope: RunScope;
-  graphId: string;
-  targets: readonly RunTargetInput[];
+  readonly runId: string;
+  readonly scope: RunScope;
+  readonly graphId: string;
+  readonly targets: readonly RunTargetInput[];
+  readonly startedFingerprint: string;
+  readonly status: RunStatus;
+  readonly stopping: boolean;
+  readonly progressSnapshot: readonly string[];
+  readonly createdAt: string;
+}
+
+interface TrackedRun extends OwnRunState {
+  readonly launchOrder: number;
+}
+
+function projectRuns() {
+  return {
+    own: new Map<string, TrackedRun>(),
+    retrySettlement: new Set<string>(),
+    launching: new Set<string>(),
+    nextLaunch: 0,
+    listRequest: 0,
+  };
 }
 
 const RUN_BLOCKED_WAITING_FOR_SAVE =
@@ -174,13 +195,19 @@ export function useRunExecution({
   setNodes,
   setRunError,
 }: UseRunExecutionOptions) {
-  // This tab's own demand. It is a ref because the loop below and a cancellation
-  // request have to agree on it in the same tick, before React publishes anything.
-  const ownRunRef = React.useRef<OwnRunState | null>(null);
+  // POSTs, cancellations and room reads can all finish before React renders.
+  // Keep the live collection scoped to the Project and publish immutable rows.
+  const runsRef = React.useRef(projectRuns());
+  const [ownRuns, setOwnRuns] = React.useState<readonly OwnRunState[]>([]);
+  const publishOwnRuns = React.useCallback(() => {
+    setOwnRuns(
+      [...runsRef.current.own.values()].sort(
+        (a, b) => a.launchOrder - b.launchOrder,
+      ),
+    );
+  }, []);
   const generationRef = React.useRef(0);
   const mountedRef = React.useRef(true);
-  /** The fingerprint the canvas held when this tab's Run was started. */
-  const startedFingerprintRef = React.useRef("");
   const snapshotRef = React.useRef({
     activeGraph,
     fingerprint: currentExecutionFingerprint,
@@ -192,13 +219,14 @@ export function useRunExecution({
     };
   }, [activeGraph, currentExecutionFingerprint]);
 
-  const [ownRun, setOwnRun] = React.useState<OwnRunState | null>(null);
-  const [ownRunStatus, setOwnRunStatus] = React.useState<RunStatus | null>(
-    null,
-  );
   const [announcement, setAnnouncement] = React.useState("");
-  const [outcome, setOutcome] = React.useState<OwnRunOutcome | null>(null);
-  const [stopping, setStopping] = React.useState(false);
+  const [outcomesByGraph, setOutcomesByGraph] = React.useState<
+    Readonly<Record<string, OwnRunOutcome>>
+  >({});
+  const [settlementRetryCount, setSettlementRetryCount] = React.useState(0);
+  const syncSettlementRetry = React.useCallback(() => {
+    setSettlementRetryCount(runsRef.current.retrySettlement.size);
+  }, []);
   const [activeRuns, setActiveRuns] = React.useState<readonly Run[]>([]);
   const [instanceStates, setInstanceStates] = React.useState<
     Readonly<Record<string, NodeInstanceState>>
@@ -212,17 +240,23 @@ export function useRunExecution({
   // The published results as a ref, so a refresh that moves one node does not
   // rebuild the map from whatever React happens to have rendered.
   const resultByNodeIdRef = React.useRef<Record<string, RunNodeResult>>({});
-  const inFlightRefreshRef = React.useRef<Promise<void> | null>(null);
-
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     mountedRef.current = true;
+    const runs = projectRuns();
+    runsRef.current = runs;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOwnRuns([]);
+    setActiveRuns([]);
+    setOutcomesByGraph({});
+    setSettlementRetryCount(0);
+    setAnnouncement("");
     return () => {
+      // Leaving a Project never cancels its Runs.
       mountedRef.current = false;
-      // The tab gives up its demand from here: the Run itself stays where it is,
-      // and another tab, or the same person later, can still cancel it by id.
-      ownRunRef.current = null;
+      runs.own.clear();
+      runs.retrySettlement.clear();
     };
-  }, []);
+  }, [projectId, workspaceId]);
 
   // What this surface is reading: a Graph, inside a Project. Both halves matter,
   // because a Project holds several Graphs and their instances are separate.
@@ -232,10 +266,25 @@ export function useRunExecution({
       : null;
 
   const graphId = activeGraph?.graphId;
+  const ownRunsOnOpenGraph = React.useMemo(
+    () => ownRuns.filter((run) => run.graphId === graphId),
+    [graphId, ownRuns],
+  );
+  const ownRun = ownRunsOnOpenGraph.at(-1) ?? null;
+  const stoppingRunIds = React.useMemo<ReadonlySet<string>>(
+    () =>
+      new Set(ownRuns.filter((run) => run.stopping).map((run) => run.runId)),
+    [ownRuns],
+  );
   const instanceRequestRef = React.useRef(0);
   const publishInstances = React.useCallback(
     async (options: { onlyNodeIds?: ReadonlySet<string> } = {}) => {
-      if (!projectId || !graphId) return;
+      if (
+        !projectId ||
+        !graphId ||
+        snapshotRef.current.activeGraph?.graphId !== graphId
+      )
+        return;
       const request = ++instanceRequestRef.current;
       const generation = generationRef.current;
       const stillCurrent = () =>
@@ -307,11 +356,18 @@ export function useRunExecution({
 
   const refreshActiveRuns = React.useCallback(async () => {
     if (!projectId) return;
+    const runs = runsRef.current;
+    const request = ++runs.listRequest;
     try {
       const listed = await listRuns(workspaceId, projectId, {
         activeOnly: true,
       });
-      if (!mountedRef.current) return;
+      if (
+        !mountedRef.current ||
+        runs !== runsRef.current ||
+        request !== runs.listRequest
+      )
+        return;
       setActiveRuns(listed.runs);
     } catch {
       // A failed read of the Run list is not worth an error banner: the room, or
@@ -319,82 +375,108 @@ export function useRunExecution({
     }
   }, [projectId, workspaceId]);
 
-  /**
-   * Read this tab's own Run and say what it did.
-   *
-   * It is read by id and not picked out of a list: a list that trims finished
-   * Runs, or has not caught up yet, would leave a card showing a Run that ended
-   * minutes ago. And the room says only that *a* Run finished, so the answer to
-   * "was it mine?" is always a read of mine.
-   */
-  const settleOwnRun = React.useCallback(async () => {
-    const pending = ownRunRef.current;
-    if (!pending || !projectId) return;
-    let run: Run;
-    try {
-      run = await getRun(workspaceId, projectId, pending.runId);
-    } catch {
-      // A read that failed answers again on the next poll or room push; a
-      // transient failure is not a reason to tell someone their Run vanished.
-      return;
-    }
-    if (!mountedRef.current || ownRunRef.current?.runId !== pending.runId) {
-      return;
-    }
-    if (!isTerminalRunStatus(run.status)) {
-      setOwnRunStatus(run.status);
-      return;
-    }
-    const documentMoved =
-      snapshotRef.current.fingerprint !== startedFingerprintRef.current;
-    ownRunRef.current = null;
-    setOwnRun(null);
-    setOwnRunStatus(null);
-    setStopping(false);
-    await publishInstances();
-    if (!mountedRef.current) return;
-    setOutcome({
-      runId: run.id,
-      status: run.status,
-      error: run.error,
-      documentMoved,
-      scope: pending.scope,
-    });
-    if (documentMoved) {
-      // The Run finished, but not into the canvas this person is looking at.
-      // Saying "fresh" here would be the lie: the document moved under it, so
-      // what the cards hold is whatever that move left standing.
-      setRunError(
-        run.status === "cancelled"
-          ? "The Run was cancelled. The graph had already moved, so its nodes show the state that move left them in."
-          : "The graph changed while the Run was going. Its results are stored, and the nodes it touched read as stale.",
-      );
-      setAnnouncement(`Run ${run.status}, and the graph had already moved.`);
-      return;
-    }
-    if (run.status === "succeeded") {
-      setAnnouncement("Run made its targets fresh.");
-    } else {
-      // The shell's outcome notice words a failure (§7.4); this is only what
-      // a screen reader hears.
-      setAnnouncement(runFailureMessage(run));
-    }
-  }, [projectId, publishInstances, setRunError, workspaceId]);
+  const finishOwnRun = React.useCallback(
+    (runId: string, run: Run) => {
+      const runs = runsRef.current;
+      const pending = runs.own.get(runId);
+      if (!mountedRef.current || !pending || runs !== runsRef.current) return;
 
-  const refresh = React.useCallback(() => {
-    const work = Promise.all([
+      runs.own.delete(runId);
+      if (runs.retrySettlement.delete(runId)) syncSettlementRetry();
+      publishOwnRuns();
+      const snapshot = snapshotRef.current;
+      const onOpenGraph = snapshot.activeGraph?.graphId === pending.graphId;
+      const documentMoved =
+        onOpenGraph && snapshot.fingerprint !== pending.startedFingerprint;
+      if (onOpenGraph) void publishInstances();
+      setOutcomesByGraph((current) => ({
+        ...current,
+        [pending.graphId]: {
+          runId,
+          graphId: pending.graphId,
+          progressSnapshot: pending.progressSnapshot,
+          status: run.status,
+          error: run.error,
+          documentMoved,
+          scope: pending.scope,
+        },
+      }));
+      if (run.status === "failed" || run.status === "interrupted") {
+        // Never let an unrelated edit conceal a real failure or interruption.
+        setAnnouncement(runFailureMessage(run));
+        return;
+      }
+      if (documentMoved) {
+        // The Run finished, but not into the canvas this person is looking at.
+        // Saying "fresh" here would be the lie: the document moved under it, so
+        // what the cards hold is whatever that move left standing.
+        setRunError(
+          run.status === "cancelled"
+            ? "The Run was cancelled. The graph had already moved, so its nodes show the state that move left them in."
+            : "The graph changed while the Run was going. Its results are stored, and the nodes it touched read as stale.",
+        );
+        setAnnouncement(`Run ${run.status}, and the graph had already moved.`);
+        return;
+      }
+      if (run.status === "succeeded") {
+        setAnnouncement("Run made its targets fresh.");
+      } else {
+        // The shell's outcome notice words a failure (§7.4); this is only what
+        // a screen reader hears.
+        setAnnouncement(runFailureMessage(run));
+      }
+    },
+    [publishInstances, publishOwnRuns, setRunError, syncSettlementRetry],
+  );
+
+  // The room announces changes to the Project. Only an individual read can
+  // tell us how a particular demand ended, even after it left the active list.
+  const settleOwnRun = React.useCallback(
+    async (runId: string) => {
+      const runs = runsRef.current;
+      const requested = runs.own.get(runId);
+      if (!requested || !projectId) return;
+      let run: Run;
+      try {
+        run = await getRun(workspaceId, projectId, runId);
+      } catch {
+        // Keep retrying even when the room is connected, because the final
+        // room event may already have fired for this Run.
+        if (runs === runsRef.current && runs.own.has(runId)) {
+          if (!runs.retrySettlement.has(runId)) {
+            runs.retrySettlement.add(runId);
+            syncSettlementRetry();
+          }
+        }
+        return;
+      }
+      const pending = runs.own.get(runId);
+      if (!mountedRef.current || !pending || runs !== runsRef.current) return;
+      if (runs.retrySettlement.delete(runId)) syncSettlementRetry();
+      if (!isTerminalRunStatus(run.status)) {
+        if (pending === requested && pending.status !== run.status) {
+          runs.own.set(runId, { ...pending, status: run.status });
+          publishOwnRuns();
+        }
+        return;
+      }
+
+      finishOwnRun(runId, run);
+    },
+    [finishOwnRun, projectId, publishOwnRuns, syncSettlementRetry, workspaceId],
+  );
+
+  const settleOwnRuns = React.useCallback(async () => {
+    await Promise.all([...runsRef.current.own.keys()].map(settleOwnRun));
+  }, [settleOwnRun]);
+
+  const refresh = React.useCallback(async () => {
+    await Promise.all([
       publishInstances(),
       refreshActiveRuns(),
-      settleOwnRun(),
-    ]).then(() => undefined);
-    inFlightRefreshRef.current = work;
-    void work.finally(() => {
-      if (inFlightRefreshRef.current === work) {
-        inFlightRefreshRef.current = null;
-      }
-    });
-    return work;
-  }, [publishInstances, refreshActiveRuns, settleOwnRun]);
+      settleOwnRuns(),
+    ]);
+  }, [publishInstances, refreshActiveRuns, settleOwnRuns]);
 
   // Opening a Project's Graph reads what its instances already hold, whether or
   // not anyone here has run anything. That is what lets a node show the result
@@ -410,12 +492,10 @@ export function useRunExecution({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setInstanceStates({});
     setResultByNodeId({});
-    setActiveRuns([]);
     if (!graphKey) return;
     void publishInstances();
-    void refreshActiveRuns();
     // `graphKey` is the whole identity of what to read.
-  }, [graphKey, publishInstances, refreshActiveRuns]);
+  }, [graphKey, publishInstances]);
 
   // The room's `instances.changed` is an event to wait on, so it replaces both
   // the poll and a guess about which nodes moved.
@@ -424,35 +504,40 @@ export function useRunExecution({
     void publishInstances();
   }, [graphKey, publishInstances, roomConnected, roomInstancesRevision]);
 
+  // Reconcile on reconnect even if the new room has no revisions yet.
   React.useEffect(() => {
-    if (!roomConnected || roomRunsRevision === 0) return;
-    // The room's push is the event; this is the read it asks for.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshActiveRuns();
-  }, [refreshActiveRuns, roomConnected, roomRunsRevision]);
+    void settleOwnRuns();
+  }, [refreshActiveRuns, roomConnected, roomRunsRevision, settleOwnRuns]);
 
   // Without a room the surface falls back to polling, and only while something
-  // could still move: this tab's Run, or a Run somebody else has open.
+  // could still move: this tab's Run, or a Run somebody else has open. A failed
+  // settlement read also retries while connected because no further push may come.
   const pollingNeeded =
-    !roomConnected && (ownRun !== null || activeRuns.length > 0);
+    (!roomConnected && (ownRuns.length > 0 || activeRuns.length > 0)) ||
+    settlementRetryCount > 0;
   React.useEffect(() => {
     if (!pollingNeeded) return;
     const timer = window.setInterval(() => {
-      void refresh();
+      if (!roomConnected) {
+        void refresh();
+      } else {
+        void Promise.all(
+          [...runsRef.current.retrySettlement].map(settleOwnRun),
+        );
+      }
     }, RUN_SURFACE_POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [pollingNeeded, refresh]);
-
-  // This tab's demand is settled when the room says a Run moved, and by the
-  // poll below while there is no room.
-  React.useEffect(() => {
-    if (!ownRun) return;
-    void settleOwnRun();
-  }, [ownRun, roomRunsRevision, settleOwnRun]);
+  }, [pollingNeeded, refresh, roomConnected, settleOwnRun]);
 
   const runWorkflow = React.useCallback(
-    async (scope: RunScope, explicitNodeIds?: readonly string[]) => {
-      if (!registryAvailable || ownRunRef.current !== null) return;
+    async (
+      scope: RunScope,
+      explicitNodeIds?: readonly string[],
+      progressSnapshot: readonly string[] = [],
+    ) => {
+      if (!registryAvailable) return;
       if (!projectId || !activeGraph) {
         setRunError("Save the graph before running it.");
         return;
@@ -547,19 +632,33 @@ export function useRunExecution({
       // "Run all out of date" names nothing: the server reads an empty list
       // as every root instance except engines, and plans only the stale part.
       const targets = scope === "all" ? [] : runTargetsFor(execution);
-      const startedAt = activeGraph;
+      const runs = runsRef.current;
+      const targetIds = new Set(targets.map((target) => target.node_id));
+      const key = JSON.stringify([
+        activeGraph.graphId,
+        scope === "all" ? "all" : [...targetIds].sort(),
+      ]);
+      if (runs.launching.has(key)) return;
+      runs.launching.add(key);
+      const launchOrder = ++runs.nextLaunch;
+      const startedFingerprint = snapshotRef.current.fingerprint;
       setRunError(null);
       setAnnouncement("");
       let run: Run;
       try {
         run = await startRun(workspaceId, projectId, {
-          graph_id: startedAt.graphId,
+          graph_id: activeGraph.graphId,
           targets,
         });
       } catch (error) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || runs !== runsRef.current) return;
         if (error instanceof ApiError) {
-          const rejection = runRejection(error, nodes);
+          const rejection = runRejection(
+            error,
+            snapshotRef.current.activeGraph?.graphId === activeGraph.graphId
+              ? nodes
+              : undefined,
+          );
           if (rejection.nodeId) {
             setRunError(rejection.message, rejection.nodeId);
           } else {
@@ -573,20 +672,26 @@ export function useRunExecution({
           );
         }
         return;
+      } finally {
+        runs.launching.delete(key);
       }
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || runs !== runsRef.current) return;
 
-      const pending: OwnRunState = {
+      runs.own.set(run.id, {
         runId: run.id,
         scope,
         graphId: run.graph_id,
         targets: run.targets,
-      };
-      generationRef.current += 1;
-      startedFingerprintRef.current = snapshotRef.current.fingerprint;
-      ownRunRef.current = pending;
-      setOwnRun(pending);
-      setOwnRunStatus(run.status);
+        startedFingerprint,
+        status: run.status,
+        stopping: false,
+        progressSnapshot,
+        launchOrder,
+        createdAt: run.created_at,
+      });
+      publishOwnRuns();
+      // A fast Run may already have emitted its last room event before POST returned.
+      void settleOwnRun(run.id);
       await publishInstances();
     },
     [
@@ -600,6 +705,8 @@ export function useRunExecution({
       windowSizes,
       projectId,
       publishInstances,
+      publishOwnRuns,
+      settleOwnRun,
       registryAvailable,
       setNodes,
       setRunError,
@@ -614,30 +721,74 @@ export function useRunExecution({
    * Run still needs goes on, which is exactly why nothing here reaches for
    * "the" active Run.
    */
-  const cancelCurrentRun = React.useCallback(async () => {
-    const pending = ownRunRef.current;
-    if (!pending || !projectId) return;
-    try {
-      const cancelled = await cancelRun(workspaceId, projectId, pending.runId);
-      if (!mountedRef.current) return;
-      setOwnRunStatus(cancelled.status);
-      setStopping(true);
-      setAnnouncement("Cancelling this Run.");
-      void refreshActiveRuns();
-    } catch (error) {
-      if (!mountedRef.current) return;
-      setRunError(
-        error instanceof Error
-          ? error.message
-          : "The Run could not be cancelled.",
-      );
-    }
-  }, [projectId, refreshActiveRuns, setRunError, workspaceId]);
+  const cancelCurrentRun = React.useCallback(
+    async (runId = ownRun?.runId) => {
+      if (!runId || !projectId) return;
+      const runs = runsRef.current;
+      const pending = runs.own.get(runId);
+      if (!pending || pending.stopping) return;
+      runs.own.set(runId, { ...pending, stopping: true });
+      publishOwnRuns();
+      try {
+        const cancelled = await cancelRun(workspaceId, projectId, runId);
+        const current = runs.own.get(runId);
+        if (!mountedRef.current || !current || runs !== runsRef.current) return;
+        if (isTerminalRunStatus(cancelled.status)) {
+          finishOwnRun(runId, cancelled);
+        } else {
+          runs.own.set(runId, { ...current, status: cancelled.status });
+          publishOwnRuns();
+          setAnnouncement("Cancelling this Run.");
+        }
+        void refreshActiveRuns();
+      } catch (error) {
+        const current = runs.own.get(runId);
+        if (!mountedRef.current || !current || runs !== runsRef.current) return;
+        runs.own.set(runId, { ...current, stopping: false });
+        publishOwnRuns();
+        setRunError(
+          error instanceof Error
+            ? error.message
+            : "The Run could not be cancelled.",
+        );
+      }
+    },
+    [
+      finishOwnRun,
+      ownRun?.runId,
+      projectId,
+      publishOwnRuns,
+      refreshActiveRuns,
+      setRunError,
+      workspaceId,
+    ],
+  );
 
-  const clearOutcome = React.useCallback(() => setOutcome(null), []);
-  const running = ownRun !== null;
+  const outcome = graphId ? (outcomesByGraph[graphId] ?? null) : null;
+  const clearOutcome = React.useCallback((runId?: string) => {
+    const openId = snapshotRef.current.activeGraph?.graphId;
+    setOutcomesByGraph((current) => {
+      if (runId) {
+        let changed = false;
+        const next: Record<string, OwnRunOutcome> = {};
+        for (const [id, entry] of Object.entries(current)) {
+          if (entry.runId === runId) {
+            changed = true;
+          } else {
+            next[id] = entry;
+          }
+        }
+        return changed ? next : current;
+      }
+      if (!openId || !(openId in current)) return current;
+      const next = { ...current };
+      delete next[openId];
+      return next;
+    });
+  }, []);
+  const running = ownRuns.length > 0;
   const runningScope = ownRun?.scope ?? null;
-  /** Every active Run in this Project, this tab's first: there is never one "the" Run. */
+  /** Every active Run in this Project, preferring room metadata. */
   const visibleActiveRuns: readonly ActiveRunSummary[] = React.useMemo(() => {
     const summaries = new Map<string, ActiveRunSummary>();
     for (const run of roomActiveRuns ?? []) {
@@ -654,30 +805,29 @@ export function useRunExecution({
         cancellable: true,
       });
     }
-    const pending = ownRun;
-    if (pending && !summaries.has(pending.runId)) {
+    for (const pending of ownRuns) {
+      if (summaries.has(pending.runId)) continue;
       summaries.set(pending.runId, {
         run_id: pending.runId,
         graph_id: pending.graphId,
         targets: pending.targets,
         starter: null,
-        started_at: new Date().toISOString(),
+        started_at: pending.createdAt,
         cancellable: true,
       });
     }
     return [...summaries.values()];
-  }, [activeRuns, ownRun, roomActiveRuns]);
+  }, [activeRuns, ownRuns, roomActiveRuns]);
 
   return {
     running,
     runningScope,
-    /**
-     * This tab's Run as last read: `queued` until a worker takes it, then
-     * `running`. It is this tab's own Run only — there is no "the" active Run to
-     * read a status off, and another tab's demand has its own.
-     */
-    ownRunStatus,
+    ownRuns,
+    ownRunsOnOpenGraph,
+    /** Newest launch on this Graph. Background Runs have no Stop button here. */
     ownRun,
+    ownRunStatus: ownRun?.status ?? null,
+    stoppingRunIds,
     activeRuns: visibleActiveRuns,
     instanceStateByNodeId,
     instanceStates,
@@ -691,7 +841,7 @@ export function useRunExecution({
     outcome,
     clearOutcome,
     /** A Stop was sent for this tab's Run and it has not ended yet. */
-    stopping,
+    stopping: ownRun?.stopping ?? false,
   };
 }
 

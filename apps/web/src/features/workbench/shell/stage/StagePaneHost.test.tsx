@@ -4,7 +4,17 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef, RunNodeResult } from "@/lib/api";
+import type {
+  ArtifactOutputValue,
+  ArtifactRef,
+  RunNodeResult,
+} from "@/lib/api";
+import * as pdf from "@/lib/api/pdf";
+import * as artifacts from "@/lib/api/artifacts";
+import {
+  useStageLineageLinks,
+  type StageLineageLinks,
+} from "../../artifacts/selection-links/useStageLineageLinks";
 import { reportClientError } from "@/lib/report-client-error";
 import {
   WorkspaceContextScope,
@@ -17,6 +27,11 @@ import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context"
 import { artifactCardValue } from "../../artifacts/artifact-card";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
+import * as outputs from "../../artifacts/use-graph-outputs";
+import * as windows from "../../artifacts/use-tiff-window";
+import * as windowRenderer from "../../artifacts/artifact-renderers/tiff-window-renderer";
+import { TiffWindowContext } from "../../authoring/tiff-window-context";
+import { useTiffWindowActions } from "../use-tiff-window-actions";
 import { createWorkflowNodeData } from "../../authoring/types";
 import {
   ARTIFACT_VIEWER_INPUT_HANDLE,
@@ -217,7 +232,7 @@ function data(overrides: Partial<StagePaneData> = {}): StagePaneData {
     canStartRun: true,
     onConfigChange: vi.fn(),
     onRunNode: vi.fn(),
-    onCancelRun: vi.fn(),
+    cancelForNode: vi.fn(),
     onShowOnCanvas: vi.fn(),
     onSplitBeside: vi.fn(),
     ...overrides,
@@ -564,6 +579,445 @@ describe("StagePaneHost in Use", () => {
   });
 });
 
+function showOutput(port: string, value: ArtifactOutputValue) {
+  const isList = "item_refs" in value;
+  vi.spyOn(outputs, "useInstanceOutputs").mockReturnValue({
+    outputs: [
+      {
+        port,
+        value,
+        artifactType: value.artifact_type,
+        schemaVersion: 1,
+        count: isList ? value.item_refs.length : 1,
+        isList,
+        single: isList ? null : value,
+      },
+    ],
+    createdAt: null,
+    error: null,
+    loading: false,
+  });
+}
+
+describe("Stage image panes", () => {
+  const scans = ["scan-c", "scan-b", "scan-a"].map((artifact_id) => ({
+    artifact_id,
+    artifact_type: "file.image",
+    schema_version: 1,
+  }));
+  const sequence = {
+    artifact_type: "file.image",
+    schema_version: 1,
+    index_key: "order_index",
+    ordered: true,
+    item_refs: scans,
+  };
+  const artifactTypes = [
+    { key: { id: "file.image", schema_version: 1 }, preview_kind: "image" },
+    { key: { id: "file.pdf", schema_version: 1 }, preview_kind: "pdf" },
+  ] as unknown as StagePaneData["artifactTypes"];
+  const card = { kind: "card", cardId: viewer.id } as const;
+  const output = {
+    kind: "output",
+    nodeId: step.id,
+    port: "transcript",
+  } as const;
+
+  function imageData(value: ArtifactOutputValue) {
+    return data({
+      artifactTypes,
+      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef: value } }],
+    });
+  }
+
+  function button(host: HTMLElement, label: string) {
+    const control = host.querySelector<HTMLButtonElement>(
+      `[data-pane-slot="viewport-bar"] button[aria-label="${label}"]`,
+    );
+    if (!control) throw new Error(`Missing ${label}: ${host.textContent}`);
+    return control;
+  }
+
+  it.each([card, output])(
+    "pages the $kind with zoom in the same bar",
+    (source) => {
+      if (source.kind === "output") showOutput(source.port, sequence);
+
+      const host = renderHost(source, imageData(sequence), []);
+      const viewport = host.querySelector<HTMLElement>("[data-image-viewport]");
+      const bar = host.querySelector('[data-pane-slot="viewport-bar"]');
+
+      expect(bar?.textContent).toContain("1 / 3");
+      expect(button(host, "Previous page").disabled).toBe(true);
+      expect(viewport?.querySelector("img")?.src).toContain("/scan-c/content");
+
+      React.act(() => button(host, "Zoom in").click());
+
+      expect(bar?.textContent).toContain("125%");
+
+      React.act(() => button(host, "Next page").click());
+
+      expect(host.querySelector("[data-image-viewport]")).toBe(viewport);
+      expect(viewport?.querySelector("img")?.src).toContain("/scan-b/content");
+      expect(bar?.textContent).toContain("2 / 3");
+      expect(bar?.textContent).toContain("100%");
+
+      React.act(() => button(host, "Previous page").click());
+
+      expect(bar?.textContent).toContain("1 / 3");
+      expect(viewport?.querySelector("img")?.src).toContain("/scan-c/content");
+    },
+  );
+
+  it("uses Page Down and Page Up without taking the pan keys", () => {
+    const host = renderHost(card, imageData(sequence), []);
+    const viewport = host.querySelector<HTMLElement>("[data-image-viewport]")!;
+    viewport.focus();
+    const press = (key: string) =>
+      React.act(() => {
+        viewport.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+      });
+
+    press("PageDown");
+    press("ArrowRight");
+
+    expect(viewport.querySelector("img")?.src).toContain("/scan-b/content");
+
+    press("PageUp");
+
+    expect(viewport.querySelector("img")?.src).toContain("/scan-c/content");
+  });
+
+  it.each([card, output])(
+    "keeps an empty $kind sequence unavailable",
+    (source) => {
+      const empty = { ...sequence, item_refs: [] };
+      if (source.kind === "output") showOutput(source.port, empty);
+
+      const host = renderHost(source, imageData(empty), []);
+
+      expect(host.querySelector("[data-pane-notice]")).not.toBeNull();
+      expect(host.querySelector("[data-image-viewport]")).toBeNull();
+    },
+  );
+
+  it.each([card, output])(
+    "shows a singleton $kind without paging",
+    (source) => {
+      const single = { ...sequence, item_refs: scans.slice(0, 1) };
+      if (source.kind === "output") showOutput(source.port, single);
+
+      const host = renderHost(source, imageData(single), []);
+
+      expect(
+        host.querySelector("[data-image-viewport] img")?.getAttribute("src"),
+      ).toContain("/scan-c/content");
+      expect(host.querySelector('[aria-label="Next page"]')).toBeNull();
+      expect(button(host, "Zoom in")).toBeDefined();
+    },
+  );
+
+  it("keeps a scalar image zoomable without paging", () => {
+    const image = { ...fileRef, artifact_type: "file.image" };
+
+    const host = renderHost(card, imageData(image), []);
+
+    expect(host.querySelector('[aria-label="Next page"]')).toBeNull();
+    expect(button(host, "Zoom in")).toBeDefined();
+  });
+
+  it("pages a PDF within its own artifact", async () => {
+    vi.spyOn(pdf, "getPdfInfo").mockResolvedValue({ page_count: 2 });
+    const document = { ...fileRef, artifact_type: "file.pdf" };
+
+    const host = renderHost(card, imageData(document), []);
+    await React.act(async () => {});
+
+    expect(
+      host.querySelector("[data-image-viewport] img")?.getAttribute("src"),
+    ).toContain("/art-1/pdf/pages/0");
+
+    React.act(() => button(host, "Next page").click());
+
+    expect(
+      host.querySelector("[data-image-viewport] img")?.getAttribute("src"),
+    ).toContain("/art-1/pdf/pages/1");
+  });
+
+  function linkedImages() {
+    const ids = scans.map((ref) => ref.artifact_id);
+    const openPanes = [
+      { paneId: "table", artifactId: "rows" },
+      { paneId: "pane-a", artifactId: "scan-c", sequenceArtifactIds: ids },
+    ];
+    const resolve = vi.spyOn(artifacts, "resolveArtifactLineage");
+    let links: StageLineageLinks;
+    function LinkedPane() {
+      links = useStageLineageLinks({
+        workspaceId: "workspace",
+        openPanes,
+        graphArtifactIds: ids,
+      });
+      const paneData = imageData(sequence);
+      return (
+        <StagePaneProvider
+          value={{
+            ...paneData,
+            selectionInteractionFor: (_, paneId, id) =>
+              links.mergeInteraction(paneId!, id ?? null),
+          }}
+        >
+          <StagePaneHost
+            pane={hostPane(card)}
+            meta={meta()}
+            options={[]}
+            openSources={[card]}
+            onSplit={vi.fn()}
+            onClosePane={vi.fn()}
+            onToggleMaximize={vi.fn()}
+            onSetSource={vi.fn()}
+          />
+        </StagePaneProvider>
+      );
+    }
+    const host = mount(<LinkedPane />);
+    return {
+      host,
+      get links() {
+        return links;
+      },
+      image: () =>
+        host.querySelector("[data-image-viewport] img")?.getAttribute("src"),
+      async select(index: number, matched: string[] | null) {
+        resolve.mockResolvedValueOnce({
+          source_artifact_id: "rows",
+          targets: Object.fromEntries(
+            ids.map((id) => [
+              id,
+              {
+                artifact_id: id,
+                artifact_type: "file.image",
+                relationship: "upstream",
+                status: matched ? "resolved" : "artifact_only",
+                matches: matched
+                  ?.filter((item) => item === id)
+                  .map((artifact_id) => ({
+                    artifact_id,
+                    kind: "page",
+                    index: 0,
+                  })),
+              },
+            ]),
+          ),
+        });
+        await React.act(async () =>
+          links.publishSelection("table", {
+            artifactId: "rows",
+            items: [{ kind: "row", index }],
+          }),
+        );
+      },
+    };
+  }
+
+  it("follows each row revision once by scan identity, allowing manual turns between rows", async () => {
+    const view = linkedImages();
+
+    await view.select(27, ["scan-a"]);
+
+    expect(view.image()).toContain("/scan-a/content");
+    expect(button(view.host, "Next page").disabled).toBe(true);
+
+    React.act(() => button(view.host, "Previous page").click());
+    React.act(() => view.links.setSyncMode("table", "filter"));
+
+    expect(view.image()).toContain("/scan-b/content");
+
+    await view.select(4, ["scan-a"]);
+
+    expect(view.image()).toContain("/scan-a/content");
+
+    await view.select(6, null);
+    React.act(() => view.links.clearSelection());
+
+    expect(view.image()).toContain("/scan-a/content");
+    expect(view.host.textContent).toContain("3 / 3");
+  });
+
+  it("cycles distinct matches in reading order and keeps the snapshot pinned", async () => {
+    const view = linkedImages();
+    await view.select(9, ["scan-a"]);
+
+    await view.select(10, ["scan-a", "scan-c", "scan-a"]);
+
+    expect(view.image()).toContain("/scan-c/content");
+    expect(button(view.host, "Next match").textContent).toContain(
+      "Match 1 / 2",
+    );
+
+    React.act(() => button(view.host, "Next match").click());
+    React.act(() => view.links.setSyncMode("pane-a", "pinned"));
+    React.act(() => view.links.clearSelection());
+
+    expect(view.image()).toContain("/scan-a/content");
+    expect(button(view.host, "Next match").textContent).toContain(
+      "Match 2 / 2",
+    );
+
+    React.act(() => button(view.host, "Next match").click());
+
+    expect(view.image()).toContain("/scan-c/content");
+  });
+
+  it("browses independently with sync off", async () => {
+    const view = linkedImages();
+    await view.select(1, ["scan-a"]);
+    React.act(() => view.links.setSyncMode("pane-a", "off"));
+
+    React.act(() => button(view.host, "Previous page").click());
+    await view.select(5, ["scan-c"]);
+
+    expect(view.image()).toContain("/scan-b/content");
+  });
+
+  it("shows only the matched scan even when it is the last in the sequence", async () => {
+    const view = linkedImages();
+    React.act(() => view.links.setSyncMode("pane-a", "filter"));
+
+    await view.select(2, ["scan-a"]);
+
+    expect(view.image()).toContain("/scan-a/content");
+    expect(view.host.querySelector('[aria-label="Next page"]')).toBeNull();
+
+    React.act(() => view.links.clearSelection());
+
+    expect(view.host.textContent).toContain("3 / 3");
+  });
+
+  it("filters to matches, shows an empty result, and restores the current scan on clear", async () => {
+    const view = linkedImages();
+    React.act(() => view.links.setSyncMode("pane-a", "filter"));
+
+    await view.select(2, ["scan-a", "scan-c"]);
+
+    expect(view.host.textContent).toContain("1 / 2");
+
+    React.act(() => button(view.host, "Next page").click());
+
+    expect(view.image()).toContain("/scan-a/content");
+
+    await view.select(3, []);
+
+    expect(view.host.textContent).toContain("No matching images");
+    expect(view.image()).toBeUndefined();
+
+    React.act(() => view.links.clearSelection());
+
+    expect(view.host.textContent).toContain("3 / 3");
+    expect(view.image()).toContain("/scan-a/content");
+  });
+
+  it("preserves zoom during automatic follow and resets on manual turns", async () => {
+    const view = linkedImages();
+
+    React.act(() => button(view.host, "Zoom in").click());
+    expect(view.host.textContent).toContain("125%");
+
+    await view.select(12, ["scan-b"]);
+
+    expect(view.image()).toContain("/scan-b/content");
+    expect(view.host.textContent).toContain("2 / 3");
+    expect(view.host.textContent).toContain("125%");
+
+    React.act(() => button(view.host, "Next page").click());
+
+    expect(view.image()).toContain("/scan-a/content");
+    expect(view.host.textContent).toContain("3 / 3");
+    expect(view.host.textContent).toContain("100%");
+  });
+
+  it("deduplicates repeated scan artifacts in the sequence match count", async () => {
+    const [scanC, scanB] = scans;
+    if (!scanC || !scanB) throw new Error("Missing scan fixtures");
+    const repeatedSeq = {
+      artifact_type: "file.image",
+      schema_version: 1,
+      ordered: true,
+      index_key: "order_index",
+      item_refs: [scanC, scanB, scanC],
+    };
+    const ids = ["scan-c", "scan-b"];
+    const resolve = vi.spyOn(artifacts, "resolveArtifactLineage");
+    let links!: StageLineageLinks;
+    function RepeatedPane() {
+      links = useStageLineageLinks({
+        workspaceId: "workspace",
+        openPanes: [
+          { paneId: "table", artifactId: "rows" },
+          { paneId: "pane-a", artifactId: "scan-c", sequenceArtifactIds: ids },
+        ],
+        graphArtifactIds: ids,
+      });
+      const paneData = imageData(repeatedSeq);
+      return (
+        <StagePaneProvider
+          value={{
+            ...paneData,
+            selectionInteractionFor: (_, paneId, id) =>
+              links.mergeInteraction(paneId!, id ?? null),
+          }}
+        >
+          <StagePaneHost
+            pane={hostPane(card)}
+            meta={meta()}
+            options={[]}
+            openSources={[card]}
+            onSplit={vi.fn()}
+            onClosePane={vi.fn()}
+            onToggleMaximize={vi.fn()}
+            onSetSource={vi.fn()}
+          />
+        </StagePaneProvider>
+      );
+    }
+    const host = mount(<RepeatedPane />);
+    resolve.mockResolvedValueOnce({
+      source_artifact_id: "rows",
+      targets: {
+        "scan-c": {
+          artifact_id: "scan-c",
+          artifact_type: "file.image",
+          relationship: "upstream",
+          status: "resolved",
+          matches: [{ artifact_id: "scan-c", kind: "page", index: 0 }],
+        },
+        "scan-b": {
+          artifact_id: "scan-b",
+          artifact_type: "file.image",
+          relationship: "upstream",
+          status: "resolved",
+          matches: [],
+        },
+      },
+    });
+    await React.act(async () =>
+      links.publishSelection("table", {
+        artifactId: "rows",
+        items: [{ kind: "row", index: 0 }],
+      }),
+    );
+
+    expect(host.querySelector('[aria-label="Next match"]')).toBeNull();
+    React.act(() => links.setSyncMode("pane-a", "filter"));
+    expect(host.querySelector('[aria-label="Next page"]')).toBeNull();
+    expect(
+      host.querySelector("[data-image-viewport] img")?.getAttribute("src"),
+    ).toContain("/scan-c/content");
+  });
+});
+
 describe("StagePaneHost", () => {
   it("lets a pane replace only an artifact that is the card's own", () => {
     let replace:
@@ -717,6 +1171,37 @@ describe("StagePaneHost", () => {
     expect(status?.textContent).toContain("Working 2/5");
     expect(container.textContent).toContain("Transcript");
   });
+
+  it.each([true, false])(
+    "stops the output's Run with operator present = %s",
+    (withOperator) => {
+      const operatorStop = vi.fn();
+      const fallbackStop = vi.fn();
+      const cancelForNode = vi.fn((id: string) =>
+        id === "step-1" ? fallbackStop : undefined,
+      );
+      const container = renderHost(
+        { kind: "output", nodeId: "step-1", port: "transcript" },
+        data({
+          instanceStates: { "step-1": running },
+          surfaces: withOperator
+            ? { "step-1": { ...surface, onCancelRun: operatorStop } }
+            : {},
+          cancelForNode,
+          outputOverride: { [stageOutputKey("step-1", "transcript")]: fileRef },
+        }),
+        [outputOption],
+      );
+      const stop = [...container.querySelectorAll("button")].find(
+        (item) => item.textContent === "Stop",
+      );
+
+      React.act(() => stop?.click());
+
+      expect(operatorStop).toHaveBeenCalledTimes(withOperator ? 1 : 0);
+      expect(fallbackStop).toHaveBeenCalledTimes(withOperator ? 0 : 1);
+    },
+  );
 
   it("marks an out-of-date output with why, and keeps its refresh in the pane menu", async () => {
     const onRunNode = vi.fn<(nodeId: string) => void>();
@@ -1999,7 +2484,7 @@ describe("StagePaneProvider context split", () => {
   const splitActions: StagePaneActions = {
     onConfigChange: vi.fn(),
     onRunNode: vi.fn(),
-    onCancelRun: vi.fn(),
+    cancelForNode: vi.fn(),
     onShowOnCanvas: vi.fn(),
     onSplitBeside: vi.fn(),
   };
@@ -2139,5 +2624,226 @@ describe("StagePaneProvider context split", () => {
     expect(actionsRenders).toBe(actionsRendersAfterMount);
     expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
     expect(container.textContent).toContain("Parish register");
+  });
+});
+
+describe("Stage TIFF area actions", () => {
+  const scan = { ...fileRef, artifact_type: "file.tiff" };
+  const area = {
+    ...fileRef,
+    artifact_type: "image.tiff_window",
+    artifact_id: "area",
+  };
+  const selector = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
+  const windowOutput = {
+    kind: "output",
+    nodeId: "selector",
+    port: "window",
+  } as const;
+  const leave = vi.fn();
+
+  beforeEach(() => {
+    leave.mockClear();
+    vi.spyOn(windows, "useTiffWindow").mockReturnValue({
+      data: {
+        source: scan,
+        raster: null,
+        window: { page: 0, col: 3, row: 4, width: 20, height: 30 },
+      },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+    vi.spyOn(windowRenderer, "WindowView").mockImplementation(() => (
+      <span>Window preview</span>
+    ));
+  });
+
+  function AreaPane({
+    source,
+    paneData,
+  }: {
+    source: PaneSource;
+    paneData: StagePaneData;
+  }) {
+    const actions = useTiffWindowActions({
+      enabled: true,
+      graph: "graph",
+      registry: { nodes: [selector] },
+      nodes: paneData.nodes,
+      nodeInstanceStates: paneData.instanceStates,
+      document: {
+        name: "Graph",
+        nodes: [],
+        edges: [],
+        agents: [],
+        origins: paneData.origins,
+      },
+      viewers: {
+        nodes: [...paneData.viewers],
+        edges: [...paneData.viewerEdges],
+        views: [],
+        bindings: [],
+        annotations: [],
+      },
+      open: true,
+      place: vi.fn(),
+      leave,
+    });
+    return (
+      <TiffWindowContext.Provider value={actions}>
+        <StagePaneProvider value={paneData}>
+          <StagePaneHost
+            pane={hostPane(source)}
+            meta={meta()}
+            options={[]}
+            openSources={[source]}
+            onSplit={vi.fn()}
+            onClosePane={vi.fn()}
+            onToggleMaximize={vi.fn()}
+            onSetSource={vi.fn()}
+          />
+        </StagePaneProvider>
+      </TiffWindowContext.Provider>
+    );
+  }
+
+  it.each([1, 3])(
+    "previews a %i-item Split output without offering Select area",
+    (count) => {
+      const source = {
+        kind: "output",
+        nodeId: "split",
+        port: "windows",
+      } as const;
+      const value = artifactCardValue(
+        Array.from({ length: count }, (_, i) => ({
+          ...area,
+          artifact_id: String(i),
+        })),
+        undefined,
+        { asSequence: true },
+      )!;
+      showOutput("windows", value);
+
+      const pane = mount(<AreaPane source={source} paneData={data()} />);
+
+      expect(pane.textContent).toContain("Window preview");
+      expect(pane.textContent).not.toContain("Select area…");
+    },
+  );
+
+  it("keeps a sequence card a sequence even when only one window remains", () => {
+    const artifactRef = artifactCardValue([area], undefined, {
+      asSequence: true,
+    });
+    const paneData = data({
+      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef } }],
+    });
+
+    const pane = mount(
+      <AreaPane source={cardOption.source} paneData={paneData} />,
+    );
+
+    expect(pane.textContent).toContain("Window preview");
+    expect(pane.textContent).not.toContain("Select area…");
+  });
+
+  const run: RunNodeResult = {
+    node_id: "selector",
+    status: "succeeded",
+    error: null,
+    created_at: null,
+    result_fingerprint: "fp",
+    outputs: [{ port: "window", kind: "single", value: area, artifacts: [] }],
+  };
+  const fresh = { ...running, node_id: "selector", state: "fresh" as const };
+  const origin = {
+    id: "input",
+    to_node: "selector",
+    to_port: "tiff",
+    collection_mode: "direct" as const,
+    conversion_path: [],
+    value: scan,
+  };
+  const editable = data({
+    nodes: [
+      {
+        ...step,
+        id: "selector",
+        data: {
+          ...createWorkflowNodeData(selector),
+          run,
+          execution: { status: "succeeded" },
+        },
+      },
+    ],
+    origins: [origin],
+    instanceStates: { selector: fresh },
+    viewerEdges: [
+      {
+        id: "link",
+        source: "selector",
+        target: viewer.id,
+        data: { sourcePortName: "window" },
+      },
+    ],
+  });
+
+  it.each([windowOutput, cardOption.source])(
+    "edits the existing selector from a $kind pane",
+    (source) => {
+      showOutput("window", area);
+      const pane = mount(<AreaPane source={source} paneData={editable} />);
+      expect(pane.textContent).toContain("Select area…");
+
+      React.act(() => buttonNamed(pane, "Edit area…").click());
+
+      expect(leave).toHaveBeenCalledExactlyOnceWith({
+        kind: "openSources",
+        sources: [{ kind: "artifact", ref: scan }],
+      });
+    },
+  );
+
+  it.each([
+    [
+      "stale",
+      windowOutput,
+      { instanceStates: { selector: { ...fresh, state: "stale" } } },
+    ],
+    [
+      "following a stale result on a card",
+      cardOption.source,
+      { instanceStates: { selector: { ...fresh, state: "stale" } } },
+    ],
+    [
+      "waiting for the current result",
+      windowOutput,
+      {
+        instanceStates: {
+          selector: { ...fresh, last_result_fingerprint: "new" },
+        },
+      },
+    ],
+    [
+      "externally bound",
+      windowOutput,
+      {
+        origins: [origin, { ...origin, id: "bound", to_port: "config.width" }],
+      },
+    ],
+    ["detached", { kind: "artifact", ref: area }, {}],
+    ["read-only", windowOutput, { canEdit: false }],
+  ] as const)("withholds Edit area when %s", (_, source, overrides) => {
+    showOutput("window", area);
+
+    const pane = mount(
+      <AreaPane source={source} paneData={{ ...editable, ...overrides }} />,
+    );
+
+    expect(pane.textContent).toContain("Window preview");
+    expect(pane.textContent).not.toContain("Edit area…");
   });
 });

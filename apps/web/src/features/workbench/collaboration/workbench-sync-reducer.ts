@@ -40,7 +40,7 @@ export function projectsPathAfterRoomClosed(
 export const HEAD_REFRESH_RETRY_DELAY_MS = 1000;
 
 export const GRAPH_SWITCH_BLOCKED_MESSAGE =
-  "Finish or wait for the current run and sync before switching Graphs.";
+  "Wait for recent edits to sync before switching Graphs.";
 
 const COLLABORATIVE_EDIT_REJECTED = "A collaborative edit was rejected.";
 
@@ -127,7 +127,6 @@ export type WorkbenchSyncAction =
       readonly targetGraphId: string;
       readonly nextTrail: readonly CallTrailEntry[];
       readonly head: CollaborativeHead | null;
-      readonly isExecutionRunning: boolean;
       readonly isDirty: boolean;
     }
   | {
@@ -135,13 +134,11 @@ export type WorkbenchSyncAction =
       readonly nodeId: string;
       readonly calleeGraphId: string;
       readonly head: CollaborativeHead | null;
-      readonly isExecutionRunning: boolean;
       readonly isDirty: boolean;
     }
   | {
       readonly kind: "backFromCall";
       readonly head: CollaborativeHead | null;
-      readonly isExecutionRunning: boolean;
       readonly isDirty: boolean;
     };
 
@@ -599,7 +596,6 @@ function applyOpenCall(
         { graphId: callerId, nodeId: action.nodeId, name: caller.name },
       ],
       head: action.head,
-      isExecutionRunning: action.isExecutionRunning,
       isDirty: action.isDirty,
     },
     exec,
@@ -620,7 +616,6 @@ function applyBackFromCall(
       targetGraphId: last.graphId,
       nextTrail: state.callTrail.slice(0, -1),
       head: action.head,
-      isExecutionRunning: action.isExecutionRunning,
       isDirty: action.isDirty,
     },
     exec,
@@ -635,7 +630,7 @@ function applyGraphSwitch(
   if (action.head === null || action.targetGraphId === state.openGraphId) {
     return state;
   }
-  if (action.isExecutionRunning || action.isDirty) {
+  if (action.isDirty) {
     exec({ kind: "reportError", message: GRAPH_SWITCH_BLOCKED_MESSAGE });
     return state;
   }

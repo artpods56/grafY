@@ -144,7 +144,6 @@ interface UseSavedGraphLifecycleOptions {
   document: AuthoredGraphDocument;
   /** Shared Artifact Viewer presentation included in fingerprints and saves. */
   presentation?: GraphPresentation;
-  isExecutionRunning: () => boolean;
   replaceDocument: (
     document: AuthoredGraphDocument,
     overlayNodes?: readonly WorkflowNode[],
@@ -221,7 +220,6 @@ export function useSavedGraphLifecycle({
   registry,
   document,
   presentation,
-  isExecutionRunning,
   replaceDocument,
   replacePresentation,
   updateDocumentName,
@@ -525,7 +523,6 @@ export function useSavedGraphLifecycle({
         approvedRouteGraphIdRef.current !== null ||
         creatingRef.current ||
         openedHead !== null ||
-        isExecutionRunning() ||
         openingGraphId ||
         deletingGraphId
       )
@@ -612,7 +609,6 @@ export function useSavedGraphLifecycle({
       currentDraft,
       deletingGraphId,
       initialGraphId,
-      isExecutionRunning,
       openedHead,
       openingGraphId,
       refreshGraphSummaries,
@@ -881,8 +877,8 @@ export function useSavedGraphLifecycle({
       const deletingActiveGraph = activeGraph?.id === graph.id;
       const warning =
         deletingActiveGraph && isDirty
-          ? `Delete “${graph.name}”? Its unsaved canvas changes will also be discarded.`
-          : `Delete “${graph.name}”? This cannot be undone.`;
+          ? `Move “${graph.name}” to Trash? Unsynced canvas changes will be lost.`
+          : `Move “${graph.name}” to Trash? You can restore it from Projects.`;
       if (!window.confirm(warning)) return;
 
       const deletingFingerprint = currentFingerprint;

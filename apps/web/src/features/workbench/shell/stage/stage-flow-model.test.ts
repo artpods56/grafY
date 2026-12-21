@@ -570,6 +570,45 @@ describe("buildStageFlowGraph: drawer lineage", () => {
     pane("p2", 2, { kind: "output", nodeId: "compose", port: "map" }),
   ];
 
+  it("counts matched members even when the representative has no match", () => {
+    const images = pane("p2", 2, {
+      kind: "output",
+      nodeId: "compose",
+      port: "map",
+    });
+    const selection = input({
+      ...MAP_GRAPH,
+      showAllSteps: true,
+      openPanes: [
+        pane("p1", 1, { kind: "output", nodeId: "match", port: "places" }),
+        { ...images, artifactId: "a", sequenceArtifactIds: ["a", "b", "c"] },
+      ],
+      activeSourcePaneId: "p1",
+      activeSelection: {
+        artifactId: "art-places",
+        items: [{ kind: "row", index: 3 }],
+      },
+      resolvedByArtifactId: {
+        a: resolved({ status: "no_match" }),
+        b: resolved({
+          pageMatches: [{ kind: "page", artifactId: "b", index: 0 }],
+        }),
+        c: resolved({
+          pageMatches: [{ kind: "item", artifactId: "c", index: 0 }],
+        }),
+      },
+    });
+
+    const graph = buildStageFlowGraph(selection);
+
+    expect(
+      graph.nodes.find((node) => node.id === "step:compose"),
+    ).toMatchObject({
+      lineageStatus: "linked",
+      lineageBadge: "2 items",
+    });
+  });
+
   it("marks the selection's source and every resolved pane with counts", () => {
     const graph = buildStageFlowGraph(
       input({

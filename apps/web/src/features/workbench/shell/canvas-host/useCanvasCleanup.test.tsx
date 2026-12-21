@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
@@ -180,8 +181,27 @@ describe("cleanup layout preference", () => {
 });
 
 describe("useCanvasCleanup history and toast", () => {
-  it("ignores a second cleanup while the planner is loading", async () => {
+  it("finishes a pending cleanup when a Run starts while the planner loads", async () => {
     const input = makeInput();
+    planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
+    const { result } = await renderHook(() => {
+      const [running, setRunning] = React.useState(false);
+      const cleanup = useCanvasCleanup({ ...input, running });
+      return { cleanup, setRunning };
+    }, undefined);
+
+    await React.act(async () => {
+      const pending = result.current.cleanup.run("all");
+      flushSync(() => result.current.setRunning(true));
+      await pending;
+    });
+
+    expect(planner.planWorkbenchCanvasCleanup).toHaveBeenCalledOnce();
+    expect(result.current.cleanup.undoCount).toBe(1);
+  });
+
+  it("accepts cleanup during a Run and ignores a second request while loading", async () => {
+    const input = makeInput({ running: true });
     planner.planWorkbenchCanvasCleanup.mockReturnValue(changedPlan(input));
     const { result } = await renderHook(useCanvasCleanup, input);
 
@@ -194,7 +214,7 @@ describe("useCanvasCleanup history and toast", () => {
   });
 
   it.each(["undo", "revertToInitial"] as const)(
-    "retains both steps when %s is blocked by a run or read-only access",
+    "allows %s during a Run once authoring is restored",
     async (action) => {
       const input = makeInput();
       const viewers = input.artifactViewersRef.current;
@@ -219,14 +239,8 @@ describe("useCanvasCleanup history and toast", () => {
       await React.act(() => result.current.run("all"));
       const toast = result.current.toast;
       await rerender({ ...input, running: true });
-
-      await React.act(() => result.current[action]());
-
-      expect(result.current.undoCount).toBe(2);
-      expect(result.current.toast).toBe(toast);
-
       input.localAuthoringEnabledRef.current = false;
-      await rerender(input);
+
       await React.act(() => result.current[action]());
 
       expect(result.current.undoCount).toBe(2);

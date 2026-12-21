@@ -93,7 +93,7 @@ describe("workbenchRunReducer", () => {
     ]);
   });
 
-  it("requests the selected nodes while idle and ignores requests while running", () => {
+  it("requests the selected nodes while idle", () => {
     const idle = initialWorkbenchRunState();
     const requested = step(idle, {
       kind: "requestRun",
@@ -112,11 +112,27 @@ describe("workbenchRunReducer", () => {
     expect(step(idle, { kind: "requestRun", scope: "all" }).effects).toEqual([
       { kind: "startRunWorkflow", scope: "all", explicitNodeIds: undefined },
     ]);
+  });
 
+  it("starts another Run with its own progress snapshot while running", () => {
     const { state } = sequence(syncRunning);
-    const ignored = step(state, { kind: "requestRun", scope: "all" });
-    expect(ignored.state).toBe(state);
-    expect(ignored.effects).toEqual([]);
+
+    const requested = step(state, {
+      kind: "requestRun",
+      scope: "selected",
+      explicitNodeIds: ["node-2"],
+      progressSnapshot: ["source", "node-2"],
+    });
+
+    expect(requested.state).toBe(state);
+    expect(requested.effects).toEqual([
+      {
+        kind: "startRunWorkflow",
+        scope: "selected",
+        explicitNodeIds: ["node-2"],
+        progressSnapshot: ["source", "node-2"],
+      },
+    ]);
   });
 
   it("synchronizes execution fields and preserves identity on a repeated snapshot", () => {

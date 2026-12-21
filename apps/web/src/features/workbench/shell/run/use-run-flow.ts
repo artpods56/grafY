@@ -6,6 +6,7 @@ import {
 } from "../../execution/tiff-window-inputs";
 import * as React from "react";
 
+import { t } from "@/lib/i18n";
 import type {
   ActiveRunSummary,
   SavedGraphNode,
@@ -19,6 +20,7 @@ import {
 } from "../../authoring/types";
 import type { RoomInstanceState } from "../../collaboration";
 import { selectedNodeAndAncestorIds } from "../../execution/execution-plan";
+import type { OwnRunState } from "../../execution/useRunExecution";
 import type { NodeSecretStatusesByNode } from "../../execution/useNodeSecrets";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CanvasGraphGroup } from "../panels/steps/canvas-graphs";
@@ -27,6 +29,7 @@ import type { LargeRun } from "./LargeRunDialog";
 import type { CanvasRunTarget } from "./run-launch-types";
 import {
   outOfDateSteps,
+  ownRunForTargets,
   runButtonModel,
   runProgress,
   workingItems,
@@ -61,10 +64,9 @@ export interface RunFlowInput {
   readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
   readonly surfaceById: Readonly<Record<string, CellCardSurfaceData>>;
   readonly activeRuns: readonly ActiveRunSummary[];
-  readonly ownRunId: string | null;
-  readonly running: boolean;
-  readonly stopping: boolean;
-  readonly progressSnapshot: readonly string[];
+  readonly ownRuns: readonly OwnRunState[];
+  readonly ownRunsOnOpenGraph: readonly OwnRunState[];
+  readonly stoppingRunIds: ReadonlySet<string>;
   readonly canStart: boolean;
   readonly draft: boolean;
   readonly canRunNow: boolean;
@@ -85,6 +87,8 @@ interface GraphRunPlan extends RunPlan {
 }
 
 export interface RunFlow extends RunPlan {
+  /** Project activity is independent of the selected launch scope. */
+  readonly activity: RunButtonModel;
   cropErrors: ReadonlyMap<string, string>;
   /** null means the server's default scope. An empty graph must never send it. */
   readonly targetNodeIds: readonly string[] | null;
@@ -119,10 +123,9 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     instanceStates,
     surfaceById,
     activeRuns,
-    ownRunId,
-    running,
-    stopping,
-    progressSnapshot,
+    ownRuns,
+    ownRunsOnOpenGraph,
+    stoppingRunIds,
     canStart,
     draft,
     canRunNow,
@@ -299,35 +302,44 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     return null;
   };
 
+  const displayed = ownRunsOnOpenGraph.at(-1);
   const others = React.useMemo(() => {
-    const theirs = activeRuns.filter((run) => run.run_id !== ownRunId);
-    if (theirs.length === 0) return null;
-    const [first] = theirs;
+    const ids = new Set(activeRuns.map((run) => run.run_id));
+    for (const run of ownRuns) ids.add(run.runId);
+    if (displayed) ids.delete(displayed.runId);
+    if (!ids.size) return null;
+    const peer =
+      ids.size === 1 && ownRuns.length === 0
+        ? activeRuns.find((run) => ids.has(run.run_id))
+        : undefined;
     return {
-      name: first?.starter?.display_name ?? null,
-      count: theirs.reduce(
-        (sum, run) => sum + Math.max(1, run.targets.length),
-        0,
-      ),
+      count: ids.size,
+      starter: peer?.starter?.display_name ?? undefined,
+      steps: peer?.targets.length,
     };
-  }, [activeRuns, ownRunId]);
+  }, [activeRuns, displayed, ownRuns]);
 
-  const progress = running
-    ? runProgress(
-        progressSnapshot,
-        states,
-        itemsOf ? workingItems(steps, states, progressSnapshot, itemsOf) : null,
-      )
-    : null;
+  const activityFor = (run: OwnRunState, targetName?: string) => {
+    const snapshot = run.progressSnapshot;
+    const items =
+      snapshot.length && itemsOf
+        ? workingItems(steps, states, snapshot, itemsOf)
+        : null;
+    return {
+      runId: run.runId,
+      stopping: stoppingRunIds.has(run.runId),
+      progress: runProgress(snapshot, states, items),
+      targetName,
+    };
+  };
   const shared = {
     steps,
     states,
-    ownRun: progress ? { progress, stopping } : null,
+    ownRun: null,
     others,
     canStart,
     draft,
-    // A draft has no instances yet: it is about to save, not up to date.
-    saving: (draft || !canRunNow) && !running,
+    saving: draft || !canRunNow,
   };
   const allRun: RunPlan = {
     model: runButtonModel({ ...shared, preflight: allPreflight }),
@@ -339,12 +351,20 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     preflight,
     costCandidates,
     targetNodeIds,
-  }: ReturnType<typeof checkGraph>): GraphRunPlan => ({
-    model: runButtonModel({ ...shared, graph, preflight }),
-    preflight,
-    largeRun: largeRunFor(costCandidates),
-    targetNodeIds,
-  });
+  }: ReturnType<typeof checkGraph>): GraphRunPlan => {
+    const match = ownRunForTargets(ownRunsOnOpenGraph, graph.targets);
+    return {
+      model: runButtonModel({
+        ...shared,
+        graph,
+        preflight,
+        ownRun: match ? activityFor(match, graph.title) : null,
+      }),
+      preflight,
+      largeRun: largeRunFor(costCandidates),
+      targetNodeIds,
+    };
+  };
   const activePlan = activeCheck ? graphPlan(activeCheck) : null;
   const planForGraph = (target: CanvasRunTarget): GraphRunPlan | null => {
     if (!canvas || canvas.definitionKey !== target.definitionKey) return null;
@@ -360,14 +380,37 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
       ? activePlan
       : graphPlan(checkGraph(current));
   };
-  const working = running
-    ? steps.find(
-        (step) =>
-          states[step.id]?.state === "running" &&
-          (progressSnapshot.length === 0 || progressSnapshot.includes(step.id)),
-      )
-    : undefined;
+  const working = steps.find(
+    (step) =>
+      states[step.id]?.state === "running" &&
+      displayed?.progressSnapshot.includes(step.id),
+  );
+  const targetName = (run: OwnRunState) => {
+    if (run.scope === "all") return t("run.active.all");
+    const first = run.targets[0];
+    if (!first) return working?.title;
+    if (run.targets.length === 1)
+      return nodeById.get(first.node_id)?.data.spec.title;
+    const group = canvas?.groups.find(
+      (group) =>
+        group.kind === "named" &&
+        run.targets.every((target) => group.nodeIds.includes(target.node_id)),
+    );
+    return (
+      group?.title ??
+      working?.title ??
+      nodeById.get(first.node_id)?.data.spec.title
+    );
+  };
+  const activity = displayed
+    ? runButtonModel({
+        ...shared,
+        preflight: null,
+        ownRun: activityFor(displayed, targetName(displayed)),
+      })
+    : allRun.model;
   return {
+    activity,
     cropErrors,
     ...(activePlan ?? allRun),
     targetNodeIds: activePlan?.targetNodeIds ?? null,

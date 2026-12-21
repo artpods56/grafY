@@ -172,7 +172,7 @@ function input(
 }
 
 describe("useCanvasDiscovery", () => {
-  it("hides discovery while a run is going, the project is read-only, or the session belongs to another graph", async () => {
+  it("keeps discovery available during a Run only on the current editable graph", async () => {
     const session = portSession();
     const shown = input({ contextualDiscovery: session });
     const { result, rerender } = await renderHook(
@@ -180,6 +180,9 @@ describe("useCanvasDiscovery", () => {
       input({ contextualDiscovery: session, running: true }),
     );
 
+    expect(result.current.activeContextualDiscovery).toBe(session);
+
+    await rerender({ ...shown, localAuthoringEnabled: false });
     expect(result.current.activeContextualDiscovery).toBeNull();
 
     await rerender(
@@ -228,11 +231,15 @@ describe("useCanvasDiscovery", () => {
     expect(result.current.activeServicePort).toBeNull();
 
     await rerender(input({ contextualDiscovery: prompted, running: true }));
-    expect(result.current.activeServicePort).toBeNull();
+    expect(result.current.activeServicePort).toEqual({
+      cardId: "card-9",
+      portId: "engine",
+    });
   });
 
   it("sends a port prompt to the engine chooser and does not author a node", async () => {
     const props = input({
+      running: true,
       contextualDiscovery: portSession({ trigger: "port_prompt" }),
     });
     const { result } = await renderHook(
@@ -249,6 +256,20 @@ describe("useCanvasDiscovery", () => {
       choice,
       placed.position,
     );
+    expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+
+  it("ignores a pending provider choice if local authoring is disabled", async () => {
+    const props = input({
+      running: true,
+      localAuthoringEnabled: false,
+      contextualDiscovery: portSession({ trigger: "port_prompt" }),
+    });
+    const { result } = await renderHook(useCanvasDiscovery, props);
+
+    result.current.confirmContextualDiscovery(candidate, choice, placement());
+
+    expect(props.chooseProvider).not.toHaveBeenCalled();
     expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
   });
 
@@ -367,6 +388,7 @@ describe("useCanvasDiscovery", () => {
       data: createWorkflowNodeData(spec),
     };
     const props = input({
+      running: true,
       nodesRef: { current: [consumer] },
       contextualDiscovery: portSession(),
     });
@@ -1009,6 +1031,7 @@ describe("useCanvasDiscovery", () => {
     } as unknown as ArtifactViewerCanvasState["nodes"][number];
     const openContextualDiscovery = vi.fn();
     const props = input({
+      running: true,
       registry: markdownRegistry,
       activeArtifactViewers: { ...viewers, nodes: [markdownCard] },
       openContextualDiscovery,

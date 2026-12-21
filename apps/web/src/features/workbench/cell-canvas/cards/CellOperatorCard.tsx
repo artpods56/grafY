@@ -2,6 +2,7 @@
 
 import { t } from "@/lib/i18n";
 import * as React from "react";
+import { Surface } from "@/components/ui/surface";
 import {
   TiffWindowContext,
   CropErrorsContext,
@@ -268,6 +269,13 @@ const s = stylex.create({
     color: tokens.colorTextEmphasis,
   },
   operatorIcon: { flexShrink: 0 },
+  legacy: {
+    flexShrink: 0,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+    paddingInline: "5px",
+    lineHeight: "15px",
+  },
   // An artifact's title names its type and is short: it keeps its whole
   // width, and the file name beside it gives way instead.
   titleFixed: {
@@ -1969,7 +1977,22 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       ports={ports}
       connectedPortIds={connected}
       headerExtra={headerExtra}
-      headerMeta={headerMeta}
+      headerMeta={
+        <>
+          {surface.legacy && (
+            <Surface
+              tone="sunken"
+              shape="pill"
+              padding="none"
+              xstyle={s.legacy}
+              title="Older version kept for existing graphs"
+            >
+              Legacy
+            </Surface>
+          )}
+          {headerMeta}
+        </>
+      }
       headerLive={
         cropError ? (
           <span role="alert" title={cropError} {...stylex.props(s.status)}>

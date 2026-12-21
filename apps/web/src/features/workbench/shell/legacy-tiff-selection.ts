@@ -1,3 +1,4 @@
+import { legacyTiffAreaSource } from "../authoring/legacy-tiff-operator";
 import { singleInputRef } from "./single-input-ref";
 import type { ArtifactViewerEdge } from "../artifacts/artifact-viewer";
 import type { ArtifactOriginEdge } from "../artifacts/artifact-origin-edge";
@@ -12,20 +13,15 @@ import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
 
 type ConfigPatch = (nodeId: string, patch: WorkflowNodeConfig) => void;
 
-function legacyOperator(node?: WorkflowNode) {
-  const spec = node?.data.spec;
-  return (
-    spec?.operator_version === 1 &&
-    (spec.operator_id === "ocr.detect_tiff_text" ||
-      spec.operator_id === "ocr.split_tiff_windows")
-  );
-}
-
 export function legacyTiffSelectionFor(
   node: WorkflowNode,
   onOperatorConfigChange: ConfigPatch,
 ): TiffWindowSelection | null {
-  if (!legacyOperator(node) || !workflowNodeIsSupported(node.data)) return null;
+  if (
+    legacyTiffAreaSource(node.data.spec) !== "config" ||
+    !workflowNodeIsSupported(node.data)
+  )
+    return null;
   const window = readTiffWindow(node.data.config);
   if (!window) return null;
   const { scope, strategy } = node.data.config;
@@ -54,7 +50,10 @@ export function legacySingleTiffConsumer(
   const targets = new Set<string>();
   for (const edge of edges) {
     if (edge.source !== cardId || edge.targetPort !== "tiff") continue;
-    if (legacyOperator(nodesById.get(edge.target))) targets.add(edge.target);
+    if (
+      legacyTiffAreaSource(nodesById.get(edge.target)?.data.spec) === "config"
+    )
+      targets.add(edge.target);
   }
   if (targets.size !== 1) return null;
   return [...targets][0] ?? null;

@@ -178,15 +178,26 @@ crop on the TIFF.
 
 ### Selecting an area
 
-**Select area…** opens the scan in Stage. **Draw** starts a fresh rectangle
-even inside the previous one. **Move** preserves its size and stops at page
-edges. **Whole page** uses the dimensions of the page in view. **Pan** hands
+**Select area…** opens a scan or TIFF window in Stage. For a scan, **Whole
+page** uses the page in view. For a window, Stage locks the page, fits the
+camera to the input rectangle and marks its boundary with a dashed frame.
+**Whole area** restores that rectangle. **Draw** starts a fresh rectangle
+even inside the previous one. **Move** preserves its size. Both stay inside
+the input bounds. The saved scope remains `Whole TIFF page` for both kinds
+of input. The selector ignores its page setting for a window and rejects
+out-of-bounds coordinates supplied through configuration. **Pan** hands
 navigation back to the viewer. Escape cancels a drag first, then the edit.
 Cancel leaves the Graph alone. Only Apply writes the **Select area** step.
 A Library card supplies an origin, a live output supplies an edge from its
-producer, and a detached scan supplies its stored reference. Editing targets
-that step alone. A connection or origin supplying scope, page or any rectangle
-field disables **Edit area**. A live input must be fresh. When it goes stale
+producer, and a detached scan supplies its stored reference. Stage previews
+the first item of a sequence. Use **Pick one** before selecting an area from
+a live sequence, even when it contains only one window.
+
+On a fresh **Select area** output or a card following it, Stage offers
+**Edit area…** to revise that step and **Select area…** to add another.
+Detached windows and historical results can start a new selection only.
+A connection or origin supplying scope, page or any rectangle field disables
+**Edit area…**. A live input must be fresh. When it goes stale
 the draft is discarded, and Apply waits for the fresh scan’s dimensions.
 Drawing never starts a detector.
 
@@ -197,16 +208,20 @@ spread item, or opening it in Stage, draws its saved rectangle over the scan.
 **Fit area** and **Fit page** change the camera. Stale results keep their
 own coordinates until a new result arrives.
 
+Split TIFF into windows and Detect text v2 use the entire first page
+(page zero) for a direct TIFF or virtual raster input. A window always
+supplies its own page and rectangle, including after **Pick one**.
 Stage passes a stored window directly to detection and splitting v2. A
 temporary selection travels as an inline window with the root TIFF and any
 virtual raster. Only the two legacy v1 steps receive geometry overrides.
 A change of area, page, input or tool settings invalidates a live answer.
 
 **Single crop** accepts up to 1,000,000 pixels. Preflight checks selected
-dimensions, whole pages and known mapped items, and names the first oversized
-item. If a materialized window or page cannot be read, Run stays blocked
-until the dimension check succeeds. Retry it on the detector step. When the
-input depends on an unfinished step, the server checks it at execution.
+dimensions, direct page-zero inputs, whole areas and known mapped items.
+It names the first oversized item. If a materialized window or page cannot
+be read, Run stays blocked until the dimension check succeeds. Retry it on
+the detector step. When the input depends on an unfinished step, the server
+checks it at execution.
 Automatic strategy pads reads around the scan area and splits large
 areas into overlapping native windows within the read limit. It merges
 detections in page pixels and includes polygons whose centers fall in the

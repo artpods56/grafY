@@ -57,7 +57,7 @@ export interface UseCanvasDeletionInput {
   readonly canvasReady: boolean;
   readonly selectedNodeIds: readonly string[];
   readonly selectedEdgeIdSet: ReadonlySet<string>;
-  readonly running: boolean;
+  readonly running?: boolean;
   readonly setPendingConnectionRoute: React.Dispatch<
     React.SetStateAction<PendingConnectionRoute | null>
   >;
@@ -108,12 +108,12 @@ export function useCanvasDeletion({
   canvasReady,
   selectedNodeIds,
   selectedEdgeIdSet,
-  running,
   setPendingConnectionRoute,
   setRunError,
   toastManager,
 }: UseCanvasDeletionInput): CanvasDeletion {
   const duplicateSelectedNodes = React.useCallback(() => {
+    if (!localAuthoringEnabled) return;
     const selectedNodes = nodes.filter((node) => node.selected);
     if (
       selectedNodes.some((node) =>
@@ -125,7 +125,7 @@ export function useCanvasDeletion({
     const selectedViewers = artifactViewers.nodes.filter(
       (node) => node.selected,
     );
-    if ((!selectedNodes.length && !selectedViewers.length) || running) return;
+    if (!selectedNodes.length && !selectedViewers.length) return;
 
     const duplicates = selectedNodes.map((node) => ({
       node,
@@ -201,8 +201,8 @@ export function useCanvasDeletion({
     authoredDocument,
     canvasSelection,
     commitArtifactViewers,
+    localAuthoringEnabled,
     nodes,
-    running,
     setPendingConnectionRoute,
     setRunError,
   ]);
@@ -363,14 +363,15 @@ export function useCanvasDeletion({
   );
 
   const deleteSelectedNodes = React.useCallback(() => {
-    if (!canvasReady || !selectedNodeIds.length || running) return;
+    if (!canvasReady || !localAuthoringEnabled || !selectedNodeIds.length)
+      return;
     setPendingConnectionRoute(null);
     setRunError(null);
     removeWithUndo(selectedNodeIds, []);
   }, [
     canvasReady,
+    localAuthoringEnabled,
     removeWithUndo,
-    running,
     selectedNodeIds,
     setPendingConnectionRoute,
     setRunError,
@@ -379,15 +380,15 @@ export function useCanvasDeletion({
   // The dock's Delete takes the pipes too: on a phone a selected pipe has no
   // Delete key, and its pill's remove control is a 16px target.
   const deleteSelection = React.useCallback(() => {
-    if (!canvasReady || running) return;
+    if (!canvasReady || !localAuthoringEnabled) return;
     if (!selectedNodeIds.length && !selectedEdgeIdSet.size) return;
     setPendingConnectionRoute(null);
     setRunError(null);
     removeWithUndo(selectedNodeIds, [...selectedEdgeIdSet]);
   }, [
     canvasReady,
+    localAuthoringEnabled,
     removeWithUndo,
-    running,
     selectedEdgeIdSet,
     selectedNodeIds,
     setPendingConnectionRoute,

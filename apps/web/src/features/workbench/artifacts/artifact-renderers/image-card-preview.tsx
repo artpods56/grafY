@@ -126,6 +126,7 @@ const s = stylex.create({
     fontSize: "10px",
     textAlign: "center",
   },
+  empty: { height: "100%", fontSize: tokens.fontSizeSm },
   placeholderMeta: {
     fontFamily: MONO_FONT,
     fontSize: "9px",
@@ -184,16 +185,24 @@ export interface FocusedImagePage {
   readonly label: string;
 }
 
+interface ImagePageMatches {
+  readonly positions: readonly number[];
+  readonly filter: boolean;
+  readonly revision: number | string;
+}
+
 function FocusedImageViewport({
   imageUrl,
   alt,
   pages,
+  matches,
   unit = "item",
   onImageLoad,
 }: {
   imageUrl: string;
   alt: string;
   pages?: readonly FocusedImagePage[];
+  matches?: ImagePageMatches;
   unit?: "page" | "item";
   onImageLoad?: (
     imageUrl: string,
@@ -201,9 +210,18 @@ function FocusedImageViewport({
   ) => void;
 }) {
   const [pageIndex, setPageIndex] = React.useState(0);
-  const pageCount = pages && pages.length > 1 ? pages.length : 0;
-  const shownPageIndex = pageCount > 0 ? Math.min(pageIndex, pageCount - 1) : 0;
-  const activePage = pageCount > 0 ? pages?.[shownPageIndex] : undefined;
+  // Store the full sequence position so clearing a filter keeps the current scan.
+  const filtered = matches?.filter ? matches.positions : undefined;
+  const empty = filtered?.length === 0;
+  const pageCount =
+    filtered?.length ?? (pages && pages.length > 1 ? pages.length : 0);
+  const shownPageIndex = filtered
+    ? filtered.indexOf(pageIndex)
+    : Math.max(0, Math.min(pageIndex, pageCount - 1));
+  const activePage =
+    pageCount > 0
+      ? pages?.[filtered?.[shownPageIndex] ?? shownPageIndex]
+      : undefined;
   const activeImageUrl = activePage?.imageUrl ?? imageUrl;
   const activeAlt = activePage?.label ?? alt;
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
@@ -220,6 +238,20 @@ function FocusedImageViewport({
     imageViewportReducer,
     INITIAL_IMAGE_VIEWPORT,
   );
+
+  const [followedRevision, setFollowedRevision] =
+    React.useState<ImagePageMatches["revision"]>();
+  const firstMatch = matches?.positions[0];
+  if (
+    matches &&
+    firstMatch !== undefined &&
+    (matches.revision !== followedRevision || shownPageIndex < 0)
+  ) {
+    setFollowedRevision(matches.revision);
+    if (firstMatch !== pageIndex) {
+      setPageIndex(firstMatch);
+    }
+  }
 
   const readDims = React.useCallback((): ImageViewportDimensions => {
     const el = viewportRef.current;
@@ -255,7 +287,7 @@ function FocusedImageViewport({
     wantedSessionPage !== shownPageIndex
   ) {
     setPageFollowKey(sessionKey);
-    setPageIndex(wantedSessionPage);
+    setPageIndex(filtered?.[wantedSessionPage] ?? wantedSessionPage);
   }
   const appliedSessionKeyRef = React.useRef("");
   React.useEffect(() => {
@@ -284,6 +316,7 @@ function FocusedImageViewport({
   ]);
 
   React.useEffect(() => {
+    if (empty) return;
     const el = viewportRef.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
@@ -310,9 +343,10 @@ function FocusedImageViewport({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [readDims]);
+  }, [empty, readDims]);
 
   React.useEffect(() => {
+    if (empty) return;
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
@@ -320,7 +354,7 @@ function FocusedImageViewport({
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [readDims]);
+  }, [empty, readDims]);
 
   const handleImageLoaded = React.useCallback(
     (img: HTMLImageElement | null) => {
@@ -428,10 +462,28 @@ function FocusedImageViewport({
     });
   };
 
+  const stepPage = React.useCallback(
+    (delta: -1 | 1) => {
+      if (pageCount <= 1) return;
+      const next = Math.max(0, Math.min(pageCount - 1, shownPageIndex + delta));
+      if (next === shownPageIndex) return;
+      setPageIndex(filtered?.[next] ?? next);
+      dispatch({ type: "reset" });
+    },
+    [filtered, pageCount, shownPageIndex],
+  );
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const step = event.shiftKey ? 120 : 48;
     switch (event.key) {
+      case "PageUp":
+      case "PageDown":
+        if (!inPane || pageCount <= 1 || unit !== "item") return;
+        event.preventDefault();
+        event.stopPropagation();
+        stepPage(event.key === "PageUp" ? -1 : 1);
+        return;
       case "ArrowLeft":
         event.preventDefault();
         event.stopPropagation();
@@ -475,16 +527,6 @@ function FocusedImageViewport({
   const atMinZoom = viewport.zoom <= MIN_IMAGE_ZOOM + 1e-6;
   const atMaxZoom = viewport.zoom >= MAX_IMAGE_ZOOM - 1e-6;
 
-  const stepPage = React.useCallback(
-    (delta: -1 | 1) => {
-      if (pageCount <= 1) return;
-      const next = Math.max(0, Math.min(pageCount - 1, shownPageIndex + delta));
-      if (next === shownPageIndex) return;
-      setPageIndex(next);
-      dispatch({ type: "reset" });
-    },
-    [pageCount, shownPageIndex],
-  );
   const zoomBy = React.useCallback(
     (direction: -1 | 1) => {
       dispatch({ type: "step_zoom", direction, dims: readDims() });
@@ -494,7 +536,30 @@ function FocusedImageViewport({
   const resetZoom = React.useCallback(() => {
     dispatch({ type: "reset" });
   }, []);
-  const paneSlots = React.useMemo((): PaneChromeSlots => {
+  const paneSlots = React.useMemo((): PaneChromeSlots | null => {
+    if (empty) return null;
+    let extra: React.ReactNode;
+    if (matches && matches.positions.length > 1) {
+      const positions = matches.positions;
+      const ordinal = positions.indexOf(pageIndex);
+      const next = positions.find((index) => index > pageIndex) ?? positions[0];
+      extra = (
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label="Next match"
+          title={`Next match (${ordinal < 0 ? "–" : ordinal + 1} / ${positions.length})`}
+          onClick={() => {
+            if (next === undefined) return;
+            setPageIndex(next);
+            dispatch({ type: "reset" });
+          }}
+        >
+          Match {ordinal < 0 ? "–" : ordinal + 1} / {positions.length}
+          <ChevronRight size={12} aria-hidden="true" />
+        </Button>
+      );
+    }
     return {
       viewportBar: {
         zoom: {
@@ -513,6 +578,7 @@ function FocusedImageViewport({
                 canNext: shownPageIndex + 1 < pageCount,
                 onPrev: () => stepPage(-1),
                 onNext: () => stepPage(1),
+                extra,
               }
             : undefined,
       },
@@ -520,6 +586,9 @@ function FocusedImageViewport({
   }, [
     atMaxZoom,
     atMinZoom,
+    empty,
+    matches,
+    pageIndex,
     pageCount,
     resetZoom,
     shownPageIndex,
@@ -528,6 +597,14 @@ function FocusedImageViewport({
     zoomBy,
   ]);
   const inPane = usePaneChrome(paneSlots);
+
+  if (empty) {
+    return (
+      <div role="status" {...stylex.props(s.placeholder, s.empty)}>
+        No matching images
+      </div>
+    );
+  }
 
   return (
     <div
@@ -657,6 +734,7 @@ export function ImageCardPreview({
   showDimensions = true,
   focused = false,
   pages,
+  matches,
   unit,
   onImageLoad,
 }: {
@@ -667,6 +745,7 @@ export function ImageCardPreview({
   showDimensions?: boolean;
   focused?: boolean;
   pages?: readonly FocusedImagePage[];
+  matches?: ImagePageMatches;
   unit?: "page" | "item";
   onImageLoad?: (
     imageUrl: string,
@@ -690,6 +769,7 @@ export function ImageCardPreview({
         imageUrl={imageUrl}
         alt={alt}
         pages={pages}
+        matches={matches}
         unit={unit}
         onImageLoad={onImageLoad}
       />

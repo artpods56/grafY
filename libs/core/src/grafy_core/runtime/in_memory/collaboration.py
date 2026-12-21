@@ -37,6 +37,9 @@ class InMemoryCollaborationRepository(CollaborationRepositoryPort):
     async def get_head(
         self, workspace_id: UUID, project_id: UUID
     ) -> ProjectHead | None:
+        project = self._store.projects.get(project_id)
+        if project is not None and project.trashed_at is not None:
+            return None
         head = self._store.project_heads.get((workspace_id, project_id))
         return None if head is None else clone(head)
 

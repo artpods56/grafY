@@ -255,7 +255,7 @@ export interface CanvasSceneInput {
   callTrail: SyncState["callTrail"];
   nodeProgress: SyncState["projectRoom"]["nodeProgress"];
   canRunSavedGraph: boolean;
-  running: boolean;
+  running?: boolean;
   runBlockedReason: string | null;
   nodeInstanceStates: RunState["nodeInstanceStates"];
   openGraphRuns: RunState["openGraphRuns"];
@@ -300,7 +300,6 @@ export function useCanvasScene({
   callTrail,
   nodeProgress,
   canRunSavedGraph,
-  running,
   runBlockedReason,
   nodeInstanceStates,
   openGraphRuns,
@@ -412,14 +411,19 @@ export function useCanvasScene({
     () => callTrail.map((entry) => entry.nodeId),
     [callTrail],
   );
-  const onCancelNodeRun = React.useCallback(
+  const cancelForNode = React.useCallback(
     (nodeId: string) => {
       if (!canCancelRun) return;
       const active = activeRunForNode(openGraphRuns, nodeId, callPath);
       if (!active?.cancellable || cancellingRunIds.has(active.run_id)) return;
-      cancelGraphRun(active.run_id);
+      return () => cancelGraphRun(active.run_id);
     },
     [callPath, canCancelRun, cancelGraphRun, cancellingRunIds, openGraphRuns],
+  );
+
+  const onCancelNodeRun = React.useCallback(
+    (nodeId: string) => cancelForNode(nodeId)?.(),
+    [cancelForNode],
   );
 
   const cellScene = React.useMemo(
@@ -451,7 +455,7 @@ export function useCanvasScene({
               savedNodes: activeGraph?.nodes ?? null,
               scope: `${openGraphId ?? "unsaved"}:${activeGraph?.roomEpoch ?? "none"}`,
             },
-            canRun: canRunSavedGraph && !running,
+            canRun: canRunSavedGraph,
             runDisabledReason: runBlockedReason ?? undefined,
             canvasEdges,
             artifactViewerEdges: viewerCanvasEdges,
@@ -525,7 +529,6 @@ export function useCanvasScene({
       nodeProgress,
       registry,
       retryPdfInfo,
-      running,
       sharedPresentation,
       updateConfigPatch,
       workspaceId,
@@ -539,6 +542,7 @@ export function useCanvasScene({
     cellImageNaturalSizes,
     onCellArtifactImageLoad,
     cellScene,
+    cancelForNode,
     /** The Library's cached items, which a wire dropped off an input offers. */
     libraryItemsByArtifactId,
   };

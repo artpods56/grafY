@@ -33,8 +33,24 @@ const s = stylex.create({
     gap: 2,
     flexShrink: 0,
   },
+  paginationCluster: {
+    display: "flex",
+    alignItems: "center",
+    gap: 2,
+    minWidth: 0,
+    flexShrink: 1,
+    overflow: "hidden",
+  },
+  paginationExtra: {
+    display: "flex",
+    alignItems: "center",
+    minWidth: 0,
+    flexShrink: 1,
+    overflow: "hidden",
+  },
   /** Sized for `12 / 120` so paging never shifts the buttons beside it. */
   pageLabel: {
+    flexShrink: 0,
     minWidth: 48,
     paddingInline: 2,
     textAlign: "center",
@@ -83,7 +99,7 @@ export function PaneViewportBar({ bar }: { bar: PaneViewportBarModel }) {
   return (
     <div data-pane-slot="viewport-bar" {...stylex.props(s.bar)}>
       {pagination ? (
-        <div {...stylex.props(s.cluster)}>
+        <div {...stylex.props(s.paginationCluster)}>
           <IconButton
             label={t("review.prev.page")}
             size="xs"
@@ -103,7 +119,9 @@ export function PaneViewportBar({ bar }: { bar: PaneViewportBarModel }) {
           >
             <ChevronRight size={14} aria-hidden="true" />
           </IconButton>
-          {pagination.extra}
+          {pagination.extra ? (
+            <span {...stylex.props(s.paginationExtra)}>{pagination.extra}</span>
+          ) : null}
         </div>
       ) : null}
       <span title={statusText} {...stylex.props(s.status)}>

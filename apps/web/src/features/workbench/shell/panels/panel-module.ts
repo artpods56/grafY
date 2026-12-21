@@ -64,7 +64,7 @@ export interface StepsPanelContext {
   readonly model: StepsModel;
   /** `edit_project` and the room lets this person edit now. */
   readonly canEdit: boolean;
-  /** `start_run`, and no Run of yours is active. */
+  /** `start_run` on this Project. */
   readonly canStart: boolean;
   /** An output port's title on a step ("Transcription"). */
   readonly outputTitleOf: (nodeId: string, port: string) => string;
@@ -155,8 +155,11 @@ export interface RunsPanelContext {
   readonly canRepeatAll?: boolean;
   /** `cancel_run`: Stop on others' Runs too. */
   readonly canCancel: boolean;
-  /** This tab's Run, which Stop withdraws through the Run flow. */
-  readonly ownRunId: string | null;
+  /** This tab's active Runs across the Project. */
+  readonly ownRunIds: ReadonlySet<string>;
+  readonly hasBackgroundRuns: boolean;
+  /** Bumped when a background-Runs indicator asks an open panel to show All graphs. */
+  readonly allGraphsRequest?: number;
   readonly cancellingRunIds: ReadonlySet<string>;
   /**
    * The working mapped steps of each active Run on the open Graph, with their

@@ -89,7 +89,7 @@ export interface UseWorkbenchSyncReducerOptions {
   readonly registry: NodeRegistry | undefined;
   readonly document: AuthoredGraphDocument;
   readonly presentation?: GraphPresentation;
-  readonly isExecutionRunning: () => boolean;
+  readonly isExecutionRunning?: () => boolean;
   readonly replaceDocument: (
     document: AuthoredGraphDocument,
     overlayNodes?: readonly WorkflowNode[],
@@ -116,12 +116,7 @@ export interface UseWorkbenchSyncReducerOptions {
   >;
   readonly authoredDocumentRef: React.RefObject<AuthoredGraphDocument>;
   readonly setRunError: (message: string | null) => void;
-  /**
-   * True while a Run is in progress. Autosave and the authoring gate read it
-   * on this render, so pass the flag from the same render when it is already
-   * known.
-   */
-  readonly executionRunning: boolean;
+  readonly executionRunning?: boolean;
   readonly canEditProject: boolean;
   readonly canCreateProject: boolean;
   readonly canvasReady: boolean;
@@ -377,7 +372,6 @@ export function useWorkbenchSyncReducer({
   registry,
   document,
   presentation,
-  isExecutionRunning,
   replaceDocument,
   replacePresentation,
   updateDocumentName,
@@ -392,7 +386,6 @@ export function useWorkbenchSyncReducer({
   setArtifactViewers,
   authoredDocumentRef,
   setRunError,
-  executionRunning,
   canEditProject,
   canCreateProject,
   canvasReady,
@@ -555,7 +548,6 @@ export function useWorkbenchSyncReducer({
     registry,
     document,
     presentation,
-    isExecutionRunning,
     replaceDocument,
     replacePresentation,
     updateDocumentName,
@@ -623,8 +615,7 @@ export function useWorkbenchSyncReducer({
     projectRoom.head !== null,
   );
   const projectEditsTrusted = projectId === null || projectReadiness.trusted;
-  const graphOperationBusy =
-    lifecycle.persistenceOperationBusy || executionRunning;
+  const graphOperationBusy = lifecycle.persistenceOperationBusy;
   // A full outbox pauses editing until it drains (P10): another edit could
   // not be queued.
   const outboxFull = projectRoom.pendingCommandCount >= ROOM_COMMAND_QUEUE_CAP;
@@ -804,11 +795,10 @@ export function useWorkbenchSyncReducer({
         targetGraphId: graphId,
         nextTrail: [],
         head: projectRoom.head,
-        isExecutionRunning: isExecutionRunning(),
         isDirty,
       });
     },
-    [dispatch, isDirty, isExecutionRunning, projectRoom.head],
+    [dispatch, isDirty, projectRoom.head],
   );
   const openCall = React.useCallback(
     (nodeId: string, calleeGraphId: string) => {
@@ -817,20 +807,18 @@ export function useWorkbenchSyncReducer({
         nodeId,
         calleeGraphId,
         head: projectRoom.head,
-        isExecutionRunning: isExecutionRunning(),
         isDirty,
       });
     },
-    [dispatch, isDirty, isExecutionRunning, projectRoom.head],
+    [dispatch, isDirty, projectRoom.head],
   );
   const backFromCall = React.useCallback(() => {
     dispatch({
       kind: "backFromCall",
       head: projectRoom.head,
-      isExecutionRunning: isExecutionRunning(),
       isDirty,
     });
-  }, [dispatch, isDirty, isExecutionRunning, projectRoom.head]);
+  }, [dispatch, isDirty, projectRoom.head]);
 
   React.useLayoutEffect(() => {
     roomCommandSyncRef.current = {

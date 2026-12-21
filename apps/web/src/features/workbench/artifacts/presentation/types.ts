@@ -63,6 +63,9 @@ export interface ArtifactPaneEditScope {
  */
 export interface ArtifactPaneRendererProps {
   readonly resultOrigin?: ResultOrigin;
+  /** A sequence stays a sequence even when only one member remains. */
+  readonly isSequence?: boolean;
+  readonly sequenceRefs?: readonly ArtifactRef[];
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind;

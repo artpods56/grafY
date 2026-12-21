@@ -452,6 +452,7 @@ export function TiffArtifactView({
    */
   previewRegions?: readonly EditableTextRegion[];
 }) {
+  const locked = !!(selection?.bounds || selection?.readOnly);
   const initialPage = selection?.window.page ?? overlay?.page ?? 0;
   const scope = JSON.stringify([
     workspaceId,
@@ -502,13 +503,13 @@ export function TiffArtifactView({
     changePageRef.current = changePage;
   }, [changePage]);
   useEffect(() => {
-    if (!sessionViewport || !sessionKey) return;
+    if (locked || !sessionViewport || !sessionKey) return;
     if (sessionPageKeyRef.current === sessionKey) return;
     const wanted = sessionViewport.page;
     sessionPageKeyRef.current = sessionKey;
     if (wanted == null || wanted === page) return;
     changePageRef.current(wanted);
-  }, [sessionKey, sessionViewport, page]);
+  }, [sessionKey, sessionViewport, page, locked]);
 
   return (
     <TiffPage
@@ -530,7 +531,7 @@ export function TiffArtifactView({
       regionEditor={regionEditor}
       previewRegions={previewRegions}
       shortcutsActive
-      allowPageChange={!selection?.readOnly && Boolean(selection || !overlay)}
+      allowPageChange={!locked && Boolean(selection || !overlay)}
       onSize={onSize}
       onRetry={() => setAttempt(attempt + 1)}
       onRequestOpenInStage={onRequestOpenInStage}
@@ -797,6 +798,7 @@ function TiffPage({
     // Fit a masked page once, without changing its editable pixel coordinates.
     const crop = content.current;
     const frame =
+      editableSelection?.bounds ??
       bounds ??
       (crop && info && fitContent
         ? {
@@ -937,7 +939,8 @@ function TiffPage({
     !editableSelection.readOnly &&
     selection?.editing === undefined,
   );
-  const area = selection?.readOnly ? selection.window : null;
+  const parent = selection?.bounds;
+  const area = selection?.readOnly ? selection.window : parent;
   const fitArea = useCallback(() => {
     const image = opened?.viewer.world.getItemAt(0);
     if (!opened || !image || !area) return;
@@ -988,12 +991,15 @@ function TiffPage({
     const hasPagination = showImageTools && allowPageChange && pageCount > 1;
     const hasZoom = showImageTools && activeViewZoom !== null;
     const statusText = area
-      ? `Page ${area.page + 1} · ${areaLabel(area)}`
+      ? `Page ${area.page + 1}${parent ? " (from input window)" : ""} · ${areaLabel(area)}`
       : info && showImageTools
         ? `${info.width} × ${info.height}`
         : undefined;
     const showLayers =
-      showImageTools && !(editing || editingRegions) && layerControls;
+      showImageTools &&
+      (!editing || parent) &&
+      !editingRegions &&
+      layerControls;
     const hasViewportBar =
       hasZoom || hasPagination || statusText !== undefined || !!showLayers;
     const hasTools =
@@ -1077,6 +1083,7 @@ function TiffPage({
     };
   }, [
     area,
+    parent,
     fitControls,
     activeViewZoom,
     allowPageChange,

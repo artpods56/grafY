@@ -27,8 +27,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 function outcome(
   status: RunOutcomeSnapshot["status"],
   documentMoved = false,
+  progressSnapshot: readonly string[] = ["read"],
 ): RunOutcomeSnapshot {
-  return { runId: "run-1", status, documentMoved };
+  return {
+    runId: "run-1",
+    graphId: "graph",
+    status,
+    documentMoved,
+    progressSnapshot,
+  };
 }
 
 function step(id: string, title = id): RunOutcomeNode {
@@ -57,9 +64,8 @@ function input(
 ): BuildRunOutcomeNoticeInput {
   const base: BuildRunOutcomeNoticeInput = {
     runOutcome: outcome("succeeded"),
-    running: false,
+    graphId: "graph",
     runsInView: false,
-    progressSnapshot: ["read"],
     runStates: { read: { state: "fresh" } },
     nodes: [step("read", "Read document")],
     nodeInstanceStates: {},
@@ -227,8 +233,8 @@ describe("resolveRunCanCompare", () => {
 });
 
 describe("buildRunOutcomeNotice", () => {
-  it("returns null while a run is going, in view, moved, or absent", () => {
-    expect(buildRunOutcomeNotice(input({ running: true }))).toBeNull();
+  it("ignores outcomes for a different Graph, in view, moved, or absent", () => {
+    expect(buildRunOutcomeNotice(input({ graphId: "other" }))).toBeNull();
     expect(buildRunOutcomeNotice(input({ runsInView: true }))).toBeNull();
     expect(
       buildRunOutcomeNotice(
@@ -251,7 +257,7 @@ describe("buildRunOutcomeNotice", () => {
     const openReviewAt = vi.fn();
     const notice = buildRunOutcomeNotice(
       input({
-        progressSnapshot: ["read", "decide"],
+        runOutcome: outcome("succeeded", false, ["read", "decide"]),
         runStates: {
           read: { state: "fresh" },
           decide: { state: "fresh" },
@@ -324,13 +330,15 @@ describe("buildRunOutcomeNotice", () => {
     });
   });
 
-  it("counts fresh steps and offers no action when nothing is reviewable", () => {
+  it("counts only the finished snapshot while another step is running", () => {
     const notice = buildRunOutcomeNotice(
       input({
-        progressSnapshot: ["a", "b", "c"],
+        runOutcome: outcome("succeeded", false, ["a", "b", "c"]),
         runStates: {
           a: { state: "fresh" },
           b: { state: "stale" },
+          other: { state: "running" },
+          unrelated: { state: "fresh" },
         },
       }),
     );
@@ -412,6 +420,32 @@ describe("buildRunOutcomeNotice", () => {
     expect(openAddKey).toHaveBeenCalledWith("ocr");
     expect(showStep).toHaveBeenCalledWith("read");
     expect(clearRunOutcome).not.toHaveBeenCalled();
+  });
+
+  it("still shows a failed or interrupted Run when unrelated edits moved the document", () => {
+    const failed = buildRunOutcomeNotice(
+      input({
+        runOutcome: { ...outcome("failed"), documentMoved: true },
+        runStates: { read: { state: "failed" } },
+        nodeInstanceStates: {
+          read: { state: "failed", error_code: "boom", error_detail: {} },
+        },
+      }),
+    );
+    const interrupted = buildRunOutcomeNotice(
+      input({
+        runOutcome: { ...outcome("interrupted"), documentMoved: true },
+      }),
+    );
+    const succeeded = buildRunOutcomeNotice(
+      input({
+        runOutcome: { ...outcome("succeeded"), documentMoved: true },
+      }),
+    );
+
+    expect(failed?.kind).toBe("error");
+    expect(interrupted?.kind).toBe("error");
+    expect(succeeded).toBeNull();
   });
 
   it("offers Show step alone when Add key has no engine", () => {
@@ -499,12 +533,11 @@ describe("buildRunOutcomeNotice", () => {
     expect(runWorkflow).toHaveBeenCalledOnce();
   });
 
-  it("shows the failed step when the failure has no other action", () => {
+  it("does not offer actions for an unrelated failed step", () => {
     const showStep = vi.fn();
     const notice = buildRunOutcomeNotice(
       input({
-        runOutcome: outcome("failed"),
-        progressSnapshot: ["other"],
+        runOutcome: outcome("failed", false, ["other"]),
         runStates: { other: { state: "fresh" } },
         nodes: [step("other", "Other"), step("read", "Read document")],
         nodeInstanceStates: {
@@ -513,19 +546,14 @@ describe("buildRunOutcomeNotice", () => {
         showStep,
       }),
     );
-    expect(notice?.title).toBe(
-      "Read document stopped because of a problem in Grafy.",
-    );
-    expect(labels(notice)).toEqual(["Show step"]);
-    click(notice, "Show step");
-    expect(showStep).toHaveBeenCalledWith("read");
+    expect(notice?.title).toBe("Run finished with 1 failed step.");
+    expect(labels(notice)).toEqual([]);
   });
 
   it("prefers the first failed id in the snapshot", () => {
     const notice = buildRunOutcomeNotice(
       input({
-        runOutcome: outcome("failed"),
-        progressSnapshot: ["first", "second"],
+        runOutcome: outcome("failed", false, ["first", "second"]),
         runStates: {
           first: { state: "failed" },
           second: { state: "failed" },
@@ -544,7 +572,6 @@ describe("buildRunOutcomeNotice", () => {
     const notice = buildRunOutcomeNotice(
       input({
         runOutcome: outcome("failed"),
-        progressSnapshot: ["read"],
         runStates: { read: { state: "fresh" } },
         nodeInstanceStates: { read: { state: "fresh" } },
       }),

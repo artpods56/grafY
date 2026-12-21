@@ -15,6 +15,8 @@ import {
   workbenchRunReducer,
 } from "./workbench-run-reducer";
 
+const EMPTY_PROGRESS: readonly string[] = [];
+
 type RunExecutionOptions = Parameters<typeof useRunExecution>[0];
 type StartRunWorkflow = ReturnType<typeof useRunExecution>["runWorkflow"];
 
@@ -35,11 +37,7 @@ type UseWorkbenchRunReducerOptions = Omit<
     readonly authoringError: string | null;
     readonly onClearAuthoringError: () => void;
     readonly onDismissAuthoringError: (message: string) => void;
-    /**
-     * Told in the same layout pass that records a Run starting or ending, so
-     * a caller that has to know before this hook runs (the authoring gate)
-     * re-renders together with it instead of copying the flag during render.
-     */
+    /** Project-wide activity, including this tab’s background Runs. */
     readonly onRunningChange?: (running: boolean) => void;
   };
 
@@ -53,8 +51,11 @@ export function useWorkbenchRunReducer({
   onRunningChange,
   ...executionOptions
 }: UseWorkbenchRunReducerOptions) {
-  const { workspaceId, projectId, nodes, roomActiveRuns } = executionOptions;
+  const { workspaceId, projectId, nodes } = executionOptions;
   const startRunWorkflowRef = React.useRef<StartRunWorkflow | null>(null);
+  const lastLaunchPromiseRef = React.useRef<Promise<void> | undefined>(
+    undefined,
+  );
   const projectLifetimeRef = React.useRef<symbol | null>(null);
   const errorRef = React.useRef<string | null>(null);
   const runningRef = React.useRef(false);
@@ -73,9 +74,10 @@ export function useWorkbenchRunReducer({
           }
           break;
         case "startRunWorkflow":
-          void startRunWorkflowRef.current?.(
+          lastLaunchPromiseRef.current = startRunWorkflowRef.current?.(
             effect.scope,
             effect.explicitNodeIds,
+            effect.progressSnapshot,
           );
           break;
         case "cancelGraphRun": {
@@ -106,6 +108,9 @@ export function useWorkbenchRunReducer({
         }
       }
     },
+    // Launch against the Graph that supplied the snapshot, even if navigation
+    // is batched into the same render.
+    { flush: "sync" },
   );
 
   React.useLayoutEffect(() => {
@@ -147,6 +152,9 @@ export function useWorkbenchRunReducer({
     cancelCurrentRun,
     ownRunStatus,
     ownRun,
+    ownRuns,
+    ownRunsOnOpenGraph,
+    stoppingRunIds,
     activeRuns,
     instanceStates,
     resultByNodeId,
@@ -184,9 +192,11 @@ export function useWorkbenchRunReducer({
    * closure, taken when a Run is asked for. Progress and the outcome notice
    * count against it.
    */
-  const [progressSnapshot, setProgressSnapshot] = React.useState<
-    readonly string[]
-  >([]);
+  const progressSnapshot =
+    ownRun?.progressSnapshot ??
+    (outcome?.graphId === openGraphId
+      ? outcome.progressSnapshot
+      : EMPTY_PROGRESS);
   const snapshotInputsRef = React.useRef({
     nodes,
     edges: executionOptions.edges,
@@ -194,32 +204,34 @@ export function useWorkbenchRunReducer({
   });
   const runWorkflow = React.useCallback(
     (scope: RunScope, explicitNodeIds?: readonly string[]) => {
-      if (!runningRef.current) {
-        const { nodes: current, edges, states } = snapshotInputsRef.current;
-        const closure =
-          scope === "all"
-            ? new Set(current.map((node) => node.id))
-            : selectedNodeAndAncestorIds(
-                current,
-                edges,
-                explicitNodeIds ? new Set(explicitNodeIds) : undefined,
-              );
-        setProgressSnapshot(
-          current
-            .filter(
-              (node) =>
-                closure.has(node.id) &&
-                !isServiceProviderNode(node.data.spec) &&
-                (states[node.id]?.state === "stale" ||
-                  states[node.id]?.state === "failed"),
-            )
-            .map((node) => node.id),
-        );
-        clearOutcome();
-      }
-      dispatch({ kind: "requestRun", scope, explicitNodeIds });
+      const { nodes: current, edges, states } = snapshotInputsRef.current;
+      const closure =
+        scope === "all"
+          ? new Set(current.map((node) => node.id))
+          : selectedNodeAndAncestorIds(
+              current,
+              edges,
+              explicitNodeIds ? new Set(explicitNodeIds) : undefined,
+            );
+      const snapshot = current
+        .filter(
+          (node) =>
+            closure.has(node.id) &&
+            !isServiceProviderNode(node.data.spec) &&
+            (states[node.id]?.state === "stale" ||
+              states[node.id]?.state === "failed"),
+        )
+        .map((node) => node.id);
+      lastLaunchPromiseRef.current = undefined;
+      dispatch({
+        kind: "requestRun",
+        scope,
+        explicitNodeIds,
+        progressSnapshot: snapshot,
+      });
+      return lastLaunchPromiseRef.current;
     },
-    [clearOutcome, dispatch],
+    [dispatch],
   );
   const cancelGraphRun = React.useCallback(
     (runId: string) => dispatch({ kind: "requestCancelRun", runId, projectId }),
@@ -229,9 +241,9 @@ export function useWorkbenchRunReducer({
   const openGraphRuns = React.useMemo(
     () =>
       openGraphId
-        ? roomActiveRuns.filter((run) => run.graph_id === openGraphId)
+        ? activeRuns.filter((run) => run.graph_id === openGraphId)
         : [],
-    [openGraphId, roomActiveRuns],
+    [openGraphId, activeRuns],
   );
   const nodeInstanceStates = React.useMemo(() => {
     const states: Record<string, RoomInstanceState> = {};
@@ -287,7 +299,10 @@ export function useWorkbenchRunReducer({
     instanceStates,
     resultByNodeId,
     refresh,
-    /** This tab's own Run, while active. */
+    ownRuns,
+    ownRunsOnOpenGraph,
+    stoppingRunIds,
+    /** Newest active Run this tab launched on the open Graph. */
     ownRun,
     /** Stop this tab's own Run (⌘., the Run button, the run strip). */
     cancelCurrentRun,

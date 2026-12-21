@@ -127,6 +127,31 @@ async def create_project(
 router.include_router(transfer_router)
 
 
+@router.get("/trash", response_model=ProjectListResponse)
+async def list_project_trash(
+    collaboration: CollaborationDependency, access: DeleteProjectAccess
+) -> ProjectListResponse:
+    items = await collaboration.list_project_trash(
+        actor=access.actor, workspace_id=access.workspace_id
+    )
+    return ProjectListResponse.from_items(items)
+
+
+@router.post("/{project_id}/restore", status_code=status.HTTP_204_NO_CONTENT)
+async def restore_project_from_trash(
+    project_id: UUID,
+    collaboration: CollaborationDependency,
+    access: DeleteProjectAccess,
+) -> Response:
+    try:
+        await collaboration.restore_from_trash(
+            actor=access.actor, workspace_id=access.workspace_id, project_id=project_id
+        )
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/{project_id}", response_model=ProjectResponse)
 async def get_project(
     project_id: UUID,

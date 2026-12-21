@@ -79,6 +79,7 @@ describe("runButtonModel", () => {
     const model = runButtonModel(
       input({
         ownRun: {
+          runId: "run-1",
           progress: { done: 1, failed: 0, total: 3, items: null },
           stopping: false,
         },
@@ -86,6 +87,7 @@ describe("runButtonModel", () => {
     );
     expect(model).toMatchObject({
       kind: "stop",
+      runId: "run-1",
       label: "Stop · 1 of 3 steps",
       shortLabel: "1/3",
       tone: "stop",
@@ -96,6 +98,7 @@ describe("runButtonModel", () => {
     const model = runButtonModel(
       input({
         ownRun: {
+          runId: "run-1",
           progress: {
             done: 0,
             failed: 0,
@@ -142,7 +145,8 @@ describe("runButtonModel", () => {
 
   it("names someone else's Run", () => {
     expect(
-      runButtonModel(input({ others: { name: "Anna", count: 3 } })).othersLabel,
+      runButtonModel(input({ others: { starter: "Anna", steps: 3, count: 1 } }))
+        .othersLabel,
     ).toBe("Anna is running 3 steps");
   });
 });

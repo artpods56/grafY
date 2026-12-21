@@ -28,13 +28,13 @@ import type {
 } from "../../cell-canvas/cell-contracts";
 import {
   fieldDisplayTitle,
-  schemaFields,
   visibleSchemaFields,
   type ConnectedInputPortMap,
   type ScalarSchemaField,
   type SchemaField,
   type StringListSchemaField,
 } from "../../config-ui/config-schema";
+import { operatorFields } from "../../config-ui/operator-fields";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import type { BuilderEditorProps } from "../../config-ui/schema-builder-editor";
@@ -1533,11 +1533,11 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
   const inputs = spec.inputs.filter((port) => !port.config_field);
   const fields = React.useMemo(
     () =>
-      visibleSchemaFields(schemaFields(spec.config_schema), {
+      visibleSchemaFields(operatorFields(spec, connectedConfigPorts), {
         config,
         connectedPorts: connectedConfigPorts,
       }),
-    [spec.config_schema, config, connectedConfigPorts],
+    [spec, config, connectedConfigPorts],
   );
   const basicFields = fields.filter((field) => !field.advanced);
   const advancedFields = fields.filter((field) => field.advanced);
