@@ -2901,6 +2901,7 @@ function ArtifactPreview({
       }
       return <FileTile card={card} surface={surface} />;
     }
+    case "tiff-window":
     case "file":
       return <FileTile card={card} surface={surface} />;
     default: {

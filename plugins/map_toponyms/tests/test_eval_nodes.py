@@ -13,6 +13,8 @@ from grafy_core.contracts.ocr import (
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.metrics import EvalItemResult
 from grafy_core.nodes.ports import Ref
+from grafy_core.raster.windows import TiffWindow
+from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_workbench.eval.nodes import (
     AggregateEvalConfig,
@@ -47,7 +49,8 @@ def regions(*items: TextRegion) -> TiffTextRegions:
     return TiffTextRegions(source=SOURCE, window=WINDOW, regions=list(items))
 
 
-async def test_detect_reference_window() -> None:
+@pytest.mark.parametrize("explicit", [True, False])
+async def test_detect_reference_window(explicit: bool) -> None:
     async def read(*, col: int, row: int, width: int, height: int) -> bytes:
         assert (col, row, width, height) == (10, 20, 64, 32)
         return b"crop"
@@ -74,11 +77,21 @@ async def test_detect_reference_window() -> None:
             assert (png, width, height) == (b"crop", 64, 32)
             return [box(0, 5)]
 
-    result = await DetectTiffTextInWindowsNode(open_page).run(
-        CTX,
-        DetectInWindowsConfig(strategy="Single crop"),
-        DetectInWindowsInput(reference=regions(box(50, 52)), detector=Detector()),
-    )
+    config = DetectInWindowsConfig(strategy="Single crop")
+    if explicit:
+        window = TiffWindow.model_validate(
+            {"source": SOURCE, "window": WINDOW.model_dump()}
+        )
+        result = await DetectWindowNode(open_page).run(
+            CTX, config, DetectWindowInput(window=window, detector=Detector())
+        )
+    else:
+        result = await DetectTiffTextInWindowsNode(open_page).run(
+            CTX,
+            config,
+            DetectInWindowsInput(reference=regions(box(50, 52)), detector=Detector()),
+        )
+
     assert result.regions.source == SOURCE and result.regions.window == WINDOW
     assert result.regions.regions[0].polygon == [(10, 20), (15, 20), (15, 30), (10, 30)]
 

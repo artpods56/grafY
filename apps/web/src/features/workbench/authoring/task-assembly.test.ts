@@ -130,3 +130,21 @@ describe("taskAssembly", () => {
     ).toBeNull();
   });
 });
+
+it.each([true, false])(
+  "uses the only visible version, legacy first %s",
+  (legacyFirst) => {
+    const current = nodeSpecFixture({
+      operator_id: "ocr.read",
+      operator_version: 2,
+    });
+    const legacy = { ...current, operator_version: 1, catalog_visible: false };
+    const versions = legacyFirst ? [legacy, current] : [current, legacy];
+
+    const result = taskAssembly(task, [...versions, ...nodes.slice(1)]);
+
+    expect(result?.parts.find((part) => part.key === "ocr.read")?.spec).toBe(
+      current,
+    );
+  },
+);

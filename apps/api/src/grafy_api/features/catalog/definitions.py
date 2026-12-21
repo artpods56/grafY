@@ -141,16 +141,23 @@ TASKS = (
         "maps",
         operators=(
             "image.preprocess",
+            "image.select_tiff_window",
             "ocr.split_tiff_windows",
             "ocr.detect_tiff_text",
-            "ocr.detect_tiff_text_in_windows",
             "ocr.prepare_tiff_labels",
             "ocr.postprocess_tiff_regions",
             "ocr.filter_tiff_jev",
         ),
         engines=(ServiceContractKey("ocr.box_detector", 1),),
-        assembly=("ocr.detect_tiff_text", "ocr.prepare_tiff_labels"),
+        assembly=(
+            "image.select_tiff_window",
+            "ocr.detect_tiff_text",
+            "ocr.prepare_tiff_labels",
+        ),
         links=(
+            TaskLink(
+                "image.select_tiff_window", "window", "ocr.detect_tiff_text", "window"
+            ),
             TaskLink(
                 "ocr.detect_tiff_text", "regions", "ocr.prepare_tiff_labels", "regions"
             ),
@@ -214,7 +221,12 @@ TASKS = (
         "Crop and mark images",
         "Cut regions out of an image, or draw them on it.",
         "images",
-        operators=("image.preprocess", "image.crop_regions", "image.draw_regions"),
+        operators=(
+            "image.preprocess",
+            "image.select_tiff_window",
+            "image.crop_regions",
+            "image.draw_regions",
+        ),
     ),
     TaskDefinition(
         "score_results",

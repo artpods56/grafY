@@ -134,3 +134,82 @@ async def test_raw_json_is_authorable_from_the_builtin_catalog(tmp_path: Path) -
         "value": [1, False, None],
         "embedded": '{"keep":"string"}',
     }
+
+
+@pytest.mark.parametrize("tool", [True, False])
+@pytest.mark.parametrize("matching", [True, False])
+async def test_tiff_window_authoring_checks_the_raster_root(
+    tmp_path: Path, tool: bool, matching: bool
+) -> None:
+    registry = build_builtin_registry()
+    uow = InMemoryUnitOfWork()
+    storage = LocalFileObjectStore(tmp_path)
+    values = ArtifactValues(
+        registry.artifacts,
+        uow=uow,
+        storage=storage,
+        bucket="artifacts",
+        storage_backend="local",
+    )
+    service = ArtifactAuthoringService(
+        uow,
+        storage,
+        {(s.key.id, s.key.schema_version): s for s in registry.artifact_types},
+        values,
+        bucket="artifacts",
+        storage_backend="local",
+    )
+    ws = UUID(int=1)
+    source = ArtifactObject(
+        workspace_id=ws,
+        artifact_type="file.tiff",
+        schema_version=1,
+        content_type="image/tiff",
+    )
+    other = ArtifactObject(
+        workspace_id=ws,
+        artifact_type="file.tiff",
+        schema_version=1,
+        content_type="image/tiff",
+    )
+    raster = ArtifactObject(
+        workspace_id=ws,
+        artifact_type="image.virtual_raster",
+        schema_version=1,
+        content_type="application/json",
+        inline_payload={"source": source.ref().model_dump(mode="json")},
+    )
+    async with uow:
+        for artifact in (source, other, raster):
+            await uow.artifacts.add(artifact)
+        await uow.commit()
+    payload: dict[str, object] = {
+        "source": (source if matching else other).ref().model_dump(mode="json"),
+        "raster": raster.ref().model_dump(mode="json"),
+        "window": {"page": 0, "col": 12, "row": 1, "width": 10, "height": 100},
+    }
+
+    if tool:
+        write = service.tool_argument(
+            ws, artifact_type="image.tiff_window", schema_version=1, payload=payload
+        )
+    else:
+        write = service.create(
+            ws,
+            artifact_type="image.tiff_window",
+            schema_version=1,
+            payload=payload,
+            author_id=UUID(int=2),
+            authored_by="user",
+        )
+
+    if matching:
+        await write
+        async with uow:
+            stored = await uow.artifacts.list_by_type(
+                ws, ArtifactTypeKey("image.tiff_window", 1)
+            )
+        assert len(stored) == 1
+    else:
+        with pytest.raises(InvalidArtifactPayloadError, match="source"):
+            await write

@@ -21,6 +21,8 @@ from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
+from grafy_core.raster.windows import TiffWindow
+from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,
     FilterTiffJevInput,
@@ -604,3 +606,33 @@ async def test_downstream_nodes_propagate_the_raster_reference() -> None:
     assert latin.recognized.raster == raster
     assert latin.recognized.regions[0].reading is not None
     assert latin.recognized.regions[0].reading.text == "Belynichi"
+
+
+async def test_explicit_window_reuses_provider_cache_and_preserves_legacy_output() -> (
+    None
+):
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        assert (artifact_id, page) == (VIRTUAL_ID, 2)
+        return _page(artifact_id, page=page, source_ref=_tiff())
+
+    detector = _Detector()
+    node = DetectWindowNode(open_page, cache=ProviderCache(InMemoryCacheStore()))
+    expected = _window(page=2, col=10, row=20)
+    value = TiffWindow.model_validate(
+        {"source": _tiff(), "raster": _raster(), "window": expected.model_dump()}
+    )
+    inputs = DetectWindowInput(window=value, detector=detector)
+    config = DetectInWindowsConfig(strategy="Single crop")
+
+    first = await node.run(_context(), config, inputs)
+    context = _context()
+    repeated = await node.run(context, config, inputs)
+
+    assert first == repeated
+    assert repeated.regions.source == _tiff() and repeated.regions.raster == _raster()
+    assert repeated.regions.window == expected
+    assert repeated.regions.regions[0].polygon[0] == (12, 22)
+    assert detector.calls == 1
+    assert context.output_metadata["tiff_cache_hits"] == 1

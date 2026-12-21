@@ -72,12 +72,12 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 70
+    assert len(registry.nodes) == 73
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr", "ai")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
     ] == [
-        ("essentials", 11, 0),
+        ("essentials", 12, 0),
         ("document_ocr", 3, 3),
         ("ai", 5, 1),
         ("maps", 12, 0),
@@ -264,7 +264,7 @@ def test_catalog_exposes_nodes_and_tasks_for_the_deployment(catalog: Catalog) ->
     catalog_response = api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
 
     before = _nodes(catalog_response)
-    assert len(before) == 70
+    assert len(before) == 71
     assert before["image.preprocess"].pack_slugs == [
         "essentials",
         "map_toponyms",
@@ -372,7 +372,28 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
     for operator_id in ("eval.tiff_regions", "eval.tiff_ocr", "eval.geo_points"):
         assert after[operator_id].pack_slugs == ["evaluation"]
         assert after[operator_id].catalog_visible
-    assert after["ocr.detect_tiff_text_in_windows"].catalog_visible
+    assert not after["ocr.detect_tiff_text_in_windows"].catalog_visible
+    versions = {
+        (node.operator_id, node.operator_version): node.catalog_visible
+        for node in updated.data.nodes
+        if node.operator_id in {"ocr.detect_tiff_text", "ocr.split_tiff_windows"}
+    }
+    assert versions == {
+        ("ocr.detect_tiff_text", 1): False,
+        ("ocr.detect_tiff_text", 2): True,
+        ("ocr.split_tiff_windows", 1): False,
+        ("ocr.split_tiff_windows", 2): True,
+    }
+    find = next(task for task in updated.data.tasks if task.slug == "find_map_text")
+    assert find.assembly == [
+        "image.select_tiff_window",
+        "ocr.detect_tiff_text",
+        "ocr.prepare_tiff_labels",
+    ]
+    assert [(link.source_port, link.target_port) for link in find.links] == [
+        ("window", "window"),
+        ("regions", "regions"),
+    ]
 
     response = api.catalog.set_pack_subscription(
         workspace_id=WORKSPACE_ID,
@@ -459,3 +480,19 @@ def test_pack_subscriptions_are_scoped_to_workspace_membership(
         "essentials",
         "document_ocr",
     ]
+
+
+def test_assembly_rejects_multiple_listed_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = build_application_registry()
+    registrations = tuple(
+        replace(node, listed=True) if node.key == ("ocr.detect_tiff_text", 1) else node
+        for node in registry.nodes
+    )
+    monkeypatch.setattr(type(registry), "nodes", property(lambda self: registrations))
+
+    with pytest.raises(
+        ValueError, match="Multiple listed versions.*ocr.detect_tiff_text"
+    ):
+        CatalogPolicy(registry, CatalogOverrides())

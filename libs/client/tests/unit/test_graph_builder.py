@@ -714,3 +714,31 @@ def test_typed_review_builder_matches_the_served_catalog() -> None:
         "match_id",
         "shared_match_count",
     ]
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize(("pin", "expected"), [(None, 2), (1, 1), (2, 2)])
+def test_catalog_version_defaults_to_the_only_visible_node(
+    reverse: bool, pin: int | None, expected: int
+) -> None:
+    catalog = _catalog()
+    legacy = catalog.nodes[0].model_copy(update={"catalog_visible": False})
+    current = legacy.model_copy(update={"operator_version": 2, "catalog_visible": True})
+    nodes = (legacy, current) if reverse else (current, legacy)
+    builder = GraphBuilder(catalog.model_copy(update={"nodes": nodes}))
+
+    builder.add_catalog_node("text.input", {"text": "hello"}, operator_version=pin)
+    document = builder.build()
+
+    assert document.nodes[0].operator_version == expected
+
+
+@pytest.mark.parametrize("visible", [True, False])
+def test_unpinned_catalog_node_requires_an_unambiguous_version(visible: bool) -> None:
+    catalog = _catalog()
+    first = catalog.nodes[0].model_copy(update={"catalog_visible": visible})
+    second = first.model_copy(update={"operator_version": 2})
+    builder = GraphBuilder(catalog.model_copy(update={"nodes": (first, second)}))
+
+    with pytest.raises(GraphBuilderError, match="exactly one"):
+        builder.add_catalog_node("text.input", {"text": "hello"})

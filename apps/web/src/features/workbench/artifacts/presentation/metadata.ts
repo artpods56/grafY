@@ -142,6 +142,15 @@ const TIFF_METADATA: ArtifactPresentationMetadata = {
   reviewable: true,
 };
 
+const TIFF_WINDOW_METADATA: ArtifactPresentationMetadata = {
+  id: "tiff-window",
+  typeKeys: ["image.tiff_window@1"],
+  previewKinds: ["tiff-window"],
+  cardLayout: STACKED_PICTURE_LAYOUT,
+  selectionLinks: NO_SELECTION_LINKS,
+  reviewable: false,
+};
+
 const TIFF_TEXT_METADATA: ArtifactPresentationMetadata = {
   id: "tiff-text",
   typeKeys: ["ocr.tiff_text_regions@1", "ocr.tiff_recognized_text@1"],
@@ -238,6 +247,7 @@ export const ARTIFACT_PRESENTATION_METADATA: readonly ArtifactPresentationMetada
   [
     IMAGE_METADATA,
     TIFF_METADATA,
+    TIFF_WINDOW_METADATA,
     TIFF_TEXT_METADATA,
     TABLE_METADATA,
     MAP_METADATA,

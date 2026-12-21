@@ -12,6 +12,7 @@ from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
 from grafy_core.raster.masks import RasterMaskCompiler
 from grafy_core.raster.transforms import RasterTransform, derived_raster_digest
+from grafy_core.raster.windows import TiffWindow
 from grafy_shared.config.tiler import TilerConfig
 
 from grafy_api.features.artifacts.geo.raster_masks import (
@@ -27,6 +28,7 @@ from grafy_api.features.artifacts.images.targeting import (
 )
 from grafy_api.features.artifacts.images.windows import TiffWindowReader
 from grafy_api.ports.tiler import (
+    ImageInfoResponse,
     ImageProxyError,
     TileExtension,
     TilerPort,
@@ -278,6 +280,65 @@ class ArtifactImageService:
             mask_entry=mask_entry,
             etag=etag,
         )
+
+    async def window_overview(
+        self,
+        workspace_id: UUID,
+        value: TiffWindow,
+        *,
+        edge: int,
+        operation: str,
+    ) -> tuple[str, Callable[[], Awaitable[tuple[ImageInfoResponse, bytes]]]]:
+        """Resolve the page and cache identity before reading any overview pixels."""
+        ref = value.raster or value.source
+        async with self._uow as uow:
+            artifact = await uow.artifacts.get(workspace_id, ref.artifact_id)
+        if artifact is None:
+            raise ImageProxyError(404, "TIFF window target not found")
+        if artifact.ref().key() != ref.key() or ref.content_hash not in (
+            None,
+            artifact.sha256,
+        ):
+            raise ImageProxyError(422, "Invalid TIFF window target")
+        target = await self._targets.resolve(
+            workspace_id,
+            artifact,
+            page=value.window.page,
+            unsupported_detail="TIFF windows require a TIFF artifact",
+        )
+        try:
+            value.validate_source(target.source_ref)
+        except UserFacingNodeError as exc:
+            raise ImageProxyError(422, str(exc)) from exc
+        etag = target.source.get_etag(
+            operation=operation,
+            edge=edge,
+            tiler_renderer_version=self._config.tiler_renderer_version,
+            digest_override=self._targets.digest(
+                target, mask_revision=self._mask_revision
+            ),
+        )
+
+        async def read() -> tuple[ImageInfoResponse, bytes]:
+            info = await self._tiler.info(target.source)
+            try:
+                value.validate_page(
+                    width=info.width, height=info.height, source_ref=target.source_ref
+                )
+            except UserFacingNodeError as exc:
+                raise ImageProxyError(422, str(exc)) from exc
+            mask = (
+                await self._load_pixel_mask(workspace_id, target)
+                if target.page_masks
+                else None
+            )
+            # The full page, including transparent margins, is the coordinate frame.
+            overview = await self._renderer.thumbnail(
+                target, edge=edge, mask_entry=mask, etag=etag
+            )
+            return info, overview.body
+
+        return etag, read
 
     async def thumbnail(
         self,

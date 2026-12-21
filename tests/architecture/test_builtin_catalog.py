@@ -19,6 +19,7 @@ from grafy_core.contracts.ocr import CropTextReader, DocumentOcr, TextBoxDetecto
 from grafy_core.contracts.metrics import EVAL_COMPARISON, EVAL_ITEM_RESULT, EVAL_SUMMARY
 from grafy_core.plugins import PluginRegistry
 from grafy_core.raster.transforms import VIRTUAL_RASTER
+from grafy_core.raster.windows import TIFF_WINDOW
 from grafy_core.contracts.schema import JSON_DATA, JSON_SCHEMA
 from grafy_core.contracts.table import TABLE_DATA
 from grafy_plugin_image import IMAGES
@@ -26,6 +27,7 @@ from grafy_plugin_table import TABLES
 from grafy_workbench.catalog import BUILTIN_FAMILIES, build_builtin_registry
 
 EXPECTED_BUILTIN_OPERATORS = {
+    ("image.select_tiff_window", 1),
     ("sequence.collect", 1),
     ("sequence.count", 1),
     ("sequence.slice", 1),
@@ -63,6 +65,7 @@ def test_builtin_catalog_keeps_artifact_support_without_retired_operators() -> N
         INTEGER_VALUE.key,
         RASTER_IMAGE.key,
         VIRTUAL_RASTER.key,
+        TIFF_WINDOW.key,
         TABLE_DATA.key,
         JSON_DATA.key,
     }
@@ -104,7 +107,7 @@ def test_file_plugins_install_alongside_builtin_artifact_contracts() -> None:
 def test_application_catalog_has_explicit_descriptions() -> None:
     registry = build_application_registry()
 
-    assert len(registry.nodes) == 70
+    assert len(registry.nodes) == 73
     for node in registry.nodes:
         assert node.description.strip(), node.key
         assert "ABC" not in node.description, node.key

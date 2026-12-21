@@ -6,6 +6,7 @@ from grafy_core.contracts.metrics import EVAL_ITEM_RESULT
 from grafy_core.contracts.files import TIFF_FILE
 from grafy_core.plugins import Plugin
 from grafy_core.raster.transforms import VIRTUAL_RASTER
+from grafy_core.raster.windows import TIFF_WINDOW
 from grafy_core.contracts.table import TABLE_DATA
 
 MAP_TOPONYMS = Plugin(
@@ -20,6 +21,7 @@ MAP_TOPONYMS.register_service_contract_dependency(TextBoxDetector)
 MAP_TOPONYMS.register_service_contract_dependency(CropTextReader)
 MAP_TOPONYMS.register_artifact_type_dependency(TIFF_FILE)
 MAP_TOPONYMS.register_artifact_type_dependency(VIRTUAL_RASTER)
+MAP_TOPONYMS.register_artifact_type_dependency(TIFF_WINDOW)
 MAP_TOPONYMS.register_artifact_type_dependency(TABLE_DATA)
 MAP_TOPONYMS.register_artifact_type_dependency(MARKDOWN)
 MAP_TOPONYMS.register_artifact_type_dependency(TEXT_VALUE)

@@ -85,7 +85,12 @@ export function taskAssembly(
   engines: EngineChoice = {},
 ): TaskAssembly | null {
   if (task.assembly.length === 0) return null;
-  const byOperator = new Map(nodes.map((node) => [node.operator_id, node]));
+  const visible = nodes.filter((node) => node.catalog_visible);
+  const byOperator = new Map<string, NodeSpec | undefined>();
+  for (const node of visible) {
+    const id = node.operator_id;
+    byOperator.set(id, byOperator.has(id) ? undefined : node);
+  }
   const assembled = task.assembly.map((id) => byOperator.get(id));
   if (assembled.some((spec) => spec === undefined)) return null;
 
@@ -104,7 +109,7 @@ export function taskAssembly(
       const slot = `${spec.operator_id}:${port.name}`;
       if (!port.required || linked.has(slot)) continue;
       if (port.kind === "service") {
-        const candidates = providersFor(port, nodes);
+        const candidates = providersFor(port, visible);
         const chosen =
           candidates.find((node) => node.operator_id === engines[slot]) ??
           candidates[0];

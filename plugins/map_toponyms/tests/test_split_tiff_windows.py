@@ -16,6 +16,7 @@ from grafy_core.contracts.ocr import (
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.nodes.ports import Ref
+from grafy_plugin_map_toponyms.window_grid import WindowGridConfig
 from grafy_plugin_map_toponyms.text_regions import (
     DetectInWindowsConfig,
     DetectInWindowsInput,
@@ -246,9 +247,12 @@ async def test_split_errors_when_all_windows_are_empty() -> None:
         )
 
 
-def test_split_config_rejects_window_exceeding_detector_read_limit() -> None:
+@pytest.mark.parametrize("config", [SplitTiffWindowsConfig, WindowGridConfig])
+def test_split_config_rejects_window_exceeding_detector_read_limit(
+    config: type[WindowGridConfig],
+) -> None:
     with pytest.raises(ValidationError, match=str(MAX_READS)):
-        SplitTiffWindowsConfig(tile_width=24_000, tile_height=24_000)
+        config(tile_width=24_000, tile_height=24_000)
 
 
 async def test_split_feeds_detect_in_windows_with_seam_dedup_and_transparent_skip() -> (

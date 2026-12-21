@@ -633,3 +633,30 @@ def test_an_origin_resolves_the_exact_library_reference(tmp_path: Path) -> None:
     assert origin["source_card_ids"] is None
     assert unknown["isError"] is True
     assert "not in the Library" in unknown["content"][0]["text"]
+
+
+def test_describe_node_resolves_visible_version_and_accepts_a_legacy_pin(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "mcp-versions.sqlite3") as stage:
+        stage.client.cookies.set(SESSION_COOKIE, stage.session_cookie)
+        stage.client.cookies.set(CSRF_COOKIE, stage.csrf_value)
+        api = TestSDK(stage.client)
+        subscription = api.catalog.set_pack_subscription(
+            workspace_id=stage.workspace.id,
+            pack_slug="map_toponyms",
+            body=wire.SetPackSubscriptionRequest(subscribed=True),
+            headers={"Origin": "http://testserver", "X-CSRF-Token": stage.csrf_value},
+        )
+        assert subscription.data.subscribed
+        operator = {"operator_id": "ocr.detect_tiff_text"}
+
+        current = stage.ok("describe_node", operator, token=stage.editor_token)
+        legacy = stage.ok(
+            "describe_node",
+            {**operator, "operator_version": 1},
+            token=stage.editor_token,
+        )
+
+    assert current["operator_version"] == 2 and current["catalog_visible"]
+    assert legacy["operator_version"] == 1 and not legacy["catalog_visible"]

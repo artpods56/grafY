@@ -30,6 +30,7 @@ const GENERIC_CARD_BODY_HEIGHT = 150;
 const PREVIEW_KINDS = [
   "image",
   "tiff",
+  "tiff-window",
   "tiff-text",
   "pdf",
   "table",
@@ -106,6 +107,11 @@ const EXPECTED = {
     cardLayout: STACKED_PICTURE_LAYOUT,
     selectionLinks: NO_LINKS,
     reviewable: true,
+  },
+  "tiff-window": {
+    cardLayout: STACKED_PICTURE_LAYOUT,
+    selectionLinks: NO_LINKS,
+    reviewable: false,
   },
   "tiff-text": {
     cardLayout: {

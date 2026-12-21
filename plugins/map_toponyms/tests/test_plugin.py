@@ -13,6 +13,8 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
     } == {TextBoxDetector, CropTextReader, RegionDetectionScorer, TextScorer}
     assert {node.key for node in MAP_TOPONYMS.nodes} == {
         ("ocr.split_tiff_windows", 1),
+        ("ocr.split_tiff_windows", 2),
+        ("ocr.detect_tiff_text", 2),
         ("ocr.detect_tiff_text_in_windows", 1),
         ("eval.tiff_regions", 1),
         ("eval.tiff_ocr", 1),
@@ -65,3 +67,17 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
         text.node_class.output_contract.ports["recognized"].requires_input
         == "recognized"
     )
+
+
+def test_legacy_window_nodes_remain_runnable_but_are_not_offered() -> None:
+    registry = build_application_registry()
+
+    hidden = {node.key for node in MAP_TOPONYMS.nodes if not node.listed}
+
+    assert hidden == {
+        ("ocr.split_tiff_windows", 1),
+        ("ocr.detect_tiff_text", 1),
+        ("ocr.detect_tiff_text_in_windows", 1),
+    }
+    for key in hidden:
+        assert registry.node_registration(*key).factory is not None

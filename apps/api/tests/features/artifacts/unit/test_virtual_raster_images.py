@@ -24,7 +24,13 @@ from grafy_api.features.artifacts.images.service import ArtifactImageService
 from grafy_api.features.artifacts.source.contracts import SourceRegionResponse
 from grafy_api.features.artifacts.source.service import ArtifactSourceViewService
 from grafy_api.features.artifacts.thumbnails.service import ArtifactThumbnailService
-from grafy_api.features.renders.resolution.content import content_kind_of
+from grafy_api.features.artifacts.content import ArtifactContentService
+from grafy_api.features.artifacts.tables.service import ArtifactTableService
+from grafy_api.features.renders.draw.panes import ImagePaneSpec
+from grafy_api.features.renders.resolution.content import (
+    ContentResolution,
+    content_kind_of,
+)
 from grafy_api.ports.tiler import (
     ImageInfoResponse,
     ImageProxyError,
@@ -1683,3 +1689,124 @@ def test_mask_preserves_partial_opacity_and_color_inside_polygon() -> None:
     result = apply_alpha_mask_to_image(source, alpha, fill=(90, 80, 70))
     assert result.getpixel((0, 0)) == (12, 34, 56, 128)
     assert result.getpixel((1, 0)) == (90, 80, 70, 0)
+
+
+async def _store_window(
+    harness: Harness, *, col: int = 256, virtual: bool = True
+) -> ArtifactObject:
+    artifact = ArtifactObject(
+        workspace_id=WS,
+        artifact_type="image.tiff_window",
+        schema_version=1,
+        content_type="application/json",
+        inline_payload={
+            "source": harness.tiff.ref().model_dump(mode="json"),
+            "raster": harness.virtual.ref().model_dump(mode="json")
+            if virtual
+            else None,
+            "window": {"page": 0, "col": col, "row": 128, "width": 128, "height": 128},
+        },
+    )
+    async with harness.uow as uow:
+        await uow.artifacts.add(artifact)
+        await uow.commit()
+    return artifact
+
+
+async def test_window_highlight_uses_the_full_masked_page_and_revalidates() -> None:
+    harness = await _make_masked(
+        Image.new("RGB", (1024, 512), "blue"),
+        pixel_bounds=(224, 96, 416, 288),
+        max_level=10,
+    )
+    artifact = await _store_window(harness)
+
+    first = await harness.thumbnails.thumbnail(
+        WS, artifact.id, edge=256, page=0, if_none_match=None
+    )
+    image = _open(first.body)
+
+    assert first.content_type == "image/webp"
+    assert image.size == (256, 128)
+    assert _rgba(image, 0, 0)[3] == 0
+    assert _rgba(image, 64, 48)[0] > 170
+    assert _rgba(image, 80, 48)[2] > 150
+    assert not harness.tiler.tiles
+
+    second = await harness.thumbnails.thumbnail(
+        WS, artifact.id, edge=256, page=0, if_none_match=first.etag
+    )
+    cached = await harness.thumbnails.thumbnail(
+        WS, artifact.id, edge=256, page=0, if_none_match=None
+    )
+
+    assert second.not_modified and not second.body
+    assert cached == first
+    assert len(harness.tiler.thumbnails) == 1
+
+
+async def test_distinct_window_coordinates_do_not_share_a_cache_entry() -> None:
+    harness = await _make(Image.new("RGB", (1024, 512), "blue"), [], max_level=10)
+    left = await _store_window(harness, virtual=False)
+    right = await _store_window(harness, col=512, virtual=False)
+
+    first = await harness.thumbnails.thumbnail(
+        WS, left, edge=128, page=0, if_none_match=None
+    )
+    second = await harness.thumbnails.thumbnail(
+        WS, right, edge=128, page=0, if_none_match=first.etag
+    )
+
+    assert second.etag != first.etag
+    assert second.body != first.body
+
+
+@pytest.mark.parametrize(
+    ("workspace", "page", "col", "expected"),
+    [(WS, 1, 256, 404), (UUID(int=99), 0, 256, 404), (WS, 0, 900, 422)],
+)
+async def test_invalid_window_thumbnail_does_not_read_pixels(
+    workspace: UUID, page: int, col: int, expected: int
+) -> None:
+    harness = await _make(Image.new("RGB", (1024, 512), "blue"), [], max_level=10)
+    artifact = await _store_window(harness, col=col)
+
+    with pytest.raises(ImageProxyError) as denied:
+        await harness.thumbnails.thumbnail(
+            workspace, artifact, edge=256, page=page, if_none_match=None
+        )
+
+    assert denied.value.status == expected
+    assert not harness.tiler.thumbnails
+
+
+async def test_window_pane_keeps_native_page_dimensions_for_a_bounded_overview() -> (
+    None
+):
+    harness = await _make(Image.new("RGB", (2048, 1024), "blue"), [], max_level=11)
+    artifact = await _store_window(harness)
+    access = WorkspaceAccess(
+        actor=ActorContext(user_id=USER),
+        workspace_id=WS,
+        membership=WorkspaceMembership(
+            workspace_id=WS, user_id=USER, role=WorkspaceRole.VIEWER
+        ),
+    )
+    content = ContentResolution(
+        content=ArtifactContentService(harness.uow, harness.storage),
+        tables=ArtifactTableService(harness.uow, harness.storage),
+        source_views=harness.views,
+        thumbnails=harness.thumbnails,
+    )
+
+    pane, truncated, summary = await content.image_body(
+        access, artifact, viewport=None, selection=None
+    )
+    card = await content.thumbnail(WS, artifact)
+
+    assert content_kind_of(artifact) == "image"
+    assert isinstance(pane, ImagePaneSpec) and pane.png is not None
+    assert not truncated and "256,128" in summary
+    assert (pane.source_width, pane.source_height) == (2048, 1024)
+    assert _open(pane.png).size == (1024, 512)
+    assert card is not None and _open(card).size == (256, 128)

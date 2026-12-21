@@ -1,0 +1,140 @@
+from uuid import UUID
+
+import pytest
+from pydantic import ValidationError
+
+from grafy_core.artifacts.documents import TiffFile
+from grafy_core.contracts.files import TIFF_FILE
+from grafy_core.contracts.ocr import (
+    ServiceCacheIdentity,
+    TextBoxDetector,
+    TextRegion,
+    TiffPage,
+)
+from grafy_core.nodes.context import NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes.ports import Ref
+from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
+from grafy_core.raster.windows import TiffPixelWindow, TiffWindow
+from grafy_plugin_map_toponyms.text_regions import DetectInWindowsConfig
+from grafy_plugin_map_toponyms.window_grid import WindowGridConfig
+from grafy_plugin_map_toponyms.window_nodes import (
+    DetectWindowInput,
+    DetectWindowNode,
+    SplitWindowInput,
+    SplitWindowNode,
+)
+
+SOURCE = Ref[TiffFile].from_key(artifact_id=UUID(int=1), key=TIFF_FILE.key)
+RASTER = Ref[VirtualRaster].from_key(artifact_id=UUID(int=2), key=VIRTUAL_RASTER.key)
+VALUE = TiffWindow(
+    source=SOURCE,
+    raster=RASTER,
+    window=TiffPixelWindow(page=3, col=500, row=100, width=800, height=1000),
+)
+
+
+async def unused(*, col: int, row: int, width: int, height: int) -> bytes:
+    raise AssertionError("Unexpected pixel read")
+
+
+class UnusedDetector(TextBoxDetector):
+    def cache_identity(self) -> ServiceCacheIdentity:
+        return ServiceCacheIdentity("test", "1")
+
+    async def detect(self, png: bytes, *, width: int, height: int) -> list[TextRegion]:
+        raise AssertionError("Unexpected detector call")
+
+
+async def test_split_retains_page_coordinates_and_filters_the_spatial_mask() -> None:
+    def empty(*, col: int, row: int, width: int, height: int) -> bool:
+        return col == 600
+
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        assert (artifact_id, page) == (RASTER.artifact_id, 3)
+        return TiffPage(
+            2000, 2000, unused, "a" * 64, page, source_ref=SOURCE, window_is_empty=empty
+        )
+
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+    config = WindowGridConfig(tile_width=650, tile_height=600)
+
+    output = await SplitWindowNode(open_page).run(
+        context, config, SplitWindowInput(window=VALUE)
+    )
+
+    assert [
+        (v.window.col, v.window.row, v.window.width, v.window.height)
+        for v in output.windows
+    ] == [
+        (500, 100, 100, 500),
+        (1200, 100, 100, 500),
+        (500, 600, 100, 500),
+        (1200, 600, 100, 500),
+    ]
+    for item in output.windows:
+        assert item.source == SOURCE and item.raster == RASTER and item.window.page == 3
+        assert set(item.model_dump()) == {"window", "source", "raster"}
+    assert context.output_metadata == {
+        "total_windows": 6,
+        "kept_windows": 4,
+        "skipped_empty_windows": 2,
+    }
+
+
+@pytest.mark.parametrize("detect", [True, False])
+@pytest.mark.parametrize(
+    ("width", "root", "error"),
+    [
+        (1299, SOURCE, "beyond"),
+        (2000, None, "source"),
+        (2000, SOURCE.model_copy(update={"artifact_id": UUID(int=8)}), "source"),
+    ],
+)
+async def test_invalid_page_is_rejected_before_reads(
+    detect: bool, width: int, root: Ref[TiffFile] | None, error: str
+) -> None:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        return TiffPage(width, 2000, unused, "a" * 64, page, source_ref=root)
+
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+
+    with pytest.raises(UserFacingNodeError, match=error):
+        if detect:
+            await DetectWindowNode(open_page).run(
+                context,
+                DetectInWindowsConfig(),
+                DetectWindowInput(window=VALUE, detector=UnusedDetector()),
+            )
+        else:
+            await SplitWindowNode(open_page).run(
+                context, WindowGridConfig(), SplitWindowInput(window=VALUE)
+            )
+
+
+async def test_single_crop_limit_applies_only_at_detection() -> None:
+    async def open_page(
+        workspace_id: UUID, artifact_id: UUID, *, page: int
+    ) -> TiffPage:
+        return TiffPage(2000, 2000, unused, "a" * 64, page)
+
+    value = TiffWindow(
+        source=SOURCE,
+        window=TiffPixelWindow(page=0, col=0, row=0, width=1000, height=1001),
+    )
+    inputs = DetectWindowInput(window=value, detector=UnusedDetector())
+    context = NodeExecutionContext(workspace_id=UUID(int=3))
+
+    with pytest.raises(UserFacingNodeError, match="1,000,000"):
+        await DetectWindowNode(open_page).run(
+            context, DetectInWindowsConfig(strategy="Single crop"), inputs
+        )
+
+
+@pytest.mark.parametrize("edge", [599, 30001])
+def test_split_edge_range(edge: int) -> None:
+    with pytest.raises(ValidationError):
+        WindowGridConfig(tile_width=edge, tile_height=600)
