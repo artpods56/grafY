@@ -174,7 +174,7 @@ describe("runFreshness", () => {
         },
       ),
     );
-    expect(model).toMatchObject({ kind: "stop", label: "Stop · 0 of 1 steps" });
+    expect(model).toMatchObject({ kind: "stop", label: "Stop · 0 of 1 step" });
   });
 
   it("names what waits while the Project saves, and keeps Run for an empty draft", () => {

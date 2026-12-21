@@ -103,7 +103,7 @@ export interface StepRowModel {
   readonly kind: Exclude<StepNodeKind, "engine">;
   readonly chip: StepChip;
   readonly engines: readonly EngineLine[];
-  /** "57 of 200 pages", or with failures "198 of 200 pages · 2 failed". */
+  /** "57 of 200 items", or with failures "198 of 200 items · 2 failed". */
   readonly progress: string | null;
   /** Active mapped-step item count (null unless working with known items). */
   readonly items: { readonly done: number; readonly total: number } | null;
@@ -372,7 +372,8 @@ export function stepsModel(input: StepsModelInput): StepsModel {
     let progress: string | null = null;
     const items =
       chip === "working" ? (input.itemsOf?.(node.id) ?? null) : null;
-    if (items) progress = t("steps.progress", items);
+    if (items)
+      progress = t("steps.progress", { done: items.done, count: items.total });
 
     let reason: string | null = null;
     const waits = own.find((block) => block.kind === "upstream");
@@ -410,7 +411,7 @@ export function stepsModel(input: StepsModelInput): StepsModel {
           if (total !== null && failed !== null && attempted !== null) {
             progress = t("steps.progressFailed", {
               done: Math.max(0, attempted - failed),
-              total,
+              count: total,
               failed,
             });
           }

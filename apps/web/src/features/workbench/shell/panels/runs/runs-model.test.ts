@@ -174,7 +174,7 @@ describe("runsModel", () => {
         step: "Read document",
         done: 57,
         total: 200,
-        label: "57 of 200 pages · 3m",
+        label: "57 of 200 items · 3m",
       },
     ]);
     // A finished Run shows no live count.

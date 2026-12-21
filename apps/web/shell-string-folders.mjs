@@ -54,4 +54,5 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/shell/stage/SplitChooserPane.tsx",
   "src/features/workbench/artifacts/side-panel/LibraryPanel.tsx",
   "src/features/workbench/artifacts/side-panel/LibraryArtifactTile.tsx",
+  "src/features/workbench/artifacts/presentation/entries/text-entry.tsx",
 ];

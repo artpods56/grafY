@@ -153,7 +153,7 @@ describe("StepsPanel", () => {
     expect(html).toContain("1 failed");
     expect(html).toContain("Transcription");
     expect(html).toContain("Text");
-    expect(html).toContain("200 pages");
+    expect(html).toContain("200 items");
     expect(html).toContain("From an earlier version of this step");
     expect(html).toContain("Place on canvas");
     expect(html).toContain('data-flow-mark="step:failed"');

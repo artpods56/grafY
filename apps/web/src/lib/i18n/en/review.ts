@@ -431,4 +431,12 @@ export const review = {
   "review.lookup.follow": "Follow record",
   "review.lookup.manual": "On request",
   "review.lookup.auto": "Auto",
+
+  "stage.text.lines": { one: "{count} line", other: "{count} lines" },
+  "stage.text.characters": {
+    one: "{count} character",
+    other: "{count} characters",
+  },
+  "stage.text.rendered": "Rendered",
+  "stage.text.raw": "Raw",
 } as const satisfies Catalog;

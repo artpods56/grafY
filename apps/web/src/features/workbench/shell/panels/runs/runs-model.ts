@@ -66,7 +66,7 @@ export interface RunRow {
   readonly failure: FailureCopy | null;
   /** The first failed step (`error_detail.step.node_id`), when named. */
   readonly failedNodeId: string | null;
-  /** While working: each mapped step's items, "57 of 200 pages · 3 min". */
+  /** While working: each mapped step's items, "57 of 200 items · 3 min". */
   readonly items: readonly RunRowItems[];
 }
 
@@ -193,7 +193,7 @@ export function runElapsed(run: Pick<Run, "created_at">, now: number): string {
   return formatElapsed(Number.isFinite(ms) && ms > 0 ? ms : 0);
 }
 
-/** "57 of 200 pages · 3 min" for each working mapped step of an active Run. */
+/** "57 of 200 items · 3 min" for each working mapped step of an active Run. */
 export function runItems(
   run: Run,
   input: Pick<RunsModelInput, "itemsByRun" | "now">,

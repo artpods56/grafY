@@ -56,9 +56,10 @@ const s = stylex.create({
 
 function statusFor(text: string): string {
   const lines = text === "" ? 0 : text.split("\n").length;
-  const characters = text.length.toLocaleString();
-  const lineLabel = lines === 1 ? "line" : "lines";
-  return `${characters} characters · ${lines} ${lineLabel}`;
+  const characters = t("stage.text.characters", {
+    count: Array.from(text).length,
+  });
+  return `${characters} · ${t("stage.text.lines", { count: lines })}`;
 }
 
 export function TextPaneRenderer({
@@ -84,7 +85,7 @@ export function TextPaneRenderer({
     return {
       headerTools: markdownKind ? (
         <Button size="xs" variant="ghost" onClick={toggleRaw}>
-          {raw ? "Rendered" : "Raw"}
+          {raw ? t("stage.text.rendered") : t("stage.text.raw")}
         </Button>
       ) : undefined,
       viewportBar: loaded ? { statusText: statusFor(text) } : null,

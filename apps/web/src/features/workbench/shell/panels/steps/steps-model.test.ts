@@ -237,7 +237,7 @@ describe("stepsModel", () => {
     expect(item?.action).toBe("run.retryFailed");
     expect(item?.note).toBe("198 pages are done and won’t be read again.");
     expect(item?.removeItemIndex).toBe(56);
-    expect(model.rows[0]?.progress).toBe("198 of 200 pages · 2 failed");
+    expect(model.rows[0]?.progress).toBe("198 of 200 items · 2 failed");
     expect(model.rows[0]?.itemsFailed).toBe(true);
     expect(model.summary).toBe("1 step · 1 failed");
   });
@@ -280,7 +280,7 @@ describe("stepsModel", () => {
         itemsOf: () => ({ done: 57, total: 200 }),
       }),
     );
-    expect(model.rows[0]?.progress).toBe("57 of 200 pages");
+    expect(model.rows[0]?.progress).toBe("57 of 200 items");
   });
 
   it("filters to the rows that need attention or are out of date", () => {

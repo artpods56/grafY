@@ -12,11 +12,20 @@ export const run = {
   "run.strip.label": "Your run",
   "run.strip.working": "{step} · Working",
   "run.strip.items": "{step} · {done} of {count}",
-  "run.strip.steps": "{done} of {count} steps",
+  "run.strip.steps": {
+    one: "{done} of {count} step",
+    other: "{done} of {count} steps",
+  },
   "run.button.menu": "More run options",
-  "run.button.progressSteps": "Stop · {done} of {count} steps",
+  "run.button.progressSteps": {
+    one: "Stop · {done} of {count} step",
+    other: "Stop · {done} of {count} steps",
+  },
   "run.button.progressItems": "Stop · {step} {done} of {count}",
-  "run.active.steps": "{done} of {count} steps",
+  "run.active.steps": {
+    one: "{done} of {count} step",
+    other: "{done} of {count} steps",
+  },
   "run.active.items": "{step} · {done} of {count}",
   "run.stop": "Stop",
   "run.stopActive": "Stop your run",
@@ -65,7 +74,10 @@ export const run = {
     one: "{name} is running {count} step",
     other: "{name} is running {count} steps",
   },
-  "run.large.title": "Process {count} items with {engine}?",
+  "run.large.title": {
+    one: "Process {count} item with {engine}?",
+    other: "Process {count} items with {engine}?",
+  },
   "run.large.body":
     "{engine} processes each item separately. If you stop the run, you keep the outputs from completed items.",
 
@@ -188,7 +200,10 @@ export const run = {
   "runs.empty": "No runs yet. Press Run to update your steps.",
   "runs.draft": "Runs appear after the project is saved.",
   "runs.offline": "Not updating: no connection.",
-  "runs.progress": "{done} of {count} pages · {elapsed}",
+  "runs.progress": {
+    one: "{done} of {count} item · {elapsed}",
+    other: "{done} of {count} items · {elapsed}",
+  },
   "runs.action.showStep": "Show step",
   "runs.action.openOutput": "Open output",
   "runs.action.compareWithNow": "Compare with now",
@@ -230,4 +245,36 @@ export const run = {
 
   "key.ownerOnlyFailed":
     "Couldn’t copy the request. Select the text above and copy it.",
+
+  "preflight.config.expected": "Expected {type}.",
+  "preflight.config.minimum": "Must be at least {value}.",
+  "preflight.config.maximum": "Must be at most {value}.",
+  "preflight.config.exclusiveMinimum": "Must be greater than {value}.",
+  "preflight.config.exclusiveMaximum": "Must be less than {value}.",
+  "preflight.config.minItems": {
+    one: "Provide at least {count} item.",
+    other: "Provide at least {count} items.",
+  },
+  "preflight.config.maxItems": {
+    one: "Provide at most {count} item.",
+    other: "Provide at most {count} items.",
+  },
+  "preflight.config.minLength": {
+    one: "Use at least {count} character.",
+    other: "Use at least {count} characters.",
+  },
+  "preflight.config.maxLength": {
+    one: "Use at most {count} character.",
+    other: "Use at most {count} characters.",
+  },
+  "preflight.config.depth": "Schema nesting is too deep.",
+  "preflight.config.branch": "Invalid schema branch.",
+  "preflight.config.one": "Value must match exactly one schema.",
+  "preflight.config.choice": "Choose one of the allowed values.",
+  "preflight.config.literal": "Use the required literal value.",
+  "preflight.config.format": "Value does not match the required format.",
+  "preflight.config.invalidPattern":
+    "This field can’t be validated. Check the pattern in the step settings.",
+  "preflight.config.required": "This field is required.",
+  "preflight.config.key": "This key is not allowed.",
 } as const satisfies Catalog;

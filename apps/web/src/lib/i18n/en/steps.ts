@@ -75,8 +75,14 @@ export const steps = {
   "steps.reason.corrected": "Corrections were added after this ran.",
   "steps.rawPort": "{step} reads {producer}’s text without your corrections.",
   "steps.useCorrected": "Use corrected text",
-  "steps.progress": "{done} of {total} pages",
-  "steps.progressFailed": "{done} of {total} pages · {failed} failed",
+  "steps.progress": {
+    one: "{done} of {count} item",
+    other: "{done} of {count} items",
+  },
+  "steps.progressFailed": {
+    one: "{done} of {count} item · {failed} failed",
+    other: "{done} of {count} items · {failed} failed",
+  },
   "steps.callGraph": "Graph: {graph}",
   "steps.callOpen": "Open",
   "steps.graphInput": "Input",
@@ -87,7 +93,7 @@ export const steps = {
   "steps.chip.loading": "…",
   "steps.row.menu": "More for {step}",
   "steps.output.menu": "More for {output}",
-  "steps.output.size": { one: "{count} page", other: "{count} pages" },
+  "steps.output.size": { one: "{count} item", other: "{count} items" },
   "steps.output.single": "1 item",
   "steps.output.corrected": {
     one: "{count} corrected",

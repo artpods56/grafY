@@ -154,7 +154,7 @@ describe("RunButton", () => {
       },
     });
     const stop = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Stop · 0 of 1 steps"]',
+      'button[aria-label="Stop · 0 of 1 step"]',
     );
     click(stop as HTMLButtonElement);
     expect(onStop).toHaveBeenCalled();

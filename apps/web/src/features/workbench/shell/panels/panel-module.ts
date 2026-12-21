@@ -163,7 +163,7 @@ export interface RunsPanelContext {
   readonly cancellingRunIds: ReadonlySet<string>;
   /**
    * The working mapped steps of each active Run on the open Graph, with their
-   * items (§7.2: "57 of 200 pages · 3 min"). Absent where nothing counts.
+   * items (§7.2: "57 of 200 items · 3 min"). Absent where nothing counts.
    */
   readonly itemsByRun?: ReadonlyMap<string, readonly RunItemsProgress[]>;
   readonly onStop: (runId: string) => void;
