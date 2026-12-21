@@ -22,6 +22,7 @@ import {
   withoutPresentationSelection,
   type CanvasSelectionCommands,
 } from "../../authoring/workbench-canvas-selection";
+import type { CellSelectionSnapshot } from "../../cell-canvas/cell-contracts";
 import { partitionCellRemovals } from "../workbench-cell-canvas";
 import {
   deleteNoticeFor,
@@ -57,6 +58,7 @@ export interface UseCanvasDeletionInput {
   readonly canvasReady: boolean;
   readonly selectedNodeIds: readonly string[];
   readonly selectedEdgeIdSet: ReadonlySet<string>;
+  readonly selectionScope: CellSelectionSnapshot;
   readonly running?: boolean;
   readonly setPendingConnectionRoute: React.Dispatch<
     React.SetStateAction<PendingConnectionRoute | null>
@@ -108,6 +110,7 @@ export function useCanvasDeletion({
   canvasReady,
   selectedNodeIds,
   selectedEdgeIdSet,
+  selectionScope,
   setPendingConnectionRoute,
   setRunError,
   toastManager,
@@ -279,8 +282,13 @@ export function useCanvasDeletion({
     const pending = pendingDeleteRef.current;
     pendingDeleteRef.current = null;
     if (!pending || !localAuthoringEnabled) return;
-    const cardIds = [...pending.cards];
-    const pipeIds = [...pending.pipes];
+    const cardIds = [...pending.cards].filter((id) =>
+      selectionScope.cardIds.has(id),
+    );
+    const pipeIds = [...pending.pipes].filter((id) =>
+      selectionScope.pipeIds.has(id),
+    );
+    if (!cardIds.length && !pipeIds.length) return;
     const before = {
       document: authoredDocumentRef.current,
       presentation: artifactViewersRef.current,
@@ -316,6 +324,7 @@ export function useCanvasDeletion({
     localAuthoringEnabled,
     nodesRef,
     removeCellElements,
+    selectionScope,
   ]);
   const removeWithUndo = React.useCallback(
     (cardIds: readonly string[], pipeIds: readonly string[]) => {

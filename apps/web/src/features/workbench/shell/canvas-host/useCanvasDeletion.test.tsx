@@ -91,6 +91,10 @@ function makeInput(
     localAuthoringEnabledRef: { current: true },
     canvasReady: true,
     selectedNodeIds: [],
+    selectionScope: {
+      cardIds: new Set(["card-1", "n1", "n2"]),
+      pipeIds: new Set(["pipe-1", "pipe-2"]),
+    },
     selectedEdgeIdSet: new Set<string>(),
     running: false,
     setPendingConnectionRoute: vi.fn(),
@@ -220,6 +224,28 @@ describe("useCanvasDeletion.removeWithUndo", () => {
     expect(notice).not.toBeNull();
     expect(typeof notice?.key).toBe("string");
     expect(typeof notice?.lead).toBe("string");
+  });
+
+  it("excludes stale cards and wires from the removal and its Undo snapshot", async () => {
+    const input = makeInput({
+      selectionScope: {
+        cardIds: new Set(["n1"]),
+        pipeIds: new Set(["pipe-1"]),
+      },
+    });
+    const { result } = await renderHook(useCanvasDeletion, input);
+
+    result.current.removeWithUndo(["n1", "n2"], ["pipe-1", "pipe-2"]);
+    await flushMicrotasks();
+
+    expect(removals.partitionCellRemovals.mock.calls[0]?.slice(0, 2)).toEqual([
+      ["n1"],
+      ["pipe-1"],
+    ]);
+    expect(deleteUndo.headAfterDelete.mock.calls[0]?.slice(1, 3)).toEqual([
+      ["n1"],
+      ["pipe-1"],
+    ]);
   });
 
   it("ignores an empty request entirely", async () => {

@@ -310,7 +310,7 @@ describe("marquee", () => {
   const lone = sceneOf([card("source", 0, 0)]);
   const pair = sceneOf([card("source", 0, 0), card("far", 40, 0)]);
 
-  it("lets go of the selection, selects cards the rect hits and clears the rect on release", () => {
+  it("previews cards the rect hits and commits only on release", () => {
     const started = act(
       initial,
       canvasPress({
@@ -322,7 +322,7 @@ describe("marquee", () => {
       }),
     );
     expect(kinds(started.effects)).toEqual([
-      "clearSelection",
+      "previewSelection",
       "invokePaneClick",
       "setStoreMarquee",
       "attachWindowGesture",
@@ -340,7 +340,7 @@ describe("marquee", () => {
     });
     expect(kinds(moved.effects)).toEqual([
       "setStoreMarquee",
-      "commitSelection",
+      "previewSelection",
     ]);
     expect(moved.effects[1]).toMatchObject({
       selection: { cardIds: ["source"], pipeIds: [] },
@@ -348,7 +348,11 @@ describe("marquee", () => {
 
     const ended = act(moved.state, { kind: "marqueeEnd", pointerId: 3 });
     expect(ended.state.phase).toEqual({ kind: "idle" });
-    expect(ended.effects[1]).toEqual({ kind: "setStoreMarquee", rect: null });
+    expect(ended.effects[2]).toEqual({ kind: "setStoreMarquee", rect: null });
+    expect(ended.effects[1]).toEqual({
+      kind: "commitSelection",
+      selection: { cardIds: ["source"], pipeIds: [] },
+    });
     expect(
       act(ended.state, {
         kind: "marqueeMove",
@@ -367,12 +371,14 @@ describe("marquee", () => {
     );
     const ended = act(started.state, { kind: "marqueeEnd", pointerId: 1 });
     expect(kinds([...started.effects, ...ended.effects])).toEqual([
-      "clearSelection",
+      "previewSelection",
       "invokePaneClick",
       "setStoreMarquee",
       "attachWindowGesture",
       "detachWindowGesture",
+      "commitSelection",
       "setStoreMarquee",
+      "previewSelection",
     ]);
   });
 
@@ -388,6 +394,7 @@ describe("marquee", () => {
       }),
     );
     expect(kinds(started.effects)).toEqual([
+      "previewSelection",
       "invokePaneClick",
       "setStoreMarquee",
       "attachWindowGesture",
@@ -400,7 +407,7 @@ describe("marquee", () => {
       routedPipes: pair.layout.pipes,
     });
     expect(moved.effects[1]).toEqual({
-      kind: "commitSelection",
+      kind: "previewSelection",
       selection: { cardIds: ["far", "source"], pipeIds: ["kept"] },
     });
   });
@@ -724,7 +731,7 @@ describe("card press and drag", () => {
     ]);
   });
 
-  it("arms pipes, reroutes on a cell change, and commits the landing after settle", () => {
+  it("arms pipes, reroutes on a cell change, and commits the landing before settle", () => {
     const pressed = act(
       initial,
       press(board, "loose", { worldPoint: { x: 0, y: 0 } }),
@@ -755,7 +762,15 @@ describe("card press and drag", () => {
       now: 120,
     });
     expect(dragPhase(released.state).pointerReleased).toBe(true);
-    expect(kinds(released.effects)).toEqual(["scheduleDragFrame"]);
+    expect(kinds(released.effects)).toEqual([
+      "detachWindowGesture",
+      "notifyDragProgress",
+      "commitMoveCards",
+      "scheduleDragFrame",
+    ]);
+    expect(released.effects[2]).toMatchObject({
+      moves: [{ cardId: "loose", col: 41, row: 2 }],
+    });
 
     const settled = act(released.state, {
       kind: "dragTick",
@@ -765,16 +780,60 @@ describe("card press and drag", () => {
     expect(settled.state.phase).toEqual({ kind: "idle" });
     expect(settled.state.dragFrame).toBeNull();
     expect(kinds(settled.effects)).toEqual([
-      "detachWindowGesture",
       "cancelDragFrame",
-      "notifyDragProgress",
-      "commitMoveCards",
       "setStoreDraggingCards",
     ]);
-    expect(settled.effects[3]).toMatchObject({
-      moves: [{ cardId: "loose", col: 41, row: 2 }],
-    });
   });
+
+  it.each(["pan", "marquee", "pickup", "Escape"] as const)(
+    "commits exactly once when %s interrupts the settle",
+    (gesture) => {
+      const pressed = act(
+        initial,
+        press(board, "loose", { worldPoint: { x: 0, y: 0 } }),
+      );
+      const moved = act(pressed.state, {
+        kind: "dragMove",
+        pointerId: 1,
+        clientPoint: { x: 50, y: 0 },
+        worldPoint: { x: CELL_SIZE * 2, y: 0 },
+        now: 10,
+        openSpread: null,
+      });
+      const interrupt = {
+        pan: middlePress(2, 8, 9),
+        marquee: canvasPress({ pointerId: 2 }),
+        pickup: press(board, "stack"),
+        Escape: { kind: "cancelGesture" } as const,
+      }[gesture];
+
+      const released = act(moved.state, {
+        kind: "dragUp",
+        pointerId: 1,
+        now: 11,
+      });
+      const interrupted = act(released.state, interrupt);
+      const lateFrame = act(interrupted.state, {
+        kind: "dragTick",
+        now: 2000,
+        index: board.index,
+      });
+
+      const effects = [
+        ...released.effects,
+        ...interrupted.effects,
+        ...lateFrame.effects,
+      ];
+      expect(
+        effects.filter((effect) => effect.kind === "commitMoveCards"),
+      ).toEqual([
+        {
+          kind: "commitMoveCards",
+          moves: [{ cardId: "loose", col: 42, row: 2 }],
+        },
+      ]);
+    },
+  );
 
   it("does not commit a move when the card lands on its own cell", () => {
     const pressed = act(initial, press(board, "loose"));

@@ -25,6 +25,7 @@ import {
   type CanvasGraphGroup,
   type CanvasGraphsControls,
 } from "../panels/steps/canvas-graphs";
+import { partitionCellSelection } from "../workbench-cell-canvas";
 import type { useArtifactViewerCommands } from "../workbench-artifact-viewers";
 import type { OwnRunState } from "../../execution/useRunExecution";
 import { ownRunForTargets } from "../run/run-button-model";
@@ -55,6 +56,7 @@ interface CanvasGraphsInput {
   readonly presentation: ArtifactViewerCanvasState;
   readonly selection: CanvasSelectionCommands;
   readonly selectedIds: readonly string[];
+  readonly selectedPipeIds: ReadonlySet<string>;
   readonly scene: CellGraph | undefined;
   readonly commit: ReturnType<
     typeof useArtifactViewerCommands
@@ -85,7 +87,8 @@ export function useCanvasGraphs({
   edges,
   presentation,
   selection,
-  selectedIds,
+  selectedIds: heldIds,
+  selectedPipeIds: heldPipes,
   scene,
   surfaces = NO_SURFACES,
   artifactTypes = null,
@@ -140,6 +143,67 @@ export function useCanvasGraphs({
     () => outsideGraph(projection?.graph, isolatedGroup),
     [projection, isolatedGroup],
   );
+  // Keep the frame id of a folded graph, but never its invisible members.
+  // Isolation leaves context on screen for layout and routing only.
+  const scope = React.useMemo(() => {
+    const graph = projection?.graph;
+    const cards = graph?.cards.filter(({ id }) => !mutedCardIds.has(id)) ?? [];
+    const cardIds = new Set(cards.map(({ id }) => id));
+    const pipeIds = new Set<string>();
+    for (const pipe of graph?.pipes ?? []) {
+      if (cardIds.has(pipe.sourceCardId) && cardIds.has(pipe.targetCardId))
+        pipeIds.add(pipe.id);
+    }
+    return { cards, cardIds, pipeIds };
+  }, [projection, mutedCardIds]);
+  // Unprojected selections can briefly lead the scene when placing a card.
+  const restricted = projection?.graph !== scene || mutedCardIds.size > 0;
+  const selectedIds = React.useMemo(
+    () =>
+      restricted ? heldIds.filter((id) => scope.cardIds.has(id)) : heldIds,
+    [heldIds, scope, restricted],
+  );
+  const selectedPipeIds = React.useMemo(
+    () =>
+      restricted
+        ? new Set([...heldPipes].filter((id) => scope.pipeIds.has(id)))
+        : heldPipes,
+    [heldPipes, scope, restricted],
+  );
+  const selectOnly = selection.selectOnly;
+  React.useLayoutEffect(() => {
+    if (
+      !scene ||
+      (heldIds.length === selectedIds.length &&
+        heldPipes.size === selectedPipeIds.size)
+    )
+      return;
+    selectOnly(
+      partitionCellSelection(
+        { cardIds: new Set(selectedIds), pipeIds: selectedPipeIds },
+        document,
+        presentation,
+      ),
+    );
+  }, [
+    scene,
+    heldIds,
+    heldPipes,
+    selectedIds,
+    selectedPipeIds,
+    selectOnly,
+    document,
+    presentation,
+  ]);
+
+  const selectAll = () =>
+    selectOnly(
+      partitionCellSelection(
+        { cardIds: scope.cardIds, pipeIds: selectedPipeIds },
+        document,
+        presentation,
+      ),
+    );
   const active = isolatedGroup ?? activeCanvasGraph(groups, selectedIds);
   const frames = new Set(
     annotations.filter((a) => a.data.kind === "section").map((a) => a.id),
@@ -157,7 +221,6 @@ export function useCanvasGraphs({
     [groups, hidden, isolated, collapsed],
   );
 
-  const selectOnly = selection.selectOnly;
   const focus = React.useCallback(
     (group: CanvasGraphGroup) => {
       const ids = group.kind === "named" ? [group.id] : group.nodeIds;
@@ -344,6 +407,10 @@ export function useCanvasGraphs({
     title: active?.kind === "loose" ? null : (active?.title ?? null),
     activeGraph: active?.kind === "loose" ? null : active,
     visibleGraph: projection?.graph,
+    scope,
+    selectedIds,
+    selectedPipeIds,
+    selectAll,
     mutedCardIds,
     namedGraphs,
     reveal,

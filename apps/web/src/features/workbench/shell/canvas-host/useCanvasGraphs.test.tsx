@@ -7,6 +7,11 @@ import { createAnnotationNode } from "../../authoring/annotations";
 import type { AuthoredGraphNode } from "../../authoring/graph-document";
 import type { CellGraph } from "../../cell-canvas/cell-model";
 import { renderHook } from "../../test/renderHook";
+import {
+  headAfterDelete,
+  snapshotDelete,
+  undoBatch,
+} from "../commands/delete-undo";
 import { changeGraphMembers } from "./canvas-graph-members";
 import { useCanvasGraphs } from "./useCanvasGraphs";
 
@@ -104,6 +109,7 @@ function setup() {
     canRun: true,
     ownRunsOnOpenGraph: [],
     selectedIds: ["ocr"],
+    selectedPipeIds: new Set<string>(),
     commit: vi.fn(
       (
         update: (state: ArtifactViewerCanvasState) => ArtifactViewerCanvasState,
@@ -122,6 +128,93 @@ function setup() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the live canvas and the Graphs outline", () => {
+  it.each([
+    {
+      change: "onToggleHidden",
+      nodes: ["match", "verify"],
+      annotations: [],
+      pipes: ["2"],
+    },
+    {
+      change: "onToggleIsolate",
+      nodes: ["ocr", "clean"],
+      annotations: ["annotation-names", "annotation-note"],
+      pipes: ["0"],
+    },
+    {
+      change: "onToggleCollapsed",
+      nodes: ["match", "verify"],
+      annotations: ["annotation-names"],
+      pipes: ["1", "2"],
+    },
+  ] as const)(
+    "limits Select All, Delete and Undo after $change",
+    async ({ change, nodes, annotations, pipes }) => {
+      vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) =>
+        fn(0),
+      );
+      const { input } = setup();
+      const held = {
+        ...input,
+        selectedIds: input.scene.cards.map((card) => card.id),
+        selectedPipeIds: new Set(["0", "1", "2"]),
+      };
+      const { result } = await renderHook(useCanvasGraphs, held);
+      const group = result.current.controls.groups[0]!;
+
+      act(() => result.current.controls[change](group));
+
+      expect(new Set(result.current.selectedIds)).toEqual(
+        new Set([...nodes, ...annotations]),
+      );
+      expect(input.selection.selectOnly).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          nodeIds: nodes,
+          annotationIds: annotations,
+          edgeIds: pipes,
+        }),
+      );
+
+      input.selection.selectOnly.mockClear();
+      result.current.selectAll();
+
+      expect(input.selection.selectOnly).toHaveBeenCalledExactlyOnceWith({
+        nodeIds: nodes,
+        annotationIds: annotations,
+        edgeIds: pipes,
+        agentIds: [],
+        viewerIds: [],
+      });
+      const selected = input.selection.selectOnly.mock.calls[0]![0];
+      const after = headAfterDelete(
+        input,
+        [...selected.nodeIds, ...selected.annotationIds],
+        selected.edgeIds,
+      );
+
+      expect(after.document.nodes.map((node) => node.id)).toEqual(
+        input.document.nodes
+          .map((node) => node.id)
+          .filter((id) => !(nodes as readonly string[]).includes(id)),
+      );
+      expect(after.presentation.annotations.map((note) => note.id)).toEqual(
+        input.presentation.annotations
+          .map((note) => note.id)
+          .filter((id) => !(annotations as readonly string[]).includes(id)),
+      );
+
+      const snapshot = snapshotDelete(input, after);
+      expect(snapshot).not.toBeNull();
+
+      const undo = undoBatch(snapshot!, after);
+
+      expect(undo?.restored).toMatchObject({
+        nodeIds: nodes,
+        annotationIds: annotations,
+      });
+    },
+  );
+
   it("isolates, reveals and hides locally including notes and cross-boundary pipes", async () => {
     vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => fn(0));
     const { input, frame, title } = setup();
