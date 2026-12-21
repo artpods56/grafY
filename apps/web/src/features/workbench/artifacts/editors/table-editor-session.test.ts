@@ -48,4 +48,81 @@ describe("standalone table commits", () => {
       error: "Whole number expected",
     });
   });
+
+  it.each([
+    { valueType: "date" as const, text: "2026-02-31" },
+    { valueType: "datetime" as const, text: "not-a-datetime" },
+    { valueType: "binary" as const, text: "%%%" },
+  ])("rejects invalid $valueType drafts", ({ valueType, text }) => {
+    const table = createTableEditorState({
+      columns: [{ id: "field", title: "Field", value_type: valueType }],
+      rows: [{ field: null }],
+    });
+
+    const result = runEffectSequence(
+      reduceTableEditorSession,
+      { table, draft: null },
+      [{ type: "draft", row: 0, columnId: "field", text }, { type: "save" }],
+    );
+
+    expect(result.effects).toEqual([]);
+    expect(result.state.draft?.error).toBeTruthy();
+  });
+
+  it("blocks saving when a column-type change leaves an incompatible existing cell", () => {
+    const table = createTableEditorState({
+      columns: [{ id: "field", title: "Field", value_type: "text" }],
+      rows: [{ field: "abc" }],
+    });
+
+    const result = runEffectSequence(
+      reduceTableEditorSession,
+      { table, draft: null },
+      [
+        {
+          type: "table",
+          action: {
+            type: "set-column-type",
+            columnId: "field",
+            value_type: "integer",
+          },
+        },
+        { type: "save" },
+      ],
+    );
+
+    expect(result.effects.filter((effect) => effect.type === "save")).toEqual(
+      [],
+    );
+    expect(result.state.tableError).toContain("1 cell does not match");
+  });
+
+  it("reverts an invalid open draft on undo without popping committed history", () => {
+    const table = createTableEditorState({
+      columns: [{ id: "count", title: "Count", value_type: "integer" }],
+      rows: [{ count: 1 }],
+    });
+    const committed = runEffectSequence(
+      reduceTableEditorSession,
+      { table, draft: null },
+      [
+        { type: "draft", row: 0, columnId: "count", text: "2" },
+        { type: "commit" },
+      ],
+    );
+
+    const undone = runEffectSequence(
+      reduceTableEditorSession,
+      committed.state,
+      [
+        { type: "draft", row: 0, columnId: "count", text: "1.5" },
+        { type: "save" },
+        { type: "table", action: { type: "undo" } },
+      ],
+    );
+
+    expect(undone.state.draft).toBeNull();
+    expect(undone.state.table.rows).toEqual([{ count: 2 }]);
+    expect(undone.state.table.past).toHaveLength(1);
+  });
 });

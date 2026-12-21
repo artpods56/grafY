@@ -1012,6 +1012,16 @@ function DecisionQueue({
   } = session;
   const appliedDecision = activeItem?.hasNewData ? null : activeItem?.decision;
 
+  const activeItemKey = activeItem?.key ?? null;
+  const selectionEpochRef = React.useRef(0);
+  const previousActiveKeyRef = React.useRef<string | null>(activeItemKey);
+  React.useLayoutEffect(() => {
+    if (previousActiveKeyRef.current !== activeItemKey) {
+      previousActiveKeyRef.current = activeItemKey;
+      selectionEpochRef.current += 1;
+    }
+  }, [activeItemKey]);
+
   // The queue dispatches against its current session synchronously. Apply the
   // validated field before saveAll snapshots the decisions, even in one key event.
   const [cellEdit, dispatchCell] = useEffectReducer(
@@ -1020,14 +1030,21 @@ function DecisionQueue({
     (effect, send) => {
       if (effect.type === "load") {
         const { target } = effect;
+        const epoch = selectionEpochRef.current;
         void getArtifactTableCell(
           workspaceId,
           target.artifactId,
           target.rowIndex,
           target.columnId,
         ).then(
-          (cell) => send({ type: "loaded", target, cell }),
-          () => send({ type: "failed", target }),
+          (cell) => {
+            if (selectionEpochRef.current !== epoch) return;
+            send({ type: "loaded", target, cell });
+          },
+          () => {
+            if (selectionEpochRef.current !== epoch) return;
+            send({ type: "failed", target });
+          },
         );
       } else if (effect.type === "edit") {
         selectKey(effect.target.key);
@@ -1038,6 +1055,11 @@ function DecisionQueue({
     },
     { flush: "sync" },
   );
+  React.useLayoutEffect(() => {
+    if (cellEdit.kind === "loading" && cellEdit.target.key !== activeItemKey) {
+      dispatchCell({ type: "cancel" });
+    }
+  }, [activeItemKey, cellEdit, dispatchCell]);
   React.useLayoutEffect(() => {
     dispatchCell({ type: "cancel" });
   }, [
@@ -1163,7 +1185,16 @@ function DecisionQueue({
       );
       for (const index of item.sourceRowIndices) {
         byRow.set(index, item);
-        overlayByRow.set(index, overlay);
+        overlayByRow.set(
+          index,
+          index === item.sourceRowIndex
+            ? overlay
+            : {
+                ...overlay,
+                effectiveValues: {},
+                editedColumnIds: new Set(),
+              },
+        );
       }
       byRow.set(item.sourceRowIndex, item);
       overlayByRow.set(item.sourceRowIndex, overlay);

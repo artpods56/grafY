@@ -171,4 +171,33 @@ describe("TableArtifactEditor", () => {
       expect.objectContaining({ rows: [{ field: 1 }] }),
     );
   });
+
+  it("handles a review save request event by validating and saving the active draft", async () => {
+    const { cell, type, onSave } = await mountCell("integer", 1);
+    const rootEl = cell.closest("[data-table-editor]")!;
+    await type("1.5");
+
+    const invalidRequest = new CustomEvent("grafy:review-save-request", {
+      cancelable: true,
+    });
+    let prevented = false;
+    await act(async () => {
+      prevented = !rootEl.dispatchEvent(invalidRequest);
+    });
+    expect(prevented).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(cell.getAttribute("aria-invalid")).toBe("true");
+
+    await type("7");
+    const validRequest = new CustomEvent("grafy:review-save-request", {
+      cancelable: true,
+    });
+    await act(async () => {
+      prevented = !rootEl.dispatchEvent(validRequest);
+    });
+    expect(prevented).toBe(true);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ rows: [{ field: 7 }] }),
+    );
+  });
 });
