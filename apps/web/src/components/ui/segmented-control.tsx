@@ -106,14 +106,24 @@ const segmented = stylex.create({
     height: "28px",
   },
   enabled: {
+    ":active:not(:disabled):not([data-disabled]):not([aria-disabled=true])": {
+      backgroundImage:
+        "linear-gradient(light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 12%)) 0 100%)",
+    },
     cursor: "pointer",
     backgroundColor: {
       default: "transparent",
-      ":hover": tokens.colorHover,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorHover,
+      },
     },
     color: {
       default: tokens.colorMuted,
-      ":hover": tokens.colorText,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorText,
+      },
     },
   },
   disabled: {
@@ -126,12 +136,18 @@ const segmented = stylex.create({
     // the well in dark mode, which read as the chosen segment being disabled.
     backgroundColor: {
       default: tokens.colorSurfaceElevated,
-      ":hover": tokens.colorSurfaceElevated,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorSurfaceElevated,
+      },
     },
     boxShadow: tokens.shadowNode,
     color: {
       default: tokens.colorTextEmphasis,
-      ":hover": tokens.colorTextEmphasis,
+      "@media (hover: hover) and (pointer: fine)": {
+        ":hover:not(:disabled):not([data-disabled]):not([aria-disabled=true])":
+          tokens.colorTextEmphasis,
+      },
     },
   },
   swatch: {
