@@ -834,6 +834,52 @@ describe("card press and drag", () => {
     });
   });
 
+  it("draws the new cell and pipe directly and commits without a spring under reduced motion", () => {
+    const scene = sceneOf(
+      [
+        card("from", 0, 0, { ports: [port("out", "output")] }),
+        card("to", 20, 0, { ports: [port("in", "input")] }),
+      ],
+      {},
+      [
+        {
+          id: "p",
+          sourceCardId: "from",
+          sourcePortId: "out",
+          targetCardId: "to",
+          targetPortId: "in",
+          enabled: true,
+        },
+      ],
+    );
+    let { state } = act(
+      initial,
+      press(scene, "from", { animate: false, worldPoint: { x: 0, y: 0 } }),
+    );
+
+    for (const x of [25, 50]) {
+      const moved = act(state, {
+        kind: "dragMove",
+        pointerId: 1,
+        now: x,
+        openSpread: null,
+        clientPoint: { x, y: 0 },
+        worldPoint: { x, y: 0 },
+      });
+
+      expect(moved.state.dragFrame?.visualOffset).toEqual({ x, y: 0 });
+      expect(dragPhase(moved.state).pipes[0]?.morphing).toBe(false);
+      expect(kinds(moved.effects)).not.toContain("scheduleDragFrame");
+      state = moved.state;
+    }
+
+    const release = act(state, { kind: "dragUp", pointerId: 1, now: 55 });
+
+    expect(release.state.phase.kind).toBe("idle");
+    expect(kinds(release.effects)).toContain("commitMoveCards");
+    expect(kinds(release.effects)).not.toContain("scheduleDragFrame");
+  });
+
   it("arms pipes, reroutes on a cell change, and commits the landing before settle", () => {
     const pressed = act(
       initial,

@@ -1088,6 +1088,7 @@ export function CellCanvas({
             }
             dispatchAction({
               kind: "connectMove",
+              animate: shouldAnimateMotion(),
               zoom: viewportRef.current.zoom,
               pointerId,
               cursor: worldPoint,
@@ -2303,6 +2304,7 @@ export function CellCanvas({
           [...selectedCardIds].some((id) => namedGraphs?.get(id)?.collapsed));
       dispatch({
         kind: "cardPointerDown",
+        animate: shouldAnimateMotion(),
         cardId,
         pointerId: event.pointerId,
         clientPoint: { x: event.clientX, y: event.clientY },

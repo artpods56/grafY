@@ -225,6 +225,7 @@ export interface DragFrameSource {
 }
 
 interface DraggingCardsPhase {
+  readonly animate: boolean;
   readonly kind: "draggingCards";
   readonly pointerId: number;
   /** A finger drags from the card's header; a second finger turns it into a pinch. */
@@ -455,6 +456,7 @@ export type CellCanvasInteractionAction =
   | { readonly kind: "marqueeEnd"; readonly pointerId: number }
   | {
       readonly kind: "cardPointerDown";
+      readonly animate?: boolean;
       readonly cardId: string;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
@@ -549,6 +551,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "connectMove";
+      readonly animate?: boolean;
       readonly zoom?: number;
       readonly pointerId: number;
       readonly cursor: WorldPoint;
@@ -1608,6 +1611,7 @@ function onCardPointerDown(
     pointerId: action.pointerId,
   });
   const phase: DraggingCardsPhase = {
+    animate: action.animate ?? true,
     kind: "draggingCards",
     pointerId: action.pointerId,
     touch: action.touch ?? false,
@@ -1757,11 +1761,10 @@ function morphPipesToCell(
     col: phase.session.anchorInitialCell.col + snappedDelta.col,
     row: phase.session.anchorInitialCell.row + snappedDelta.row,
   };
-  const cellSettle = retargetCardSettle(
-    phase.cellSettle,
-    cellToWorldOrigin(anchorTarget.col, anchorTarget.row),
-    now,
-  );
+  const target = cellToWorldOrigin(anchorTarget.col, anchorTarget.row);
+  const cellSettle = phase.animate
+    ? retargetCardSettle(phase.cellSettle, target, now)
+    : createCardSettle(target);
   const movedForeground = movedCardsForDrag(
     phase.session,
     phase.graphAtPickup.cards,
@@ -1792,7 +1795,7 @@ function morphPipesToCell(
       depth: routed.depth,
       morphStartMs: now,
       // The seam has no gutter route to morph from.
-      morphing: !phase.punched || !motion.atSeam,
+      morphing: phase.animate && (!phase.punched || !motion.atSeam),
     };
   });
   return { ...phase, cellSettle, pipes };
@@ -1855,11 +1858,13 @@ function onDragMove(
       kind: "setStoreDraggingCards",
       cardIds: [...next.session.movingCardIds],
     });
+  }
+  if (activated || (!next.animate && (step.changedCell || layoutChanged))) {
     const built = buildDragFrame(next, next.indexAtPickup, action.now);
     next = { ...next, pipes: built.pipes };
     dragFrame = built.frame;
   }
-  exec({ kind: "scheduleDragFrame" });
+  if (next.animate) exec({ kind: "scheduleDragFrame" });
   return { ...state, phase: next, dragFrame, rerouteCount };
 }
 
@@ -1938,6 +1943,7 @@ function onDragUp(
   if (phase.landingDelta.col !== 0 || phase.landingDelta.row !== 0) {
     exec({ kind: "commitMoveCards", moves: movesFrom(phase) });
   }
+  if (!phase.animate) return finishDrag(state, exec);
   const anchorTarget = {
     col: phase.session.anchorInitialCell.col + phase.landingDelta.col,
     row: phase.session.anchorInitialCell.row + phase.landingDelta.row,
@@ -2143,6 +2149,7 @@ function nextWireGhost(
   wire: {
     fromPort: CellPort;
     zoom?: number;
+    animate?: boolean;
     cursor: WorldPoint;
     punched: boolean;
     now: number;
@@ -2174,11 +2181,14 @@ function nextWireGhost(
   return {
     slot,
     landing: landingFor(slot),
-    settle: retargetCardSettle(
-      ghost.settle,
-      cellToWorldOrigin(cell.col, cell.row),
-      wire.now,
-    ),
+    settle:
+      wire.animate === false
+        ? createCardSettle(cellToWorldOrigin(cell.col, cell.row))
+        : retargetCardSettle(
+            ghost.settle,
+            cellToWorldOrigin(cell.col, cell.row),
+            wire.now,
+          ),
   };
 }
 

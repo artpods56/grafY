@@ -11,6 +11,7 @@ import {
   createCardSettle,
   retargetCardSettle,
   stepCardSettle,
+  shouldAnimateMotion,
   type CardSettleState,
 } from "./cell-transitions";
 
@@ -65,6 +66,7 @@ export function useRemoteCellDrag(
     }
 
     const now = performance.now();
+    const animate = shouldAnimateMotion();
     for (const id of tracks.keys()) {
       if (!origins.has(id)) tracks.delete(id);
     }
@@ -113,7 +115,9 @@ export function useRemoteCellDrag(
             track.settle = retargetCardSettle(track.settle, origin, time);
           }
         }
-        track.settle = stepCardSettle(track.settle, time);
+        track.settle = animate
+          ? stepCardSettle(track.settle, time)
+          : createCardSettle(track.settle.to);
         if (
           track.releasedAt !== null &&
           !waitingForDrop &&

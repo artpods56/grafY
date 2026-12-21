@@ -1154,7 +1154,32 @@ describe("CellCanvas", () => {
     expect(card.style.transform).toBe("translate(450px, 50px)");
   });
 
+  it("shows a peer at the latest cell immediately under reduced motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      const peer: CellRemotePeerState = {
+        actorId: "actor",
+        displayName: "Ada",
+        color: "#059669",
+        cursor: null,
+        activity: "moving_nodes",
+        selectedCardIds: ["sink"],
+        draggingCards: { sink: { col: 22, row: 2 } },
+      };
+
+      const { container } = mountCanvas({ remotePeers: [peer] });
+
+      const card = container.querySelector<HTMLElement>(
+        '[data-card-id="sink"]',
+      )!;
+      expect(card.style.transform).toBe("translate(550px, 50px)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("animates the actual card during a remote drag and holds it across release", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.useFakeTimers();
     try {
       const peer: CellRemotePeerState = {
@@ -1194,6 +1219,7 @@ describe("CellCanvas", () => {
       React.act(() => vi.advanceTimersByTime(1000));
       expect(readX()).toBe(550);
     } finally {
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });
