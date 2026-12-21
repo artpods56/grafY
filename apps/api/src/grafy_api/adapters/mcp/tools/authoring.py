@@ -51,7 +51,8 @@ class NodeSpec(ToolModel):
     id: str = Field(description="Node id, unique within the graph")
     operator_id: str
     operator_version: int | None = Field(
-        default=None, description="Pin a version; default: the only one in catalog"
+        default=None,
+        description="Pin a version. When several exist, the default is the sole visible version.",
     )
     config: dict[str, Any] = Field(default_factory=dict)
     bindings: dict[str, str] = Field(

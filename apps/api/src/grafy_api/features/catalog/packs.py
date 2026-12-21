@@ -46,6 +46,11 @@ def _check_assembly(task: TaskDefinition, nodes: dict[str, NodeRegistration]) ->
         raise ValueError(
             f"Task {task.slug!r} assembles nodes it does not list: {sorted(strangers)}"
         )
+    missing = set(task.assembly) - nodes.keys()
+    if missing:
+        raise ValueError(
+            f"Task {task.slug!r} has no listed version for {sorted(missing)}"
+        )
     for link in task.links:
         if link.source not in task.assembly or link.target not in task.assembly:
             raise ValueError(f"Task {task.slug!r} links a node outside its assembly")
@@ -69,7 +74,17 @@ class CatalogPolicy:
         tasks: tuple[TaskDefinition, ...] = TASKS,
     ) -> None:
         operator_ids = {node.key[0] for node in registry.nodes}
-        nodes_by_id = {node.key[0]: node for node in registry.nodes}
+        assembly_ids = {name for task in tasks for name in task.assembly}
+        nodes_by_id: dict[str, NodeRegistration] = {}
+        for node in registry.nodes:
+            name = node.key[0]
+            if not node.listed or name not in assembly_ids:
+                continue
+            if name in nodes_by_id:
+                raise ValueError(
+                    f"Multiple listed versions for assembly operator {name!r}"
+                )
+            nodes_by_id[name] = node
         contract_keys = {contract.key for contract in registry.service_contracts}
         task_slugs = {task.slug for task in tasks}
         if len(task_slugs) != len(tasks):

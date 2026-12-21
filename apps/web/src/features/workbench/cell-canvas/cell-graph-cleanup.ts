@@ -563,6 +563,7 @@ function canonicalViewerLayout(
 ): WorkflowNodeLayout | null {
   const hasPicture = !!natural && natural.width > 0 && natural.height > 0;
   switch (previewKind) {
+    case "tiff-window":
     case "tiff-text":
       return hasPicture
         ? { width: profile.tiffWidthPx }

@@ -916,6 +916,13 @@ const PREVIEWS: Record<ArtifactPreviewKind, ArtifactCardSurfaceData> = {
     filename: "scan.tif",
     imageUrl: "https://example.test/scan.png",
   },
+  "tiff-window": {
+    kind: "artifact",
+    previewKind: "tiff-window",
+    artifactTypeId: "image.tiff_window",
+    typeLabel: "TIFF window",
+    filename: "window.json",
+  },
   "tiff-text": {
     kind: "artifact",
     previewKind: "tiff-text",
@@ -968,6 +975,7 @@ const PREVIEW_TEXT: Record<ArtifactPreviewKind, readonly string[]> = {
   pdf: ["report.pdf", "PDF document · 1.2 MB"],
   map: ["Parcels", "Vector layer", "EPSG:4326"],
   tiff: ['src="https://example.test/scan.png"', 'alt="scan.tif"'],
+  "tiff-window": ["window.json", "TIFF window"],
   "tiff-text": ["regions.json", "TIFF text"],
   "html-page": ["page.html", "HTML page"],
   text: ["plain words"],

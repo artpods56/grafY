@@ -42,6 +42,27 @@ from grafy_core.contracts.schema import validate_json_schema_value
 from grafy_client.models import CatalogConversion, CatalogNode, CatalogPort, NodeCatalog
 
 
+def catalog_candidates(
+    catalog: NodeCatalog,
+    operator_id: str,
+    operator_version: int | None,
+    plugin_slug: str | None = None,
+) -> list[CatalogNode]:
+    """Resolve unpinned versions by visibility only when it is unambiguous."""
+    matching = [
+        node
+        for node in catalog.nodes
+        if node.operator_id == operator_id
+        and (operator_version is None or node.operator_version == operator_version)
+        and (plugin_slug is None or node.plugin_slug == plugin_slug)
+    ]
+    if operator_version is None and len(matching) > 1:
+        visible = [node for node in matching if node.catalog_visible]
+        if len(visible) == 1:
+            return visible
+    return matching
+
+
 class GraphBuilderError(ValueError):
     pass
 
@@ -387,13 +408,9 @@ class GraphBuilder:
         position: GraphPoint | None = None,
         node_id: str | None = None,
     ) -> NodeHandle:
-        matching = [
-            node
-            for node in self._catalog.nodes
-            if node.operator_id == operator_id
-            and (operator_version is None or node.operator_version == operator_version)
-            and (plugin_slug is None or node.plugin_slug == plugin_slug)
-        ]
+        matching = catalog_candidates(
+            self._catalog, operator_id, operator_version, plugin_slug
+        )
         if len(matching) != 1:
             version = "" if operator_version is None else f"@{operator_version}"
             plugin = "" if plugin_slug is None else f" from Plugin {plugin_slug!r}"

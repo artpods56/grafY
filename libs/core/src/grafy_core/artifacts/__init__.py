@@ -201,6 +201,7 @@ class ArtifactPreviewKind(StrEnum):
 
     IMAGE = "image"
     TIFF = "tiff"
+    TIFF_WINDOW = "tiff-window"
     TIFF_TEXT = "tiff-text"
     PDF = "pdf"
     TABLE = "table"

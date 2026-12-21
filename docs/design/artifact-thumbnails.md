@@ -8,10 +8,10 @@ and the longest side of the result is at most `edge`.
 
 ## What renders what
 
-One route, three renderers, chosen by the stored content type:
+The route selects a renderer from the artifact type and stored content type.
 
 - PNG, JPEG, WebP, GIF and BMP are decoded and resized in the API process
-  (`grafy_api/artifacts/thumbnails.py`). SVG is deliberately absent: the browser
+  (`features/artifacts/thumbnails/service.py`). SVG is deliberately absent: the browser
   already scales it, and the web client keeps painting its stored bytes.
 - A PDF page is rasterized by the same pdfium call as the PDF previews, at the
   scale that fits `edge`, then encoded.
@@ -19,8 +19,12 @@ One route, three renderers, chosen by the stored content type:
   viewer uses `/image/thumbnail` for the whole page, including its transparent
   margins. For a masked virtual raster, `/thumbnail` fits the kept geometry.
   The API reads intersecting pyramid tiles, applies the normal display transforms
-  and mask, then encodes one WebP. Window cards keep their full window extent
-  so adjacent windows share the same scale.
+  and mask, then encodes one WebP.
+- A TIFF window has one logical preview page (`page=0`). Its descriptor supplies
+  the actual TIFF page. The API scales the native rectangle onto the bounded
+  whole-page overview and highlights it in WebP. It preserves transparent
+  margins because fitting the mask would shift the rectangle. Server renders
+  retain the source page dimensions alongside the small picture.
 
 Anything else is 415. A raster image has only page 0.
 
@@ -41,6 +45,10 @@ Anything else is 415. A raster image has only page 0.
 - Masked cards share the same cache budget. Their keys include the Workspace,
   derived raster digest, page, edge and renderer versions. The whole-page
   thumbnail has a separate ETag so it cannot substitute for a cropped card.
+- TIFF window keys include the Workspace, window descriptor digest, derived
+  raster digest, underlying page, edge, tiler renderer version and window
+  renderer version. The route requires `VIEW_ARTIFACTS` and resolves the
+  referenced artifacts in that Workspace before consulting the cache.
 - Concurrent requests for one picture share one render, and the render finishes
   even if the request that started it disconnects. At most two sources decode at
   once.

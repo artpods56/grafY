@@ -4,6 +4,7 @@ from typing import Annotated, Any, Final
 
 from fastmcp.exceptions import ToolError
 from grafy_client import CatalogPort
+from grafy_client.graph_builder import catalog_candidates
 from pydantic import Field
 
 from grafy_api.adapters.mcp.context import READ, dump, grafy, tool, type_label
@@ -71,12 +72,7 @@ async def describe_node(
     """One node's full contract: config JSON Schema, ports, and conversions."""
     async with grafy() as (client, workspace_id):
         catalog = await client.catalog.get(workspace_id)
-    matching = [
-        node
-        for node in catalog.nodes
-        if node.operator_id == operator_id
-        and (operator_version is None or node.operator_version == operator_version)
-    ]
+    matching = catalog_candidates(catalog, operator_id, operator_version)
     if len(matching) != 1:
         raise ToolError(
             f"Catalog has {len(matching)} matches for {operator_id!r}; "

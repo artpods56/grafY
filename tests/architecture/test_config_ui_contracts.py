@@ -7,6 +7,7 @@ from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
 from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
 from grafy_plugin_llm.structured_extractor import LlmStructuredExtractorConfig
 from grafy_workbench.extract.nodes import ExtractFromTableConfig
+from grafy_workbench.image.select_tiff_window import SelectTiffWindowConfig
 from grafy_plugin_table.nodes import TableImportConfig
 from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
@@ -49,6 +50,21 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
             {
                 "scope": {"x-grafy-widget": "segmented"},
                 "strategy": {"x-grafy-widget": "segmented"},
+                **{
+                    name: {
+                        "x-grafy-visible-when": {
+                            "field": "scope",
+                            "eq": "Selected area",
+                        }
+                    }
+                    for name in ("col", "row", "width", "height")
+                },
+            },
+        ),
+        (
+            SelectTiffWindowConfig,
+            {
+                "scope": {"x-grafy-widget": "segmented"},
                 **{
                     name: {
                         "x-grafy-visible-when": {

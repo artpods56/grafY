@@ -13,6 +13,7 @@ from grafy_core.domain.graph_documents import (
 from grafy_core.domain.identity import WorkspaceAccess
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.raster.transforms import is_virtual_raster_artifact
+from grafy_core.raster.windows import TiffWindow, is_tiff_window
 
 from grafy_api.features.artifacts.contracts import ArtifactValueFilter
 from grafy_api.features.artifacts.images.contracts import ImageRead
@@ -54,6 +55,8 @@ def content_kind_of(artifact: ArtifactObject | None) -> str:
         return "table"
     if artifact.artifact_type in _GEO_ARTIFACT_TYPES:
         return "map"
+    if is_tiff_window(artifact):
+        return "image"
     if is_virtual_raster_artifact(artifact):
         return "tiff"
     media = artifact.content_type.partition(";")[0].strip().lower()
@@ -135,7 +138,8 @@ class ContentResolution:
     ) -> bytes | None:
         media = artifact.content_type.partition(";")[0].strip().lower()
         if not (
-            is_virtual_raster_artifact(artifact)
+            is_tiff_window(artifact)
+            or is_virtual_raster_artifact(artifact)
             or media.startswith("image/")
             or media == "application/pdf"
         ):
@@ -289,6 +293,33 @@ class ContentResolution:
         )
         page = image_viewport.page if image_viewport is not None else 0
         try:
+            if is_tiff_window(artifact):
+                value = TiffWindow.model_validate(artifact.inline_payload)
+                image = await self._thumbnails.thumbnail(
+                    access.workspace_id,
+                    artifact,
+                    edge=THUMBNAIL_EDGES[-1],
+                    page=0,
+                    if_none_match=None,
+                )
+                source = await self._source_views.info(
+                    access, value.source.artifact_id, page=value.window.page
+                )
+                area = value.window
+                summary = f"window {area.col},{area.row} {area.width}×{area.height}"
+                return (
+                    draw.ImagePaneSpec(
+                        png=image.body,
+                        source_width=source.width,
+                        source_height=source.height,
+                        page=source.page,
+                        page_count=source.page_count,
+                        region_labels=(),
+                        summary=summary,
+                    ),
+                    False,
+                    summary,
+                )
             info: SourceInfoResponse = await self._source_views.info(
                 access, artifact, page=page
             )

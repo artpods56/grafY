@@ -31,6 +31,7 @@ from grafy_plugin_map_toponyms.tiff_recognition import (
     RecognizeConfig,
     RecognizeInput,
     RecognizeOutput,
+    TiffRecognizedText,
 )
 from PIL import Image, ImageDraw
 from pydantic import SecretStr
@@ -699,3 +700,21 @@ async def test_recognizer_preferred_batch_size_drives_wave_size_with_bounded_cro
     assert peak_reads <= 8
     assert len(result.text.regions) == 20
     assert all(item.reading is not None for item in result.text.regions)
+
+
+def test_saved_recognition_retains_legacy_window_defaults() -> None:
+    payload: dict[str, object] = {
+        "source": {
+            "artifact_id": str(uuid4()),
+            "artifact_type": "file.tiff",
+            "schema_version": 1,
+        },
+        "window": {"page": 2},
+        "regions": [],
+    }
+
+    restored = TiffRecognizedText.model_validate(payload)
+
+    assert restored.window == TiffPixelWindow(
+        page=2, col=0, row=0, width=512, height=512
+    )

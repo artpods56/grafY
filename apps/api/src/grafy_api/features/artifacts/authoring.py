@@ -8,12 +8,15 @@ from uuid import UUID
 from grafy_core.artifacts import (
     ArtifactObject,
     ArtifactRef,
+    ArtifactTypeKey,
     ArtifactTypeSpec,
     JsonObject,
 )
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.raster.transforms import VirtualRaster
+from grafy_core.raster.windows import TIFF_WINDOW, TiffWindow
 from grafy_core.runtime.artifact_values import (
     ArtifactFiles,
     ArtifactValues,
@@ -79,6 +82,8 @@ async def _check_references(
     uow: UnitOfWorkPort,
     workspace_id: UUID,
     refs: list[ArtifactRef],
+    key: ArtifactTypeKey,
+    payload: JsonObject | None,
     derived_from_artifact_id: UUID | None = None,
 ) -> None:
     required_ids = {ref.artifact_id for ref in refs}
@@ -97,6 +102,28 @@ async def _check_references(
             raise InvalidArtifactPayloadError(
                 f"Reference to artifact {ref.artifact_id} does not "
                 "match its stored type or content hash"
+            )
+
+    if key == TIFF_WINDOW.key:
+        try:
+            value = TiffWindow.model_validate(payload)
+            if value.raster is None:
+                return
+            raster = VirtualRaster.model_validate(
+                targets[value.raster.artifact_id].inline_payload
+            )
+        except ValidationError as exc:
+            raise InvalidArtifactPayloadError(
+                "Invalid TIFF window or virtual raster"
+            ) from exc
+        root = targets[value.source.artifact_id].ref()
+        if not (
+            raster.source.artifact_id == root.artifact_id
+            and raster.source.key() == root.key()
+            and raster.source.content_hash in (None, root.content_hash)
+        ):
+            raise InvalidArtifactPayloadError(
+                "Virtual raster source does not match the window TIFF"
             )
 
 
@@ -182,7 +209,7 @@ class ArtifactAuthoringService:
         )
         encoded = await self._encode(spec, artifact, payload)
         async with self._uow as uow:
-            await _check_references(uow, workspace_id, refs)
+            await _check_references(uow, workspace_id, refs, spec.key, payload)
             ref = await store_tool_argument(
                 uow, workspace_id, spec.key, encoded, written_by="live_tool_call"
             )
@@ -241,7 +268,7 @@ class ArtifactAuthoringService:
         if refs or derived_from_artifact_id is not None:
             async with self._uow as uow:
                 await _check_references(
-                    uow, workspace_id, refs, derived_from_artifact_id
+                    uow, workspace_id, refs, spec.key, payload, derived_from_artifact_id
                 )
 
         created_at = datetime.now(UTC)
@@ -293,6 +320,8 @@ class ArtifactAuthoringService:
             uow,
             artifact.workspace_id,
             list(prepared.references),
+            artifact.ref().key(),
+            artifact.inline_payload,
             prepared.derived_from_artifact_id,
         )
         await ArtifactMutations().add(uow, artifact)

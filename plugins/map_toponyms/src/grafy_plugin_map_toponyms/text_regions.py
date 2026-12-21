@@ -1,8 +1,6 @@
 """Detect text in a selected area or page of a TIFF and place it on the source page."""
 
-from io import BytesIO
-from math import ceil, floor
-from typing import Literal, Self, cast, final, override
+from typing import Literal, cast, final, override
 
 from grafy_core.artifacts import (
     ArtifactPreviewKind,
@@ -29,13 +27,15 @@ from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.providers.cache import ProviderCache
 from grafy_core.raster.transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.runtime.artifact_values import inline_model_artifact
-from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
+from grafy_plugin_map_toponyms.window_grid import (
+    DEFAULT_SPLIT_EDGE,
+    WindowGridConfig,
+    split_windows,
+)
 from grafy_plugin_map_toponyms.tiff_scan import (
-    CORE_EDGE,
-    MAX_READS,
     Window,
     detect_area,
 )
@@ -151,6 +151,7 @@ class DetectTextOutput(NodeOutput):
 @MAP_TOPONYMS.node(
     operator_id="ocr.detect_tiff_text",
     version=1,
+    listed=False,
     title="Detect text in TIFF window",
     factory=lambda context: DetectTiffTextNode(
         context.open_tiff_page,
@@ -240,6 +241,7 @@ class DetectInWindowsOutput(NodeOutput):
 @MAP_TOPONYMS.node(
     operator_id="ocr.detect_tiff_text_in_windows",
     version=1,
+    listed=False,
     title="Detect text in reference windows",
     factory=lambda context: DetectTiffTextInWindowsNode(
         context.open_tiff_page,
@@ -298,58 +300,7 @@ class DetectTiffTextInWindowsNode(
         )
 
 
-_OVERVIEW_THUMBNAIL_EDGE = 1024
-_DEFAULT_SPLIT_EDGE = 12_000
-
-
-def _aligned_step(edge: int) -> int:
-    return max(CORE_EDGE, (edge // CORE_EDGE) * CORE_EDGE)
-
-
-def _grid_boundaries(start: int, end: int, step: int) -> list[tuple[int, int]]:
-    """Split [start, end) along multiples of ``step`` so no slice crosses a step line."""
-    spans: list[tuple[int, int]] = []
-    cursor = start
-    while cursor < end:
-        next_stop = min(end, ((cursor // step) + 1) * step)
-        spans.append((cursor, next_stop - cursor))
-        cursor = next_stop
-    return spans
-
-
-def _alpha_overview(png: bytes) -> Image.Image | None:
-    try:
-        with Image.open(BytesIO(png)) as overview:
-            if "A" not in overview.getbands():
-                return None
-            return overview.getchannel("A").copy()
-    except OSError:
-        return None
-
-
-def _window_has_opaque_pixels(
-    alpha: Image.Image,
-    *,
-    page_width: int,
-    page_height: int,
-    col: int,
-    row: int,
-    width: int,
-    height: int,
-) -> bool:
-    thumb_width, thumb_height = alpha.size
-    left = max(0, floor(col * thumb_width / page_width) - 1)
-    top = max(0, floor(row * thumb_height / page_height) - 1)
-    right = min(thumb_width, ceil((col + width) * thumb_width / page_width) + 1)
-    bottom = min(thumb_height, ceil((row + height) * thumb_height / page_height) + 1)
-    if right <= left or bottom <= top:
-        return True
-    extrema = alpha.crop((left, top, right, bottom)).getextrema()
-    _, maximum = cast(tuple[int, int], extrema)
-    return maximum > 0
-
-
-class SplitTiffWindowsConfig(NodeConfig):
+class SplitTiffWindowsConfig(WindowGridConfig):
     page: int = Field(default=0, ge=0, title="TIFF page (zero-based)")
     scope: Literal["Whole TIFF page", "Selected area"] = Field(
         default="Whole TIFF page",
@@ -373,7 +324,7 @@ class SplitTiffWindowsConfig(NodeConfig):
         ),
     )
     width: int = Field(
-        default=_DEFAULT_SPLIT_EDGE,
+        default=DEFAULT_SPLIT_EDGE,
         gt=0,
         title="Area width in pixels",
         json_schema_extra=field_ui(
@@ -381,52 +332,13 @@ class SplitTiffWindowsConfig(NodeConfig):
         ),
     )
     height: int = Field(
-        default=_DEFAULT_SPLIT_EDGE,
+        default=DEFAULT_SPLIT_EDGE,
         gt=0,
         title="Area height in pixels",
         json_schema_extra=field_ui(
             visible_when=when_field_eq("scope", "Selected area")
         ),
     )
-    tile_width: int = Field(
-        default=_DEFAULT_SPLIT_EDGE,
-        ge=CORE_EDGE,
-        le=30_000,
-        title="Window width in pixels",
-        description=(
-            "Snapped down to a multiple of 600 px so adjacent windows share "
-            "detector seam context without duplicate labels."
-        ),
-    )
-    tile_height: int = Field(
-        default=_DEFAULT_SPLIT_EDGE,
-        ge=CORE_EDGE,
-        le=30_000,
-        title="Window height in pixels",
-        description=(
-            "Snapped down to a multiple of 600 px so adjacent windows share "
-            "detector seam context without duplicate labels."
-        ),
-    )
-    skip_empty: bool = Field(
-        default=True,
-        title="Skip empty transparent windows",
-        description=(
-            "Inspect the page overview mask and drop windows whose pixels are "
-            "completely transparent."
-        ),
-    )
-
-    @model_validator(mode="after")
-    def _within_detector_read_limit(self) -> Self:
-        cols = _aligned_step(self.tile_width) // CORE_EDGE
-        rows = _aligned_step(self.tile_height) // CORE_EDGE
-        if cols * rows > MAX_READS:
-            raise ValueError(
-                f"Each split window would require up to {cols * rows} detector reads "
-                f"(maximum is {MAX_READS}). Reduce window width or height."
-            )
-        return self
 
 
 class SplitTiffWindowsInput(NodeInput):
@@ -446,6 +358,7 @@ class SplitTiffWindowsOutput(NodeOutput):
 @MAP_TOPONYMS.node(
     operator_id="ocr.split_tiff_windows",
     version=1,
+    listed=False,
     title="Split TIFF into windows",
     factory=lambda context: SplitTiffWindowsNode(context.open_tiff_page),
 )
@@ -478,61 +391,16 @@ class SplitTiffWindowsNode(
             if area.right > page.width or area.bottom > page.height:
                 raise UserFacingNodeError("The selection extends beyond the TIFF page")
 
-        step_x = _aligned_step(config.tile_width)
-        step_y = _aligned_step(config.tile_height)
-        col_spans = _grid_boundaries(area.col, area.right, step_x)
-        row_spans = _grid_boundaries(area.row, area.bottom, step_y)
-
-        alpha: Image.Image | None = None
-        if config.skip_empty and page.read_thumbnail is not None:
-            overview_png = await page.read_thumbnail(edge=_OVERVIEW_THUMBNAIL_EDGE)
-            alpha = _alpha_overview(overview_png)
-
-        total_windows = len(col_spans) * len(row_spans)
         source_ref, raster_ref = _source_and_raster(inputs.tiff, page)
-        windows: list[TiffTextRegions] = []
-        skipped_empty = 0
-        for row, height in row_spans:
-            for col, width in col_spans:
-                if config.skip_empty:
-                    if page.window_is_empty is not None and page.window_is_empty(
-                        col=col, row=row, width=width, height=height
-                    ):
-                        skipped_empty += 1
-                        continue
-                    if alpha is not None and not _window_has_opaque_pixels(
-                        alpha,
-                        page_width=page.width,
-                        page_height=page.height,
-                        col=col,
-                        row=row,
-                        width=width,
-                        height=height,
-                    ):
-                        skipped_empty += 1
-                        continue
-                windows.append(
-                    TiffTextRegions(
-                        source=source_ref,
-                        raster=raster_ref,
-                        window=TiffPixelWindow(
-                            page=config.page,
-                            col=col,
-                            row=row,
-                            width=width,
-                            height=height,
-                        ),
-                        regions=[],
-                    )
+        windows = await split_windows(context, page, area, config)
+        return SplitTiffWindowsOutput(
+            windows=[
+                TiffTextRegions(
+                    source=source_ref,
+                    raster=raster_ref,
+                    window=TiffPixelWindow.model_validate(window.model_dump()),
+                    regions=[],
                 )
-
-        if not windows:
-            raise UserFacingNodeError(
-                "All windows in this area are empty in the TIFF transparency "
-                "or spatial mask."
-            )
-
-        context.output_metadata["total_windows"] = total_windows
-        context.output_metadata["kept_windows"] = len(windows)
-        context.output_metadata["skipped_empty_windows"] = skipped_empty
-        return SplitTiffWindowsOutput(windows=windows)
+                for window in windows
+            ]
+        )

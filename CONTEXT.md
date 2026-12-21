@@ -580,6 +580,19 @@ and georeferencing. Downstream OCR artifacts (`ocr.tiff_text_regions@1` and
 recognition can read either original or preprocessed pixels and viewers can
 toggle between them without moving coordinates.
 
+### TIFF window
+
+`image.tiff_window@1` identifies a rectangle on one zero-based TIFF page.
+`source` references the root TIFF and optional `raster` references a virtual
+raster over that same TIFF. The rectangle starts at `(col, row)` in native
+page pixels and extends right and down by `width` and `height`. A whole page
+is the rectangle starting at the origin with the page's full dimensions.
+
+Select area produces one TIFF window. Split TIFF into windows subdivides it
+in row-major order for mapped detection. A window carries no OCR result.
+Detect text records the scanned rectangle alongside any regions it found,
+including when it found none. See [ADR 0036](docs/adr/0036-tiff-windows-are-artifacts.md).
+
 ### JSON Schema
 
 A provider-neutral Draft 2020-12 object schema stored as serialized JSON text in

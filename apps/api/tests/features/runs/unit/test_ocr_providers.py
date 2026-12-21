@@ -99,6 +99,7 @@ from grafy_testkit.api.run_harness import (
     FakeSecretRevisionResolver,
     FakeUnitOfWorkFactory,
 )
+from grafy_workbench.image.plugin import IMAGES
 from grafy_workbench.implementation_identity import RegistryImplementationDigests
 from grafy_workbench.ocr import OCR
 from grafy_workbench.table import TABLES
@@ -439,11 +440,12 @@ def harness(tmp_path: Path, tiff_windows: RecordingTiffWindows) -> Harness:
     registry.install(FIXTURES)
     registry.install(OCR)
     registry.install(LITELLM_OCR)
+    registry.install(IMAGES)
     registry.install(MAP_TOPONYMS)
     registry.freeze()
     secrets = RecordingNodeSecrets()
     values = ArtifactValues(
-        (*registry.artifacts, *FILE_ARTIFACTS, RASTER_IMAGE_ARTIFACT),
+        (*registry.artifacts, *FILE_ARTIFACTS),
         uow=uow,
         storage=storage,
         bucket="artifacts",
@@ -1011,16 +1013,18 @@ async def _markdown(uow: InMemoryUnitOfWork, ref: object) -> str:
 
 
 @pytest.mark.parametrize("initial_status", [200, 500])
+@pytest.mark.parametrize("version", [1, 2])
 async def test_craft_provider_persists_source_pixel_polygons(
     harness: Harness,
     tiff_windows: RecordingTiffWindows,
     monkeypatch: pytest.MonkeyPatch,
     initial_status: int,
+    version: int,
 ) -> None:
     from grafy_core.runtime.materialization import MaterializationProvenance
     from grafy_core.runtime.persistence import ArtifactWriteContext
 
-    runner, secrets, _uow, values, _store, _registry = harness
+    runner, secrets, _uow, values, store, _registry = harness
     secrets.keys["craft"] = "scoped-test-key"
     tiff_bytes = BytesIO()
     Image.new("RGB", (20, 20)).save(tiff_bytes, format="TIFF")
@@ -1065,7 +1069,30 @@ async def test_craft_provider_persists_source_pixel_polygons(
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(craft))
     window = {"page": 1, "col": 11, "row": 13, "width": 2, "height": 2}
+    selectors: list[GraphNode] = []
+    links: list[GraphEdge] = []
+    if version == 2:
+        selectors.append(
+            GraphNode(
+                kind="builtin",
+                id="select",
+                operator_id="image.select_tiff_window",
+                operator_version=1,
+                config={**window, "scope": "Selected area"},
+                position=GraphPoint(x=0, y=0),
+            )
+        )
+        links.append(
+            GraphEdge(
+                id="selected-area",
+                from_node="select",
+                from_port="window",
+                to_node="detect",
+                to_port="window",
+            )
+        )
     graph = _expand(
+        *selectors,
         GraphNode(
             kind="builtin",
             id="craft",
@@ -1077,11 +1104,12 @@ async def test_craft_provider_persists_source_pixel_polygons(
             kind="builtin",
             id="detect",
             operator_id="ocr.detect_tiff_text",
-            operator_version=1,
-            config={**window, "strategy": "Single crop"},
+            operator_version=version,
+            config={"strategy": "Single crop", **(window if version == 1 else {})},
             position=GraphPoint(x=0, y=0),
         ),
         edges=(
+            *links,
             GraphEdge(
                 id="craft-detector-detect-detector",
                 from_node="craft",
@@ -1090,15 +1118,35 @@ async def test_craft_provider_persists_source_pixel_polygons(
                 to_port="detector",
             ),
         ),
-        origins=(GraphOrigin(id="scan", to_node="detect", to_port="tiff", value=tiff),),
+        origins=(
+            GraphOrigin(
+                id="scan",
+                to_node="select" if version == 2 else "detect",
+                to_port="tiff",
+                value=tiff,
+            ),
+        ),
     )
     keys = {key.node_id: key for key in graph.instances}
+    upstream = {keys["craft"]: "fp-craft"}
+    if version == 2:
+        selected = await runner(
+            ComputationRequest(
+                fingerprint="fp-select",
+                instance=graph.instances[keys["select"]],
+                upstream_fingerprints={},
+                service_sources={},
+            )
+        )
+        await store.put_result("fp-select", selected)
+        upstream[keys["select"]] = "fp-select"
+
     with serve_client(client):
         outputs = await runner(
             ComputationRequest(
                 fingerprint="fp-detect",
                 instance=graph.instances[keys["detect"]],
-                upstream_fingerprints={keys["craft"]: "fp-craft"},
+                upstream_fingerprints=upstream,
                 service_sources={keys["craft"]: graph.instances[keys["craft"]]},
             )
         )
