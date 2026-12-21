@@ -1,5 +1,6 @@
 "use client";
 import * as stylex from "@stylexjs/stylex";
+import type { AreaEditor } from "../../authoring/tiff-window-context";
 import type { ArtifactRef } from "@/lib/api/contract";
 import { artifactThumbnailUrl } from "@/lib/api/artifacts";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -30,11 +31,13 @@ const s = stylex.create({
 export function WindowView({
   workspaceId,
   descriptor,
+  editor,
   title,
   onRequestOpenInStage,
 }: {
   workspaceId: string;
   descriptor: TiffWindowDescriptor;
+  editor?: AreaEditor;
   title: string;
   onRequestOpenInStage?: () => void;
 }) {
@@ -49,7 +52,19 @@ export function WindowView({
         sourceId: source.artifact_id,
         area: window,
       }}
-      selection={{ window, readOnly: true }}
+      selection={
+        editor
+          ? {
+              window: editor.seed
+                ? { ...editor.seed, page: window.page }
+                : window,
+              bounds: window,
+              editing: true,
+              onCancel: editor.cancel,
+              onChange: (next, whole) => editor.apply(next, !!whole),
+            }
+          : { window, readOnly: true }
+      }
       onRequestOpenInStage={onRequestOpenInStage}
     />
   );

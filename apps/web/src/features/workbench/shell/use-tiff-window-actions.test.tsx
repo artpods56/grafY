@@ -336,3 +336,58 @@ it("keeps Stage open when placement rejects an edit at commit time", () => {
   expect(place).toHaveBeenCalledOnce();
   expect(leave).not.toHaveBeenCalledWith({ kind: "closeStage" });
 });
+
+it("uses the live item port for a picked window and rejects the draft after its fingerprint changes", () => {
+  const ref = { ...scan, artifact_type: "image.tiff_window" };
+  const pick = {
+    id: "pick",
+    position: upstream.position,
+    data: {
+      ...producer,
+      spec: nodeSpecFixture({ operator_id: "sequence.item_at" }),
+      run: {
+        ...producer.run!,
+        node_id: "pick",
+        outputs: [
+          { port: "item", kind: "single" as const, value: ref, artifacts: [] },
+        ],
+      },
+    },
+  };
+  const viewers = {
+    ...props.viewers,
+    edges: [
+      {
+        id: "picked",
+        source: "pick",
+        target: "picked-card",
+        data: { sourcePortName: "item" },
+      },
+    ],
+  };
+  const render = (fingerprint: string) =>
+    root.render(
+      <Host
+        {...props}
+        nodes={[pick, area]}
+        viewers={viewers}
+        nodeInstanceStates={{
+          pick: { ...fresh, last_result_fingerprint: fingerprint },
+        }}
+      />,
+    );
+  act(() => render("fp"));
+  act(() => actions?.select?.(ref, "picked-card"));
+  const draft = actions?.editor;
+  expect(draft?.source).toEqual({
+    kind: "output",
+    nodeId: "pick",
+    port: "item",
+  });
+
+  act(() => render("replacement"));
+  act(() => draft?.apply(rect, false));
+
+  expect(actions?.editor).toBeNull();
+  expect(place).not.toHaveBeenCalled();
+});

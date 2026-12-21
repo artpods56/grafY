@@ -20,6 +20,7 @@ import type {
   Port,
 } from "@/lib/api";
 
+import { legacyTiffAreaSource } from "../../authoring/legacy-tiff-operator";
 import { shortestConversionPathsToAny } from "../../authoring/connection-routes";
 import {
   callNodeSpec,
@@ -355,12 +356,7 @@ function planForTiffWindow(
   node: WorkflowNode,
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
-  const { operator_id, operator_version } = node.data.spec;
-  const legacy =
-    operator_version === 1 &&
-    (operator_id === "ocr.detect_tiff_text" ||
-      operator_id === "ocr.split_tiff_windows");
-  if (!legacy) {
+  if (legacyTiffAreaSource(node.data.spec) !== "config") {
     const key = { id: "image.tiff_window", schema_version: 1 };
     const match = firstAcceptingInput(node, key, []);
     if (!match) return null;

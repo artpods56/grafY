@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from io import BytesIO
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 from grafy_core.artifacts import NoConfig
@@ -21,7 +22,7 @@ from grafy_core.nodes.context import NodeExecutionContext
 from grafy_core.nodes.ports import Ref
 from grafy_core.providers.cache import InMemoryCacheStore, ProviderCache
 from grafy_core.raster.transforms import VirtualRaster
-from grafy_core.raster.windows import TiffWindow
+from grafy_core.raster.windows import TIFF_WINDOW, TiffWindow
 from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
 from grafy_plugin_map_toponyms.jev_filter import (
     FilterTiffJevConfig,
@@ -618,12 +619,19 @@ async def test_explicit_window_reuses_provider_cache_and_preserves_legacy_output
         return _page(artifact_id, page=page, source_ref=_tiff())
 
     detector = _Detector()
-    node = DetectWindowNode(open_page, cache=ProviderCache(InMemoryCacheStore()))
     expected = _window(page=2, col=10, row=20)
     value = TiffWindow.model_validate(
         {"source": _tiff(), "raster": _raster(), "window": expected.model_dump()}
     )
-    inputs = DetectWindowInput(window=value, detector=detector)
+    node = DetectWindowNode(
+        open_page,
+        AsyncMock(return_value=value),
+        cache=ProviderCache(InMemoryCacheStore()),
+    )
+    inputs = DetectWindowInput(
+        window=Ref[TiffWindow].from_key(artifact_id=UUID(int=7), key=TIFF_WINDOW.key),
+        detector=detector,
+    )
     config = DetectInWindowsConfig(strategy="Single crop")
 
     first = await node.run(_context(), config, inputs)

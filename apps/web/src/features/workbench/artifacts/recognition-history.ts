@@ -19,6 +19,8 @@ export type ResultOrigin = {
   port: string;
   fingerprint?: string | null;
   historyId?: string | null;
+  /** Whether the displayed artifact is the producer's fresh, single result. */
+  isCurrentSingle?: boolean;
 };
 
 export function recognitionSource(

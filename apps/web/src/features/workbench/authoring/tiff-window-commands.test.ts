@@ -50,23 +50,24 @@ it.each(["preprocess", "mask"])(
     ]);
   },
 );
-it.each(["library", undefined])(
-  "preserves the source of a stored scan %s",
-  (cardId) => {
-    const commands = tiffWindowCommands({
-      ...create,
-      source: { kind: "artifact", ref, cardId },
-    });
-    expect(commands).toMatchObject([
-      { kind: "add_node" },
-      { kind: "add_origin", origin: { value: ref, to_port: "tiff" } },
-    ]);
-    const binding = commands[1];
-    expect(
-      binding?.kind === "add_origin" && binding.origin.source_card_ids,
-    ).toEqual(cardId ? [cardId] : undefined);
-  },
-);
+it.each([
+  ["library", ref],
+  [undefined, ref],
+  ["area-card", { ...ref, artifact_type: "image.tiff_window" }],
+] as const)("preserves the source of a stored scan %s", (cardId, ref) => {
+  const commands = tiffWindowCommands({
+    ...create,
+    source: { kind: "artifact", ref, cardId },
+  });
+  expect(commands).toMatchObject([
+    { kind: "add_node" },
+    { kind: "add_origin", origin: { value: ref, to_port: "tiff" } },
+  ]);
+  const binding = commands[1];
+  expect(
+    binding?.kind === "add_origin" && binding.origin.source_card_ids,
+  ).toEqual(cardId ? [cardId] : undefined);
+});
 it("only patches changed fields on the designated step", () => {
   const current = {
     ...data,

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 import type {
+  ArtifactOutputValue,
   ArtifactPreviewKind,
   ArtifactRef,
   RelatedLineageArtifact,
@@ -23,7 +24,6 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
 import type { ResultOrigin } from "../../artifacts/recognition-history";
-import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
@@ -54,18 +54,16 @@ import {
 } from "./LiveToolCandidatesPane";
 import { sharedLiveToolModel } from "./shared-candidates-model";
 import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
-import {
-  useInstanceOutputs,
-  type StoredOutput,
-} from "../../artifacts/use-graph-outputs";
+import { useInstanceOutputs } from "../../artifacts/use-graph-outputs";
 import {
   portsReferencedBySchema,
   resolvePortTableSources,
   type TableColumnFetchScope,
 } from "../../config-ui/table-columns";
 import type { RoomInstanceState } from "../../collaboration/protocol";
+import { singleOutputRef } from "../single-input-ref";
 import { readFailureCopy } from "../run/read-failure";
-import { outputItems } from "../review/review-pairing";
+import { isRefSequence } from "../review/review-pairing";
 import { previewKindOfType } from "../review/reviewable";
 import { useOutputHistory } from "../review/use-output-history";
 import {
@@ -263,6 +261,7 @@ function PaneNotice({ children }: { readonly children: React.ReactNode }) {
 
 function Presented({
   resultOrigin,
+  isSequence,
   workspaceId,
   artifact,
   previewKind,
@@ -282,6 +281,7 @@ function Presented({
   onVisibleColumnsChange,
 }: {
   readonly resultOrigin?: ResultOrigin;
+  readonly isSequence?: boolean;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind | null;
@@ -316,6 +316,7 @@ function Presented({
       <Chrome>
         <Renderer
           resultOrigin={resultOrigin}
+          isSequence={isSequence}
           workspaceId={workspaceId}
           artifact={artifact}
           previewKind={previewKind ?? "file"}
@@ -566,8 +567,7 @@ function CardBody({
     data.viewerEdges,
     data.nodes,
   );
-  const refs = cardArtifactRefs(value);
-  const artifact = refs[0] ?? null;
+  const artifact = isRefSequence(value) ? value.item_refs[0] : value;
   if (!artifact)
     return useMode ? (
       <StageUnavailable />
@@ -613,6 +613,7 @@ function CardBody({
       <Presented
         workspaceId={data.workspaceId}
         artifact={artifact}
+        isSequence={isRefSequence(value)}
         previewKind={previewKind}
         title={title}
         resultOrigin={
@@ -620,6 +621,9 @@ function CardBody({
             ? {
                 nodeId: producerId,
                 port,
+                isCurrentSingle:
+                  singleOutputRef(producer, port, data.instanceStates)
+                    ?.artifact_id === artifact.artifact_id,
                 fingerprint:
                   data.instanceStates[producerId]?.last_result_fingerprint,
               }
@@ -855,12 +859,6 @@ function NodeRunChrome({
   );
 }
 
-function storedArtifact(stored: StoredOutput | undefined): ArtifactRef | null {
-  if (!stored) return null;
-  if (stored.single) return stored.single;
-  return outputItems(stored.value)[0] ?? null;
-}
-
 function OutputBody({
   paneId,
   nodeId,
@@ -916,21 +914,19 @@ function OutputBody({
   const node = data.nodes.find((item) => item.id === nodeId);
   const failure = failureSentence(instance, node?.data.spec.title ?? "Step");
 
-  let artifact: ArtifactRef | null = null;
+  let value: ArtifactOutputValue | null | undefined;
   let loading = false;
   if (hasOverride) {
-    artifact = data.outputOverride?.[key] ?? null;
+    value = data.outputOverride?.[key];
   } else if (historyId) {
     loading = Boolean(history.isLoading);
     const entry = history.data?.entries.find((item) => item.id === historyId);
-    const value = entry?.outputs?.[port];
-    artifact = value ? (outputItems(value)[0] ?? null) : null;
+    value = entry?.outputs?.[port];
   } else {
     loading = fetched.loading;
-    artifact = storedArtifact(
-      fetched.outputs.find((item) => item.port === port),
-    );
+    value = fetched.outputs.find((item) => item.port === port)?.value;
   }
+  const artifact = (isRefSequence(value) ? value.item_refs[0] : value) ?? null;
   const portTitle =
     node?.data.spec.outputs.find((item) => item.name === port)?.title?.trim() ||
     port;
@@ -970,6 +966,7 @@ function OutputBody({
           artifact={artifact}
           previewKind={previewKind}
           title={portTitle}
+          isSequence={isRefSequence(value)}
           resultOrigin={
             hasOverride
               ? undefined
@@ -977,6 +974,10 @@ function OutputBody({
                   nodeId,
                   port,
                   historyId,
+                  isCurrentSingle:
+                    !historyId &&
+                    singleOutputRef(node, port, data.instanceStates)
+                      ?.artifact_id === artifact.artifact_id,
                   fingerprint: instance?.last_result_fingerprint,
                 }
           }

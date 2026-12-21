@@ -982,17 +982,25 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const areas = React.useContext(TiffWindowContext);
   const editArea = areas?.edit.get(card.id);
   const scan = surface.artifact;
-  const areaItems: CellCardMenuItem[] = editArea
-    ? [{ id: "edit-area", label: "Edit area…", onSelect: editArea }]
-    : areas?.select && !sequence && surface.previewKind === "tiff" && scan
-      ? [
-          {
-            id: "select-area",
-            label: "Select area…",
-            onSelect: () => areas.select?.(scan, card.id),
-          },
-        ]
-      : [];
+  const areaItems: CellCardMenuItem[] = [];
+  if (editArea)
+    areaItems.push({
+      id: "edit-area",
+      label: "Edit area…",
+      onSelect: editArea,
+    });
+  if (
+    areas?.select &&
+    !sequence &&
+    scan &&
+    (surface.previewKind === "tiff" || surface.previewKind === "tiff-window")
+  ) {
+    areaItems.push({
+      id: "select-area",
+      label: "Select area…",
+      onSelect: () => areas.select?.(scan, card.id),
+    });
+  }
   const linkItems: CellCardMenuItem[] = (
     selectionLinks?.menuItemsFor(card.id) ?? []
   ).map((item: SelectionLinkMenuItem): CellCardMenuItem => ({

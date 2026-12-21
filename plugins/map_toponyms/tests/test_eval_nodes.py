@@ -1,4 +1,5 @@
 from math import isclose
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,7 +14,7 @@ from grafy_core.contracts.ocr import (
 from grafy_core.artifacts.documents import TiffFile
 from grafy_core.contracts.metrics import EvalItemResult
 from grafy_core.nodes.ports import Ref
-from grafy_core.raster.windows import TiffWindow
+from grafy_core.raster.windows import TIFF_WINDOW, TiffWindow
 from grafy_plugin_map_toponyms.window_nodes import DetectWindowInput, DetectWindowNode
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_workbench.eval.nodes import (
@@ -82,8 +83,15 @@ async def test_detect_reference_window(explicit: bool) -> None:
         window = TiffWindow.model_validate(
             {"source": SOURCE, "window": WINDOW.model_dump()}
         )
-        result = await DetectWindowNode(open_page).run(
-            CTX, config, DetectWindowInput(window=window, detector=Detector())
+        result = await DetectWindowNode(open_page, AsyncMock(return_value=window)).run(
+            CTX,
+            config,
+            DetectWindowInput(
+                window=Ref[TiffWindow].from_key(
+                    artifact_id=UUID(int=7), key=TIFF_WINDOW.key
+                ),
+                detector=Detector(),
+            ),
         )
     else:
         result = await DetectTiffTextInWindowsNode(open_page).run(

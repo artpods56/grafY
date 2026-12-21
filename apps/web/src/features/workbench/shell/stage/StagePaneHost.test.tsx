@@ -4,7 +4,11 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef, RunNodeResult } from "@/lib/api";
+import type {
+  ArtifactOutputValue,
+  ArtifactRef,
+  RunNodeResult,
+} from "@/lib/api";
 import { reportClientError } from "@/lib/report-client-error";
 import {
   WorkspaceContextScope,
@@ -17,6 +21,11 @@ import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context"
 import { artifactCardValue } from "../../artifacts/artifact-card";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
+import * as outputs from "../../artifacts/use-graph-outputs";
+import * as windows from "../../artifacts/use-tiff-window";
+import * as windowRenderer from "../../artifacts/artifact-renderers/tiff-window-renderer";
+import { TiffWindowContext } from "../../authoring/tiff-window-context";
+import { useTiffWindowActions } from "../use-tiff-window-actions";
 import { createWorkflowNodeData } from "../../authoring/types";
 import {
   ARTIFACT_VIEWER_INPUT_HANDLE,
@@ -2139,5 +2148,246 @@ describe("StagePaneProvider context split", () => {
     expect(actionsRenders).toBe(actionsRendersAfterMount);
     expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
     expect(container.textContent).toContain("Parish register");
+  });
+});
+
+describe("Stage TIFF area actions", () => {
+  const scan = { ...fileRef, artifact_type: "file.tiff" };
+  const area = {
+    ...fileRef,
+    artifact_type: "image.tiff_window",
+    artifact_id: "area",
+  };
+  const selector = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
+  const windowOutput = {
+    kind: "output",
+    nodeId: "selector",
+    port: "window",
+  } as const;
+  const leave = vi.fn();
+
+  beforeEach(() => {
+    leave.mockClear();
+    vi.spyOn(windows, "useTiffWindow").mockReturnValue({
+      data: {
+        source: scan,
+        raster: null,
+        window: { page: 0, col: 3, row: 4, width: 20, height: 30 },
+      },
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: vi.fn(),
+    });
+    vi.spyOn(windowRenderer, "WindowView").mockImplementation(() => (
+      <span>Window preview</span>
+    ));
+  });
+
+  function showOutput(port: string, value: ArtifactOutputValue) {
+    const isList = "item_refs" in value;
+    vi.spyOn(outputs, "useInstanceOutputs").mockReturnValue({
+      outputs: [
+        {
+          port,
+          value,
+          artifactType: value.artifact_type,
+          schemaVersion: 1,
+          count: isList ? value.item_refs.length : 1,
+          isList,
+          single: isList ? null : value,
+        },
+      ],
+      createdAt: null,
+      error: null,
+      loading: false,
+    });
+  }
+
+  function AreaPane({
+    source,
+    paneData,
+  }: {
+    source: PaneSource;
+    paneData: StagePaneData;
+  }) {
+    const actions = useTiffWindowActions({
+      enabled: true,
+      graph: "graph",
+      registry: { nodes: [selector] },
+      nodes: paneData.nodes,
+      nodeInstanceStates: paneData.instanceStates,
+      document: {
+        name: "Graph",
+        nodes: [],
+        edges: [],
+        agents: [],
+        origins: paneData.origins,
+      },
+      viewers: {
+        nodes: [...paneData.viewers],
+        edges: [...paneData.viewerEdges],
+        views: [],
+        bindings: [],
+        annotations: [],
+      },
+      open: true,
+      place: vi.fn(),
+      leave,
+    });
+    return (
+      <TiffWindowContext.Provider value={actions}>
+        <StagePaneProvider value={paneData}>
+          <StagePaneHost
+            pane={hostPane(source)}
+            meta={meta()}
+            options={[]}
+            openSources={[source]}
+            onSplit={vi.fn()}
+            onClosePane={vi.fn()}
+            onToggleMaximize={vi.fn()}
+            onSetSource={vi.fn()}
+          />
+        </StagePaneProvider>
+      </TiffWindowContext.Provider>
+    );
+  }
+
+  it.each([1, 3])(
+    "previews a %i-item Split output without offering Select area",
+    (count) => {
+      const source = {
+        kind: "output",
+        nodeId: "split",
+        port: "windows",
+      } as const;
+      const value = artifactCardValue(
+        Array.from({ length: count }, (_, i) => ({
+          ...area,
+          artifact_id: String(i),
+        })),
+        undefined,
+        { asSequence: true },
+      )!;
+      showOutput("windows", value);
+
+      const pane = mount(<AreaPane source={source} paneData={data()} />);
+
+      expect(pane.textContent).toContain("Window preview");
+      expect(pane.textContent).not.toContain("Select area…");
+    },
+  );
+
+  it("keeps a sequence card a sequence even when only one window remains", () => {
+    const artifactRef = artifactCardValue([area], undefined, {
+      asSequence: true,
+    });
+    const paneData = data({
+      viewers: [{ ...viewer, data: { ...viewer.data, artifactRef } }],
+    });
+
+    const pane = mount(
+      <AreaPane source={cardOption.source} paneData={paneData} />,
+    );
+
+    expect(pane.textContent).toContain("Window preview");
+    expect(pane.textContent).not.toContain("Select area…");
+  });
+
+  const run: RunNodeResult = {
+    node_id: "selector",
+    status: "succeeded",
+    error: null,
+    created_at: null,
+    result_fingerprint: "fp",
+    outputs: [{ port: "window", kind: "single", value: area, artifacts: [] }],
+  };
+  const fresh = { ...running, node_id: "selector", state: "fresh" as const };
+  const origin = {
+    id: "input",
+    to_node: "selector",
+    to_port: "tiff",
+    collection_mode: "direct" as const,
+    conversion_path: [],
+    value: scan,
+  };
+  const editable = data({
+    nodes: [
+      {
+        ...step,
+        id: "selector",
+        data: {
+          ...createWorkflowNodeData(selector),
+          run,
+          execution: { status: "succeeded" },
+        },
+      },
+    ],
+    origins: [origin],
+    instanceStates: { selector: fresh },
+    viewerEdges: [
+      {
+        id: "link",
+        source: "selector",
+        target: viewer.id,
+        data: { sourcePortName: "window" },
+      },
+    ],
+  });
+
+  it.each([windowOutput, cardOption.source])(
+    "edits the existing selector from a $kind pane",
+    (source) => {
+      showOutput("window", area);
+      const pane = mount(<AreaPane source={source} paneData={editable} />);
+      expect(pane.textContent).toContain("Select area…");
+
+      React.act(() => buttonNamed(pane, "Edit area…").click());
+
+      expect(leave).toHaveBeenCalledExactlyOnceWith({
+        kind: "openSources",
+        sources: [{ kind: "artifact", ref: scan }],
+      });
+    },
+  );
+
+  it.each([
+    [
+      "stale",
+      windowOutput,
+      { instanceStates: { selector: { ...fresh, state: "stale" } } },
+    ],
+    [
+      "following a stale result on a card",
+      cardOption.source,
+      { instanceStates: { selector: { ...fresh, state: "stale" } } },
+    ],
+    [
+      "waiting for the current result",
+      windowOutput,
+      {
+        instanceStates: {
+          selector: { ...fresh, last_result_fingerprint: "new" },
+        },
+      },
+    ],
+    [
+      "externally bound",
+      windowOutput,
+      {
+        origins: [origin, { ...origin, id: "bound", to_port: "config.width" }],
+      },
+    ],
+    ["detached", { kind: "artifact", ref: area }, {}],
+    ["read-only", windowOutput, { canEdit: false }],
+  ] as const)("withholds Edit area when %s", (_, source, overrides) => {
+    showOutput("window", area);
+
+    const pane = mount(
+      <AreaPane source={source} paneData={{ ...editable, ...overrides }} />,
+    );
+
+    expect(pane.textContent).toContain("Window preview");
+    expect(pane.textContent).not.toContain("Edit area…");
   });
 });

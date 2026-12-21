@@ -63,6 +63,8 @@ export interface ArtifactPaneEditScope {
  */
 export interface ArtifactPaneRendererProps {
   readonly resultOrigin?: ResultOrigin;
+  /** A sequence pane previews the first item, even for a one-item sequence. */
+  readonly isSequence?: boolean;
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
   readonly previewKind: ArtifactPreviewKind;

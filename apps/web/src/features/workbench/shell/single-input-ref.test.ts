@@ -47,3 +47,29 @@ it("rejects an unversioned output when the room identifies a specific result", (
 
   expect(ref).toBeNull();
 });
+
+it("does not wire a one-item sequence as a single live output", () => {
+  const value = {
+    artifact_type: raster.artifact_type,
+    schema_version: 1,
+    item_refs: [raster],
+    ordered: true,
+    index_key: "order_index",
+  };
+  const run = {
+    ...data.run!,
+    outputs: [
+      { port: "rasters", kind: "sequence" as const, value, artifacts: [] },
+    ],
+  };
+
+  const ref = singleOutputRef(
+    { ...source, data: { ...data, run } },
+    "rasters",
+    {
+      source: { state: "fresh", last_result_fingerprint: "result" },
+    },
+  );
+
+  expect(ref).toBeNull();
+});

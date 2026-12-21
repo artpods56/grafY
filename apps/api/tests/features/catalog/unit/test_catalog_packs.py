@@ -496,3 +496,25 @@ def test_assembly_rejects_multiple_listed_versions(
         ValueError, match="Multiple listed versions.*ocr.detect_tiff_text"
     ):
         CatalogPolicy(registry, CatalogOverrides())
+
+
+def test_tiff_inputs_keep_their_primary_types_and_accept_scans_and_windows(
+    catalog: Catalog,
+) -> None:
+    tiff = wire.ArtifactTypeKeyResponse(id="file.tiff", schema_version=1)
+    raster = wire.ArtifactTypeKeyResponse(id="image.virtual_raster", schema_version=1)
+    window = wire.ArtifactTypeKeyResponse(id="image.tiff_window", schema_version=1)
+
+    response = catalog.api.catalog.list_nodes(workspace_id=WORKSPACE_ID)
+
+    nodes = {
+        (node.operator_id, node.operator_version): node for node in response.data.nodes
+    }
+    selector = nodes["image.select_tiff_window", 1]
+    scan = next(port for port in selector.inputs if port.name == "tiff")
+    assert scan.artifact_type == tiff
+    assert scan.also_accepts == [raster, window]
+    for operator in ("ocr.split_tiff_windows", "ocr.detect_tiff_text"):
+        area = next(port for port in nodes[operator, 2].inputs if port.name == "window")
+        assert area.artifact_type == window
+        assert area.also_accepts == [tiff, raster]

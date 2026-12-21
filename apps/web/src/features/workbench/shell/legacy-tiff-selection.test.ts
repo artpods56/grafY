@@ -7,6 +7,7 @@ it.each([
   ["ocr.split_tiff_windows", 1, true],
   ["ocr.detect_tiff_text", 2, false],
   ["ocr.split_tiff_windows", 2, false],
+  ["ocr.detect_tiff_text_in_windows", 1, false],
   ["other.crop", 1, false],
 ] as const)(
   "limits reverse editing to legacy steps, %s@%i",
