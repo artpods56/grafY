@@ -43,4 +43,7 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/auth/AuthSessionBoundary.tsx",
   "src/features/workbench/config-ui/NodeSelector.tsx",
   "src/features/workbench/config-ui/node-selector/NodeSourceBar.tsx",
+  "src/features/workbench/artifacts/geo-map/style-controls.tsx",
+  "src/features/workbench/shell/CanvasCleanupPopover.tsx",
+  "src/features/workbench/shell/stage/PlaceLookupSetupPopover.tsx",
 ];
