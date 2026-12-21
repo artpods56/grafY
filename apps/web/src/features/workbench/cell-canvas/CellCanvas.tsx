@@ -2660,6 +2660,18 @@ export function CellCanvas({
         key={card.id}
         inert={muted}
         data-graph-muted={muted || undefined}
+        data-operator-culled={
+          (surface.kind === "operator" &&
+            previewMode === "offscreen" &&
+            viewSize.width > 0 &&
+            viewSize.height > 0 &&
+            !isSelected &&
+            !isMoving &&
+            !visualOffset &&
+            !activePortKey &&
+            card.id !== swappingCardId) ||
+          undefined
+        }
         {...stylex.props(muted ? s.mutedSlot : s.cardSlot)}
       >
         <CellCardBoundary
@@ -2838,6 +2850,7 @@ export function CellCanvas({
         />
         <div
           data-cell-viewport="true"
+          data-overview={viewport.zoom < 0.35 || undefined}
           {...stylex.props(s.world)}
           style={{
             transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`,

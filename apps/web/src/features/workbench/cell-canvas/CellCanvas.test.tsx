@@ -168,6 +168,53 @@ function mountCanvas(
 }
 
 describe("CellCanvas", () => {
+  it("restores port detail when leaving overview zoom", () => {
+    const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
+    const { container } = mountCanvas({ onHandleReady: ready });
+    const handle = ready.mock.calls[0]![0]!;
+    const world = container.querySelector("[data-cell-viewport]")!;
+
+    React.act(() => {
+      handle.viewAt(100, 100, 0.2);
+    });
+
+    expect(world.hasAttribute("data-overview")).toBe(true);
+
+    React.act(() => {
+      handle.viewAt(100, 100, 0.35);
+    });
+
+    expect(world.hasAttribute("data-overview")).toBe(false);
+  });
+
+  it("keeps a distant operator mounted and reveals it when panning back", () => {
+    const width = vi
+      .spyOn(Element.prototype, "clientWidth", "get")
+      .mockReturnValue(800);
+    const height = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockReturnValue(600);
+    const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
+    const { container } = mountCanvas({ onHandleReady: ready });
+    width.mockRestore();
+    height.mockRestore();
+    const handle = ready.mock.calls[0]![0]!;
+    const source = container.querySelector('[data-card-id="source"]')!;
+
+    React.act(() => {
+      handle.viewAt(5000, 5000, 1);
+    });
+
+    expect(source.closest("[data-operator-culled]")).not.toBeNull();
+
+    React.act(() => {
+      handle.viewAt(100, 100, 1);
+    });
+
+    expect(container.querySelector('[data-card-id="source"]')).toBe(source);
+    expect(source.closest("[data-operator-culled]")).toBeNull();
+  });
+
   it("zooms with the wheel without re-rendering a subscriber to an unchanged card", () => {
     const renderCard = vi.fn();
     function CardSubscriber() {
