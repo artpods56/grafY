@@ -126,8 +126,10 @@ export function cellNodeStatus(
       state === "running" ||
       state === "cancelling" ||
       (instance?.state === "fresh" &&
+        instance.call_path.length === 0 &&
         instance.last_result_fingerprint !== null &&
-        node.data.run?.result_fingerprint !== instance.last_result_fingerprint))
+        node.data.run != null &&
+        node.data.run.result_fingerprint !== instance.last_result_fingerprint))
   )
     return { status: "working", statusLabel: t("status.updatingArea") };
   const isProvider = isServiceProviderNode(node.data.spec);

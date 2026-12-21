@@ -293,6 +293,43 @@ describe("buildWorkbenchCellScene", () => {
   );
 
   it.each([
+    ["called instance without a result", ["caller"], null],
+    ["called instance with a different root result", ["caller"], run],
+    ["root instance before results load", [], null],
+  ] as const)(
+    "keeps a fresh Select area up to date for a %s",
+    (_, call_path, displayedRun) => {
+      const node = {
+        ...sourceNode,
+        data: {
+          ...sourceNode.data,
+          spec: { ...spec, operator_id: "image.select_tiff_window" },
+          run: displayedRun,
+        },
+      };
+
+      const result = buildWorkbenchCellScene({
+        collapsedAppendices: new Set(),
+        document: graph,
+        registry,
+        presentation,
+        nodes: [node],
+        nodeInstanceStates: {
+          source: { ...instance, call_path, last_result_fingerprint: "next" },
+        },
+        canRun: true,
+      });
+
+      expect(result.graph.cards.find(({ id }) => id === node.id)?.status).toBe(
+        "done",
+      );
+      expect(result.surfaceById.source).toMatchObject({
+        statusLabel: "Up to date",
+      });
+    },
+  );
+
+  it.each([
     ["previous", "working", "Updating area"],
     ["result", "done", "Up to date"],
   ] as const)(
