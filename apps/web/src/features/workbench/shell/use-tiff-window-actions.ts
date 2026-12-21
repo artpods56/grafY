@@ -1,17 +1,21 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactRef, NodeRegistry } from "@/lib/api/contract";
 import {
+  hasBoundAreaField,
   isSelectArea,
   type ScanSource,
 } from "../authoring/tiff-window-commands";
-import type { TiffWindowActions } from "../authoring/tiff-window-context";
+import type {
+  AreaEditor,
+  TiffWindowActions,
+} from "../authoring/tiff-window-context";
 import { readTiffWindow } from "../artifacts/tiff-window";
 import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
 import type { WorkflowNode } from "../authoring/types";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import type { CanvasPlacement } from "./canvas-host/useCanvasPlacement";
 import type { LeaveIntent } from "./review/decision-leave-reducer";
-import { singleInputRef } from "./single-input-ref";
+import { singleInputRef, singleOutputRef } from "./single-input-ref";
 
 type Intent = {
   graph: string | null;
@@ -47,7 +51,8 @@ export function useTiffWindowActions({
     if (!open) setIntent(null);
   }
   if (intent && (intent.graph !== graph || !enabled)) setIntent(null);
-  return useMemo<TiffWindowActions | null>(() => {
+  const currentEditor = useRef<AreaEditor | null>(null);
+  const actions = useMemo<TiffWindowActions | null>(() => {
     const spec = registry?.nodes.find(isSelectArea);
     if (!enabled || !spec) return null;
     const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -67,10 +72,11 @@ export function useTiffWindowActions({
     for (const node of nodes) {
       if (
         !isSelectArea(node.data.spec) ||
-        node.data.compatibility.status !== "supported"
+        node.data.compatibility.status !== "supported" ||
+        hasBoundAreaField(node.id, document)
       )
         continue;
-      const ref = singleInputRef("tiff", node.id, byId, document);
+      const ref = singleInputRef("tiff", node.id, byId, document, "fresh");
       if (!ref) continue;
       const edge = document.edges.find(
         (e) =>
@@ -108,30 +114,37 @@ export function useTiffWindowActions({
         page,
       );
     };
-    const input = intent?.step ? inputs.get(intent.step) : undefined;
-    if (!intent || (intent.step && !input))
-      return { edit, select, editor: null };
+    if (!intent) return { edit, select, editor: null };
+    const input = intent.step
+      ? inputs.get(intent.step)
+      : intent.source.kind === "output"
+        ? singleOutputRef(
+            byId.get(intent.source.nodeId),
+            intent.source.port,
+            "fresh",
+          )
+        : intent.source.ref;
+    // Unmount the draft even when the previous successful Run is retained.
+    if (!input) return { edit, select, editor: null };
     const step = intent.step ? byId.get(intent.step) : null;
     const seed =
       step?.data.config.scope === "Selected area"
         ? readTiffWindow(step.data.config)
         : null;
-    return {
-      edit,
-      select,
-      editor: {
-        source: intent.source,
-        input,
-        page: intent.page,
-        seed,
-        cancel: () => setIntent(null),
-        apply: (window, whole) => {
-          place(spec, intent.source, window, whole, step?.id);
-          setIntent(null);
-          leave({ kind: "closeStage" });
-        },
+    const editor: AreaEditor = {
+      source: intent.source,
+      input,
+      page: intent.page,
+      seed,
+      cancel: () => setIntent(null),
+      apply: (window, whole) => {
+        if (currentEditor.current !== editor) return;
+        if (!place(spec, intent.source, window, whole, step?.id)) return;
+        setIntent(null);
+        leave({ kind: "closeStage" });
       },
     };
+    return { edit, select, editor };
   }, [
     graph,
     enabled,
@@ -143,4 +156,11 @@ export function useTiffWindowActions({
     leave,
     intent,
   ]);
+  useLayoutEffect(() => {
+    currentEditor.current = actions?.editor ?? null;
+    return () => {
+      currentEditor.current = null;
+    };
+  }, [actions]);
+  return actions;
 }

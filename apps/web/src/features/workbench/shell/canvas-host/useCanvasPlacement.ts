@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import {
+  hasBoundAreaField,
   tiffWindowCommands,
   type ScanSource,
 } from "../../authoring/tiff-window-commands";
@@ -658,21 +659,22 @@ export function useCanvasPlacement({
       stepId?: string,
     ) => {
       const canEdit = localAuthoringEnabledRef.current;
-      if (!canEdit) return;
+      if (!canEdit) return false;
       if (stepId) {
         const step = nodesRef.current.find((node) => node.id === stepId);
-        if (step)
-          applyAuthoringCommands(
-            tiffWindowCommands({
-              kind: "edit",
-              data: step.data,
-              nodeId: stepId,
-              window,
-              whole,
-              canEdit,
-            }),
-          );
-        return;
+        if (!step || hasBoundAreaField(stepId, authoredDocumentRef.current))
+          return false;
+        applyAuthoringCommands(
+          tiffWindowCommands({
+            kind: "edit",
+            data: step.data,
+            nodeId: stepId,
+            window,
+            whole,
+            canEdit,
+          }),
+        );
+        return true;
       }
       const nodeId = `node-${createUuid()}`;
       const beside = source.kind === "output" ? source.nodeId : source.cardId;
@@ -703,7 +705,7 @@ export function useCanvasPlacement({
         linkId: `${source.kind === "output" ? "edge" : "origin"}-${createUuid()}`,
         canEdit,
       });
-      if (!commands.length) return;
+      if (!commands.length) return false;
       applyAuthoringCommands(commands);
       placeOutputCard(nodeId, "window", {
         x:
@@ -712,9 +714,11 @@ export function useCanvasPlacement({
             CELL_SIZE,
         y: position.y,
       });
+      return true;
     },
     [
       applyAuthoringCommands,
+      authoredDocumentRef,
       cellScene,
       localAuthoringEnabledRef,
       newCatalogNodeData,

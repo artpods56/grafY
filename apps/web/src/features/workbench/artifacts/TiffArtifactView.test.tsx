@@ -1677,15 +1677,23 @@ it("waits for Original metadata when the background changes before the first thu
 });
 
 it.each([
-  ["Edit regions", "Text region tools", "Close editor"],
+  ["card", "Edit regions", "Text region tools", "Close editor"],
+  ["Stage", "Edit regions", "Save", "Cancel"],
   [
+    "Stage",
+    "Edit detection window",
+    "Draw or move the detection window",
+    "Edit detection window",
+  ],
+  [
+    "card",
     "Edit detection window",
     "Draw or move the detection window",
     "Edit detection window",
   ],
 ])(
-  "hides card comparison controls during %s and restores them on close",
-  async (edit, active, close) => {
+  "hides %s comparison controls during %s and restores them on close",
+  async (surface, edit, active, close) => {
     stubMaskedScan();
     document.body.append(host);
     const root = createRoot(host);
@@ -1716,9 +1724,23 @@ it.each([
       );
     }
     const control = (label: string) =>
-      host.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+      host.querySelector<HTMLElement>(`[aria-label="${label}"]`) ??
+      [...host.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      ) ??
+      null;
     try {
-      await act(async () => root.render(<Card />));
+      await act(async () =>
+        root.render(
+          surface === "Stage" ? (
+            <PaneShell headerLeading="Scan" ariaLabel="Scan">
+              <Card />
+            </PaneShell>
+          ) : (
+            <Card />
+          ),
+        ),
+      );
       await act(async () =>
         host.querySelector("img")?.dispatchEvent(new Event("load")),
       );
@@ -1860,7 +1882,7 @@ it("keeps a tiny read-only window visible and fits the stored page coordinates",
   }
 });
 
-it("revalidates an open Stage draft when the input or page changes", async () => {
+it("waits for new dimensions after a Stage draft loses its fresh input or changes page", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const pending = Promise.withResolvers<Response>();
   const info = {
@@ -1889,19 +1911,22 @@ it("revalidates an open Stage draft when the input or page changes", async () =>
     schema_version: 1,
   };
   const Pane = TIFF_ENTRY.PaneRenderer;
-  const render = (id: string) =>
+  const render = (id: string | null) =>
     root.render(
       <TiffWindowContext.Provider
         value={{
           edit: new Map(),
-          editor: {
-            source: { kind: "artifact", ref: source },
-            input: { ...source, artifact_id: id },
-            page: 0,
-            seed: null,
-            apply,
-            cancel,
-          },
+          editor:
+            id === null
+              ? null
+              : {
+                  source: { kind: "artifact", ref: source },
+                  input: { ...source, artifact_id: id },
+                  page: 0,
+                  seed: null,
+                  apply,
+                  cancel,
+                },
         }}
       >
         <PaneShell headerLeading="Scan" ariaLabel="Scan">
@@ -1934,6 +1959,11 @@ it("revalidates an open Stage draft when the input or page changes", async () =>
     expect(host.textContent).toContain("480,000 pixels");
     expect(button("Apply")?.disabled).toBe(false);
 
+    // A retained scan remains visible while its producer runs, without an editor.
+    await act(async () => render(null));
+    expect(button("Apply")).toBeUndefined();
+    expect(host.textContent).not.toContain("480,000 pixels");
+
     await act(async () => render("replacement"));
     expect(host.textContent).not.toContain("480,000 pixels");
     expect(button("Apply")?.disabled ?? true).toBe(true);
@@ -1948,6 +1978,7 @@ it("revalidates an open Stage draft when the input or page changes", async () =>
     );
     await load();
     expect(host.textContent).toContain("120,000 pixels");
+    expect(button("Apply")?.disabled).toBe(false);
 
     await act(async () =>
       host

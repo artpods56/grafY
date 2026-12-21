@@ -8,7 +8,8 @@ import { isSelectArea } from "../authoring/tiff-window-commands";
 import type { WorkflowNode, WorkflowEdge } from "../authoring/types";
 
 type Size = { width: number; height: number };
-export type WindowSizes = ReadonlyMap<string, Size | "loading">;
+export type WindowSize = Size | "loading" | "failed";
+export type WindowSizes = ReadonlyMap<string, WindowSize>;
 export type WindowRead = { id: string; page?: number };
 export function readKey(read: WindowRead) {
   return read.page === undefined ? read.id : `${read.id}:${read.page}`;
@@ -107,18 +108,17 @@ export function tiffWindowIssue(
   sizes?: WindowSizes,
 ) {
   const inputs = tiffWindowInputs(node, byId, edges, origins);
-  if (
-    inputs.some(
-      (item) => "id" in item && sizes?.get(readKey(item)) === "loading",
-    )
-  )
+  const dimensions = inputs.map((item) =>
+    "id" in item ? sizes?.get(readKey(item)) : item,
+  );
+  if (dimensions.includes("failed")) return t("preflight.tiffReadFailed");
+  if (dimensions.some((size) => !size || size === "loading"))
     return t("preflight.checkingTiff");
-  const over = inputs.flatMap((item, index) => {
-    const size = "id" in item ? sizes?.get(readKey(item)) : item;
-    return size && size !== "loading" && exceedsSingleCropLimit(size)
+  const over = dimensions.flatMap((size, index) =>
+    typeof size === "object" && exceedsSingleCropLimit(size)
       ? [{ size, index }]
-      : [];
-  });
+      : [],
+  );
   const first = over[0];
   if (!first) return null;
   const prefix =

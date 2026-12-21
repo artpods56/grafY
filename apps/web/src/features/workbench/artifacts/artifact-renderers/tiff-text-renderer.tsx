@@ -461,6 +461,8 @@ export function TiffTextArtifact({
     workspaceId,
     projectId: liveTools?.projectId ?? null,
     graphId: liveTools?.graphId ?? null,
+    projectGraphs: liveTools?.projectGraphs,
+    secretStatusesByGraph: liveTools?.secretStatusesByGraph,
     selection: host ? selection : null,
     nodes: liveTools?.nodes ?? [],
     edges: liveTools?.edges ?? [],

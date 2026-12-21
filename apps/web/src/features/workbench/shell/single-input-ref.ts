@@ -8,6 +8,7 @@ export function singleInputRef(
   producerId: string,
   nodesById: ReadonlyMap<string, WorkflowNode>,
   document: AuthoredGraphDocument,
+  freshness: "fresh" | "retained",
 ): ArtifactRef | null {
   const origin = document.origins.find(
     (item) => item.to_node === producerId && item.to_port === port,
@@ -23,11 +24,24 @@ export function singleInputRef(
       item.enabled !== false,
   );
   if (!edge) return null;
-  const upstream = nodesById.get(edge.from_node);
+  return singleOutputRef(
+    nodesById.get(edge.from_node),
+    edge.from_port,
+    freshness,
+  );
+}
+
+export function singleOutputRef(
+  upstream: WorkflowNode | undefined,
+  port: string,
+  freshness: "fresh" | "retained",
+): ArtifactRef | null {
+  if (freshness === "fresh" && upstream?.data.execution.status !== "succeeded")
+    return null;
   const run = upstream?.data.run;
   const output =
     run?.status === "succeeded"
-      ? run.outputs.find((candidate) => candidate.port === edge.from_port)
+      ? run.outputs.find((candidate) => candidate.port === port)
       : undefined;
   const fed = output ? cardArtifactRefs(output.value) : [];
   return fed.length === 1 ? (fed[0] ?? null) : null;

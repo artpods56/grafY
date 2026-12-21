@@ -84,7 +84,7 @@ export function legacyLinkedTiffWindow(
   if (!producer) return undefined;
   const selection = legacyTiffSelectionFor(producer, onOperatorConfigChange);
   if (!selection) return undefined;
-  const lead = singleInputRef("tiff", producerId, nodesById, document);
+  const lead = singleInputRef("tiff", producerId, nodesById, document, "fresh");
   if (
     !lead ||
     lead.schema_version !== 1 ||

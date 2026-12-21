@@ -958,7 +958,13 @@ export function buildWorkbenchCellScene({
       const recognized = key.id === "ocr.tiff_recognized_text";
       const regions =
         recognized && producer && !linkedWindow
-          ? singleInputRef("regions", producer.id, nodesById, document)
+          ? singleInputRef(
+              "regions",
+              producer.id,
+              nodesById,
+              document,
+              "retained",
+            )
           : null;
       const producerState = waitingProducerState(producer?.data.execution);
       viewerTiffTexts?.set(cardId, {

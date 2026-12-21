@@ -185,7 +185,10 @@ navigation back to the viewer. Escape cancels a drag first, then the edit.
 Cancel leaves the Graph alone. Only Apply writes the **Select area** step.
 A Library card supplies an origin, a live output supplies an edge from its
 producer, and a detached scan supplies its stored reference. Editing targets
-that step alone. Drawing never starts a detector.
+that step alone. A connection or origin supplying scope, page or any rectangle
+field disables **Edit area**. A live input must be fresh. When it goes stale
+the draft is discarded, and Apply waits for the fresh scan’s dimensions.
+Drawing never starts a detector.
 
 The result is an `image.tiff_window@1` descriptor in native page pixels
 ([ADR 0036](../adr/0036-tiff-windows-are-artifacts.md)). A settled or selected
@@ -201,8 +204,10 @@ A change of area, page, input or tool settings invalidates a live answer.
 
 **Single crop** accepts up to 1,000,000 pixels. Preflight checks selected
 dimensions, whole pages and known mapped items, and names the first oversized
-item. When the input depends on an unfinished step, the server checks it at
-execution. Automatic strategy pads reads around the scan area and splits large
+item. If a materialized window or page cannot be read, Run stays blocked
+until the dimension check succeeds. Retry it on the detector step. When the
+input depends on an unfinished step, the server checks it at execution.
+Automatic strategy pads reads around the scan area and splits large
 areas into overlapping native windows within the read limit. It merges
 detections in page pixels and includes polygons whose centers fall in the
 scan area, keeping the full shape of labels that cross its border. Single crop

@@ -461,3 +461,45 @@ it("places Select area and its edge in one batch and selects only its output car
   ).toEqual([link!.target]);
   expect(input.canvasSelection.clearWorkflowSelection).toHaveBeenCalledOnce();
 });
+
+it("rechecks the latest document for area bindings at Apply", async () => {
+  const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
+  const step = {
+    id: "area",
+    position: { x: 0, y: 0 },
+    data: createWorkflowNodeData(spec),
+  };
+  const { input, applyAuthoringCommands } = harness({
+    nodesRef: { current: [step] },
+  });
+  const rendered = await renderHook(useCanvasPlacement, input);
+  const apply = rendered.result.current.placeTiffWindow;
+  input.authoredDocumentRef.current = {
+    ...input.authoredDocumentRef.current,
+    origins: [
+      {
+        id: "binding",
+        to_node: "area",
+        to_port: "config.width",
+        collection_mode: "direct",
+        conversion_path: [],
+        value: {
+          artifact_id: "number",
+          artifact_type: "scalar.integer",
+          schema_version: 1,
+        },
+      },
+    ],
+  };
+
+  const accepted = apply(
+    spec,
+    { kind: "output", nodeId: "mask", port: "raster" },
+    { page: 0, col: 1, row: 2, width: 500, height: 600 },
+    false,
+    "area",
+  );
+
+  expect(accepted).toBe(false);
+  expect(applyAuthoringCommands).not.toHaveBeenCalled();
+});

@@ -22,13 +22,37 @@ const spec = nodeSpecFixture({ operator_id: "image.select_tiff_window" });
 const selector = createWorkflowNodeData(spec);
 selector.config = { scope: "Selected area", ...rect };
 const leave = vi.fn();
-const place = vi.fn();
+const place = vi.fn(() => true);
 type Props = Parameters<typeof useTiffWindowActions>[0];
+const producer = createWorkflowNodeData(
+  nodeSpecFixture({ operator_id: "image.preprocess" }),
+);
+producer.execution = { status: "succeeded" };
+producer.run = {
+  node_id: "preprocess",
+  status: "succeeded",
+  error: null,
+  created_at: null,
+  result_fingerprint: "fp",
+  outputs: [{ port: "raster", kind: "single", value: raster, artifacts: [] }],
+};
+const upstream = { id: "preprocess", position: { x: 0, y: 0 }, data: producer };
+const edge = {
+  id: "edge",
+  from_node: "preprocess",
+  from_port: "raster",
+  to_node: "area",
+  to_port: "tiff",
+  enabled: true,
+  collection_mode: "direct" as const,
+  conversion_path: [],
+};
+const area = { id: "area", position: { x: 0, y: 0 }, data: selector };
 const props: Props = {
   enabled: true,
   graph: "graph",
   registry: { nodes: [spec] },
-  nodes: [{ id: "area", position: { x: 0, y: 0 }, data: selector }],
+  nodes: [upstream, area],
   document: {
     name: "graph",
     nodes: [],
@@ -155,4 +179,94 @@ it("withdraws actions and discards a pending edit when authoring is revoked", ()
   act(() => root.render(<Host {...props} />));
   expect(actions?.editor).toBeNull();
   expect(place).not.toHaveBeenCalled();
+});
+
+it.each(["idle", "running"] as const)(
+  "drops the draft while the raster producer is %s even with retained output",
+  (status) => {
+    const graph = { ...props.document, origins: [], edges: [edge] };
+    const stale = { ...upstream, data: { ...producer, execution: { status } } };
+    act(() => root.render(<Host {...props} document={graph} />));
+    act(() => actions?.edit.get("area")?.());
+    const draft = actions?.editor;
+    expect(draft?.input).toEqual(raster);
+
+    act(() =>
+      root.render(<Host {...props} document={graph} nodes={[stale, area]} />),
+    );
+    act(() => draft?.apply(rect, false));
+
+    expect(actions?.editor).toBeNull();
+    expect(actions?.edit.has("area")).toBe(false);
+    expect(place).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalledWith({ kind: "closeStage" });
+
+    const updated = {
+      ...upstream,
+      data: {
+        ...producer,
+        run: {
+          ...producer.run!,
+          outputs: [
+            {
+              port: "raster",
+              kind: "single" as const,
+              value: scan,
+              artifacts: [],
+            },
+          ],
+        },
+      },
+    };
+    act(() =>
+      root.render(<Host {...props} document={graph} nodes={[updated, area]} />),
+    );
+    act(() => draft?.apply(rect, false));
+
+    expect(actions?.editor?.input).toEqual(scan);
+    expect(place).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["scope", "page", "col", "row", "width", "height"])(
+  "withdraws both Edit area actions when config.%s is connected",
+  (field) => {
+    act(() => actions?.edit.get("area")?.());
+    const draft = actions?.editor;
+    const graph = {
+      ...props.document,
+      edges: [{ ...edge, to_port: "config." + field }],
+    };
+
+    act(() => root.render(<Host {...props} document={graph} />));
+    act(() => draft?.apply(rect, false));
+
+    expect(actions?.edit.has("area")).toBe(false);
+    expect(actions?.edit.has("area-card")).toBe(false);
+    expect(actions?.editor).toBeNull();
+    expect(place).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalledWith({ kind: "closeStage" });
+
+    const disabled = {
+      ...graph,
+      edges: graph.edges.map((connection) => ({
+        ...connection,
+        enabled: false,
+      })),
+    };
+    act(() => root.render(<Host {...props} document={disabled} />));
+
+    expect(actions?.edit.has("area")).toBe(true);
+    expect(actions?.edit.has("area-card")).toBe(true);
+  },
+);
+
+it("keeps Stage open when placement rejects an edit at commit time", () => {
+  act(() => actions?.edit.get("area")?.());
+  place.mockReturnValueOnce(false);
+
+  act(() => actions?.editor?.apply(rect, false));
+
+  expect(place).toHaveBeenCalledOnce();
+  expect(leave).not.toHaveBeenCalledWith({ kind: "closeStage" });
 });

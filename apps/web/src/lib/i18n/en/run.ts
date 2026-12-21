@@ -79,6 +79,8 @@ export const run = {
   },
   "preflight.none": "Nothing can run yet.",
   "preflight.upstream": "{step} waits for {upstream}.",
+  "preflight.tiffReadFailed":
+    "Could not read TIFF dimensions. Retry on the detector step.",
   "preflight.checkingTiff": "Checking TIFF dimensions…",
   "preflight.singleCrop":
     "Single crop supports up to 1,000,000 pixels. This area contains {pixels}. Choose Automatic or select a smaller area.",

@@ -1785,7 +1785,8 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   // Punched, every row's content starts past the hole in the plate.
   const punchedInset = punched ? PUNCHED_LABEL_INSET : undefined;
   const editArea = React.useContext(TiffWindowContext)?.edit.get(card.id);
-  const cropError = React.useContext(CropErrorsContext).get(card.id);
+  const cropChecks = React.useContext(CropErrorsContext);
+  const cropError = cropChecks?.errors.get(card.id);
   const layout = computeOperatorCardLayout(card, surface);
   const groups = surface.instancePlugGroups ?? [];
   const configFields = (surface.configFields ?? []).map((field) =>
@@ -1972,9 +1973,21 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
       headerLive={
         cropError ? (
           <span role="alert" title={cropError} {...stylex.props(s.status)}>
-            {cropError === t("preflight.checkingTiff")
-              ? cropError
-              : "Single crop limit exceeded"}
+            {cropError === t("preflight.tiffReadFailed") ? (
+              <Button
+                size="xs"
+                variant="secondary"
+                onPointerDown={stopCardDrag}
+                onKeyDown={(event) => event.stopPropagation()}
+                onClick={() => cropChecks?.retry()}
+              >
+                Retry TIFF dimensions
+              </Button>
+            ) : cropError === t("preflight.checkingTiff") ? (
+              cropError
+            ) : (
+              "Single crop limit exceeded"
+            )}
           </span>
         ) : (
           headerLive

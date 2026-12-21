@@ -1663,6 +1663,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     projectRoom.capabilities.includes("view_artifacts")
       ? { workspaceId, projectId, graphId: openGraphId, callPath: runCallPath }
       : null;
+  const cropChecks = React.useMemo(
+    () => ({
+      errors: runFlow.cropErrors,
+      retry: session.retryWindowSizes,
+    }),
+    [runFlow.cropErrors, session.retryWindowSizes],
+  );
   const tiffActions = useTiffWindowActions({
     graph: openGraphId,
     enabled: !useMode && localAuthoringEnabled && canEditProject,
@@ -1851,7 +1858,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       panel={panelHost}
       canvas={
         <RecognitionHistoryScope.Provider value={historyScope}>
-          <CropErrorsContext.Provider value={runFlow.cropErrors}>
+          <CropErrorsContext.Provider value={cropChecks}>
             <TiffWindowContext.Provider value={tiffActions}>
               {canvasRegion}
             </TiffWindowContext.Provider>

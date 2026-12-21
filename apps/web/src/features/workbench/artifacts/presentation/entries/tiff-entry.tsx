@@ -138,6 +138,8 @@ function PlainTiffPane({
     workspaceId,
     projectId: liveTools?.projectId ?? null,
     graphId: liveTools?.graphId ?? null,
+    projectGraphs: liveTools?.projectGraphs,
+    secretStatusesByGraph: liveTools?.secretStatusesByGraph,
     selection: editor ? null : selection,
     nodes: liveTools?.nodes ?? [],
     edges: liveTools?.edges ?? [],

@@ -22,7 +22,11 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from "../../authoring/types";
-import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import {
+  artifactPortFixture,
+  nodeSpecFixture,
+  servicePortFixture,
+} from "../../test-fixtures";
 import { isRateLimitError } from "./place-candidates-model";
 import type { MatchedGraphTool, PaneSelection } from "./selection-tools";
 import {
@@ -1304,6 +1308,82 @@ describe("window tool scope", () => {
                   data: { ...tool.data, config: { strategy: "Single crop" } },
                 },
               ],
+            },
+      );
+      pending.resolve(response({ regions: ref("late") }));
+      await flush();
+
+      expect(signal.aborted).toBe(true);
+      expect(onResult).not.toHaveBeenCalled();
+      expect(view.current.result).toBeNull();
+    },
+  );
+  it.each(["wiring", "provider settings", "bound setting source"])(
+    "discards a pending detection after changing the %s",
+    async (change) => {
+      const service = {
+        name: "detector",
+        required: true,
+        service_contracts: [{ id: "ocr.text_box_detector", version: 1 }],
+      } as const;
+      const detector = operator("detect", {
+        ...tool.data.spec,
+        inputs: [
+          ...tool.data.spec.inputs,
+          servicePortFixture({ ...service, direction: "input" }),
+        ],
+      });
+      const provider = nodeSpecFixture({
+        operator_id: "ocr.yolo26",
+        outputs: [servicePortFixture({ ...service, direction: "output" })],
+      });
+      const nodes = [
+        detector,
+        operator("a", provider),
+        operator("b", provider),
+        operator("setting", nodeSpecFixture({ operator_id: "scalar.number" })),
+      ];
+      const edges = [
+        {
+          id: "engine",
+          source: "a",
+          sourcePort: "detector",
+          target: "detect",
+          targetPort: "detector",
+        },
+        {
+          id: "threshold",
+          source: "setting",
+          sourcePort: "value",
+          target: "a",
+          targetPort: "config.threshold",
+        },
+      ];
+      const pending = deferred<CallNodeToolResponse>();
+      api.callNodeTool.mockReturnValue(pending.promise);
+      const onResult = vi.fn();
+      const props = input({ nodes, edges, selection, onResult });
+      const view = mount(props);
+      start(view, toolAt(view, 0));
+      await flush();
+      const signal = signalOf(api.callNodeTool.mock.calls[0]);
+
+      const changedId = change === "provider settings" ? "a" : "setting";
+      view.rerender(
+        change === "wiring"
+          ? {
+              ...props,
+              edges: edges.map((edge) =>
+                edge.id === "engine" ? { ...edge, source: "b" } : edge,
+              ),
+            }
+          : {
+              ...props,
+              nodes: nodes.map((node) =>
+                node.id === changedId
+                  ? { ...node, data: { ...node.data, config: { value: 0.8 } } }
+                  : node,
+              ),
             },
       );
       pending.resolve(response({ regions: ref("late") }));

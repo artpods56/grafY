@@ -992,11 +992,10 @@ function TiffPage({
       : info && showImageTools
         ? `${info.width} × ${info.height}`
         : undefined;
+    const showLayers =
+      showImageTools && !(editing || editingRegions) && layerControls;
     const hasViewportBar =
-      hasZoom ||
-      hasPagination ||
-      statusText !== undefined ||
-      (showImageTools && layerControls !== undefined);
+      hasZoom || hasPagination || statusText !== undefined || !!showLayers;
     const hasTools =
       !!area ||
       canShowMap ||
@@ -1070,10 +1069,9 @@ function TiffPage({
             zoom,
             pagination,
             statusText,
-            trailing:
-              showImageTools && layerControls ? (
-                <TiffLayers controls={layerControls} pane />
-              ) : undefined,
+            trailing: showLayers ? (
+              <TiffLayers controls={layerControls} pane />
+            ) : undefined,
           }
         : null,
     };
@@ -1086,6 +1084,7 @@ function TiffPage({
     canStartRegions,
     detectionWindow,
     editing,
+    editingRegions,
     error,
     fitImage,
     goToPage,

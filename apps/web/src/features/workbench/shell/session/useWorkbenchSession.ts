@@ -571,7 +571,7 @@ export function useWorkbenchSession({
     isDirty,
   });
 
-  const windowSizes = useTiffWindowSizes(
+  const { windowSizes, retry: retryWindowSizes } = useTiffWindowSizes(
     workspaceId,
     nodes,
     edges,
@@ -638,6 +638,7 @@ export function useWorkbenchSession({
   ]);
 
   return {
+    retryWindowSizes,
     windowSizes,
     projectId,
     registry,

@@ -482,7 +482,7 @@ export function useLiveNodeTool(
 
   const tools = React.useMemo(() => {
     if (!selection || !registry || !projectId || !graphId) return EMPTY_TOOLS;
-    if (selection.kind === "geo-query")
+    if (selection.kind === "geo-query" || selection.kind === "tiff-window")
       return matchingProjectToolsForSelection(
         selection,
         { graphId, nodes, edges, secretStatusesByGraph },
@@ -502,24 +502,13 @@ export function useLiveNodeTool(
   ]);
 
   const scopeKey =
-    selection?.kind === "geo-query"
+    selection?.kind === "geo-query" || selection?.kind === "tiff-window"
       ? JSON.stringify([
           selectionScope,
           selection,
           tools.map((tool) => [tool.toolKey, tool.configRevision]),
         ])
-      : selection?.kind === "tiff-window"
-        ? JSON.stringify([
-            selectionScope,
-            selection,
-            tools.map((tool) => [
-              tool.nodeId,
-              tool.operatorId,
-              nodes.find((n) => n.id === tool.nodeId)?.data.config,
-              tool.configRevision,
-            ]),
-          ])
-        : selectionScope;
+      : selectionScope;
   const [session, setSession] = React.useState<LiveToolSession>(() =>
     idleSession(scopeKey),
   );
@@ -575,6 +564,7 @@ export function useLiveNodeTool(
           (current) =>
             !current.disabledReason &&
             current.nodeId === tool.nodeId &&
+            current.configRevision === tool.configRevision &&
             JSON.stringify(current.binding) === JSON.stringify(tool.binding),
         )
       )

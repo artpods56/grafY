@@ -1,5 +1,6 @@
 import type { ArtifactRef, NodeSpec } from "@/lib/api/contract";
-import type { GraphCommand } from "./graph-document";
+import { boundConfigFieldsInDocument } from "./config-input-ports";
+import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
 import { addEdgeCommand, addNodeCommand } from "./graph-document-adapter";
 import type { WorkflowNodeData, XYPosition } from "./types";
 import type { TiffWindow } from "../artifacts/tiff-window";
@@ -13,6 +14,16 @@ export function isSelectArea(spec: NodeSpec) {
     spec.operator_version === 1
   );
 }
+export function hasBoundAreaField(
+  nodeId: string,
+  document: AuthoredGraphDocument,
+) {
+  const bound = boundConfigFieldsInDocument(nodeId, document);
+  return ["scope", "page", "col", "row", "width", "height"].some((field) =>
+    bound.has(field),
+  );
+}
+
 export function tiffWindowCommands(
   input: (
     | {

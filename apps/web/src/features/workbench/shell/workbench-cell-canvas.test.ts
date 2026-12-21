@@ -2519,6 +2519,7 @@ describe("artifact card pictures", () => {
       ...hydratedById.get("preprocess")!,
       data: {
         ...hydratedById.get("preprocess")!.data,
+        execution: { status: "succeeded" as const },
         run: {
           node_id: "preprocess",
           status: "succeeded",
@@ -2584,6 +2585,87 @@ describe("artifact card pictures", () => {
       },
     });
   });
+
+  it.each(["idle", "running"] as const)(
+    "keeps the previous input regions for recognition while detection is %s",
+    (status) => {
+      const regions = {
+        artifact_id: "detected",
+        artifact_type: "ocr.tiff_text_regions",
+        schema_version: 1,
+      };
+      const detect: WorkflowNode = {
+        ...targetNode,
+        data: {
+          ...targetNode.data,
+          execution: { status },
+          run: {
+            ...run,
+            node_id: targetNode.id,
+            outputs: [
+              {
+                port: "regions",
+                kind: "single",
+                artifacts: [{ ...regions, content_hash: null }],
+                value: regions,
+              },
+            ],
+          },
+        },
+      };
+      const recognize: WorkflowNode = {
+        ...sourceNode,
+        data: {
+          ...sourceNode.data,
+          spec: {
+            ...spec,
+            operator_id: "ocr.recognize_tiff_text",
+            outputs: [
+              {
+                ...output,
+                artifact_type: {
+                  id: "ocr.tiff_recognized_text",
+                  schema_version: 1,
+                },
+              },
+            ],
+          },
+        },
+      };
+      const document: AuthoredGraphDocument = {
+        ...graph,
+        edges: [
+          {
+            id: "regions",
+            from_node: detect.id,
+            from_port: "regions",
+            to_node: recognize.id,
+            to_port: "regions",
+            collection_mode: "direct",
+            enabled: true,
+            conversion_path: [],
+          },
+        ],
+      };
+
+      const scene = buildWorkbenchCellScene({
+        workspaceId: "ws",
+        document,
+        registry,
+        presentation: pictures,
+        nodes: [recognize, detect],
+        nodeInstanceStates: {},
+        collapsedAppendices: new Set(),
+        canRun: true,
+        artifactViewerEdges: pictureViewers.edges,
+        artifactViewerNodes: pictureViewers.nodes,
+      });
+
+      expect(scene.surfaceById.follow).toMatchObject({
+        tiffText: { recognized: true, inputRegionsUrl: url("detected") },
+      });
+    },
+  );
 
   it("shows a linked TIFF on a text card before its producer runs", () => {
     const textType = { id: "ocr.tiff_text_regions", schema_version: 1 };

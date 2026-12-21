@@ -22,6 +22,7 @@ export type TiffWindowActions = {
   editor: AreaEditor | null;
 };
 export const TiffWindowContext = createContext<TiffWindowActions | null>(null);
-export const CropErrorsContext = createContext<ReadonlyMap<string, string>>(
-  new Map(),
-);
+export const CropErrorsContext = createContext<{
+  errors: ReadonlyMap<string, string>;
+  retry: () => void;
+} | null>(null);

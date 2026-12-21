@@ -9,6 +9,7 @@ import {
   readKey,
   tiffWindowInputs,
   type WindowRead,
+  type WindowSize,
   type WindowSizes,
 } from "../../execution/tiff-window-inputs";
 
@@ -28,35 +29,54 @@ export function useTiffWindowSizes(
         if ("id" in item) unique.set(readKey(item), item);
     return [...unique.values()];
   }, [edges, nodes, origins]);
-  const { data } = useSWR<WindowSizes>(
+  const { data, mutate: retry } = useSWR<WindowSizes>(
     reads.length ? ["crop-sizes", workspaceId, reads] : null,
     async () => {
-      const sizes = new Map<string, { width: number; height: number }>();
+      const sizes = new Map<string, WindowSize>();
       async function read(item: WindowRead) {
         if (item.page !== undefined) {
           const { width, height } = await getImageInfo(
             imagePath(workspaceId, item.id),
             item.page,
           );
-          sizes.set(readKey(item), { width, height });
-          return;
+          if (
+            !Number.isSafeInteger(width) ||
+            !Number.isSafeInteger(height) ||
+            width < 1 ||
+            height < 1
+          )
+            return undefined;
+          return { width, height };
         }
         const url = artifactInlineContentUrl(workspaceId, item.id);
         const descriptor =
           cache.get(url)?.data ??
           (await mutate(url, fetchTiffWindow(url), { revalidate: false }));
-        if (descriptor) sizes.set(readKey(item), descriptor.window);
+        return descriptor?.window;
       }
       // Keep a mapped sequence from occupying every browser connection.
-      for (let i = 0; i < reads.length; i += 6)
-        await Promise.allSettled(reads.slice(i, i + 6).map(read));
+      for (let i = 0; i < reads.length; i += 6) {
+        const batch = reads.slice(i, i + 6);
+        const results = await Promise.allSettled(batch.map(read));
+        batch.forEach((item, index) => {
+          const result = results[index];
+          sizes.set(
+            readKey(item),
+            result?.status === "fulfilled" && result.value
+              ? result.value
+              : "failed",
+          );
+        });
+      }
       return sizes;
     },
-    { keepPreviousData: false, revalidateOnFocus: false },
+    // Each read builds a new Map. SWR’s default comparison misses changed entries.
+    { keepPreviousData: false, revalidateOnFocus: false, compare: Object.is },
   );
-  return useMemo(
+  const windowSizes = useMemo(
     () =>
       data ?? new Map(reads.map((item) => [readKey(item), "loading" as const])),
     [data, reads],
   );
+  return { windowSizes, retry };
 }
