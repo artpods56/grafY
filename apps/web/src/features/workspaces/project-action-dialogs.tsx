@@ -142,13 +142,13 @@ export function useProjectActions({
   const openerRef = React.useRef<(() => HTMLElement | null) | null>(null);
   const workspaceName = workspaceSelectorLabel(workspace);
 
-  const { mutate } = useSWRConfig();
+  const { cache, mutate } = useSWRConfig();
   const attempt = React.useCallback(
     async (work: () => Promise<void>, change?: ProjectSummaryChange) => {
       try {
         if (change) {
           await mutateProjectSummary(
-            mutate,
+            { cache, mutate },
             workspace.id,
             change,
             work,
@@ -169,7 +169,7 @@ export function useProjectActions({
         if (!change) await onChanged();
       }
     },
-    [mutate, notify, onChanged, workspace.id],
+    [cache, mutate, notify, onChanged, workspace.id],
   );
 
   const act = React.useCallback(

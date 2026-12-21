@@ -381,14 +381,16 @@ export function LibraryPanel({
   );
 
   function changeQuery(next: string): void {
+    nameNewFolder.current = false;
     setQuery(next);
     setFilterCollapsed(NO_KEYS);
   }
 
   /** Runs one change, says why if it was refused, and rereads the tree. */
-  async function run(action: () => Promise<unknown>): Promise<void> {
+  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
+    let result: T;
     try {
-      await action();
+      result = await action();
       setMessage(null);
     } catch (refusal) {
       setMessage(operationErrorMessage(refusal, folders, items));
@@ -396,31 +398,39 @@ export function LibraryPanel({
       return;
     }
     await mutate();
+    return result;
   }
 
   async function createFolder(parentId: string | null): Promise<void> {
     if (creatingFolder) return;
+    const opener = document.activeElement;
     setCreatingFolder(true);
     nameNewFolder.current = rename === null;
     try {
-      await run(async () => {
-        const folder = await libraryFoldersApi.createFolder({
+      const folder = await run(() =>
+        libraryFoldersApi.createFolder({
           workspaceId,
           name: uniqueLibraryFolderName(folders, parentId),
           parentId,
-        });
-        // Starting another rename takes precedence over naming this folder.
-        if (!nameNewFolder.current) return;
-        changeQuery("");
-        setTypeFilter("all");
-        if (parentId !== null) {
-          setSavedCollapsed(libraryFolderKey(parentId), false);
-        }
-        setRename({
-          key: libraryFolderKey(folder.folder_id),
-          draft: folder.name,
-          phase: "editing",
-        });
+        }),
+      );
+      // Search or another rename can take over during creation or the reread.
+      if (!folder || !nameNewFolder.current) return;
+      const active = document.activeElement;
+      if (
+        active !== opener &&
+        active?.matches("input, textarea, [contenteditable]")
+      )
+        return;
+      changeQuery("");
+      setTypeFilter("all");
+      if (parentId !== null) {
+        setSavedCollapsed(libraryFolderKey(parentId), false);
+      }
+      setRename({
+        key: libraryFolderKey(folder.folder_id),
+        draft: folder.name,
+        phase: "editing",
       });
     } finally {
       setCreatingFolder(false);

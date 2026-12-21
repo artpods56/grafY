@@ -163,6 +163,19 @@ export function LibraryTree({
 }) {
   const [focusKey, setFocusKey] = React.useState<string | null>(null);
   const rowElements = React.useRef(new Map<string, HTMLElement>());
+  const renameKey = actions.rename?.key;
+
+  // Only opening an editor should focus it. Filtering can remount the same draft.
+  React.useEffect(() => {
+    if (!renameKey) return;
+    const input = rowElements.current
+      .get(renameKey)
+      ?.querySelector<HTMLInputElement>("[data-library-rename]");
+    if (!input || input.readOnly) return;
+    input.focus();
+    input.select();
+  }, [renameKey]);
+
   const visibleRows = React.useMemo(
     () => flattenLibraryRows(nodes, { collapsed }),
     [nodes, collapsed],
@@ -537,13 +550,6 @@ function LibraryNameInput({
   const rename = tree.rename!;
   const inputRef = React.useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
-    const input = inputRef.current;
-    if (!input || input.readOnly) return;
-    input.focus();
-    input.select();
-  }, []);
-
   function settle(value: string | null, refocus: boolean): void {
     if (rename.phase === "pending") return;
     if (!refocus && rename.phase === "refused") return;
@@ -566,6 +572,7 @@ function LibraryNameInput({
   return (
     <TextInput
       ref={inputRef}
+      data-library-rename=""
       aria-label={
         row.kind === "folder" ? "Folder name" : t("files.rename.field")
       }

@@ -328,6 +328,38 @@ it("shows a copy when Star starts during the Duplicate refresh", async () => {
   );
 });
 
+it("keeps a Duplicate refresh visible when one of two Stars finishes during it", async () => {
+  const star = Promise.withResolvers<void>();
+  const refresh = Promise.withResolvers<{ projects: ProjectBrowserItem[] }>();
+  const copy = { ...other, id: "copy", name: "Notes copy" };
+  remote.setProjectStarred
+    .mockReturnValueOnce(star.promise)
+    .mockResolvedValueOnce(undefined);
+  remote.copyProjectRemote.mockResolvedValueOnce(copy);
+  fetcher.mockReturnValue(refresh.promise);
+  mount({ refreshOnChange: true });
+  await act(async () => button("Star").click());
+  await act(async () => button("Duplicate", '[data-row="q"]').click());
+
+  fetcher.mockResolvedValue({
+    projects: [project, { ...other, starred: true }, copy],
+  });
+  await act(async () => button("Star", '[data-row="q"]').click());
+  await act(async () => refresh.resolve({ projects: [project, other, copy] }));
+
+  expect(document.querySelector('[data-row="copy"] span')?.textContent).toBe(
+    copy.name,
+  );
+  expect(document.querySelector("output")?.textContent).toContain(copy.name);
+  expect(button("Unstar", '[data-row="q"]')).toBeTruthy();
+  expect(button("Unstar")).toBeTruthy();
+
+  await act(async () => star.reject(new Error("denied")));
+
+  expect(button("Star")).toBeTruthy();
+  expect(button("Unstar", '[data-row="q"]')).toBeTruthy();
+});
+
 it("reverts archive on refusal", async () => {
   const request = Promise.withResolvers<void>();
   remote.setProjectArchived.mockReturnValue(request.promise);
@@ -369,6 +401,39 @@ it("restores both project names when a rename is denied", async () => {
     "Census",
   );
   expect(document.querySelector("output")?.textContent).toBe("Census, Notes");
+});
+
+it("keeps a restored Project in both lists when a pending Star finishes offline", async () => {
+  const star = Promise.withResolvers<void>();
+  remote.setProjectStarred.mockReturnValue(star.promise);
+  remote.deleteProjectRemote.mockResolvedValue(undefined);
+  mount({ refreshOnChange: true });
+  await act(async () => button("Star").click());
+  await act(async () => button("Delete…", '[data-row="q"]').click());
+  await act(async () => button("Move to Trash", '[role="dialog"]').click());
+
+  expect(document.querySelector('[data-row="q"]')).toBeNull();
+  expect(document.querySelector("output")?.textContent).toBe("Census");
+
+  // Restore refreshes both lists, even if the rows match their pre-Trash values.
+  fetcher.mockResolvedValue({ projects: [project, other] });
+  await act(async () => button("Refresh", "body").click());
+
+  expect(document.querySelector('[data-row="q"] span')?.textContent).toBe(
+    "Notes",
+  );
+  expect(document.querySelector("output")?.textContent).toBe("Census, Notes");
+  expect(button("Unstar")).toBeTruthy();
+
+  fetcher.mockRejectedValue(new Error("offline"));
+  await act(async () => star.resolve());
+
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(document.querySelector('[data-row="q"] span')?.textContent).toBe(
+    "Notes",
+  );
+  expect(document.querySelector("output")?.textContent).toBe("Census, Notes");
+  expect(button("Unstar")).toBeTruthy();
 });
 
 it("respects a newer list that also omits a Project when Trash is refused", async () => {

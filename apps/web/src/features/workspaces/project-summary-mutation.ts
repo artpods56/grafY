@@ -1,4 +1,4 @@
-import type { ScopedMutator } from "swr";
+import type { Cache, ScopedMutator } from "swr";
 
 import {
   ALL_PROJECTS_KEY,
@@ -15,7 +15,7 @@ import type { ProjectBrowserList, ProjectList } from "@/lib/api/contract";
  * Removing a refused intent reveals the latest server row and any other edits.
  */
 export async function mutateProjectSummary(
-  mutate: ScopedMutator,
+  { cache, mutate }: { cache: Cache; mutate: ScopedMutator },
   workspaceId: string,
   change: ProjectSummaryChange,
   write: () => Promise<void>,
@@ -33,45 +33,32 @@ export async function mutateProjectSummary(
     { revalidate: false },
   );
 
-  let saved = false;
+  const pending = queue?.at(-1);
+  if (!pending) return;
   try {
-    await queue?.at(-1)?.operation;
-    saved = true;
+    await pending.operation;
+    // A saved change must leave the queue before a later Restore refreshes the list.
+    // Restart any read SWR discards here, such as a Duplicate refresh.
+    void mutate<ProjectBrowserList>(
+      ALL_PROJECTS_KEY,
+      (list) => applyProjectWrites(list, [pending]),
+      { revalidate: cache.get(ALL_PROJECTS_KEY)?.isValidating === true },
+    );
+    if ("name" in change || "trash" in change) {
+      const key = workspaceProjectsKey(workspaceId);
+      void mutate<ProjectList>(
+        key,
+        (list) => applyProjectWrites(list, [pending], workspaceId),
+        { revalidate: cache.get(key)?.isValidating === true },
+      );
+    }
   } finally {
     const remaining = await mutate<ProjectWrite[]>(
       PROJECT_WRITES_KEY,
-      (current = []) => {
-        if (!saved) return current.filter((item) => item.change !== change);
-        return current.map((item) =>
-          item.change === change ? { ...item, operation: null } : item,
-        );
-      },
+      (current = []) => current.filter((item) => item !== pending),
       { revalidate: false },
     );
-    // Commit successes together so no list mutation interrupts a Duplicate
-    // refresh while another write is outstanding.
-    const batch =
-      remaining?.filter((item) => item.workspaceId === workspaceId) ?? [];
-    if (!batch.some((item) => item.operation)) {
-      if (batch.length) {
-        void mutate<ProjectBrowserList>(
-          ALL_PROJECTS_KEY,
-          (list) => applyProjectWrites(list, batch),
-          { revalidate: false },
-        );
-        if (batch.some(({ change }) => "name" in change || "trash" in change)) {
-          void mutate<ProjectList>(
-            workspaceProjectsKey(workspaceId),
-            (list) => applyProjectWrites(list, batch, workspaceId),
-            { revalidate: false },
-          );
-        }
-        void mutate<ProjectWrite[]>(
-          PROJECT_WRITES_KEY,
-          (current = []) => current.filter((item) => !batch.includes(item)),
-          { revalidate: false },
-        );
-      }
+    if (!remaining?.some((item) => item.workspaceId === workspaceId)) {
       void onChanged();
     }
   }

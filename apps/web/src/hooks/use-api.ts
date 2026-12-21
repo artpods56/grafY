@@ -85,8 +85,7 @@ export type ProjectSummaryChange =
 export interface ProjectWrite {
   workspaceId: string;
   change: ProjectSummaryChange;
-  /** Null once saved, until the batch is folded into both lists. */
-  operation: Promise<void> | null;
+  operation: Promise<void>;
 }
 
 // Keep the queue across navigation, separate from both lists. A refresh can
