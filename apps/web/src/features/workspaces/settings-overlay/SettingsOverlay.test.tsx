@@ -189,6 +189,9 @@ describe("SettingsOverlay", () => {
         ?.click(),
     );
     expect(window.location.search).toBe("?settings=keys");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Back to Settings",
+    );
     expect(dialog().textContent).toContain("Settings · API keys");
 
     await act(async () =>
@@ -197,6 +200,9 @@ describe("SettingsOverlay", () => {
           "button[aria-label='Back to Settings']",
         )
         ?.click(),
+    );
+    expect(document.activeElement?.getAttribute("data-settings-section")).toBe(
+      "keys",
     );
     expect(
       dialog().querySelector("nav[aria-label='Settings sections']"),
@@ -210,4 +216,26 @@ describe("SettingsOverlay", () => {
     expect(dialog().textContent).toContain("Settings · API keys");
     expect(dialog().querySelector("[data-body='keys']")).not.toBeNull();
   });
+});
+
+it("reports an offline change in the Settings header without replacing the section", async () => {
+  await render();
+  const section = dialog().querySelector('[data-body="keys"]');
+  const online = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const status = dialog().querySelector('[role="status"]');
+    expect(status?.textContent).toBe("No connection");
+    expect(status?.parentElement?.contains(dialog().querySelector("h2"))).toBe(
+      true,
+    );
+    expect(dialog().querySelector('[data-body="keys"]')).toBe(section);
+  } finally {
+    online.mockRestore();
+  }
 });

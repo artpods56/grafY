@@ -7,7 +7,6 @@ import { ChevronLeft } from "lucide-react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Notice } from "@/components/ui/notice";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useMyWorkspaceInvitations } from "@/hooks/use-api";
@@ -61,6 +60,11 @@ const s = stylex.create({
     fontWeight: 600,
     color: tokens.colorTextEmphasis,
     paddingInlineStart: { default: 0, [breakpoints.compact]: "8px" },
+  },
+  offline: {
+    color: tokens.colorWarning,
+    fontSize: tokens.fontSizeSm,
+    flexShrink: 0,
   },
   body: {
     flex: 1,
@@ -120,10 +124,13 @@ export function SettingsOverlay() {
   const sections = visibleSettingsSections(workspace);
   const open = route.section !== null;
   // Members is hidden in a personal workspace; a link to it reads as General.
-  const section: SettingsSectionId =
+  const requested: SettingsSectionId =
     route.section && sections.includes(route.section)
       ? route.section
       : "general";
+
+  const [section, setSection] = React.useState(requested);
+  if (open && section !== requested) setSection(requested);
 
   // A phone opens at the list for General (⚙), at the section for a deep link.
   // A page loaded with `?settings=` already set opens the same way.
@@ -153,12 +160,30 @@ export function SettingsOverlay() {
     if (provider) setInitialProvider(provider);
   }, [consumeProvider, route.section]);
 
+  const backRef = React.useRef<HTMLButtonElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const focusOnSwitch = React.useRef<SettingsSectionId | "back" | null>(null);
   const select = (next: SettingsSectionId) => {
+    if (compact) focusOnSwitch.current = "back";
     if (route.section !== next) route.select(next);
     setCompactView("section");
   };
 
   const showList = compact && compactView === "list";
+  React.useLayoutEffect(() => {
+    const target = focusOnSwitch.current;
+    if (!target) return;
+    focusOnSwitch.current = null;
+    if (!open || !compact) return;
+    if (target === "back") backRef.current?.focus();
+    else
+      listRef.current
+        ?.querySelector<HTMLButtonElement>(
+          `button[data-settings-section="${target}"]`,
+        )
+        ?.focus();
+  }, [open, compact, showList]);
+
   const workspaceName = workspaceSelectorLabel(workspace);
   const title =
     compact && !showList
@@ -168,6 +193,9 @@ export function SettingsOverlay() {
   return (
     <Dialog
       open={open}
+      onOpenChangeComplete={(next) => {
+        if (!next && !open) setSection("general");
+      }}
       onOpenChange={(next) => {
         if (!next) route.close();
       }}
@@ -180,11 +208,15 @@ export function SettingsOverlay() {
         <div {...stylex.props(s.header)}>
           {compact && !showList ? (
             <IconButton
+              ref={backRef}
               label={t("settings.back")}
               variant="ghost"
               size="md"
               xstyle={phoneTouch.square}
-              onClick={() => setCompactView("list")}
+              onClick={() => {
+                focusOnSwitch.current = section;
+                setCompactView("list");
+              }}
             >
               <ChevronLeft size={18} aria-hidden="true" />
             </IconButton>
@@ -192,6 +224,16 @@ export function SettingsOverlay() {
           <DialogTitle className={stylex.props(s.title).className}>
             {title}
           </DialogTitle>
+          {online ? null : (
+            <span
+              role="status"
+              title={t("settings.offline")}
+              aria-label={t("settings.offline")}
+              {...stylex.props(s.offline)}
+            >
+              {t("workspace.offline")}
+            </span>
+          )}
           {compact ? <FeedbackHeaderButton /> : null}
         </div>
         <div {...stylex.props(s.body)}>
@@ -206,7 +248,7 @@ export function SettingsOverlay() {
             </div>
           )}
           {showList ? (
-            <div {...stylex.props(s.listColumn)}>
+            <div ref={listRef} {...stylex.props(s.listColumn)}>
               <SettingsNav
                 variant="list"
                 sections={sections}
@@ -217,9 +259,6 @@ export function SettingsOverlay() {
             </div>
           ) : (
             <div {...stylex.props(s.content)} data-settings-section={section}>
-              {online ? null : (
-                <Notice tone="warning">{t("settings.offline")}</Notice>
-              )}
               <ErrorBoundary
                 boundary="settings"
                 resetKeys={[workspace.id, section]}

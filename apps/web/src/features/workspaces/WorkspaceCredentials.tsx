@@ -236,6 +236,7 @@ function EditCredentialForm({
       <div {...stylex.props(styles.editFields)}>
         <Field label="Label">
           <TextInput
+            autoFocus
             name="label"
             defaultValue={row.label}
             maxLength={160}
@@ -335,6 +336,23 @@ function CredentialRow({
   const editing =
     mine &&
     (state.kind === "editing" || (busy && state.operation === "update"));
+  const editRef = React.useRef<HTMLButtonElement>(null);
+  const deleteRef = React.useRef<HTMLButtonElement>(null);
+  const action = editing ? "edit" : confirming || deleting ? "delete" : null;
+  const previous = React.useRef(action);
+  React.useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = action;
+    if (action || !from || busy) return;
+    if (document.activeElement !== document.body) return;
+    (from === "edit" ? editRef : deleteRef).current?.focus();
+  }, [action, busy]);
+  const blockedReason = !row.usable
+    ? "This key is unavailable"
+    : !row.supports_verification
+      ? "This provider cannot check keys"
+      : null;
+  const reasonId = React.useId();
   const notice =
     state.kind === "idle" && state.notice?.id === row.id
       ? state.notice
@@ -346,7 +364,11 @@ function CredentialRow({
   const host = credentialHost(row.base_url);
 
   return (
-    <li data-credential-row={row.id} {...stylex.props(styles.row)}>
+    <li
+      tabIndex={-1}
+      data-credential-row={row.id}
+      {...stylex.props(styles.row)}
+    >
       <div {...stylex.props(styles.rowMain)}>
         <div {...stylex.props(styles.description)}>
           <div {...stylex.props(styles.identity)}>
@@ -378,6 +400,11 @@ function CredentialRow({
                 Unavailable
               </CredentialBadge>
             )}
+            {canManage && blockedReason && (
+              <span id={reasonId} {...stylex.props(styles.meta)}>
+                {blockedReason}
+              </span>
+            )}
             {detail && <span {...stylex.props(styles.meta)}>{detail}</span>}
           </div>
         </div>
@@ -407,6 +434,7 @@ function CredentialRow({
                 type="button"
                 size="xs"
                 variant="ghost"
+                autoFocus
                 disabled={deleting}
                 onClick={() => dispatch({ kind: "cancel" })}
               >
@@ -418,11 +446,8 @@ function CredentialRow({
               <IconButton
                 label={`Re-verify ${row.label}`}
                 aria-busy={verifying}
-                title={
-                  row.supports_verification
-                    ? "Re-verify with the provider"
-                    : "This provider cannot check keys"
-                }
+                title={blockedReason ?? "Re-verify with the provider"}
+                aria-describedby={blockedReason ? reasonId : undefined}
                 size="sm"
                 variant="ghost"
                 disabled={busy || !row.usable || !row.supports_verification}
@@ -435,6 +460,7 @@ function CredentialRow({
                 />
               </IconButton>
               <IconButton
+                ref={editRef}
                 label={`Edit ${row.label}`}
                 title="Edit credential settings"
                 size="sm"
@@ -445,6 +471,7 @@ function CredentialRow({
                 <Pencil size={14} aria-hidden="true" />
               </IconButton>
               <IconButton
+                ref={deleteRef}
                 label={`Delete ${row.label}`}
                 title="Delete key"
                 size="sm"
@@ -492,6 +519,7 @@ function CredentialList({
     ["provider-credentials", workspaceId],
     () => listCredentials(workspaceId),
   );
+  const listRef = React.useRef<HTMLDivElement>(null);
   const [state, dispatch] = useEffectReducer(
     credentialListReducer,
     { kind: "idle" },
@@ -503,8 +531,29 @@ function CredentialList({
           ...credentialVerificationFailure(cause),
         });
       if (effect.kind === "delete") {
+        const rows = Array.from(
+          listRef.current?.querySelectorAll<HTMLElement>(
+            "[data-credential-row]",
+          ) ?? [],
+        );
+        const index = rows.findIndex(
+          (row) => row.dataset.credentialRow === effect.id,
+        );
+        const row = rows[index];
+        const destination =
+          rows[index + 1] ??
+          rows[index - 1] ??
+          document.getElementById("workspace-credentials-heading");
         void deleteCredential(workspaceId, effect.id)
-          .then(() => mutate())
+          .then(() => {
+            if (
+              row?.isConnected &&
+              (row.contains(document.activeElement) ||
+                document.activeElement === document.body)
+            )
+              destination?.focus();
+            return mutate();
+          })
           .then(
             () => dispatch({ kind: "done", id: effect.id, tone: "neutral" }),
             fail,
@@ -536,7 +585,7 @@ function CredentialList({
     { flush: "sync" },
   );
   return (
-    <div {...stylex.props(styles.list)}>
+    <div ref={listRef} {...stylex.props(styles.list)}>
       {isLoading ? (
         <p role="status" {...stylex.props(styles.muted)}>
           Loading credentials…
@@ -637,6 +686,7 @@ export function WorkspaceCredentials({
       <div {...stylex.props(settings.sectionHeading)}>
         <div>
           <h2
+            tabIndex={-1}
             id="workspace-credentials-heading"
             {...stylex.props(settings.headingTitle)}
           >
