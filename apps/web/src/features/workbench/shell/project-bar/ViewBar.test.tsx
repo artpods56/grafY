@@ -338,9 +338,12 @@ describe("ViewBar with saved views", () => {
     const first = get<HTMLButtonElement>('[data-view-tab="view-0"]');
     expect(first.disabled).toBe(true);
     expect(first.title).toBe("Saving");
+    const hint = first.getAttribute("aria-describedby")!;
+    expect(document.getElementById(hint)?.textContent).toBe("Saving");
     click(get('[data-view-overflow="2"]'));
     const later = get<HTMLButtonElement>('[data-view-row="view-4"]');
     expect(later.disabled).toBe(true);
+    expect(later.getAttribute("aria-describedby")).toBe(hint);
     expect(fns.onOpenProjectView).not.toHaveBeenCalled();
   });
 

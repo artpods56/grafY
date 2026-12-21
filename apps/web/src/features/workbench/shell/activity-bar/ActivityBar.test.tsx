@@ -114,9 +114,8 @@ describe("ActivityBar", () => {
     const { container, props } = renderBar({ invitationCount: 2 });
     React.act(() => item(container, "Settings").click());
     expect(props.onOpenSettings).toHaveBeenCalledOnce();
-    expect(item(container, "Settings").getAttribute("aria-description")).toBe(
-      "2 invitations",
-    );
+    const hint = item(container, "Settings").getAttribute("aria-describedby")!;
+    expect(document.getElementById(hint)?.textContent).toBe("2 invitations");
     expect(item(container, "Settings").textContent).toContain("2");
   });
 

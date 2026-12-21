@@ -225,6 +225,8 @@ export function ActivityBar({
   account,
 }: ActivityBarProps) {
   const menuSide = "right";
+  const invitationHint = React.useId();
+  const accountHint = React.useId();
   const invitations =
     invitationCount > 0
       ? t("settings.invitations.count", { count: invitationCount })
@@ -288,7 +290,7 @@ export function ActivityBar({
         <button
           type="button"
           aria-label={t("settings.open")}
-          aria-description={invitations}
+          aria-describedby={invitations ? invitationHint : undefined}
           {...stylex.props(s.item)}
           onClick={onOpenSettings}
         >
@@ -315,7 +317,7 @@ export function ActivityBar({
           <button
             type="button"
             aria-label={t("account.menu")}
-            aria-description={account.name}
+            aria-describedby={accountHint}
             title={account.name}
             {...stylex.props(s.item)}
           >
@@ -325,6 +327,14 @@ export function ActivityBar({
           </button>
         }
       />
+      {invitations ? (
+        <span hidden id={invitationHint}>
+          {invitations}
+        </span>
+      ) : null}
+      <span hidden id={accountHint}>
+        {account.name}
+      </span>
     </nav>
   );
   return <TooltipProvider>{bar}</TooltipProvider>;

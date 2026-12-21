@@ -131,6 +131,8 @@ function DirtyDot() {
  *   when dirty, Save + `×` for an unsaved/preview layout).
  */
 export function ViewBar(props: ViewBarProps) {
+  const switchHint = React.useId();
+  const saveHint = React.useId();
   const {
     graphMenu,
     projectViews,
@@ -372,6 +374,16 @@ export function ViewBar(props: ViewBarProps) {
 
   const bar = (
     <div data-view-bar="" {...stylex.props(s.row)}>
+      {props.switchBlocked ? (
+        <span hidden id={switchHint}>
+          {props.switchBlocked}
+        </span>
+      ) : null}
+      {!canSaveCurrent ? (
+        <span hidden id={saveHint}>
+          {t("mode.views.saveDisabled")}
+        </span>
+      ) : null}
       <Popover.Root
         open={popoverOpen}
         onOpenChange={(next) => {
@@ -560,7 +572,7 @@ export function ViewBar(props: ViewBarProps) {
                       data-view-graph={view.graphId ?? undefined}
                       aria-pressed="false"
                       disabled={reason !== null}
-                      aria-description={reason ?? undefined}
+                      aria-describedby={reason ? switchHint : undefined}
                       title={reason ?? label}
                       onClick={() => request({ kind: "select", view })}
                       {...stylex.props(s.tab, s.savedTab)}
@@ -599,11 +611,7 @@ export function ViewBar(props: ViewBarProps) {
                           ? undefined
                           : t("mode.views.saveDisabled")
                       }
-                      aria-description={
-                        !canSaveCurrent
-                          ? t("mode.views.saveDisabled")
-                          : undefined
-                      }
+                      aria-describedby={!canSaveCurrent ? saveHint : undefined}
                       disabled={!canSaveCurrent}
                       onClick={openSave}
                       {...stylex.props(s.segmentAction)}
@@ -712,7 +720,7 @@ export function ViewBar(props: ViewBarProps) {
                       data-view-graph={view.graphId ?? undefined}
                       aria-current={active ? "page" : undefined}
                       disabled={reason !== null}
-                      aria-description={reason ?? undefined}
+                      aria-describedby={reason ? switchHint : undefined}
                       title={reason ?? label}
                       xstyle={s.rowButton}
                       onClick={() => {
