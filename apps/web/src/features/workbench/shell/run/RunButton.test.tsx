@@ -115,6 +115,7 @@ describe("RunButton", () => {
         ...base,
         graph,
         ownRun: {
+          runId: "run-1",
           progress: { done: 0, failed: 0, total: 1, items: null },
           stopping: false,
         },
@@ -147,6 +148,7 @@ describe("RunButton", () => {
     const { onStop } = renderButton({
       ...base,
       ownRun: {
+        runId: "run-1",
         progress: { done: 0, failed: 0, total: 1, items: null },
         stopping: false,
       },

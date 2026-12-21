@@ -398,7 +398,8 @@ export function StepsPanel(panel: PanelContext) {
     model.counts.outOfDate > 0 ||
     filter !== "all";
   const defaultExpanded = model.rows.length <= AUTO_EXPAND_LIMIT;
-  const workingRow = model.rows.find((row) => row.chip === "working") ?? null;
+  const workingRows = model.rows.filter((row) => row.chip === "working");
+  const workingRow = workingRows.length === 1 ? workingRows[0] : null;
 
   const toggleOutputs = (nodeId: string) => {
     setToggledOutputs((current) => {
@@ -577,11 +578,15 @@ export function StepsPanel(panel: PanelContext) {
       <PanelFooter
         dataAttr="data-steps-footer"
         left={
-          workingRow ? (
+          workingRows.length > 0 ? (
             <>
               <FlowMark state="working" />
               <span>
-                {t("steps.footer.working", { step: workingRow.title })}
+                {workingRow
+                  ? t("steps.footer.working", { step: workingRow.title })
+                  : t("steps.footer.workingCount", {
+                      count: workingRows.length,
+                    })}
               </span>
             </>
           ) : (

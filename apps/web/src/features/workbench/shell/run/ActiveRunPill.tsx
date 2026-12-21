@@ -56,7 +56,7 @@ const s = stylex.create({
 export interface ActiveRunPillProps {
   readonly model: RunButtonModel;
   readonly compact?: boolean;
-  readonly onStop: () => void;
+  readonly onStop: (runId: string) => void;
   readonly onShowRuns: () => void;
 }
 
@@ -72,7 +72,40 @@ function activeProgressLabel(model: RunButtonModel, compact: boolean): string {
       count: progress.items.total,
     });
   }
-  return t("run.active.steps", { done: progress.done, count: progress.total });
+  const count = t("run.active.steps", {
+    done: progress.done,
+    count: progress.total,
+  });
+  return model.targetName
+    ? t("run.active.target", { name: model.targetName, progress: count })
+    : count;
+}
+
+export function stopLabel(model: RunButtonModel): string {
+  if (!model.enabled) return t("run.stopping");
+  return model.targetName
+    ? t("run.stopTarget", { name: model.targetName })
+    : t("run.stopActive");
+}
+
+export function OtherRunsButton({
+  model,
+  compact,
+  onShowRuns,
+}: Pick<ActiveRunPillProps, "model" | "compact" | "onShowRuns">) {
+  if (!model.othersLabel) return null;
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      aria-label={model.othersLabel}
+      title={model.othersLabel}
+      xstyle={compact ? phoneTouch.square : runStyles.others}
+      onClick={onShowRuns}
+    >
+      {compact ? `+${model.othersCount}` : model.othersLabel}
+    </Button>
+  );
 }
 
 /**
@@ -86,22 +119,17 @@ export function ActiveRunPill({
   onStop,
   onShowRuns,
 }: ActiveRunPillProps) {
-  const showOwn = model.kind === "stop";
-  const showOthers = !compact && Boolean(model.othersLabel);
-  if (!showOwn && !showOthers) return null;
+  const { runId } = model;
+  if (!runId && !model.othersLabel) return null;
 
   return (
     <span {...stylex.props(s.group)}>
-      {showOthers ? (
-        <button
-          type="button"
-          {...stylex.props(runStyles.others)}
-          onClick={onShowRuns}
-        >
-          {model.othersLabel}
-        </button>
-      ) : null}
-      {showOwn ? (
+      <OtherRunsButton
+        model={model}
+        compact={compact}
+        onShowRuns={onShowRuns}
+      />
+      {runId ? (
         <span
           role="status"
           data-active-run=""
@@ -114,10 +142,10 @@ export function ActiveRunPill({
           <Button
             size="xs"
             variant="secondary"
-            aria-label={model.ariaLabel}
+            aria-label={stopLabel(model)}
             disabled={!model.enabled}
             xstyle={compact ? phoneTouch.on : undefined}
-            onClick={onStop}
+            onClick={() => onStop(runId)}
           >
             <Square size={10} aria-hidden="true" />
             {model.enabled ? t("run.stop") : t("run.stopping")}

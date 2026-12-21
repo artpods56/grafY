@@ -226,7 +226,7 @@ function data(overrides: Partial<StagePaneData> = {}): StagePaneData {
     canStartRun: true,
     onConfigChange: vi.fn(),
     onRunNode: vi.fn(),
-    onCancelRun: vi.fn(),
+    cancelForNode: vi.fn(),
     onShowOnCanvas: vi.fn(),
     onSplitBeside: vi.fn(),
     ...overrides,
@@ -726,6 +726,37 @@ describe("StagePaneHost", () => {
     expect(status?.textContent).toContain("Working 2/5");
     expect(container.textContent).toContain("Transcript");
   });
+
+  it.each([true, false])(
+    "stops the output's Run with operator present = %s",
+    (withOperator) => {
+      const operatorStop = vi.fn();
+      const fallbackStop = vi.fn();
+      const cancelForNode = vi.fn((id: string) =>
+        id === "step-1" ? fallbackStop : undefined,
+      );
+      const container = renderHost(
+        { kind: "output", nodeId: "step-1", port: "transcript" },
+        data({
+          instanceStates: { "step-1": running },
+          surfaces: withOperator
+            ? { "step-1": { ...surface, onCancelRun: operatorStop } }
+            : {},
+          cancelForNode,
+          outputOverride: { [stageOutputKey("step-1", "transcript")]: fileRef },
+        }),
+        [outputOption],
+      );
+      const stop = [...container.querySelectorAll("button")].find(
+        (item) => item.textContent === "Stop",
+      );
+
+      React.act(() => stop?.click());
+
+      expect(operatorStop).toHaveBeenCalledTimes(withOperator ? 1 : 0);
+      expect(fallbackStop).toHaveBeenCalledTimes(withOperator ? 0 : 1);
+    },
+  );
 
   it("marks an out-of-date output with why, and keeps its refresh in the pane menu", async () => {
     const onRunNode = vi.fn<(nodeId: string) => void>();
@@ -2008,7 +2039,7 @@ describe("StagePaneProvider context split", () => {
   const splitActions: StagePaneActions = {
     onConfigChange: vi.fn(),
     onRunNode: vi.fn(),
-    onCancelRun: vi.fn(),
+    cancelForNode: vi.fn(),
     onShowOnCanvas: vi.fn(),
     onSplitBeside: vi.fn(),
   };

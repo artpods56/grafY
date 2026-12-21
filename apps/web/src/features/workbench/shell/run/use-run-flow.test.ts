@@ -112,10 +112,9 @@ function input(nodeIds: string[] | null): RunFlowInput {
       },
     },
     activeRuns: [],
-    ownRunId: null,
-    running: false,
-    stopping: false,
-    progressSnapshot: [],
+    ownRuns: [],
+    ownRunsOnOpenGraph: [],
+    stoppingRunIds: new Set(),
     canStart: true,
     draft: false,
     canRunNow: true,
@@ -440,7 +439,7 @@ describe("active graph run plan", () => {
     ]);
   });
 
-  it("never widens an empty group, bypasses capability checks or hides Stop behind scope changes", async () => {
+  it("never widens an empty group, bypasses capability checks or bypasses saving", async () => {
     const props = input(["engine", "note"]);
     const hook = await renderHook(useRunFlow, props);
     expect(hook.result.current.model).toMatchObject({
@@ -453,14 +452,120 @@ describe("active graph run plan", () => {
     expect(hook.result.current.model.kind).toBe("hidden");
     await hook.rerender({ ...input(["read"]), canRunNow: false });
     expect(hook.result.current.model.reasonKey).toBe("run.disabled.saving");
-    await hook.rerender({
+  });
+
+  it("keeps an idle group and Run all available beside another group's Run", async () => {
+    const props = libraryBatch(3);
+    const sourceRun = {
+      runId: "source-run",
+      graphId: "main",
+      scope: "selected",
+      targets: [{ node_id: "source", call_path: [] }],
+      status: "running",
+      startedFingerprint: "v1",
+      createdAt: "now",
+      progressSnapshot: ["source"],
+      stopping: false,
+    } as const;
+    const { useHarness, actions } = launchHarness();
+    const hook = await renderHook(useHarness, {
       ...props,
-      running: true,
-      progressSnapshot: ["read"],
+      ownRuns: [sourceRun],
+      ownRunsOnOpenGraph: [sourceRun],
     });
-    expect(hook.result.current.model).toMatchObject({
+
+    const { flow, launch } = hook.result.current;
+    const plan = flow.planForGraph(target);
+    act(() => launch.startGraph(target));
+
+    expect(flow.model).toMatchObject({ kind: "stop", runId: "source-run" });
+    expect(flow.allRun.model).toMatchObject({ kind: "run", enabled: true });
+    expect(plan?.model).toMatchObject({ kind: "run", enabled: true });
+    expect(actions.runSelected).toHaveBeenCalledExactlyOnceWith([
+      "read",
+      "summary",
+    ]);
+  });
+
+  it("keeps each Stop and snapshot scoped even with a shared upstream step", async () => {
+    const props = libraryBatch(3);
+    const invoices = {
+      runId: "invoices",
+      graphId: "main",
+      scope: "selected",
+      targets: [
+        { node_id: "summary", call_path: [] },
+        { node_id: "read", call_path: [] },
+      ],
+      status: "running",
+      startedFingerprint: "v1",
+      createdAt: "now",
+      progressSnapshot: ["source", "read", "summary"],
+      stopping: true,
+    } as const;
+    const source = {
+      ...invoices,
+      runId: "source",
+      targets: [{ node_id: "source", call_path: [] }],
+      progressSnapshot: ["source"],
+      stopping: false,
+    };
+    const background = { ...invoices, graphId: "copy", runId: "background" };
+    const hook = await renderHook(useRunFlow, {
+      ...props,
+      ownRuns: [invoices, source, background],
+      ownRunsOnOpenGraph: [invoices, source],
+      stoppingRunIds: new Set(["invoices"]),
+    });
+
+    const { activity, planForGraph } = hook.result.current;
+    const plan = planForGraph(target);
+
+    expect(activity).toMatchObject({
       kind: "stop",
+      runId: "source",
+      enabled: true,
+      othersLabel: "2 other runs",
+      progress: { done: 1, total: 1 },
+    });
+    expect(plan?.model).toMatchObject({
+      kind: "stop",
+      runId: "invoices",
+      enabled: false,
+      progress: { done: 1, total: 3 },
+    });
+  });
+
+  it("keeps background Runs out of plans and respects saving on the open Graph", async () => {
+    const props = libraryBatch(3);
+    const background = {
+      runId: "background",
+      graphId: "copy",
+      scope: "selected",
+      targets: [{ node_id: "source", call_path: [] }],
+      status: "running",
+      startedFingerprint: "v1",
+      createdAt: "now",
+      progressSnapshot: ["source"],
+      stopping: false,
+    } as const;
+    const hook = await renderHook(useRunFlow, {
+      ...props,
+      ownRuns: [background],
+    });
+
+    expect(hook.result.current.model).toMatchObject({
+      kind: "run",
       enabled: true,
     });
+    expect(hook.result.current.activity).toMatchObject({
+      runId: null,
+      othersLabel: "1 active run",
+    });
+
+    await hook.rerender({ ...props, ownRuns: [background], canRunNow: false });
+
+    expect(hook.result.current.model.reasonKey).toBe("run.disabled.saving");
+    expect(hook.result.current.allRun.model.enabled).toBe(false);
   });
 });

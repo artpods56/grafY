@@ -167,6 +167,7 @@ describe("runFreshness", () => {
         {},
         {
           ownRun: {
+            runId: "run-1",
             progress: { done: 0, failed: 0, total: 1, items: null },
             stopping: false,
           },

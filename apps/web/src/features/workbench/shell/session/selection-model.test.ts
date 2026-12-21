@@ -442,15 +442,36 @@ describe("cleanupEligibility", () => {
     selectedForegroundCount: 2,
   };
 
-  it("allows clean-up and tidy only on an editable, idle canvas", () => {
-    expect(cleanupEligibility(ready)).toEqual({
-      canCleanUpCanvas: true,
-      canTidySelection: true,
+  it.each([false, true])(
+    "allows cleanup on an editable canvas (running=%s)",
+    (running) => {
+      const eligibility = cleanupEligibility({ ...ready, running });
+
+      expect(eligibility).toEqual({
+        canCleanUpCanvas: true,
+        canTidySelection: true,
+      });
+    },
+  );
+
+  it.each([
+    { localAuthoringEnabled: false },
+    { registryReady: false },
+    { canvasReady: false },
+  ])("requires an editable, ready canvas during a Run (%o)", (guard) => {
+    const eligibility = cleanupEligibility({
+      ...ready,
+      running: true,
+      ...guard,
     });
-    expect(cleanupEligibility({ ...ready, running: true })).toEqual({
+
+    expect(eligibility).toEqual({
       canCleanUpCanvas: false,
       canTidySelection: false,
     });
+  });
+
+  it("checks canvas and selection sizes independently", () => {
     expect(
       cleanupEligibility({ ...ready, selectedForegroundCount: 1 }),
     ).toEqual({ canCleanUpCanvas: true, canTidySelection: false });

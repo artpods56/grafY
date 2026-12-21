@@ -137,6 +137,39 @@ beforeEach(() => {
 });
 
 describe("useCanvasDeletion.duplicateSelectedNodes", () => {
+  it.each([true, false])(
+    "duplicates during a Run only with local authoring enabled (%s)",
+    async (localAuthoringEnabled) => {
+      const node = {
+        id: "n1",
+        data: createWorkflowNodeData(
+          nodeSpecFixture({ operator_id: "text.transform" }),
+        ),
+        selected: true,
+        position: { x: 0, y: 0 },
+      };
+      const input = makeInput({
+        running: true,
+        localAuthoringEnabled,
+        nodes: [node],
+        authoredDocument: {
+          ...emptyDocument(),
+          nodes: [addNodeCommand(node.id, node.data, node.position).node],
+        },
+      });
+      const { result } = await renderHook(useCanvasDeletion, input);
+
+      result.current.duplicateSelectedNodes();
+
+      expect(input.applyAuthoringCommands).toHaveBeenCalledTimes(
+        localAuthoringEnabled ? 1 : 0,
+      );
+      expect(input.canvasSelection.selectOnly).toHaveBeenCalledTimes(
+        localAuthoringEnabled ? 1 : 0,
+      );
+    },
+  );
+
   it("refuses a stale duplicate command atomically when a legacy boundary is selected", async () => {
     const nodes = ["text.transform", "graph.output"].map((operator_id) => ({
       id: operator_id,
@@ -211,8 +244,8 @@ describe("useCanvasDeletion.deleteUndo", () => {
     return rendered;
   }
 
-  it("undo applies the batch's commands, presentation and selection", async () => {
-    const input = makeInput();
+  it("undo during a Run restores commands, presentation and selection", async () => {
+    const input = makeInput({ running: true });
     const restoredPresentation = emptyViewers();
     deleteUndo.batch.presentation = restoredPresentation;
     const restoredSelection = {
@@ -300,8 +333,8 @@ describe("useCanvasDeletion.deleteUndo", () => {
 });
 
 describe("useCanvasDeletion.deleteSelectedNodes and deleteSelection", () => {
-  it("deleteSelectedNodes queues the selected steps on a ready, idle canvas", async () => {
-    const input = makeInput({ selectedNodeIds: ["n1", "n2"] });
+  it("deleteSelectedNodes queues the selected steps during a Run", async () => {
+    const input = makeInput({ running: true, selectedNodeIds: ["n1", "n2"] });
     const { result } = await renderHook(useCanvasDeletion, input);
     result.current.deleteSelectedNodes();
     await flushMicrotasks();
@@ -313,10 +346,10 @@ describe("useCanvasDeletion.deleteSelectedNodes and deleteSelection", () => {
     expect(input.setRunError).toHaveBeenCalledWith(null);
   });
 
-  it("deleteSelectedNodes no-ops before the canvas is ready or while running", async () => {
+  it("deleteSelectedNodes no-ops before the canvas is ready or when read-only", async () => {
     for (const overrides of [
       { canvasReady: false, selectedNodeIds: ["n1"] },
-      { running: true, selectedNodeIds: ["n1"] },
+      { localAuthoringEnabled: false, selectedNodeIds: ["n1"] },
     ] satisfies Partial<UseCanvasDeletionInput>[]) {
       const input = makeInput(overrides);
       const { result, unmount } = await renderHook(useCanvasDeletion, input);
@@ -329,8 +362,9 @@ describe("useCanvasDeletion.deleteSelectedNodes and deleteSelection", () => {
     }
   });
 
-  it("deleteSelection takes the pipes with the cards", async () => {
+  it("deleteSelection takes pipes and cards during a Run", async () => {
     const input = makeInput({
+      running: true,
       selectedNodeIds: ["n1"],
       selectedEdgeIdSet: new Set(["pipe-1", "pipe-2"]),
     });
@@ -342,10 +376,10 @@ describe("useCanvasDeletion.deleteSelectedNodes and deleteSelection", () => {
     expect(selectionCall?.[1]).toEqual(["pipe-1", "pipe-2"]);
   });
 
-  it("deleteSelection no-ops before the canvas is ready, while running, and on an empty selection", async () => {
+  it("deleteSelection no-ops before the canvas is ready, when read-only, and on an empty selection", async () => {
     for (const overrides of [
       { canvasReady: false, selectedNodeIds: ["n1"] },
-      { running: true, selectedNodeIds: ["n1"] },
+      { localAuthoringEnabled: false, selectedNodeIds: ["n1"] },
       { selectedNodeIds: [], selectedEdgeIdSet: new Set<string>() },
     ] satisfies Partial<UseCanvasDeletionInput>[]) {
       const input = makeInput(overrides);

@@ -205,6 +205,23 @@ export function paneRunState(
   }
 }
 
+function usePaneCancel(
+  data: StagePaneData,
+  nodeId: string,
+  state: PaneRunState,
+) {
+  const { cancelForNode } = data;
+  const surface = data.surfaces[nodeId];
+  return React.useMemo(() => {
+    if (state !== "running" && state !== "queued") return;
+    if (surface?.kind === "operator") {
+      if (surface.canCancel === false) return;
+      if (surface.onCancelRun) return surface.onCancelRun;
+    }
+    return cancelForNode(nodeId);
+  }, [cancelForNode, nodeId, state, surface]);
+}
+
 function failureSentence(
   instance: RoomInstanceState | undefined,
   step: string,
@@ -827,20 +844,11 @@ function NodeRunChrome({
   const node = data.nodes.find((item) => item.id === nodeId);
   const runState = paneRunState(instance, node?.data.execution.status);
   const failure = failureSentence(instance, node?.data.spec.title ?? "Step");
-  const surface = data.surfaces[nodeId];
-  const operator = surface?.kind === "operator" ? surface : null;
-  const canCancel = operator
-    ? Boolean(operator.canCancel)
-    : runState === "running" || runState === "queued";
-  const { canStartRun, onRunNode, onCancelRun } = data;
+  const onCancel = usePaneCancel(data, nodeId, runState);
+  const { canStartRun, onRunNode } = data;
   const onRun = React.useMemo(
     () => (canStartRun ? () => onRunNode(nodeId) : undefined),
     [canStartRun, nodeId, onRunNode],
-  );
-  const operatorCancel = operator?.onCancelRun;
-  const onCancel = React.useMemo(
-    () => operatorCancel ?? (() => onCancelRun(nodeId)),
-    [nodeId, onCancelRun, operatorCancel],
   );
   return (
     <OutputChrome
@@ -848,7 +856,7 @@ function NodeRunChrome({
       runState={runState}
       progress={runProgress(data, nodeId)}
       canStartRun={canStartRun}
-      canCancelRun={canCancel}
+      canCancelRun={Boolean(onCancel)}
       onRun={onRun}
       onCancel={onCancel}
       failure={failure}
@@ -1125,12 +1133,13 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       getArtifactTableSchema(workspaceId, artifactId),
     { revalidateOnFocus: false },
   );
+  const runState = paneRunState(instance, node?.data.execution.status);
+  const onCancel = usePaneCancel(data, nodeId, runState);
   if (!node) {
     return <PaneNotice>This step is no longer on the canvas.</PaneNotice>;
   }
   const surface = data.surfaces[nodeId];
   const operator = surface?.kind === "operator" ? surface : null;
-  const runState = paneRunState(instance, node.data.execution.status);
   const outputStates: Record<string, NodeConfigOutputState> = {};
   for (const port of node.data.spec.outputs) {
     const found = stored.outputs.find((item) => item.port === port.name);
@@ -1143,9 +1152,6 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
         : null,
     };
   }
-  const canCancel = operator
-    ? Boolean(operator.canCancel)
-    : runState === "running" || runState === "queued";
   return (
     <NodeConfigPane
       spec={node.data.spec}
@@ -1222,9 +1228,9 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       runState={runState}
       progress={runProgress(data, nodeId)}
       canStartRun={data.canStartRun}
-      canCancelRun={canCancel}
+      canCancelRun={Boolean(onCancel)}
       onRunNode={data.canStartRun ? () => data.onRunNode(nodeId) : undefined}
-      onCancelRun={operator?.onCancelRun ?? (() => data.onCancelRun(nodeId))}
+      onCancelRun={onCancel}
       failureMessage={failureSentence(instance, node.data.spec.title)}
       onShowOnCanvas={() => data.onShowOnCanvas(nodeId)}
     />

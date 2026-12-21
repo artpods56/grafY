@@ -60,7 +60,7 @@ export interface UseCanvasNodeSwapInput {
   /** The canvas scene, for the swapped node's card. */
   cellScene: NodeSwapCanvasScene | null;
   canEditProject: boolean;
-  running: boolean;
+  running?: boolean;
   canvasSelection: { selectOnly: (selection: CanvasSelection) => void };
   /** The open discovery list, if any; `swapNode` reads its source node. */
   contextualDiscovery: ContextualDiscoverySession | null;
@@ -99,7 +99,6 @@ export function useCanvasNodeSwap({
   authoredDocumentRef,
   cellScene,
   canEditProject,
-  running,
   canvasSelection,
   contextualDiscovery,
   openContextualDiscovery,
@@ -167,7 +166,7 @@ export function useCanvasNodeSwap({
     (nodeId: string) => {
       const card = cellScene?.graph.cards.find(({ id }) => id === nodeId);
       const found = nodeSwapCandidates(nodeId);
-      if (!card || !found || !canEditProject || running) return;
+      if (!card || !found || !canEditProject) return;
       openContextualDiscovery({
         graphId: openGraphId,
         sourceNodeId: nodeId,
@@ -192,7 +191,6 @@ export function useCanvasNodeSwap({
       nodeSwapCandidates,
       openContextualDiscovery,
       openGraphId,
-      running,
     ],
   );
 
@@ -207,7 +205,7 @@ export function useCanvasNodeSwap({
       const swap = found?.candidates.find(
         ({ spec }) => catalogNodeKey(spec) === catalogNodeKey(picked.spec),
       );
-      if (!nodeId || !found || !swap || !canEditProject || running) return;
+      if (!nodeId || !found || !swap || !canEditProject) return;
       const id = `node-${createUuid()}`;
       const data = newCatalogNodeData(swap.spec);
       for (const { link, choice } of swap.links) {
@@ -288,7 +286,6 @@ export function useCanvasNodeSwap({
       contextualDiscovery,
       newCatalogNodeData,
       nodeSwapCandidates,
-      running,
     ],
   );
 

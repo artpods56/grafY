@@ -13,7 +13,7 @@ import type { ExecEffect } from "@/lib/state/effect-reducer";
  *
  * - the head sequence has reached the confirmed sequence (the commit persisted),
  * - the head's decisions artifact is the one that was committed,
- * - the room has no pending commands, the graph can run, and nothing runs,
+ * - the room has no pending commands, the graph can run, and the refresh targets are idle,
  * - the queue is still open on the saved node and its downstream is still cheap.
  *
  * Then — and only then — it emits one `runSelected` for the currently
@@ -51,7 +51,8 @@ export interface DecisionRefreshEnvironment {
   readonly headDecisionsArtifactId: string | null;
   readonly hasPendingCommands: boolean;
   readonly canRunSavedGraph: boolean;
-  readonly running: boolean;
+  /** A refresh is launching or a Run already covers its downstream targets. */
+  readonly refreshBusy: boolean;
   readonly downstreamAllCheap: boolean;
   readonly downstreamTargets: readonly string[];
 }
@@ -111,7 +112,7 @@ export function resolveLiveDecisionRefreshTargets(
     env.downstreamTargets.length === 0 ||
     env.hasPendingCommands ||
     !env.canRunSavedGraph ||
-    env.running
+    env.refreshBusy
   ) {
     return null;
   }
@@ -160,7 +161,7 @@ function evaluateWaiting(
   if (
     env.hasPendingCommands ||
     !env.canRunSavedGraph ||
-    env.running ||
+    env.refreshBusy ||
     (pending.confirmedRoomEpoch !== null && env.headRoomEpoch === null) ||
     (pending.confirmedSequence !== null &&
       (env.headSequence === null ||

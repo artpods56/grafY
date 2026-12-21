@@ -644,24 +644,26 @@ describe("project and open Graph", () => {
 
 describe("graph switching and the call stack", () => {
   const roomHead = head();
-  const idle = {
+  const whileRunning = {
     head: roomHead,
-    isExecutionRunning: false,
+    isExecutionRunning: true,
     isDirty: false,
   };
 
-  it("opens another Graph and replaces the call trail", () => {
+  it("opens another Graph and replaces the call trail during a Run", () => {
     const current = state({
       openGraphId: GRAPH_ID,
       callTrail: [{ graphId: "old", nodeId: "old", name: "Old" }],
     });
     const trail = [{ graphId: GRAPH_ID, nodeId: "n", name: "Demo" }];
+
     const result = step(current, {
       kind: "switchGraph",
       targetGraphId: OTHER_GRAPH_ID,
       nextTrail: trail,
-      ...idle,
+      ...whileRunning,
     });
+
     expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
     expect(result.state.callTrail).toEqual(trail);
     expect(result.effects).toEqual([
@@ -673,22 +675,21 @@ describe("graph switching and the call stack", () => {
     ]);
   });
 
-  it("refuses to switch while a run is open or the canvas is dirty", () => {
+  it("waits for unconfirmed edits before switching Graphs", () => {
     const current = state({ openGraphId: GRAPH_ID });
-    for (const flag of ["isExecutionRunning", "isDirty"] as const) {
-      const result = step(current, {
-        kind: "switchGraph",
-        targetGraphId: OTHER_GRAPH_ID,
-        nextTrail: [],
-        head: roomHead,
-        isExecutionRunning: flag === "isExecutionRunning",
-        isDirty: flag === "isDirty",
-      });
-      expect(result.state).toBe(current);
-      expect(result.effects).toEqual([
-        { kind: "reportError", message: GRAPH_SWITCH_BLOCKED_MESSAGE },
-      ]);
-    }
+
+    const result = step(current, {
+      kind: "switchGraph",
+      targetGraphId: OTHER_GRAPH_ID,
+      nextTrail: [],
+      ...whileRunning,
+      isDirty: true,
+    });
+
+    expect(result.state).toBe(current);
+    expect(result.effects).toEqual([
+      { kind: "reportError", message: GRAPH_SWITCH_BLOCKED_MESSAGE },
+    ]);
   });
 
   it("no-ops when the target is already open or there is no head", () => {
@@ -697,7 +698,7 @@ describe("graph switching and the call stack", () => {
       kind: "switchGraph",
       targetGraphId: GRAPH_ID,
       nextTrail: [],
-      ...idle,
+      ...whileRunning,
       isDirty: true,
     });
     expect(same.state).toBe(current);
@@ -708,7 +709,6 @@ describe("graph switching and the call stack", () => {
       targetGraphId: OTHER_GRAPH_ID,
       nextTrail: [],
       head: null,
-      isExecutionRunning: false,
       isDirty: false,
     });
     expect(missing.state).toBe(current);
@@ -721,7 +721,7 @@ describe("graph switching and the call stack", () => {
       kind: "openCall",
       nodeId: "call-1",
       calleeGraphId: OTHER_GRAPH_ID,
-      ...idle,
+      ...whileRunning,
     });
     expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
     expect(result.state.callTrail).toEqual([
@@ -741,7 +741,7 @@ describe("graph switching and the call stack", () => {
       kind: "openCall",
       nodeId: "call-1",
       calleeGraphId: OTHER_GRAPH_ID,
-      ...idle,
+      ...whileRunning,
     });
     expect(noCaller.effects).toEqual([]);
 
@@ -749,7 +749,7 @@ describe("graph switching and the call stack", () => {
       kind: "openCall",
       nodeId: "call-1",
       calleeGraphId: OTHER_GRAPH_ID,
-      ...idle,
+      ...whileRunning,
     });
     expect(unknown.effects).toEqual([]);
 
@@ -759,7 +759,6 @@ describe("graph switching and the call stack", () => {
       nodeId: "call-1",
       calleeGraphId: OTHER_GRAPH_ID,
       head: roomHead,
-      isExecutionRunning: false,
       isDirty: true,
     });
     expect(blocked.state).toBe(dirty);
@@ -772,13 +771,13 @@ describe("graph switching and the call stack", () => {
       { graphId: OTHER_GRAPH_ID, nodeId: "call-2", name: "Other" },
     ];
     const current = state({ openGraphId: "inner", callTrail: trail });
-    const result = step(current, { kind: "backFromCall", ...idle });
+    const result = step(current, { kind: "backFromCall", ...whileRunning });
     expect(result.state.openGraphId).toBe(OTHER_GRAPH_ID);
     expect(result.state.callTrail).toEqual([trail[0]]);
 
     const top = step(state({ openGraphId: GRAPH_ID, callTrail: [] }), {
       kind: "backFromCall",
-      ...idle,
+      ...whileRunning,
     });
     expect(top.effects).toEqual([]);
   });

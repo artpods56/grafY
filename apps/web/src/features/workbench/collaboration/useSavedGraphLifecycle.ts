@@ -144,7 +144,6 @@ interface UseSavedGraphLifecycleOptions {
   document: AuthoredGraphDocument;
   /** Shared Artifact Viewer presentation included in fingerprints and saves. */
   presentation?: GraphPresentation;
-  isExecutionRunning: () => boolean;
   replaceDocument: (
     document: AuthoredGraphDocument,
     overlayNodes?: readonly WorkflowNode[],
@@ -221,7 +220,6 @@ export function useSavedGraphLifecycle({
   registry,
   document,
   presentation,
-  isExecutionRunning,
   replaceDocument,
   replacePresentation,
   updateDocumentName,
@@ -525,7 +523,6 @@ export function useSavedGraphLifecycle({
         approvedRouteGraphIdRef.current !== null ||
         creatingRef.current ||
         openedHead !== null ||
-        isExecutionRunning() ||
         openingGraphId ||
         deletingGraphId
       )
@@ -612,7 +609,6 @@ export function useSavedGraphLifecycle({
       currentDraft,
       deletingGraphId,
       initialGraphId,
-      isExecutionRunning,
       openedHead,
       openingGraphId,
       refreshGraphSummaries,

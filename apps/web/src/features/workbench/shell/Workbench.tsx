@@ -343,16 +343,31 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     runWorkflow,
     nodeInstanceStates,
     openGraphRuns,
-    cancellingRunIds,
+    cancellingRunIds: cancellingOtherRunIds,
     cancelGraphRun,
     cancelCurrentRun,
-    stopping,
-    progressSnapshot,
+    stoppingRunIds,
     outcome: runOutcome,
     clearOutcome: clearRunOutcome,
-    ownRun,
+    ownRuns,
+    ownRunsOnOpenGraph,
     activeRuns,
   } = run;
+  const ownRunIds = React.useMemo(
+    () => new Set(ownRuns.map((run) => run.runId)),
+    [ownRuns],
+  );
+  const cancellingRunIds = React.useMemo(
+    () => new Set([...cancellingOtherRunIds, ...stoppingRunIds]),
+    [cancellingOtherRunIds, stoppingRunIds],
+  );
+  const stopRun = React.useCallback(
+    (runId: string) => {
+      if (ownRunIds.has(runId)) void cancelCurrentRun(runId);
+      else if (canCancelRun) cancelGraphRun(runId);
+    },
+    [cancelCurrentRun, cancelGraphRun, canCancelRun, ownRunIds],
+  );
   const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
   const canvasSectionRef = React.useRef<HTMLElement>(null);
   const panel = useWorkbenchPanel();
@@ -414,7 +429,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     null,
   );
   const savedViews = artifactViewers.views;
-  const canSwitchGraph = !running && !isDirty;
+  const canSwitchGraph = !isDirty;
   // Declared after the refit above so a shared camera lands after it, not under it.
   const {
     copyViewLink,
@@ -567,7 +582,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     nodeInstanceStates,
     openGraphRuns,
     cancellingRunIds,
-    cancelGraphRun,
+    cancelGraphRun: stopRun,
     localAuthoringEnabled,
     updateConfigPatch,
   });
@@ -670,7 +685,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     commit: commitArtifactViewers,
     fit: fitCanvasView,
     canEdit: canEditProject && localAuthoringEnabled,
-    canRun: canStartRun && canRunSavedGraph && !running && Boolean(registry),
+    canRun: canStartRun && canRunSavedGraph && Boolean(registry),
+    ownRunsOnOpenGraph,
     runGraph: runCanvasGraph,
   });
 
@@ -727,7 +743,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       !stageOpen && (activeName || showAll) ? showEntireCanvas : undefined,
     graphs: projectRoom.head?.document.graphs ?? [],
     openGraphId,
-    canEdit: canSubmitRoomCommands && !running,
+    canEdit: canSubmitRoomCommands,
     canSwitch: canSwitchGraph,
     selectedCall,
     callTrail,
@@ -978,6 +994,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     closeFloating();
     openFromCompact(() => panel.toggleView(view));
   };
+  const [runsAllRequest, setRunsAllRequest] = React.useState(0);
+  const showRuns = () => {
+    if (activeRuns.some((run) => run.graph_id !== openGraphId)) {
+      setRunsAllRequest((count) => count + 1);
+    }
+    closeFloating();
+    openFromCompact(() => panel.openView("runs"));
+  };
   // --- Run (§7.1–7.4) ---------------------------------------------------------
 
   const runCallPath = React.useMemo(
@@ -1029,10 +1053,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     instanceStates: nodeInstanceStates,
     surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
     activeRuns,
-    ownRunId: ownRun?.runId ?? null,
-    running,
-    stopping,
-    progressSnapshot,
+    ownRuns,
+    ownRunsOnOpenGraph,
+    stoppingRunIds,
     canStart: canStartRun,
     draft: projectId === null,
     canRunNow: canRunSavedGraph && Boolean(registry),
@@ -1147,7 +1170,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       ]),
     ),
     canEdit: canEditProject && localAuthoringEnabled,
-    canStart: canStartRun && !running,
+    canStart: canStartRun,
     canSave: canEditProject,
     toastManager,
     mutateCache,
@@ -1156,7 +1179,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     pickEngineFor,
     runSteps,
     openLarge: (nodeId) => stageActions.openInStage([nodeId]),
-    showRuns: () => panel.openView("runs"),
+    showRuns,
     openCall: (nodeId, calleeGraphId) =>
       stageActions.requestLeave({ kind: "openCall", nodeId, calleeGraphId }),
     placeOutput: (nodeId, port) => {
@@ -1428,13 +1451,14 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
           canRepeatAll:
             runFlow.allRun.model.kind === "run" && runFlow.allRun.model.enabled,
           canCancel: canCancelRun,
-          ownRunId: ownRun?.runId ?? null,
+          ownRunIds,
+          hasBackgroundRuns: activeRuns.some(
+            (run) => run.graph_id !== openGraphId,
+          ),
+          allGraphsRequest: runsAllRequest,
           cancellingRunIds,
           itemsByRun,
-          onStop: (runId) => {
-            if (runId === ownRun?.runId) void cancelCurrentRun();
-            else cancelGraphRun(runId);
-          },
+          onStop: stopRun,
           onRun: () => commands.run("run.outOfDate"),
           onRunAgain: (graphId, nodeIds) => {
             if (graphId !== openGraphId) return;
@@ -1555,9 +1579,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         running={running}
         attention={stepsPanel.model.attention.length}
         workingStep={runFlow.workingStep}
-        runProgress={runFlow.model.progress}
-        stopping={stopping}
-        onStopRun={() => commands.run("run.stop")}
+        runModel={runFlow.activity}
+        onStopRun={cancelCurrentRun}
+        onShowRuns={showRuns}
       />
     ) : null;
 
@@ -1566,8 +1590,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     panel,
     runOutcome,
     clearRunOutcome,
-    running,
-    progressSnapshot,
     isDecisionStep,
     reviewOutputs,
     workspaceId,
@@ -1714,7 +1736,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         commitAuthoringCommands={commitAuthoringCommands}
         registry={registry}
         nodeInstanceStates={nodeInstanceStates}
-        runModel={runFlow.model}
+        runModel={runFlow.allRun.model}
         runSteps={runFlow.steps}
         expensiveSteps={expensiveSteps}
         runStates={runStates}
@@ -1738,7 +1760,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         localAuthoringEnabled={localAuthoringEnabled}
         canStartRun={canStartRun}
         canRunSavedGraph={canRunSavedGraph}
-        running={running}
+        ownRunsOnOpenGraph={ownRunsOnOpenGraph}
         currentUserId={authSession.user_id ?? null}
         credentials={credentials}
         nodeSecretStatuses={nodeSecretStatuses}
@@ -1748,7 +1770,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         pickEngineFor={pickEngineForStage}
         runWorkflow={runWorkflow}
         runOutOfDate={runOutOfDate}
-        cancelCurrentRun={cancelCurrentRun}
+        cancelForNode={scene.cancelForNode}
         setRunError={setRunError}
         showStep={showStep}
         showToast={showToast}
@@ -1834,9 +1856,9 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       onOpenProjectSheet={() =>
         openFromCompact(() => setProjectSheetOpen(true))
       }
-      runModel={runFlow.model}
-      commands={commands}
-      onShowRuns={() => togglePanelView("runs")}
+      runModel={runFlow.activity}
+      onStopRun={cancelCurrentRun}
+      onShowRuns={showRuns}
     />
   );
 

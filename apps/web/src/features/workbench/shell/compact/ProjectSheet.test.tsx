@@ -206,14 +206,14 @@ describe("ProjectSheet", () => {
     mount({
       graphMenu: graphMenu({
         canSwitch: false,
-        blockedReason: "Wait until the run finishes or your changes are saved.",
+        blockedReason: "Wait until your changes are saved.",
       }),
     });
     const report = Array.from(document.querySelectorAll("button")).find((b) =>
       b.textContent?.startsWith("Report"),
     );
     expect(report?.disabled).toBe(true);
-    expect(report?.textContent).toContain("Wait until the run finishes");
+    expect(report?.textContent).toContain("Wait until your changes are saved");
   });
 
   it("leaves for another project or Workspace through the guard", () => {

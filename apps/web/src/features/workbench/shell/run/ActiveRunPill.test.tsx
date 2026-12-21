@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { button, cleanup, click, render } from "../dialogs/test-render";
+import { RunStrip } from "./RunStrip";
 import { ActiveRunPill } from "./ActiveRunPill";
 import { runButtonModel, type RunButtonInput } from "./run-button-model";
 
@@ -39,6 +40,7 @@ describe("ActiveRunPill", () => {
         model={runButtonModel({
           ...base,
           ownRun: {
+            runId: "run-1",
             progress: { done: 1, failed: 0, total: 3, items: null },
             stopping: false,
           },
@@ -50,8 +52,47 @@ describe("ActiveRunPill", () => {
     const pill = document.querySelector("[data-active-run]");
     expect(pill?.textContent).toContain("1 of 3 steps");
     click(button("Stop"));
-    expect(onStop).toHaveBeenCalledOnce();
+    expect(onStop).toHaveBeenCalledExactlyOnceWith("run-1");
   });
+
+  it.each([ActiveRunPill, RunStrip])(
+    "routes compact Stop and the other Runs link independently",
+    (Component) => {
+      const onStop = vi.fn();
+      const onShowRuns = vi.fn();
+      const model = runButtonModel({
+        ...base,
+        ownRun: {
+          runId: "r2",
+          targetName: "Invoices",
+          stopping: false,
+          progress: { done: 0, failed: 0, total: 2, items: null },
+        },
+        others: { count: 1 },
+      });
+      render(
+        <Component
+          model={model}
+          compact
+          workingStep={null}
+          onStop={onStop}
+          onShowRuns={onShowRuns}
+        />,
+      );
+
+      const stop = button("Stop");
+      const others = button("+1");
+      click(others);
+      click(stop);
+
+      expect(stop.getAttribute("aria-label")).toBe(
+        "Stop your run for Invoices",
+      );
+      expect(others.getAttribute("aria-label")).toBe("1 other run");
+      expect(onShowRuns).toHaveBeenCalledOnce();
+      expect(onStop).toHaveBeenCalledExactlyOnceWith("r2");
+    },
+  );
 
   it("shows another member's active run link and opens Runs", () => {
     const onShowRuns = vi.fn();
@@ -59,7 +100,7 @@ describe("ActiveRunPill", () => {
       <ActiveRunPill
         model={runButtonModel({
           ...base,
-          others: { name: "Anna", count: 2 },
+          others: { starter: "Anna", steps: 2, count: 1 },
         })}
         onStop={vi.fn()}
         onShowRuns={onShowRuns}

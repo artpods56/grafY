@@ -337,7 +337,10 @@ async function flushMicrotasks(): Promise<void> {
   });
 }
 
-function useTrackedCommitHarness(props: { readonly projectId: string | null }) {
+function useTrackedCommitHarness(props: {
+  readonly projectId: string | null;
+  readonly executionRunning?: boolean;
+}) {
   const localAuthoringEnabledRef = React.useRef(true);
   const localAuthoringBlockedMessageRef = React.useRef("Editing is paused.");
   const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
@@ -382,7 +385,10 @@ function useTrackedCommitHarness(props: { readonly projectId: string | null }) {
     },
     [applyAuthoringCommands],
   );
-  const isExecutionRunning = React.useCallback(() => false, []);
+  const isExecutionRunning = React.useCallback(
+    () => props.executionRunning ?? false,
+    [props.executionRunning],
+  );
   const noop = React.useCallback(() => undefined, []);
   const refreshNodeSecretStatuses = React.useCallback(async () => true, []);
   const screenToCanvasPoint = React.useCallback(() => null, []);
@@ -414,7 +420,7 @@ function useTrackedCommitHarness(props: { readonly projectId: string | null }) {
     setArtifactViewers,
     authoredDocumentRef: authoring.authoredDocumentRef,
     setRunError,
-    executionRunning: false,
+    executionRunning: props.executionRunning,
     canEditProject: true,
     canCreateProject: true,
     canvasReady: true,
@@ -452,9 +458,10 @@ describe("tracked authoring commits over the Project room outbox", () => {
   });
 
   async function connectReadyRoom(head: CollaborativeHead = projectHead()) {
-    const hook = await renderHook(useTrackedCommitHarness, {
+    const props: Parameters<typeof useTrackedCommitHarness>[0] = {
       projectId: head.project_id,
-    });
+    };
+    const hook = await renderHook(useTrackedCommitHarness, props);
     const socket = FakeWebSocket.instances.at(-1);
     if (!socket) throw new Error("expected Project room WebSocket");
     act(() => {
@@ -479,6 +486,24 @@ describe("tracked authoring commits over the Project room outbox", () => {
       "Draft rename",
     );
     expect(FakeWebSocket.instances).toHaveLength(0);
+    await hook.unmount();
+  });
+
+  it("submits a canvas edit to the ready room while a Run is active", async () => {
+    const { hook, socket } = await connectReadyRoom();
+    await hook.rerender({
+      projectId: projectHead().project_id,
+      executionRunning: true,
+    });
+
+    act(() => {
+      hook.result.current.authoring.applyAuthoringCommands([
+        { kind: "rename_graph", name: "Edited during a Run" },
+      ]);
+    });
+
+    expect(hook.result.current.sync.localAuthoringEnabled).toBe(true);
+    expect(socket.sentSubmits()).toHaveLength(1);
     await hook.unmount();
   });
 

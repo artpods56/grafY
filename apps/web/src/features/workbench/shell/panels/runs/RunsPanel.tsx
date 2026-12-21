@@ -707,7 +707,17 @@ function ChangedStepsTimeline({
  */
 export function RunsPanel(context: PanelContext) {
   const { workspaceId, projectId, graphId, nodeTitles, runs: ctx } = context;
-  const [scope, setScope] = React.useState<RunsScope>("graph");
+  const [scope, setScope] = React.useState<RunsScope>(
+    ctx?.hasBackgroundRuns ? "all" : "graph",
+  );
+  const allGraphsRequest = ctx?.allGraphsRequest ?? 0;
+  const lastAllGraphsRequestRef = React.useRef(allGraphsRequest);
+  React.useEffect(() => {
+    if (allGraphsRequest > lastAllGraphsRequestRef.current) {
+      lastAllGraphsRequestRef.current = allGraphsRequest;
+      setScope("all");
+    }
+  }, [allGraphsRequest]);
   const getKey = React.useMemo(
     () =>
       projectRunsPageKey(
@@ -967,14 +977,13 @@ function RunRowView({
   const canStop =
     row.active &&
     ctx !== undefined &&
-    (ctx.ownRunId === row.id || ctx.canCancel);
+    (ctx.ownRunIds.has(row.id) || ctx.canCancel);
   const stopping = row.active && ctx?.cancellingRunIds.has(row.id);
   const targets = row.targetIds;
   const runAgain =
     !row.active &&
     row.graphId === openGraphId &&
     ctx?.canStart &&
-    !ctx.ownRunId &&
     targets !== null &&
     (targets.length > 0 || ctx.canRepeatAll !== false)
       ? () => ctx.onRunAgain(row.graphId, targets)
@@ -1053,7 +1062,15 @@ function RunRowView({
       <div {...stylex.props(s.rowActions)}>
         {canStop ? (
           <IconButton
-            label={stopping ? t("run.stopping") : t("run.stop")}
+            label={
+              stopping
+                ? t("run.stopping")
+                : t("run.stopTarget", {
+                    name: row.graphName
+                      ? `${row.graphName} — ${row.what}`
+                      : row.what,
+                  })
+            }
             disabled={stopping}
             size="xs"
             tooltip="kit"
@@ -1168,7 +1185,6 @@ function failureButton(
   if (!failure?.action || !failure.actionLabel || !ctx) return null;
   if (row.graphId !== openGraphId) return null;
   if (!ctx.canStart && failure.action !== "step.show") return null;
-  if (failure.action === "run.retryFailed" && ctx.ownRunId) return null;
   const run =
     failure.action === "run.again" || failure.action === "run.tryAgain";
   if (run && !onRunAgain) return null;

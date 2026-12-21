@@ -33,7 +33,6 @@ export interface WorkbenchNoticesInput
   readonly reviewOutputs: readonly ReviewableOutput[];
   readonly workspaceId: string;
   readonly projectId: string | null;
-  readonly graphId: string | null;
   readonly registryError: unknown;
   readonly persistenceError: string | null;
   readonly runError: string | null;
@@ -60,8 +59,6 @@ export function useWorkbenchNotices(
     panel,
     runOutcome,
     clearRunOutcome,
-    running,
-    progressSnapshot,
     isDecisionStep,
     reviewOutputs,
     workspaceId,
@@ -104,6 +101,8 @@ export function useWorkbenchNotices(
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
 
+  const progressSnapshot =
+    runOutcome?.graphId === graphId ? runOutcome.progressSnapshot : [];
   const runDecisionTarget = resolveRunDecisionTarget(
     runOutcome,
     progressSnapshot,
@@ -153,9 +152,8 @@ export function useWorkbenchNotices(
 
   const runNotice = buildRunOutcomeNotice({
     runOutcome,
-    running,
+    graphId,
     runsInView,
-    progressSnapshot,
     runStates,
     nodes,
     nodeInstanceStates,

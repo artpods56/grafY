@@ -9,7 +9,11 @@ import { Progress } from "@/components/ui/progress";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 
-import type { RunProgress } from "./run-button-model";
+import {
+  OtherRunsButton,
+  stopLabel,
+  type ActiveRunPillProps,
+} from "./ActiveRunPill";
 import { RunProgressLine } from "./RunProgressLine";
 import { runStyles as s } from "./run.styles";
 
@@ -20,26 +24,27 @@ import { runStyles as s } from "./run.styles";
  */
 export function RunStrip({
   workingStep,
-  progress,
-  stopping,
+  model,
   onStop,
-}: {
+  onShowRuns,
+}: ActiveRunPillProps & {
   /** The step working now, if one is. */
   readonly workingStep: string | null;
-  readonly progress: RunProgress;
-  readonly stopping: boolean;
-  readonly onStop: () => void;
 }) {
+  const { progress, runId } = model;
+  if (!progress || !runId) return null;
+  const stopping = !model.enabled;
+  const step = progress.items?.step ?? workingStep;
   const text = stopping
     ? t("run.stopping")
-    : workingStep
+    : step
       ? progress.items
         ? t("run.strip.items", {
-            step: workingStep,
+            step,
             done: progress.items.done,
             count: progress.items.total,
           })
-        : t("run.strip.working", { step: workingStep })
+        : t("run.strip.working", { step })
       : t("run.strip.steps", { done: progress.done, count: progress.total });
   return (
     <div
@@ -56,12 +61,14 @@ export function RunStrip({
         label={t("run.strip.label")}
       />
       <span {...stylex.props(s.stripText)}>{text}</span>
+      <OtherRunsButton model={model} compact onShowRuns={onShowRuns} />
       <Button
+        aria-label={stopLabel(model)}
         size="sm"
         variant="secondary"
         disabled={stopping}
         xstyle={phoneTouch.on}
-        onClick={onStop}
+        onClick={() => onStop(runId)}
       >
         <Square size={12} aria-hidden="true" />
         {t("run.stop")}

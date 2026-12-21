@@ -121,7 +121,7 @@ export type ServiceEnginePromptAction =
       readonly type: "pick_engine";
       readonly graphId: string;
       readonly canEdit: boolean;
-      readonly running: boolean;
+      readonly running?: boolean;
       readonly consumer: ServiceEngineConsumer;
       readonly portName: string;
       readonly world: ServiceEngineWorld | null;
@@ -132,14 +132,14 @@ export type ServiceEnginePromptAction =
       readonly type: "gates";
       readonly graphId: string;
       readonly canEdit: boolean;
-      readonly running: boolean;
+      readonly running?: boolean;
     }
   | {
       readonly type: "provider_chosen";
       readonly placedPosition: NodeTopLeft;
       readonly graphId: string;
       readonly canEdit: boolean;
-      readonly running: boolean;
+      readonly running?: boolean;
       readonly spec: NodeSpec;
       readonly choice: ContextualRouteChoice;
       readonly world: ServiceEngineWorld;
@@ -154,7 +154,7 @@ export type ServiceEnginePromptAction =
       readonly type: "connect_from_wire_drop";
       readonly graphId: string;
       readonly canEdit: boolean;
-      readonly running: boolean;
+      readonly running?: boolean;
       readonly consumerNodeId: string;
       readonly servicePortName: string;
       readonly spec: NodeSpec;
@@ -199,12 +199,8 @@ export function initialServiceEnginePromptState(): ServiceEnginePromptState {
   return IDLE;
 }
 
-function gatesOpen(
-  graphId: string,
-  canEdit: boolean,
-  running: boolean,
-): boolean {
-  return graphId.length > 0 && canEdit && !running;
+function gatesOpen(graphId: string, canEdit: boolean): boolean {
+  return graphId.length > 0 && canEdit;
 }
 
 function isInputPort(
@@ -629,10 +625,7 @@ export function serviceEnginePromptReducer(
 ): ServiceEnginePromptState {
   switch (action.type) {
     case "pick_engine": {
-      if (
-        !gatesOpen(action.graphId, action.canEdit, action.running) ||
-        !action.world
-      ) {
+      if (!gatesOpen(action.graphId, action.canEdit) || !action.world) {
         return idleFrom(state, exec);
       }
       const port = unsatisfiedServiceInput(action.consumer, action.portName);
@@ -654,7 +647,7 @@ export function serviceEnginePromptReducer(
     case "gates": {
       if (state.phase === "idle") return state;
       if (
-        !gatesOpen(action.graphId, action.canEdit, action.running) ||
+        !gatesOpen(action.graphId, action.canEdit) ||
         action.graphId !== state.graphId
       ) {
         return idleFrom(state, exec);
@@ -664,7 +657,7 @@ export function serviceEnginePromptReducer(
     case "provider_chosen": {
       if (state.phase !== "prompting") return state;
       if (
-        !gatesOpen(action.graphId, action.canEdit, action.running) ||
+        !gatesOpen(action.graphId, action.canEdit) ||
         action.graphId !== state.graphId
       ) {
         return idleFrom(state, exec);
@@ -689,7 +682,7 @@ export function serviceEnginePromptReducer(
       );
     }
     case "connect_from_wire_drop": {
-      if (!gatesOpen(action.graphId, action.canEdit, action.running)) {
+      if (!gatesOpen(action.graphId, action.canEdit)) {
         return idleFrom(state, exec);
       }
       const plan = secretPlan(action.spec, action.world.vault);

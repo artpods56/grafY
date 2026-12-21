@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
+import type { OwnRunState } from "../../execution/useRunExecution";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { DECISION_DECISIONS_PORT } from "../stage/stage-sources";
 import {
@@ -52,7 +53,10 @@ export interface UseDecisionRefreshInput {
   readonly localDecisionsArtifactId: string | null;
   readonly hasPendingCommands: boolean;
   readonly canRunSavedGraph: boolean;
-  readonly running: boolean;
+  readonly ownRunsOnOpenGraph: readonly Pick<
+    OwnRunState,
+    "targets" | "progressSnapshot"
+  >[];
   readonly downstreamAllCheap: boolean;
   readonly downstreamTargets: readonly string[];
   readonly runSelected: (nodeIds: readonly string[]) => void | Promise<unknown>;
@@ -90,7 +94,7 @@ export function useDecisionRefresh(
     localDecisionsArtifactId,
     hasPendingCommands,
     canRunSavedGraph,
-    running,
+    ownRunsOnOpenGraph,
     downstreamAllCheap,
     downstreamTargets,
     runSelected,
@@ -132,7 +136,17 @@ export function useDecisionRefresh(
       headDecisionsArtifactId,
       hasPendingCommands,
       canRunSavedGraph,
-      running: running || launchInFlight,
+      refreshBusy:
+        launchInFlight ||
+        ownRunsOnOpenGraph.some(
+          (run) =>
+            run.targets.some(
+              (target) =>
+                target.call_path.length === 0 &&
+                downstreamTargets.includes(target.node_id),
+            ) ||
+            run.progressSnapshot.some((id) => downstreamTargets.includes(id)),
+        ),
       downstreamAllCheap,
       downstreamTargets,
     }),
@@ -148,7 +162,7 @@ export function useDecisionRefresh(
       headDecisionsArtifactId,
       launchInFlight,
       projectId,
-      running,
+      ownRunsOnOpenGraph,
     ],
   );
 
