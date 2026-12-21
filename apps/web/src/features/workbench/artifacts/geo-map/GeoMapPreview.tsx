@@ -1131,8 +1131,13 @@ export function GeoMapPreview({
           : { ...current, label, canZoomOut, canZoomIn },
       );
     };
-    map.on("mousemove", (event) => {
-      const hit = renderedFeaturesAt(event);
+    let pendingHover: maplibregl.MapMouseEvent | null = null;
+    let hoverFrame: number | null = null;
+    const publishHover = () => {
+      hoverFrame = null;
+      if (!pendingHover) return;
+      const hit = renderedFeaturesAt(pendingHover);
+      pendingHover = null;
       map
         .getCanvasContainer()
         .classList.toggle("maplibregl-track-pointer", hit.features.length > 0);
@@ -1140,13 +1145,19 @@ export function GeoMapPreview({
       setMapChrome((current) =>
         current.pointer === pointer ? current : { ...current, pointer },
       );
-    });
-    map.on("mouseout", () => {
+    };
+    const clearHover = () => {
+      if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
+      hoverFrame = null;
+      pendingHover = null;
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
+    };
+    map.on("mousemove", (event) => {
+      pendingHover = event;
+      hoverFrame ??= requestAnimationFrame(publishHover);
     });
-    map.on("dragstart", () => {
-      map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
-    });
+    map.on("mouseout", clearHover);
+    map.on("dragstart", clearHover);
     const eventLngLat = (event: maplibregl.MapMouseEvent) => {
       try {
         return renderedFeaturesAt(event).lngLat;
@@ -1257,7 +1268,7 @@ export function GeoMapPreview({
       lineageCameraRef.current = null;
       resizeObserver?.disconnect();
       mapRef.current = null;
-      map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
+      clearHover();
       if (frameKey !== undefined && drawn) {
         // Draws the map without the overlays just removed, then reads the
         // canvas in this task, before `remove()` releases its WebGL context.

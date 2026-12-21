@@ -35,9 +35,12 @@ import {
 } from "./section-containment";
 import {
   computeCellResize,
+  limitResizeToFreeCells,
   createGroupDragSession,
   partitionSceneForMovingCards,
+  canCommitCardMove,
   resolveNonOverlappingDelta,
+  movedCardsForDrag,
   updateGroupDragSession,
   type GroupDragSession,
 } from "./cell-group-drag";
@@ -89,7 +92,7 @@ export const TOUCH_SLOP_PX = 8;
  * a long press leaves the selection to the menu.
  */
 export const TOUCH_LONG_PRESS_MS = 500;
-/** How close, in flow units, the cursor must come to a port to wire to it. */
+/** How close, in CSS pixels, the cursor must come to a port to wire to it. */
 export const WIRE_SNAP_RADIUS = 22;
 
 export interface CellCardMove {
@@ -224,6 +227,7 @@ export interface DragFrameSource {
 }
 
 interface DraggingCardsPhase {
+  readonly animate: boolean;
   readonly kind: "draggingCards";
   readonly pointerId: number;
   /** A finger drags from the card's header; a second finger turns it into a pinch. */
@@ -315,18 +319,19 @@ export type CellCanvasGesturePhase =
     }
   | PinchingPhase
   | {
-      readonly kind: "marquee";
+      readonly kind: "backgroundPress" | "marquee";
+      readonly startClient: WorldPoint;
       readonly pointerId: number;
       readonly start: WorldPoint;
       readonly current: WorldPoint;
       readonly baseline: CellSelectionIds;
-      readonly additive: boolean;
       readonly preview: CellSelectionIds;
     }
   | DraggingCardsPhase
   | {
       readonly kind: "resizingCard";
       readonly cardSnapshot: CellCardModel;
+      readonly blocked: CellResizeEdge | null;
       readonly edge: CellResizeEdge;
       readonly startWorld: WorldPoint;
       readonly preview: CellResizeCommit;
@@ -340,11 +345,10 @@ export type CellCanvasGesturePhase =
       readonly target: WireTarget | null;
       /** Over empty canvas, the card a release would place. */
       readonly ghost: WireGhost | null;
-      /**
-       * Where a finger pressed the port, or `null` for a mouse or pen. A
-       * finger lifted within {@link TOUCH_SLOP_PX} of it tapped the port.
-       */
+      /** A touch can open the chooser until it first crosses the tap slop. */
       readonly touchStartClient: WorldPoint | null;
+      /** Cleared once the pointer crosses the drag threshold. */
+      readonly pendingStartClient: WorldPoint | null;
     };
 
 /** Card and pipe ids, as a selection effect carries them. */
@@ -404,10 +408,8 @@ export interface CellCanvasPressAction {
   readonly handTool: boolean;
   readonly clientPoint: WorldPoint;
   readonly worldPoint: WorldPoint;
-  /** The selection at the press, which a Shift marquee keeps. */
+  readonly toggleKey: boolean;
   readonly held: CellSelectionIds;
-  readonly foregroundCards: readonly CellCardModel[];
-  readonly routedPipes: CellPipePaths;
 }
 
 export type CellCanvasInteractionAction =
@@ -446,12 +448,17 @@ export type CellCanvasInteractionAction =
       readonly kind: "marqueeMove";
       readonly pointerId: number;
       readonly worldPoint: WorldPoint;
-      readonly foregroundCards: readonly CellCardModel[];
+      readonly clientPoint: WorldPoint;
+      readonly shiftKey: boolean;
+      readonly toggleKey: boolean;
+      readonly altKey: boolean;
+      readonly cards: readonly CellCardModel[];
       readonly routedPipes: CellPipePaths;
     }
   | { readonly kind: "marqueeEnd"; readonly pointerId: number }
   | {
       readonly kind: "cardPointerDown";
+      readonly animate?: boolean;
       readonly cardId: string;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
@@ -483,6 +490,8 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "dragMove";
+      readonly zoom?: number;
+      readonly precision?: boolean;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
       readonly worldPoint: WorldPoint;
@@ -492,6 +501,7 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "dragUp";
+      readonly foreground: readonly CellCardModel[];
       readonly pointerId: number;
       readonly now: number;
     }
@@ -514,18 +524,21 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "resizeMove";
+      readonly obstacles?: readonly CellCardModel[];
       readonly cardId: string;
       readonly edge: CellResizeEdge;
       readonly worldPoint: WorldPoint;
     }
   | {
       readonly kind: "resizeEnd";
+      readonly obstacles?: readonly CellCardModel[];
       readonly cardId: string;
       readonly edge: CellResizeEdge;
       readonly worldPoint: WorldPoint;
     }
   | {
       readonly kind: "startConnect";
+      readonly clientPoint: WorldPoint;
       readonly pointerId: number;
       readonly fromCardId: string;
       readonly fromPort: CellPort;
@@ -533,7 +546,6 @@ export type CellCanvasInteractionAction =
       readonly cards: readonly CellCardModel[];
       readonly surfaces: Readonly<Record<string, CellCardSurfaceData>>;
       readonly punched: boolean;
-      readonly canConnect?: (candidate: CellConnectionEnds) => boolean;
       /**
        * Set when the press is a finger: if another finger already pans or
        * drags, this press is the second finger of a pinch instead. A finger
@@ -543,6 +555,9 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "connectMove";
+      readonly clientPoint: WorldPoint;
+      readonly animate?: boolean;
+      readonly zoom?: number;
       readonly pointerId: number;
       readonly cursor: WorldPoint;
       readonly now: number;
@@ -1152,16 +1167,25 @@ export function findWireTarget(
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
   punched: boolean,
   canConnect: ((candidate: CellConnectionEnds) => boolean) | undefined,
+  zoom = 1,
+  previous: WireTarget | null = null,
 ): WireTarget | null {
   let target: WireTarget | null = null;
   let nearest = WIRE_SNAP_RADIUS;
+  // Retain a target through small hand tremors, but never by more than
+  // a fraction of the space between neighbouring ports.
+  const retention = Math.min(3, CELL_SIZE * zoom * 0.15);
   const wanted = fromPort.direction === "output" ? "input" : "output";
   for (const other of cards) {
     if (other.id === fromCardId) continue;
     for (const candidate of allCardPorts(other, surfaces[other.id])) {
       if (candidate.direction !== wanted) continue;
       const centre = portAnchorCenter(other, candidate, punched);
-      const distance = Math.hypot(centre.x - cursor.x, centre.y - cursor.y);
+      const retained =
+        previous?.cardId === other.id && previous.port.id === candidate.id;
+      const distance =
+        Math.hypot(centre.x - cursor.x, centre.y - cursor.y) * zoom -
+        (retained ? retention : 0);
       if (distance > nearest) continue;
 
       const ends = connectionEnds(fromCardId, fromPort, other.id, candidate);
@@ -1328,6 +1352,7 @@ function cancelActive(state: State, exec: Exec): State {
     case "pinching":
       exec({ kind: "detachWindowGesture" });
       return { ...state, phase: IDLE_PHASE };
+    case "backgroundPress":
     case "marquee":
       exec({ kind: "detachWindowGesture" });
       exec({ kind: "finishMarquee", selection: null });
@@ -1429,11 +1454,9 @@ function startMarquee(
   exec: Exec,
 ): State {
   const base = cancelActive(state, exec);
-  const preview = action.shiftKey ? action.held : NOTHING_HELD;
-  exec({ kind: "previewSelection", selection: preview });
+  const preview =
+    action.shiftKey || action.toggleKey ? action.held : NOTHING_HELD;
   exec({ kind: "invokePaneClick" });
-  const rect = { start: action.worldPoint, current: action.worldPoint };
-  exec({ kind: "setStoreMarquee", rect });
   exec({
     kind: "attachWindowGesture",
     gesture: "marquee",
@@ -1442,12 +1465,12 @@ function startMarquee(
   return {
     ...base,
     phase: {
-      kind: "marquee",
+      kind: "backgroundPress",
+      startClient: action.clientPoint,
       pointerId: action.pointerId,
       start: action.worldPoint,
       current: action.worldPoint,
       baseline: action.held,
-      additive: action.shiftKey,
       preview,
     },
   };
@@ -1459,32 +1482,53 @@ function onMarqueeMove(
   exec: Exec,
 ): State {
   if (
-    state.phase.kind !== "marquee" ||
+    (state.phase.kind !== "marquee" &&
+      state.phase.kind !== "backgroundPress") ||
     state.phase.pointerId !== action.pointerId
   ) {
     return state;
   }
+  const { startClient, baseline } = state.phase;
+  if (
+    state.phase.kind === "backgroundPress" &&
+    Math.hypot(
+      action.clientPoint.x - startClient.x,
+      action.clientPoint.y - startClient.y,
+    ) < DRAG_THRESHOLD_PX
+  )
+    return state;
+
   const rect = { start: state.phase.start, current: action.worldPoint };
-  const held = state.phase.additive ? state.phase.baseline : NOTHING_HELD;
+  const mode = action.altKey ? "contain" : "intersect";
+  function select(held: readonly string[], hits: readonly string[]) {
+    if (!action.shiftKey && !action.toggleKey) return hits;
+    const ids = new Set(held);
+    for (const id of hits) {
+      if (action.toggleKey && ids.delete(id)) continue;
+      ids.add(id);
+    }
+    return [...ids];
+  }
   const preview = {
-    cardIds: [
-      ...new Set([
-        ...held.cardIds,
-        ...cardsInMarqueeRect(action.foregroundCards, rect),
-      ]),
-    ],
-    pipeIds: [
-      ...new Set([
-        ...held.pipeIds,
-        ...pipesInMarqueeRect(action.routedPipes, rect),
-      ]),
-    ],
+    cardIds: select(
+      baseline.cardIds,
+      cardsInMarqueeRect(action.cards, rect, mode),
+    ),
+    pipeIds: select(
+      baseline.pipeIds,
+      pipesInMarqueeRect(action.routedPipes, rect, mode),
+    ),
   };
   exec({ kind: "setStoreMarquee", rect });
   exec({ kind: "previewSelection", selection: preview });
   return {
     ...state,
-    phase: { ...state.phase, current: action.worldPoint, preview },
+    phase: {
+      ...state.phase,
+      kind: "marquee",
+      current: action.worldPoint,
+      preview,
+    },
   };
 }
 
@@ -1494,7 +1538,8 @@ function onMarqueeEnd(
   exec: Exec,
 ): State {
   if (
-    state.phase.kind !== "marquee" ||
+    (state.phase.kind !== "marquee" &&
+      state.phase.kind !== "backgroundPress") ||
     state.phase.pointerId !== action.pointerId
   ) {
     return state;
@@ -1571,6 +1616,7 @@ function onCardPointerDown(
     pointerId: action.pointerId,
   });
   const phase: DraggingCardsPhase = {
+    animate: action.animate ?? true,
     kind: "draggingCards",
     pointerId: action.pointerId,
     touch: action.touch ?? false,
@@ -1643,9 +1689,10 @@ function trackMergeTarget(
   phase: DraggingCardsPhase,
   at: WorldPoint,
   exec: Exec,
+  precision = false,
 ): DraggingCardsPhase {
   if (!phase.mergeable) return phase;
-  const canMerge = phase.canMergeArtifactCards;
+  const canMerge = precision ? null : phase.canMergeArtifactCards;
   const { openSpread, spreadCardIdAtPickup } = phase;
   if (
     openSpread &&
@@ -1681,7 +1728,11 @@ function trackMergeTarget(
     next = { ...next, spreadInsert: null };
     exec({ kind: "setSpreadInsertTarget", target: null });
   }
-  if (!phase.hasMergeCallback || !canMerge) return next;
+  if (!phase.hasMergeCallback || !canMerge) {
+    if (next.mergeTargetId === null) return next;
+    exec({ kind: "setMergeTarget", target: null });
+    return { ...next, mergeTargetId: null, mergeItemCount: 0 };
+  }
   const mergeCandidates = spreadCardIdAtPickup
     ? phase.foregroundAtPickup.filter(
         (card) => card.id !== spreadCardIdAtPickup,
@@ -1715,23 +1766,14 @@ function morphPipesToCell(
     col: phase.session.anchorInitialCell.col + snappedDelta.col,
     row: phase.session.anchorInitialCell.row + snappedDelta.row,
   };
-  const cellSettle = retargetCardSettle(
-    phase.cellSettle,
-    cellToWorldOrigin(anchorTarget.col, anchorTarget.row),
-    now,
-  );
-  const movedForeground = phase.graphAtPickup.cards
-    .map((card) => {
-      if (!phase.session.movingCardIds.has(card.id)) return card;
-      const initial = phase.session.initialCells.get(card.id);
-      if (!initial) return card;
-      return {
-        ...card,
-        col: initial.col + snappedDelta.col,
-        row: initial.row + snappedDelta.row,
-      };
-    })
-    .filter((card) => !isAnnotationCard(card.id, phase.surfacesAtPickup));
+  const target = cellToWorldOrigin(anchorTarget.col, anchorTarget.row);
+  const cellSettle = phase.animate
+    ? retargetCardSettle(phase.cellSettle, target, now)
+    : createCardSettle(target);
+  const movedForeground = movedCardsForDrag(
+    phase.session,
+    phase.graphAtPickup.cards,
+  ).filter((card) => !isAnnotationCard(card.id, phase.surfacesAtPickup));
   const movedDocking = detectCellDockedJoins(
     { cards: movedForeground, pipes: phase.graphAtPickup.pipes },
     resolvePortColor,
@@ -1758,7 +1800,7 @@ function morphPipesToCell(
       depth: routed.depth,
       morphStartMs: now,
       // The seam has no gutter route to morph from.
-      morphing: !phase.punched || !motion.atSeam,
+      morphing: phase.animate && (!phase.punched || !motion.atSeam),
     };
   });
   return { ...phase, cellSettle, pipes };
@@ -1798,11 +1840,12 @@ function onDragMove(
   // Closing a spread frees its former slots even if the pointer stays put.
   const layoutChanged = next.openSpread?.layout !== action.openSpread?.layout;
   next = { ...next, openSpread: action.openSpread };
-  next = trackMergeTarget(next, action.worldPoint, exec);
+  next = trackMergeTarget(next, action.worldPoint, exec, action.precision);
   const step = updateGroupDragSession(
     next.session,
-    next.graphAtPickup.cards,
     action.worldPoint,
+    action.zoom,
+    action.precision,
   );
   next = { ...next, session: step.session };
   let rerouteCount = state.rerouteCount;
@@ -1820,11 +1863,13 @@ function onDragMove(
       kind: "setStoreDraggingCards",
       cardIds: [...next.session.movingCardIds],
     });
+  }
+  if (activated || (!next.animate && (step.changedCell || layoutChanged))) {
     const built = buildDragFrame(next, next.indexAtPickup, action.now);
     next = { ...next, pipes: built.pipes };
     dragFrame = built.frame;
   }
-  exec({ kind: "scheduleDragFrame" });
+  if (next.animate) exec({ kind: "scheduleDragFrame" });
   return { ...state, phase: next, dragFrame, rerouteCount };
 }
 
@@ -1897,12 +1942,31 @@ function onDragUp(
     });
     return cleared;
   }
+  // A peer may have moved a held card or occupied the preview. In either
+  // case cancel the whole drag instead of committing an unseen landing.
+  const obstacles = obstacleForeground(action.foreground, phase.openSpread);
+  const { initialCells, movingCardIds } = phase.session;
+  for (const card of action.foreground) {
+    const initial = initialCells.get(card.id);
+    if (!initial) continue;
+    if (
+      !canCommitCardMove(
+        card,
+        initial,
+        phase.landingDelta,
+        obstacles,
+        movingCardIds,
+      )
+    )
+      return cancelDrag(state, phase, exec);
+  }
   // Only the visual settle may be interrupted after release.
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "notifyDragProgress", moves: null });
   if (phase.landingDelta.col !== 0 || phase.landingDelta.row !== 0) {
     exec({ kind: "commitMoveCards", moves: movesFrom(phase) });
   }
+  if (!phase.animate) return finishDrag(state, exec);
   const anchorTarget = {
     col: phase.session.anchorInitialCell.col + phase.landingDelta.col,
     row: phase.session.anchorInitialCell.row + phase.landingDelta.row,
@@ -1982,6 +2046,7 @@ function onStartResize(
     phase: {
       kind: "resizingCard",
       cardSnapshot: action.card,
+      blocked: null,
       edge: action.edge,
       startWorld: action.startWorld,
       preview,
@@ -1991,14 +2056,26 @@ function onStartResize(
 
 function resizeCommit(
   phase: Extract<CellCanvasGesturePhase, { kind: "resizingCard" }>,
-  edge: CellResizeEdge,
-  worldPoint: WorldPoint,
-): CellResizeCommit {
-  return computeCellResize(
+  action: Extract<
+    CellCanvasInteractionAction,
+    { kind: "resizeMove" | "resizeEnd" }
+  >,
+) {
+  const request = computeCellResize(
     phase.cardSnapshot,
-    edge,
+    action.edge,
     phase.startWorld,
-    worldPoint,
+    action.worldPoint,
+  );
+  // The live card has the current position but already shows the preview
+  // dimensions. Measure growth against the original size.
+  const obstacles = action.obstacles ?? [];
+  const { col, row } =
+    obstacles.find((card) => card.id === action.cardId) ?? phase.cardSnapshot;
+  return limitResizeToFreeCells(
+    { ...phase.cardSnapshot, col, row },
+    request,
+    obstacles,
   );
 }
 
@@ -2020,12 +2097,15 @@ function onResizeMove(
   ) {
     return state;
   }
-  const commit = resizeCommit(state.phase, action.edge, action.worldPoint);
-  if (sameResize(state.phase.preview, commit)) return state;
+  const { commit, blocked } = resizeCommit(state.phase, action);
+  if (sameResize(state.phase.preview, commit)) {
+    if (blocked === state.phase.blocked) return state;
+    return { ...state, phase: { ...state.phase, blocked } };
+  }
   return {
     ...state,
     rerouteCount: state.rerouteCount + 1,
-    phase: { ...state.phase, edge: action.edge, preview: commit },
+    phase: { ...state.phase, edge: action.edge, preview: commit, blocked },
   };
 }
 
@@ -2040,7 +2120,7 @@ function onResizeEnd(
   if (phase.cardSnapshot.id !== action.cardId) {
     return { ...state, phase: IDLE_PHASE };
   }
-  const commit = resizeCommit(phase, action.edge, action.worldPoint);
+  const { commit } = resizeCommit(phase, action);
   if (
     commit.widthCells === phase.cardSnapshot.widthCells &&
     commit.heightCells === phase.cardSnapshot.heightCells
@@ -2060,16 +2140,7 @@ function onStartConnect(
     return onTouchDown(state, action.asSecondFinger, exec);
   }
   const base = cancelActive(state, exec);
-  const target = findWireTarget(
-    action.fromCardId,
-    action.fromPort,
-    action.cursor,
-    action.cards,
-    action.surfaces,
-    action.punched,
-    action.canConnect,
-  );
-  exec({ kind: "setStoreActivePortKey", key: activePortKey(target) });
+  exec({ kind: "setStoreActivePortKey", key: null });
   exec({
     kind: "attachWindowGesture",
     gesture: "connect",
@@ -2083,9 +2154,9 @@ function onStartConnect(
       fromCardId: action.fromCardId,
       fromPort: action.fromPort,
       cursor: action.cursor,
-      target,
-      ghost:
-        target === null ? nextWireGhost(null, { ...action, now: 0 }) : null,
+      target: null,
+      ghost: nextWireGhost(null, { ...action, now: 0 }),
+      pendingStartClient: action.clientPoint,
       touchStartClient: action.asSecondFinger?.clientPoint ?? null,
     },
   };
@@ -2106,6 +2177,8 @@ function nextWireGhost(
   ghost: WireGhost | null,
   wire: {
     fromPort: CellPort;
+    zoom?: number;
+    animate?: boolean;
     cursor: WorldPoint;
     punched: boolean;
     now: number;
@@ -2130,17 +2203,21 @@ function nextWireGhost(
   const cell = snapCellWithHysteresis(
     skeletonOriginForDrop(wire.cursor, direction, wire.punched),
     ghost.slot,
+    wire.zoom,
   );
   if (cell.col === ghost.slot.col && cell.row === ghost.slot.row) return ghost;
   const slot = { ...ghost.slot, col: cell.col, row: cell.row };
   return {
     slot,
     landing: landingFor(slot),
-    settle: retargetCardSettle(
-      ghost.settle,
-      cellToWorldOrigin(cell.col, cell.row),
-      wire.now,
-    ),
+    settle:
+      wire.animate === false
+        ? createCardSettle(cellToWorldOrigin(cell.col, cell.row))
+        : retargetCardSettle(
+            ghost.settle,
+            cellToWorldOrigin(cell.col, cell.row),
+            wire.now,
+          ),
   };
 }
 
@@ -2155,6 +2232,12 @@ function onConnectMove(
   ) {
     return state;
   }
+  const start = state.phase.pendingStartClient ?? state.phase.touchStartClient;
+  const travel = start
+    ? Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y)
+    : Infinity;
+  if (state.phase.pendingStartClient && travel < DRAG_THRESHOLD_PX)
+    return state;
   const target = findWireTarget(
     state.phase.fromCardId,
     state.phase.fromPort,
@@ -2163,8 +2246,11 @@ function onConnectMove(
     action.surfaces,
     action.punched,
     action.canConnect,
+    action.zoom,
+    state.phase.target,
   );
   if (
+    !start &&
     state.phase.cursor.x === action.cursor.x &&
     state.phase.cursor.y === action.cursor.y &&
     sameWireTarget(state.phase.target, target)
@@ -2187,7 +2273,15 @@ function onConnectMove(
     exec({ kind: "scheduleDragFrame" });
   return {
     ...state,
-    phase: { ...state.phase, cursor: action.cursor, target, ghost },
+    phase: {
+      ...state.phase,
+      pendingStartClient: null,
+      touchStartClient:
+        travel < TOUCH_SLOP_PX ? state.phase.touchStartClient : null,
+      cursor: action.cursor,
+      target,
+      ghost,
+    },
   };
 }
 
@@ -2206,14 +2300,8 @@ function onConnectEnd(
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "setStoreActivePortKey", key: null });
   if (action.isCancel) return { ...state, phase: IDLE_PHASE };
-  // A port is a few pixels wide under a fingertip, and a tap on it draws no
-  // pipe: it opens the port chooser on that port.
-  const start = phase.touchStartClient;
-  if (
-    start !== null &&
-    Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y) <
-      TOUCH_SLOP_PX
-  ) {
+  // The final pointer sample has already passed through connectMove.
+  if (phase.touchStartClient) {
     exec({
       kind: "openPortChooser",
       cardId: phase.fromCardId,

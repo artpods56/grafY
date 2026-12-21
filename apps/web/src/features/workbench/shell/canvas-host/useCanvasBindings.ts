@@ -241,6 +241,7 @@ export function useCanvasBindings({
    * moves, while a handler still reads the current graph, never a stale one.
    */
   const canvasLiveRef = React.useRef({
+    cellScene,
     nodes,
     artifactViewers,
     activeServicePort,
@@ -271,6 +272,7 @@ export function useCanvasBindings({
   });
   React.useLayoutEffect(() => {
     canvasLiveRef.current = {
+      cellScene,
       nodes,
       artifactViewers,
       activeServicePort,
@@ -370,6 +372,7 @@ export function useCanvasBindings({
             graphCommandsFromCellResizeForDocument(
               authoredDocumentRef.current,
               commit,
+              live.cellScene?.surfaceById[cardId],
             ),
           );
         }
@@ -569,6 +572,7 @@ export function useCanvasBindings({
             localSessionId: projectRoom.localSessionId,
             graphId: openGraphId,
             ...cellScene,
+            allCards: cellScene.graph.cards,
             look: cellLook,
             routing: cellRouting,
             editable: localAuthoringEnabled,

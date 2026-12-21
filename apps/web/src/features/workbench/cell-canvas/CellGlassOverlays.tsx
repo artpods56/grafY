@@ -639,8 +639,10 @@ export function CellEdgeSelectorPill({
 /** The rubber-band selection box, from wherever the drag started. */
 export function CellMarqueeOverlay({
   marquee,
+  zoom,
 }: {
   marquee: CellMarqueeRect | null;
+  zoom: number;
 }) {
   if (marquee === null) return null;
   const left = Math.min(marquee.start.x, marquee.current.x);
@@ -651,7 +653,17 @@ export function CellMarqueeOverlay({
     <div
       aria-hidden="true"
       data-cell-marquee="true"
-      {...placed({ left, top, width, height }, s.marquee)}
+      {...placed(
+        {
+          left,
+          top,
+          width: width * zoom,
+          height: height * zoom,
+          transform: `scale(${1 / zoom})`,
+          transformOrigin: "0 0",
+        },
+        s.marquee,
+      )}
     />
   );
 }

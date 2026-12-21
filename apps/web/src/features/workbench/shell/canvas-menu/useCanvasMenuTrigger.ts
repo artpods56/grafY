@@ -105,6 +105,8 @@ export function useCanvasMenuTrigger(
     const menuTarget = canvasMenuTarget(target);
     if (!menuTarget) return;
     const start = { x: event.clientX, y: event.clientY };
+    const pointerId = event.pointerId;
+    let movedBeyondClick = false;
     let sawContextMenu = false;
 
     const suppressLateContextMenu = () => {
@@ -138,19 +140,33 @@ export function useCanvasMenuTrigger(
         }) as EventListener,
       ],
       [
+        "pointermove",
+        ((move: PointerEvent) => {
+          if (move.pointerId !== pointerId || movedBeyondClick) return;
+          movedBeyondClick =
+            distance(start, { x: move.clientX, y: move.clientY }) >
+            CLICK_SLOP_PX;
+        }) as EventListener,
+      ],
+      [
         "pointerup",
         ((up: PointerEvent) => {
-          if (up.button !== 2) return;
+          if (up.pointerId !== pointerId || up.button !== 2) return;
           stop();
           if (!sawContextMenu) {
             suppressLateContextMenu();
           }
           const end = { x: up.clientX, y: up.clientY };
-          if (distance(start, end) > CLICK_SLOP_PX) return;
+          if (movedBeyondClick || distance(start, end) > CLICK_SLOP_PX) return;
           onOpenRef.current({ point: end, target: menuTarget });
         }) as EventListener,
       ],
-      ["pointercancel", () => stop()],
+      [
+        "pointercancel",
+        ((cancel: PointerEvent) => {
+          if (cancel.pointerId === pointerId) stop();
+        }) as EventListener,
+      ],
     ]);
   }
 

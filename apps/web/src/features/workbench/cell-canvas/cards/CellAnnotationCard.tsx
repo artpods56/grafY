@@ -380,7 +380,11 @@ function CellAnnotationCardImpl(props: CellAnnotationCardProps) {
       ) : null}
       {resizable && !graph?.collapsed ? (
         <CellResizeGrip
-          cardId={card.id}
+          card={card}
+          label={
+            surface.title || (surface.variant === "note" ? "note" : "graph")
+          }
+          onResizeStep={props.onResizeStep}
           edge="se"
           visible={state.selected && !state.dragging}
           onResizeStart={onResizeStart}

@@ -10,7 +10,7 @@ import {
   type CellRect,
   type WorldPoint,
 } from "./cell-model";
-import { magneticTugOffset, snapCellWithHysteresis } from "./cell-transitions";
+import { snapCellWithHysteresis } from "./cell-transitions";
 
 export interface GroupDragSession {
   anchorCardId: string;
@@ -61,24 +61,28 @@ export function createGroupDragSession(
 
 export function updateGroupDragSession(
   session: GroupDragSession,
-  cards: readonly CellCardModel[],
   pointerWorld: WorldPoint,
+  zoom = 1,
+  precision = false,
 ): {
   session: GroupDragSession;
   snappedDelta: CellCoord;
-  visualOffset: WorldPoint;
   changedCell: boolean;
-  movedCards: CellCardModel[];
 } {
   const { anchorInitialCell, currentDelta, grabOffsetWorld } = session;
   const anchorRawOrigin = {
     x: pointerWorld.x - grabOffsetWorld.x,
     y: pointerWorld.y - grabOffsetWorld.y,
   };
-  const snappedAnchor = snapCellWithHysteresis(anchorRawOrigin, {
-    col: anchorInitialCell.col + currentDelta.col,
-    row: anchorInitialCell.row + currentDelta.row,
-  });
+  const snappedAnchor = snapCellWithHysteresis(
+    anchorRawOrigin,
+    {
+      col: anchorInitialCell.col + currentDelta.col,
+      row: anchorInitialCell.row + currentDelta.row,
+    },
+    zoom,
+    precision,
+  );
   const snappedDelta = {
     col: normalizeZero(snappedAnchor.col - anchorInitialCell.col),
     row: normalizeZero(snappedAnchor.row - anchorInitialCell.row),
@@ -86,7 +90,19 @@ export function updateGroupDragSession(
   const changedCell =
     snappedDelta.col !== currentDelta.col ||
     snappedDelta.row !== currentDelta.row;
-  const movedCards = cards.map((card) => {
+  return {
+    session: changedCell ? { ...session, currentDelta: snappedDelta } : session,
+    snappedDelta,
+    changedCell,
+  };
+}
+
+export function movedCardsForDrag(
+  session: GroupDragSession,
+  cards: readonly CellCardModel[],
+) {
+  const snappedDelta = session.currentDelta;
+  return cards.map((card) => {
     if (!session.movingCardIds.has(card.id)) return card;
     const initial = session.initialCells.get(card.id);
     if (!initial) return card;
@@ -94,13 +110,6 @@ export function updateGroupDragSession(
     const row = initial.row + snappedDelta.row;
     return col === card.col && row === card.row ? card : { ...card, col, row };
   });
-  return {
-    session: changedCell ? { ...session, currentDelta: snappedDelta } : session,
-    snappedDelta,
-    visualOffset: magneticTugOffset(anchorRawOrigin, snappedAnchor),
-    changedCell,
-    movedCards,
-  };
 }
 
 function pipeWellKeys(pipe: CellPipeModel): [string, string] {
@@ -172,6 +181,26 @@ export function hasCardOverlap(cards: readonly CellCardModel[]): boolean {
     }
   }
   return false;
+}
+
+/** Release can only commit the proposed landing, and only from the original cell. */
+export function canCommitCardMove(
+  card: CellCardModel,
+  initial: CellCoord,
+  delta: CellCoord,
+  occupants: readonly CellCardModel[],
+  movingIds: ReadonlySet<string> = new Set([card.id]),
+): boolean {
+  if (card.col !== initial.col || card.row !== initial.row) return false;
+  const landing = {
+    col: card.col + delta.col,
+    row: card.row + delta.row,
+    widthCells: card.widthCells,
+    heightCells: card.heightCells,
+  };
+  return !occupants.some(
+    (other) => !movingIds.has(other.id) && rectsOverlap(landing, other),
+  );
 }
 
 export function resolveNonOverlappingDelta(
@@ -254,35 +283,92 @@ export function minCardHeightCellsForPorts(
   );
 }
 
+export function cellResizeLimits(card: CellCardModel) {
+  const bounds = card.resizeBounds;
+  return {
+    minWidth: bounds?.minWidthCells ?? 6,
+    maxWidth: bounds?.maxWidthCells ?? 80,
+    minHeight: Math.max(
+      minCardHeightCellsForPorts(card),
+      bounds?.minHeightCells ?? 4,
+    ),
+    maxHeight: bounds?.maxHeightCells ?? 80,
+  };
+}
+
 export function computeCellResize(
   card: CellCardModel,
   edge: CellResizeEdge,
   startPointerWorld: WorldPoint,
   currentPointerWorld: WorldPoint,
 ): CellResizeCommit {
-  const bounds = card.resizeBounds;
+  const limits = cellResizeLimits(card);
   let { widthCells, heightCells } = card;
   if (edge === "e" || edge === "se") {
     const delta = Math.round(
       (currentPointerWorld.x - startPointerWorld.x) / CELL_SIZE,
     );
     widthCells = Math.max(
-      bounds?.minWidthCells ?? 6,
-      Math.min(bounds?.maxWidthCells ?? 80, widthCells + delta),
+      limits.minWidth,
+      Math.min(limits.maxWidth, widthCells + delta),
     );
   }
   if (edge === "s" || edge === "se") {
     const delta = Math.round(
       (currentPointerWorld.y - startPointerWorld.y) / CELL_SIZE,
     );
-    const minHeight = Math.max(
-      minCardHeightCellsForPorts(card),
-      bounds?.minHeightCells ?? 4,
-    );
     heightCells = Math.max(
-      minHeight,
-      Math.min(bounds?.maxHeightCells ?? 80, heightCells + delta),
+      limits.minHeight,
+      Math.min(limits.maxHeight, heightCells + delta),
     );
   }
   return { cardId: card.id, widthCells, heightCells };
+}
+
+/**
+ * Grow the right edge, then the bottom edge. Shrinks apply first so a card
+ * can move past a corner in one gesture. Never force a pre-existing overlap
+ * to shrink the original card or to break a fixed port's height floor.
+ */
+export function limitResizeToFreeCells(
+  card: CellCardModel,
+  requested: CellResizeCommit,
+  obstacles: readonly CellCardModel[],
+): { commit: CellResizeCommit; blocked: CellResizeEdge | null } {
+  let { widthCells, heightCells } = requested;
+  if (widthCells > card.widthCells) {
+    const height = Math.min(heightCells, card.heightCells);
+    for (const other of obstacles) {
+      if (
+        other.id === card.id ||
+        other.row >= card.row + height ||
+        other.row + other.heightCells <= card.row
+      )
+        continue;
+      if (other.col + other.widthCells <= card.col) continue;
+      widthCells = Math.min(
+        widthCells,
+        Math.max(card.widthCells, other.col - card.col),
+      );
+    }
+  }
+  if (heightCells > card.heightCells) {
+    for (const other of obstacles) {
+      if (
+        other.id === card.id ||
+        other.col >= card.col + widthCells ||
+        other.col + other.widthCells <= card.col
+      )
+        continue;
+      if (other.row + other.heightCells <= card.row) continue;
+      heightCells = Math.min(
+        heightCells,
+        Math.max(card.heightCells, other.row - card.row),
+      );
+    }
+  }
+  const east = widthCells !== requested.widthCells;
+  const south = heightCells !== requested.heightCells;
+  const blocked = east && south ? "se" : east ? "e" : south ? "s" : null;
+  return { commit: { cardId: card.id, widthCells, heightCells }, blocked };
 }

@@ -517,6 +517,7 @@ describe("rewind then fold", () => {
       },
       {
         kind: "movePointerDown",
+        initialCell: CARD,
         pointerId: 2,
         button: 0,
         clientX: 0,
@@ -729,10 +730,45 @@ describe("spread move", () => {
     foregroundCards: [CARD, { ...CARD, id: "blocker", col: 4, row: 10 }],
   });
 
+  it("does not override a peer who moved the spread during the drag", () => {
+    const pressed = act(boot(3, 3, false).state, {
+      kind: "movePointerDown",
+      initialCell: CARD,
+      pointerId: 4,
+      button: 0,
+      clientX: 0,
+      clientY: 0,
+      world: { x: 0, y: 0 },
+    });
+    const moved = act(pressed.state, {
+      kind: "movePointerMove",
+      pointerId: 4,
+      clientX: CELL_SIZE,
+      clientY: 0,
+      world: { x: CELL_SIZE, y: 0 },
+      nowMs: 1000,
+      animateMotion: false,
+    });
+    const card = { ...CARD, col: 10 };
+
+    const dropped = act(moved.state, {
+      kind: "movePointerEnd",
+      pointerId: 4,
+      world: { x: CELL_SIZE, y: 0 },
+      cancelled: false,
+      cardId: card.id,
+      scene: scene({ card, layoutStartCol: card.col, foregroundCards: [card] }),
+    });
+
+    expect(phaseKind(dropped.state)).toBe("idle");
+    expect(kinds(dropped.effects)).not.toContain("notifyMove");
+  });
+
   it("moves by a non-overlapping delta and ignores pointercancel", () => {
     let state = boot(3, 3, false).state;
     state = act(state, {
       kind: "movePointerDown",
+      initialCell: CARD,
       pointerId: 4,
       button: 0,
       clientX: 200,
@@ -745,7 +781,6 @@ describe("spread move", () => {
       clientX: 202,
       clientY: 100,
       world: { x: 202, y: 100 },
-      scene: hit,
       nowMs: 1000,
       animateMotion: false,
     });
@@ -757,7 +792,6 @@ describe("spread move", () => {
       clientX: 200 + 4 * CELL_SIZE,
       clientY: 100 + 2 * CELL_SIZE,
       world: { x: 200 + 4 * CELL_SIZE, y: 100 + 2 * CELL_SIZE },
-      scene: hit,
       nowMs: 1000,
       animateMotion: false,
     });
@@ -860,6 +894,7 @@ describe("keyboard reorder and syncProps", () => {
 
     const pressed = act(state, {
       kind: "movePointerDown",
+      initialCell: CARD,
       pointerId: 8,
       button: 0,
       clientX: 100,
@@ -911,6 +946,7 @@ describe("keyboard reorder and syncProps", () => {
 
     const gripPress = act(midResize, {
       kind: "movePointerDown",
+      initialCell: CARD,
       pointerId: 10,
       button: 0,
       clientX: 100,

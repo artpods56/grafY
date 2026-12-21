@@ -269,6 +269,41 @@ describe("marquee hit testing", () => {
     expect(cardsInMarqueeRect(cards, rect, "contain")).toEqual(["inside"]);
   });
 
+  it("requires the whole pipe route inside a containment marquee", () => {
+    const route: RoutedCellPipe = {
+      id: "in",
+      points: [
+        { x: 0, y: 1 },
+        { x: 10, y: 1 },
+      ],
+      cellPath: [],
+      sourceExit: "right",
+      targetExit: "left",
+      depth: 0,
+    };
+    const detour = {
+      ...route,
+      id: "out",
+      points: [
+        { x: 0, y: 1 },
+        { x: 20, y: 1 },
+        { x: 10, y: 1 },
+      ],
+    };
+    const rect = { start: { x: 10, y: 10 }, current: { x: 0, y: 0 } };
+
+    const hits = pipesInMarqueeRect(
+      new Map([
+        ["in", route],
+        ["out", detour],
+      ]),
+      rect,
+      "contain",
+    );
+
+    expect(hits).toEqual(["in"]);
+  });
+
   it("finds segments crossing the box from outside and excludes a diagonal near miss", () => {
     function route(id: string, ...points: WorldPoint[]): RoutedCellPipe {
       return {

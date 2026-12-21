@@ -915,12 +915,19 @@ function TiffPage({
   const startRegionEdit = useCallback(() => {
     startEditRef.current?.();
   }, []);
-  const zoomOut = useCallback(() => {
-    viewer.current?.viewport.zoomBy(0.5);
+  const stepZoom = useCallback((factor: number) => {
+    const viewport = viewer.current?.viewport;
+    if (!viewport) return;
+    const min = viewport.getHomeZoom() * PAGE_ZOOM_FLOOR;
+    const target = Math.min(
+      viewport.getMaxZoom(),
+      Math.max(min, viewport.getZoom() * factor),
+    );
+    viewport.zoomTo(target);
+    viewport.applyConstraints();
   }, []);
-  const zoomIn = useCallback(() => {
-    viewer.current?.viewport.zoomBy(2);
-  }, []);
+  const zoomOut = useCallback(() => stepZoom(0.5), [stepZoom]);
+  const zoomIn = useCallback(() => stepZoom(2), [stepZoom]);
   const fitImage = useCallback(() => {
     viewer.current?.viewport.goHome();
   }, []);
@@ -1110,7 +1117,7 @@ function TiffPage({
   const inPane = usePaneChrome(paneSlots);
   useEffect(() => {
     const osd = opened?.viewer;
-    if (!inPane || !osd || showMap) {
+    if (!osd || showMap) {
       return;
     }
     const publish = () => {
@@ -1135,7 +1142,7 @@ function TiffPage({
       osd.removeHandler("zoom", publish);
       osd.removeHandler("open", publish);
     };
-  }, [inPane, opened, showMap]);
+  }, [opened, showMap]);
 
   const message =
     error ?? (loaded ? (outdatedNotice ?? overlay?.notice) : "Loading image…");
@@ -1343,13 +1350,23 @@ function TiffPage({
           {!showMap && (
             <>
               <span {...stylex.props(s.group)}>
-                <IconButton size="2xs" label="Zoom out" onClick={zoomOut}>
+                <IconButton
+                  size="2xs"
+                  label="Zoom out"
+                  disabled={!activeViewZoom?.canZoomOut}
+                  onClick={zoomOut}
+                >
                   <Minus size={14} />
                 </IconButton>
                 <IconButton size="2xs" label="Fit image" onClick={fitImage}>
                   <Maximize size={14} />
                 </IconButton>
-                <IconButton size="2xs" label="Zoom in" onClick={zoomIn}>
+                <IconButton
+                  size="2xs"
+                  label="Zoom in"
+                  disabled={!activeViewZoom?.canZoomIn}
+                  onClick={zoomIn}
+                >
                   <Plus size={14} />
                 </IconButton>
               </span>

@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   runEffectReducer,
@@ -174,8 +174,7 @@ function canvasPress(
     clientPoint: { x: 0, y: 0 },
     worldPoint: { x: 0, y: 0 },
     held: { cardIds: [], pipeIds: [] },
-    foregroundCards: [],
-    routedPipes: new Map(),
+    toggleKey: false,
     ...patch,
   };
 }
@@ -265,7 +264,7 @@ describe("pan", () => {
     expect(moved.effects).toEqual([{ kind: "panViewportBy", dx: 6, dy: 2 }]);
 
     const next = act(initial, canvasPress()).state;
-    expect(next.phase.kind).toBe("marquee");
+    expect(next.phase.kind).toBe("backgroundPress");
   });
 
   it("pans from a right press, from anywhere and with Shift, keeping the selection", () => {
@@ -317,25 +316,23 @@ describe("marquee", () => {
         pointerId: 3,
         worldPoint: { x: -1, y: -1 },
         held: { cardIds: ["far"], pipeIds: [] },
-        foregroundCards: lone.graph.cards,
-        routedPipes: lone.layout.pipes,
       }),
     );
     expect(kinds(started.effects)).toEqual([
-      "previewSelection",
       "invokePaneClick",
-      "setStoreMarquee",
       "attachWindowGesture",
     ]);
-    expect(started.effects[2]).toMatchObject({
-      rect: { start: { x: -1, y: -1 }, current: { x: -1, y: -1 } },
-    });
+    expect(started.state.phase.kind).toBe("backgroundPress");
 
     const moved = act(started.state, {
       kind: "marqueeMove",
       pointerId: 3,
       worldPoint: { x: 100, y: 100 },
-      foregroundCards: lone.graph.cards,
+      clientPoint: { x: 10, y: 10 },
+      shiftKey: false,
+      toggleKey: false,
+      altKey: false,
+      cards: lone.graph.cards,
       routedPipes: lone.layout.pipes,
     });
     expect(kinds(moved.effects)).toEqual([
@@ -357,7 +354,11 @@ describe("marquee", () => {
         kind: "marqueeMove",
         pointerId: 3,
         worldPoint: { x: 1, y: 1 },
-        foregroundCards: lone.graph.cards,
+        clientPoint: { x: 10, y: 10 },
+        shiftKey: false,
+        toggleKey: false,
+        altKey: false,
+        cards: lone.graph.cards,
         routedPipes: lone.layout.pipes,
       }).state,
     ).toBe(ended.state);
@@ -370,13 +371,60 @@ describe("marquee", () => {
     );
     const ended = act(started.state, { kind: "marqueeEnd", pointerId: 1 });
     expect(kinds([...started.effects, ...ended.effects])).toEqual([
-      "previewSelection",
       "invokePaneClick",
-      "setStoreMarquee",
       "attachWindowGesture",
       "detachWindowGesture",
       "finishMarquee",
     ]);
+  });
+
+  it("ignores sub-threshold screen movement even at distant zoom", () => {
+    const down = act(initial, canvasPress());
+
+    const moved = act(down.state, {
+      kind: "marqueeMove",
+      pointerId: 1,
+      clientPoint: { x: 2, y: 1 },
+      worldPoint: { x: 12, y: 6 },
+      cards: lone.graph.cards,
+      routedPipes: lone.layout.pipes,
+      shiftKey: false,
+      altKey: false,
+      toggleKey: false,
+    });
+
+    expect(moved.effects).toEqual([]);
+    expect(moved.state.phase.kind).toBe("backgroundPress");
+  });
+
+  it("recomputes toggle and containment from the original selection", () => {
+    const down = act(
+      initial,
+      canvasPress({ held: { cardIds: ["source", "far"], pipeIds: [] } }),
+    );
+    const move = {
+      kind: "marqueeMove",
+      pointerId: 1,
+      clientPoint: { x: 100, y: 100 },
+      worldPoint: { x: 100, y: 100 },
+      cards: pair.graph.cards,
+      routedPipes: pair.layout.pipes,
+      shiftKey: false,
+      altKey: false,
+      toggleKey: true,
+    } as const;
+
+    const toggled = act(down.state, move);
+
+    expect(toggled.state.phase).toMatchObject({
+      preview: { cardIds: ["far"] },
+    });
+
+    const contained = act(toggled.state, { ...move, altKey: true });
+
+    expect(contained.state.phase).toMatchObject({
+      preview: { cardIds: ["source", "far"] },
+    });
   });
 
   it("adds to what was held with Shift", () => {
@@ -386,21 +434,21 @@ describe("marquee", () => {
         shiftKey: true,
         worldPoint: { x: -1, y: -1 },
         held: { cardIds: ["far"], pipeIds: ["kept"] },
-        foregroundCards: pair.graph.cards,
-        routedPipes: pair.layout.pipes,
       }),
     );
     expect(kinds(started.effects)).toEqual([
-      "previewSelection",
       "invokePaneClick",
-      "setStoreMarquee",
       "attachWindowGesture",
     ]);
     const moved = act(started.state, {
       kind: "marqueeMove",
       pointerId: 1,
       worldPoint: { x: 100, y: 100 },
-      foregroundCards: pair.graph.cards,
+      clientPoint: { x: 10, y: 10 },
+      shiftKey: true,
+      toggleKey: false,
+      altKey: false,
+      cards: pair.graph.cards,
       routedPipes: pair.layout.pipes,
     });
     expect(moved.effects[1]).toEqual({
@@ -411,6 +459,35 @@ describe("marquee", () => {
 });
 
 describe("card press and drag", () => {
+  it("does not rebuild the card array for drag samples inside one cell", () => {
+    const scene = sceneOf(
+      Array.from({ length: 100 }, (_, i) => card(String(i), i * 12, 0)),
+    );
+    const down = act(initial, press(scene, "0"));
+    const move = {
+      kind: "dragMove",
+      pointerId: 1,
+      now: 1,
+      openSpread: null,
+      worldPoint: { x: 8, y: 0 },
+      clientPoint: { x: 7, y: 0 },
+    } as const;
+    let { state } = act(down.state, move);
+    const rebuild = vi.spyOn(scene.graph.cards, "map");
+
+    for (let i = 0; i < 60; i++) {
+      const x = 8 + (i % 5);
+      state = act(state, {
+        ...move,
+        worldPoint: { x, y: 0 },
+        now: i + 2,
+      }).state;
+    }
+
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(dragPhase(state).session.currentDelta).toEqual({ col: 0, row: 0 });
+  });
+
   const board = sceneOf(
     [card("loose", 40, 2), card("stack", 12, 2), card("frame", 0, 20)],
     {
@@ -488,6 +565,7 @@ describe("card press and drag", () => {
 
     const released = act(nudged.state, {
       kind: "dragUp",
+      foreground: board.graph.cards,
       pointerId: 1,
       now: 20,
     });
@@ -502,21 +580,23 @@ describe("card press and drag", () => {
     });
   });
 
-  it("does not narrow selection when shift is held or the card was unselected", () => {
-    const shifted = act(
-      initial,
-      press(board, "loose", { shiftKey: true, wasSelectedBefore: true }),
-    );
-    expect(
-      kinds(
-        act(shifted.state, { kind: "dragUp", pointerId: 1, now: 1 }).effects,
-      ),
-    ).toEqual(["detachWindowGesture", "cancelDragFrame"]);
+  it.each([
+    { shiftKey: true, wasSelectedBefore: true },
+    { shiftKey: false, wasSelectedBefore: false },
+  ])("does not narrow selection on release with %o", (modifiers) => {
+    const down = act(initial, press(board, "loose", modifiers));
 
-    const fresh = act(initial, press(board, "loose"));
-    expect(
-      kinds(act(fresh.state, { kind: "dragUp", pointerId: 1, now: 1 }).effects),
-    ).not.toContain("commitSelection");
+    const released = act(down.state, {
+      kind: "dragUp",
+      foreground: board.graph.cards,
+      pointerId: 1,
+      now: 1,
+    });
+
+    expect(kinds(released.effects)).toEqual([
+      "detachWindowGesture",
+      "cancelDragFrame",
+    ]);
   });
 
   it("drags an empty section by itself, with nothing to collide with", () => {
@@ -728,6 +808,86 @@ describe("card press and drag", () => {
     ]);
   });
 
+  it("drops merge attraction as soon as precision mode is held", () => {
+    const start = act(
+      initial,
+      press(board, "loose", {
+        worldPoint: { x: 1000, y: 60 },
+        canMergeArtifactCards: () => true,
+        hasMergeCallback: true,
+      }),
+    );
+    const move = {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: 12, y: 0 },
+      worldPoint: { x: 400, y: 120 },
+      now: 1,
+      openSpread: null,
+    } as const;
+    const attracted = act(start.state, move);
+    expect(dragPhase(attracted.state).mergeTargetId).toBe("stack");
+
+    const precise = act(attracted.state, { ...move, precision: true });
+
+    expect(dragPhase(precise.state).mergeTargetId).toBeNull();
+    expect(precise.effects).toContainEqual({
+      kind: "setMergeTarget",
+      target: null,
+    });
+  });
+
+  it("draws the new cell and pipe directly and commits without a spring under reduced motion", () => {
+    const scene = sceneOf(
+      [
+        card("from", 0, 0, { ports: [port("out", "output")] }),
+        card("to", 20, 0, { ports: [port("in", "input")] }),
+      ],
+      {},
+      [
+        {
+          id: "p",
+          sourceCardId: "from",
+          sourcePortId: "out",
+          targetCardId: "to",
+          targetPortId: "in",
+          enabled: true,
+        },
+      ],
+    );
+    let { state } = act(
+      initial,
+      press(scene, "from", { animate: false, worldPoint: { x: 0, y: 0 } }),
+    );
+
+    for (const x of [25, 50]) {
+      const moved = act(state, {
+        kind: "dragMove",
+        pointerId: 1,
+        now: x,
+        openSpread: null,
+        clientPoint: { x, y: 0 },
+        worldPoint: { x, y: 0 },
+      });
+
+      expect(moved.state.dragFrame?.visualOffset).toEqual({ x, y: 0 });
+      expect(dragPhase(moved.state).pipes[0]?.morphing).toBe(false);
+      expect(kinds(moved.effects)).not.toContain("scheduleDragFrame");
+      state = moved.state;
+    }
+
+    const release = act(state, {
+      kind: "dragUp",
+      foreground: scene.graph.cards,
+      pointerId: 1,
+      now: 55,
+    });
+
+    expect(release.state.phase.kind).toBe("idle");
+    expect(kinds(release.effects)).toContain("commitMoveCards");
+    expect(kinds(release.effects)).not.toContain("scheduleDragFrame");
+  });
+
   it("arms pipes, reroutes on a cell change, and commits the landing before settle", () => {
     const pressed = act(
       initial,
@@ -755,6 +915,7 @@ describe("card press and drag", () => {
 
     const released = act(moved.state, {
       kind: "dragUp",
+      foreground: board.graph.cards,
       pointerId: 1,
       now: 120,
     });
@@ -806,6 +967,7 @@ describe("card press and drag", () => {
 
       const released = act(moved.state, {
         kind: "dragUp",
+        foreground: board.graph.cards,
         pointerId: 1,
         now: 11,
       });
@@ -832,6 +994,72 @@ describe("card press and drag", () => {
     },
   );
 
+  it.each([
+    card("peer", 40, 0),
+    card("peer", 16, -22, { widthCells: 48, heightCells: 52 }),
+  ])(
+    "cancels when a $widthCells by $heightCells peer takes the previewed landing",
+    (peer) => {
+      const moving = card("moving", 0, 0);
+      const scene = sceneOf([moving, { ...peer, col: 80 }]);
+      const pressed = act(
+        initial,
+        press(scene, moving.id, { worldPoint: { x: 0, y: 0 } }),
+      );
+      const point = { x: 40 * CELL_SIZE, y: 0 };
+      const moved = act(pressed.state, {
+        kind: "dragMove",
+        pointerId: 1,
+        clientPoint: point,
+        worldPoint: point,
+        now: 10,
+        openSpread: null,
+      });
+      expect(dragPhase(moved.state).landingDelta).toEqual({ col: 40, row: 0 });
+
+      const released = act(moved.state, {
+        kind: "dragUp",
+        pointerId: 1,
+        now: 20,
+        foreground: [moving, peer],
+      });
+
+      expect(kinds(released.effects)).not.toContain("commitMoveCards");
+      expect(released.effects).toContainEqual({
+        kind: "notifyDragProgress",
+        moves: null,
+      });
+      expect(released.state.phase.kind).toBe("idle");
+      expect(released.state.dragFrame).toBeNull();
+    },
+  );
+
+  it("cancels a drag when a peer has moved the same card", () => {
+    const moving = card("moving", 0, 0);
+    const scene = sceneOf([moving]);
+    const pressed = act(initial, press(scene, moving.id));
+    const point = { x: 2 * CELL_SIZE, y: 0 };
+    const moved = act(pressed.state, {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: point,
+      worldPoint: point,
+      now: 10,
+      openSpread: null,
+    });
+
+    const released = act(moved.state, {
+      kind: "dragUp",
+      pointerId: 1,
+      now: 20,
+      foreground: [{ ...moving, col: 3 }],
+    });
+
+    expect(kinds(released.effects)).not.toContain("commitMoveCards");
+    expect(released.state.phase.kind).toBe("idle");
+    expect(released.state.dragFrame).toBeNull();
+  });
+
   it("does not commit a move when the card lands on its own cell", () => {
     const pressed = act(initial, press(board, "loose"));
     const moved = act(pressed.state, {
@@ -845,6 +1073,7 @@ describe("card press and drag", () => {
     expect(dragPhase(moved.state).landingDelta).toEqual({ col: 0, row: 0 });
     const released = act(moved.state, {
       kind: "dragUp",
+      foreground: board.graph.cards,
       pointerId: 1,
       now: 60,
     });
@@ -872,6 +1101,7 @@ describe("card press and drag", () => {
     });
     const released = act(moved.state, {
       kind: "dragUp",
+      foreground: board.graph.cards,
       pointerId: 1,
       now: 100,
     });
@@ -911,6 +1141,7 @@ describe("card press and drag", () => {
 
     const dropped = act(moved.state, {
       kind: "dragUp",
+      foreground: board.graph.cards,
       pointerId: 1,
       now: 220,
     });
@@ -987,6 +1218,7 @@ describe("card press and drag", () => {
 
     const dropped = act(moved.state, {
       kind: "dragUp",
+      foreground: board.graph.cards,
       pointerId: 1,
       now: 320,
     });
@@ -1082,6 +1314,64 @@ describe("resize", () => {
     expect(wrong.state).toBe(started.state);
   });
 
+  it.each([
+    [card("east", 14, 0), 14, 12, "e"],
+    [card("south", 0, 8), 18, 8, "s"],
+    [card("corner", 14, 8), 18, 8, "s"],
+  ] as const)(
+    "clamps preview and release at $0.id",
+    (other, widthCells, heightCells, blocked) => {
+      const down = begin();
+      const sample = {
+        cardId: "plate",
+        edge: "se",
+        worldPoint: { x: 150, y: 150 },
+        obstacles: [plate, other],
+      } as const;
+
+      const moved = act(down.state, { kind: "resizeMove", ...sample });
+
+      expect(moved.state.phase).toMatchObject({
+        preview: { widthCells, heightCells },
+        blocked,
+      });
+
+      const released = act(moved.state, { kind: "resizeEnd", ...sample });
+
+      expect(released.effects).toContainEqual({
+        kind: "commitResizeCard",
+        commit: { cardId: "plate", widthCells, heightCells },
+      });
+    },
+  );
+
+  it("clamps growth from the current origin when a peer moves the resizing card", () => {
+    const down = begin();
+    const east = card("east", 16, 0);
+    const sample = {
+      cardId: plate.id,
+      edge: "e",
+      worldPoint: { x: 4 * CELL_SIZE, y: 0 },
+    } as const;
+    const moved = act(down.state, {
+      kind: "resizeMove",
+      ...sample,
+      obstacles: [plate, east],
+    });
+    expect(moved.state.phase).toMatchObject({ preview: { widthCells: 16 } });
+
+    const released = act(moved.state, {
+      kind: "resizeEnd",
+      ...sample,
+      obstacles: [{ ...plate, col: 2, widthCells: 16 }, east],
+    });
+
+    expect(released.effects).toContainEqual({
+      kind: "commitResizeCard",
+      commit: { cardId: plate.id, widthCells: 14, heightCells: 6 },
+    });
+  });
+
   it("counts a real size change and commits it on release", () => {
     const started = begin();
     const grown = act(started.state, {
@@ -1155,6 +1445,7 @@ describe("connect", () => {
   function begin(cursor = { x: 0, y: 0 }) {
     return act(initial, {
       kind: "startConnect",
+      clientPoint: cursor,
       pointerId: 5,
       fromCardId: "source",
       fromPort,
@@ -1165,74 +1456,126 @@ describe("connect", () => {
     });
   }
 
-  function fingerOnPort(x: number, y: number) {
-    return act(initial, {
-      kind: "startConnect",
-      pointerId: 5,
-      fromCardId: "source",
-      fromPort,
-      cursor: { x: 0, y: 0 },
-      cards,
-      surfaces: {},
-      punched: false,
-      asSecondFinger: finger(5, x, y, { cardId: "source" }),
-    });
-  }
+  it.each([
+    { travel: 0, connects: false },
+    { travel: DRAG_THRESHOLD_PX - 1, connects: false },
+    { travel: DRAG_THRESHOLD_PX, connects: true },
+  ])(
+    "gates magnetic wiring at minimum zoom after $travel CSS pixels of travel",
+    ({ travel, connects }) => {
+      const zoom = 0.15;
+      const nearby = { ...sink, col: 16 };
+      const cursor = portAnchorCenter(source, fromPort, true);
+      const clientPoint = { x: 100, y: 100 };
+      const wire = {
+        pointerId: 5,
+        cards: [source, nearby],
+        surfaces: {},
+        punched: true,
+      };
+      const down = act(initial, {
+        kind: "startConnect",
+        ...wire,
+        fromCardId: source.id,
+        fromPort,
+        clientPoint,
+        cursor,
+      });
+      const end = { ...clientPoint, x: clientPoint.x + travel };
 
-  it("opens the port chooser when a finger taps a port, even beside a target", () => {
-    const down = fingerOnPort(100, 100);
-    // A target in reach of the tap must not be wired by accident.
-    const near = act(down.state, {
-      kind: "connectMove",
-      now: 0,
-      pointerId: 5,
-      cursor: sinkCentre,
-      cards,
-      surfaces: {},
-      punched: false,
-    });
-    const lifted = act(near.state, {
-      kind: "connectEnd",
-      cards,
-      surfaces: {},
-      punched: false,
-      pointerId: 5,
-      clientPoint: { x: 100 + TOUCH_SLOP_PX - 1, y: 100 },
-      isCancel: false,
-    });
-    expect(lifted.state.phase).toEqual({ kind: "idle" });
-    expect(lifted.effects).toContainEqual({
-      kind: "openPortChooser",
-      cardId: "source",
-      portKey: "output:out",
-    });
-    expect(kinds(lifted.effects)).not.toContain("commitConnect");
-    expect(kinds(lifted.effects)).not.toContain("notifyConnectDropEmpty");
-  });
+      const moved = act(down.state, {
+        kind: "connectMove",
+        ...wire,
+        zoom,
+        clientPoint: end,
+        cursor: { ...cursor, x: cursor.x + travel / zoom },
+        now: 1,
+      });
+      const up = act(moved.state, {
+        kind: "connectEnd",
+        ...wire,
+        clientPoint: end,
+        isCancel: false,
+      });
 
-  it("wires a finger that drags past the slop, as a mouse does", () => {
-    const down = fingerOnPort(100, 100);
-    const near = act(down.state, {
-      kind: "connectMove",
-      now: 0,
-      pointerId: 5,
-      cursor: sinkCentre,
-      cards,
-      surfaces: {},
-      punched: false,
-    });
-    const lifted = act(near.state, {
-      kind: "connectEnd",
-      cards,
-      surfaces: {},
-      punched: false,
-      pointerId: 5,
-      clientPoint: { x: 100 + TOUCH_SLOP_PX, y: 100 },
-      isCancel: false,
-    });
-    expect(kinds(lifted.effects)).toContain("commitConnect");
-    expect(kinds(lifted.effects)).not.toContain("openPortChooser");
-  });
+      expect(down.state.phase).toMatchObject({ target: null });
+      expect(moved.state.phase).toMatchObject({
+        target: connects ? { cardId: nearby.id } : null,
+      });
+      expect(kinds(up.effects).includes("commitConnect")).toBe(connects);
+    },
+  );
+
+  it.each([
+    { travel: TOUCH_SLOP_PX - 1, connects: false },
+    { travel: TOUCH_SLOP_PX, connects: true },
+    { travel: 20, connects: true },
+  ])(
+    "remembers $travel px of touch travel on return to an adjacent punched port",
+    ({ travel, connects }) => {
+      const zoom = 0.15;
+      const adjacent = { ...sink, col: source.col + source.widthCells };
+      const cursor = portAnchorCenter(source, fromPort, true);
+      const target = portAnchorCenter(adjacent, adjacent.ports[0]!, true);
+      const wire = {
+        pointerId: 5,
+        cards: [source, adjacent],
+        surfaces: {},
+        punched: true,
+      };
+      const down = act(initial, {
+        kind: "startConnect",
+        ...wire,
+        fromCardId: source.id,
+        fromPort,
+        clientPoint: { x: 100, y: 100 },
+        cursor,
+        asSecondFinger: finger(5, 100, 100, { cardId: source.id }),
+      });
+      const away = act(down.state, {
+        kind: "connectMove",
+        ...wire,
+        zoom,
+        clientPoint: { x: 100, y: 100 + travel },
+        cursor: { x: cursor.x, y: cursor.y + travel / zoom },
+        now: 1,
+      });
+      // The target is only 6.6 CSS pixels from the press at minimum zoom.
+      const end = { x: 100 + (target.x - cursor.x) * zoom, y: 100 };
+
+      const back = act(away.state, {
+        kind: "connectMove",
+        ...wire,
+        zoom,
+        clientPoint: end,
+        cursor: target,
+        now: 2,
+      });
+      const lifted = act(back.state, {
+        kind: "connectEnd",
+        ...wire,
+        clientPoint: end,
+        isCancel: false,
+      });
+
+      expect(back.state.phase).toMatchObject({
+        target: { cardId: adjacent.id },
+      });
+      expect(lifted.state.phase.kind).toBe("idle");
+      expect(kinds(lifted.effects)).not.toContain("notifyConnectDropEmpty");
+      if (connects) {
+        expect(kinds(lifted.effects)).toContain("commitConnect");
+        expect(kinds(lifted.effects)).not.toContain("openPortChooser");
+      } else {
+        expect(lifted.effects).toContainEqual({
+          kind: "openPortChooser",
+          cardId: source.id,
+          portKey: "output:out",
+        });
+        expect(kinds(lifted.effects)).not.toContain("commitConnect");
+      }
+    },
+  );
 
   it("never opens the chooser for a mouse click on a port", () => {
     const lifted = act(begin().state, {
@@ -1246,6 +1589,44 @@ describe("connect", () => {
     });
     expect(kinds(lifted.effects)).not.toContain("openPortChooser");
   });
+
+  it.each([0.15, 0.5, 1, 2])(
+    "captures and retains a wire target in screen pixels at zoom %f",
+    (zoom) => {
+      const move = (offset: number) =>
+        ({
+          kind: "connectMove",
+          clientPoint: {
+            x: sinkCentre.x * zoom + offset,
+            y: sinkCentre.y * zoom,
+          },
+          now: 0,
+          pointerId: 5,
+          zoom,
+          cards,
+          surfaces: {},
+          punched: false,
+          cursor: { x: sinkCentre.x + offset / zoom, y: sinkCentre.y },
+        }) as const;
+      const start = begin();
+
+      const outside = act(start.state, move(22.5));
+
+      expect(outside.state.phase).toMatchObject({ target: null });
+
+      const inside = act(outside.state, move(21));
+
+      expect(inside.state.phase).toMatchObject({ target: { cardId: "sink" } });
+
+      const held = act(inside.state, move(22.5));
+
+      expect(held.state.phase).toMatchObject({ target: { cardId: "sink" } });
+
+      const released = act(held.state, move(26));
+
+      expect(released.state.phase).toMatchObject({ target: null });
+    },
+  );
 
   it("snaps to a port inside the radius and commits that connection", () => {
     expect(WIRE_SNAP_RADIUS).toBe(22);
@@ -1262,6 +1643,7 @@ describe("connect", () => {
 
     const near = act(far.state, {
       kind: "connectMove",
+      clientPoint: sinkCentre,
       now: 0,
       pointerId: 5,
       cursor: { x: sinkCentre.x + 4, y: sinkCentre.y },
@@ -1276,6 +1658,7 @@ describe("connect", () => {
 
     const held = act(near.state, {
       kind: "connectMove",
+      clientPoint: { x: 0, y: 0 },
       now: 0,
       pointerId: 9,
       cursor: { x: 0, y: 0 },
@@ -1374,6 +1757,7 @@ describe("connect", () => {
     const overSection = { x: 35 * CELL_SIZE, y: 30 * CELL_SIZE };
     const started = act(initial, {
       kind: "startConnect",
+      clientPoint: overSection,
       pointerId: 5,
       fromCardId: "source",
       fromPort,
@@ -1413,6 +1797,7 @@ describe("connect", () => {
     ) =>
       act(state, {
         kind: "connectMove",
+        clientPoint: at(cells),
         now,
         pointerId: 5,
         cursor: at(cells),
@@ -1471,17 +1856,20 @@ describe("connect", () => {
   });
 
   it("skips a port the caller rejects", () => {
-    const rejected = act(initial, {
-      kind: "startConnect",
+    const started = begin();
+
+    const rejected = act(started.state, {
+      kind: "connectMove",
       pointerId: 5,
-      fromCardId: "source",
-      fromPort,
+      now: 1,
+      clientPoint: sinkCentre,
       cursor: sinkCentre,
       cards,
       surfaces: {},
       punched: false,
       canConnect: () => false,
     });
+
     expect(rejected.state.phase).toMatchObject({ target: null });
   });
 });
@@ -1498,6 +1886,7 @@ describe("exclusive gestures", () => {
     });
     const connecting = act(resizing.state, {
       kind: "startConnect",
+      clientPoint: { x: 10, y: 10 },
       pointerId: 2,
       fromCardId: "plate",
       fromPort: port("out", "output"),
@@ -1657,12 +2046,14 @@ describe("touch", () => {
     });
     const held = act(act(initial, action).state, {
       kind: "dragUp",
+      foreground: solo.graph.cards,
       pointerId: 1,
       now: 1000 + TOUCH_LONG_PRESS_MS,
     });
     expect(kinds(held.effects)).not.toContain("commitSelection");
     const tapped = act(act(initial, action).state, {
       kind: "dragUp",
+      foreground: solo.graph.cards,
       pointerId: 1,
       now: 1100,
     });

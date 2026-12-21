@@ -268,6 +268,59 @@ describe("CellCanvas", () => {
     expect(renderCard).not.toHaveBeenCalled();
   });
 
+  it.each(["viewer", "consumed", "canvas"])(
+    "keeps Safari pinch ownership from gesturestart on the %s",
+    (owner) => {
+      const points = Object.getOwnPropertyDescriptor(
+        navigator,
+        "maxTouchPoints",
+      );
+      Object.defineProperty(navigator, "maxTouchPoints", {
+        configurable: true,
+        value: 0,
+      });
+      try {
+        const { container } = mountCanvas({
+          autoFitOnMount: false,
+          exposeDebugApi: true,
+          children: <div data-cell-interactive-viewport />,
+        });
+        const canvas = container.querySelector("[data-cell-canvas]")!;
+        const viewer = container.querySelector(
+          "[data-cell-interactive-viewport]",
+        )!;
+        const start = new MouseEvent("gesturestart", {
+          bubbles: true,
+          cancelable: true,
+        });
+        if (owner === "consumed") start.preventDefault();
+        const change = Object.assign(
+          new MouseEvent("gesturechange", { bubbles: true, cancelable: true }),
+          { scale: 1.5 },
+        );
+        const end = new Event("gestureend", {
+          bubbles: true,
+          cancelable: true,
+        });
+
+        React.act(() => {
+          (owner === "viewer" ? viewer : canvas).dispatchEvent(start);
+          (owner === "canvas" ? viewer : canvas).dispatchEvent(change);
+          canvas.dispatchEvent(end);
+        });
+
+        expect(change.defaultPrevented).toBe(owner === "canvas");
+        expect(end.defaultPrevented).toBe(owner === "canvas");
+        expect(window.__cellCanvas!.getViewport().zoom).toBe(
+          owner === "canvas" ? 1.5 : 1,
+        );
+      } finally {
+        if (points) Object.defineProperty(navigator, "maxTouchPoints", points);
+        else Reflect.deleteProperty(navigator, "maxTouchPoints");
+      }
+    },
+  );
+
   it("zooms around the pointer with a plain mouse wheel", () => {
     const { container } = mountCanvas({
       autoFitOnMount: false,
@@ -624,14 +677,23 @@ describe("CellCanvas", () => {
     },
   );
 
-  it.each(["Delete", "Backspace", "f"])(
-    "ignores %s while a marquee shows a selection preview",
-    (key) => {
+  it.each([
+    ["Delete", 1],
+    ["Backspace", 1],
+    ["f", 1],
+    ["Delete", 100],
+    ["Backspace", 100],
+    ["f", 100],
+  ] as const)(
+    "protects the held selection from %s after a %i px background drag",
+    (key, clientX) => {
+      const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
       const onOpenInStage = vi.fn();
       const onRemoveCards = vi.fn();
       const onRemovePipes = vi.fn();
       const { container } = mountCanvas({
         autoFitOnMount: false,
+        onHandleReady: ready,
         onOpenInStage,
         onRemoveCards,
         onRemovePipes,
@@ -644,10 +706,11 @@ describe("CellCanvas", () => {
           new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
         );
         window.dispatchEvent(
-          new PointerEvent("pointermove", { clientX: 100, clientY: 100 }),
+          new PointerEvent("pointermove", { clientX, clientY: 0 }),
         );
       });
 
+      const handle = ready.mock.calls[0]![0]!;
       React.act(() =>
         window.dispatchEvent(new KeyboardEvent("keydown", { key })),
       );
@@ -655,6 +718,11 @@ describe("CellCanvas", () => {
       expect(onOpenInStage).not.toHaveBeenCalled();
       expect(onRemoveCards).not.toHaveBeenCalled();
       expect(onRemovePipes).not.toHaveBeenCalled();
+      expect(handle.isMarqueeActive()).toBe(true);
+
+      React.act(() => window.dispatchEvent(new PointerEvent("pointercancel")));
+
+      expect(handle.isMarqueeActive()).toBe(false);
     },
   );
 
@@ -701,7 +769,11 @@ describe("CellCanvas", () => {
           }),
         );
         window.dispatchEvent(
-          new PointerEvent("pointerup", { clientX: 100, clientY: 100 }),
+          new PointerEvent("pointerup", {
+            clientX: 100,
+            clientY: 100,
+            shiftKey: true,
+          }),
         );
       });
 
@@ -709,6 +781,175 @@ describe("CellCanvas", () => {
         cardIds: new Set(["source", "sink"]),
         pipeIds: new Set(expected),
       });
+    },
+  );
+
+  it("selects notes without adding frames or muted notes", () => {
+    const onSelectionChange = vi.fn();
+    const note = {
+      kind: "annotation",
+      variant: "note",
+      layer: "under-cards",
+      color: "slate",
+      title: "",
+      bodyText: "Note",
+    } as const;
+    const cards = ["note", "muted", "frame"].map((id) => ({
+      ...TEST_GRAPH.cards[0]!,
+      id,
+      ports: [],
+    }));
+    const { container } = mountCanvas({
+      graph: { cards, pipes: [] },
+      mutedCardIds: new Set(["muted"]),
+      surfaceById: {
+        note,
+        muted: note,
+        frame: { ...note, variant: "section" },
+      },
+      autoFitOnMount: false,
+      onSelectionChange,
+    });
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+
+    React.act(() => {
+      canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      window.dispatchEvent(
+        new PointerEvent("pointerup", { clientX: 100, clientY: 100 }),
+      );
+    });
+
+    expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({
+      cardIds: new Set(["note"]),
+      pipeIds: new Set(),
+    });
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      "1 selected",
+    );
+  });
+
+  it.each(["Control", "Meta", "Alt"])(
+    "reprojects a stationary marquee when %s changes",
+    (key) => {
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        selectedCardIds: new Set(["source"]),
+      });
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      const source = container.querySelector('[data-card-id="source"]')!;
+      React.act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true }),
+        );
+        window.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 100, clientY: 100 }),
+        );
+      });
+
+      React.act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            ctrlKey: key === "Control",
+            metaKey: key === "Meta",
+            altKey: key === "Alt",
+          }),
+        );
+      });
+
+      expect(source.getAttribute("data-selected")).not.toBe("true");
+
+      React.act(() => {
+        window.dispatchEvent(new KeyboardEvent("keyup", { key }));
+      });
+
+      expect(source.getAttribute("data-selected")).toBe("true");
+    },
+  );
+
+  it("updates the stationary marquee preview after a camera change away from the edge", () => {
+    const ready = vi.fn<(handle: CellCanvasHandle | null) => void>();
+    const onSelectionChange = vi.fn();
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      onHandleReady: ready,
+      onSelectionChange,
+    });
+    const handle = ready.mock.calls[0]![0]!;
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
+    const sink = container.querySelector('[data-card-id="sink"]')!;
+    const endpoint = { clientX: 420, clientY: 100 };
+    React.act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 380,
+          clientY: 40,
+        }),
+      );
+      window.dispatchEvent(new PointerEvent("pointermove", endpoint));
+    });
+    expect(sink.getAttribute("data-selected")).not.toBe("true");
+
+    React.act(() => {
+      handle.viewAt(500, 300, 2, 500, 300);
+    });
+
+    expect(sink.getAttribute("data-selected")).toBe("true");
+
+    React.act(() =>
+      window.dispatchEvent(new PointerEvent("pointerup", endpoint)),
+    );
+
+    expect(onSelectionChange).toHaveBeenCalledWith(
+      expect.objectContaining({ cardIds: new Set(["sink"]) }),
+    );
+  });
+
+  it.each(["pointercancel", "pointerup"])(
+    "extends a stationary marquee until %s",
+    (end) => {
+      vi.useFakeTimers();
+      try {
+        const { container } = mountCanvas({
+          autoFitOnMount: false,
+          exposeDebugApi: true,
+        });
+        const canvas = container.querySelector("[data-cell-canvas]")!;
+        canvas.getBoundingClientRect = () => new DOMRect(0, 0, 440, 300);
+        const endpoint = { clientX: 439, clientY: 100 };
+        React.act(() => {
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              clientX: 380,
+              clientY: 50,
+            }),
+          );
+          window.dispatchEvent(new PointerEvent("pointermove", endpoint));
+        });
+        const sink = container.querySelector('[data-card-id="sink"]')!;
+        expect(sink.getAttribute("data-selected")).not.toBe("true");
+
+        React.act(() => {
+          vi.advanceTimersByTime(96);
+        });
+
+        expect(sink.getAttribute("data-selected")).toBe("true");
+        const x = window.__cellCanvas!.getViewport().x;
+        expect(x).toBeLessThan(-11);
+
+        React.act(() => {
+          window.dispatchEvent(new PointerEvent(end, endpoint));
+          vi.advanceTimersByTime(96);
+        });
+
+        expect(window.__cellCanvas!.getViewport().x).toBe(x);
+        expect(container.querySelector("[data-cell-marquee]")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
 
@@ -960,7 +1201,40 @@ describe("CellCanvas", () => {
     }
   });
 
+  it("keeps a settled card on the shared two-dimensional plane", () => {
+    const { container } = mountCanvas({ autoFitOnMount: false });
+
+    const card = container.querySelector<HTMLElement>('[data-card-id="sink"]')!;
+
+    expect(card.style.transform).toBe("translate(450px, 50px)");
+  });
+
+  it("shows a peer at the latest cell immediately under reduced motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      const peer: CellRemotePeerState = {
+        actorId: "actor",
+        displayName: "Ada",
+        color: "#059669",
+        cursor: null,
+        activity: "moving_nodes",
+        selectedCardIds: ["sink"],
+        draggingCards: { sink: { col: 22, row: 2 } },
+      };
+
+      const { container } = mountCanvas({ remotePeers: [peer] });
+
+      const card = container.querySelector<HTMLElement>(
+        '[data-card-id="sink"]',
+      )!;
+      expect(card.style.transform).toBe("translate(550px, 50px)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("animates the actual card during a remote drag and holds it across release", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.useFakeTimers();
     try {
       const peer: CellRemotePeerState = {
@@ -977,7 +1251,7 @@ describe("CellCanvas", () => {
         '[data-card-id="sink"]',
       );
       const readX = () =>
-        Number(card?.style.transform.match(/translate3d\(([^p]+)px/)?.[1]);
+        Number(card?.style.transform.match(/translate\(([^p]+)px/)?.[1]);
       expect(readX()).toBe(450);
 
       React.act(() => vi.advanceTimersByTime(96));
@@ -1000,6 +1274,7 @@ describe("CellCanvas", () => {
       React.act(() => vi.advanceTimersByTime(1000));
       expect(readX()).toBe(550);
     } finally {
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });
@@ -1449,6 +1724,30 @@ describe("CellCanvas", () => {
     expect(onRemoveCards).not.toHaveBeenCalled();
     expect(onRemovePipes).not.toHaveBeenCalled();
   });
+
+  it.each(["inert", "consumed", "composing"])(
+    "preserves selection for %s Escape",
+    (reason) => {
+      const onSelectionChange = vi.fn();
+      const { container } = mountCanvas({
+        selectedCardIds: new Set(["source"]),
+        onSelectionChange,
+      });
+      if (reason === "inert") container.setAttribute("inert", "");
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        isComposing: reason === "composing",
+      });
+      if (reason === "consumed") escape.preventDefault();
+
+      React.act(() => {
+        window.dispatchEvent(escape);
+      });
+
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    },
+  );
 
   it("leaves the canvas alone when a key arrives from inside a dialog", () => {
     const onRemoveCards = vi.fn();
@@ -2095,6 +2394,156 @@ describe("CellCanvas", () => {
     }
   });
 
+  it.each([
+    ["ArrowLeft", 11, 6],
+    ["ArrowRight", 13, 6],
+    ["ArrowUp", 12, 5],
+    ["ArrowDown", 12, 7],
+  ] as const)(
+    "resizes a selected card by one cell with %s",
+    (key, widthCells, heightCells) => {
+      const onResizeCard = vi.fn();
+      const { container } = mountCanvas({
+        onResizeCard,
+        selectedCardIds: new Set(["source"]),
+      });
+      const grip = container.querySelector<HTMLElement>(
+        '[data-resize-card-id="source"]',
+      )!;
+      grip.focus();
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key,
+      });
+
+      React.act(() => {
+        grip.dispatchEvent(event);
+      });
+
+      expect(document.activeElement).toBe(grip);
+      expect(grip.getAttribute("aria-label")).toBe("Resize Source");
+      expect(event.defaultPrevented).toBe(true);
+      expect(onResizeCard).toHaveBeenCalledExactlyOnceWith({
+        cardId: "source",
+        widthCells,
+        heightCells,
+      });
+    },
+  );
+
+  it.each(["lostpointercapture", "pointercancel"])(
+    "cancels the resize and accepts arrow keys after %s",
+    (interruption) => {
+      const onResizeCard = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        onResizeCard,
+        selectedCardIds: new Set(["source"]),
+      });
+      const grip = container.querySelector<HTMLElement>(
+        '[data-resize-card-id="source"]',
+      )!;
+      grip.focus();
+      React.act(() => {
+        grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        grip.dispatchEvent(
+          new PointerEvent("pointermove", { bubbles: true, clientX: 50 }),
+        );
+      });
+      expect(grip.getAttribute("aria-valuenow")).toBe("14");
+
+      React.act(() => {
+        grip.dispatchEvent(new PointerEvent(interruption, { bubbles: true }));
+      });
+
+      expect(grip.getAttribute("aria-valuenow")).toBe("12");
+      expect(onResizeCard).not.toHaveBeenCalled();
+
+      React.act(() => {
+        grip.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }),
+        );
+      });
+
+      expect(onResizeCard).toHaveBeenCalledExactlyOnceWith({
+        cardId: "source",
+        widthCells: 13,
+        heightCells: 6,
+      });
+    },
+  );
+
+  it("shows a blocked edge and stops a resize at a muted neighbour", () => {
+    const onResizeCard = vi.fn();
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      onResizeCard,
+      selectedCardIds: new Set(["source"]),
+      mutedCardIds: new Set(["sink"]),
+    });
+    const grip = container.querySelector('[data-resize-card-id="source"]')!;
+    const end = { bubbles: true, clientX: 550, clientY: 200 };
+    React.act(() => {
+      grip.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 350,
+          clientY: 200,
+        }),
+      );
+    });
+
+    React.act(() => {
+      grip.dispatchEvent(new PointerEvent("pointermove", end));
+    });
+
+    expect(grip.getAttribute("data-resize-blocked")).toBe("e");
+
+    React.act(() => {
+      grip.dispatchEvent(new PointerEvent("pointerup", end));
+    });
+
+    expect(onResizeCard).toHaveBeenCalledExactlyOnceWith({
+      cardId: "source",
+      widthCells: 16,
+      heightCells: 6,
+    });
+    expect(grip.hasAttribute("data-resize-blocked")).toBe(false);
+  });
+
+  it("checks a hidden graph member's current position before committing a drag", () => {
+    const onMoveCards = vi.fn();
+    const onDragCardsProgress = vi.fn();
+    const hidden = { ...TEST_GRAPH.cards[0]!, id: "hidden", col: 60 };
+    const props = { autoFitOnMount: false, onMoveCards, onDragCardsProgress };
+    const { container, render } = mountCanvas({
+      ...props,
+      allCards: [...TEST_GRAPH.cards, hidden],
+    });
+    const header = container.querySelector(
+      '[data-card-id="sink"] [data-card-header]',
+    )!;
+    React.act(() => {
+      header.dispatchEvent(touch("pointerdown", 6, 500, 60));
+      window.dispatchEvent(touch("pointermove", 6, 900, 60));
+    });
+    expect(onDragCardsProgress).toHaveBeenLastCalledWith([
+      { cardId: "sink", col: 34, row: 2 },
+    ]);
+
+    render({
+      ...props,
+      allCards: [...TEST_GRAPH.cards, { ...hidden, col: 34 }],
+    });
+    React.act(() => {
+      window.dispatchEvent(touch("pointerup", 6, 900, 60));
+    });
+
+    expect(onMoveCards).not.toHaveBeenCalled();
+    expect(onDragCardsProgress).toHaveBeenLastCalledWith(null);
+  });
+
   it("cancels card drag and resize on pointercancel without committing", () => {
     const onMoveCards = vi.fn();
     const onResizeCard = vi.fn();
@@ -2717,6 +3166,53 @@ describe("CellCanvas artifact sequences", () => {
     ]);
   });
 
+  it.each([
+    { occupant: "visible", col: 12 },
+    { occupant: "hidden", col: 12 },
+    { occupant: "visible", col: 32 },
+    { occupant: "hidden", col: 32 },
+  ])(
+    "cancels a spread drop when a $occupant card occupies column $col at release",
+    async ({ occupant, col }) => {
+      const onMoveCards = vi.fn();
+      const stack = artifactCard("stack", 12, 2);
+      const props = {
+        surfaceById: openSurfaces,
+        autoFitOnMount: false,
+        onMoveCards,
+      };
+      const { container, render } = mountCanvas({
+        ...props,
+        graph: { cards: [stack], pipes: [] },
+      });
+      await expandStack(container);
+      const handle = container.querySelector("[data-sequence-move]")!;
+      const toClient = worldToClient(container);
+      const start = { bubbles: true, ...toClient(500, 100) };
+      const end = { bubbles: true, ...toClient(500, 100 + 18 * CELL_SIZE) };
+      React.act(() => {
+        handle.dispatchEvent(new PointerEvent("pointerdown", start));
+        window.dispatchEvent(new PointerEvent("pointermove", end));
+      });
+      expect(
+        container.querySelector('[data-sequence-move-ghost="12,20"]'),
+      ).not.toBeNull();
+
+      // The first and last slots cover columns 12 and 32 respectively.
+      const allCards = [stack, artifactCard("other", col, 20)];
+      render({
+        ...props,
+        allCards,
+        graph: { cards: occupant === "hidden" ? [stack] : allCards, pipes: [] },
+      });
+      React.act(() => window.dispatchEvent(new PointerEvent("pointerup", end)));
+
+      expect(onMoveCards).not.toHaveBeenCalled();
+      expect(container.querySelector("[data-sequence-move-ghost]")).toBeNull();
+      expect(container.querySelector("[data-sequence-move]")).toBe(handle);
+    },
+  );
+
   it("disables the count of a stack boxed in too tightly to spread", () => {
     // `left` sits flush against it and `loose` 18 cells to its right.
     const { container } = mountCanvas({ graph, surfaceById: surfaces });
@@ -2846,6 +3342,53 @@ describe("CellCanvas artifact sequences", () => {
 
     expect(onMoveCards).not.toHaveBeenCalled();
     expect(onDragCardsProgress).toHaveBeenLastCalledWith(null);
+  });
+
+  it("suspends a merge under a stationary pointer while Control is held", () => {
+    const onMergeArtifactCards = vi.fn();
+    const onMoveCards = vi.fn();
+    const { container } = mountCanvas({
+      graph,
+      surfaceById: surfaces,
+      autoFitOnMount: false,
+      canMergeArtifactCards: () => true,
+      onMergeArtifactCards,
+      onMoveCards,
+    });
+    const header = container.querySelector(
+      '[data-card-id="loose"] [data-card-header="true"]',
+    )!;
+    const point = { clientX: 400, clientY: 120 };
+    React.act(() => {
+      header.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 1050,
+          clientY: 60,
+        }),
+      );
+      window.dispatchEvent(new PointerEvent("pointermove", point));
+    });
+    expect(
+      container.querySelector("[data-artifact-merge-target]"),
+    ).not.toBeNull();
+
+    React.act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Control", ctrlKey: true }),
+      );
+    });
+
+    expect(container.querySelector("[data-artifact-merge-target]")).toBeNull();
+
+    React.act(() => {
+      window.dispatchEvent(
+        new PointerEvent("pointerup", { ...point, ctrlKey: true }),
+      );
+    });
+
+    expect(onMergeArtifactCards).not.toHaveBeenCalled();
+    expect(onMoveCards).toHaveBeenCalledOnce();
   });
 
   it.each(["before pickup", "before release"])(

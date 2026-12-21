@@ -16,10 +16,10 @@ import {
 } from "./cell-model";
 
 /**
- * Extra cells past the half-way line before a dragged card changes cell: 6px
- * on the 25px lattice.
+ * Extra screen pixels past the half-way line. At distant zoom the pointer
+ * must still be able to pick the next cell before passing its centre.
  */
-export const SNAP_HYSTERESIS_CELLS = 0.24;
+const SNAP_HYSTERESIS_PX = 6;
 /** Share of the pointer's offset from the snapped cell the card follows. */
 export const MAGNETIC_TUG_FACTOR = 0.15;
 /** Furthest a card leans out of its snapped cell, in flow units. */
@@ -61,8 +61,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function snapAxis(raw: number, current: number): number {
-  if (Math.abs(raw - current) <= 0.5 + SNAP_HYSTERESIS_CELLS) {
+function snapAxis(raw: number, current: number, resistance: number): number {
+  if (Math.abs(raw - current) <= 0.5 + resistance) {
     return positiveZero(current);
   }
   return positiveZero(Math.round(raw));
@@ -70,17 +70,22 @@ function snapAxis(raw: number, current: number): number {
 
 /**
  * The cell a dragged card's origin snaps to. Each axis keeps its current cell
- * until the pointer is {@link SNAP_HYSTERESIS_CELLS} past the half-way line,
+ * until the pointer clears a small band past the half-way line,
  * so a card resting on a boundary does not chatter; once it leaves, it lands
  * on the pointer's nearest cell however far a fast drag jumped.
  */
 export function snapCellWithHysteresis(
   rawWorld: WorldPoint,
   currentCell: CellCoord,
+  zoom = 1,
+  precision = false,
 ): CellCoord {
+  const resistance = precision
+    ? 0
+    : Math.min(0.4, SNAP_HYSTERESIS_PX / (CELL_SIZE * zoom));
   return {
-    col: snapAxis(rawWorld.x / CELL_SIZE, currentCell.col),
-    row: snapAxis(rawWorld.y / CELL_SIZE, currentCell.row),
+    col: snapAxis(rawWorld.x / CELL_SIZE, currentCell.col, resistance),
+    row: snapAxis(rawWorld.y / CELL_SIZE, currentCell.row, resistance),
   };
 }
 

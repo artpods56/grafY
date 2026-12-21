@@ -13,6 +13,8 @@ import type {
   CellResizeEdge,
   CellViewportApi,
 } from "./cell-contracts";
+import { cellResizeLimits } from "./cell-group-drag";
+import type { CellCardModel } from "./cell-model";
 import type { StageViewport } from "./cell-glass-stage";
 
 /**
@@ -163,6 +165,8 @@ const s = stylex.create({
   },
   // The card plate is inset 4px from the cell box on the sides and bottom and
   // starts 26px down; each grip sits on the plate's edge.
+  blockedEast: { borderRight: `2px solid ${tokens.colorDanger}` },
+  blockedSouth: { borderBottom: `2px solid ${tokens.colorDanger}` },
   gripSe: {
     right: 0,
     bottom: 0,
@@ -313,22 +317,49 @@ const EDGE_MARK_STYLE = { e: s.edgeBarE, s: s.edgeBarS } as const;
  * cells.
  */
 export function CellResizeGrip({
-  cardId,
+  card,
+  label = card.title,
+  onResizeStep,
   edge = "se",
   visible = true,
+  blocked,
   onResizeStart,
   onResizeMove,
   onResizeEnd,
 }: {
-  cardId: string;
+  card: CellCardModel;
+  label?: string;
+  onResizeStep?: (cardId: string, edge: "e" | "s", delta: number) => void;
   edge?: CellResizeEdge;
   visible?: boolean;
+  blocked?: CellResizeEdge | null;
   onResizeStart?: ResizeHandler;
   onResizeMove?: ResizeHandler;
   onResizeEnd?: ResizeHandler;
 }) {
   const activePointer = React.useRef<number | null>(null);
   if (!visible) return null;
+  const cardId = card.id;
+  const limits = cellResizeLimits(card);
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !onResizeStep ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      activePointer.current !== null
+    )
+      return;
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+    if (!(horizontal && edge !== "s") && !(vertical && edge !== "e")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const shrink = event.key === "ArrowLeft" || event.key === "ArrowUp";
+    onResizeStep(cardId, horizontal ? "e" : "s", shrink ? -1 : 1);
+  };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -356,16 +387,29 @@ export function CellResizeGrip({
   return (
     <div
       role="separator"
-      aria-label={`Resize ${cardId}`}
+      aria-label={`Resize ${label || "card"}`}
+      tabIndex={onResizeStep ? 0 : undefined}
+      aria-valuenow={edge === "s" ? card.heightCells : card.widthCells}
+      aria-valuemin={edge === "s" ? limits.minHeight : limits.minWidth}
+      aria-valuemax={edge === "s" ? limits.maxHeight : limits.maxWidth}
+      aria-valuetext={`${card.widthCells} by ${card.heightCells} cells`}
+      onKeyDown={onKeyDown}
       aria-orientation={edge === "s" ? "horizontal" : "vertical"}
       data-cell-resize-grip={edge}
       data-resize-grip={edge}
       data-resize-card-id={cardId}
-      {...stylex.props(s.grip, GRIP_STYLE[edge])}
+      data-resize-blocked={blocked ?? undefined}
+      {...stylex.props(
+        s.grip,
+        GRIP_STYLE[edge],
+        (blocked === "e" || blocked === "se") && s.blockedEast,
+        (blocked === "s" || blocked === "se") && s.blockedSouth,
+      )}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={finish}
       onPointerCancel={finish}
+      onLostPointerCapture={finish}
     >
       {edge === "se" ? (
         <svg

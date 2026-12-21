@@ -792,7 +792,6 @@ export function CellArtifactSequenceSpread({
         clientX: event.clientX,
         clientY: event.clientY,
         world,
-        scene,
         nowMs,
         animateMotion,
       });
@@ -952,6 +951,7 @@ export function CellArtifactSequenceSpread({
     if (!onMove) return;
     dispatch({
       kind: "movePointerDown",
+      initialCell: { col: card.col, row: card.row },
       pointerId: event.pointerId,
       button: event.button,
       clientX: event.clientX,

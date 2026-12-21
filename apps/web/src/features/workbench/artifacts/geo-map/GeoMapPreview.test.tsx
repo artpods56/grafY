@@ -280,6 +280,54 @@ function mockDescriptorFetch() {
 }
 
 describe("GeoMapPreview", () => {
+  it("measures the map once for a burst of hover events", async () => {
+    await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
+    const move = map.on.mock.calls.find(([name]) => name === "mousemove")?.[1];
+    if (!isMapClickHandler(move)) throw new Error("Missing hover handler");
+    const measure = vi.spyOn(map.canvas, "getBoundingClientRect");
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        for (let x = 0; x < 20; x++) {
+          move({ point: { x, y: 1 }, lngLat: { lng: x, lat: 1 } });
+        }
+        vi.advanceTimersToNextFrame();
+      });
+
+      expect(measure).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      measure.mockRestore();
+    }
+  });
+
+  it.each(["mouseout", "dragstart"])(
+    "cancels a queued hover on %s",
+    async (event) => {
+      await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
+      const move = map.on.mock.calls.find(
+        ([name]) => name === "mousemove",
+      )?.[1];
+      const cancel = map.on.mock.calls.find(([name]) => name === event)?.[1];
+      if (!isMapClickHandler(move) || typeof cancel !== "function")
+        throw new Error("Missing map handlers");
+      const measure = vi.spyOn(map.canvas, "getBoundingClientRect");
+      vi.useFakeTimers();
+      try {
+        act(() => {
+          move({ point: { x: 1, y: 1 }, lngLat: { lng: 1, lat: 1 } });
+          cancel();
+          vi.advanceTimersToNextFrame();
+        });
+
+        expect(measure).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+        measure.mockRestore();
+      }
+    },
+  );
+
   it("offers camera and layer controls in a single canvas-safe strip", async () => {
     await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
 

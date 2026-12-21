@@ -1208,27 +1208,49 @@ export function graphCommandsFromCellMoves(
 export function graphCommandsFromCellResize(
   commit: CellResizeCommit,
   existingLayout?: SavedNodeLayout | null,
+  surface?: CellCardSurfaceData,
 ): GraphCommand[] {
   const rawWidth = Number.isFinite(commit.widthCells)
     ? commit.widthCells * CELL_SIZE
     : existingLayout?.width != null && Number.isFinite(existingLayout.width)
       ? existingLayout.width
       : NODE_WIDTH_MIN;
-  const rawBodyHeight = Number.isFinite(commit.heightCells)
-    ? commit.heightCells * CELL_SIZE
-    : existingLayout?.body_height != null &&
-        Number.isFinite(existingLayout.body_height)
-      ? existingLayout.body_height
-      : BODY_HEIGHT_MIN;
   const rawAppendixHeight =
     existingLayout?.appendix_height != null &&
     Number.isFinite(existingLayout.appendix_height) &&
     existingLayout.appendix_height > 0
       ? existingLayout.appendix_height
       : undefined;
+  // A resize measures the whole card. A run can add an appendix even
+  // when the saved layout has no appendix height.
+  let appendixCells = 0;
+  if (surface?.kind === "operator") {
+    const { appendix } = surface;
+    appendixCells = appendix?.collapsed
+      ? COLLAPSED_APPENDIX_CELLS
+      : (appendix?.heightCells ?? 0);
+  } else if (rawAppendixHeight) {
+    appendixCells = Math.max(
+      MIN_APPENDIX_CELLS,
+      Math.ceil(rawAppendixHeight / CELL_SIZE),
+    );
+  }
+  const rawBodyHeight = Number.isFinite(commit.heightCells)
+    ? (commit.heightCells - appendixCells) * CELL_SIZE
+    : existingLayout?.body_height != null &&
+        Number.isFinite(existingLayout.body_height)
+      ? existingLayout.body_height
+      : BODY_HEIGHT_MIN;
   const layout = serializeNodeLayout({
     width: rawWidth,
-    bodyHeight: rawBodyHeight,
+    // A compact body can be shorter than the minimum explicit height.
+    // Leave it auto-sized so a width step cannot stretch the card.
+    bodyHeight:
+      appendixCells > 0 &&
+      rawBodyHeight < BODY_HEIGHT_MIN &&
+      existingLayout?.body_height == null
+        ? undefined
+        : rawBodyHeight,
     appendixHeight: rawAppendixHeight,
   });
   return [
@@ -1384,12 +1406,13 @@ function clampAgentDimension(
 export function graphCommandsFromCellResizeForDocument(
   document: AuthoredGraphDocument,
   commit: CellResizeCommit,
+  surface?: CellCardSurfaceData,
 ): GraphCommand[] {
   const node = document.nodes.find(
     (candidate) => candidate.id === commit.cardId,
   );
   if (node) {
-    return graphCommandsFromCellResize(commit, node.layout);
+    return graphCommandsFromCellResize(commit, node.layout, surface);
   }
   const agent = document.agents.find(
     (candidate) => candidate.id === commit.cardId,

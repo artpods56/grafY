@@ -146,6 +146,8 @@ export interface CellCardBaseProps {
     port: CellPort,
     event: React.PointerEvent<HTMLButtonElement>,
   ) => void;
+  resizeBlocked?: CellResizeEdge | null;
+  onResizeStep?: (cardId: string, edge: "e" | "s", delta: number) => void;
   onResizeStart?: CellResizeHandler;
   onResizeMove?: CellResizeHandler;
   onResizeEnd?: CellResizeHandler;
@@ -220,8 +222,8 @@ const s = stylex.create({
     boxSizing: "border-box",
     color: tokens.colorText,
     pointerEvents: "none",
-    willChange: "transform",
   },
+  moving: { willChange: "transform" },
   header: {
     boxSizing: "border-box",
     display: "flex",
@@ -872,6 +874,8 @@ export function CellCardShell({
   activePortKey,
   onCardPointerDown,
   onPortPointerDown,
+  resizeBlocked,
+  onResizeStep,
   onResizeStart,
   onResizeMove,
   onResizeEnd,
@@ -1003,10 +1007,11 @@ export function CellCardShell({
         {
           width,
           height,
-          transform: `translate3d(${x}px, ${y}px, 0)`,
+          transform: `translate(${x}px, ${y}px)`,
           zIndex: dragging ? 20 : selected ? 10 : 1,
         },
         s.root,
+        (dragging || !!visualOffset) && s.moving,
       )}
     >
       <div
@@ -1248,9 +1253,11 @@ export function CellCardShell({
       {toolbar}
       {resizable && !focused ? (
         <CellResizeGrip
-          cardId={card.id}
+          card={card}
+          onResizeStep={onResizeStep}
           edge="se"
           visible={selected && !dragging}
+          blocked={resizeBlocked}
           onResizeStart={onResizeStart}
           onResizeMove={onResizeMove}
           onResizeEnd={onResizeEnd}

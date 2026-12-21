@@ -124,6 +124,8 @@ const open = vi.hoisted(() => ({
       applyConstraints: vi.fn(),
       getContainerSize: () => new open.Point(state.width, state.height),
       getBounds: () => bounds(),
+      getHomeZoom: () => 1,
+      getMaxZoom: () => 4,
       getZoom: () => state.zoom,
       fitBounds: (
         rect: { x: number; y: number; width: number; height: number },
@@ -435,6 +437,33 @@ describe("live tool preview", () => {
     }
   });
 });
+
+it.each([
+  ["Zoom out", 0.3, 0.25],
+  ["Zoom in", 3, 4],
+] as const)(
+  "clamps %s at the page limit and disables further steps",
+  async (label, start, limit) => {
+    const { root } = await openedTiffView();
+    try {
+      const viewport = open.viewers[0]!.viewport;
+      viewport.state.zoom = start;
+      act(() => open.handlers.get("zoom")?.());
+      const button = host.querySelector<HTMLButtonElement>(
+        `[aria-label="${label}"]`,
+      )!;
+
+      act(() => button.click());
+      act(() => open.handlers.get("zoom")?.());
+
+      expect(viewport.state.zoom).toBe(limit);
+      expect(viewport.applyConstraints).toHaveBeenCalled();
+      expect(button.disabled).toBe(true);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
 
 describe("TIFF map mode", () => {
   it.each([false, undefined])(
