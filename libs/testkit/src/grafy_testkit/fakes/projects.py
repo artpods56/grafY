@@ -172,6 +172,10 @@ class FakeIdentityRepository:
     async def get_user(self, user_id: UUID) -> User | None:
         return self.directory.users.get(user_id)
 
+    async def get_users(self, user_ids: frozenset[UUID]) -> dict[UUID, User]:
+        users = self.directory.users
+        return {user_id: users[user_id] for user_id in user_ids if user_id in users}
+
     async def get_membership(
         self,
         *,

@@ -45,6 +45,15 @@ class SqlIdentityRepository(IdentityRepositoryPort):
         return await self._session.get(User, user_id)
 
     @override
+    async def get_users(self, user_ids: frozenset[UUID]) -> dict[UUID, User]:
+        if not user_ids:
+            return {}
+        users = await self._session.scalars(
+            select(User).where(schema.users.c.id.in_(user_ids))
+        )
+        return {user.id: user for user in users}
+
+    @override
     async def find_active_users_by_verified_email(
         self,
         normalized_email: str,
