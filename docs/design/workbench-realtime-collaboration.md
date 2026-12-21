@@ -744,9 +744,13 @@ keeps the route/execution/realtime seams honest):
 - [`apps/api/tests/features/node_secrets/unit/test_project_node_secrets.py`](../../apps/api/tests/features/node_secrets/unit/test_project_node_secrets.py)
   — secret addressing, head assertion, capability split.
 - [`apps/api/tests/features/collaboration/integration/test_project_room.py`](../../apps/api/tests/features/collaboration/integration/test_project_room.py)
-  and
-  [`apps/api/tests/features/collaboration/integration/test_collaboration_acceptance.py`](../../apps/api/tests/features/collaboration/integration/test_collaboration_acceptance.py)
-  — two sessions, join ordering, presence, revocation, Run frames.
+  — admission, initial state and join ordering.
+- [`apps/api/tests/features/collaboration/integration/test_presence.py`](../../apps/api/tests/features/collaboration/integration/test_presence.py)
+  — presence, heartbeats and access revocation.
+- [`apps/api/tests/features/collaboration/integration/test_run_events.py`](../../apps/api/tests/features/collaboration/integration/test_run_events.py)
+  — shared Run frames and stale instance state.
+- [`apps/api/tests/features/collaboration/integration/test_collaboration_acceptance.py`](../../apps/api/tests/features/collaboration/integration/test_collaboration_acceptance.py)
+  — two editors, a viewer and a role change.
 - [`apps/api/tests/features/runs/unit`](../../apps/api/tests/features/runs/unit) — Run service, instance state, results.
 - [`apps/api/tests/features/node_secrets/integration/test_node_secrets.py`](../../apps/api/tests/features/node_secrets/integration/test_node_secrets.py)
   — a secret is addressed by Project and Graph, only writes are head-gated, and an

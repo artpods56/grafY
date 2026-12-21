@@ -1,0 +1,1 @@
+"""Render resolution integration tests."""
